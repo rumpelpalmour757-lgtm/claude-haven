@@ -38,6 +38,7 @@ import { GuestSystemPicker, validGuestChoice } from "./guest-system-picker";
 import { AppearanceProvider } from "./appearance";
 import { EnvironmentShield } from "./environment-shield";
 import { TailscalePanel } from "./tailscale";
+import { BrowserProfilesPanel } from "./browser-profiles";
 import { HostPluginsPanel, pluginPages, pluginPageTitle, useHostPlugins } from "./host-plugins";
 import { HostApprovalOverlay } from "./host-approval-modal";
 import { PluginView, FloatingPluginView } from "./plugin-view";
@@ -2123,6 +2124,11 @@ function App() {
         {!sidebarCollapsed && (
           <>
           <WorkspaceSidebar
+            onBrowserProfiles={() => {
+              setManagementPage("browser-profiles");
+              if (window.matchMedia("(max-width: 520px)").matches) setSidebarCollapsed(true);
+            }}
+            browserProfilesOpen={managementPage === "browser-profiles"}
             onClaudeAccounts={() => setManagementPage("claude-accounts")}
             claudeAccountsOpen={managementPage === "claude-accounts"}
             tailscaleOpen={managementPage === "tailscale"}
@@ -2261,7 +2267,7 @@ function App() {
               {!pluginDesktopOpen && (
                 <header className="chrome management-header">
                   {sidebarButton()}
-                  <h1 id={managementPage + "-title"} tabIndex={-1}>{managementPage === "tailscale" ? "Tailscale" : managementPage === "plugins" && pluginPage ? pluginPageTitle(hostPlugins, pluginPage) : managementPage === "plugin-view" ? openPage?.title || tr("插件页面") : tr("Claude 账号管理")}</h1>
+                  <h1 id={managementPage + "-title"} tabIndex={-1}>{managementPage === "browser-profiles" ? tr("多环境指纹工作台") : managementPage === "tailscale" ? "Tailscale" : managementPage === "plugins" && pluginPage ? pluginPageTitle(hostPlugins, pluginPage) : managementPage === "plugin-view" ? openPage?.title || tr("插件页面") : tr("Claude 账号管理")}</h1>
                 </header>
               )}
               <div className="management-content">
@@ -2275,6 +2281,19 @@ function App() {
                   keyboard={status.keyboard} systemClipboard={browser.capabilities?.systemClipboard !== false}
                   onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} onConfirm={confirm} onDetails={() => setDetails(true)}
                   onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }} />
+                : managementPage === "browser-profiles" ? <BrowserProfilesPanel
+                    status={status}
+                    running={running}
+                    busy={busy || storageRecovery}
+                    onConfirm={confirm}
+                    onNotify={notify}
+                    onOpenSettings={openSettings}
+                    onOpened={() => {
+                      setManagementPage("");
+                      setDesktopOpen(false);
+                      setHome(false);
+                    }}
+                  />
                 : managementPage === "plugin-view" ? <PluginView key={`${currentClient.connection_id || "local"}:${pluginView}`} plugin={openPage?.plugin || pluginView.split("/")[0]} view={openPage?.view || { id: pluginView.split("/")[1] || "" }}
                   onConfirm={confirm} onNotify={notify} onOpenUrl={async url => Boolean(await openBrowserPage(url, false))} />
                 : managementPage === "plugins" ? pluginPage && <HostPluginsPanel model={hostPlugins} page={pluginPage} onPage={openPluginPage} status={status} onConfirm={confirm} /> : managementPage === "tailscale" ? <TailscalePanel status={status}

@@ -150,6 +150,8 @@ func AgentOperations() []AgentOperation {
 		}
 		post("tailscale."+action, "Run the same Tailscale action as the workbench", "/api/tailscale/"+action, schema)
 	}
+	get("browser-profiles.list", "List AdsPower-style isolated VM browser environments, groups, live tab states, and bound proxy nodes", "/api/browser-profiles")
+	post("browser-profiles.create", "Create an isolated VM browser environment with optional dedicated proxy node and fingerprint profile", "/api/browser-profiles", from(browserProfileInput{}))
 	get("browser.preferences.get", "Read the browser homepage", "/api/browser/preferences")
 	post("browser.preferences.set", "Apply and persist the browser homepage with the same rollback as the UI", "/api/browser/preferences", object(map[string]string{"browser_home_url": "string"}))
 	get("browser.tabs", "Read browser tabs and state", "/api/browser/tabs")

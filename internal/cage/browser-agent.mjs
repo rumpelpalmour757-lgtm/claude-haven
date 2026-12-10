@@ -9,6 +9,7 @@ import { auditBrowser, classifyAuditFailure, waitUntilTabOpenSettles } from "./b
 import { saveHomepage } from "./browser-homepage.mjs";
 import { BrowserVault } from "./browser-vault.mjs";
 import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+import { ProfileBrowser } from "./browser-profiles.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
 import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
 import { BrowserExtensions, extensionUploadLimit } from "./browser-extensions.mjs";
@@ -47,7 +48,7 @@ try {
 } catch {}
 function rememberSelection() {
   const tab = targets.get(activeId);
-  if (tab && !tab.login && !tab.incognito && !tab.routeScoped)
+  if (tab && !tab.login && !tab.incognito && !tab.routeScoped && !tab.profileId)
     try {
       writeFileSync(selectionFile, JSON.stringify({ url: tab.url }), {
         mode: 0o600,
@@ -114,6 +115,7 @@ const auditExclusions = new Set();
 const auditCreations = new Set(), deferredTargetInfo = new Map();
 let openingTargets = 0;
 const loginBrowser = new LoginBrowser(cdp, new AccountLoginCookies("/home/cage-browser/LoginProfiles"));
+const profileBrowser = new ProfileBrowser(cdp, new AccountLoginCookies("/home/cage-browser/BrowserProfiles"), { downloadBase: downloadPath });
 const privateBrowser = new PrivateBrowser(cdp, downloadPath);
 const browserExtensions = new BrowserExtensions({ directory: "/home/cage-browser", cdp, control: splitController, protectedID: extensionId });
 const browserHistory = new BrowserHistory({ cdp, control: splitController });
@@ -233,7 +235,7 @@ function updateTargetInfo(t) {
   if (!isBrowserTab(t)) return;
   const fresh = !targets.has(t.targetId);
   const previous = targets.get(t.targetId);
-  targets.set(t.targetId, privateBrowser.tab(loginBrowser.tab(rememberOpener(t, previous), previous)));
+  targets.set(t.targetId, profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(t, previous), previous)), previous));
   if (isNativeNewTab(t.url)) void restoreHomepage(t.targetId).catch(error => console.error("Could not open homepage:", error.message));
   if (fresh && !openingTargets) void session(t.targetId).catch(() => {});
   if (t.targetId === activeId) rememberSelection();
@@ -330,6 +332,7 @@ chrome.stdio[4].on("data", (chunk) => {
       deferredTargetInfo.delete(p.targetId);
       inspectors.delete(p.targetId);
       void mutate(() => loginBrowser.targetClosed(p.targetId)).catch(() => {});
+      void mutate(() => profileBrowser.targetClosed(p.targetId)).catch(() => {});
       if (p.targetId === splitTarget) {
         splitTarget = null; splitSession = null;
         if (!shuttingDown) void mutate(async () => {
@@ -425,6 +428,7 @@ async function session(id, timeout = 12000) {
           if (result?.skipped.length) console.warn("Browser copy observer skipped a modified or replaced document; reload the page to enable copy buttons.");
         }).catch(() => console.warn("Browser copy observer unavailable for this page."));
         await vault.attach(id, r.sessionId).catch(() => {});
+        await profileBrowser.applySession(id, r.sessionId).catch(() => {});
         if (browserTheme) await applyTabColorScheme(r.sessionId);
         return r.sessionId;
       }).catch(error => { sessions.delete(id); throw error; }),
@@ -681,7 +685,7 @@ async function tabState() {
   for (const tab of targetInfos) {
     if (!isBrowserTab(tab)) continue;
     const previous = targets.get(tab.targetId);
-    targets.set(tab.targetId, privateBrowser.tab(loginBrowser.tab(rememberOpener(tab, previous), previous)));
+    targets.set(tab.targetId, profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(tab, previous), previous)), previous));
   }
   await refreshNavigation();
   return publicState();
@@ -729,10 +733,15 @@ function publicState() {
     forward: navigation.id === activeId && targets.has(activeId) && navigation.forward,
     downloads: downloads.snapshot(),
     uploads: uploads.snapshot(),
+    profiles: profileBrowser.list(targets, activeId),
     tabs: [...targets.values()].map((t) => ({
       id: t.targetId,
       incognito: Boolean(t.incognito),
       login: Boolean(t.login),
+      profile_id: t.profileId || undefined,
+      profile_name: t.profileName || undefined,
+      profile_number: t.profileNumber || undefined,
+      route_scoped: Boolean(t.routeScoped) || undefined,
       resumeAuthorization: t.resumeAuthorization || undefined,
       title: displayTitle(t),
       url: publicURL(t),
@@ -1012,6 +1021,42 @@ const server = http.createServer(async (req, res) => {
         await loginBrowser.finish(input.login);
         return { ok: true };
       }
+      if (req.url === "/profile-list") {
+        return { profiles: profileBrowser.list(targets, activeId) };
+      }
+      if (req.url === "/profile-open") {
+        openingTargets++;
+        try {
+          const opened = await profileBrowser.open(input, async (tab) => {
+            if (!tab.reuse) {
+              targets.set(tab.targetId, profileBrowser.tab(tab));
+            }
+            if (tab.focus || tab.reuse) {
+              await activate(tab.targetId, true);
+            }
+            return session(tab.targetId);
+          });
+          broadcastState(true);
+          return opened;
+        } finally {
+          openingTargets--;
+        }
+      }
+      if (req.url === "/profile-close") {
+        await profileBrowser.close(input.id);
+        broadcastState();
+        return { ok: true };
+      }
+      if (req.url === "/profile-rotate") {
+        await profileBrowser.rotate(input.id);
+        broadcastState();
+        return { ok: true };
+      }
+      if (req.url === "/profile-delete") {
+        await profileBrowser.remove(input.id);
+        broadcastState();
+        return { ok: true };
+      }
       if (req.url === "/homepage") {
         const url = checkedURL(input.url);
         if (url === "about:blank") throw new Error("Homepage must be an HTTP(S) URL");
@@ -1231,6 +1276,6 @@ process.on("SIGTERM", () => {
   shuttingDown = true;
   server.close();
   void phoneBrowser?.dispose();
-  void loginBrowser.shutdown().finally(() => cdp("Browser.close")).catch(() => {});
+  void Promise.allSettled([loginBrowser.shutdown(), profileBrowser.shutdown()]).finally(() => cdp("Browser.close")).catch(() => {});
   setTimeout(() => process.exit(0), 2000).unref();
 });

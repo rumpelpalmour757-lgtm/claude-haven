@@ -93,8 +93,10 @@ func (b *browserResponseBody) Close() error {
 func (c *browserClient) request(ctx context.Context, token, method, path string, body []byte) ([]byte, error) {
 	timeout := 5 * time.Second
 	switch path {
-	case "/new", "/login-open", "/editor":
+	case "/new", "/login-open", "/editor", "/profile-open":
 		timeout = 25 * time.Second
+	case "/profile-close", "/profile-rotate", "/profile-delete":
+		timeout = 15 * time.Second
 	case "/audit", "/paste-image", "/tailnet":
 		timeout = 20 * time.Second
 	case "/editor-restart":
@@ -187,6 +189,9 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			"授权账号无效":                                                     "授权账号无效，请刷新账号列表后重试。",
 			"授权页面未能打开":                                                   "浏览器未能打开授权页面，请检查浏览器状态并重试。",
 			"账号出口无效":                                                     "账号独立出口配置无效，请检查节点设置后重试。",
+			"浏览器档案无效":                                                    "浏览器环境档案参数无效，请刷新列表后重试。",
+			"浏览器档案未能打开":                                                  "浏览器环境档案未能打开，请确认节点与隔离环境运行正常后重试。",
+			"浏览器档案尚未打开":                                                  "浏览器环境档案当前未处于打开状态。",
 		}
 		if reason := known[result.Error]; reason != "" {
 			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", path, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))

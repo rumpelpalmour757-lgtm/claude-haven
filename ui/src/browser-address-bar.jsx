@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, Globe2, History, ScanEye, Search, Star, AppWindow } from "lucide-react";
+import { ArrowUpRight, Globe2, History, Layers, ScanEye, Search, Star, AppWindow } from "lucide-react";
 import { api } from "./api";
 import {
   buildAddressSuggestions,
@@ -245,6 +245,15 @@ export function BrowserAddressBar({ tab, tabs, ready, onNavigate, onSelect }) {
           >
             <ScanEye size={13} />
             {tr("无痕")}
+          </span>
+        ) : tab.profile_id ? (
+          <span
+            className="browser-profile-badge"
+            title={tr("隔离环境 #{0} · {1}", tab.profile_number || "", tab.profile_name || "")}
+          >
+            <Layers size={12} />
+            {tab.profile_number ? `#${tab.profile_number} ` : ""}
+            {tab.profile_name || tr("隔离环境")}
           </span>
         ) : (
           <Globe2 size={13} />

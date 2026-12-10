@@ -131,6 +131,16 @@ func browserOperation(path string) string {
 		return "打开编辑器"
 	case "/extensions":
 		return "读取浏览器扩展"
+	case "/profile-list":
+		return "读取多环境浏览器状态"
+	case "/profile-open":
+		return "打开多环境浏览器"
+	case "/profile-close":
+		return "关闭多环境浏览器"
+	case "/profile-rotate":
+		return "重置多环境指纹与 Cookie"
+	case "/profile-delete":
+		return "清理多环境浏览器数据"
 	default:
 		return "执行浏览器操作"
 	}
