@@ -127,7 +127,7 @@ func TestStatelessCommandsNeedNoProfile(t *testing.T) {
 		{name: "update takes no package path", args: []string{"update", "/tmp/custom-installer"}, wantCode: 2, wantStderr: "Usage: cage update"},
 		{name: "update help with extra args", args: []string{"update", "--help", "x"}, wantCode: 2, wantStderr: "Usage: cage update"},
 		{name: "licenses", args: []string{"licenses"}, wantStdout: "MIT License"},
-		{name: "licenses usage", args: []string{"licenses", "x"}, wantCode: 2, wantStderr: "Usage: claude-cage licenses"},
+		{name: "licenses usage", args: []string{"licenses", "x"}, wantCode: 2, wantStderr: "Usage: ncage licenses"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

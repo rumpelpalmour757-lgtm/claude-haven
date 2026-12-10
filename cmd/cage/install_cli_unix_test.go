@@ -31,7 +31,7 @@ func TestInstallTerminalCommandPreservesUserShellAndExistingCommand(t *testing.T
 	if _, err := os.Stat(filepath.Join(home, ".bash_profile")); !os.IsNotExist(err) {
 		t.Fatal("installed a new profile shadowing the user's .profile")
 	}
-	link := filepath.Join(home, ".local", "bin", "cage")
+	link := filepath.Join(home, ".local", "bin", "ncage")
 	target, err := filepath.EvalSymlinks(link)
 	exe, _ := os.Executable()
 	real, _ := filepath.EvalSymlinks(exe)
@@ -66,7 +66,7 @@ func TestInstallTerminalCommandReplacesLinkToRemovedApp(t *testing.T) {
 	if err := os.MkdirAll(bin, 0755); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(bin, "cage")
+	link := filepath.Join(bin, "ncage")
 	if err := os.Symlink(filepath.Join(home, "removed", "Cage.app", "Contents", "Resources", "cage"), link); err != nil {
 		t.Fatal(err)
 	}
