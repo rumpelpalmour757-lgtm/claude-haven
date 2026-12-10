@@ -10,25 +10,25 @@ import (
 
 func writePackagedWindowsApp(t *testing.T, app string) string {
 	t.Helper()
-	backend := filepath.Join(app, "resources", "cage.exe")
+	backend := filepath.Join(app, "resources", "ncage.exe")
 	writeStorageFixture(t, backend, []byte("backend"))
-	writeStorageFixture(t, filepath.Join(app, "Cage.exe"), []byte("launcher"))
-	writeStorageFixture(t, filepath.Join(app, "Cage.install-id"), []byte("io.github.lee-xeo.claude-cage"))
+	writeStorageFixture(t, filepath.Join(app, "NativeCage.exe"), []byte("launcher"))
+	writeStorageFixture(t, filepath.Join(app, "NativeCage.install-id"), []byte("io.github.rumpelpalmour757.nativecage"))
 	return backend
 }
 
 func TestWindowsInitialDataDirectoryAndApplicationBoundary(t *testing.T) {
 	profile, root := newStorageFixture(t)
 	app := filepath.Join(root, "Cage")
-	backend := filepath.Join(app, "resources", "cage.exe")
+	backend := filepath.Join(app, "resources", "ncage.exe")
 	writeStorageFixture(t, backend, []byte("backend"))
-	writeStorageFixture(t, filepath.Join(app, "Cage.exe"), []byte("launcher"))
+	writeStorageFixture(t, filepath.Join(app, "NativeCage.exe"), []byte("launcher"))
 	excluded := windowsTargetStorageExcludedRoots()
 	if got := initialStorageDirectory(backend, "windows", excluded); got != "" {
 		t.Fatalf("unmarked build default=%s", got)
 	}
-	writeStorageFixture(t, filepath.Join(app, "Cage.install-id"), []byte("io.github.lee-xeo.claude-cage"))
-	data := filepath.Join(app, "CageData")
+	writeStorageFixture(t, filepath.Join(app, "NativeCage.install-id"), []byte("io.github.rumpelpalmour757.nativecage"))
+	data := filepath.Join(app, "NativeCageData")
 	if got := initialStorageDirectory(backend, "windows", excluded); got != data {
 		t.Fatalf("default=%s want=%s", got, data)
 	}
@@ -48,7 +48,7 @@ func TestWindowsInitialDataDirectoryAndApplicationBoundary(t *testing.T) {
 	if err := validateStorageTarget(profile, data, app, "darwin"); err == nil {
 		t.Fatal("Mac application directory allowed")
 	}
-	if err := os.Remove(filepath.Join(app, "Cage.install-id")); err != nil {
+	if err := os.Remove(filepath.Join(app, "NativeCage.install-id")); err != nil {
 		t.Fatal(err)
 	}
 	if err := validateStorageTarget(profile, data, app, "windows"); err == nil {
@@ -81,7 +81,7 @@ func TestWindowsInitialDataDirectorySkipsAppDataTempAndJunctions(t *testing.T) {
 		filepath.Join(root, "Outside", "Cage"),
 	} {
 		backend := writePackagedWindowsApp(t, parent)
-		want := filepath.Join(parent, "CageData")
+		want := filepath.Join(parent, "NativeCageData")
 		if got := initialStorageDirectory(backend, "windows", excluded); got != want {
 			t.Fatalf("app in safe root %s suggested %q, want %q", parent, got, want)
 		}
@@ -95,7 +95,7 @@ func TestWindowsInitialDataDirectorySkipsAppDataTempAndJunctions(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(appAlias) })
-	if got := initialStorageDirectory(filepath.Join(appAlias, "resources", "cage.exe"), "windows", excluded); got != "" {
+	if got := initialStorageDirectory(filepath.Join(appAlias, "resources", "ncage.exe"), "windows", excluded); got != "" {
 		t.Fatalf("junctioned app pointing into AppData suggested %q, want empty", got)
 	}
 
@@ -106,7 +106,7 @@ func TestWindowsInitialDataDirectorySkipsAppDataTempAndJunctions(t *testing.T) {
 	if err := os.MkdirAll(appDataTarget, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	linkedData := filepath.Join(safeApp, "CageData")
+	linkedData := filepath.Join(safeApp, "NativeCageData")
 	if err := linkStorage(linkedData, appDataTarget); err != nil {
 		t.Fatal(err)
 	}

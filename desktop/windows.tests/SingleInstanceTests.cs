@@ -44,14 +44,14 @@ internal static class SingleInstanceTests
         Check(await received.Reader.ReadAsync(lifetime.Token) == "hand over", "a hand-over request did not reach the running instance");
 
         // An earlier version's launcher sends the single byte 1.
-        using (var legacy = new NamedPipeClientStream(".", "Cage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly))
+        using (var legacy = new NamedPipeClientStream(".", "NativeCage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly))
         {
             legacy.Connect(3000); legacy.WriteByte(1);
         }
         Check(await received.Reader.ReadAsync(lifetime.Token) == "wake", "an earlier version's wake request was not served");
 
         // An unknown request does nothing and leaves the pipe serving.
-        using (var unknown = new NamedPipeClientStream(".", "Cage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly))
+        using (var unknown = new NamedPipeClientStream(".", "NativeCage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly))
         {
             unknown.Connect(3000); unknown.WriteByte(9);
         }

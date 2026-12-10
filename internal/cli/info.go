@@ -37,7 +37,7 @@ func (e *app) entries(dir string, warn io.Writer) []mounts.Entry {
 	return mounts.Entries(e.state.Path("volumes"), dir, paths.Home(), e.refs(), warn)
 }
 
-func isCageMode() bool { return os.Getenv("CLAUDE_CAGE_CONFIG") != "" }
+func isCageMode() bool { return os.Getenv("NATIVECAGE_CONFIG") != "" }
 
 // tristate is a key's value: 1, 0, or unknown when the backend could not be
 // asked, never a confident 0.

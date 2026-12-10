@@ -38,7 +38,7 @@ func ServerEntryCommand(p HostProfile) (string, error) {
 		quote := func(value string) string { return "'" + quotes.Replace(value) + "'" }
 		command := "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
 		if p.ConfigPath != "" {
-			command += "$env:CLAUDE_CAGE_CONFIG=" + quote(p.ConfigPath) + "; "
+			command += "$env:NATIVECAGE_CONFIG=" + quote(p.ConfigPath) + "; "
 		}
 		command += "& " + quote(p.Executable) + " server-entry --json; exit $LASTEXITCODE"
 		// EncodedCommand is understood by Windows PowerShell whether OpenSSH's
@@ -52,7 +52,7 @@ func ServerEntryCommand(p HostProfile) (string, error) {
 	}
 	command := shellQuote(p.Executable) + " server-entry --json"
 	if p.ConfigPath != "" {
-		command = "env CLAUDE_CAGE_CONFIG=" + shellQuote(p.ConfigPath) + " " + command
+		command = "env NATIVECAGE_CONFIG=" + shellQuote(p.ConfigPath) + " " + command
 	}
 	return "exec " + command, nil
 }

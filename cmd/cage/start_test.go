@@ -39,7 +39,7 @@ func TestVMStartDispatch(t *testing.T) {
 
 func TestUpRejectsLegacyResetBeforeOpeningProfile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "profile", "config.json")
-	t.Setenv("CLAUDE_CAGE_CONFIG", path)
+	t.Setenv("NATIVECAGE_CONFIG", path)
 	old := os.Args
 	t.Cleanup(func() { os.Args = old })
 	os.Args = []string{"cage", "up", "--reset"}
@@ -63,7 +63,7 @@ func TestStartUsageBeforeOpeningProfile(t *testing.T) {
 		} {
 			t.Run(command+"/"+strings.Join(args, " "), func(t *testing.T) {
 				profile := filepath.Join(t.TempDir(), "profile")
-				t.Setenv("CLAUDE_CAGE_CONFIG", filepath.Join(profile, "config.json"))
+				t.Setenv("NATIVECAGE_CONFIG", filepath.Join(profile, "config.json"))
 				previous := os.Args
 				os.Args = append([]string{"cage", command}, args...)
 				t.Cleanup(func() { os.Args = previous })

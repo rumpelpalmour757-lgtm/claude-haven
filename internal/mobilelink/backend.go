@@ -77,7 +77,7 @@ func OpenWorkbench(ctx context.Context, origin, ticket string) (*Workbench, erro
 	response.Body.Close()
 	if response.StatusCode == http.StatusOK {
 		for _, cookie := range response.Cookies() {
-			if cookie.Name == "cage_session_"+u.Port() && cookie.Value != "" {
+			if cookie.Name == "nativecage_session_"+u.Port() && cookie.Value != "" {
 				jar.SetCookies(u, []*http.Cookie{cookie})
 			}
 		}

@@ -29,7 +29,7 @@ if (args is ["--hold-directory", var directory])
     // A working directory alone no longer blocks an update: NSIS keeps the
     // installation folder and moves its entries. An open program file
     // without delete sharing still does.
-    using var held = new FileStream(Path.Combine(directory, "Cage.install-id"), FileMode.Open, FileAccess.Read, FileShare.Read);
+    using var held = new FileStream(Path.Combine(directory, "NativeCage.install-id"), FileMode.Open, FileAccess.Read, FileShare.Read);
     Record("held", new { pid = Environment.ProcessId });
     while (!File.Exists(Path.Combine(root, "release.json"))) await Task.Delay(100);
     return 0;
@@ -46,7 +46,7 @@ if (args is ["app-update", "download"])
 {
     var job = Path.Combine(root, "updates", "download-" + Guid.NewGuid());
     Directory.CreateDirectory(job);
-    var archive = Path.Combine(job, "Cage-setup.exe");
+    var archive = Path.Combine(job, "NativeCage-setup.exe");
     File.Copy(settings.GetProperty("installer").GetString()!, archive);
     using var input = File.OpenRead(archive);
     var digest = Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant();
@@ -64,7 +64,7 @@ if (args is ["--drive-cli"])
     // This fixture executes from the installed resources/cage.exe. It holds that
     // image briefly after the real handoff, as a terminal flushing its output can.
     var target = Directory.GetParent(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar))!.FullName;
-    var start = Backend.StartInfo(Path.Combine(target, "Cage.exe"), "--cli-update");
+    var start = Backend.StartInfo(Path.Combine(target, "NativeCage.exe"), "--cli-update");
     start.RedirectStandardInput = true;
     start.Environment["CAGE_UPDATE_CALLER_PID"] = Environment.ProcessId.ToString();
     using var native = Process.Start(start) ?? throw new IOException("CLI update relay failed to start");

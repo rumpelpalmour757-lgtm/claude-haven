@@ -76,9 +76,9 @@ func TestNativeUpdateProcess(t *testing.T) {
 func TestNativeUpdateTargetsSameInstallation(t *testing.T) {
 	for _, tc := range []struct{ platform, cli, launcher string }{
 		{"darwin", "/test/Cage A.app/Contents/Resources/cage", "/test/Cage A.app/Contents/MacOS/Cage"},
-		{"windows", "/test/Cage A/Resources/Cage.exe", "/test/Cage A/Cage.exe"},
+		{"windows", "/test/NativeCage A/Resources/ncage.exe", "/test/NativeCage A/NativeCage.exe"},
 		{"darwin", "/test/bin/cage", ""},
-		{"windows", "/test/bin/cage.exe", ""},
+		{"windows", "/test/bin/ncage.exe", ""},
 	} {
 		got, err := nativeUpdateLauncher(filepath.FromSlash(tc.cli), tc.platform)
 		if got != filepath.FromSlash(tc.launcher) || (err == nil) != (tc.launcher != "") {

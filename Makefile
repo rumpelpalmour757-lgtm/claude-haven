@@ -56,6 +56,10 @@ ncage: cage-ui assets tailnet-assets
 ifeq ($(GOOS),darwin)
 	codesign -f --entitlements third_party/lima/vz.entitlements -s - _output/bin/ncage
 endif
+	cp _output/bin/ncage$(EXE) _output/bin/cage$(EXE)
+ifeq ($(GOOS),darwin)
+	codesign -f --entitlements third_party/lima/vz.entitlements -s - _output/bin/cage
+endif
 	@test -f _output/bin/mihomo$(EXE) || test -f _output/proxy-core/mihomo$(EXE) || \
 	  echo "note: no bundled proxy core (mihomo) for _output/bin/ncage; run 'make cage-core' before importing proxies" >&2
 

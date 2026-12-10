@@ -854,7 +854,7 @@ func subcommandHelp(args []string) (string, bool) {
 	matched := false
 	for _, line := range strings.Split(help, "\n") {
 		switch {
-		case strings.HasPrefix(line, "cage "):
+		case strings.HasPrefix(line, "ncage "):
 			fields := strings.Fields(line)
 			matched = len(fields) > 1 && fields[1] == args[0]
 		case !strings.HasPrefix(line, " "):
@@ -867,7 +867,7 @@ func subcommandHelp(args []string) (string, bool) {
 	if len(lines) == 0 {
 		return help, true
 	}
-	return strings.Join(lines, "\n") + "\n\nRun 'cage --help' for all commands.\n", true
+	return strings.Join(lines, "\n") + "\n\nRun 'ncage --help' for all commands.\n", true
 }
 
 func fail(err error) int {

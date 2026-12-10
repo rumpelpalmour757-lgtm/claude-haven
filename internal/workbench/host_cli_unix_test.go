@@ -290,7 +290,7 @@ func TestHostCLIOfficialExecutable(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, binary, args...)
 		cmd.Dir = project
-		cmd.Env = append(os.Environ(), "CLAUDE_CAGE_CONFIG="+s.configPath, "ANTHROPIC_API_KEY=must-not-be-forwarded", "ANTHROPIC_BASE_URL=http://127.0.0.1:1")
+		cmd.Env = append(os.Environ(), "NATIVECAGE_CONFIG="+s.configPath, "ANTHROPIC_API_KEY=must-not-be-forwarded", "ANTHROPIC_BASE_URL=http://127.0.0.1:1")
 		cmd.Stdin = strings.NewReader(stdin)
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
@@ -324,7 +324,7 @@ func TestHostCLIOfficialExecutable(t *testing.T) {
 	defer finish()
 	printCmd := exec.CommandContext(interactiveInput, binary, "claude", "-p", "--bare", "--no-session-persistence", "follow-up from a terminal")
 	printCmd.Dir, printCmd.Stdin = project, terminalIn
-	printCmd.Env = append(os.Environ(), "CLAUDE_CAGE_CONFIG="+s.configPath)
+	printCmd.Env = append(os.Environ(), "NATIVECAGE_CONFIG="+s.configPath)
 	if data, err := printCmd.Output(); err != nil || !strings.Contains(string(data), "isolated continuation") {
 		t.Fatalf("print with open terminal input: %q %v", data, err)
 	}
@@ -385,7 +385,7 @@ func TestHostCLIOfficialExecutable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	locked := exec.CommandContext(ctx, binary, "sarah", "mcp", "--help")
-	locked.Env = append(os.Environ(), "CLAUDE_CAGE_CONFIG="+s.configPath)
+	locked.Env = append(os.Environ(), "NATIVECAGE_CONFIG="+s.configPath)
 	locked.Dir = project
 	if data, err := locked.Output(); err == nil || len(data) != 0 {
 		t.Fatalf("locked CLI wrote stdout or succeeded: %q %v", data, err)

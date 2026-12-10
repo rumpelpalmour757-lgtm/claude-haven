@@ -16,7 +16,7 @@ import test from "node:test";
 import { execFileSync, spawn } from "node:child_process";
 import { cleanupApps } from "./cleanup-apps.mjs";
 
-const cageID = "io.github.lee-xeo.claude-cage";
+const cageID = "io.github.rumpelpalmour757.nativecage";
 const exited = (child) => child.exitCode !== null || child.signalCode !== null;
 async function stop(child) {
   // An exit that already happened never emits again; waiting for it would hang.

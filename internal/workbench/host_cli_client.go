@@ -128,7 +128,7 @@ func launchHostCLIDesktop(config string, windowOnly bool) error {
 			args = append(args, "--env", entry)
 		}
 	case "windows":
-		command = filepath.Join(filepath.Dir(dir), "Cage.exe")
+		command = filepath.Join(filepath.Dir(dir), "NativeCage.exe")
 	default:
 		command = filepath.Join(dir, "cage-desktop")
 		if _, err = os.Stat(command); err != nil {

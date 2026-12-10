@@ -107,7 +107,7 @@ func cloudEntryWithPayloadDir(ctx context.Context, client *ssh.Client, p HostPro
 	}
 	if p.Platform == "linux" && p.Executable == "cage" {
 		// 已有程序的 server-entry 失败时可能写日志，使新配置目录不再为空。
-		control := `"$(dirname -- "${CLAUDE_CAGE_CONFIG:-$HOME/.claude-cage/config.json}")/control.json"`
+		control := `"$(dirname -- "${NATIVECAGE_CONFIG:-$HOME/.nativecage/config.json}")/control.json"`
 		if p.ConfigPath != "" {
 			// 显式路径按远端 Linux 的规则清理，与 Cage 读取配置时一致。
 			control = shellQuote(path.Join(path.Dir(path.Clean(p.ConfigPath)), "control.json"))

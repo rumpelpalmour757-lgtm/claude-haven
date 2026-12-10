@@ -344,7 +344,7 @@ func TestCageCustomSetupUsesBashRegardlessOfGuestLoginShell(t *testing.T) {
 	if code != 0 {
 		t.Fatal(te.out())
 	}
-	t.Setenv("CLAUDE_CAGE_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv("NATIVECAGE_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	if err := os.WriteFile(te.state.Path("setup.sh"), []byte("set -euo pipefail\nlocal_marker=ready\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestCageCustomSetupUsesBashRegardlessOfGuestLoginShell(t *testing.T) {
 }
 
 func TestCageSetupResumesExistingBuild(t *testing.T) {
-	t.Setenv("CLAUDE_CAGE_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv("NATIVECAGE_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	te := newTestEnv(t, vmtest.New())
 	te.fake.VMs[building] = &vm.Instance{Name: building, Status: vm.Stopped, CPUs: 2, Memory: 4 << 30, Disk: 24 << 30}
 	if code := te.setupBase([]string{"setup", "--preinstall=none"}); code != 0 {
@@ -414,7 +414,7 @@ func TestSetupCleansPartialReadOnlyBuildState(t *testing.T) {
 // The installers the setup script starts, the official ones among them,
 // do not inherit the session's own variables.
 func TestSetupSessionVariablesAreNotExported(t *testing.T) {
-	t.Setenv("CLAUDE_CAGE_CONFIG", filepath.Join(t.TempDir(), "config.json"))
+	t.Setenv("NATIVECAGE_CONFIG", filepath.Join(t.TempDir(), "config.json"))
 	t.Setenv("CAGE_SETUP_PROGRESS", "1")
 	script := cageInstallEnv() + install{"gh": true}.exports()
 	for _, line := range strings.Split(script, "\n") {

@@ -350,11 +350,11 @@ function Confirm-RolledBackInstallation($record, [string]$parent) {
         if ($actual -ne $entry.sha256) { throw ('原安装文件的 SHA-256 不匹配：' + $entry.path) }
         $checked[$entry.path] = $actual
     }
-    foreach ($required in @($identityName, $manifestName, 'Cage.exe', 'Uninstall.exe')) {
+    foreach ($required in @($identityName, $manifestName, 'NativeCage.exe', 'Uninstall.exe')) {
         if (!$checked.ContainsKey($required)) { throw ('回执缺少原程序文件：' + $required) }
     }
     $original = Read-FileManifest (Join-Path $Target $manifestName)
-    if (!$original.Count -or (Get-Content -LiteralPath (Join-Path $Target $identityName) -Raw).Trim() -cne 'io.github.lee-xeo.claude-cage') { throw '无法核实原安装清单或应用标识。' }
+    if (!$original.Count -or (Get-Content -LiteralPath (Join-Path $Target $identityName) -Raw).Trim() -cne 'io.github.rumpelpalmour757.nativecage') { throw '无法核实原安装清单或应用标识。' }
     foreach ($name in $original.Keys) {
         if ($checked[$name] -ne $original[$name]) { throw ('原安装清单与回执不一致：' + $name) }
     }

@@ -10,9 +10,7 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// Repository is intentionally left empty for local standalone builds until a
-// dedicated release repository is bound.
-const Repository = ""
+const Repository = "rumpelpalmour757-lgtm/nativecage"
 const ReleasesURL = "https://api.github.com/repos/" + Repository + "/releases?per_page=100"
 
 // Releases must stay below the limit of every published App that still updates

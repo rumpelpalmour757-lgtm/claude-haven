@@ -31,8 +31,8 @@ func nativeUpdateLauncher(executable, platform string) (string, error) {
 			return filepath.Join(parent, "MacOS", "Cage"), nil
 		}
 	case "windows":
-		if strings.EqualFold(filepath.Base(executable), "cage.exe") && strings.EqualFold(filepath.Base(resources), "resources") {
-			return filepath.Join(parent, "Cage.exe"), nil
+		if strings.EqualFold(filepath.Base(executable), "ncage.exe") && strings.EqualFold(filepath.Base(resources), "resources") {
+			return filepath.Join(parent, "NativeCage.exe"), nil
 		}
 	}
 	return "", errors.New("此命令来自独立二进制或源码构建。请通过原安装包或源码构建流程升级 Cage。")

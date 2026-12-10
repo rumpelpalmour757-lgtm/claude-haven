@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # Runs only on a disposable Windows test user. Does not start a VM.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Installer, [switch]$RequireSignedQemu)
@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$Installer, [switch]$RequireSignedQemu)
 if (-not $IsWindows) { throw 'Installation smoke tests must run on Windows.' }
 # Exercise QEMU's bundled firmware lookup from a path outside Windows-1252.
 $target = Join-Path $env:LOCALAPPDATA ('Programs/Cage-测试-' + [guid]::NewGuid().ToString('N'))
-$savedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClaudeCage'
+$savedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
 if (Test-Path $savedKey) { throw 'Use a disposable Windows user without an existing Cage installation.' }
 $fixture = Join-Path $PSScriptRoot 'personal-data-fixture.mjs'
 $manifest = Join-Path ([IO.Path]::GetTempPath()) ('cage-personal-data-' + [guid]::NewGuid().ToString('N') + '.json')
@@ -37,12 +37,12 @@ function Run-Installer {
         throw "Installer returned $($process.ExitCode), expected $ExpectedExitCode"
     }
 }
-$desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Cage.lnk'
-$startMenuDirectory = Join-Path ([Environment]::GetFolderPath('Programs')) 'Cage'
+$desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NativeCage.lnk'
+$startMenuDirectory = Join-Path ([Environment]::GetFolderPath('Programs')) 'NativeCage'
 function Assert-Shortcuts {
     param([bool]$Desktop, [bool]$StartMenu)
     if ((Test-Path -LiteralPath $desktopShortcut) -ne $Desktop) { throw 'Desktop shortcut differs from the installer selection.' }
-    foreach ($name in @('Cage.lnk', 'Uninstall Cage.lnk')) {
+    foreach ($name in @('NativeCage.lnk', 'Uninstall NativeCage.lnk')) {
         if ((Test-Path -LiteralPath (Join-Path $startMenuDirectory $name)) -ne $StartMenu) { throw "Start menu shortcut differs from the installer selection: $name" }
     }
     if ($Desktop) {
@@ -50,7 +50,7 @@ function Assert-Shortcuts {
         $desktopFolder = $shell.NameSpace((Split-Path $desktopShortcut -Parent))
         $shortcut = $desktopFolder.ParseName((Split-Path $desktopShortcut -Leaf))
         $actual = $shortcut.ExtendedProperty('System.Link.TargetParsingPath')
-        $expected = Join-Path $target 'Cage.exe'
+        $expected = Join-Path $target 'NativeCage.exe'
         if ($actual -ne $expected) { throw "Expected the desktop shortcut to target '$expected', got '$actual'." }
     }
 }
@@ -59,10 +59,10 @@ New-Item -ItemType Directory -Path $target | Out-Null
 Run-Installer
 Assert-PersonalData
 Assert-Shortcuts $true $true
-if (-not (Test-Path -LiteralPath (Join-Path $target 'Cage.exe'))) { throw 'Installer did not create Cage.exe.' }
-Invoke-BuildTool (Join-Path $target 'resources/cage.exe') @('--help')
-Invoke-BuildTool (Join-Path $target 'resources/cage.exe') @('verify-vm-assets')
-Invoke-BuildTool (Join-Path $target 'resources/cage.exe') @('verify-web-assets')
+if (-not (Test-Path -LiteralPath (Join-Path $target 'NativeCage.exe'))) { throw 'Installer did not create NativeCage.exe.' }
+Invoke-BuildTool (Join-Path $target 'resources/ncage.exe') @('--help')
+Invoke-BuildTool (Join-Path $target 'resources/ncage.exe') @('verify-vm-assets')
+Invoke-BuildTool (Join-Path $target 'resources/ncage.exe') @('verify-web-assets')
 Invoke-BuildTool (Join-Path $target 'resources/mihomo.exe') @('-v')
 $qemu = Join-Path $target 'resources/runtime/qemu'
 function Assert-InstalledQemu {
@@ -84,11 +84,11 @@ if (-not (Test-Path -LiteralPath $conptyLicense -PathType Leaf)) { throw "Instal
 Assert-WindowsWorkbench -AppDirectory $target
 Assert-PersonalData
 # A locked installed executable must fail before replacing the installation.
-$before = (Get-FileHash -LiteralPath (Join-Path $target 'Cage.exe') -Algorithm SHA256).Hash
-$locked = [IO.File]::Open((Join-Path $target 'Cage.exe'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+$before = (Get-FileHash -LiteralPath (Join-Path $target 'NativeCage.exe') -Algorithm SHA256).Hash
+$locked = [IO.File]::Open((Join-Path $target 'NativeCage.exe'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
 try { Run-Installer -Update -ExpectedExitCode 2 } finally { $locked.Dispose() }
 Assert-PersonalData
-if ((Get-FileHash -LiteralPath (Join-Path $target 'Cage.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
+if ((Get-FileHash -LiteralPath (Join-Path $target 'NativeCage.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
 # Reinstall through the real atomic replacement path. User data must survive.
 Run-Installer -Update
 Assert-InstalledQemu
@@ -113,7 +113,7 @@ $deadline = [DateTime]::UtcNow.AddSeconds(120)
 while (((Test-Path -LiteralPath $target) -or (Test-Path $savedKey) -or
         (Test-Path -LiteralPath $desktopShortcut) -or (Test-Path -LiteralPath $startMenuDirectory)) -and
         [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
-if (Test-Path -LiteralPath (Join-Path $target 'Cage.exe')) { throw 'Uninstall left Cage.exe behind.' }
+if (Test-Path -LiteralPath (Join-Path $target 'NativeCage.exe')) { throw 'Uninstall left NativeCage.exe behind.' }
 if (Test-Path -LiteralPath (Join-Path $target 'Uninstall.exe')) { throw 'Uninstall left its launcher behind.' }
 if (Test-Path -LiteralPath $target) { throw 'Uninstall left packaged files or directories that would block installation into the same folder.' }
 if (Test-Path $savedKey) { throw 'Uninstall left the Cage registration behind.' }

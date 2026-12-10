@@ -23,7 +23,7 @@ version="$(tr -d '\n\r' < VERSION)"
 destination="$PWD/_output/Cage.app"
 if [[ -e "$destination" ]]; then echo "$destination already exists. Move it away before signing another build." >&2; exit 1; fi
 plist="$source_app/Contents/Info.plist"
-if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" != io.github.lee-xeo.claude-cage ||
+if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" != io.github.rumpelpalmour757.nativecage ||
       "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")" != Cage ]]; then
   echo 'The source is not a Cage application.' >&2; exit 1
 fi

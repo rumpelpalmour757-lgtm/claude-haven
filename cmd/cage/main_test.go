@@ -31,7 +31,7 @@ func TestEntryDropsInheritedUnsafeSwitchesBeforeDispatch(t *testing.T) {
 	for _, name := range unsafe {
 		t.Setenv(name, "1")
 	}
-	t.Setenv("CLAUDE_CAGE_CONFIG", "/not-accessed-by-help/config.json")
+	t.Setenv("NATIVECAGE_CONFIG", "/not-accessed-by-help/config.json")
 	previous := os.Args
 	os.Args = []string{"cage", "help"}
 	t.Cleanup(func() { os.Args = previous })
@@ -43,7 +43,7 @@ func TestEntryDropsInheritedUnsafeSwitchesBeforeDispatch(t *testing.T) {
 			t.Errorf("%s survived the Cage entry point", name)
 		}
 	}
-	if got := os.Getenv("CLAUDE_CAGE_CONFIG"); got != "/not-accessed-by-help/config.json" {
+	if got := os.Getenv("NATIVECAGE_CONFIG"); got != "/not-accessed-by-help/config.json" {
 		t.Errorf("profile selection changed: %q", got)
 	}
 }
@@ -111,19 +111,19 @@ func TestStatelessCommandsNeedNoProfile(t *testing.T) {
 		wantStdout string
 		wantStderr string
 	}{
-		{name: "help", args: []string{"help"}, wantStdout: "Claude Cage"},
-		{name: "bare command", wantStdout: "cage <name> [args...]"},
+		{name: "help", args: []string{"help"}, wantStdout: "NativeCage"},
+		{name: "bare command", wantStdout: "ncage <name> [args...]"},
 		{name: "implicit print", args: []string{"-p", "hello"}, wantCode: 2, wantStderr: "cage claude"},
 		{name: "implicit multiword prompt", args: []string{"review my changes"}, wantCode: 2, wantStderr: "cage claude"},
 		{name: "empty account name", args: []string{"", "hello"}, wantCode: 2, wantStderr: "cage claude"},
 		{name: "reserved auto", args: []string{"auto", "--help"}, wantCode: 2, wantStderr: "cage <名称>"},
-		{name: "short help", args: []string{"-h"}, wantStdout: "Claude Cage"},
+		{name: "short help", args: []string{"-h"}, wantStdout: "NativeCage"},
 		{name: "version", args: []string{"version"}, wantStdout: version.Version},
 		{name: "long version", args: []string{"--version"}, wantStdout: version.Version},
 		{name: "short version", args: []string{"-V"}, wantStdout: version.Version},
 		{name: "version gate met", args: []string{"version", "--min", "0.0.0"}},
-		{name: "version gate missed", args: []string{"version", "--min", "99.0.0"}, wantCode: 1, wantStderr: "run 'cage update'"},
-		{name: "update help", args: []string{"update", "--help"}, wantStdout: "cage update [--check] [--yes]"},
+		{name: "version gate missed", args: []string{"version", "--min", "99.0.0"}, wantCode: 1, wantStderr: "run 'ncage update'"},
+		{name: "update help", args: []string{"update", "--help"}, wantStdout: "ncage update [--check] [--yes]"},
 		{name: "update takes no package path", args: []string{"update", "/tmp/custom-installer"}, wantCode: 2, wantStderr: "Usage: cage update"},
 		{name: "update help with extra args", args: []string{"update", "--help", "x"}, wantCode: 2, wantStderr: "Usage: cage update"},
 		{name: "licenses", args: []string{"licenses"}, wantStdout: "MIT License"},
@@ -133,7 +133,7 @@ func TestStatelessCommandsNeedNoProfile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			profileDir := filepath.Join(t.TempDir(), "profile")
 			home := t.TempDir()
-			t.Setenv("CLAUDE_CAGE_CONFIG", filepath.Join(profileDir, "config.json"))
+			t.Setenv("NATIVECAGE_CONFIG", filepath.Join(profileDir, "config.json"))
 			t.Setenv("HOME", home)
 
 			previous := os.Args
@@ -157,7 +157,7 @@ func TestStatelessCommandsNeedNoProfile(t *testing.T) {
 			if _, err := os.Stat(profileDir); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("profile directory was created: %v", err)
 			}
-			if _, err := os.Stat(filepath.Join(home, ".claude-cage")); !errors.Is(err, os.ErrNotExist) {
+			if _, err := os.Stat(filepath.Join(home, ".nativecage")); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("home profile was created")
 			}
 		})

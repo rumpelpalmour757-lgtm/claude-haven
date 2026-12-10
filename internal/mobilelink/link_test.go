@@ -64,7 +64,7 @@ func newFixture(t *testing.T) *fixture {
 			return
 		}
 		_, port, _ := net.SplitHostPort(r.Host)
-		name := "cage_session_" + port
+		name := "nativecage_session_" + port
 		if r.URL.Path == "/api/session" {
 			var in struct{ Token string }
 			if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&in) != nil || in.Token != ticket {
@@ -335,7 +335,7 @@ func TestLocalBrowserSessionAndHostHeaders(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer untrusted-browser-value")
 		if cookie != nil {
 			req.AddCookie(cookie)
-			req.AddCookie(&http.Cookie{Name: "cage_session_host", Value: "untrusted-browser-value"})
+			req.AddCookie(&http.Cookie{Name: "nativecage_session_host", Value: "untrusted-browser-value"})
 		}
 		res, e := web.Client().Do(req)
 		if e != nil {

@@ -35,14 +35,14 @@ function Remove-TestTree([string]$Path) {
     }
 }
 function App([string]$Path, [string]$Version) {
-    Write-File (Join-Path $Path 'Cage.install-id') 'io.github.lee-xeo.claude-cage'
+    Write-File (Join-Path $Path 'NativeCage.install-id') 'io.github.rumpelpalmour757.nativecage'
     Write-File (Join-Path $Path 'program.txt') $Version
     Write-File (Join-Path $Path 'resources/customizable.txt') ('default-' + $Version)
     Write-File (Join-Path $Path 'Uninstall.exe') ('uninstaller-' + $Version)
     $files = @(Get-ChildItem -LiteralPath $Path -File -Recurse | ForEach-Object {
         @{path = $_.FullName.Substring($Path.TrimEnd('\','/').Length + 1).Replace('\', '/'); sha256 = (Get-FileHash $_.FullName).Hash.ToLowerInvariant()}
     })
-    @{version = 1; files = $files} | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Path 'Cage.install-files.json')
+    @{version = 1; files = $files} | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Path 'NativeCage.install-files.json')
 }
 function Invoke-Helper([string[]]$Arguments, [int]$Expected = 0, [switch]$WithoutFileHash) {
     $entry = $helper
@@ -75,9 +75,9 @@ function Commit([string]$Old, [string]$Stage, [string]$Receipt) {
 }
 function Test-InstallerTransaction {
     if (!$windows -or $PSVersionTable.PSVersion.Major -lt 7) { throw 'The optional NSIS fixture requires PowerShell 7 on a disposable Windows user.' }
-    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClaudeCage'
-    $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Cage.lnk'
-    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Cage'
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
+    $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NativeCage.lnk'
+    $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'NativeCage'
     if ((Test-Path $key) -or (Test-Path -LiteralPath $desktop) -or (Test-Path -LiteralPath $menu)) { throw 'The NSIS fixture refuses an existing Cage registration or shortcuts.' }
     $runtime = $false
     foreach ($hive in @([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryHive]::CurrentUser)) {
@@ -92,10 +92,10 @@ function Test-InstallerTransaction {
     $reportBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
     $report = Join-Path $reportBase ('cage-smoke-installation-fixture-' + [guid]::NewGuid().ToString('N') + '.json')
     Write-File (Join-Path $app 'LICENSE.txt') 'Compile-only text payload; no Cage application or VM.'
-    Write-File (Join-Path $app 'Cage.exe') 'fixture launcher'
+    Write-File (Join-Path $app 'NativeCage.exe') 'fixture launcher'
     App $app 'fixture'
     $version = (Get-Content (Join-Path $PSScriptRoot '../VERSION') -Raw).Trim()
-    & (Get-Command makensis.exe -ErrorAction Stop).Source /V2 /INPUTCHARSET UTF8 "/DAPP_DIR=$app" "/DVERSION=$version" "/DVERSION_NUMERIC=$(($version -split '-')[0]).0" "/DFILE_MANIFEST=$app\Cage.install-files.json" "/DOUTPUT_FILE=$setup" (Join-Path $PSScriptRoot '../packaging/windows/Cage.nsi')
+    & (Get-Command makensis.exe -ErrorAction Stop).Source /V2 /INPUTCHARSET UTF8 "/DAPP_DIR=$app" "/DVERSION=$version" "/DVERSION_NUMERIC=$(($version -split '-')[0]).0" "/DFILE_MANIFEST=$app\NativeCage.install-files.json" "/DOUTPUT_FILE=$setup" (Join-Path $PSScriptRoot '../packaging/windows/Cage.nsi')
     if ($LASTEXITCODE -ne 0) { throw 'The production NSIS fixture did not compile.' }
     function Run-Fixture([string]$Executable, [string[]]$Arguments) {
         $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory $scenario -PassThru
@@ -259,7 +259,7 @@ try {
     $scenario = Join-Path $root 'first-install'
     $old = Join-Path $scenario 'empty-destination'; $receipt = Join-Path $scenario 'receipt.json'
     $diagnostic = Join-Path $scenario 'diagnostic.json'
-    Write-File (Join-Path $old 'Cage.install-files.json') 'invalid-private-manifest'
+    Write-File (Join-Path $old 'NativeCage.install-files.json') 'invalid-private-manifest'
     Invoke-Helper @('-Operation','prepare','-Target',$old,'-Receipt',$receipt,'-Diagnostics',$diagnostic) 1
     $text = Get-Content -LiteralPath $diagnostic -Raw
     $failure = $text | ConvertFrom-Json
@@ -270,7 +270,7 @@ try {
         $scenario = Join-Path $root $manifestState
         $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
         App $old 'old'; App $stage 'new'
-        $manifest = Join-Path $old 'Cage.install-files.json'
+        $manifest = Join-Path $old 'NativeCage.install-files.json'
         if ($manifestState -eq 'missing') { Remove-Item $manifest }
         if ($manifestState -eq 'invalid') { Write-File $manifest '{broken' }
         Write-File (Join-Path $old 'my-project/work.txt') 'project data'
@@ -278,7 +278,7 @@ try {
         Write-File (Join-Path $scenario 'outside/config.txt') 'outside data'
         [IO.Directory]::CreateDirectory((Join-Path $old 'empty-project')) | Out-Null
         foreach ($file in @('state/guest-media/system.img','state/lima/instance/disk','cache/lima/image')) {
-            Write-File (Join-Path $old ('CageData/' + $file)) ('persistent-' + $file)
+            Write-File (Join-Path $old ('NativeCageData/' + $file)) ('persistent-' + $file)
         }
         Prepare $old $stage $receipt
         Check ((Get-Content (Join-Path $old 'program.txt') -Raw) -eq 'old') 'Preparation modified the original installation.'
@@ -291,26 +291,26 @@ try {
         Check ($copies.Count -eq 1) 'Modified same-name program content was not retained exactly once.'
         Check (!(Test-Path $backup)) 'Completed transfer left a full old application copy.'
         foreach ($file in @('state/guest-media/system.img','state/lima/instance/disk','cache/lima/image')) {
-            Check ((Get-Content (Join-Path $old ('CageData/' + $file)) -Raw) -eq ('persistent-' + $file)) 'Update changed CageData.'
+            Check ((Get-Content (Join-Path $old ('NativeCageData/' + $file)) -Raw) -eq ('persistent-' + $file)) 'Update changed NativeCageData.'
         }
         $embedded = Join-Path $scenario 'embedded.json'
-        Copy-Item (Join-Path $old 'Cage.install-files.json') $embedded
+        Copy-Item (Join-Path $old 'NativeCage.install-files.json') $embedded
         Write-File (Join-Path $old 'resources/customizable.txt') 'new customization'
         Invoke-Helper @('-Operation','uninstall','-Target',$old,'-Manifest',$embedded)
         Check (!(Test-Path (Join-Path $old 'program.txt'))) 'Uninstaller retained an unchanged program file.'
         Check ((Get-Content (Join-Path $old 'my-project/work.txt') -Raw) -eq 'project data') 'Uninstall deleted a project.'
         Check ((Get-Content (Join-Path $old 'resources/customizable.txt') -Raw) -eq 'new customization') 'Uninstall deleted a modified program file.'
         Check (Test-Path (Join-Path $old 'empty-project') -PathType Container) 'Uninstall deleted an unknown empty project.'
-        Check (Test-Path (Join-Path $old 'Cage.install-id')) 'Retained data directory cannot be recognized on reinstall.'
+        Check (Test-Path (Join-Path $old 'NativeCage.install-id')) 'Retained data directory cannot be recognized on reinstall.'
         foreach ($file in @('state/guest-media/system.img','state/lima/instance/disk','cache/lima/image')) {
-            Check ((Get-Content (Join-Path $old ('CageData/' + $file)) -Raw) -eq ('persistent-' + $file)) 'Uninstall changed CageData.'
+            Check ((Get-Content (Join-Path $old ('NativeCageData/' + $file)) -Raw) -eq ('persistent-' + $file)) 'Uninstall changed NativeCageData.'
         }
         App $stage 'reinstalled'
         Prepare $old $stage $receipt
         $null = Commit $old $stage $receipt
         Check ((Get-Content (Join-Path $old 'my-project/work.txt') -Raw) -eq 'project data') 'Reinstall after uninstall lost the project.'
         foreach ($file in @('state/guest-media/system.img','state/lima/instance/disk','cache/lima/image')) {
-            Check ((Get-Content (Join-Path $old ('CageData/' + $file)) -Raw) -eq ('persistent-' + $file)) 'Reinstall changed CageData.'
+            Check ((Get-Content (Join-Path $old ('NativeCageData/' + $file)) -Raw) -eq ('persistent-' + $file)) 'Reinstall changed NativeCageData.'
         }
     }
     $scenario = Join-Path $root 'concurrent'
@@ -330,7 +330,7 @@ try {
     $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
     App $old 'old'; App $stage 'new'
     Write-File (Join-Path $old 'project.txt') 'rollback project'
-    Write-File (Join-Path $old 'CageData/state/lima/disk') 'rollback disk'
+    Write-File (Join-Path $old 'NativeCageData/state/lima/disk') 'rollback disk'
     Prepare $old $stage $receipt
     $backup = $old + '-backup'
     [IO.Directory]::Move($old, $backup)
@@ -340,14 +340,14 @@ try {
     Invoke-Helper @('-Operation','complete','-Target',$old,'-Receipt',$receipt)
     Check ((Get-Content (Join-Path $old 'project.txt') -Raw) -eq 'rollback project') 'Failed replacement lost the original project.'
     Check ((Get-Content (Join-Path $old 'program.txt') -Raw) -eq 'old') 'Failed replacement changed the original program.'
-    Check ((Get-Content (Join-Path $old 'CageData/state/lima/disk') -Raw) -eq 'rollback disk') 'Failed replacement changed CageData.'
+    Check ((Get-Content (Join-Path $old 'NativeCageData/state/lima/disk') -Raw) -eq 'rollback disk') 'Failed replacement changed NativeCageData.'
     $stage = Join-Path $scenario 'staged-again'; App $stage 'new'
     $locked = [IO.File]::Open((Join-Path $old 'program.txt'), 'Open', 'ReadWrite', 'None')
     try { Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt) 1 }
     finally { $locked.Dispose() }
     Check ((Get-Content (Join-Path $old 'project.txt') -Raw) -eq 'rollback project') 'Failed preparation changed a locked project.'
     $fresh = Join-Path $root 'fresh'; App $fresh 'fresh'
-    $embedded = Join-Path $root 'fresh-embedded.json'; Copy-Item (Join-Path $fresh 'Cage.install-files.json') $embedded
+    $embedded = Join-Path $root 'fresh-embedded.json'; Copy-Item (Join-Path $fresh 'NativeCage.install-files.json') $embedded
     Invoke-Helper @('-Operation','uninstall','-Target',$fresh,'-Manifest',$embedded)
     Check (!(Test-Path $fresh)) 'An unmodified installation was not fully removed.'
     $scenario = Join-Path $root 'links'
@@ -368,13 +368,13 @@ try {
     Check ((Get-Content (Join-Path $old 'my-project/relative.txt') -Raw) -eq 'external link target') 'Relative symlink no longer reaches its target.'
     Check ((Read-Link (Join-Path $old 'my-project/missing.txt')) -eq 'missing-target') 'Dangling symlink was lost.'
     Check ((Get-Content (Join-Path $junction 'target.txt') -Raw) -eq 'external link target') 'Directory link was not retained.'
-    $embedded = Join-Path $scenario 'embedded.json'; Copy-Item (Join-Path $old 'Cage.install-files.json') $embedded
+    $embedded = Join-Path $scenario 'embedded.json'; Copy-Item (Join-Path $old 'NativeCage.install-files.json') $embedded
     Invoke-Helper @('-Operation','uninstall','-Target',$old,'-Manifest',$embedded)
     Check ((Get-Content (Join-Path $scenario 'outside/target.txt') -Raw) -eq 'external link target') 'Uninstall changed an external link target.'
     Check ((Read-Link (Join-Path $old 'my-project/relative.txt')) -eq '../../outside/target.txt') 'Uninstall removed a project link.'
     $scenario = Join-Path $root 'linked-program-directory'
     $old = Join-Path $scenario 'installed'; App $old 'old'
-    $embedded = Join-Path $scenario 'embedded.json'; Copy-Item (Join-Path $old 'Cage.install-files.json') $embedded
+    $embedded = Join-Path $scenario 'embedded.json'; Copy-Item (Join-Path $old 'NativeCage.install-files.json') $embedded
     Write-File (Join-Path $scenario 'outside/customizable.txt') 'default-old'
     Remove-Item (Join-Path $old 'resources') -Recurse
     if ($windows) {
@@ -414,7 +414,7 @@ try {
     $scenario = Join-Path $root 'type-conflicts'
     $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
     App $old 'old'; App $stage 'new'
-    Remove-Item (Join-Path $old 'Cage.install-files.json')
+    Remove-Item (Join-Path $old 'NativeCage.install-files.json')
     Write-File (Join-Path $old 'obsolete.dll') 'obsolete library'
     Write-File (Join-Path $old 'resources/new-tool/data.txt') 'user directory'
     Write-File (Join-Path $stage 'resources/new-tool') 'new program file'
@@ -432,21 +432,21 @@ try {
     $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
     $backup = $old + '-backup'
     App $old 'old'; App $stage 'new'
-    Write-File (Join-Path $old 'CageData/vm/disk.vhdx') 'persistent disk'
+    Write-File (Join-Path $old 'NativeCageData/vm/disk.vhdx') 'persistent disk'
     Write-File (Join-Path $old 'my-project/work.txt') 'kept project'
-    $disk = [IO.File]::Open((Join-Path $old 'CageData/vm/disk.vhdx'), 'Open', 'Read', 'Read')
+    $disk = [IO.File]::Open((Join-Path $old 'NativeCageData/vm/disk.vhdx'), 'Open', 'Read', 'Read')
     try {
-        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','CageData')
-        Check (!(@((Get-Content $receipt -Raw | ConvertFrom-Json).moves) | Where-Object { $_.path -like 'CageData*' })) 'Preparation scheduled the kept data folder for a move.'
+        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','NativeCageData')
+        Check (!(@((Get-Content $receipt -Raw | ConvertFrom-Json).moves) | Where-Object { $_.path -like 'NativeCageData*' })) 'Preparation scheduled the kept data folder for a move.'
         Invoke-Helper @('-Operation','detach','-Source',$old,'-Target',$backup,'-Receipt',$receipt)
-        Check ((@(Get-ChildItem -LiteralPath $old -Force).Name -join ',') -eq 'CageData') 'Detaching left program entries or moved the kept data folder.'
+        Check ((@(Get-ChildItem -LiteralPath $old -Force).Name -join ',') -eq 'NativeCageData') 'Detaching left program entries or moved the kept data folder.'
         Invoke-Helper @('-Operation','move','-Source',$backup,'-Target',$stage,'-Receipt',$receipt)
         Invoke-Helper @('-Operation','attach','-Source',$stage,'-Target',$old,'-Receipt',$receipt)
         Check (!(Test-Path -LiteralPath $stage)) 'Attaching left the staged folder behind.'
         Invoke-Helper @('-Operation','cleanup','-Source',$backup,'-Target',$old,'-Receipt',$receipt)
     } finally { $disk.Dispose() }
     Check ((Get-Content (Join-Path $old 'program.txt') -Raw) -eq 'new') 'The kept-data update did not publish the new program.'
-    Check ((Get-Content (Join-Path $old 'CageData/vm/disk.vhdx') -Raw) -eq 'persistent disk') 'The kept data changed.'
+    Check ((Get-Content (Join-Path $old 'NativeCageData/vm/disk.vhdx') -Raw) -eq 'persistent disk') 'The kept data changed.'
     Check ((Get-Content (Join-Path $old 'my-project/work.txt') -Raw) -eq 'kept project') 'The kept-data update lost a project.'
     Check (!(Test-Path -LiteralPath $backup) -and !(Test-Path -LiteralPath $receipt)) 'The kept-data update left its backup or receipt.'
     if ($windows) {
@@ -456,10 +456,10 @@ try {
         $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
         $backup = $old + '-backup'; $diagnostic = Join-Path $scenario 'detach.json'
         App $old 'old'; App $stage 'new'
-        Write-File (Join-Path $old 'CageData/vm/disk.vhdx') 'persistent disk'
+        Write-File (Join-Path $old 'NativeCageData/vm/disk.vhdx') 'persistent disk'
         Write-File (Join-Path $old 'my-project/work.txt') 'kept project'
         $before = @(Get-ChildItem -LiteralPath $old -Force).Name -join ','
-        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','CageData')
+        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','NativeCageData')
         $held = [IO.File]::Open((Join-Path $old 'program.txt'), 'Open', 'Read', 'Read')
         try { Invoke-Helper @('-Operation','detach','-Source',$old,'-Target',$backup,'-Receipt',$receipt,'-Diagnostics',$diagnostic) 1 }
         finally { $held.Dispose() }
@@ -480,15 +480,15 @@ try {
         $receipt = "$old.cage-installation.json"; $backup = "$old-backup"
         App $old 'old'; App $stage 'new'
         foreach ($appRoot in @($old, $stage)) {
-            Copy-Item -LiteralPath (Join-Path $appRoot 'program.txt') -Destination (Join-Path $appRoot 'Cage.exe')
-            $manifestPath = Join-Path $appRoot 'Cage.install-files.json'
+            Copy-Item -LiteralPath (Join-Path $appRoot 'program.txt') -Destination (Join-Path $appRoot 'NativeCage.exe')
+            $manifestPath = Join-Path $appRoot 'NativeCage.install-files.json'
             $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-            $manifest.files += @{path='Cage.exe'; sha256=(Get-FileHash -LiteralPath (Join-Path $appRoot 'Cage.exe')).Hash}
+            $manifest.files += @{path='NativeCage.exe'; sha256=(Get-FileHash -LiteralPath (Join-Path $appRoot 'NativeCage.exe')).Hash}
             $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
         }
-        $disk = Join-Path $scenario 'CageData/disk.img'
+        $disk = Join-Path $scenario 'NativeCageData/disk.img'
         Write-File $disk 'original disk'
-        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','CageData')
+        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','NativeCageData')
         $recover = @('-Operation','recover-rollback','-Target',$old)
         Invoke-Helper $recover 1 # stage still present
         $verify = @('-Operation','verify-rollback','-Target',$old)
@@ -566,7 +566,7 @@ try {
     $scenario = Join-Path $root 'legacy-automatic-rollback'
     $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'restored'; $receipt = Join-Path $scenario 'receipt.json'
     App $stage 'old-program'
-    Remove-Item (Join-Path $stage 'Cage.install-files.json')
+    Remove-Item (Join-Path $stage 'NativeCage.install-files.json')
     Write-File (Join-Path $stage 'my-project/work.txt') 'before attempted update'
     Write-File (Join-Path $stage 'personal.txt') 'old personal file'
     App $old 'failed-new-program'

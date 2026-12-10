@@ -6,7 +6,7 @@ import { lstat, readdir, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 import { isMainModule } from "./is-main-module.mjs";
 
-const bundleID = "io.github.lee-xeo.claude-cage";
+const bundleID = "io.github.rumpelpalmour757.nativecage";
 function isCage(bundle) {
   try {
     return (

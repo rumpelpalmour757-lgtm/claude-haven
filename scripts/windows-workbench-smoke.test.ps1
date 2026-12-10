@@ -132,8 +132,8 @@ try {
     Assert-SmokeContract $rejected 'Nonzero child exit was accepted because its report said success.'
     $app = Join-Path $directory 'app'
     New-Item -ItemType Directory -Path (Join-Path $app 'resources') -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path $app 'Cage.exe'), 'native fixture')
-    $image = Join-Path $app 'resources/cage.exe'
+    [IO.File]::WriteAllText((Join-Path $app 'NativeCage.exe'), 'native fixture')
+    $image = Join-Path $app 'resources/ncage.exe'
     [IO.File]::WriteAllText($image, 'backend fixture')
     $ready = Join-Path $directory 'image-locked'
     $released = Join-Path $directory 'image-released'

@@ -49,7 +49,7 @@ final class CageAccountDevice: NSObject, URLSessionTaskDelegate, @unchecked Send
 }
 
 enum CageAccountKeychain {
-    private static let service = "io.github.lee-xeo.claude-cage.account"
+    private static let service = "io.github.rumpelpalmour757.nativecage.account"
     static let biometricSigningMessage = "此安装包不支持 Touch ID，请使用密码解锁。"
     // The data protection keychain uses the first explicit access group or
     // the app identifier as the default group. Automatic login uses neither.

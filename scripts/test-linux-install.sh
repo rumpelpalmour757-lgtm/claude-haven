@@ -14,7 +14,7 @@ report_dir="$test_home/reports"
 profile="$test_home/upgrade-guard/config.json"
 cleanup() {
   if [[ -x /usr/bin/claude-cage && ( -f "${profile%/*}/control.json" || -f "${profile%/*}/desktop-entry/control.json" ) ]]; then
-    runuser -u "$test_user" -- env CLAUDE_CAGE_CONFIG="$profile" /usr/bin/claude-cage prepare-update --json >/dev/null || true
+    runuser -u "$test_user" -- env NATIVECAGE_CONFIG="$profile" /usr/bin/claude-cage prepare-update --json >/dev/null || true
   fi
 }
 trap cleanup EXIT
@@ -40,7 +40,7 @@ runuser -u "$test_user" -- /usr/lib/claude-cage/cage-desktop --self-test
 runuser -u "$test_user" -- xvfb-run -a dbus-run-session -- node "$PWD/desktop/linux/test-smoke.mjs" /usr/lib/claude-cage/cage-desktop "$report_dir/first-install.json"
 wait_for_package_exit
 # Keep a real control service alive and confirm that preinst refuses replacement.
-runuser -u "$test_user" -- env CLAUDE_CAGE_CONFIG="$profile" /usr/bin/claude-cage desktop --json > /dev/null
+runuser -u "$test_user" -- env NATIVECAGE_CONFIG="$profile" /usr/bin/claude-cage desktop --json > /dev/null
 if dpkg -i "$package" > "$report_dir/running-upgrade.log" 2>&1; then
   echo 'FAIL: installer replaced a running Cage backend.' >&2
   exit 1
@@ -53,7 +53,7 @@ if dpkg --remove claude-cage > "$report_dir/running-remove.log" 2>&1; then
 fi
 grep -q 'Cage is running' "$report_dir/running-remove.log"
 verify_personal_data
-runuser -u "$test_user" -- env CLAUDE_CAGE_CONFIG="$profile" /usr/bin/claude-cage prepare-update --json > "$report_dir/guard-stop.json"
+runuser -u "$test_user" -- env NATIVECAGE_CONFIG="$profile" /usr/bin/claude-cage prepare-update --json > "$report_dir/guard-stop.json"
 wait_for_package_exit
 dpkg -i "$package"
 verify_personal_data

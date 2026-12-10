@@ -63,7 +63,7 @@ verify_archive() {
   bundle="$mount/Cage.app"
   test "$(/usr/libexec/PlistBuddy -c 'Print :CageVersion' "$bundle/Contents/Info.plist")" = "$version"
   codesign --verify --deep --strict --verbose=2 \
-    -R='anchor apple generic and identifier "io.github.lee-xeo.claude-cage" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$bundle"
+    -R='anchor apple generic and identifier "io.github.rumpelpalmour757.nativecage" and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$bundle"
   validate_ticket "$bundle"
   spctl --assess --type execute --verbose=2 "$bundle"
   # The DMG name is what the in-app updater selects; its App must match it.

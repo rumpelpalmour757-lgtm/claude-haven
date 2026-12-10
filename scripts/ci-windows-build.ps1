@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 # CI orchestration only. Builds the checked-out version and never publishes it.
 [CmdletBinding()]
 param([switch]$Release)
@@ -146,9 +146,9 @@ try {
     $version = Get-CageVersion $repository
     $suffix = if ($Release) { '' } else { '-unsigned' }
     Invoke-BuildTool 'node' @('scripts/package-size-report.mjs', (Join-Path $repository '_output/windows-amd64/app'), '--title', 'Windows amd64 application',
-        '--package', "$repository/_output/releases/$version/windows/Cage-$version-windows-amd64-setup$suffix.exe")
+        '--package', "$repository/_output/releases/$version/windows/NativeCage-$version-windows-amd64-setup$suffix.exe")
     Enter-CiPhase 'Install, update and uninstall with isolated data'
-    & (Join-Path $PSScriptRoot 'test-windows-install.ps1') -Installer "$repository/_output/releases/$version/windows/Cage-$version-windows-amd64-setup$suffix.exe" -RequireSignedQemu:$Release
+    & (Join-Path $PSScriptRoot 'test-windows-install.ps1') -Installer "$repository/_output/releases/$version/windows/NativeCage-$version-windows-amd64-setup$suffix.exe" -RequireSignedQemu:$Release
     if ($Release) {
         Enter-CiPhase 'Signed automatic update and rollback transactions'
         & (Join-Path $PSScriptRoot 'test-windows-update-flow.ps1')

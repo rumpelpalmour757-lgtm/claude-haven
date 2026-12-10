@@ -20,7 +20,7 @@ if (args is ["app-update", "check" or "download"])
 if (args is ["prepare-update", "--json", "--stop"])
 {
     File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "controller-invoked"), Environment.ProcessId.ToString());
-    File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "profile-invoked"), Environment.GetEnvironmentVariable("CLAUDE_CAGE_CONFIG") ?? "missing");
+    File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "profile-invoked"), Environment.GetEnvironmentVariable("NATIVECAGE_CONFIG") ?? "missing");
     if (File.Exists(Path.Combine(AppContext.BaseDirectory, "broken-backend")))
     {
         Console.WriteLine("{\"status\":\"failed\"}"); Environment.Exit(7);
@@ -89,14 +89,14 @@ if (OperatingSystem.IsWindows())
     var updateTarget = Path.Combine(Path.GetTempPath(), "cage-update-guard-" + Guid.NewGuid());
     Check(!UpdateInstaller.InstallationInProgress(updateTarget, false), "idle installation reported as updating");
     var updateKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(updateTarget.ToUpperInvariant())));
-    using (new Mutex(false, @"Global\Cage.Update-" + updateKey))
+    using (new Mutex(false, @"Global\NativeCage.Update-" + updateKey))
     {
         Check(UpdateInstaller.InstallationInProgress(updateTarget, false), "App could start while its update transaction was open");
         Check(!UpdateInstaller.InstallationInProgress(updateTarget, true), "updated App was blocked by its own update transaction");
         Check(!UpdateInstaller.InstallationInProgress(updateTarget + "-other", false), "another installation folder was blocked");
     }
     Check(!UpdateInstaller.InstallationInProgress(updateTarget, false), "closed update transaction still blocked startup");
-    using (new Mutex(false, @"Global\Cage.Installation"))
+    using (new Mutex(false, @"Global\NativeCage.Installation"))
         Check(!UpdateInstaller.InstallationInProgress(updateTarget, false), "an installer for another folder or account blocked startup");
     using (new Mutex(false, UpdateInstaller.FolderInstallationMutex(updateTarget)))
     {
@@ -121,7 +121,7 @@ if (OperatingSystem.IsWindows())
             using var helper = System.Diagnostics.Process.Start(start)!;
             var folderKey = helper.StandardOutput.ReadToEnd();
             helper.WaitForExit();
-            return helper.ExitCode == 0 ? @"Global\Cage.Installation-" + folderKey : "helper exit " + helper.ExitCode;
+            return helper.ExitCode == 0 ? @"Global\NativeCage.Installation-" + folderKey : "helper exit " + helper.ExitCode;
         };
         var nsisTarget = Path.Combine(Path.GetTempPath(), "Cage 安装 " + Guid.NewGuid().ToString("N"));
         var lockName = UpdateInstaller.FolderInstallationMutex(nsisTarget);
@@ -163,19 +163,19 @@ Check(Organization("C=CN, O=Example Publisher") != Organization("C=CN, O=Example
 foreach (var subject in new[] { "CN=Example Publisher", "C=CN, CN=Example Publisher", "O=Example Publisher", "C=CN, O=First, O=Second" })
     Check(Organization(subject).Length == 0, "incomplete or ambiguous publisher accepted: " + subject);
 var root = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "cage-update-policy-tests"));
-var good = Path.Combine(root, "download-abc", "Cage-setup.exe");
+var good = Path.Combine(root, "download-abc", "NativeCage-setup.exe");
 Check(UpdatePolicy.DownloadPath(good, root) == good, "private download rejected");
-foreach (var path in new[] { Path.Combine(root + "-other", "download-abc", "Cage-setup.exe"), Path.Combine(root, "verified-abc", "Cage-setup.exe"), Path.Combine(root, "download-abc", "nested", "Cage-setup.exe"), Path.Combine(root, "download-abc", "Cage.exe") })
+foreach (var path in new[] { Path.Combine(root + "-other", "download-abc", "NativeCage-setup.exe"), Path.Combine(root, "verified-abc", "NativeCage-setup.exe"), Path.Combine(root, "download-abc", "nested", "NativeCage-setup.exe"), Path.Combine(root, "download-abc", "NativeCage.exe") })
     Reject(() => UpdatePolicy.DownloadPath(path, root), "untrusted download path accepted: " + path);
 Console.WriteLine($"Windows update/bridge policy: {assertions} assertions passed.");
 
 var integration = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(), "cage-recovery-" + Guid.NewGuid());
 Directory.CreateDirectory(integration);
-var savedProfile = Environment.GetEnvironmentVariable("CLAUDE_CAGE_CONFIG");
+var savedProfile = Environment.GetEnvironmentVariable("NATIVECAGE_CONFIG");
 try
 {
     var selectedProfile = Path.Combine(integration, "selected profile", "config.json");
-    Environment.SetEnvironmentVariable("CLAUDE_CAGE_CONFIG", Path.GetRelativePath(Environment.CurrentDirectory, selectedProfile));
+    Environment.SetEnvironmentVariable("NATIVECAGE_CONFIG", Path.GetRelativePath(Environment.CurrentDirectory, selectedProfile));
     var backup = Path.Combine(integration, "old application");
     var candidate = Path.Combine(integration, "new application");
     void InstallFixture(string app, bool broken)
@@ -183,7 +183,7 @@ try
         var resources = Path.Combine(app, "resources"); Directory.CreateDirectory(resources);
         foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory))
             File.Copy(file, Path.Combine(resources, Path.GetFileName(file)));
-        var controller = Path.Combine(resources, "cage.exe");
+        var controller = Path.Combine(resources, "ncage.exe");
         File.Copy(Environment.ProcessPath!, controller, true);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(controller, File.GetUnixFileMode(Environment.ProcessPath!));
         if (broken) File.WriteAllText(Path.Combine(resources, "broken-backend"), "cannot start");
@@ -194,7 +194,7 @@ try
     Directory.CreateDirectory(Path.Combine(snapshotSource, "my-project"));
     File.WriteAllText(Path.Combine(snapshotSource, "program.txt"), "program");
     File.WriteAllText(Path.Combine(snapshotSource, "my-project", "work.txt"), "personal data");
-    File.WriteAllText(Path.Combine(snapshotSource, "Cage.install-files.json"), System.Text.Json.JsonSerializer.Serialize(new {
+    File.WriteAllText(Path.Combine(snapshotSource, "NativeCage.install-files.json"), System.Text.Json.JsonSerializer.Serialize(new {
         version = 1, files = new[] { new { path = "program.txt", sha256 = new string('a', 64) } },
     }));
     var copyTree = typeof(UpdateInstaller).GetMethod("CopyTree", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
@@ -213,20 +213,20 @@ try
     foreach (var directory in new[] { intactApp, intactBackup })
     {
         Directory.CreateDirectory(Path.Combine(directory, "resources"));
-        File.WriteAllText(Path.Combine(directory, "Cage.exe"), "original launcher");
-        File.WriteAllText(Path.Combine(directory, "Cage.install-id"), "io.github.lee-xeo.claude-cage");
-        File.WriteAllText(Path.Combine(directory, "resources", "cage.exe"), "original backend");
+        File.WriteAllText(Path.Combine(directory, "NativeCage.exe"), "original launcher");
+        File.WriteAllText(Path.Combine(directory, "NativeCage.install-id"), "io.github.rumpelpalmour757.nativecage");
+        File.WriteAllText(Path.Combine(directory, "resources", "ncage.exe"), "original backend");
     }
     Directory.CreateDirectory(Path.Combine(intactApp, "my-project"));
     File.WriteAllText(Path.Combine(intactApp, "my-project", "work.txt"), "latest personal data");
     Check(UpdateRecovery.OriginalIntact(intactApp, intactBackup), "unchanged original was sent through replacement rollback");
-    File.WriteAllText(Path.Combine(intactApp, "resources", "cage.exe"), "modified backend");
+    File.WriteAllText(Path.Combine(intactApp, "resources", "ncage.exe"), "modified backend");
     Check(!UpdateRecovery.OriginalIntact(intactApp, intactBackup), "same launcher hid a changed backend");
-    File.Copy(Path.Combine(intactBackup, "resources", "cage.exe"), Path.Combine(intactApp, "resources", "cage.exe"), true);
+    File.Copy(Path.Combine(intactBackup, "resources", "ncage.exe"), Path.Combine(intactApp, "resources", "ncage.exe"), true);
     File.WriteAllText(intactApp + ".cage-installation.json", "unresolved transaction");
     Check(!UpdateRecovery.OriginalIntact(intactApp, intactBackup), "unfinished personal-file transfer was treated as intact");
     File.Delete(intactApp + ".cage-installation.json");
-    File.Delete(Path.Combine(intactApp, "Cage.exe"));
+    File.Delete(Path.Combine(intactApp, "NativeCage.exe"));
     Check(!UpdateRecovery.OriginalIntact(intactApp, intactBackup), "missing launcher was treated as intact");
     Check(File.ReadAllText(Path.Combine(intactApp, "my-project", "work.txt")) == "latest personal data", "recovery classification changed personal data");
     var ensureComplete = typeof(UpdateInstaller).GetMethod("EnsureInstallationComplete", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
@@ -252,7 +252,7 @@ try
     Check(rejectedMissingInstallation, "updater accepted a missing installation and could restore a program-only snapshot");
     if (!OperatingSystem.IsWindows())
     {
-        File.Delete(Path.Combine(snapshotSource, "Cage.install-files.json"));
+        File.Delete(Path.Combine(snapshotSource, "NativeCage.install-files.json"));
         Directory.CreateSymbolicLink(Path.Combine(snapshotSource, "external-link"), Path.Combine(snapshotSource, "my-project"));
         var legacySnapshot = Path.Combine(integration, "legacy snapshot");
         copyTree.Invoke(null, [snapshotSource, legacySnapshot]);
@@ -275,10 +275,10 @@ try
         InstallFixture(running, false);
         foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory))
             File.Copy(file, Path.Combine(running, Path.GetFileName(file)));
-        File.Copy(Environment.ProcessPath!, Path.Combine(running, "Cage.exe"), true);
+        File.Copy(Environment.ProcessPath!, Path.Combine(running, "NativeCage.exe"), true);
         var runningRelease = Path.Combine(integration, "running release");
-        using var runningApp = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "Cage.exe"), "smoke-wait", runningRelease))!;
-        using var runningChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "resources", "cage.exe"), "smoke-wait", runningRelease))!;
+        using var runningApp = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "NativeCage.exe"), "smoke-wait", runningRelease))!;
+        using var runningChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "resources", "ncage.exe"), "smoke-wait", runningRelease))!;
         try
         {
             Check(!await UpdateRecovery.StopInstalledApps(backup), "rollback stopped an App of another installation");
@@ -287,7 +287,7 @@ try
             Check(runningApp.HasExited && !runningChild.HasExited, "rollback stopped more than the exact candidate launcher");
             var blocked = false;
             try { await UpdateRecovery.WaitForInstalledProcesses(running, TimeSpan.FromMilliseconds(500)); }
-            catch (IOException error) when (error.Message.Contains("cage.exe")) { blocked = true; }
+            catch (IOException error) when (error.Message.Contains("ncage.exe")) { blocked = true; }
             Check(blocked, "rollback continued while a candidate process still ran from the installation");
             File.WriteAllText(runningRelease, "release");
             await UpdateRecovery.WaitForInstalledProcesses(running, TimeSpan.FromSeconds(10));
@@ -306,8 +306,8 @@ try
         Directory.Move(running, detached);
         var detachedRelease = Path.Combine(integration, "detached release");
         var controllerInvoked = Path.Combine(backup, "resources", "controller-invoked");
-        using var detachedApp = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(detached, "Cage.exe"), "smoke-wait", detachedRelease))!;
-        using var detachedChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(detached, "resources", "cage.exe"), "smoke-wait", detachedRelease))!;
+        using var detachedApp = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(detached, "NativeCage.exe"), "smoke-wait", detachedRelease))!;
+        using var detachedChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(detached, "resources", "ncage.exe"), "smoke-wait", detachedRelease))!;
         try
         {
             File.Delete(controllerInvoked);
@@ -334,7 +334,7 @@ try
     var lockedFile = Path.Combine(garbage, "old.dll"); File.WriteAllText(lockedFile, "old version");
     var download = Path.Combine(integration, "download"); Directory.CreateDirectory(download);
     var marker = Path.Combine(integration, "ack.json"); File.WriteAllText(marker, "confirmed");
-    var liveApp = Path.Combine(candidate, "Cage.exe"); File.WriteAllText(liveApp, "healthy new application");
+    var liveApp = Path.Combine(candidate, "NativeCage.exe"); File.WriteAllText(liveApp, "healthy new application");
     FileStream? locked = null;
     if (OperatingSystem.IsWindows()) locked = new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.Read);
     else File.SetUnixFileMode(garbage, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -360,7 +360,7 @@ try
     try
     {
         foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory)) File.Copy(file, Path.Combine(nativeResources, Path.GetFileName(file)));
-        var executable = Path.Combine(nativeResources, "cage.exe");
+        var executable = Path.Combine(nativeResources, "ncage.exe");
         File.Copy(Environment.ProcessPath!, executable, true);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(executable, File.GetUnixFileMode(Environment.ProcessPath!));
         async Task CheckSmokeShutdown(string release, bool throughJunction)
@@ -406,9 +406,9 @@ try
             Directory.Move(nativeResources, junctionTarget);
             try
             {
-                var other = Path.Combine(integration, "other-backend", "cage.exe");
+                var other = Path.Combine(integration, "other-backend", "ncage.exe");
                 Directory.CreateDirectory(Path.GetDirectoryName(other)!);
-                File.Copy(Path.Combine(junctionTarget, "cage.exe"), other);
+                File.Copy(Path.Combine(junctionTarget, "ncage.exe"), other);
                 var mklink = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) {
                     UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
                     WorkingDirectory = AppContext.BaseDirectory,
@@ -453,6 +453,6 @@ try
     }
 }
 finally {
-    Environment.SetEnvironmentVariable("CLAUDE_CAGE_CONFIG", savedProfile);
+    Environment.SetEnvironmentVariable("NATIVECAGE_CONFIG", savedProfile);
     Directory.Delete(integration, true);
 }

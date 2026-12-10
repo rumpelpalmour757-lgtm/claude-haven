@@ -362,7 +362,7 @@ func TestServerEntryCommandQuotesPaths(t *testing.T) {
 	}
 	dir := t.TempDir()
 	executable := filepath.Join(dir, "cage ' literal")
-	if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n%s\\n%s\\n' \"$CLAUDE_CAGE_CONFIG\" \"$1\" \"$2\"\n"), 0700); err != nil {
+	if err := os.WriteFile(executable, []byte("#!/bin/sh\nprintf '%s\\n%s\\n%s\\n' \"$NATIVECAGE_CONFIG\" \"$1\" \"$2\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	p := HostProfile{Name: "test", Host: "localhost", User: "user", Auth: AuthConfig{Kind: "agent"}, Executable: executable, ConfigPath: filepath.Join(dir, "a'$(touch injected).json")}
@@ -397,7 +397,7 @@ func TestLinuxCloudEntryChecksControlBeforeRunningCage(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟旧程序的副作用，确认空配置不会产生诊断目录。
-	stub := "#!/bin/sh\nprintf '%s' \"$CLAUDE_CAGE_CONFIG\" > \"$HOME/entry-ran\"\nprintf '%s' \"$CLAUDE_CAGE_CONFIG\"\n"
+	stub := "#!/bin/sh\nprintf '%s' \"$NATIVECAGE_CONFIG\" > \"$HOME/entry-ran\"\nprintf '%s' \"$NATIVECAGE_CONFIG\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "cage"), []byte(stub), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestLinuxCloudEntryChecksControlBeforeRunningCage(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	envConfig := filepath.Join(profileDir, "env.json")
 	explicitConfig := dir + "/missing/../existing 'profile'/renamed.json"
-	t.Setenv("CLAUDE_CAGE_CONFIG", envConfig)
+	t.Setenv("NATIVECAGE_CONFIG", envConfig)
 	for _, tc := range []struct{ name, config, want string }{
 		{"empty profile", filepath.Join(dir, "fresh", "config.json"), ""},
 		{"existing with explicit path", explicitConfig, explicitConfig},
@@ -655,7 +655,7 @@ func TestWindowsEntryTreatsConfigPathAsLiteral(t *testing.T) {
 	}
 	// Simulate the installed server entry and execute the actual script using PowerShell's parser.
 	cmd := exec.Command(shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `
-function cage { [Console]::WriteLine($env:CLAUDE_CAGE_CONFIG); [Console]::WriteLine($args -join ' ') }
+function cage { [Console]::WriteLine($env:NATIVECAGE_CONFIG); [Console]::WriteLine($args -join ' ') }
 & ([ScriptBlock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($env:ENTRY_SCRIPT))))`)
 	cmd.Env = append(os.Environ(), "ENTRY_SCRIPT="+encoded)
 	output, err := cmd.CombinedOutput()

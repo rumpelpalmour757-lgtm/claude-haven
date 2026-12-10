@@ -377,7 +377,7 @@ internal static class UpdateInstaller
             throw new InvalidDataException("更新备份目录位于程序目录内，无法安全备份。请使用完整安装包手动更新。");
         UpdatePolicy.PlainPath(source); UpdatePolicy.PlainPath(target); Directory.CreateDirectory(target);
         HashSet<string>? owned = null;
-        var manifest = Path.Combine(source, "Cage.install-files.json");
+        var manifest = Path.Combine(source, "NativeCage.install-files.json");
         if (File.Exists(manifest) && (File.GetAttributes(manifest) & FileAttributes.ReparsePoint) == 0)
         {
             try
@@ -395,7 +395,7 @@ internal static class UpdateInstaller
                             throw new JsonException("Invalid installation file record");
                         paths.Add(path);
                     }
-                    if (paths.Count > 0) { paths.Add("Cage.install-files.json"); owned = paths; }
+                    if (paths.Count > 0) { paths.Add("NativeCage.install-files.json"); owned = paths; }
                 }
             }
             catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }

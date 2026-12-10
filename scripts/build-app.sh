@@ -10,7 +10,7 @@ case "$(uname -m)" in
   x86_64) native_goarch=amd64 ;;
   *) printf 'Unsupported Mac architecture: %s\n' "$(uname -m)" >&2; exit 1 ;;
 esac
-bundle_id=io.github.lee-xeo.claude-cage
+bundle_id=io.github.rumpelpalmour757.nativecage
 app_name=Cage
 if [[ "${1:-}" == --intel-macos-test ]]; then
   [[ $(uname -m) == x86_64 ]] || { echo 'Intel test packages require an Intel Mac.' >&2; exit 2; }
