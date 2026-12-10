@@ -1,9 +1,9 @@
-# Cage's Go backend, with Lima built in from third_party/. The desktop apps
+# NativeCage's Go backend, with Lima built in from third_party/. The desktop apps
 # and installers are built by scripts/ (build-app.sh, build-linux.sh,
 # build-windows.ps1), which call into these targets.
 #
-#   make              the same as make cage
-#   make cage         _output/bin/cage, the Claude Cage backend
+#   make              the same as make ncage (or make cage)
+#   make ncage        _output/bin/ncage, the NativeCage backend
 #   make cage-core    the bundled proxy core that 'make cage' leaves out
 #   make limactl      Lima's own limactl from third_party/, for debugging
 #   make test         the Go tests
@@ -48,16 +48,18 @@ GO_BUILD := CGO_ENABLED=$(CGO_ENABLED) $(GO) build -trimpath -tags $(TAGS) -ldfl
 
 .PHONY: all limactl assets test test-go check-windows test-third-party fuzz clean
 
-all: cage
+all: ncage
 
-# Claude Cage ships a separate entry point with a mandatory proxy profile.
-cage: cage-ui assets tailnet-assets
-	$(GO_BUILD) -o _output/bin/cage$(EXE) ./cmd/cage
+# NativeCage ships a separate entry point with a mandatory proxy profile.
+ncage: cage-ui assets tailnet-assets
+	$(GO_BUILD) -o _output/bin/ncage$(EXE) ./cmd/cage
 ifeq ($(GOOS),darwin)
-	codesign -f --entitlements third_party/lima/vz.entitlements -s - _output/bin/cage
+	codesign -f --entitlements third_party/lima/vz.entitlements -s - _output/bin/ncage
 endif
 	@test -f _output/bin/mihomo$(EXE) || test -f _output/proxy-core/mihomo$(EXE) || \
-	  echo "note: no bundled proxy core (mihomo) for _output/bin/cage; run 'make cage-core' before importing proxies" >&2
+	  echo "note: no bundled proxy core (mihomo) for _output/bin/ncage; run 'make cage-core' before importing proxies" >&2
+
+cage: ncage
 
 # The bundled Mihomo core, which cage finds in _output/proxy-core/ beside
 # _output/bin/. Release scripts fetch it themselves; this is for running a
@@ -77,7 +79,7 @@ cage-ui:
 	npm --prefix ui ci --no-audit --no-fund
 	npm run --prefix ui build
 
-.PHONY: cage cage-ui cage-core cage-windows package-windows cage-linux package-linux check-linux
+.PHONY: ncage cage cage-ui cage-core cage-windows package-windows cage-linux package-linux check-linux
 cage-linux:
 	bash scripts/build-linux.sh
 

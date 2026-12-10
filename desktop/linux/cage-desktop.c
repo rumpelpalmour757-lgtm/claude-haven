@@ -140,7 +140,7 @@ static void diagnostic_event(const char *message) {
     if (!app.backend || !app.profile) return;
     GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
     sanitize_child_media_env(launcher);
-    g_subprocess_launcher_setenv(launcher, "CLAUDE_CAGE_CONFIG", app.profile, TRUE);
+    g_subprocess_launcher_setenv(launcher, "NATIVECAGE_CONFIG", app.profile, TRUE);
     GSubprocess *process = g_subprocess_launcher_spawn(launcher, NULL, app.backend, "diagnostic-event", NULL);
     g_object_unref(launcher);
     if (!process) return;
@@ -230,7 +230,7 @@ static Command *backend_arguments_limited(const char *const *args, guint seconds
     GError *error = NULL;
     GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
     sanitize_child_media_env(launcher);
-    g_subprocess_launcher_setenv(launcher, "CLAUDE_CAGE_CONFIG", app.profile, TRUE);
+    g_subprocess_launcher_setenv(launcher, "NATIVECAGE_CONFIG", app.profile, TRUE);
     if (g_strcmp0(args[1], "desktop") == 0) {
         char owner[32];
         g_snprintf(owner, sizeof(owner), "%ld", (long)getpid());
@@ -545,14 +545,14 @@ static void notification_send(WebKitScriptMessageReply *reply, JSCContext *conte
     g_variant_builder_add(&actions, "s", "default");
     g_variant_builder_add(&actions, "s", "Cage");
     g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
-    g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string("io.github.lee_xeo.Cage"));
+    g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string("io.github.rumpelpalmour757.NativeCage"));
     if (sound) g_variant_builder_add(&hints, "{sv}", "sound-name", g_variant_new_string("message-new-instant"));
     else g_variant_builder_add(&hints, "{sv}", "suppress-sound", g_variant_new_boolean(TRUE));
     NotificationSend *send = g_new0(NotificationSend, 1);
     send->pending = pending_reply(reply, context);
     send->target = g_strdup_printf("%s\n%s", terminal_id, connection_id);
     g_dbus_connection_call(bus, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME, "Notify",
-        g_variant_new("(susssasa{sv}i)", "Cage", 0, "io.github.lee_xeo.Cage", title, body, &actions, &hints, -1),
+        g_variant_new("(susssasa{sv}i)", "Cage", 0, "io.github.rumpelpalmour757.NativeCage", title, body, &actions, &hints, -1),
         G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, notification_sent, send);
 }
 static void language_refreshed(JsonObject *object, const GError *error, gpointer data) {
@@ -627,7 +627,7 @@ static void update_check(WebKitScriptMessageReply *reply, JSCContext *context) {
     const char *args[] = {app.backend, "app-update", "check", NULL};
     GSubprocessLauncher *launcher = g_subprocess_launcher_new(G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
     sanitize_child_media_env(launcher);
-    g_subprocess_launcher_setenv(launcher, "CLAUDE_CAGE_CONFIG", app.profile, TRUE);
+    g_subprocess_launcher_setenv(launcher, "NATIVECAGE_CONFIG", app.profile, TRUE);
     GSubprocess *process = update_checking ? NULL : g_subprocess_launcher_spawnv(launcher, args, NULL);
     g_object_unref(launcher);
     if (!process) { reply_update_state(reply, context); return; }
@@ -1787,7 +1787,7 @@ static void create_window(void) {
     gtk_window_set_title(GTK_WINDOW(app.window), "Cage");
     gtk_window_set_default_size(GTK_WINDOW(app.window), 1280, 850);
     gtk_widget_set_size_request(app.window, 820, 580);
-    gtk_window_set_icon_name(GTK_WINDOW(app.window), "io.github.lee_xeo.Cage");
+    gtk_window_set_icon_name(GTK_WINDOW(app.window), "io.github.rumpelpalmour757.NativeCage");
     g_signal_connect(app.window, "delete-event", G_CALLBACK(close_window), NULL);
     g_signal_connect(app.window, "window-state-event", G_CALLBACK(visibility_changed), NULL);
     g_signal_connect(app.window, "map-event", G_CALLBACK(visibility_changed), NULL);
@@ -1917,7 +1917,7 @@ static int self_test(void) {
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--self-test")) return self_test();
     if (argc == 2 && !strcmp(argv[1], "--version")) { g_print("Cage %s\n", CAGE_VERSION); return 0; }
-    if (argc == 3 && !strcmp(argv[1], "--smoke-test") && g_path_is_absolute(argv[2]) && g_getenv("CLAUDE_CAGE_CONFIG")) {
+    if (argc == 3 && !strcmp(argv[1], "--smoke-test") && g_path_is_absolute(argv[2]) && g_getenv("NATIVECAGE_CONFIG")) {
         app.smoke_output = g_strdup(argv[2]); app.result = 1;
         app.storage_phase = g_getenv("CAGE_SMOKE_STORAGE_PHASE");
         app.storage_marker = g_getenv("CAGE_SMOKE_STORAGE_MARKER");
@@ -1934,11 +1934,11 @@ int main(int argc, char **argv) {
     app.backend = g_build_filename(directory, "cage", NULL);
     g_free(directory); g_free(executable);
     if (!g_file_test(app.backend, G_FILE_TEST_IS_EXECUTABLE)) { g_printerr("安装目录缺少 Cage 后台，请重新安装。\n"); return 1; }
-    const char *configured = g_getenv("CLAUDE_CAGE_CONFIG");
+    const char *configured = g_getenv("NATIVECAGE_CONFIG");
     app.profile = configured && *configured ? g_canonicalize_filename(configured, NULL)
-        : CAGE_CLIENT_ONLY ? g_build_filename(g_get_home_dir(), ".claude-cage", "client", "config.json", NULL)
-        : g_build_filename(g_get_home_dir(), ".claude-cage", "config.json", NULL);
-    g_setenv("CLAUDE_CAGE_CONFIG", app.profile, TRUE);
+        : CAGE_CLIENT_ONLY ? g_build_filename(g_get_home_dir(), ".nativecage", "client", "config.json", NULL)
+        : g_build_filename(g_get_home_dir(), ".nativecage", "config.json", NULL);
+    g_setenv("NATIVECAGE_CONFIG", app.profile, TRUE);
     load_language();
     g_log_set_default_handler(diagnostic_glib, NULL);
     if (!prepare_web_storage()) {
@@ -1948,7 +1948,7 @@ int main(int argc, char **argv) {
     app.media_plugins_isolated = media_plugins_isolate(app.web_cache, media_plugins_system_dirs);
     app.dmabuf_default_set = media_plugins_disable_dmabuf_default("");
     char *hash = g_compute_checksum_for_string(G_CHECKSUM_SHA256, app.profile, -1);
-    char *id = g_strdup_printf("app.cage.desktop.p%.24s", hash);
+    char *id = g_strdup_printf("app.nativecage.desktop.p%.24s", hash);
     app.application = gtk_application_new(id, G_APPLICATION_FLAGS_NONE);
     g_free(hash); g_free(id);
     g_signal_connect(app.application, "activate", G_CALLBACK(activate), NULL);

@@ -10,7 +10,9 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-const Repository = "Lee-xeo/Claude-Cage"
+// Repository is intentionally left empty for local standalone builds until a
+// dedicated release repository is bound.
+const Repository = ""
 const ReleasesURL = "https://api.github.com/repos/" + Repository + "/releases?per_page=100"
 
 // Releases must stay below the limit of every published App that still updates
@@ -39,22 +41,25 @@ type Candidate struct {
 func archiveName(version, goos, goarch string) (string, error) {
 	switch {
 	case goos == "darwin" && goarch == "arm64":
-		return "Cage-" + version + "-macos-arm64.dmg", nil
+		return "NativeCage-" + version + "-macos-arm64.dmg", nil
 	case goos == "darwin" && goarch == "amd64":
-		return "Cage-" + version + "-macos-amd64.dmg", nil
+		return "NativeCage-" + version + "-macos-amd64.dmg", nil
 	case goos == "windows" && goarch == "amd64":
-		return "Cage-" + version + "-windows-amd64-setup.exe", nil
+		return "NativeCage-" + version + "-windows-amd64-setup.exe", nil
 	// Linux uses the Debian package manager to install this asset.
 	case goos == "linux" && goarch == "amd64":
-		return "Cage-" + version + "-linux-amd64.deb", nil
+		return "NativeCage-" + version + "-linux-amd64.deb", nil
 	case goos == "android" && goarch == "arm64":
-		return "Cage-" + version + "-android-arm64.apk", nil
+		return "NativeCage-" + version + "-android-arm64.apk", nil
 	default:
-		return "", errors.New("此平台尚无 Cage 应用内更新发行包")
+		return "", errors.New("此平台尚无 NativeCage 应用内更新发行包")
 	}
 }
 
 func Select(releases []Release, current, goos, goarch string) (*Candidate, error) {
+	if Repository == "" {
+		return nil, nil
+	}
 	if _, err := archiveName(current, goos, goarch); err != nil {
 		return nil, err
 	}

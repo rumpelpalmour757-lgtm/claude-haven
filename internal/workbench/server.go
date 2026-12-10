@@ -41,7 +41,7 @@ import (
 //go:embed web/*
 var assets embed.FS
 
-const cookieName = "cage_session"
+const cookieName = "nativecage_session"
 
 type controlFile struct {
 	Port       int                `json:"port"`

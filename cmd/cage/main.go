@@ -35,63 +35,63 @@ import (
 	"syscall"
 )
 
-const help = `Claude Cage — local isolated Claude development
+const help = `NativeCage — local isolated multi-environment & Claude development
 
-cage               Show this command overview
-cage claude [args...]   Run Claude Code with the default account in the current
+ncage               Show this command overview
+ncage claude [args...]   Run Claude Code with the default account in the current
                    project. Pass Claude prompts, options and subcommands directly.
-                   git diff | cage claude -p "Review this diff" --output-format json
+                   git diff | ncage claude -p "Review this diff" --output-format json
                    --cage-close-on-disconnect, given first, ends this interactive
                    session when the terminal disconnects instead of keeping it
                    for the workbench
-cage <name> [args...]   Use the named Cage account for this invocation.
-                   Example: cage sarah -p "Review this project"
+ncage <name> [args...]   Use the named NativeCage account for this invocation.
+                   Example: ncage sarah -p "Review this project"
                    Project invocations share the current folder automatically.
-cage start         Start Cage in the background and wait for its local environment
+ncage start         Start NativeCage in the background and wait for its local environment
                    --reset re-clones the VM; files and logins on its disk are lost
-cage status        Show the state of the background service and the environment
-cage account list  Show account numbers, stable IDs, names, Claude emails and status
-cage account use SELECTOR|auto    Select a default CLI account or use workbench scheduling
-cage account run SELECTOR [--] ARGS   Use an account just for this invocation
-cage account rename SELECTOR NAME     Change the local name used by cage <name>
-cage restart       Restart the local Cage service and environment using the existing disk
+ncage status        Show the state of the background service and the environment
+ncage account list  Show account numbers, stable IDs, names, Claude emails and status
+ncage account use SELECTOR|auto    Select a default CLI account or use workbench scheduling
+ncage account run SELECTOR [--] ARGS   Use an account just for this invocation
+ncage account rename SELECTOR NAME     Change the local name used by ncage <name>
+ncage restart       Restart the local NativeCage service and environment using the existing disk
                    Running tasks are interrupted.
-cage update [--check] [--yes]   Update the installed Cage application
+ncage update [--check] [--yes]   Update the installed NativeCage application
                    --check only checks for a release. --yes confirms installation.
-                   Save your work and run cage stop yourself if the environment is in use.
-cage update-tools  Update the tools installed inside the environment
-cage install-cli   Install the terminal command for this user
-cage desktop       Open the unified Cage workbench (desktop launcher)
-cage agent         Discover and use the versioned, JSON-only external Agent interface
-cage serve         Run the private localhost control service in the foreground
-cage server-entry --json  Issue a private SSH remote connection entry
-cage container-configure --json  Configure a Linux container from JSON stdin
-cage init          Create a private profile; add and select nodes in Cage settings
-cage check         Verify proxy transport (no VM required)
-cage guest-os --json  Check host prerequisites for a same-system guest
-cage proxy-start   Start Cage's bundled proxy core with the applied node
-cage proxy-stop    Stop Cage's core and close external networking
-cage setup         Build the isolated base VM through the specified proxy
-cage up            Open or bring forward the Cage desktop window
-cage login         Sign in to your Claude account in Cage's browser for Claude Code
+                   Save your work and run ncage stop yourself if the environment is in use.
+ncage update-tools  Update the tools installed inside the environment
+ncage install-cli   Install the terminal command (ncage) for this user
+ncage desktop       Open the unified NativeCage workbench (desktop launcher)
+ncage agent         Discover and use the versioned, JSON-only external Agent interface
+ncage serve         Run the private localhost control service in the foreground
+ncage server-entry --json  Issue a private SSH remote connection entry
+ncage container-configure --json  Configure a Linux container from JSON stdin
+ncage init          Create a private profile; add and select nodes in NativeCage settings
+ncage check         Verify proxy transport (no VM required)
+ncage guest-os --json  Check host prerequisites for a same-system guest
+ncage proxy-start   Start NativeCage's bundled proxy core with the applied node
+ncage proxy-stop    Stop NativeCage's core and close external networking
+ncage setup         Build the isolated base VM through the specified proxy
+ncage up            Open or bring forward the NativeCage desktop window
+ncage login         Sign in to your Claude account in NativeCage's browser for Claude Code
                    --reset re-clones the VM before Claude sign-in; files and logins on its disk are lost
-cage access        Inspect legacy viewer credentials (diagnostics only)
-cage shell         Open a shell in the shared environment
-cage run COMMAND   Execute a command in the shared environment: from the current
+ncage access        Inspect legacy viewer credentials (diagnostics only)
+ncage shell         Open a shell in the shared environment
+ncage run COMMAND   Execute a command in the shared environment: from the current
                    directory's place when it is in a shared project, otherwise
                    from the environment directory (with a notice on stderr).
                    --here requires the current directory (asks before sharing
                    it on a terminal, fails otherwise); --workdir DIR runs from
                    DIR in the environment
-cage stop          Stop the local environment, its tasks, proxy and background service
-cage list          List this cage profile's VMs
-cage doctor        Diagnose the VM
-cage diagnostics --json PATH.zip   Export a redacted diagnostic bundle
-cage version       Print this build's version. --min VERSION fails if older
-cage licenses      Print third-party license notices
+ncage stop          Stop the local environment, its tasks, proxy and background service
+ncage list          List this NativeCage profile's VMs
+ncage doctor        Diagnose the VM
+ncage diagnostics --json PATH.zip   Export a redacted diagnostic bundle
+ncage version       Print this build's version. --min VERSION fails if older
+ncage licenses      Print third-party license notices
 
-Configuration: ~/.claude-cage/config.json (override CLAUDE_CAGE_CONFIG).
-Each configuration directory is an independent cage profile.
+Configuration: ~/.nativecage/config.json (override NATIVECAGE_CONFIG).
+Each configuration directory is an independent NativeCage profile.
 Project commands share their current folder. Management commands do not.
 `
 
@@ -120,10 +120,10 @@ func run() int {
 		os.Unsetenv(name)
 	}
 	// The shared commands otherwise name agent-vm and suggest its installer.
-	cli.Command = "claude-cage"
-	cli.UpdateHint = "run 'cage update' to update Cage"
+	cli.Command = "ncage"
+	cli.UpdateHint = "run 'ncage update' to update NativeCage"
 	// --reset deletes the environment's disk with the user's files and logins.
-	cli.StaleBaseHint = "提示：Cage 的基础镜像比当前环境新。当前环境的磁盘会保留，不需要重建；请在 Cage 的“设置 > 环境与恢复”中更新环境组件或环境工具，也可以运行 cage update-tools。"
+	cli.StaleBaseHint = "提示：NativeCage 的基础镜像比当前环境新。当前环境的磁盘会保留，不需要重建；请在 NativeCage 的“设置 > 环境与恢复”中更新环境组件或环境工具，也可以运行 ncage update-tools。"
 	args, namedAccount, err := cageArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -204,7 +204,7 @@ func run() int {
 	path := os.Getenv(cage.ConfigEnv)
 	if path == "" {
 		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, ".claude-cage", "config.json")
+		path = filepath.Join(home, ".nativecage", "config.json")
 	}
 	path, err = filepath.Abs(path)
 	if err != nil {

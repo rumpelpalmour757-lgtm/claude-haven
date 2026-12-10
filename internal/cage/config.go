@@ -18,7 +18,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 )
 
-const ConfigEnv = "CLAUDE_CAGE_CONFIG"
+const ConfigEnv = "NATIVECAGE_CONFIG"
 
 type Config struct {
 	GuestProfile    *guestprofile.Profile `json:"-"`

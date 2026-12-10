@@ -28,7 +28,7 @@ internal static class CliUpdatePipe
 
     internal static async Task<int> Connect(string key, UpdateProcess? terminal, Stream input, Stream output)
     {
-        using var pipe = new NamedPipeClientStream(".", "Cage-Update-" + key, PipeDirection.InOut,
+        using var pipe = new NamedPipeClientStream(".", "NativeCage-Update-" + key, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try { await pipe.ConnectAsync(3000); }
         catch (TimeoutException) { return await CliUpdate.Failure(output, "另一个 Cage 正在更新或尚未准备就绪，请稍后重试"); }
@@ -61,7 +61,7 @@ internal static class CliUpdatePipe
     {
         while (!lifetime.IsCancellationRequested)
         {
-            using var pipe = new NamedPipeServerStream("Cage-Update-" + key, PipeDirection.InOut, 1,
+            using var pipe = new NamedPipeServerStream("NativeCage-Update-" + key, PipeDirection.InOut, 1,
                 PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
             try
             {

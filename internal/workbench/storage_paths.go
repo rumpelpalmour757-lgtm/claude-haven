@@ -61,7 +61,12 @@ func validateHostProjectData(root, profile string) error {
 	if err != nil {
 		return err
 	}
-	defaultProfile := filepath.Join(home, ".claude-cage")
+	defaultProfile := filepath.Join(home, ".nativecage")
+	// Also protect any co-installed ~/.claude-cage profile from being shared into guests.
+	legacyProfile := filepath.Join(home, ".claude-cage")
+	if cage.StoragePathsOverlap(root, legacyProfile) {
+		return errors.New("NativeCage 配置、环境存储及备份不能共享")
+	}
 	// Independent profiles also protect disks and backups of the default workload.
 	if !paths.Equal(profile, defaultProfile) {
 		private, err := privateProjectDirectories(defaultProfile)

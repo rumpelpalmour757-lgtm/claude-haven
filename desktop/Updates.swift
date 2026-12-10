@@ -3,7 +3,7 @@ import CryptoKit
 import Security
 import Darwin
 
-let cageUpdateBundleID = "io.github.lee-xeo.claude-cage"
+let cageUpdateBundleID = "io.github.rumpelpalmour757.nativecage"
 // Pinned official Apple Developer ID Team for eligible unsigned source builds
 // upgrading in-place to the official signed release. Signed installs always
 // pin strictly to their own running Team ID.
@@ -13,21 +13,21 @@ enum CageProfile {
     static var clientOnly: Bool { Bundle.main.object(forInfoDictionaryKey: "CageClientOnly") as? Bool == true }
     static var intelMacTest: Bool { Bundle.main.bundleIdentifier == cageUpdateBundleID + ".intel-macos-test" }
     static func configURL() -> URL {
-        if let path = ProcessInfo.processInfo.environment["CLAUDE_CAGE_CONFIG"], !path.isEmpty {
+        if let path = ProcessInfo.processInfo.environment["NATIVECAGE_CONFIG"], !path.isEmpty {
             return URL(fileURLWithPath: path).standardizedFileURL
         }
         if intelMacTest {
-            return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude-cage-intel-test/config.json")
+            return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".nativecage-intel-test/config.json")
         }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(clientOnly ? ".claude-cage/client/config.json" : ".claude-cage/config.json")
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(clientOnly ? ".nativecage/client/config.json" : ".nativecage/config.json")
     }
 
     // Every helper and relaunched app inherits the same absolute profile, even
     // when its working directory differs from the original launch directory.
-    static func pinEnvironment() { setenv("CLAUDE_CAGE_CONFIG", configURL().path, 1) }
+    static func pinEnvironment() { setenv("NATIVECAGE_CONFIG", configURL().path, 1) }
 
     static func relaunchEnvironment() -> [String: String] {
-        var selected = ["CLAUDE_CAGE_CONFIG": configURL().path]
+        var selected = ["NATIVECAGE_CONFIG": configURL().path]
         for key in ["HOME", "CFFIXED_USER_HOME"] {
             if let value = ProcessInfo.processInfo.environment[key], value.hasPrefix("/") { selected[key] = value }
         }

@@ -41,14 +41,14 @@ func windowsApplicationDataDirectory(app, platform string) string {
 	if platform != "windows" {
 		return ""
 	}
-	marker, err := os.ReadFile(filepath.Join(app, "Cage.install-id"))
-	if err != nil || string(marker) != "io.github.lee-xeo.claude-cage" {
+	marker, err := os.ReadFile(filepath.Join(app, "NativeCage.install-id"))
+	if err != nil || string(marker) != "io.github.rumpelpalmour757.nativecage" {
 		return ""
 	}
-	if info, err := os.Stat(filepath.Join(app, "Cage.exe")); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(filepath.Join(app, "NativeCage.exe")); err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
-	return filepath.Join(app, "CageData")
+	return filepath.Join(app, "NativeCageData")
 }
 
 func windowsInitialStorageExcludedRoots() []string {

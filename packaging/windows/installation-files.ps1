@@ -45,8 +45,8 @@ if ($Operation -eq 'lock-key') {
     [Console]::Out.Write([BitConverter]::ToString($hash).Replace('-', ''))
     exit 0
 }
-$manifestName = 'Cage.install-files.json'
-$identityName = 'Cage.install-id'
+$manifestName = 'NativeCage.install-files.json'
+$identityName = 'NativeCage.install-id'
 
 function Read-FileManifest([string]$Path) {
     $files = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)

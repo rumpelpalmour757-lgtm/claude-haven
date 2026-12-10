@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   readiness:
-    if: github.repository == 'Lee-xeo/Claude-Cage' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: cage-release

@@ -47,14 +47,14 @@ internal static class SingleInstance
     // Named object the running instance keeps open to say which desktop its
     // window is on. Object names are case-insensitive, and so is this one.
     internal static string DesktopMarker(string key, string desktop) =>
-        @"Local\Cage-" + key + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(desktop.ToUpperInvariant())))[..16];
+        @"Local\NativeCage-" + key + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(desktop.ToUpperInvariant())))[..16];
 
     // What a launch that found another instance asks of it.
     internal static byte Request(bool instanceOnThisDesktop) => instanceOnThisDesktop ? Wake : HandOver;
 
     internal static void Signal(string key, byte request)
     {
-        using var client = new NamedPipeClientStream(".", "Cage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly);
+        using var client = new NamedPipeClientStream(".", "NativeCage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly);
         client.Connect(3000);
         // Only the process the user just started may bring another to the front.
         if (request == Wake && CliUpdatePipe.GetNamedPipeServerProcessId(client.SafePipeHandle, out int server))
@@ -68,7 +68,7 @@ internal static class SingleInstance
         {
             try
             {
-                await using var pipe = new NamedPipeServerStream("Cage-" + key, PipeDirection.In, 1,
+                await using var pipe = new NamedPipeServerStream("NativeCage-" + key, PipeDirection.In, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(lifetime);
                 var data = new byte[1];

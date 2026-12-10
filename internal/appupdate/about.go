@@ -85,6 +85,9 @@ func validCommit(s string) bool {
 }
 
 func checkSource(ctx context.Context, client *http.Client, current string) CheckItem {
+	if repository == "" {
+		return CheckItem{Status: "unconfigured"}
+	}
 	var latest struct {
 		SHA string `json:"sha"`
 	}
@@ -130,6 +133,9 @@ func checkSource(ctx context.Context, client *http.Client, current string) Check
 }
 
 func checkPublishedRelease(ctx context.Context, client *http.Client, current string) CheckItem {
+	if repository == "" {
+		return CheckItem{Status: "unconfigured"}
+	}
 	var releases []release
 	if err := metadata(ctx, client, releasesURL, &releases); err != nil {
 		return checkFailure(err)

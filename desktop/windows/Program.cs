@@ -19,7 +19,7 @@ internal static class Program
             try
             {
                 var profileKey = InstanceKey();
-                using var cliMutex = new Mutex(true, @"Local\Cage-" + profileKey, out bool ownsDesktop);
+                using var cliMutex = new Mutex(true, @"Local\NativeCage-" + profileKey, out bool ownsDesktop);
                 return CliUpdatePipe.Start(profileKey, ownsDesktop).GetAwaiter().GetResult();
             }
             catch (Exception error) { return CliUpdate.Failure(Console.OpenStandardOutput(), error.Message).GetAwaiter().GetResult(); }
@@ -55,11 +55,11 @@ internal static class Program
         if (RuntimeInformation.ProcessArchitecture != architecture || Environment.OSVersion.Version.Build < minimumBuild)
         {
             if (SmokeOutput == null)
-                MessageBox.Show(InterfaceLanguage.Text("Cage 需要匹配的原生 Windows 架构。x64 需要 Windows 10 22H2 或更高版本，ARM64 需要 Windows 11 24H2 或更高版本。"), "Cage");
+                MessageBox.Show(InterfaceLanguage.Text("NativeCage 需要匹配的原生 Windows 架构。x64 需要 Windows 10 22H2 或更高版本，ARM64 需要 Windows 11 24H2 或更高版本。"), "NativeCage");
             return 1;
         }
         var key = InstanceKey();
-        using var mutex = new Mutex(true, @"Local\Cage-" + key, out var owner);
+        using var mutex = new Mutex(true, @"Local\NativeCage-" + key, out var owner);
         var desktopMarker = SingleInstance.DesktopMarker(key, SingleInstance.CurrentDesktop());
         if (!owner)
         {
@@ -75,16 +75,16 @@ internal static class Program
                     // mutex then passes to this launch, which opens here.
                     try { owner = mutex.WaitOne(TimeSpan.FromSeconds(15)); }
                     catch (AbandonedMutexException) { owner = true; }
-                    if (!owner) MessageBox.Show(InterfaceLanguage.Text("Cage 已在运行，但窗口暂时无法唤起。请从任务栏打开 Cage。"), "Cage");
+                    if (!owner) MessageBox.Show(InterfaceLanguage.Text("NativeCage 已在运行，但窗口暂时无法唤起。请从任务栏打开 NativeCage。"), "NativeCage");
                 }
             }
             // CurrentUserOnly rejects a pipe whose owner is the other elevation's
             // default owner (the user or Administrators) with UnauthorizedAccessException.
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                MessageBox.Show(InterfaceLanguage.Text("Cage 已在运行，但窗口暂时无法唤起。请从任务栏打开 Cage。"), "Cage");
+                MessageBox.Show(InterfaceLanguage.Text("NativeCage 已在运行，但窗口暂时无法唤起。请从任务栏打开 NativeCage。"), "NativeCage");
             }
-            catch (TimeoutException) { MessageBox.Show(InterfaceLanguage.Text("Cage 正在启动，请稍候。"), "Cage"); }
+            catch (TimeoutException) { MessageBox.Show(InterfaceLanguage.Text("NativeCage 正在启动，请稍候。"), "NativeCage"); }
             if (!owner) return 0;
         }
         // Held, never locked: its existence tells a later launch that this

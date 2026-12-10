@@ -243,7 +243,7 @@ function Wait-WindowsWorkbenchFiles {
     # The log relay can outlive the controller's profile lock. Wait for the
     # isolated build's executable images to be released before moving them.
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
-    foreach ($relative in @('Cage.exe', 'resources/cage.exe')) {
+    foreach ($relative in @('NativeCage.exe', 'resources/ncage.exe')) {
         $file = Join-Path $AppDirectory $relative
         while ($true) {
             try {
@@ -267,10 +267,10 @@ function Assert-WindowsWorkbench {
     New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
     $report = Join-Path $testRoot 'smoke.json'
     $profile = Join-Path $testRoot 'profile'
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'Cage.exe'))
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'NativeCage.exe'))
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $AppDirectory
-    $start.Environment['CLAUDE_CAGE_CONFIG'] = Join-Path $profile 'config.json'
+    $start.Environment['NATIVECAGE_CONFIG'] = Join-Path $profile 'config.json'
     $start.ArgumentList.Add('--smoke-test')
     $start.ArgumentList.Add($report)
     $window = [Diagnostics.Process]::Start($start)
@@ -289,12 +289,12 @@ function Assert-WindowsWorkbench {
             # Close only this test's authenticated controller. Killing every
             # cage.exe could terminate another installed application or VM.
             try {
-                $cleanup = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'resources/cage.exe'))
+                $cleanup = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'resources/ncage.exe'))
                 $cleanup.UseShellExecute = $false
                 $cleanup.CreateNoWindow = $true
                 $cleanup.RedirectStandardOutput = $true
                 $cleanup.RedirectStandardError = $true
-                $cleanup.Environment['CLAUDE_CAGE_CONFIG'] = Join-Path $profile 'config.json'
+                $cleanup.Environment['NATIVECAGE_CONFIG'] = Join-Path $profile 'config.json'
                 $cleanup.ArgumentList.Add('prepare-update'); $cleanup.ArgumentList.Add('--json')
                 $controller = [Diagnostics.Process]::Start($cleanup)
                 try {

@@ -113,7 +113,7 @@ func Socket(profile string) string {
 		return filepath.Join(Dir(profile), "control.sock")
 	}
 	h := sha256.Sum256([]byte(filepath.Clean(profile)))
-	return filepath.Join("/tmp", fmt.Sprintf("cage-proxy-%d-%x", os.Getuid(), h[:8]), "control.sock")
+	return filepath.Join("/tmp", fmt.Sprintf("nativecage-proxy-%d-%x", os.Getuid(), h[:8]), "control.sock")
 }
 
 var windowsSockets sync.Map
@@ -141,7 +141,7 @@ func windowsSocket(profile string, create bool) (string, error) {
 // legacyWindowsSocket is where versions before #484 placed the socket.
 func legacyWindowsSocket(profile string) string {
 	h := sha256.Sum256([]byte(filepath.Clean(profile)))
-	return filepath.Join(os.TempDir(), fmt.Sprintf("cage-proxy-%x", h[:8]), "control.sock")
+	return filepath.Join(os.TempDir(), fmt.Sprintf("nativecage-proxy-%x", h[:8]), "control.sock")
 }
 func Load(profile string) (Store, error) {
 	b, missing, err := readStore(profile)

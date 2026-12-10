@@ -25,7 +25,7 @@ func installTerminalCommand() int {
 		return fail(err)
 	}
 	bin := filepath.Join(home, ".local", "bin")
-	if existing, err := exec.LookPath("cage"); err == nil {
+	if existing, err := exec.LookPath("ncage"); err == nil {
 		target, _ := filepath.EvalSymlinks(existing)
 		if target != exe {
 			return fail(fmt.Errorf("已有同名命令 %s，未覆盖", existing))
@@ -36,7 +36,7 @@ func installTerminalCommand() int {
 	if err = os.MkdirAll(bin, 0755); err != nil {
 		return fail(err)
 	}
-	name := filepath.Join(bin, "cage")
+	name := filepath.Join(bin, "ncage")
 	if err = os.Symlink(exe, name); err != nil {
 		target, readErr := os.Readlink(name)
 		if !errors.Is(err, os.ErrExist) || readErr != nil {
@@ -107,6 +107,6 @@ func installTerminalCommand() int {
 			return fail(err)
 		}
 	}
-	fmt.Println("重新打开登录终端后即可使用 cage。")
+	fmt.Println("重新打开登录终端后即可使用 ncage。")
 	return 0
 }

@@ -23,10 +23,10 @@ func installTerminalCommand() int {
 		return fail(err)
 	}
 	root := filepath.Dir(filepath.Dir(exe))
-	if _, err := os.Stat(filepath.Join(root, "Cage.exe")); err != nil || !strings.EqualFold(filepath.Base(filepath.Dir(exe)), "resources") {
-		return fail(fmt.Errorf("请使用完整 Cage 应用 resources 目录中的 cage.exe 安装终端命令"))
+	if _, err := os.Stat(filepath.Join(root, "NativeCage.exe")); err != nil || !strings.EqualFold(filepath.Base(filepath.Dir(exe)), "resources") {
+		return fail(fmt.Errorf("请使用完整 NativeCage 应用 resources 目录中的 ncage.exe 安装终端命令"))
 	}
-	script, err := os.CreateTemp("", "cage-terminal-*.ps1")
+	script, err := os.CreateTemp("", "nativecage-terminal-*.ps1")
 	if err != nil {
 		return fail(err)
 	}
@@ -51,6 +51,6 @@ func installTerminalCommand() int {
 	environment, _ := windows.UTF16PtrFromString("Environment")
 	send := windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
 	_, _, _ = send.Call(0xffff, 0x001a, 0, uintptr(unsafe.Pointer(environment)), 2, 3000, 0)
-	fmt.Println("已注册 Cage 终端命令，重新打开终端即可使用。")
+	fmt.Println("已注册 NativeCage 终端命令（ncage），重新打开终端即可使用。")
 	return 0
 }

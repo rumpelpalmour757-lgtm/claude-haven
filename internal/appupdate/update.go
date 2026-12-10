@@ -74,9 +74,13 @@ func Check(ctx context.Context, configPath string) (State, error) {
 }
 
 func checkRelease(ctx context.Context, client *http.Client) (State, *candidate, error) {
+	state := State{CurrentVersion: version.Version}
+	if repository == "" {
+		state.Phase, state.Message = "current", "本地独立构建尚未绑定远端更新仓库"
+		return state, nil, nil
+	}
 	metadata, cancel := context.WithTimeout(ctx, metadataTimeout)
 	defer cancel()
-	state := State{CurrentVersion: version.Version}
 	release, err := findRelease(metadata, client, version.Version)
 	if err != nil {
 		state.fail(err)
@@ -134,9 +138,9 @@ func Run(configPath string, args []string, output io.Writer) int {
 	if runtime.GOOS == "linux" {
 		return fail(errors.New("Linux 版本使用系统安装包更新，请从发布页面下载新版 .deb"))
 	}
-	localName := "Cage.dmg"
+	localName := "NativeCage.dmg"
 	if runtime.GOOS == "windows" {
-		localName = "Cage-setup.exe"
+		localName = "NativeCage-setup.exe"
 	}
 	state, err = fetchArchive(ctx, client, configPath, *c, localName, state, func(next State) { _ = enc.Encode(next) })
 	if err != nil {
@@ -208,7 +212,7 @@ func managedClient(ctx context.Context, configPath string) (*http.Client, error)
 }
 
 func allowedURL(u *url.URL, redirect bool) bool {
-	if u == nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || (u.Port() != "" && u.Port() != "443") {
+	if repository == "" || u == nil || u.Scheme != "https" || u.User != nil || u.Fragment != "" || (u.Port() != "" && u.Port() != "443") {
 		return false
 	}
 	switch u.Hostname() {

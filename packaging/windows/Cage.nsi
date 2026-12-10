@@ -28,19 +28,19 @@ ManifestSupportedOS all
   !error "OUTPUT_FILE is required"
 !endif
 
-!define APP_ID "io.github.lee-xeo.claude-cage"
-!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ClaudeCage"
+!define APP_ID "io.github.rumpelpalmour757.nativecage"
+!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage"
 !define WEBVIEW2_APP_ID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-Name "Cage ${VERSION}"
+Name "NativeCage ${VERSION}"
 OutFile "${OUTPUT_FILE}"
-InstallDir "$LOCALAPPDATA\Programs\Cage"
+InstallDir "$LOCALAPPDATA\Programs\NativeCage"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 VIProductVersion "${VERSION_NUMERIC}"
-VIAddVersionKey /LANG=1033 "ProductName" "Cage"
+VIAddVersionKey /LANG=1033 "ProductName" "NativeCage"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1033 "FileDescription" "Cage Windows Installer"
-VIAddVersionKey /LANG=1033 "LegalCopyright" "Cage contributors"
+VIAddVersionKey /LANG=1033 "FileDescription" "NativeCage Windows Installer"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "NativeCage contributors"
 
 !ifdef SIGN_SCRIPT
   !uninstfinalize '"${SIGN_PWSH}" -NoProfile -File "${SIGN_SCRIPT}" -Path "%1"' = 0
@@ -48,9 +48,9 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Cage contributors"
 
 !define MUI_ABORTWARNING
 !define MUI_LANGDLL_ALLLANGUAGES
-!define MUI_LANGDLL_WINDOWTITLE "Cage"
+!define MUI_LANGDLL_WINDOWTITLE "NativeCage"
 !define MUI_LANGDLL_INFO "$(CageInstallerLanguage)"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Cage.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\NativeCage.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_TEXT "$(CageFinishHelp)"
 !insertmacro MUI_PAGE_WELCOME
@@ -91,7 +91,7 @@ Function WriteInstallDiagnostic
   ; quiet unless that option was passed.
   ${If} $4 == ""
   ${AndIf} ${Silent}
-    StrCpy $4 "$TEMP\Cage-setup-diagnostics.json"
+    StrCpy $4 "$TEMP\NativeCage-setup-diagnostics.json"
   ${EndIf}
   ${If} $4 != ""
     StrCpy $3 0
@@ -170,7 +170,7 @@ FunctionEnd
 !macro AcquireInstallationMutex
   ; NSIS and UpdateInstaller both reject an existing named object and keep
   ; their handle until the transaction ends. No caller waits for ownership.
-  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\Cage.Installation") p.r0 ?e'
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\NativeCage.Installation") p.r0 ?e'
   Pop $1
   ${If} $0 == 0
     SetErrorLevel 2
@@ -211,7 +211,7 @@ FunctionEnd
     SetErrorLevel 2
     Abort "$(CageSetupDetail0)"
   ${EndIf}
-  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\Cage.Installation-$1") p.r0'
+  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\NativeCage.Installation-$1") p.r0'
   ${If} $0 == 0
     SetErrorLevel 2
     Abort "$(CageSetupDetail0)"
@@ -246,10 +246,10 @@ Function LoadShortcutOptions
   ${If} $0 != ""
     StrCpy $DesktopShortcut 0
     StrCpy $StartMenuShortcuts 0
-    ${If} ${FileExists} "$DESKTOP\Cage.lnk"
+    ${If} ${FileExists} "$DESKTOP\NativeCage.lnk"
       StrCpy $DesktopShortcut 1
     ${EndIf}
-    ${If} ${FileExists} "$SMPROGRAMS\Cage\Cage.lnk"
+    ${If} ${FileExists} "$SMPROGRAMS\NativeCage\NativeCage.lnk"
       StrCpy $StartMenuShortcuts 1
     ${EndIf}
   ${EndIf}
@@ -303,7 +303,7 @@ Function SetDefaultInstallDirectory
   ${EndIf}
   System::Call 'kernel32::GetDriveTypeW(w "D:\") i .r0'
   ${If} $0 == 3
-    !insertmacro PreferWritableInstallParent "D:\" "D:\Cage"
+    !insertmacro PreferWritableInstallParent "D:\" "D:\NativeCage"
   ${EndIf}
 FunctionEnd
 
@@ -355,8 +355,8 @@ FunctionEnd
 
 !macro ProbeApplicationStopped
   StrCpy $BusyImage ""
-  !insertmacro ProbeStopped "Cage.exe"
-  !insertmacro ProbeStopped "resources\cage.exe"
+  !insertmacro ProbeStopped "NativeCage.exe"
+  !insertmacro ProbeStopped "resources\ncage.exe"
   !insertmacro ProbeStopped "resources\mihomo.exe"
   !insertmacro ProbeStopped "resources\runtime\qemu\qemu-system-x86_64.exe"
 !macroend
@@ -408,7 +408,7 @@ Function CheckDestination
     Abort "$(CageSetupDedicated)"
   ${EndIf}
   StrCpy $ExistingInstall "0"
-  IfFileExists "$INSTDIR\Cage.install-id" existing
+  IfFileExists "$INSTDIR\NativeCage.install-id" existing
   ; IfFileExists with a wildcard also matches an empty directory.
   ${DirState} "$INSTDIR" $0
   ${If} $0 == 1
@@ -420,7 +420,7 @@ Function CheckDestination
   ${EndIf}
   Goto done
   existing:
-    FileOpen $0 "$INSTDIR\Cage.install-id" r
+    FileOpen $0 "$INSTDIR\NativeCage.install-id" r
     FileRead $0 $1
     FileClose $0
     ${If} $1 != "${APP_ID}"
@@ -428,8 +428,8 @@ Function CheckDestination
     ${EndIf}
     StrCpy $ExistingInstall "1"
     ; Never stop processes by their name or force-close user workloads.
-    !insertmacro CheckStopped "Cage.exe"
-    !insertmacro CheckStopped "resources\cage.exe"
+    !insertmacro CheckStopped "NativeCage.exe"
+    !insertmacro CheckStopped "resources\ncage.exe"
     !insertmacro CheckStopped "resources\mihomo.exe"
     !insertmacro CheckStopped "resources\runtime\qemu\qemu-system-x86_64.exe"
     Goto done
@@ -488,7 +488,7 @@ Function RestorePreservedFiles
   ${EndIf}
 FunctionEnd
 
-Section "Cage" Main
+Section "NativeCage" Main
   !insertmacro InstallPhase "acquiring_installation_lock"
   !insertmacro AcquireInstallationMutex
   !insertmacro InstallPhase "checking_powershell_language"
@@ -602,7 +602,7 @@ Section "Cage" Main
   !insertmacro InstallPhase "preparing_file_transaction"
   ; CageData is the default storage of a packaged Windows installation. It
   ; stays in place: a VM registered on it keeps its paths and open handles.
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation prepare -Target "$StageDir" -Source "$INSTDIR" -Backup "$BackupDir" -Receipt "$TransactionRecord" -KeepInPlace CageData $DiagnosticArguments'
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation prepare -Target "$StageDir" -Source "$INSTDIR" -Backup "$BackupDir" -Receipt "$TransactionRecord" -KeepInPlace NativeCageData $DiagnosticArguments'
   Pop $0
   Pop $1
   StrCpy $HelperExit $0
@@ -734,29 +734,29 @@ Section "Cage" Main
     ${EndIf}
   ${EndIf}
   !insertmacro InstallPhase "registering_installation"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Cage"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "NativeCage"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "Cage contributors"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "NativeCage contributors"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '$\"$INSTDIR\Uninstall.exe$\" /S'
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Cage.exe,0"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\NativeCage.exe,0"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   SetOutPath "$INSTDIR"
   ${If} $DesktopShortcut == 1
-    CreateShortcut "$DESKTOP\Cage.lnk" "$INSTDIR\Cage.exe"
+    CreateShortcut "$DESKTOP\NativeCage.lnk" "$INSTDIR\NativeCage.exe"
   ${Else}
-    Delete "$DESKTOP\Cage.lnk"
+    Delete "$DESKTOP\NativeCage.lnk"
   ${EndIf}
   ${If} $StartMenuShortcuts == 1
-    CreateDirectory "$SMPROGRAMS\Cage"
-    CreateShortcut "$SMPROGRAMS\Cage\Cage.lnk" "$INSTDIR\Cage.exe"
-    CreateShortcut "$SMPROGRAMS\Cage\Uninstall Cage.lnk" "$INSTDIR\Uninstall.exe"
+    CreateDirectory "$SMPROGRAMS\NativeCage"
+    CreateShortcut "$SMPROGRAMS\NativeCage\NativeCage.lnk" "$INSTDIR\NativeCage.exe"
+    CreateShortcut "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk" "$INSTDIR\Uninstall.exe"
   ${Else}
-    Delete "$SMPROGRAMS\Cage\Cage.lnk"
-    Delete "$SMPROGRAMS\Cage\Uninstall Cage.lnk"
-    RMDir "$SMPROGRAMS\Cage"
+    Delete "$SMPROGRAMS\NativeCage\NativeCage.lnk"
+    Delete "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk"
+    RMDir "$SMPROGRAMS\NativeCage"
   ${EndIf}
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "DesktopShortcut" $DesktopShortcut
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "StartMenuShortcuts" $StartMenuShortcuts
@@ -766,7 +766,7 @@ Section "Cage" Main
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
   ${If} $LANGUAGE != $InstallerSystemLanguage
     ; Seed a fresh profile after a successful interactive installation.
-    nsExec::ExecToLog /TIMEOUT=10000 '"$INSTDIR\resources\cage.exe" interface-language --seed-windows-id "$LANGUAGE"'
+    nsExec::ExecToLog /TIMEOUT=10000 '"$INSTDIR\resources\ncage.exe" interface-language --seed-windows-id "$LANGUAGE"'
     Pop $0
   ${EndIf}
   !insertmacro InstallPhase "completed"
@@ -789,7 +789,7 @@ Function un.onInit
   !insertmacro UninstallPhase "checking_installation_identity"
   SetShellVarContext current
   SetRegView 64
-  FileOpen $0 "$INSTDIR\Cage.install-id" r
+  FileOpen $0 "$INSTDIR\NativeCage.install-id" r
   FileRead $0 $1
   FileClose $0
   ${If} $1 != "${APP_ID}"
@@ -799,8 +799,8 @@ Function un.onInit
     Abort "$(CageSetupIdentity)"
   ${EndIf}
   !insertmacro UninstallPhase "checking_stopped_processes"
-  !insertmacro CheckStopped "Cage.exe"
-  !insertmacro CheckStopped "resources\cage.exe"
+  !insertmacro CheckStopped "NativeCage.exe"
+  !insertmacro CheckStopped "resources\ncage.exe"
   !insertmacro CheckStopped "resources\mihomo.exe"
   !insertmacro CheckStopped "resources\runtime\qemu\qemu-system-x86_64.exe"
 FunctionEnd
@@ -842,10 +842,10 @@ Section "Uninstall"
   nsExec::ExecToLog /TIMEOUT=20000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\terminal-path.ps1" -InstallLocation "$INSTDIR" -Action Unregister'
   Pop $0
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
-  Delete "$DESKTOP\Cage.lnk"
-  Delete "$SMPROGRAMS\Cage\Cage.lnk"
-  Delete "$SMPROGRAMS\Cage\Uninstall Cage.lnk"
-  RMDir "$SMPROGRAMS\Cage"
+  Delete "$DESKTOP\NativeCage.lnk"
+  Delete "$SMPROGRAMS\NativeCage\NativeCage.lnk"
+  Delete "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk"
+  RMDir "$SMPROGRAMS\NativeCage"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   !insertmacro UninstallPhase "removing_install_directory"
   RMDir "$INSTDIR"

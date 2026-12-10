@@ -12,9 +12,9 @@ param(
 function Assert-NoCageDataInBuildOutput {
     param([string]$Directory)
 
-    $dataPath = Join-Path $Directory 'CageData'
+    $dataPath = Join-Path $Directory 'NativeCageData'
     if (Test-Path -LiteralPath $dataPath) {
-        throw "Build output contains CageData user data at '$dataPath'. Choose a separate -OutputDirectory or move the storage using Cage Settings."
+        throw "Build output contains NativeCageData user data at '$dataPath'. Choose a separate -OutputDirectory or move the storage using NativeCage Settings."
     }
 }
 
@@ -115,7 +115,7 @@ try {
     $env:GOOS = 'windows'
     $tags = 'external_hcs,external_wsl2,yq_noxml,yq_nolua,yq_noini,yq_nohcl,yq_notoml,yq_noprops,yq_nocsv,yq_nouri,yq_nobase64,yq_nosh,yq_noshell'
     $ldflags = "-s -w -X github.com/Lee-xeo/Claude-Cage/internal/version.Version=$version -X github.com/lima-vm/lima/v2/pkg/version.Version=$limaVersion"
-    Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'cage.exe'), './cmd/cage')
+    Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'ncage.exe'), './cmd/cage')
     $savedVerifyTemp = $env:TEMP; $savedVerifyTmp = $env:TMP
     try {
         if ($env:CAGE_TEMP) {
@@ -123,8 +123,8 @@ try {
             New-Item -ItemType Directory -Path $verifyTemp -Force | Out-Null
             $env:TEMP = $verifyTemp; $env:TMP = $verifyTemp
         }
-        Invoke-BuildTool (Join-Path $resources 'cage.exe') @('verify-vm-assets')
-        Invoke-BuildTool (Join-Path $resources 'cage.exe') @('verify-web-assets')
+        Invoke-BuildTool (Join-Path $resources 'ncage.exe') @('verify-vm-assets')
+        Invoke-BuildTool (Join-Path $resources 'ncage.exe') @('verify-web-assets')
     } finally {
         $env:TEMP = $savedVerifyTemp; $env:TMP = $savedVerifyTmp
     }
@@ -230,11 +230,11 @@ try {
     Copy-Item -LiteralPath 'packaging/windows/dependencies.json' -Destination (Join-Path $resources 'dependencies.json')
     Copy-Item -LiteralPath 'packaging/windows/README.txt' -Destination (Join-Path $app 'README.txt')
     Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $app 'LICENSE.txt')
-    [IO.File]::WriteAllText((Join-Path $app 'Cage.install-id'), 'io.github.lee-xeo.claude-cage')
+    [IO.File]::WriteAllText((Join-Path $app 'NativeCage.install-id'), 'io.github.rumpelpalmour757.nativecage')
     [IO.File]::WriteAllText((Join-Path $app 'version.txt'), $version)
     if ($signed) {
         $signTool = Get-SigningTool
-        foreach ($file in @('Cage.exe', 'resources/cage.exe', 'resources/mihomo.exe')) { Sign-CageFile (Join-Path $app $file) $signTool }
+        foreach ($file in @('NativeCage.exe', 'resources/ncage.exe', 'resources/mihomo.exe')) { Sign-CageFile (Join-Path $app $file) $signTool }
         foreach ($file in (Get-WindowsQemuBinaries $qemuTarget)) {
             Sign-CageFile $file.FullName $signTool
             Assert-CageReleaseSignature $file.FullName
@@ -261,9 +261,9 @@ try {
     Assert-NoCageDataInBuildOutput $OutputDirectory
     $previousOutput = $null
     if (Test-Path -LiteralPath $OutputDirectory) {
-        $marker = Join-Path $OutputDirectory 'Cage.install-id'
-        if (-not (Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw) -ne 'io.github.lee-xeo.claude-cage') {
-            throw 'Output directory exists and is not a Cage build.'
+        $marker = Join-Path $OutputDirectory 'NativeCage.install-id'
+        if (-not (Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw) -ne 'io.github.rumpelpalmour757.nativecage') {
+            throw 'Output directory exists and is not a NativeCage build.'
         }
         $previousOutput = $OutputDirectory + '.previous-' + [guid]::NewGuid().ToString('N')
         Move-Item -LiteralPath $OutputDirectory -Destination $previousOutput
