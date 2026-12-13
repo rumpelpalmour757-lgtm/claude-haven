@@ -105,18 +105,23 @@ func (s *Server) checkEnvironmentSubject(subject string, bind bool) error {
 	return nil
 }
 
+// Either first-login route reserves the only slot before an account exists.
+func singleEnvironmentSlot(accounts int, login, desktop bool) bool {
+	return accounts == 0 && !(login && desktop) || accounts == 1 && !login && !desktop
+}
+
 func (s *Server) checkEnvironmentAccounts(list *claudeAccountList, save bool) error {
 	if !cage.IsAccountEnvironment(s.profile) {
 		return nil
 	}
-	if len(list.Accounts) > 1 || list.Scheduling.SwitchPolicy == "allow" {
+	if !singleEnvironmentSlot(len(list.Accounts), list.PendingLogin != "", list.PendingDesktop != "") || list.Scheduling.SwitchPolicy == "allow" {
 		return errEnvironmentShared
 	}
 	list.Scheduling.SwitchPolicy = "wait"
 	subject := ""
 	if len(list.Accounts) == 1 {
 		account := list.Accounts[0]
-		if account.HandoffGroup != "" || list.PendingLogin != "" || list.PendingDesktop != "" {
+		if account.HandoffGroup != "" {
 			return errEnvironmentShared
 		}
 		subject = account.subject()

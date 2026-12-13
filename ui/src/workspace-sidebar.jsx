@@ -31,7 +31,7 @@ import claudeLogo from "./claude-logo.svg";
 import { dropAfter, isClientProjectPath, moveItem, orderedProjects as sortProjects, projectAppearance, projectName } from "./workspace-state.mjs";
 import { ProjectAppearanceDialog, ProjectIcon } from "./project-appearance";
 import { WorkspaceTabs } from "./workspace-tabs";
-import { SESSION_PREVIEW_LIMIT, previewSessionRows, projectSessionRows, sessionKey, unassignedTerminalTabs } from "./session-order.mjs";
+import { SESSION_PREVIEW_LIMIT, previewSessionRows, projectSessionRows, sessionKey, indexProjectSessions } from "./session-order.mjs";
 import { AccountMenu } from "./account";
 import { useSSHNavigation } from "./remote-hosts";
 import { useTranslation } from "./interface-language.mjs";
@@ -348,7 +348,8 @@ export function WorkspaceSidebar({
   if (ssh?.expanded) return null;
   const healthy = ready && network.mode === "open";
   // Terminals whose project was removed still count toward the host limit and must stay closable.
-  const otherTerminals = projectSessionRows(unassignedTerminalTabs(tabs, projects, projectGroups), [], saved, undefined, sessionBaseline.current);
+  const { byPath, unassigned } = indexProjectSessions(tabs, sessions, projects, projectGroups);
+  const otherTerminals = projectSessionRows(unassigned, [], saved, undefined, sessionBaseline.current);
   const mainSidebar = (
     <aside className="workspace-sidebar" aria-label={tr("项目与终端")} inert={plugins?.open}>
       <div className="sidebar-top">
@@ -501,18 +502,16 @@ export function WorkspaceSidebar({
           </div>
         )}
         {orderedProjects.map((path, index) => {
-          const group = projectGroups.find(group => group.workspace === path);
-          const folders = group?.folders || [path];
-          const project = projectName(path, projectGroups);
+          const { folders, nameGroup, terminals, history } = byPath.get(path);
+          const project = projectName(path, nameGroup ? [nameGroup] : []);
           const pinned = pinnedSet.has(path);
           const appearance = projectAppearance(projectAppearances, path);
-          const rows = projectSessionRows(tabs.filter(tab => tab.kind === "terminal" && folders.includes(tab.workspace)),
-            sessions.filter(session => folders.includes(session.workspace)), saved, saved.sessionOrder?.[path], sessionBaseline.current);
-          const rowMetadata = { ...saved };
-          for (const row of rows) rowMetadata[row.id] = { ...saved[row.id], pinned: row.sessionPinned };
+          const rows = projectSessionRows(terminals, history, saved, saved.sessionOrder?.[path], sessionBaseline.current);
           const expanded = !collapsed[path];
           const showAllSessions = Boolean(allSessionsShown[path]);
           const visibleRows = previewSessionRows(rows, active, showAllSessions);
+          const rowMetadata = Object.create(null);
+          for (const row of visibleRows) rowMetadata[row.id] = { ...saved[row.id], pinned: row.sessionPinned };
           return (
             <section
               className="sidebar-project"

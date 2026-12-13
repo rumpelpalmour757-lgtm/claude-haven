@@ -6,17 +6,21 @@ export function readLocal(key, fallback) {
   }
 }
 
+// A stale order can contain duplicates. First occurrence wins, and
+// unsaved IDs keep their input order after every saved ID in their pin group.
+function orderByPin(items, order, id, pinned) {
+  const slots = new Map();
+  if (Array.isArray(order)) for (const key of order) slots.set(key, []);
+  const unseen = [], first = [], rest = [];
+  for (const item of items) (slots.get(id(item)) ?? unseen).push(item);
+  const append = item => (pinned(id(item)) ? first : rest).push(item);
+  for (const slot of slots.values()) slot.forEach(append);
+  unseen.forEach(append);
+  return first.concat(rest);
+}
+
 export function orderedTabs(tabs, saved) {
-  const order = saved.order || [];
-  return [...tabs].sort((a, b) => {
-    const pinned =
-      Number(Boolean(saved[b.id]?.pinned)) -
-      Number(Boolean(saved[a.id]?.pinned));
-    if (pinned) return pinned;
-    const index = (id) =>
-      order.includes(id) ? order.indexOf(id) : order.length;
-    return index(a.id) - index(b.id);
-  });
+  return orderByPin(tabs, saved.order, tab => tab.id, id => Boolean(saved[id]?.pinned));
 }
 
 export function moveItem(items, from, to, after) {
@@ -44,14 +48,8 @@ export function isClientProjectPath(path) {
 }
 
 export function orderedProjects(projects = [], projectOrder = [], pinnedProjects = []) {
-  const pinned = new Set(pinnedProjects || []);
-  const ranks = new Map((projectOrder || []).map((path, index) => [path, index]));
-  const rank = (path) => ranks.get(path) ?? ranks.size;
-  return [...projects].sort((a, b) => {
-    const pinDiff = Number(pinned.has(b)) - Number(pinned.has(a));
-    if (pinDiff) return pinDiff;
-    return rank(a) - rank(b);
-  });
+  const pinned = new Set(Array.isArray(pinnedProjects) ? pinnedProjects : []);
+  return orderByPin(projects, projectOrder, path => path, path => pinned.has(path));
 }
 
 export function togglePinnedProject(pinnedProjects = [], path) {
@@ -75,13 +73,24 @@ export function projectAppearance(saved, path) {
   };
 }
 
-export function setProjectAppearance(saved, path, { color = "", icon = "" } = {}) {
+function normalizedAppearance(value) {
+  const entry = {};
+  if (PROJECT_COLORS.includes(value?.color)) entry.color = value.color;
+  if (PROJECT_ICONS.includes(value?.icon)) entry.icon = value.icon;
+  return entry.color || entry.icon ? entry : null;
+}
+
+function applyAppearance(target, path, value) {
+  if (typeof path !== "string" || !path || path === "__proto__") return target;
+  const entry = normalizedAppearance(value);
+  if (entry) target[path] = entry;
+  else delete target[path];
+  return target;
+}
+
+export function setProjectAppearance(saved, path, value) {
   const next = saved && typeof saved === "object" && !Array.isArray(saved) ? { ...saved } : {};
-  if (typeof path !== "string" || !path || path === "__proto__") return next;
-  const value = projectAppearance({ [path]: { color, icon } }, path);
-  if (!value.color && !value.icon) delete next[path];
-  else next[path] = Object.fromEntries(Object.entries(value).filter(([, item]) => item));
-  return next;
+  return applyAppearance(next, path, value);
 }
 
 function appearanceJSON(raw) {
@@ -101,7 +110,10 @@ export function readProjectAppearances(key, storage = globalThis.localStorage) {
     const [scope, path] = pair;
     if (typeof scope !== "string" || scope === "__proto__" || typeof path !== "string") continue;
     const value = appearanceJSON(storage.getItem(entryKey));
-    result[scope] = setProjectAppearance(result[scope], path, value || {});
+    // All objects came from JSON.parse in this call. Build each scope once.
+    const existing = Object.hasOwn(result, scope) && result[scope];
+    if (!existing || typeof existing !== "object" || Array.isArray(existing)) result[scope] = {};
+    applyAppearance(result[scope], path, value);
   }
   return result;
 }
@@ -112,7 +124,7 @@ export function persistProjectAppearance(key, scope, path, value, storage = glob
   if (typeof scope !== "string" || !scope || scope === "__proto__" ||
       typeof path !== "string" || !path || path === "__proto__") return;
   const entryKey = key + "/" + JSON.stringify([scope, path]);
-  const entry = setProjectAppearance({}, path, value)[path];
+  const entry = normalizedAppearance(value);
   if (entry) {
     storage.setItem(entryKey, JSON.stringify(entry));
   } else {
@@ -195,63 +207,25 @@ export function sameState(a, b) {
   return true;
 }
 
-export function mergeTabs(previous, incoming) {
-  const map = new Map(incoming.map((item) => [item.id, item]));
-  const seen = new Set();
+// Preserve the previous order and object identity for unchanged rows.
+// A repeated incoming ID takes the last snapshot at the first position.
+export function mergeTabs(previous, incoming, keepTerminals = false) {
+  const pending = new Map();
+  for (const tab of incoming) pending.set(tab.id, tab);
   const next = [];
-  let changed = false;
-  for (const item of previous) {
-    const updated = map.get(item.id);
-    if (!updated) {
-      changed = true;
-      continue;
-    }
-    seen.add(item.id);
-    if (sameState(item, updated)) next.push(item);
-    else {
-      changed = true;
-      next.push(updated);
-    }
+  for (const tab of previous) {
+    const updated = pending.get(tab.id);
+    pending.delete(tab.id);
+    if (keepTerminals && tab.kind === "terminal") next.push(tab);
+    else if (updated) next.push(sameState(tab, updated) ? tab : updated);
   }
-  for (const item of incoming) {
-    if (!seen.has(item.id)) {
-      changed = true;
-      next.push(item);
-    }
-  }
-  return changed ? next : previous;
+  for (const tab of pending.values()) next.push(tab);
+  return next.length === previous.length && next.every((tab, i) => previous[i] === tab)
+    ? previous : next;
 }
 
 export function mergeBrowserTabs(previous, browserTabs) {
-  const map = new Map(browserTabs.map((item) => [item.id, item]));
-  const seen = new Set();
-  const next = [];
-  let changed = false;
-  for (const item of previous) {
-    if (item.kind === "terminal") {
-      seen.add(item.id);
-      next.push(item);
-      continue;
-    }
-    const updated = map.get(item.id);
-    if (!updated) {
-      changed = true;
-      continue;
-    }
-    seen.add(item.id);
-    if (sameState(item, updated)) next.push(item);
-    else {
-      changed = true;
-      next.push(updated);
-    }
-  }
-  for (const item of browserTabs) {
-    if (!seen.has(item.id)) {
-      changed = true;
-      next.push(item);
-    }
-  }
-  return changed ? next : previous;
+  return mergeTabs(previous, browserTabs, true);
 }
 
 export function shouldShowBrowserError({

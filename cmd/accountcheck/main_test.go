@@ -12,7 +12,10 @@ import (
 
 func TestCrossCheckRequiresExplicitRefusal(t *testing.T) {
 	// A timeout, a missing cookie, or a server error cannot prove isolation.
-	for _, status := range []int{http.StatusOK, http.StatusUnauthorized, http.StatusInternalServerError} {
+	for status := 200; status < 600; status++ {
+		if http.StatusText(status) == "" {
+			continue
+		}
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			c, err := r.Cookie("destination")
 			if err != nil || c.Value != "foreign" || r.URL.Path != "/api/account" {

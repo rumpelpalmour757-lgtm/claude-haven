@@ -4,9 +4,39 @@ export const sessionKey = tab => tab.cli_session_id ? `session:${tab.cli_session
 export const TERMINAL_LIMIT = 12;
 export const liveTerminalCount = tabs => tabs.filter(tab => tab.kind === "terminal" && !tab.closed).length;
 
-export function unassignedTerminalTabs(tabs, projects, projectGroups = []) {
-  const folders = new Set(projects.flatMap(path => projectGroups.find(group => group.workspace === path)?.folders || [path]));
-  return tabs.filter(tab => tab.kind === "terminal" && !folders.has(tab.workspace));
+// Distribute each stream once in input order, even when a project uses
+// multiple folders. Shared folders can occur in more than one project.
+export function indexProjectSessions(tabs, sessions, projects, groups = []) {
+  const byPath = new Map(), owners = new Map(), unassigned = [];
+  const byRoot = new Map(), byName = new Map();
+  for (const group of groups) {
+    if (!byRoot.has(group.workspace)) byRoot.set(group.workspace, group);
+    for (const folder of [group.workspace, ...group.folders])
+      if (!byName.has(folder)) byName.set(folder, group);
+  }
+  for (const path of projects) {
+    if (byPath.has(path)) continue;
+    const folders = byRoot.get(path)?.folders || [path];
+    const bucket = { folders, nameGroup: byName.get(path), terminals: [], history: [] };
+    byPath.set(path, bucket);
+    for (const folder of new Set(folders)) {
+      if (!owners.has(folder)) owners.set(folder, []);
+      owners.get(folder).push(bucket);
+    }
+  }
+  for (const tab of tabs) {
+    if (tab.kind !== "terminal") continue;
+    const targets = owners.get(tab.workspace);
+    if (!targets) unassigned.push(tab);
+    else for (const bucket of targets) bucket.terminals.push(tab);
+  }
+  for (const session of sessions)
+    for (const bucket of owners.get(session.workspace) || []) bucket.history.push(session);
+  return { byPath, unassigned };
+}
+
+export function unassignedTerminalTabs(tabs, projects, groups) {
+  return indexProjectSessions(tabs, [], projects, groups).unassigned;
 }
 
 export const SESSION_PREVIEW_LIMIT = 5;

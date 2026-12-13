@@ -83,6 +83,17 @@ func validateHostProjectData(root, profile string) error {
 		if paths.Equal(profile, protected) {
 			continue
 		}
+		if cage.IsAccountEnvironment(profile) {
+			// The regular VM mounts all of its downloads. A nested project or
+			// an alias there would expose independent transfers to the regular VM.
+			downloads, err := cage.StoragePhysicalPath(cage.DefaultEnvironmentDir(protected))
+			if err != nil {
+				return err
+			}
+			if cage.StoragePathsOverlap(root, downloads) {
+				return errors.New("独立账号不能共享普通环境的下载目录")
+			}
+		}
 		private, err := privateProjectDirectories(protected)
 		if err != nil {
 			return err

@@ -26,6 +26,14 @@ func TestNativeCatalogMatchesSourceKeys(t *testing.T) {
 	}
 	var reference map[string]string
 	for language, messages := range catalogs {
+		for _, key := range []string{"关于 NativeCage", "NativeCage（更新待完成）"} {
+			if strings.Count(messages[key], "NativeCage") != 1 {
+				t.Errorf("%s lost the application name for %q", language, key)
+			}
+		}
+		if strings.TrimSpace(messages["本机隔离多环境与编码工作区"]) == "" {
+			t.Errorf("%s has no workspace description", language)
+		}
 		if reference == nil {
 			reference = messages
 		}

@@ -29,6 +29,15 @@ func LoadEnvironmentRecord(profile string) (EnvironmentRecord, error) {
 		saved.IdentityDirectory != "" && !filepath.IsAbs(saved.IdentityDirectory) {
 		return saved, errors.New("环境工作目录记录无效，请保留原配置并导出诊断记录")
 	}
+	// Unlike legacy profiles, independent accounts have no movable transfer
+	// root. Never import another environment's path or VM naming input.
+	if IsAccountEnvironment(profile) {
+		own, err := StoragePhysicalPath(DefaultEnvironmentDir(profile))
+		if err != nil || !paths.Equal(saved.Directory, own) ||
+			saved.IdentityDirectory != "" && !paths.Equal(saved.IdentityDirectory, own) {
+			return EnvironmentRecord{}, errors.New("独立账号的传输目录不匹配，请检查环境记录")
+		}
+	}
 	return saved, nil
 }
 
@@ -72,6 +81,9 @@ func DefaultEnvironmentDir(profile string) string {
 func EnvironmentDir(profile string) string {
 	if saved, err := LoadEnvironmentRecord(profile); err == nil && saved.Directory != "" {
 		return saved.Directory
+	}
+	if IsAccountEnvironment(profile) {
+		return DefaultEnvironmentDir(profile)
 	}
 	// CLI and desktop upgrades must retain the same existing virtual disk.
 	var legacy struct {
