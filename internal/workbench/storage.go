@@ -165,7 +165,7 @@ func (s *Server) environmentStorage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		suggested := ""
-		if !location.Custom && !location.HasEnvironment {
+		if !cage.IsAccountEnvironment(s.profile) && !location.Custom && !location.HasEnvironment {
 			initialization, err := s.initializationState()
 			if err != nil {
 				requestError(w, err)

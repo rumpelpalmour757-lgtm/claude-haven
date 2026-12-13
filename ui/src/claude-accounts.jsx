@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Globe2, GripVertical, Layers, Pencil, Plus, RefreshCw, SlidersHorizontal, TerminalSquare, Timer, Trash2 } from "lucide-react";
 import { Modal, TerminalView } from "./views";
-import { api } from "./api";
+import { api, native, nativeAvailable } from "./api";
+import { isRemoteClient } from "./client-context.mjs";
 import { InlineSelect } from "./inline-select";
 import crabIcon from "./claude-account-crab.svg";
 import "./claude-accounts.css";
@@ -37,7 +38,7 @@ export function useClaudeAccounts() {
     }
   }, []);
   useEffect(() => { load(); return () => { generation.current++; }; }, [load]);
-  return { accounts: registry?.accounts ?? null, detected: registry?.detected,
+  return { accounts: registry?.accounts ?? null, detected: registry?.detected, isolated: Boolean(registry?.isolated),
     detectionStatus: registry?.detection_status, detectionError: registry?.detection_error,
     usageRunning: registry?.usage_panel_running, usageUnavailable: registry?.usage_unavailable_reason,
     scheduling: registry?.scheduling || {mode:"balanced",switch_policy:"ask"}, loginNotice: registry?.login_notice, error, load };
@@ -310,7 +311,7 @@ function AccountNameForm({ profile, busy, perform, change }) {
   </form>;
 }
 
-function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, onConfirm }) {
+function ProfileCard({ isolated, proxySources, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, onConfirm }) {
   const tr = useTranslation();
   const [renaming, setRenaming] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
@@ -454,10 +455,10 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
             </optgroup>)}
           </InlineSelect>
         </label>}
-        <form className="claude-account-setting-form" onSubmit={event => { event.preventDefault(); perform(() => change({action:"update",id:profile.id,handoff_group:group})); }}>
+        {!isolated && <form className="claude-account-setting-form" onSubmit={event => { event.preventDefault(); perform(() => change({action:"update",id:profile.id,handoff_group:group})); }}>
           <label><span>{tr("接续分组")}</span><input aria-label={tr("{0} 的接续分组", (displayName))} value={group} maxLength={32} placeholder={tr("未分组，不跨账号接续")} onChange={event => setGroup(event.target.value)} /></label>
           <button disabled={busy || group === (profile.handoff_group || "")}>{tr("保存")}</button>
-        </form>
+        </form>}
       </div>
     )}
     {!fromTerminal && defaultActive > 0 && <p className="field-help">
@@ -505,9 +506,12 @@ function ProfileCard({ proxySources, desktopNetwork, profile, index, total, reor
   </article>;
 }
 
-export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
+export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
   const tr = useTranslation();
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
+  const local = !isRemoteClient();
+  const picker = local && window.cageAccountMode === "launcher" && nativeAvailable();
+  const isolated = local && (window.cageAccountMode === "isolated" || store.isolated);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [openLoginTerminal, setOpenLoginTerminal] = useState("");
@@ -644,25 +648,30 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
     }
   };
   return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
+    {picker && <p className="claude-profile-note">{tr("新账号单独设置，原有账号和资料保留在这里。")}</p>}
+    {isolated && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
     <div className="claude-toolbar">
       <div className="claude-toolbar-title">
         <h4>{tr("账号列表")}<span>{visibleProfiles?.length ?? "—"}</span></h4>
         {requestingUsage || checking ? (
           <small className="claude-toolbar-status" role="status"><RefreshCw size={12} className="spin" />{tr("正在查询账号用量…")}</small>
-        ) : accounts?.length > 0 && (
+        ) : !isolated && accounts?.length > 0 && (
           <small className="claude-toolbar-status">{accounts.filter((a) => a.enabled).length}{" " + tr("个启用调度")}</small>
         )}
       </div>
       <div className="claude-toolbar-actions">
-        <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
+        {!isolated && onBrowserProfiles && <button type="button" onClick={onBrowserProfiles}><Layers size={14} />{tr("多环境工作台")}</button>}
+        {!isolated && <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
           <SlidersHorizontal size={14} />
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
-        </button>
-        <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
-          aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(false); setBrowserLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>
+        </button>}
+        {picker ? <button type="button" className="primary" disabled={busy || !!enrollmentID}
+          onClick={() => perform(() => native("accountEnvironments"))}><Plus size={15} />{tr("独立账号环境")}</button>
+        : (!isolated || accounts?.length === 0) && <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
+          aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(false); setBrowserLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>}
       </div>
     </div>
-    {schedulingOpen && (
+    {!isolated && schedulingOpen && (
       <div className="claude-scheduling-card">
         <div className="claude-scheduling-grid">
           <label>{tr("新会话分配")}<InlineSelect inline aria-label={tr("新会话分配")} value={store.scheduling.mode} disabled={busy}
@@ -677,7 +686,7 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
         {reorderable && <p className="claude-order-hint">{tr("直接拖动下方账号卡片调整优先顺序。")}</p>}
       </div>
     )}
-    {adding && <form className="claude-add-form" onSubmit={e=>{
+    {!picker && (!isolated || accounts?.length === 0) && adding && <form className="claude-add-form" onSubmit={e=>{
       e.preventDefault();
       if (!nodeAvailable) return;
       perform(async () => {
@@ -731,7 +740,7 @@ export function ClaudeAccountsPanel({ proxySources, desktopNetwork, store, runni
         {detected && <DetectedProfile key={detected.identity} profile={detected} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
           perform={perform} change={load}
           join={() => perform(joinDetected)} />}
-        {accounts?.map((profile, index) => <ProfileCard proxySources={proxySources} desktopNetwork={desktopNetwork} key={profile.id} profile={profile} index={index} total={accounts.length} reorderable={reorderable} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd} onMove={moveAccount} environment={environment} usageEnvironment={usageEnvironment}
+        {accounts?.map((profile, index) => <ProfileCard isolated={isolated} proxySources={proxySources} desktopNetwork={desktopNetwork} key={profile.id} profile={profile} index={index} total={accounts.length} reorderable={reorderable} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd} onMove={moveAccount} environment={environment} usageEnvironment={usageEnvironment}
           busy={busy || environmentBusy || Boolean(enrollmentID)} perform={perform} change={load} login={login} cancelDraft={cancelDraft} removeAccount={removeAccount} openAccountBrowser={openAccountBrowser} onConfirm={onConfirm}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>

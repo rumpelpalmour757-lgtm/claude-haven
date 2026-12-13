@@ -692,7 +692,7 @@ export function DesktopPane({
     }
   }, [focused, screenVisible, connected]);
   useEffect(() => {
-    if (!clipboardState.connected) return;
+    if (!clipboardState.connected || window.cageAccountMode === "isolated") return;
     clipboardReady.current = false;
     const clipboard = shareClipboard({
       connect: () => new WebSocket(runtimeSocketURL(instancePath + "/clipboard")),

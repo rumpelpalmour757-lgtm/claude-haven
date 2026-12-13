@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+
 	"github.com/google/uuid"
 )
 
@@ -86,6 +88,10 @@ func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if input.Action == "policy" {
+		if cage.IsAccountEnvironment(s.profile) && input.Policy != "wait" {
+			http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
+			return
+		}
 		if !validSwitchPolicy(input.Policy) {
 			http.Error(w, "切换授权无效", 400)
 			return
@@ -150,12 +156,18 @@ func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
 	sourceID := record.CLIID
 	options := switchCandidates(list, record)
 	supported := canSwitchClaudeRecord(record)
+	if cage.IsAccountEnvironment(s.profile) {
+		supported, policy = false, "wait"
+	}
 	unopened := record.Connection == "" && record.Launcher == ""
 	s.mobileCLI.mu.Unlock()
 	jsonReply(w, map[string]any{"session": snapshot, "source_id": sourceID, "switch_policy": policy, "candidates": options, "supported": supported, "unopened": unopened})
 }
 
 func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claudeSwitchInput, automatic bool) error {
+	if cage.IsAccountEnvironment(s.profile) {
+		return errEnvironmentShared
+	}
 	if !s.op.TryLock() {
 		return errTerminalBusy
 	}

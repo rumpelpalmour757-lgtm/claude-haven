@@ -44,6 +44,13 @@ internal static class Program
         };
         TaskScheduler.UnobservedTaskException += (_, e) => _ = Backend.Report(e.Exception.ToString());
         ApplicationConfiguration.Initialize();
+        AccountEnvironment? workspace;
+        try { workspace = AccountEnvironments.Local.Current(Backend.Root); }
+        catch (Exception error)
+        {
+            MessageBox.Show(error.Message, "NativeCage");
+            return 1; // Never start the default or a damaged profile instead.
+        }
         InterfaceLanguage.Refresh().GetAwaiter().GetResult();
         var architecture = RuntimeInformation.OSArchitecture;
         var minimumBuild = architecture switch
@@ -90,7 +97,28 @@ internal static class Program
         // Held, never locked: its existence tells a later launch that this
         // instance's window is on the same desktop.
         using var onThisDesktop = new Mutex(false, desktopMarker);
-        using var form = new MainWindow();
+        // The ordinary launcher stays open. Do not kill another environment
+        // (or replay its pending GUI commands) in order to switch accounts.
+        using var exclusive = workspace == null ? null : new Mutex(false, @"Local\NativeCage-AccountWindow-" + WindowsIdentity.GetCurrent().User?.Value);
+        if (exclusive != null)
+        {
+            try
+            {
+                if (!exclusive.WaitOne(0))
+                {
+                    MessageBox.Show("请在另一个独立窗口中保存工作并停止环境后退出，再打开此环境。", "NativeCage");
+                    return 1;
+                }
+            }
+            catch (AbandonedMutexException) { /* Previous GUI exited unexpectedly. */ }
+        }
+        try { return RunWindow(workspace, key); }
+        finally { exclusive?.ReleaseMutex(); }
+    }
+
+    private static int RunWindow(AccountEnvironment? workspace, string key)
+    {
+        using var form = new MainWindow(workspace);
         using var cancellation = new CancellationTokenSource();
         _ = Task.Run(() => SingleInstance.Serve(key,
             () => { if (form.IsHandleCreated) form.BeginInvoke(form.RestoreWindow); },

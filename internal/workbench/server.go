@@ -218,6 +218,9 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 	diagnostics.Log("info", "controller", "service starting")
 	defer func() { diagnostics.Log("info", "controller", "service stopped") }()
 	profile := filepath.Dir(configPath)
+	if err := environmentManifest(profile); err != nil {
+		return err
+	}
 	if err := host.EnsurePrivateDir(profile); err != nil {
 		return err
 	}
@@ -557,14 +560,24 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/safety/report", s.safetyExport)
 	mux.HandleFunc("GET /api/tailscale", s.tailnet)
 	mux.HandleFunc("POST /api/tailscale/{action}", s.tailnet)
-	mux.HandleFunc("GET /api/browser-profiles", s.listBrowserProfiles)
-	mux.HandleFunc("POST /api/browser-profiles", s.createBrowserProfile)
-	mux.HandleFunc("POST /api/browser-profiles/{id}", s.updateBrowserProfile)
-	mux.HandleFunc("POST /api/browser-profiles/{id}/clone", s.cloneBrowserProfile)
-	mux.HandleFunc("POST /api/browser-profiles/{id}/open", s.openBrowserProfile)
-	mux.HandleFunc("POST /api/browser-profiles/{id}/close", s.closeBrowserProfile)
-	mux.HandleFunc("POST /api/browser-profiles/{id}/rotate", s.rotateBrowserProfile)
-	mux.HandleFunc("DELETE /api/browser-profiles/{id}", s.deleteBrowserProfile)
+	if cage.IsAccountEnvironment(s.profile) {
+		denyProfiles := func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, errEnvironmentShared.Error(), http.StatusForbidden)
+		}
+		for _, method := range []string{"GET", "POST", "DELETE"} {
+			mux.HandleFunc(method+" /api/browser-profiles", denyProfiles)
+			mux.HandleFunc(method+" /api/browser-profiles/", denyProfiles)
+		}
+	} else {
+		mux.HandleFunc("GET /api/browser-profiles", s.listBrowserProfiles)
+		mux.HandleFunc("POST /api/browser-profiles", s.createBrowserProfile)
+		mux.HandleFunc("POST /api/browser-profiles/{id}", s.updateBrowserProfile)
+		mux.HandleFunc("POST /api/browser-profiles/{id}/clone", s.cloneBrowserProfile)
+		mux.HandleFunc("POST /api/browser-profiles/{id}/open", s.openBrowserProfile)
+		mux.HandleFunc("POST /api/browser-profiles/{id}/close", s.closeBrowserProfile)
+		mux.HandleFunc("POST /api/browser-profiles/{id}/rotate", s.rotateBrowserProfile)
+		mux.HandleFunc("DELETE /api/browser-profiles/{id}", s.deleteBrowserProfile)
+	}
 	mux.HandleFunc("GET /api/browser/tabs", s.browser)
 	mux.HandleFunc("GET /api/browser/events", s.browserEvents)
 	mux.HandleFunc("POST /api/browser/clipboard", s.browserClipboard)

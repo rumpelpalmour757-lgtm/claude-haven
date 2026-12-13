@@ -11,6 +11,9 @@ import (
 )
 
 func (s *Server) validateStoragePlacement(directory string) error {
+	if cage.IsAccountEnvironment(s.profile) {
+		return errors.New("独立账号环境使用各自的默认数据盘，暂不支持迁移到其他目录")
+	}
 	target, err := cage.StoragePhysicalPath(directory)
 	if err != nil {
 		return err
@@ -62,6 +65,16 @@ func validateHostProjectData(root, profile string) error {
 		return err
 	}
 	defaultProfile := filepath.Join(home, ".nativecage")
+	transfers, err := cage.StoragePhysicalPath(cage.AccountTransferRoot(defaultProfile))
+	if err != nil {
+		return err
+	}
+	if cage.StoragePathsOverlap(root, transfers) {
+		own := filepath.Join(transfers, filepath.Base(profile))
+		if !cage.IsAccountEnvironment(profile) || !paths.Equal(root, own) {
+			return errors.New("独立账号的传输目录不能作为共享项目")
+		}
+	}
 	// Also protect any co-installed ~/.claude-cage profile from being shared into guests.
 	legacyProfile := filepath.Join(home, ".claude-cage")
 	// Independent profiles also protect disks and backups of the default workload

@@ -30,6 +30,8 @@ if (args is ["prepare-update", "--json", "--stop"])
     return;
 }
 
+AccountEnvironmentTests.Run();
+if (args is ["--account-environments"]) return;
 await AppUpdaterTests.Run();
 await CliUpdateTests.Run();
 if (args is ["--updater-tests"]) return;

@@ -45,8 +45,25 @@ internal sealed class MainWindow : Form
     // Once two targets are outstanding, a click only brings Cage forward.
     private bool pendingNotificationAmbiguous;
 
-    public MainWindow()
+    private readonly AccountEnvironment? workspace;
+    private string WindowTitle => workspace == null ? "NativeCage" : $"NativeCage · {workspace.Name}";
+
+    private void ManageAccountEnvironments()
     {
+        if (Backend.ClientOnly || workspace != null || pickerOpen || bootstrapping || initializing || allowQuit)
+            throw new InvalidOperationException("请从本机主窗口打开独立账号环境。");
+        pickerOpen = true;
+        try
+        {
+            using var picker = new AccountEnvironmentDialog();
+            picker.ShowDialog(this);
+        }
+        finally { pickerOpen = false; }
+    }
+
+    public MainWindow(AccountEnvironment? workspace = null)
+    {
+        this.workspace = workspace;
         nativeInput = new NativeInput(value => Script("window.dispatchEvent(new CustomEvent('cage-native-input',{detail:" + JsonSerializer.Serialize(value) + "}));"));
         Activated += (_, _) => {
             PublishFocus(true);
@@ -55,7 +72,7 @@ internal sealed class MainWindow : Form
         };
         Deactivate += (_, _) => { PublishFocus(false); Script("window.dispatchEvent(new Event('cage-window-deactivated'));"); };
         AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
-        Text = "NativeCage";
+        Text = WindowTitle;
         chrome = LoadSavedAppearance() ?? WindowChrome.SystemDefault();
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = chrome.Background;
@@ -74,6 +91,11 @@ internal sealed class MainWindow : Form
         };
         var trayMenu = new TrayMenu();
         AddTrayItem("打开 Cage", TrayIconKind.Open, (_, _) => RestoreWindow());
+        if (workspace == null && !Backend.ClientOnly)
+            AddTrayItem("独立账号环境…", TrayIconKind.Open, (_, _) => {
+                RestoreWindow();
+                if (!pickerOpen && !bootstrapping && !initializing && !allowQuit) ManageAccountEnvironments();
+            });
         AddTrayItem("重新加载界面", TrayIconKind.CheckUpdates, async (_, _) => await ReloadWorkbench());
         AddTrayItem("检查应用更新…", TrayIconKind.CheckUpdates, (_, _) => updater!.Handle("check"));
         completeUpdateTrayItem = (ToolStripMenuItem)AddTrayItem("完成待安装更新…", TrayIconKind.CheckUpdates, async (_, _) => {
@@ -92,7 +114,7 @@ internal sealed class MainWindow : Form
                 if (item.Tag is TrayItemMetadata meta) item.Text = InterfaceLanguage.Text(meta.SourceKey);
             (chrome ?? WindowChrome.SystemDefault()).ApplyMenu(trayMenu);
         };
-        tray = new NotifyIcon { Icon = Icon, Text = "NativeCage", Visible = true, ContextMenuStrip = trayMenu };
+        tray = new NotifyIcon { Icon = Icon, Text = WindowTitle, Visible = true, ContextMenuStrip = trayMenu };
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RestoreWindow(); };
         tray.DoubleClick += (_, _) => RestoreWindow();
         tray.BalloonTipClicked += (_, _) => {
@@ -384,7 +406,8 @@ internal sealed class MainWindow : Form
                 }
                 status.Hide(); web.Show(); web.Focus(); PublishVisibility(force: true);
             };
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript);
+            var mode = Backend.ClientOnly ? "unavailable" : workspace == null ? "launcher" : "isolated";
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript.Replace("__ACCOUNT_MODE__", mode));
             if (Program.SmokeOutput != null) await core.AddScriptToExecuteOnDocumentCreatedAsync(SmokeDiagnosticsScript);
             webFailed = false;
             await Bootstrap(bootstrapOptions);
@@ -533,7 +556,7 @@ internal sealed class MainWindow : Form
             }
             var entry = UpdatePolicy.Entry(data.Text("url")); expectedPort = entry.Port;
             smokePhase = "loading_workbench";
-            Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）") : "NativeCage";
+            Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）") : WindowTitle;
             web.CoreWebView2.Navigate(entry.AbsoluteUri);
         }
         catch (OperationCanceledException) { if (!lifetime.IsCancellationRequested) Error(InterfaceLanguage.Text("启动工作台失败：等待本机后台响应超时。请点击“重试连接”；仍失败时请保留此提示并反馈给维护者。")); }
@@ -609,8 +632,14 @@ internal sealed class MainWindow : Form
             if (message.Length > 30 * 1024 * 1024) throw new InvalidDataException("请求内容过大，请减少图片或文本内容后重试");
             var request = body.GetProperty("request");
             object? result;
+            if (workspace != null && request.Text("action") is "clipboardSyncRead" or "clipboardSyncWrite")
+                throw new InvalidOperationException("独立账号环境不自动同步系统剪贴板。");
             switch (request.Text("action"))
             {
+                case "accountEnvironments":
+                    // Only opens a user-operated local picker. Never accept an
+                    // executable, profile path or account selector from JS.
+                    ManageAccountEnvironments(); result = true; break;
                 case "remoteInput":
                     var accepted = nativeInput.ProcessRequest(request, web, web.ZoomFactor, out var returnedFocus);
                     result = request.TryGetProperty("returnFocus", out var restore) && restore.ValueKind == JsonValueKind.True
@@ -770,7 +799,7 @@ internal sealed class MainWindow : Form
                     retry.Text = InterfaceLanguage.Text("重试连接");
                     existing.Text = InterfaceLanguage.Text("打开现有环境保存文件");
                     complete.Text = InterfaceLanguage.Text("保存后停止环境并完成更新");
-                    Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）") : "NativeCage";
+                    Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）") : WindowTitle;
                     result = true; break;
                 case "appearance":
                     var mode = request.Text("mode"); var background = request.Text("background");
@@ -907,9 +936,10 @@ internal sealed class MainWindow : Form
         (() => {
           if (window !== window.top || location.protocol !== 'http:' || location.hostname !== 'localhost') return;
           window.cageNativeIMEAvailable = true;
+          Object.defineProperty(window, 'cageAccountMode', { value: '__ACCOUNT_MODE__' });
           const pending = new Map();
           const fileActions = new Set([
-            'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',
+            'accountEnvironments', 'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',
             'saveBrowserDownload', 'browserDownloadAction', 'desktopFileAction', 'exportDiagnostics',
             'importTheme', 'exportTheme', 'saveRecoveryKey', 'shareLocalProject', 'chooseFolder',
           ]);

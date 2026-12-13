@@ -564,6 +564,15 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 			}
 			continue
 		}
+		if err := s.checkEnvironmentSubject(v.Identity.subject(), false); err != nil {
+			m.mu.Unlock()
+			stopErr := s.stopDesktopInstance(ctx, id)
+			if stopErr == nil {
+				v.Running = false
+				observed[id] = v
+			}
+			return errors.Join(err, stopErr)
+		}
 		changed, dest, restart := list.bindDesktop(id, *v.Identity)
 		if !changed {
 			m.mu.Unlock()

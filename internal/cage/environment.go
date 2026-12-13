@@ -32,11 +32,28 @@ func LoadEnvironmentRecord(profile string) (EnvironmentRecord, error) {
 	return saved, nil
 }
 
+// IsAccountEnvironment recognizes the reserved account namespace even when
+// its metadata is missing. Keep the namespace short for Lima sockets.
+func IsAccountEnvironment(profile string) bool {
+	parent := filepath.Dir(filepath.Clean(profile))
+	return strings.EqualFold(filepath.Base(parent), "a") &&
+		strings.EqualFold(filepath.Base(filepath.Dir(parent)), ".nativecage")
+}
+
+func AccountTransferRoot(defaultProfile string) string {
+	return filepath.Clean(defaultProfile) + "-account-files"
+}
+
 // DefaultEnvironmentDir keeps download transfers outside the default profile,
 // including independent profiles stored below that profile's directory.
 func DefaultEnvironmentDir(profile string) string {
 	path := filepath.Clean(profile) + "-downloads"
-	if home, err := os.UserHomeDir(); err == nil {
+	if IsAccountEnvironment(profile) {
+		// The regular VM mounts its entire downloads directory. Account transfers
+		// must be outside that directory as well as outside the profile tree.
+		base := filepath.Dir(filepath.Dir(filepath.Clean(profile)))
+		path = filepath.Join(AccountTransferRoot(base), filepath.Base(profile))
+	} else if home, err := os.UserHomeDir(); err == nil {
 		defaultProfile := filepath.Join(home, ".nativecage")
 		if !paths.Equal(profile, defaultProfile) && StorageContains(defaultProfile, profile) {
 			if relative, err := filepath.Rel(defaultProfile, profile); err == nil {

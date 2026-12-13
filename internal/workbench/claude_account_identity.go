@@ -75,6 +75,9 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 	if subject == "" {
 		return empty, errors.New("尚未确认 Claude 账号身份")
 	}
+	if err := s.checkEnvironmentSubject(subject, false); err != nil {
+		return empty, err
+	}
 	dest := list.bySubject(subject)
 	if dest != nil && dest.BrowserProfile && dest.CodeUnlinked && guest != dest.guestID() {
 		return empty, errors.New("请在此账号浏览器中授权 Code，以保留独立登录资料")
@@ -190,6 +193,9 @@ func (a claudeAccount) signedInByDefault(defaultSubject string) bool {
 // using the default slot, with a fresh subject check at terminal admission.
 func (s *Server) archiveDefaultIfAvailable(ctx context.Context, list *claudeAccountList, reading claudeGuestSnapshot, now time.Time, retry bool) error {
 	subject := reading.subject()
+	if err := s.checkEnvironmentSubject(subject, false); err != nil {
+		return err
+	}
 	dismissed := subject != "" && slices.Contains(list.DismissedDefaults, subject)
 	previous := list.bySubject(subject)
 	archive := subject != "" && !dismissed && (previous == nil || previous.CodeUnlinked && !previous.BrowserProfile || retry && previous.Source == "default")

@@ -609,6 +609,9 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 	}
 	list, err := s.loadClaudeAccounts()
 	if err == nil {
+		err = s.checkEnvironmentSubject(reading.subject(), false)
+	}
+	if err == nil {
 		if id != "" && id == list.PendingLogin {
 			switch {
 			case reading.subject() != "":

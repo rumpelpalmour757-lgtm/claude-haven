@@ -5,6 +5,8 @@ import (
 	"errors"
 	"slices"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 )
 
 const claudeDefaultProbeTimeout = 8 * time.Second
@@ -30,6 +32,7 @@ type claudePanelAccount struct {
 }
 
 type claudePanel struct {
+	Isolated               bool                 `json:"isolated,omitempty"`
 	Scheduling             claudeScheduling     `json:"scheduling"`
 	UsagePanelRunning      bool                 `json:"usage_panel_running"`
 	UsageUnavailableReason string               `json:"usage_unavailable_reason,omitempty"`
@@ -163,7 +166,7 @@ func (s *Server) claudePanelView(ctx context.Context) (claudePanel, claudeAccoun
 	s.mu.Lock()
 	ready, update := s.ready, s.guestUpdateRequired
 	s.mu.Unlock()
-	view := claudePanel{DetectionStatus: "offline"}
+	view := claudePanel{DetectionStatus: "offline", Isolated: cage.IsAccountEnvironment(s.profile)}
 	if unavailable := s.usageAvailability(); unavailable != nil {
 		view.UsageUnavailableReason = unavailable.Error()
 	}

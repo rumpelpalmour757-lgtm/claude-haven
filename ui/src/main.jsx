@@ -600,7 +600,7 @@ function App() {
   const clipboardRef = useRef(null);
   const accountDesktopControl = useRef(null);
   useEffect(() => {
-    if (!status?.ready || clipboardYielded || !nativeAvailable()) return;
+    if (!status?.ready || clipboardYielded || !nativeAvailable() || window.cageAccountMode === "isolated") return;
     const clipboard = shareClipboard({
       connect: () => new WebSocket(runtimeSocketURL("/clipboard")), native,
       onStatus: setToast,
@@ -2124,11 +2124,6 @@ function App() {
         {!sidebarCollapsed && (
           <>
           <WorkspaceSidebar
-            onBrowserProfiles={() => {
-              setManagementPage("browser-profiles");
-              if (window.matchMedia("(max-width: 520px)").matches) setSidebarCollapsed(true);
-            }}
-            browserProfilesOpen={managementPage === "browser-profiles"}
             onClaudeAccounts={() => setManagementPage("claude-accounts")}
             claudeAccountsOpen={managementPage === "claude-accounts"}
             tailscaleOpen={managementPage === "tailscale"}
@@ -2305,7 +2300,9 @@ function App() {
                   }}
                   onConfirm={confirm} onInstall={async () => {
                     await action("/tailscale/install", {});
-                  }} /> : <ClaudeAccountsPanel proxySources={proxy?.sources || []} desktopNetwork={status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
+                  }} /> : <ClaudeAccountsPanel
+                  onBrowserProfiles={() => setManagementPage("browser-profiles")}
+                  proxySources={proxy?.sources || []} desktopNetwork={status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
                   login={authorizeAccount} enrollmentID={enrollmentID} cancelLogin={cancelAccountLogin} openAccountBrowser={openAccountBrowser}
                   onLoginTab={showLoginTab} onStatus={notify} terminalVisible={windowVisible && !settingsOpen} />}

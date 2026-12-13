@@ -171,7 +171,8 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 	list := claudeAccountList{Accounts: []claudeAccount{}, Scheduling: (claudeScheduling{}).defaults()}
 	data, err := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
 	if os.IsNotExist(err) {
-		return list, nil
+		err = s.checkEnvironmentAccounts(&list, false)
+		return list, err
 	}
 	if err != nil || json.Unmarshal(data, &list) != nil || list.Accounts == nil {
 		return list, errors.New("Claude 账号文件无法读取，请检查配置目录或恢复备份")
@@ -219,7 +220,9 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 		return list, err
 	}
 	// Assign legacy records in their saved order before a caller can reorder them.
-	err = list.prepareCLIAccounts()
+	if err = list.prepareCLIAccounts(); err == nil {
+		err = s.checkEnvironmentAccounts(&list, false)
+	}
 	return list, err
 }
 
@@ -249,6 +252,9 @@ func (list *claudeAccountList) assignNumbers() error {
 
 func (s *Server) saveClaudeAccounts(list claudeAccountList) error {
 	if err := list.prepareCLIAccounts(); err != nil {
+		return err
+	}
+	if err := s.checkEnvironmentAccounts(&list, true); err != nil {
 		return err
 	}
 	if err := writePrivate(filepath.Join(s.profile, "claude-accounts.json"), list); err != nil {

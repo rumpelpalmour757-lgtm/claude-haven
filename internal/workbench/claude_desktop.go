@@ -276,6 +276,9 @@ func (s *Server) restoreUpdatedDesktops(ctx context.Context, path string, pendin
 		changed := false
 		for _, id := range ids {
 			if identity := pending[id]; identity != nil && list.DesktopRedirects[id] == "" {
+				if err = s.checkEnvironmentSubject(identity.subject(), false); err != nil {
+					break
+				}
 				// bindDesktop may request a restart to apply a changed native
 				// identity. Every closed desktop is restarted below, so the
 				// signal is intentionally not acted on separately here.
@@ -283,7 +286,7 @@ func (s *Server) restoreUpdatedDesktops(ctx context.Context, path string, pendin
 				changed = changed || bound
 			}
 		}
-		if changed {
+		if changed && err == nil {
 			err = s.saveClaudeAccounts(list)
 		}
 	}

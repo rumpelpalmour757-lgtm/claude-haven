@@ -357,6 +357,10 @@ func (s *Server) sharedClipboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sharedDesktopClipboard(w http.ResponseWriter, r *http.Request, desktopID string) {
+	if cage.IsAccountEnvironment(s.profile) {
+		http.Error(w, "独立账号环境不自动同步系统剪贴板", http.StatusForbidden)
+		return
+	}
 	ctx, cancel, releaseSlot, available := s.acquireClipboardSlot(r.Context(), desktopID)
 	if !available {
 		http.Error(w, "剪贴板连接暂不可用", http.StatusConflict)

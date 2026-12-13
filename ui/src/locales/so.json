@@ -1,4 +1,7 @@
 {
+  "独立账号环境": "Deegaannada akoonnada gaarka ah",
+  "新账号单独设置，原有账号和资料保留在这里。": "Akoonnada cusub gooni ayaa loo dejiyaa. Akoonnada iyo xogta hore halkan ayay ku harayaan.",
+  "此环境只绑定一个账号。切换前请保存工作并停止当前环境。": "Deegaankani wuxuu ku xiran yahay hal akoon. Kaydi shaqadaada oo jooji deegaanka hadda ka hor intaadan beddelin.",
   "browser.ssh.forward": "Ku xidhidda browser-ka way fashilantay: deegaanka waa lagu xidhay, laakiin qaybta browser-ku ma aqbalin gudbinta; waxa laga yaabaa inay weli bilaabanayso ama joogsatay. Sug ilaa deegaanku dhammeeyo bilaabashada, kadibna dib ugu xidh browser-ka; haddii ay sii socoto, dib u bilow deegaanka.",
   "browser.ssh.host_key": "Ku xidhidda browser-ka way fashilantay: xaqiijinta furaha martigeliyaha SSH ee deegaanka way fashilantay. Dib u hubi deegaanka gudaha Dejinta; haddii ay sii socoto, dhoofi xidhmada baadhista.",
   "browser.ssh.auth": "Ku xidhidda browser-ka way fashilantay: deegaanku wuu diiday aqoonsiga SSH. Dib u hubi deegaanka gudaha Dejinta ama dib u bilow; haddii ay sii socoto, dhoofi xidhmada baadhista.",

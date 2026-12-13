@@ -8,7 +8,6 @@ import {
   FileCode2,
   Folder,
   Globe2,
-  Layers,
   Monitor,
   MoreHorizontal,
   Network,
@@ -261,8 +260,6 @@ export function WorkspaceSidebar({
   onNewTerminal,
   terminalMenuAt,
   onBrowser,
-  onBrowserProfiles,
-  browserProfilesOpen,
   onTailscale,
   tailscaleOpen,
   plugins,
@@ -435,10 +432,6 @@ export function WorkspaceSidebar({
             )}
           </div>
         )}
-        <button className={`sidebar-link ${browserProfilesOpen ? "selected" : ""}`} onClick={onBrowserProfiles}
-          aria-current={browserProfilesOpen ? "page" : undefined}>
-          <Layers size={17} />{tr("多环境工作台")}
-        </button>
         <button className={`sidebar-link ${claudeAccountsOpen ? "selected" : ""}`} onClick={onClaudeAccounts}
           aria-current={claudeAccountsOpen ? "page" : undefined}>
           <UsersRound size={17} />{tr("Claude 账号管理")}
