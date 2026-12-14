@@ -19,7 +19,7 @@ function bridge() {
   const window = {};
   window.top = window;
   vm.runInNewContext(script, {
-    window, location: { protocol: 'http:', hostname: 'localhost' }, crypto: { randomUUID },
+    window, location: { protocol: 'http:', hostname: '127.0.0.1' }, crypto: { randomUUID },
     chrome: { webview: {
       addEventListener: (_, callback) => { reply = callback; },
       postMessage: value => { sent = value; },

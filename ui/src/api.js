@@ -149,6 +149,8 @@ export async function native(action, extra = {}) {
     return result;
   }
   catch (error) {
+    // Bridge failures may echo request details. Never record or display a secret.
+    if (action === "clipboardWrite" && extra.sensitive) throw new Error(translate("无法写入本机剪贴板"));
     reportDiagnostic("frontend", error);
     const original = error?.message || String(error);
     const message = nativeFailureMessage(action, original, translate);
@@ -157,11 +159,18 @@ export async function native(action, extra = {}) {
   }
 }
 export const readClipboard = () =>
-  nativeAvailable() ? native("clipboardRead") : navigator.clipboard.readText();
+  nativeAvailable() ? native("clipboardRead", { explicit: true }) : navigator.clipboard.readText();
 export const writeClipboard = (text) =>
   nativeAvailable()
     ? native("clipboardWrite", { text })
     : navigator.clipboard.writeText(text);
+// A desktop copy must be acknowledged by the shell. A browser retry could
+// silently bypass its local-only handling after a failed native write.
+export async function writeSensitiveClipboard(text, { requireNative = false } = {}) {
+  if (!requireNative && !nativeAvailable()) return navigator.clipboard.writeText(text);
+  if (await native("clipboardWrite", { text, sensitive: true }) !== true)
+    throw new Error(translate("无法写入本机剪贴板"));
+}
 export function normalizeURL(text) {
   const value = text.trim();
   if (!value || value === "about:blank") return "about:blank";

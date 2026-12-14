@@ -212,7 +212,7 @@ func TestUpdaterTrustedStop(t *testing.T) {
 			}))
 			defer server.Close()
 			port := server.Listener.Addr().(*net.TCPAddr).Port
-			s.origin = "http://localhost:" + strconv.Itoa(port)
+			s.origin = "http://127.0.0.1:" + strconv.Itoa(port)
 			server.Start()
 			record := controlFile{Port: port, Token: s.token, PID: os.Getpid(), Controller: s.identity}
 			if err := writePrivate(filepath.Join(s.profile, "control.json"), record); err != nil {

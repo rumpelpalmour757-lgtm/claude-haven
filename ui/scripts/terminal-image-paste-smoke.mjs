@@ -11,7 +11,11 @@ for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
       Object.defineProperty(navigator, "platform", { value: platform });
     }, platform),
     nativeRequest: request => {
-      if (request.action === "clipboardReadContent") { reads++; return clipboard; }
+      if (request.action === "clipboardReadContent") {
+        assert.equal(request.explicit, true);
+        reads++;
+        return clipboard;
+      }
     },
   });
   const wait = async predicate => {
@@ -86,6 +90,21 @@ for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
     clipboard = { text: "paste after failure" };
     await page.keyboard.press("Control+v");
     await expectInput("\x1b[200~paste after failure\x1b[201~");
+    // DOM text has no native privacy flag. A clipboard event must still
+    // consult the shell and never insert the unmarked DOM copy.
+    const beforeProtected = reads;
+    clipboard = { revision: 7, sensitive: true };
+    await page.locator(".xterm-helper-textarea").evaluate(element => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "fixture-protected-dom-text");
+      element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    });
+    await page.getByText(/此剪贴板内容仅供本机使用/).waitFor({ timeout: 5000 });
+    assert.equal(reads, beforeProtected + 1);
+    assert.equal(inputs.join(""), expectedInput, "protected DOM text must stay local");
+    clipboard = { text: "ordinary paste" };
+    await page.keyboard.press("Control+v");
+    await expectInput("\x1b[200~ordinary paste\x1b[201~");
     assert.deepEqual(errors, []);
     console.log(`${platform}: native Ctrl+V, primary paste, Edit > Paste, image/Enter ordering and failure recovery passed`);
   } catch (error) {

@@ -53,7 +53,7 @@ func (a *localAccount) enrollDevice(kind string) (deviceCredential, error) {
 		return deviceCredential{}, err
 	}
 	aead, _ := deviceAEAD(secret)
-	device.SealedKey = aead.Seal(nil, device.Nonce, a.key, []byte(kind+":"+device.ID))
+	device.SealedKey = aead.Seal(nil, device.Nonce, a.key, a.record.wrapDomain(kind+":"+device.ID))
 	record := *a.record
 	record.Devices = maps.Clone(record.Devices)
 	if record.Devices == nil {
@@ -115,7 +115,7 @@ func (a *localAccount) unlockDevice(kind string, credential deviceCredential) er
 	}
 	defer clear(secret)
 	aead, _ := deviceAEAD(secret)
-	key, err := aead.Open(nil, device.Nonce, device.SealedKey, []byte(kind+":"+device.ID))
+	key, err := aead.Open(nil, device.Nonce, device.SealedKey, a.record.wrapDomain(kind+":"+device.ID))
 	if err != nil {
 		return errors.New("快捷登录凭据无效")
 	}

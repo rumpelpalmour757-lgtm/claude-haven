@@ -54,7 +54,7 @@ try {
     try { control = JSON.parse(await fs.readFile(path.join(profile, "control.json"))); break; } catch { await new Promise((r) => setTimeout(r, 100)); }
   }
   assert.ok(control, "control service did not start");
-  const origin = `http://localhost:${control.port}`;
+  const origin = `http://127.0.0.1:${control.port}`;
   const unauth = await fetch(`${origin}/api/proxy`); assert.equal(unauth.status, 401);
   const launch = await fetch(`${origin}/api/launch`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ token: control.token }) }).then((r) => r.json());
   browser = await chromium.launch({ headless: true });

@@ -66,7 +66,7 @@ func TestIsolatedWorkbench(t *testing.T) {
 	if err := json.Unmarshal(awaitFile(filepath.Join(profile, "control.json")), &control); err != nil {
 		t.Fatal("invalid isolated controller record")
 	}
-	desktopOrigin := "http://localhost:" + control.Port.String()
+	desktopOrigin := "http://127.0.0.1:" + control.Port.String()
 	jar, _ := cookiejar.New(nil)
 	browser := &http.Client{Jar: jar, Transport: &http.Transport{Proxy: nil}, Timeout: 8 * time.Second}
 	defer browser.CloseIdleConnections()

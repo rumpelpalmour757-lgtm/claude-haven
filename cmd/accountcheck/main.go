@@ -157,7 +157,7 @@ func (p *profile) start(ctx context.Context, exe string) error {
 		}
 	}
 	port := strconv.Itoa(ctl.Port)
-	p.origin = "http://localhost:" + port
+	p.origin = "http://127.0.0.1:" + port
 	p.client = &http.Client{
 		Timeout:       12 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

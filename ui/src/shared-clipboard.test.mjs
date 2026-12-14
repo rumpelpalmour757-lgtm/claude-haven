@@ -48,10 +48,11 @@ function fixture({ available = true, deferFiles = false, initial = { text: "host
     else queueMicrotask(() => socket.onmessage({ data: JSON.stringify({ ack: value.serial }) }));
   }, close() { this.readyState = 3; this.onclose?.(); } };
   const controller = shareClipboard({
-    connect: () => socket, interval: 60000, onStatus: text => notices.push(text), setActive: value => active.push(value),
+    connect: () => socket, onStatus: text => notices.push(text), setActive: value => active.push(value),
     native: async (action, value) => {
       if (action === "clipboardRevision") return revision;
       if (action === "clipboardSyncRead") {
+        assert.equal(value?.explicit, true);
         const deferred = deferFiles && value?.defer_files === true && typeof content.files === "string";
         reads.push(value?.defer_files === true ? "deferred" : "read");
         const snapshot = deferred ? { revision, files_pending: true, count: 1 } : { ...content, revision };
@@ -69,7 +70,7 @@ function fixture({ available = true, deferFiles = false, initial = { text: "host
       }
     },
   });
-  socket.onopen();
+  socket.onopen?.();
   socket.onmessage({ data: JSON.stringify({ hello: { version: 1, os: "windows", session: "fixture-session", formats: ["text", "png", "files"], available } }) });
   return { socket, controller, sent, writes, active, notices, released, reads, cancels: () => nativeGeneration,
     host: value => { content = value; revision++; },
@@ -90,19 +91,19 @@ test("explicit sync rereads a superseded host snapshot and waits for the latest 
     let release;
     f.host({ files: "slow host files" });
     f.readDelay(new Promise(resolve => { release = resolve; }));
-    const background = f.controller.poll();
+    const first = f.controller.sync();
     await settle();
     f.host({ text: "latest host copy" });
     f.delayAcks();
     let finished = false;
     const sync = f.controller.sync().then(() => { finished = true; });
     release();
-    await background; await settle();
+    await settle();
     assert.deepEqual(f.sent.at(-1), { text: "latest host copy" });
     assert.deepEqual(f.released, ["slow host files"]);
     assert.equal(finished, false);
     f.acknowledge();
-    await sync;
+    await Promise.all([first, sync]);
     assert.equal(finished, true);
   } finally { f.controller.dispose(); }
 });
@@ -199,12 +200,15 @@ test("a guest write error rejects its pending sync", async () => {
 test("a guest without an unlocked GUI cannot activate clipboard sharing", async () => {
   const f = fixture({ available: false });
   try {
-    await settle(); await f.controller.poll();
+    await settle(); await assert.rejects(f.controller.sync());
     assert.deepEqual(f.sent, []);
     assert.equal(f.active.at(-1), false);
     f.guest({ hello: { version: 1, os: "windows", session: "unlocked-session", formats: ["text", "png", "files"], available: true } });
     await settle();
-    assert.deepEqual(f.sent, [{ text: "host initial" }]);
+    assert.deepEqual(f.sent, [{ text: "" }]);
+    assert.deepEqual(f.reads, []);
+    await f.controller.sync();
+    assert.deepEqual(f.sent.at(-1), { text: "host initial" });
     assert.equal(f.active.at(-1), true);
   } finally { f.controller.dispose(); }
 });
@@ -216,7 +220,7 @@ test("locking a guest invalidates an in-flight host clipboard snapshot", async (
     let release;
     f.host({ text: "copy made before guest lock" });
     f.readDelay(new Promise(resolve => { release = resolve; }));
-    const pending = f.controller.poll(); await settle();
+    const pending = assert.rejects(f.controller.sync()); await settle();
     f.guest({ hello: { version: 1, os: "windows", session: "locked", formats: ["text", "png", "files"], available: false } });
     release(); await pending; await settle();
     assert.equal(f.sent.some(value => value.text === "copy made before guest lock"), false);
@@ -224,13 +228,17 @@ test("locking a guest invalidates an in-flight host clipboard snapshot", async (
   } finally { f.controller.dispose(); }
 });
 
-test("a restarted GUI session seeds the current host selection again", async () => {
+test("a restarted GUI session requires a fresh paste and never inherits a host selection", async () => {
   const f=fixture();
   try {
     await settle();
+    await f.controller.sync();
     f.guest({hello:{version:1,os:"windows",session:"restarted-gui",formats:["text","png","files"],available:true}});
     await settle();
-    assert.deepEqual(f.sent,[{text:"host initial"},{text:"host initial"}]);
+    assert.deepEqual(f.sent,[{text:""},{text:"host initial"},{text:""}]);
+    assert.deepEqual(f.reads, ["read"]);
+    await f.controller.sync();
+    assert.deepEqual(f.sent.at(-1), {text:"host initial"});
     assert.equal(f.active.at(-1),true);
   }finally{f.controller.dispose();}
 });
@@ -259,16 +267,19 @@ test("text, images and file selections synchronize both ways and do not echo", a
   const f = fixture();
   try {
     await settle();
-    assert.deepEqual(f.sent, [{ text: "host initial" }]);
+    assert.deepEqual(f.sent, [{ text: "" }]);
+    assert.deepEqual(f.reads, []);
+    await f.controller.sync();
+    assert.deepEqual(f.sent.at(-1), { text: "host initial" });
     for (const content of [{ text: "中文🙂\nsecond line" }, { png: "fixture-png" }, { files: "fixture-file-selection" }]) {
       f.guest(content); await settle();
       assert.deepEqual(f.writes.at(-1), content);
       const sent = f.sent.length;
-      await f.controller.poll(); assert.equal(f.sent.length, sent, "a native write is not sent back");
+      await f.controller.sync(); assert.equal(f.sent.length, sent, "a native write is not sent back");
       const writes = f.writes.length;
       f.guest(content); await settle(); assert.equal(f.writes.length, writes, "a duplicate guest event is ignored");
       f.host({ ...content, ...(content.text ? { text: "new host text" } : content.png ? { png: "new host PNG" } : { files: "new host files" }) });
-      await f.controller.poll();
+      await f.controller.sync();
       assert.equal(f.sent.length, sent + 1);
     }
   } finally { f.controller.dispose(); }
@@ -283,6 +294,8 @@ test("a local copy made before a delayed guest write wins", async () => {
     f.guest({ text: "old guest copy" }); await settle();
     f.host({ text: "new local copy" }); release(); await settle(); await settle();
     assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.sent, [{text:""}]);
+    await f.controller.sync();
     assert.deepEqual(f.sent.at(-1), { text: "new local copy" });
   } finally { f.controller.dispose(); }
 });
@@ -294,7 +307,7 @@ test("a guest copy invalidates a host snapshot that was already being read", asy
     f.host({ files: "slow host upload" });
     let release;
     f.readDelay(new Promise(resolve => { release = resolve; }));
-    const poll = f.controller.poll(); await settle();
+    const poll = f.controller.sync(); await settle();
     f.guest({ text: "new guest copy" }); await settle(); release(); await poll; await settle();
     assert.equal(f.sent.some(value => value.files === "slow host upload"), false);
   } finally { f.controller.dispose(); }
@@ -303,7 +316,7 @@ test("a guest copy invalidates a host snapshot that was already being read", asy
 test("disposed connections cannot send snapshots or receive delayed writes", async () => {
   const f = fixture(); await settle();
   f.controller.dispose();
-  f.guest({ text: "late guest update" }); await f.controller.poll(); await settle();
+  f.guest({ text: "late guest update" }); await assert.rejects(f.controller.sync()); await settle();
   assert.deepEqual(f.writes, []);
   assert.deepEqual(f.active.at(-1), false);
 });
@@ -314,6 +327,7 @@ test("a failing guest clipboard reconnects with backoff that resets after a succ
   const hello = { hello: { version: 1, os: "darwin", session: "gui-a", available: true, formats: ["text", "png", "files"] } };
   const connect = () => {
     const socket = { readyState: 1, send: text => {
+      if (fail) throw new Error("guest handshake failed");
       const value = JSON.parse(text);
       queueMicrotask(() => socket.onmessage({ data: JSON.stringify({ ack: value.serial }) }));
     }, close() { this.readyState = 3; this.onclose?.(); } };
@@ -321,7 +335,7 @@ test("a failing guest clipboard reconnects with backoff that resets after a succ
     return socket;
   };
   const controller = shareClipboard({
-    connect, interval: 60000, onStatus: () => {}, setActive: () => {},
+    connect, onStatus: () => {}, setActive: () => {},
     schedule: (callback, delay) => { delays.push(delay); pending.push(callback); return 0; },
     native: async action => {
       if (action === "clipboardRevision") return revision;
@@ -342,14 +356,14 @@ test("a failing guest clipboard reconnects with backoff that resets after a succ
   assert.equal(pending.length, 0);
   fail = true;
   revision = 2;
-  controller.poll().catch(() => {});
+  await assert.rejects(controller.sync());
   await settle(); await settle();
   assert.equal(delays.at(-1), 1500);
   assert.equal(clipboardReconnectDelay(0), 1500);
   assert.equal(clipboardReconnectDelay(100), 30000);
 });
 
-test("hidden window pauses host clipboard polling but keeps guest push and syncs immediately when shown", async t => {
+test("visibility changes and reconnects do not push local content, while guest copies still work", async t => {
   let revision = 1, content = { text: "initial" }, revisionReads = 0;
   const sent = [], writes = [];
   const socket = {
@@ -363,7 +377,6 @@ test("hidden window pauses host clipboard polling but keeps guest push and syncs
   };
   const controller = shareClipboard({
     connect: () => socket,
-    interval: 20,
     isVisible: () => false,
     onStatus: () => {},
     setActive: () => {},
@@ -378,7 +391,7 @@ test("hidden window pauses host clipboard polling but keeps guest push and syncs
     },
   });
   t.after(() => controller.dispose());
-  socket.onopen();
+  socket.onopen?.();
   socket.onmessage({ data: JSON.stringify({ hello: { version: 1, os: "linux", session: "s1", formats: ["text", "png", "files"], available: true } }) });
   await settle(); await settle();
   const afterHelloReads = revisionReads;
@@ -388,11 +401,14 @@ test("hidden window pauses host clipboard polling but keeps guest push and syncs
   socket.onmessage({ data: JSON.stringify({ text: "from guest while hidden" }) });
   await settle(); await settle();
   assert.deepEqual(writes, [{ text: "from guest while hidden" }]);
-  // Host copy while hidden syncs immediately when window becomes visible.
+  // Visibility is not a paste gesture.
   content = { text: "host copied while hidden" };
   revision++;
+  await assert.rejects(controller.sync());
   controller.setVisible(true);
   await settle(); await settle();
+  assert.deepEqual(sent, [{text:""}]);
+  await controller.sync();
   assert.deepEqual(sent.at(-1), { text: "host copied while hidden" });
   // Hiding again stops polling again.
   controller.setVisible(false);
@@ -407,16 +423,16 @@ test("host files wait for an explicit paste instead of being read by background 
     await settle();
     assert.deepEqual(f.sent, [{ text: "" }]);
     assert.equal(f.active.at(-1), true);
-    await f.controller.poll(); await f.controller.poll();
-    assert.deepEqual(f.reads, ["deferred"]);
+    f.controller.setVisible(false); f.controller.setVisible(true); await settle();
+    assert.deepEqual(f.reads, []);
     f.guest({ hello: { version: 1, os: "windows", session: "restarted-gui", formats: ["text", "png", "files"], available: true } });
     await settle();
-    assert.deepEqual(f.reads, ["deferred", "deferred"]);
+    assert.deepEqual(f.reads, []);
     assert.equal(f.sent.some(value => value.files), false);
     await f.controller.sync();
     assert.deepEqual(f.sent.filter(value => value.files), [{ files: "host selection" }]);
-    await f.controller.sync(); await f.controller.poll();
-    assert.deepEqual(f.reads, ["deferred", "deferred", "read"]);
+    await f.controller.sync(); await f.controller.sync();
+    assert.deepEqual(f.reads, ["read"]);
   } finally { f.controller.dispose(); }
 });
 
@@ -424,13 +440,15 @@ test("a replaced host clipboard drops a file selection that was never pasted", a
   const f = fixture({ deferFiles: true });
   try {
     await settle();
-    f.host({ files: "unpasted files" }); await f.controller.poll();
+    f.host({ files: "unpasted files" }); await settle();
     assert.deepEqual(f.sent.at(-1), { text: "" });
-    f.host({ text: "newer host text" }); await f.controller.poll();
+    f.host({ text: "newer host text" }); await settle();
+    assert.deepEqual(f.reads, []);
+    await f.controller.sync();
     assert.deepEqual(f.sent.at(-1), { text: "newer host text" });
     await f.controller.sync();
     assert.equal(f.sent.some(value => value.files), false);
-    assert.equal(f.reads.includes("read"), false);
+    assert.deepEqual(f.reads, ["read"], "only the replacement text is read on paste");
   } finally { f.controller.dispose(); }
 });
 
@@ -438,7 +456,7 @@ test("a guest copy reaches the host while host files wait for a paste", async ()
   const f = fixture({ deferFiles: true });
   try {
     await settle();
-    f.host({ files: "unpasted files" }); await f.controller.poll();
+    f.host({ files: "unpasted files" }); await settle();
     f.guest({ text: "guest copy" }); await settle(); await settle();
     assert.deepEqual(f.writes, [{ text: "guest copy" }]);
     await f.controller.sync();
@@ -451,7 +469,7 @@ test("disconnecting during an explicit file paste cancels the native transfer", 
   let release;
   try {
     await settle();
-    f.host({ files: "large host files" }); await f.controller.poll();
+    f.host({ files: "large host files" }); await settle();
     f.readDelay(new Promise(resolve => { release = resolve; }));
     const rejected = assert.rejects(f.controller.sync());
     await settle();
@@ -467,14 +485,50 @@ test("external clipboard revision bumps with identical content or native unchang
   const f = fixture({ initial: { png: "same-image" } });
   try {
     await settle();
-    assert.deepEqual(f.sent, [{ png: "same-image" }]);
+    await f.controller.sync();
+    assert.deepEqual(f.sent, [{ text: "" }, { png: "same-image" }]);
     // Simulate an external remote-desktop tool rewriting the same image (bumping OS revision).
     f.host({ png: "same-image" });
-    await f.controller.poll();
-    assert.equal(f.sent.length, 1, "identical image content must not be echoed on revision bump");
+    await f.controller.sync();
+    assert.equal(f.sent.length, 2, "identical image content must not be echoed on revision bump");
     // Simulate native unchanged signal (pixel-identical image re-encoded by another tool).
     f.host({ unchanged: true });
-    await f.controller.poll();
-    assert.equal(f.sent.length, 1, "native unchanged marker must not send or fail");
+    await f.controller.sync();
+    assert.equal(f.sent.length, 2, "native unchanged marker must not send or fail");
   } finally { f.controller.dispose(); }
+});
+
+test("protected clipboard data never reaches a guest or falls back to a previous selection", async t => {
+  const f = fixture({ initial: { sensitive: true } });
+  t.after(() => f.controller.dispose());
+  await settle();
+  assert.deepEqual(f.reads, []);
+  for (const content of [{ sensitive: true }, { sensitive: true, text: "fixture-secret", unchanged: true }]) {
+    f.host(content);
+    await assert.rejects(f.controller.sync(), /仅供本机/);
+    assert.deepEqual(f.sent, [{ text: "" }]);
+    assert.equal(f.active.at(-1), true);
+    assert.equal(f.cancels(), 0);
+  }
+  f.host({ text: "public fixture" });
+  await f.controller.sync();
+  assert.deepEqual(f.sent.at(-1), { text: "public fixture" });
+  f.host({ sensitive: true });
+  await assert.rejects(f.controller.sync(), /仅供本机/);
+  assert.equal(f.sent.length, 2);
+});
+
+test("a paste losing its destination during a native read cannot send content", async t => {
+  const f = fixture();
+  t.after(() => f.controller.dispose());
+  await settle();
+  let release, focused = true;
+  f.readDelay(new Promise(resolve => { release = resolve; }));
+  const failed = assert.rejects(f.controller.sync(() => focused));
+  await settle();
+  assert.equal(f.reads.length, 1);
+  focused = false;
+  release();
+  await failed;
+  assert.deepEqual(f.sent, [{ text: "" }]);
 });

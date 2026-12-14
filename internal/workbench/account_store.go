@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,6 +27,20 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"golang.org/x/crypto/argon2"
 )
+
+// Version 1 used the local data key as the guest keyring password. A new
+// workspace starts with separate, stable per-keyring keys. Legacy accounts
+// must retain their format until the keyrings can be migrated and verified.
+const scopedAccountVersion = 2
+
+// Bind the key format to every encrypted copy of the root key. Rewriting
+// only the JSON version must never make a scoped account export its root.
+func (r *accountRecord) wrapDomain(purpose string) []byte {
+	if r.Version == 1 {
+		return []byte(purpose)
+	}
+	return []byte("Claude Haven account v2\x00" + purpose)
+}
 
 type accountRecord struct {
 	Recovery *accountRecovery `json:"recovery,omitempty"`
@@ -82,7 +98,7 @@ func loadLocalAccount(profile string) (*localAccount, error) {
 		return nil, errors.New("本地账户文件权限不安全，请恢复私有文件权限")
 	}
 	var record accountRecord
-	if len(b) > 256<<10 || json.Unmarshal(b, &record) != nil || record.Version != 1 || !validTrustedID(record.TrustedDevice) || len(record.Salt) != 16 || len(record.Nonce) != 12 || len(record.SealedKey) != 48 || validAccountName(record.Username) != nil {
+	if len(b) > 256<<10 || json.Unmarshal(b, &record) != nil || (record.Version != 1 && record.Version != scopedAccountVersion) || !validTrustedID(record.TrustedDevice) || len(record.Salt) != 16 || len(record.Nonce) != 12 || len(record.SealedKey) != 48 || validAccountName(record.Username) != nil {
 		return nil, errors.New("本地账户文件损坏，请从备份恢复；已有数据未修改")
 	}
 	if device := record.TrustedUnlock; device != nil && (len(device.ID) != 64 || !validTrustedID(device.ID) || len(device.Nonce) != 12 || len(device.SealedKey) != 48 || record.TrustedDevice != "") {
@@ -148,7 +164,7 @@ func sealAccountKey(record *accountRecord, password string, key []byte) error {
 	if _, err = rand.Read(record.Nonce); err != nil {
 		return err
 	}
-	record.SealedKey = aead.Seal(nil, record.Nonce, key, []byte("Cage local account v1"))
+	record.SealedKey = aead.Seal(nil, record.Nonce, key, record.wrapDomain("Cage local account v1"))
 	return nil
 }
 
@@ -160,7 +176,7 @@ func openAccountKey(record *accountRecord, password string) ([]byte, error) {
 	defer clear(derived)
 	block, _ := aes.NewCipher(derived)
 	aead, _ := cipher.NewGCM(block)
-	key, err := aead.Open(nil, record.Nonce, record.SealedKey, []byte("Cage local account v1"))
+	key, err := aead.Open(nil, record.Nonce, record.SealedKey, record.wrapDomain("Cage local account v1"))
 	if err != nil {
 		return nil, errors.New("密码不正确")
 	}
@@ -310,7 +326,7 @@ func (a *localAccount) createAccount(name, password, avatar string) (string, err
 		return "", err
 	}
 	defer clear(key)
-	record := &accountRecord{Version: 1, Username: name, Avatar: normalized}
+	record := &accountRecord{Version: scopedAccountVersion, Username: name, Avatar: normalized}
 	if err = sealAccountKey(record, password, key); err != nil {
 		return "", err
 	}
@@ -414,14 +430,34 @@ func (a *localAccount) passwordRecord(key []byte, newPassword string) (*accountR
 }
 
 func (a *localAccount) desktopKey() ([]byte, error) {
+	return a.keyringKey("default")
+}
+
+// Use the persistent keyring identity, never the display name, network,
+// local file path or password, all of which can change during normal use.
+func (a *localAccount) keyringKey(identity string) ([]byte, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if len(a.key) != 32 {
+	if len(a.key) != 32 || a.record == nil || identity == "" {
 		return nil, errors.New("请先登录 Cage，再打开 Claude Desktop")
 	}
+	key := a.key
+	switch a.record.Version {
+	case scopedAccountVersion:
+		derived, err := hkdf.Key(sha256.New, a.key, nil, "Claude Haven guest keyring v2\x00"+identity, 32)
+		if err != nil {
+			return nil, errors.New("无法生成桌面密钥")
+		}
+		defer clear(derived)
+		key = derived
+	case 1:
+		// Old GNOME keyrings need their original password.
+	default:
+		return nil, errors.New("无法识别本地账户密钥版本")
+	}
 	// Base64 is accepted by the keyring without newline/encoding ambiguity.
-	encoded := make([]byte, base64.RawStdEncoding.EncodedLen(len(a.key)))
-	base64.RawStdEncoding.Encode(encoded, a.key)
+	encoded := make([]byte, base64.RawStdEncoding.EncodedLen(len(key)))
+	base64.RawStdEncoding.Encode(encoded, key)
 	return encoded, nil
 }
 

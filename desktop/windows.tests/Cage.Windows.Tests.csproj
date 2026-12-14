@@ -13,6 +13,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../../packaging/windows/installation-files.ps1" LogicalName="Cage.InstallationFiles.ps1" />
     <EmbeddedResource Include="../../packaging/windows/verified-file-deletion.cs" LogicalName="Cage.VerifiedFileDeletion.cs" />
+    <Compile Include="../windows/ClipboardPrivacy.cs" Link="ClipboardPrivacy.cs" />
     <Compile Include="../windows/AccountEnvironments.cs" Link="AccountEnvironments.cs" />
     <Compile Include="../windows/UpdatePolicy.cs" Link="UpdatePolicy.cs" />
     <Compile Include="../windows/Backend.cs" Link="Backend.cs" />
@@ -26,6 +27,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsNativeInputTests)' == 'true'">
     <Compile Include="../windows/NativeInput.cs" Link="NativeInput.cs" />
+    <Compile Include="../windows/WindowsPrivateClipboard.cs" Link="WindowsPrivateClipboard.cs" />
     <Compile Include="../windows/SharedClipboard.cs" Link="SharedClipboard.cs" />
     <Compile Include="../windows/TrayMenu.cs" Link="TrayMenu.cs" />
     <Compile Include="../windows/WindowChrome.cs" Link="WindowChrome.cs" />

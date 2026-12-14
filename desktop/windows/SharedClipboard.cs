@@ -16,6 +16,67 @@ internal static class SharedClipboard
     private static readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private static bool watching, loaded, collecting;
     private static string? lastImageDigest;
+    private static readonly WindowsPrivateClipboard native = new();
+    private static readonly ClipboardPrivacy privacy = new(native);
+    private static readonly System.Windows.Forms.Timer expiry = new() { Interval = 1000 };
+
+    static SharedClipboard() => expiry.Tick += (_, _) => Expire();
+
+    public static void Expire(bool exiting = false)
+    {
+        try
+        {
+            if (privacy.Expire(Environment.TickCount64, exiting)) expiry.Stop();
+        }
+        catch (ExternalException) { /* Retry while the clipboard is busy. */ }
+    }
+
+    public static void CopyText(JsonElement request, nint window, bool isolated)
+    {
+        var text = request.Text("text");
+        var sensitive = ClipboardPrivacy.IsSensitive(request);
+        if (sensitive || isolated && text.Length != 0)
+        {
+            WithRetry(() => privacy.Copy(window, text, sensitive, Environment.TickCount64));
+            if (sensitive) expiry.Start();
+            return;
+        }
+        WithRetry(() => { if (text.Length == 0) Clipboard.Clear(); else Clipboard.SetText(text); });
+    }
+
+    // Recheck after any clipboard read: another process could have copied a
+    // secret between inspecting the formats and retrieving the payload.
+    public static string ReadText(JsonElement request, nint window)
+    {
+        var revision = native.Revision;
+        if (!privacy.CanRead(request, window, revision)) return "";
+        var value = WithRetry(() => Clipboard.ContainsText() ? Clipboard.GetText() : "");
+        return privacy.CanRead(request, window, revision) ? value : "";
+    }
+
+    public static object ReadContent(JsonElement request, nint window, Func<string[], object> rememberFiles)
+    {
+        var revision = native.Revision;
+        bool Allowed() => privacy.CanRead(request, window, revision);
+        if (!Allowed()) return ClipboardPrivacy.Redacted(revision);
+        if (WithRetry(Clipboard.ContainsFileDropList))
+        {
+            var paths = WithRetry(() => Clipboard.GetFileDropList().Cast<string>().ToArray());
+            return Allowed() ? rememberFiles(paths) : ClipboardPrivacy.Redacted(revision);
+        }
+        object result;
+        if (RichText(WithRetry(Clipboard.GetDataObject)) is { } copiedText) result = new { text = copiedText };
+        else if (ReadPngBytes() is { } pngBytes)
+        {
+            if (pngBytes.Length > 20 * 1024 * 1024) throw new InvalidDataException("图片不能超过 20 MB");
+            using var pngStream = new MemoryStream(pngBytes);
+            using var clipboardImage = Image.FromStream(pngStream);
+            if ((long)clipboardImage.Width * clipboardImage.Height > 40_000_000) throw new InvalidDataException("图片不能超过 4000 万像素");
+            result = new { png = Convert.ToBase64String(pngBytes) };
+        }
+        else result = new { text = WithRetry(() => Clipboard.ContainsText() ? Clipboard.GetText() : "") };
+        return Allowed() ? result : ClipboardPrivacy.Redacted(revision);
+    }
 
     // Windows clipboard locks briefly during Clipboard History, Snipping Tool,
     // or remote-desktop sync; retry ExternalException instead of aborting sync.
@@ -100,8 +161,6 @@ internal static class SharedClipboard
         var canceled = sends; sends = new();
         canceled.Cancel(); canceled.Dispose();
     }
-    [DllImport("user32.dll")]
-    private static extern uint GetClipboardSequenceNumber();
     public static uint Revision
     {
         get
@@ -112,7 +171,7 @@ internal static class SharedClipboard
                 timer.Tick += async (_, _) => await Collect();
                 timer.Start();
             }
-            return GetClipboardSequenceNumber();
+            return native.Revision;
         }
     }
 
@@ -195,14 +254,18 @@ internal static class SharedClipboard
         return cells ? "" : null;
     }
 
-    public static async Task<object> Read(JsonElement request, CancellationToken token)
+    public static async Task<object> Read(JsonElement request, nint window, CancellationToken token)
     {
         var revision = Revision;
+        bool Allowed() => privacy.CanRead(request, window, revision);
+        object Guard(object value) => Allowed() ? value : ClipboardPrivacy.Redacted(revision);
+        if (!Allowed()) return ClipboardPrivacy.Redacted(revision);
         var capturedGeneration = generation;
         if (WithRetry(Clipboard.ContainsFileDropList))
         {
             lastImageDigest = null;
             var selected = WithRetry(() => Clipboard.GetFileDropList().Cast<string>().ToArray());
+            if (!Allowed()) return ClipboardPrivacy.Redacted(revision);
             if (request.TryGetProperty("defer_files", out var defer) && defer.ValueKind == JsonValueKind.True)
                 return new { revision, files_pending = true, count = selected.Length };
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, sends.Token);
@@ -215,9 +278,10 @@ internal static class SharedClipboard
                 var response = await Backend.Json(arguments.ToArray(), cancellation.Token, TimeSpan.FromMinutes(30));
                 if (response.Exit != 0) throw new IOException(response.Data.Text("message"));
                 var files = response.Data.Text("files");
-                if (capturedGeneration != generation || revision != Revision)
+                if (capturedGeneration != generation || !Allowed())
                 {
                     try { await ReleaseRemote(connection, files, CancellationToken.None); } catch { }
+                    return ClipboardPrivacy.Redacted(revision);
                 }
                 return new { revision, files };
             }
@@ -227,7 +291,7 @@ internal static class SharedClipboard
         if (RichText(WithRetry(Clipboard.GetDataObject)) is { } copied)
         {
             lastImageDigest = null;
-            return new { revision, text = copied };
+            return Guard(new { revision, text = copied });
         }
         if (ReadPngBytes() is { } pngBytes)
         {
@@ -239,13 +303,13 @@ internal static class SharedClipboard
             var digest = ComputeImageDigest(image);
             if (!initial && digest == lastImageDigest)
             {
-                return new { revision, unchanged = true };
+                return Guard(new { revision, unchanged = true });
             }
             lastImageDigest = digest;
-            return new { revision, png = Convert.ToBase64String(pngBytes) };
+            return Guard(new { revision, png = Convert.ToBase64String(pngBytes) });
         }
         lastImageDigest = null;
-        return new { revision, text = WithRetry(() => Clipboard.ContainsText() ? Clipboard.GetText() : "") };
+        return Guard(new { revision, text = WithRetry(() => Clipboard.ContainsText() ? Clipboard.GetText() : "") });
     }
 
     public static async Task<object> Write(JsonElement request, CancellationToken token)

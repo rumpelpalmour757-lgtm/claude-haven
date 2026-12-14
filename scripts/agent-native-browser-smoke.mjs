@@ -44,7 +44,7 @@ async function entry() {
   const record = JSON.parse(await readFile(join(profile, 'profile', 'control.json'), 'utf8'));
   return new Promise((resolve, reject) => {
     const body = JSON.stringify({ token: record.token });
-    const request = httpRequest({ hostname: 'localhost', port: record.port, path: '/api/launch', method: 'POST', headers: { Origin: `http://localhost:${record.port}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, response => {
+    const request = httpRequest({ hostname: '127.0.0.1', port: record.port, path: '/api/launch', method: 'POST', headers: { Origin: `http://127.0.0.1:${record.port}`, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) } }, response => {
       let data = '';
       response.setEncoding('utf8');
       response.on('data', chunk => { data += chunk; });

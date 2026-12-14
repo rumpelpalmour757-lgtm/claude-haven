@@ -648,7 +648,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
     }
   };
   return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
-    {picker && <p className="claude-profile-note">{tr("新账号单独设置，原有账号和资料保留在这里。")}</p>}
+    {picker && <p className="claude-profile-note">{tr("同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。")}</p>}
     {isolated && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
     <div className="claude-toolbar">
       <div className="claude-toolbar-title">

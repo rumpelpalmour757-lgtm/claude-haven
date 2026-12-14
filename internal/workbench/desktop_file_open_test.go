@@ -1,12 +1,10 @@
 package workbench
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 )
 
@@ -41,22 +39,45 @@ func TestDesktopFilePathsStayInProjectGrants(t *testing.T) {
 	}
 }
 
-func TestDesktopFileOpenCommandsPreservePaths(t *testing.T) {
-	path := "/tmp/项目/Word #+%; $(touch unsafe).docx"
-	for _, tc := range []struct {
-		platform  string
-		directory bool
-		want      []string
-	}{
-		{"darwin", false, []string{"/usr/bin/open", "--", path}},
-		{"windows", false, []string{"rundll32.exe", "url.dll,FileProtocolHandler", path}},
-		{"windows", true, []string{"explorer.exe", path}},
-		{"linux", false, []string{"gio", "open", path}},
-	} {
-		got := hostOpenCommand(context.Background(), tc.platform, path, tc.directory).Args
-		if !reflect.DeepEqual(got, tc.want) {
-			t.Fatalf("%s: %#v", tc.platform, got)
+func TestDesktopFileGuestClaimCanOnlyReveal(t *testing.T) {
+	s := testServer(t)
+	project, err := filepath.EvalSymlinks(settledTempDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.preferences.Workspace = project
+	file := filepath.Join(project, "测试文档.exe")
+	if err := os.WriteFile(file, []byte("inert test data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"open", "reveal"} {
+		for _, path := range []string{file, project} {
+			claim, err := s.desktopRevealClaim(testBrowserFileID, map[string]any{
+				"id": testBrowserFileID, "action": op, "path": guestPath(path),
+			})
+			if err != nil || claim.Action != "reveal" || claim.Path != path || claim.ID != testBrowserFileID {
+				t.Fatalf("%s %s returned %+v, %v", op, path, claim, err)
+			}
 		}
+	}
+	for key, value := range map[string]any{
+		"action": "unknown", "id": "wrong", "directory": "true",
+		"path": guestPath(t.TempDir()), "download_id": 7, "error": "test error",
+	} {
+		result := map[string]any{"id": testBrowserFileID, "action": "open", "path": guestPath(file)}
+		result[key] = value
+		if claim, err := s.desktopRevealClaim(testBrowserFileID, result); err == nil || claim.Path != "" || claim.Action != "" {
+			t.Fatalf("invalid %s accepted: %+v", key, claim)
+		}
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkRevealTarget(file); err == nil {
+		t.Error("missing target accepted")
+	}
+	if err := os.Symlink(project, file); err == nil && checkRevealTarget(file) == nil {
+		t.Error("replaced target accepted")
 	}
 }
 
@@ -122,14 +143,10 @@ func TestDesktopFileNativeReveal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = openHostFile(resolved, "reveal"); err != nil {
+	if err = revealHostLocation(resolved); err != nil {
 		t.Fatal(err)
 	}
-	if os.Getenv("CAGE_TEST_NATIVE_OPEN") == "1" {
-		if err = openHostFile(resolved, "open"); err != nil {
-			t.Fatal(err)
-		}
-	}
+
 }
 
 func TestDesktopFileOpenResolvesDownloadsAndForcesReveal(t *testing.T) {
@@ -154,25 +171,22 @@ func TestDesktopFileOpenResolvesDownloadsAndForcesReveal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Direct path inside environmentDir/Downloads (e.g. older guest without download_id)
-	// resolves cleanly even though environmentDir is not in projectPaths(), and always forces reveal.
-	resolved, matched, err := resolveDownloadDirFilePath(guestPath(staged), envDir)
-	if err != nil || !matched || resolved != wantStaged {
-		t.Fatalf("download dir file resolution failed: resolved=%q matched=%v err=%v", resolved, matched, err)
+	claimDownload := func(downloadID, guest string, directory bool) (string, string, error) {
+		result := map[string]any{"id": testBrowserFileID, "path": guest, "action": "open", "directory": directory}
+		if downloadID != "" {
+			result["download_id"] = downloadID
+		}
+		claim, err := s.desktopRevealClaim(testBrowserFileID, result)
+		return claim.Path, claim.Action, err
 	}
-	target, action, err := safeDownloadOpenTarget(resolved)
+	// Older guests omit download_id. Folders and files must both use selection.
+	target, action, err := claimDownload("", guestPath(staged), false)
 	if err != nil || target != wantStaged || action != "reveal" {
 		t.Fatalf("download file must force reveal: target=%q action=%q err=%v", target, action, err)
 	}
-
-	// Opening the Downloads directory itself is allowed and opens the folder.
-	resolved, matched, err = resolveDownloadDirFilePath(guestPath(downloadsDir), envDir)
-	if err != nil || !matched || resolved != wantDownloadsDir {
-		t.Fatalf("downloads dir resolution failed: resolved=%q matched=%v err=%v", resolved, matched, err)
-	}
-	target, action, err = safeDownloadOpenTarget(resolved)
-	if err != nil || target != wantDownloadsDir || action != "open" {
-		t.Fatalf("downloads dir must open folder: target=%q action=%q err=%v", target, action, err)
+	target, action, err = claimDownload("", guestPath(downloadsDir), true)
+	if err != nil || target != wantDownloadsDir || action != "reveal" {
+		t.Fatalf("downloads dir must force reveal: target=%q action=%q err=%v", target, action, err)
 	}
 
 	// Traversal and symlinks out of Downloads must be rejected.
@@ -191,7 +205,7 @@ func TestDesktopFileOpenResolvesDownloadsAndForcesReveal(t *testing.T) {
 	}
 
 	// A fresh export has no local receipt until a downloads poll or Save As.
-	target, action, err = s.resolveDesktopDownloadOpen(testBrowserFileID, guestPath(staged), false)
+	target, action, err = claimDownload(testBrowserFileID, guestPath(staged), false)
 	if err != nil || action != "reveal" || target != wantStaged {
 		t.Fatalf("unpolled download: %q %q %v", target, action, err)
 	}
@@ -209,31 +223,31 @@ func TestDesktopFileOpenResolvesDownloadsAndForcesReveal(t *testing.T) {
 	if err := rememberDownload(s.profile, SavedDownload{ID: testBrowserFileID, Name: "季度汇报.pptx", Path: savedFile}, false); err != nil {
 		t.Fatal(err)
 	}
-	target, action, err = s.resolveDesktopDownloadOpen(testBrowserFileID, guestPath(staged), false)
+	target, action, err = claimDownload(testBrowserFileID, guestPath(staged), false)
 	if err != nil || target != savedFile || action != "reveal" {
 		t.Fatalf("saved download did not resolve to user Save As target: target=%q action=%q err=%v", target, action, err)
 	}
 	// Even directory reveal highlights the saved file while it exists.
-	target, action, err = s.resolveDesktopDownloadOpen(testBrowserFileID, guestPath(downloadsDir), true)
+	target, action, err = claimDownload(testBrowserFileID, guestPath(downloadsDir), true)
 	if err != nil || target != savedFile || action != "reveal" {
 		t.Fatalf("directory reveal did not highlight saved download: target=%q action=%q err=%v", target, action, err)
 	}
 
-	// If the Save As copy is removed: directory=true opens its parent folder; directory=false falls back to staged copy.
+	// If the Save As copy is removed: directory=true selects its parent folder; directory=false falls back to staged copy.
 	if err := os.Remove(savedFile); err != nil {
 		t.Fatal(err)
 	}
-	target, action, err = s.resolveDesktopDownloadOpen(testBrowserFileID, guestPath(downloadsDir), true)
-	if err != nil || target != userDownloads || action != "open" {
-		t.Fatalf("missing saved file with directory=true did not open parent folder: target=%q action=%q err=%v", target, action, err)
+	target, action, err = claimDownload(testBrowserFileID, guestPath(downloadsDir), true)
+	if err != nil || target != userDownloads || action != "reveal" {
+		t.Fatalf("missing saved file with directory=true did not select parent folder: target=%q action=%q err=%v", target, action, err)
 	}
-	target, action, err = s.resolveDesktopDownloadOpen(testBrowserFileID, guestPath(staged), false)
+	target, action, err = claimDownload(testBrowserFileID, guestPath(staged), false)
 	if err != nil || target != wantStaged || action != "reveal" {
 		t.Fatalf("missing saved file did not fall back to staged copy: target=%q action=%q err=%v", target, action, err)
 	}
 
 	// Invalid download ID is rejected.
-	if _, _, err := s.resolveDesktopDownloadOpen("../bad", guestPath(staged), false); err == nil {
+	if _, _, err := claimDownload("../bad", guestPath(staged), false); err == nil {
 		t.Fatal("invalid download_id accepted")
 	}
 }

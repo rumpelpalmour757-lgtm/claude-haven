@@ -1,12 +1,15 @@
-#!/usr/bin/python3
+#!/usr/bin/python3 -I
 """Publish one completed browser download into the fixed shared workspace."""
 import errno
+import fcntl
 import json
 import os
 import pwd
 import re
 import secrets
+import socket
 import stat
+import subprocess
 import sys
 import zipfile
 
@@ -22,7 +25,8 @@ _ODF_MIMETYPES = {
 def checked_download(source_name, name):
     if not re.fullmatch(r'[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}', source_name):
         raise ValueError('下载标识无效')
-    if not name or name != os.path.basename(name) or name in ('.', '..') or '\0' in name:
+    if (not name or name in ('.', '..') or len(name.encode('utf-8')) > 255
+            or re.search(r'[/\\:\x00-\x1f]', name)):
         raise ValueError('下载文件名无效')
 
 
@@ -219,47 +223,77 @@ def error_message(error):
     return '文件尚未保存到本机。检查共享连接和可用空间后可重试。'
 
 
+def check_source(source, browser_uid):
+    info = os.fstat(source)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != browser_uid
+            or fcntl.fcntl(source, fcntl.F_GETFL) & os.O_ACCMODE != os.O_RDONLY):
+        raise ValueError('下载源文件无效')
+    return info
+
+
+def publish(channel, browser_uid, workspace):
+    # Accept only a single already-open file. Neither a browser path nor a
+    # caller-selected workspace is ever opened under the work account.
+    channel.settimeout(5)
+    message, files, flags, _ = socket.recv_fds(channel, 512, 1)
+    try:
+        if len(files) != 1 or flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC):
+            raise ValueError('下载文件请求无效')
+        source_name, _, name = message.decode('utf-8').partition('\0')
+        checked_download(source_name, name)
+        info = check_source(files[0], browser_uid)
+        return copy_to_workspace(files[0], info.st_size, workspace, name)
+    finally:
+        for fd in files:
+            os.close(fd)
+
+
+def request_publish(source, source_name, name, user):
+    # Pass a read-only descriptor over stdin. The work account cannot browse
+    # the staging directory, and the browser cannot write the workspace.
+    sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+    with sender, receiver:
+        message = (source_name + '\0' + name).encode('utf-8')
+        socket.send_fds(sender, [message], [source])
+        process = subprocess.run(
+            ['/usr/bin/sudo', '-n', '-u', user.pw_name, '--',
+             '/usr/local/libexec/save-download', '--publish'],
+            stdin=receiver, stdout=subprocess.PIPE, check=False)
+    if not process.stdout or len(process.stdout) > 16384:
+        raise ValueError('下载保存结果无效')
+    result = json.loads(process.stdout)
+    if process.returncode != 0 or not result.get('ok'):
+        raise ValueError(result.get('error', '下载保存未完成'))
+    return result
+
+
 def main():
+    user = pwd.getpwnam('cage')
+    browser_uid = pwd.getpwnam('cage-browser').pw_uid
+    if os.geteuid() == 0 or browser_uid == user.pw_uid:
+        raise ValueError('下载账户无效')
+    if sys.argv[1:] == ['--publish']:
+        if os.geteuid() != user.pw_uid:
+            raise ValueError('下载保存账户无效')
+        with open('/etc/workbench/desktop-downloads.json') as config:
+            workspace = json.load(config)['workspace']
+        with socket.socket(fileno=os.dup(0)) as channel:
+            result = publish(channel, browser_uid, workspace)
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+
+    if os.geteuid() != browser_uid:
+        raise ValueError('下载源账户无效')
     source_name, name = sys.argv[1:] if len(sys.argv) == 3 else ('', '')
     checked_download(source_name, name)
-    with open('/etc/workbench/browser-control.json') as config:
-        workspace = json.load(config)['workspace']
     directory = os.open('/home/cage-browser/Downloads', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     source = None
     try:
-        browser_uid = pwd.getpwnam('cage-browser').pw_uid
         if os.fstat(directory).st_uid != browser_uid:
             raise ValueError('下载目录所有者无效')
         source = os.open(source_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-        source_stat = os.fstat(source)
-        if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_uid != browser_uid:
-            raise ValueError('下载源文件不是普通文件')
-        user = pwd.getpwnam('cage')
-        receive, send = os.pipe()
-        child = os.fork()
-        if child == 0:
-            os.close(receive)
-            try:
-                # Only the parent retains permission to clean up browser files.
-                os.setgroups([user.pw_gid])
-                os.setgid(user.pw_gid)
-                os.setuid(user.pw_uid)
-                result = copy_to_workspace(source, source_stat.st_size, workspace, name)
-            except Exception as error:
-                result = {'ok': False, 'error': error_message(error)}
-            with os.fdopen(send, 'wb') as pipe:
-                pipe.write(json.dumps(result, ensure_ascii=False).encode())
-            os._exit(0 if result['ok'] else 1)
-        os.close(send)
-        with os.fdopen(receive, 'rb') as pipe:
-            data = pipe.read(16385)
-        _, status = os.waitpid(child, 0)
-        if len(data) > 16384:
-            raise ValueError('下载保存结果无效')
-        result = json.loads(data)
-        if os.waitstatus_to_exitcode(status) != 0 or not result.get('ok'):
-            print(json.dumps({'ok': False, 'error': result.get('error', '下载保存未完成')}, ensure_ascii=False))
-            return 1
+        source_stat = check_source(source, browser_uid)
+        result = request_publish(source, source_name, name, user)
         try:
             cleaned = remove_source_if_unchanged(directory, source_name, source_stat)
         except OSError:

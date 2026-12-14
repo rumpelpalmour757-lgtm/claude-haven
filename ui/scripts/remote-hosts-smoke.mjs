@@ -24,7 +24,7 @@ try {
     catch { if (service.exitCode !== null) throw new Error("Client service exited before publishing its private control record"); await new Promise((r) => setTimeout(r, 50)); }
   }
   assert.ok(control, "client service did not start");
-  const origin = `http://localhost:${control.port}`;
+  const origin = `http://127.0.0.1:${control.port}`;
   const launched = await fetch(`${origin}/api/launch`, { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify({ token: control.token }) });
   assert.equal(launched.status, 200);
   const entry = await launched.json();

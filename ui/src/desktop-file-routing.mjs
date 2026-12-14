@@ -32,3 +32,9 @@ export function nativeChooserMatches(request, desktops) {
   if (!desktops?.length || !request) return false;
   return desktops.includes(desktopKey(request.desktop));
 }
+
+// Never carry a decision across an account switch or a hidden window.
+export async function confirmFileReveal(request, { visible, confirm }) {
+  if (!request?.id || !visible() || !confirm) return false;
+  return await confirm() === true && visible();
+}

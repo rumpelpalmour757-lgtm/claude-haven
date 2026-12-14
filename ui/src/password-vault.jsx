@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Copy, Eye, EyeOff, KeyRound, Pencil, Plus, Search, Trash2 } from "lucide-react";
-import { api, writeClipboard } from "./api";
+import { api, nativeAvailable, writeSensitiveClipboard } from "./api";
 import "./password-vault.css";
 import { useTranslation } from "./interface-language.mjs";
 
@@ -92,6 +92,7 @@ export function PasswordVaultSettings({ onConfirm, onDirty }) {
   const [search, setSearch] = useState(""), [draft, setDraft] = useState(null);
   const [verify, setVerify] = useState(null), [accountPassword, setAccountPassword] = useState("");
   const [revealed, setRevealed] = useState(null), [error, setError] = useState(""), [message, setMessage] = useState("");
+  const passwordOutput = useRef(null);
   const alive = useRef(true);
   const refresh = async () => {
     const data = await api("/vault");
@@ -109,7 +110,28 @@ export function PasswordVaultSettings({ onConfirm, onDirty }) {
   useEffect(() => {
     if (!revealed) return;
     const timer = setTimeout(() => setRevealed(null), 30000);
-    return () => clearTimeout(timer);
+    // A selection can start outside the output (for example, Select All).
+    // Intercept those copies too, but never copy unrelated fields with it.
+    const copySelection = (event) => {
+      const output = passwordOutput.current;
+      if (!output || !nativeAvailable() || event.target?.matches?.("input, textarea")) return;
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed) return;
+      const ranges = Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i));
+      if (!ranges.some(range => range.intersectsNode(output))) return;
+      event.preventDefault();
+      if (ranges.length !== 1 || !output.contains(ranges[0].commonAncestorContainer)) {
+        setError("无法写入本机剪贴板");
+        return;
+      }
+      void writeSensitiveClipboard(ranges[0].toString(), { requireNative: true })
+        .catch(() => { if (alive.current) setError("无法写入本机剪贴板"); });
+    };
+    document.addEventListener("copy", copySelection, true);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("copy", copySelection, true);
+    };
   }, [revealed]);
   const run = async (input, success) => {
     setBusy(true); setError(""); setMessage("");
@@ -117,7 +139,7 @@ export function PasswordVaultSettings({ onConfirm, onDirty }) {
       const result = await api("/vault", input);
       if (!alive.current) return;
       if (input.action === "reveal") {
-        if (verify.mode === "copy") { await writeClipboard(result.password); setMessage(tr("密码已复制到本机剪贴板")); }
+        if (verify.mode === "copy") { await writeSensitiveClipboard(result.password); setMessage(tr("密码已复制到本机剪贴板")); }
         else setRevealed({ id: input.id, password: result.password });
         setVerify(null);
       } else { setDraft(null); setRevealed(null); await refresh(); setMessage(success); }
@@ -205,7 +227,7 @@ export function PasswordVaultSettings({ onConfirm, onDirty }) {
             </div>
           </form>}
           {revealed?.id === entry.id && <div className="vault-revealed">
-            <output aria-label={tr("已保存的网站密码")}>{revealed.password}</output>
+            <output ref={passwordOutput} aria-label={tr("已保存的网站密码")}>{revealed.password}</output>
             <button type="button" className="icon-button" aria-label={tr("隐藏密码")} title={tr("隐藏密码")} onClick={() => setRevealed(null)}>
               <EyeOff size={15} />
             </button>

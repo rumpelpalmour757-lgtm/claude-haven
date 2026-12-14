@@ -471,7 +471,7 @@ func (d *desktopLocal) localSession(life, bootstrap context.Context, c *controll
 		Name:  cookieName + "_" + u.Port() + "-desktop",
 		Value: trustedViewProof(c.record.Token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
 	}})
-	return remotehost.LocalSession(life, c.origin, manifest, c.client.Jar)
+	return remotehost.LocalSession(life, c.origin, manifest, c.client.Jar, controllerDialer(c.record.Port, c.record.PID))
 }
 
 func (d *desktopLocal) Release(ctx context.Context, expected DesktopLocalStatus, stop bool) error {

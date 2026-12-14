@@ -31,7 +31,7 @@ func newAccountRecovery(record *accountRecord, key []byte) (string, error) {
 	if _, err = rand.Read(recovery.Nonce); err != nil {
 		return "", err
 	}
-	recovery.SealedKey = aead.Seal(nil, recovery.Nonce, key, []byte(accountRecoveryDomain))
+	recovery.SealedKey = aead.Seal(nil, recovery.Nonce, key, record.wrapDomain(accountRecoveryDomain))
 	record.Recovery = recovery
 	raw := strings.ToUpper(hex.EncodeToString(secret))
 	groups := make([]string, 0, 8)
@@ -86,7 +86,7 @@ func (a *localAccount) resetPassword(code, password string) (string, error) {
 		secret, err := hex.DecodeString(normalized)
 		if err == nil && len(secret) == 32 {
 			aead, _ := deviceAEAD(secret)
-			key, _ = aead.Open(nil, a.record.Recovery.Nonce, a.record.Recovery.SealedKey, []byte(accountRecoveryDomain))
+			key, _ = aead.Open(nil, a.record.Recovery.Nonce, a.record.Recovery.SealedKey, a.record.wrapDomain(accountRecoveryDomain))
 		}
 		clear(secret)
 	}

@@ -562,7 +562,9 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
       const files = transferFiles(event.clipboardData);
       if (files.length === 1 && files[0].type.startsWith("image/")) receive(imagePayload(files[0]));
       else if (files.length) receive({ files });
-      else if (event.clipboardData?.types.includes("text/plain")) receive({ text: event.clipboardData.getData("text/plain") });
+      else if (event.clipboardData?.types.includes("text/plain")) {
+        receive(nativeAvailable() ? readClipboardContent() : { text: event.clipboardData.getData("text/plain") });
+      }
     };
     const onDragOver = (event) => {
       if (!visibleRef.current || !hasFiles(event.dataTransfer)) return;

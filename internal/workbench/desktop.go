@@ -85,7 +85,7 @@ func openController(profile string) (*controllerClient, error) {
 		return nil, errors.New("后台记录无效，请保留现有环境并检查私有配置。")
 	}
 	jar, _ := cookiejar.New(nil)
-	c := &controllerClient{profile: profile, record: record, origin: fmt.Sprintf("http://localhost:%d", record.Port), client: &http.Client{Timeout: controllerRequestTimeout, Jar: jar, Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}
+	c := &controllerClient{profile: profile, record: record, origin: controllerOrigin(record.Port), client: &http.Client{Timeout: controllerRequestTimeout, Jar: jar, Transport: &http.Transport{Proxy: nil, DialContext: controllerDialer(record.Port, record.PID)}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}}
 	return c, nil
 }
 
@@ -104,6 +104,9 @@ func connectController(profile string) (*controllerClient, error) {
 	status, err := c.call("POST", "/api/launch", map[string]string{"token": record.Token}, &c.launch)
 	if err != nil {
 		c.close()
+		if errors.Is(err, errControllerPeer) {
+			return nil, errControllerPeer
+		}
 		var networkError *url.Error
 		if errors.As(err, &networkError) {
 			return nil, errControllerUnavailable
@@ -134,7 +137,7 @@ func connectController(profile string) (*controllerClient, error) {
 		return nil, errors.New("无法认证已有后台，未尝试终止或替换它。")
 	}
 	u, err := url.Parse(c.launch.URL)
-	if err != nil || u.Scheme != "http" || u.Host != fmt.Sprintf("localhost:%d", record.Port) || u.User != nil || u.Fragment == "" {
+	if err != nil || u.Scheme != "http" || u.Host != controllerAddress(record.Port) || u.User != nil || u.Fragment == "" {
 		c.close()
 		return nil, errors.New("后台返回了无效入口，未连接旧工作台。")
 	}

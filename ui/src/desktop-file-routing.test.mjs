@@ -63,3 +63,17 @@ test("default and numbered Desktop views keep answering their own choosers", () 
   assert.equal(nativeChooserMatches(chooser(other), mixed), false, "hidden numbered Desktop during mixed split");
   assert.equal(nativeChooserMatches(chooser(codex), mixed), false, "plugin chooser during mixed split");
 });
+
+test("a guest file request needs explicit, current consent in its own desktop", async () => {
+  const { confirmFileReveal } = await import("./desktop-file-routing.mjs");
+  const file = { id: "synthetic" };
+  let shown = false, prompts = 0;
+  const options = { visible: () => shown, confirm: () => { prompts++; return true; } };
+  assert.equal(await confirmFileReveal(file, options), false);
+  assert.equal(prompts, 0);
+  shown = true;
+  assert.equal(await confirmFileReveal(file, { ...options, confirm: null }), false);
+  assert.equal(await confirmFileReveal(file, { ...options, confirm: () => false }), false);
+  assert.equal(await confirmFileReveal(file, options), true);
+  assert.equal(await confirmFileReveal(file, { ...options, confirm: () => { shown = false; return true; } }), false);
+});

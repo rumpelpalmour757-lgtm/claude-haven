@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/transfermeta"
@@ -25,7 +27,16 @@ func browserFileName(name string) bool {
 	return len(name) <= 255 && browserDownloadName(name)
 }
 func browserDownloadName(name string) bool {
-	return name != "" && len(name) <= 1024 && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00\r\n")
+	if name == "" || len(name) > 1024 || !utf8.ValidString(name) || name == "." || name == ".." ||
+		strings.ContainsAny(name, "/\\") || !filepath.IsLocal(name) {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) browserUpload(w http.ResponseWriter, r *http.Request) {

@@ -16,11 +16,11 @@ func TestLocalSessionMarksRefusedControllerLostButAllowsRequestCancellation(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := "http://localhost:" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
+	origin := "http://127.0.0.1:" + strconv.Itoa(l.Addr().(*net.TCPAddr).Port)
 	u, _ := url.Parse(origin)
 	jar, _ := cookiejar.New(nil)
 	jar.SetCookies(u, []*http.Cookie{{Name: "private", Value: "test", Path: "/"}})
-	s, err := LocalSession(context.Background(), origin, PublicManifest{}, jar)
+	s, err := LocalSession(context.Background(), origin, PublicManifest{}, jar, (&net.Dialer{}).DialContext)
 	if err != nil {
 		l.Close()
 		t.Fatal(err)
@@ -43,5 +43,22 @@ func TestLocalSessionMarksRefusedControllerLostButAllowsRequestCancellation(t *t
 	case <-s.Context.Done():
 	case <-time.After(time.Second):
 		t.Fatal("closed controller retained a ready view")
+	}
+}
+
+func TestLocalSessionRequiresPinnedOriginAndDialer(t *testing.T) {
+	for _, host := range []string{"localhost", "[::1]", "127.0.0.1"} {
+		origin := "http://" + host + ":17777"
+		u, _ := url.Parse(origin)
+		jar, _ := cookiejar.New(nil)
+		jar.SetCookies(u, []*http.Cookie{{Name: "private", Value: "test", Path: "/"}})
+		dial := (&net.Dialer{}).DialContext
+		if host == "127.0.0.1" {
+			dial = nil
+		}
+		if session, err := LocalSession(t.Context(), origin, PublicManifest{}, jar, dial); err == nil {
+			session.Close()
+			t.Fatal("accepted unpinned session", host)
+		}
 	}
 }

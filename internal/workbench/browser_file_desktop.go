@@ -42,7 +42,7 @@ func readSavedDownload(profile, id string) (SavedDownload, error) {
 	if err = json.NewDecoder(io.LimitReader(f, 16384)).Decode(&saved); err != nil {
 		return saved, err
 	}
-	if saved.ID != id || !filepath.IsAbs(saved.Path) || !browserDownloadName(saved.Name) {
+	if saved.ID != id || !filepath.IsAbs(saved.Path) || !browserDownloadName(saved.Name) || filepath.Base(saved.Path) != saved.Name {
 		return saved, errors.New("下载位置记录无效")
 	}
 	return saved, nil
@@ -112,6 +112,10 @@ func BrowserFile(configPath, action, id, destination string) (SavedDownload, err
 }
 
 func BrowserFileForConnection(configPath, connectionID, action, id, destination string) (SavedDownload, error) {
+	return browserFileForConnection(configPath, connectionID, action, id, destination, revealHostLocation)
+}
+
+func browserFileForConnection(configPath, connectionID, action, id, destination string, reveal func(string) error) (SavedDownload, error) {
 	var result SavedDownload
 	if !browserFileID.MatchString(id) || (action != "save" && action != "open" && action != "reveal") {
 		return result, errors.New("下载操作无效")
@@ -131,6 +135,9 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 	if err != nil {
 		return result, err
 	}
+	if connection.Mode != "local" && connection.Mode != "remote" {
+		return result, errors.New("无法核对当前文件传递连接")
+	}
 	profile := filepath.Dir(configPath)
 	if connection.DesktopGateway && connection.Mode == "local" {
 		profile = filepath.Dir(profile)
@@ -143,12 +150,12 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 	if connection.Mode == "remote" && action != "save" {
 		saved, readErr := readSavedDownload(saveProfile, id)
 		if readErr != nil || saved.InstanceID != connection.InstanceID {
-			return result, errors.New("请先将文件另存为到本机，再打开或显示所在位置")
+			return result, errors.New("请先将文件另存为到本机，再显示所在位置")
 		}
 		result = saved
 	} else {
 		status, err = client.call("GET", "/api/browser/files/downloads/"+id, nil, &item)
-		if err != nil || status != 200 {
+		if err != nil || status != 200 || item.ID != id || !browserDownloadName(item.Name) {
 			return result, errors.New("下载文件不可用，请确认 Cage 已解锁且下载已完成")
 		}
 		result = SavedDownload{ID: id, Name: item.Name, Path: item.Path}
@@ -158,7 +165,7 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 		}
 	}
 	if action == "save" {
-		if !filepath.IsAbs(destination) || filepath.Base(destination) == "." {
+		if !filepath.IsAbs(destination) || !browserDownloadName(filepath.Base(destination)) {
 			return result, errors.New("保存位置无效")
 		}
 		parent, resolveErr := filepath.EvalSymlinks(filepath.Dir(destination))
@@ -186,12 +193,17 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 			return result, err
 		}
 	} else {
+		// Browser content and file names remain untrusted even after an
+		// explicit user click. Legacy "open" requests only select the file.
+		if filepath.Base(result.Path) != result.Name || !filepath.IsAbs(result.Path) || !localRevealPath(result.Path) {
+			return result, errors.New("下载位置无效")
+		}
 		file, err := openDownloadedFile(result.Path)
 		if err != nil {
 			return result, errors.New("文件已移动、删除或无法访问")
 		}
 		file.Close()
-		if err = openHostFile(result.Path, action); err != nil {
+		if err = reveal(result.Path); err != nil {
 			return result, err
 		}
 	}
@@ -210,6 +222,9 @@ func saveDownloadedStream(destination string, source io.Reader, size int64) erro
 	count, err := io.Copy(temporary, source)
 	if err == nil && size >= 0 && count != size {
 		err = io.ErrUnexpectedEOF
+	}
+	if err == nil {
+		err = markDownloadedFile(temporary)
 	}
 	if err == nil {
 		err = temporary.Sync()

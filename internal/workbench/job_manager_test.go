@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 )
 
@@ -293,6 +294,54 @@ func TestJobManagerFinalizationAndOutput(t *testing.T) {
 	state = manager.snapshot()
 	if state.Running || len(state.Log) != 24000 || !strings.HasSuffix(state.Log, "different line 3999\n") {
 		t.Fatal("distinct output lost its bound or final line")
+	}
+}
+
+func TestJobManagerContainsCallbackPanics(t *testing.T) {
+	previous := diagnostics.Default()
+	store := diagnostics.New(t.TempDir())
+	diagnostics.SetDefault(store)
+	t.Cleanup(func() { diagnostics.SetDefault(previous) })
+
+	var manager jobManager
+	var operation sync.Mutex
+	defer manager.close()
+	const private = "private exception text"
+	fail := func() error { panic(private) }
+	succeed := func() error { return nil }
+	if _, err := manager.submit(&operation, "start", 0, fail, nil, succeed); err != errJobPanic || manager.snapshot() != (Job{}) {
+		t.Fatal("preparation panic did not reject admission safely")
+	}
+	for _, step := range []string{"run", "afterSuccess"} {
+		run, after := succeed, fail
+		if step == "run" {
+			run, after = fail, func() error { t.Error("success callback ran after panic"); return nil }
+		}
+		if _, err := manager.submit(&operation, "start", 0, nil, after, run); err != nil {
+			t.Fatal(err)
+		}
+		manager.workers.Wait()
+		state := manager.snapshot()
+		if state.Running || state.Canceled || state.Error != errJobPanic.Error() || strings.Contains(fmt.Sprint(state), private) {
+			t.Fatalf("%s panic did not produce a safe failure", step)
+		}
+		if manager.active != nil || manager.cancel != nil || manager.afterSuccess != nil || !operation.TryLock() {
+			t.Fatalf("%s panic left job resources held", step)
+		}
+		operation.Unlock()
+	}
+	events, err := store.EventsSince(time.Time{}, "task")
+	if err != nil || len(events) == 0 {
+		t.Fatalf("missing diagnostics: %v", err)
+	}
+	if logs := fmt.Sprint(events); !strings.Contains(logs, errJobPanic.Error()) || strings.Contains(logs, private) || strings.Contains(logs, "goroutine ") {
+		t.Fatal("expected a sanitized failure without panic data or stack trace")
+	}
+	if _, err := manager.submit(&operation, "start", 0, nil, nil, succeed); err != nil {
+		t.Fatal(err)
+	}
+	if state := awaitJobIdle(t, &manager); state.Error != "" || state.Message != "已完成" {
+		t.Fatalf("next job did not finish: %+v", state)
 	}
 }
 

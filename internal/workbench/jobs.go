@@ -7,7 +7,6 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +44,7 @@ type Job struct {
 
 var (
 	errJobBusy    = errors.New("另一个操作仍在进行，请稍候")
+	errJobPanic   = errors.New("后台任务异常中断，请检查当前状态后重试。")
 	errJobsClosed = errors.New("后台正在更新，请重新打开 Cage。")
 )
 
@@ -93,7 +93,7 @@ func (m *jobManager) submitWithInitiatorTarget(operation sync.Locker, kind, targ
 		}
 	}
 	if prepare != nil {
-		if err := prepare(); err != nil {
+		if err := callJobStep(prepare); err != nil {
 			return Job{}, err
 		}
 	}
@@ -166,20 +166,23 @@ func (m *jobManager) submitWithInitiatorTarget(operation sync.Locker, kind, targ
 		}
 		m.active = execution
 		m.mu.Unlock()
-		err := func() (err error) {
-			defer func() {
-				if failure := recover(); failure != nil {
-					diagnostics.Log("error", "task", fmt.Sprintf("panic: %v\n%s", failure, debug.Stack()))
-					panic(failure)
-				}
-			}()
-			return run()
-		}()
+		err := callJobStep(run)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.finishLocked(execution, err)
 	}()
 	return m.state, nil
+}
+
+// Keep panic values and stack traces out of both job state and diagnostics.
+// Returning an error preserves the normal failure and cleanup paths.
+func callJobStep(step func() error) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errJobPanic
+		}
+	}()
+	return step()
 }
 
 // Progress lines read from one pipe buffer arrive microseconds apart. Such an
@@ -206,7 +209,7 @@ func (m *jobManager) finishLocked(execution *jobExecution, err error) {
 		err = execution.ctx.Err()
 	}
 	if err == nil && m.afterSuccess != nil {
-		err = m.afterSuccess()
+		err = callJobStep(m.afterSuccess)
 	}
 	m.cancel, m.afterSuccess = nil, nil
 	cancelBy := m.cancelBy

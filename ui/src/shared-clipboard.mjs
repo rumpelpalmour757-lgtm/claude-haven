@@ -14,16 +14,16 @@ export async function copyGuestText({ request, sendCopy, valid }) {
 // components wait for an update, must not be hit every 1.5 seconds.
 export const clipboardReconnectDelay = failures => Math.min(1500 * 2 ** Math.max(0, failures), 30000);
 
-// One connection owns clipboard synchronization for the workbench window,
-// including while its remote canvas is hidden or the window is unfocused.
-export function shareClipboard({ connect, native, onStatus, setActive, interval = 300, schedule = setTimeout, isVisible = () => true }) {
-  let socket, timer, retry, disposed = false, revision, generation = 0, guestReady = false, guestSession, failures = 0;
+// Guest copies may arrive while the canvas is hidden. Only a user paste can
+// read or forward host content. A session announcement is never a paste.
+export function shareClipboard({ connect, native, onStatus, setActive, schedule = setTimeout, isVisible = () => true }) {
+  let socket, retry, disposed = false, generation = 0, guestReady = false, guestSession, failures = 0;
   let visible = Boolean(isVisible());
   let polling, writes = Promise.resolve(), lastPayload = "", serial = 0, errorShown = false, acknowledgedRevision;
   // A host copy that was read but never reached the guest. The native side
   // may already count it as seen, so the next read asks for it in full.
   let undelivered = false;
-  let sessionGeneration = 0, deferredFiles;
+  let sessionGeneration = 0;
   let sessionController = new AbortController();
   const acknowledgements = new Map();
   const fileReferences = new Map();
@@ -42,15 +42,15 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
   const invalidateSession = () => {
     generation++; sessionGeneration++;
     sessionController.abort(); sessionController = new AbortController();
-    guestReady = false; revision = undefined; acknowledgedRevision = undefined; deferredFiles = undefined; lastPayload = "";
+    guestReady = false; acknowledgedRevision = undefined; lastPayload = "";
     polling = undefined; writes = Promise.resolve();
     for (const pending of acknowledgements.values()) pending.reject();
     acknowledgements.clear();
     setActive(false);
     void native("clipboardSyncCancel").catch(() => {});
   };
-  const requireSession = signal => {
-    if (disposed || signal.aborted || !guestReady || socket?.readyState !== 1) throw disconnected();
+  const requireSession = (signal, valid) => {
+    if (disposed || signal.aborted || !visible || !valid() || !guestReady || socket?.readyState !== 1) throw disconnected();
   };
   const waitForSession = (work, signal) => new Promise((resolve, reject) => {
     const abort = () => { signal.removeEventListener("abort", abort); reject(disconnected()); };
@@ -69,62 +69,69 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
   const payload = value => typeof value.text === "string" ? { text: value.text }
     : typeof value.png === "string" ? { png: value.png }
       : typeof value.files === "string" ? { files: value.files } : null;
-  // Host files are read only for an explicit paste. Background polling asks
-  // the native shell to report a file selection without opening its files.
-  const readHost = async (initial = false, explicit = false) => {
-    if (disposed || !guestReady || socket?.readyState !== 1) return;
+  const readHost = async (initial, valid) => {
     const currentSocket = socket, currentGeneration = generation, session = sessionGeneration;
+    const stale = () => disposed || !guestReady || socket !== currentSocket || currentGeneration !== generation;
     let releaseFiles = () => {};
+    const protectedCopy = new Error("此剪贴板内容仅供本机使用，未粘贴到当前环境。");
     try {
-      const current = await native("clipboardRevision");
-      if (typeof current !== "number") throw new Error("Clipboard revision unavailable");
-      if (!initial && current === revision && (current === acknowledgedRevision || !explicit && current === deferredFiles)) return;
-      const whole = initial || undelivered;
-      const value = await native("clipboardSyncRead", explicit ? (whole ? { initial: true } : {}) : (whole ? { defer_files: true, initial: true } : { defer_files: true }));
-      releaseFiles = retainFiles(value);
-      const deferred = value?.files_pending === true;
-      if (deferred && explicit) throw new Error("Clipboard files were not read");
-      if (!initial && value?.unchanged === true) {
-        const finalRevision = await native("clipboardRevision");
-        if (disposed || !guestReady || socket !== currentSocket || currentGeneration !== generation ||
-            value.revision !== finalRevision) return;
-        revision = value.revision;
-        acknowledgedRevision = value.revision;
+      if (initial) {
+        // The guest starts reporting copies only after the first message.
+        // A neutral handshake avoids seeding it with a pre-existing host copy.
+        await send(currentSocket, { text: "" });
+        if (disposed || socket !== currentSocket || session !== sessionGeneration) return;
         setActive(true);
         errorShown = false;
         failures = 0;
         return;
       }
-      // The guest only reports its own copies after a first host message, and
-      // must not keep pasting an older selection while host files wait.
-      const content = deferred ? { text: "" } : payload(value);
+      const current = await native("clipboardRevision");
+      if (stale() || !visible || !valid()) return;
+      if (typeof current !== "number") throw new Error("Clipboard revision unavailable");
+      if (current === acknowledgedRevision) return;
+      const whole = undelivered || acknowledgedRevision === undefined;
+      const value = await native("clipboardSyncRead", { explicit: true, initial: whole });
+      releaseFiles = retainFiles(value);
+      if (value?.sensitive === true) throw protectedCopy;
+      if (value?.files_pending === true || (whole && value?.unchanged === true)) {
+        throw new Error("Clipboard content unavailable");
+      }
       const finalRevision = await native("clipboardRevision");
-      if (disposed || !guestReady || socket !== currentSocket || currentGeneration !== generation ||
-          value.revision !== finalRevision) { undelivered = true; return; }
-      revision = value.revision;
-      if (!content) throw new Error("Clipboard content unavailable");
-      const encoded = JSON.stringify(content);
-      if (initial || encoded !== lastPayload) await send(currentSocket, content);
-      if (disposed || !guestReady || socket !== currentSocket || currentGeneration !== generation) return;
-      if (deferred) deferredFiles = value.revision;
-      else acknowledgedRevision = value.revision;
-      lastPayload = encoded;
+      if (stale() || !visible || !valid() || value?.revision !== finalRevision) {
+        undelivered = true;
+        return;
+      }
+      if (!value?.unchanged) {
+        const content = payload(value);
+        if (!content) throw new Error("Clipboard content unavailable");
+        const encoded = JSON.stringify(content);
+        if (encoded !== lastPayload) await send(currentSocket, content);
+        if (stale()) return;
+        lastPayload = encoded;
+      }
+      acknowledgedRevision = value.revision;
       undelivered = false;
-      setActive(true);
       errorShown = false;
       failures = 0;
-    } catch {
+    } catch (error) {
       if (disposed || socket !== currentSocket || session !== sessionGeneration) return;
+      if (error === protectedCopy) {
+        // Keep sharing active so the next paste cannot bypass this guard.
+        acknowledgedRevision = undefined;
+        lastPayload = "";
+        undelivered = true;
+        throw protectedCopy;
+      }
       warn();
       setActive(false);
-      revision = undefined; lastPayload = ""; undelivered = true;
+      lastPayload = ""; undelivered = true;
       currentSocket.close();
       throw new Error("Clipboard synchronization failed");
     } finally { releaseFiles(); }
   };
-  const poll = (initial = false, explicit = false) => {
+  const transfer = (initial, valid) => {
     if (!polling) {
-      const current = readHost(initial, explicit).finally(() => { if (polling === current) polling = undefined; });
+      const current = readHost(initial, valid).finally(() => { if (polling === current) polling = undefined; });
       polling = current;
     }
     return polling;
@@ -136,11 +143,12 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
         typeof hello.session === "string" && hello.session.length > 0 &&
         ["text", "png", "files"].every(format => hello.formats?.includes(format));
       const previouslyReady = guestReady;
-      if (previouslyReady && (guestSession !== hello.session || !supported || !hello.available)) invalidateSession();
+      const guestSessionChanged = guestSession !== hello.session;
+      if (previouslyReady && (guestSessionChanged || !supported || !hello.available)) invalidateSession();
       guestSession = hello.session;
       guestReady = supported && hello.available === true;
       if (!guestReady) setActive(false);
-      if (guestReady && (!previouslyReady || revision === undefined)) void poll(true).catch(warn);
+      if (guestReady && (!previouslyReady || guestSessionChanged)) void transfer(true).catch(warn);
       return;
     }
     if (value.ack) {
@@ -150,20 +158,17 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
     const content = payload(value), sequence = ++generation, currentSocket = socket, session = sessionGeneration;
     if (!content) return;
     const releaseFiles = retainFiles(content);
+    // Capture the revision at arrival, before waiting for other native writes.
+    // The native compare-and-set prevents overwriting a newer local copy.
+    const expected = native("clipboardRevision").catch(() => undefined);
     writes = writes.then(async () => {
       if (disposed || !guestReady || socket !== currentSocket || sequence !== generation) return;
-      const current = await native("clipboardRevision");
+      const revision = await expected;
       if (disposed || !guestReady || socket !== currentSocket || sequence !== generation) return;
-      if (revision === undefined || current !== revision) {
-        // A newer local copy wins over an update that was already in transit.
-        void poll().catch(warn);
-        return;
-      }
-      if (JSON.stringify(content) === lastPayload) return;
+      if (typeof revision !== "number") throw new Error("Clipboard revision unavailable");
+      if (revision === acknowledgedRevision && JSON.stringify(content) === lastPayload) return;
       const result = await native("clipboardSyncWrite", { ...content, revision });
-      if (disposed || socket !== currentSocket || session !== sessionGeneration) return;
-      if (result.superseded) { void poll().catch(warn); return; }
-      revision = result.revision;
+      if (disposed || socket !== currentSocket || session !== sessionGeneration || result.superseded) return;
       acknowledgedRevision = result.revision;
       lastPayload = JSON.stringify(content);
       onStatus(content.files ? "文件已复制到本机，可在本机粘贴" : "已复制到本机");
@@ -171,57 +176,40 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
       if (session === sessionGeneration) warn();
     }).finally(releaseFiles);
   };
-  const startTimer = () => {
-    if (disposed || timer !== undefined || !visible || socket?.readyState !== 1) return;
-    timer = setInterval(() => void poll().catch(warn), interval);
-  };
-  const stopTimer = () => {
-    if (timer !== undefined) { clearInterval(timer); timer = undefined; }
-  };
   const open = () => {
     if (disposed) return;
-    revision = undefined; deferredFiles = undefined; lastPayload = ""; guestReady = false;
+    lastPayload = ""; guestReady = false;
     socket = connect();
     const connection = socket;
-    socket.onopen = () => {
-      if (disposed || socket !== connection) return;
-      startTimer();
-    };
     socket.onmessage = event => {
       if (disposed || socket !== connection) return;
       try { receive(JSON.parse(event.data)); } catch { /* Invalid transport data is not a clipboard change. */ }
     };
     socket.onclose = () => {
       if (disposed || socket !== connection) return;
-      invalidateSession(); stopTimer();
+      invalidateSession();
       retry = schedule(open, clipboardReconnectDelay(failures++));
     };
     socket.onerror = () => { /* onclose owns reconnects. */ };
   };
   open();
-  return { poll, setVisible(next) {
+  return { setVisible(next) {
     visible = Boolean(next);
-    if (visible) {
-      startTimer();
-      if (!disposed && guestReady && socket?.readyState === 1) void poll().catch(warn);
-    } else {
-      stopTimer();
-    }
-  }, async sync() {
+  }, async sync(valid = () => true) {
     const signal = sessionController.signal;
-    requireSession(signal);
     for (;;) {
-      await waitForSession(poll(false, true), signal);
+      requireSession(signal, valid);
+      await waitForSession(transfer(false, valid), signal);
       const pendingWrites = writes;
       await waitForSession(pendingWrites, signal);
       const sequence = generation;
       const current = await waitForSession(native("clipboardRevision"), signal);
-      requireSession(signal);
+      requireSession(signal, valid);
       if (typeof current !== "number") throw new Error("无法确认当前剪贴板版本，请重新粘贴。");
       if (current === acknowledgedRevision && sequence === generation && pendingWrites === writes) return;
     }
   }, dispose() {
-    disposed = true; invalidateSession(); stopTimer(); clearTimeout(retry);
+    disposed = true; invalidateSession(); clearTimeout(retry);
     socket?.close();
   } };
 }

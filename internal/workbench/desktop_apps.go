@@ -537,7 +537,7 @@ func (s *Server) runDesktopAppSession(ctx context.Context, t desktopAppTarget, a
 		if err := s.runDesktopAppSupport(ctx, t); err != nil {
 			return err
 		}
-		key, err := s.account.desktopKey()
+		key, err := s.account.keyringKey("app/" + t.id)
 		if err != nil {
 			return err
 		}

@@ -8,7 +8,7 @@ internal static partial class UpdatePolicy
 {
     public static bool IsWorkbench(string? raw, int port) =>
         Uri.TryCreate(raw, UriKind.Absolute, out var url) && port > 0 &&
-        url.Scheme == "http" && url.Host == "localhost" && url.Port == port &&
+        url.Scheme == "http" && url.Host == "127.0.0.1" && url.Port == port &&
         url.UserInfo.Length == 0;
 
     public static bool AllowMicrophonePermission(string? raw, int port) => IsWorkbench(raw, port);

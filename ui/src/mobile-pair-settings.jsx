@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { api, writeClipboard } from "./api";
+import { api, writeSensitiveClipboard } from "./api";
 import { QrCode } from "lucide-react";
 import { useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
@@ -237,7 +237,7 @@ export function MobilePairSettings({ relay, savedRelay, onChange, onConfirm, onO
                 type="button"
                 onClick={async () => {
                   try {
-                    await writeClipboard(code.manual);
+                    await writeSensitiveClipboard(code.manual);
                     setNotice("一次性配对码已复制，可在手机上粘贴。");
                   } catch {
                     setNotice("复制失败，请使用二维码。");

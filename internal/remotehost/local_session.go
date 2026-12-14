@@ -13,19 +13,20 @@ import (
 // LocalSession attaches the gateway to a controller after its private launch
 // ticket has been exchanged. It shares the SSH transport's cookie, origin,
 // redirect and stream cancellation rules. Closing it only closes this view.
-func LocalSession(ctx context.Context, origin string, manifest PublicManifest, jar http.CookieJar) (*Session, error) {
+func LocalSession(ctx context.Context, origin string, manifest PublicManifest, jar http.CookieJar, dial func(context.Context, string, string) (net.Conn, error)) (*Session, error) {
 	u, err := url.Parse(origin)
-	if err != nil || u.Scheme != "http" || u.Hostname() != "localhost" || u.Port() == "" || u.User != nil || origin != "http://"+u.Host || jar == nil || len(jar.Cookies(u)) == 0 {
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || dial == nil || u.Port() == "" || u.User != nil || origin != "http://"+u.Host || jar == nil || len(jar.Cookies(u)) == 0 {
 		return nil, errors.New("本机控制服务会话无效")
 	}
 	endpoint := net.JoinHostPort("127.0.0.1", u.Port())
-	dial := &net.Dialer{Timeout: 5 * time.Second}
+	// The launcher validates the process owning each new connection before the
+	// session transport can write a cookie, including after idle reconnects.
 	life, cancel := context.WithCancel(ctx)
 	base := &http.Transport{MaxIdleConnsPerHost: 16, IdleConnTimeout: time.Minute, ResponseHeaderTimeout: 30 * time.Second, DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 		if network != "tcp" || address != u.Host {
 			return nil, errors.New("本机服务地址已改变")
 		}
-		conn, err := dial.DialContext(ctx, "tcp4", endpoint)
+		conn, err := dial(ctx, "tcp4", endpoint)
 		if errors.Is(err, connectionRefused) {
 			cancel()
 		}

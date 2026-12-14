@@ -30,6 +30,8 @@ if (args is ["prepare-update", "--json", "--stop"])
     return;
 }
 
+ClipboardPrivacyTests.Run();
+if (args is ["--clipboard-privacy"]) return;
 AccountEnvironmentTests.Run();
 if (args is ["--account-environments"]) return;
 await AppUpdaterTests.Run();
@@ -140,15 +142,15 @@ if (OperatingSystem.IsWindows())
     }
     finally { File.Delete(lockScript); }
 }
-Check(UpdatePolicy.IsWorkbench("http://localhost:4321/", 4321), "expected local origin rejected");
-Check(UpdatePolicy.AllowMicrophonePermission("http://localhost:4321/", 4321), "local workbench microphone permission rejected");
-foreach (var origin in new[] { "https://localhost:4321/", "http://localhost:4322/", "http://localhost.evil:4321/", "http://user@localhost:4321/", "http://127.0.0.1:4321/", "file:///C:/workbench.html" })
+Check(UpdatePolicy.IsWorkbench("http://127.0.0.1:4321/", 4321), "expected local origin rejected");
+Check(UpdatePolicy.AllowMicrophonePermission("http://127.0.0.1:4321/", 4321), "local workbench microphone permission rejected");
+foreach (var origin in new[] { "https://127.0.0.1:4321/", "http://127.0.0.1:4322/", "http://localhost.evil:4321/", "http://user@127.0.0.1:4321/", "http://[::1]:4321/", "http://localhost:4321/", "file:///C:/workbench.html" })
 {
     Check(!UpdatePolicy.IsWorkbench(origin, 4321), "foreign native bridge origin accepted: " + origin);
     Check(!UpdatePolicy.AllowMicrophonePermission(origin, 4321), "foreign microphone permission accepted: " + origin);
 }
-Check(UpdatePolicy.Entry("http://localhost:4321/#token").Port == 4321, "entry URL rejected");
-Reject(() => UpdatePolicy.Entry("http://localhost:4321/"), "entry without token accepted");
+Check(UpdatePolicy.Entry("http://127.0.0.1:4321/#token").Port == 4321, "entry URL rejected");
+Reject(() => UpdatePolicy.Entry("http://127.0.0.1:4321/"), "entry without token accepted");
 Check(UpdatePolicy.IsNewer("0.1.0-alpha.10", "0.1.0-alpha.9"), "numeric prerelease ordering");
 Check(UpdatePolicy.IsNewer("0.1.0", "0.1.0-alpha.10"), "stable release ordering");
 Check(UpdatePolicy.IsNewer("1.0.0-alpha.beta", "1.0.0-alpha.10"), "text prerelease ordering");

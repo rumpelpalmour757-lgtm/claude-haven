@@ -136,7 +136,7 @@ internal sealed class MainWindow : Form
             SaveWindowPlacement();
             if (!allowQuit && web.Visible && !webFailed && e.CloseReason is not (CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing)) { e.Cancel = true; Hide(); }
         };
-        FormClosed += (_, _) => { lifetime.Cancel(); updater.Dispose(); tray.Dispose(); trayMenu.Dispose(); web.Dispose(); };
+        FormClosed += (_, _) => { SharedClipboard.Expire(exiting: true); lifetime.Cancel(); updater.Dispose(); tray.Dispose(); trayMenu.Dispose(); web.Dispose(); };
         ToolStripItem AddTrayItem(string source, TrayIconKind icon, EventHandler action, bool destructive = false)
         {
             var item = trayMenu.Items.Add(InterfaceLanguage.Text(source), null, action);
@@ -713,10 +713,10 @@ internal sealed class MainWindow : Form
                     using (var picker = new FolderBrowserDialog { Description = InterfaceLanguage.Text(request.Text("purpose") == "environmentStorage" ? "请选择用于保存镜像和虚拟磁盘的空文件夹。" : "仅此文件夹会与 Cage 共享。请选择具体项目。"), UseDescriptionForTitle = true, ShowNewFolderButton = true })
                         result = ShowPickerDialog(picker) == DialogResult.OK ? picker.SelectedPath : "";
                     break;
-                case "clipboardRead": result = SharedClipboard.WithRetry(() => Clipboard.ContainsText() ? Clipboard.GetText() : ""); break;
+                case "clipboardRead": result = SharedClipboard.ReadText(request, Handle); break;
                 case "clipboardRevision": result = SharedClipboard.Revision; break;
                 case "clipboardSyncCancel": SharedClipboard.Cancel(); result = true; break;
-                case "clipboardSyncRead": result = await SharedClipboard.Read(request, lifetime.Token); break;
+                case "clipboardSyncRead": result = await SharedClipboard.Read(request, Handle, lifetime.Token); break;
                 case "clipboardSyncWrite": result = await SharedClipboard.Write(request, lifetime.Token); break;
                 case "clipboardSyncRelease": result = await SharedClipboard.Release(request, lifetime.Token); break;
                 case "desktopFileAction":
@@ -738,7 +738,7 @@ internal sealed class MainWindow : Form
                     var downloadID = request.Text("id");
                     if (!Guid.TryParse(downloadID, out _)) throw new InvalidDataException("下载标识无效");
                     var operation = request.Text("action") == "saveBrowserDownload" ? "save" : request.Text("operation");
-                    if (operation is not ("save" or "open" or "reveal")) throw new InvalidDataException("下载操作无效");
+                    if (operation is not ("save" or "reveal")) throw new InvalidDataException("下载操作无效");
                     var connection = request.Text("connection_id");
                     var arguments = new List<string> { "browser-file", "--json", "--connection", string.IsNullOrEmpty(connection) ? "local" : connection, operation, downloadID };
                     if (operation == "save")
@@ -753,19 +753,7 @@ internal sealed class MainWindow : Form
                     if (response.Exit != 0) throw new IOException(response.Data.Text("message"));
                     result = response.Data; break;
                 }
-                case "clipboardReadContent":
-                    if (SharedClipboard.WithRetry(Clipboard.ContainsFileDropList)) result = RememberFiles(SharedClipboard.WithRetry(() => Clipboard.GetFileDropList().Cast<string>().ToArray()));
-                    else if (SharedClipboard.RichText(SharedClipboard.WithRetry(Clipboard.GetDataObject)) is { } copiedText) result = new { text = copiedText };
-                    else if (SharedClipboard.ReadPngBytes() is { } pngBytes)
-                    {
-                        if (pngBytes.Length > 20 * 1024 * 1024) throw new InvalidDataException("图片不能超过 20 MB");
-                        using var pngStream = new MemoryStream(pngBytes);
-                        using var clipboardImage = Image.FromStream(pngStream);
-                        if ((long)clipboardImage.Width * clipboardImage.Height > 40_000_000) throw new InvalidDataException("图片不能超过 4000 万像素");
-                        result = new { png = Convert.ToBase64String(pngBytes) };
-                    }
-                    else result = new { text = SharedClipboard.WithRetry(() => Clipboard.ContainsText() ? Clipboard.GetText() : "") };
-                    break;
+                case "clipboardReadContent": result = SharedClipboard.ReadContent(request, Handle, RememberFiles); break;
                 case "appReference":
                     // Local standalone build does not bind a remote upstream repository.
                     var referenceKind = request.Text("kind");
@@ -792,7 +780,7 @@ internal sealed class MainWindow : Form
                     break;
                 }
                 case "clipboardWrite":
-                    SharedClipboard.WithRetry(() => { if (request.Text("text") is { Length: > 0 } text) Clipboard.SetText(text); else Clipboard.Clear(); });
+                    SharedClipboard.CopyText(request, Handle, workspace != null);
                     result = true; break;
                 case "refreshLanguage":
                     await InterfaceLanguage.Refresh();
@@ -898,7 +886,7 @@ internal sealed class MainWindow : Form
 
     private const string SmokeDiagnosticsScript = """
         (() => {
-          if (window !== window.top || location.protocol !== 'http:' || location.hostname !== 'localhost') return;
+          if (window !== window.top || location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return;
           const errors = [];
           Object.defineProperty(window, '__cageSmokeErrors', { value: errors });
           const ownPath = value => {
@@ -934,7 +922,7 @@ internal sealed class MainWindow : Form
 
     private const string BridgeScript = """
         (() => {
-          if (window !== window.top || location.protocol !== 'http:' || location.hostname !== 'localhost') return;
+          if (window !== window.top || location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return;
           window.cageNativeIMEAvailable = true;
           Object.defineProperty(window, 'cageAccountMode', { value: '__ACCOUNT_MODE__' });
           const pending = new Map();

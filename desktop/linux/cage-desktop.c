@@ -162,7 +162,7 @@ static gboolean valid_workbench(const char *raw, int expected_port, gboolean ent
     int port = g_uri_get_port(uri);
     const char *fragment = g_uri_get_fragment(uri);
     gboolean valid = g_strcmp0(g_uri_get_scheme(uri), "http") == 0 &&
-        g_strcmp0(g_uri_get_host(uri), "localhost") == 0 &&
+        g_strcmp0(g_uri_get_host(uri), "127.0.0.1") == 0 &&
         !g_uri_get_userinfo(uri) && port >= 1024 && port <= 65535 &&
         (!expected_port || expected_port == port) &&
         (!entry || (fragment && strlen(fragment) >= 2));
@@ -1490,7 +1490,7 @@ static void install_bridge(void) {
     char scale_buf[G_ASCII_DTOSTR_BUF_SIZE];
     g_ascii_dtostr(scale_buf, sizeof scale_buf, current_display_scale());
     char *code = g_strdup_printf(
-        "(()=>{'use strict';window.cageLinuxBridgeInit='injected';if(window!==window.top||location.protocol!=='http:'||location.hostname!=='localhost'||location.port!=='%d')return;"
+        "(()=>{'use strict';window.cageLinuxBridgeInit='injected';if(window!==window.top||location.protocol!=='http:'||location.hostname!=='127.0.0.1'||location.port!=='%d')return;"
         "window.cageLinuxBridgeInit='origin-valid';window.cageNativeIMEAvailable=true;window.cageHostDisplayScale=%s;try{"
         "const transport=window.webkit.messageHandlers.cageTransport;const token=%s;"
         "const cage=Object.freeze({postMessage(request){return transport.postMessage({token,request});}});"
@@ -1499,7 +1499,7 @@ static void install_bridge(void) {
         "})();", app.port, scale_buf, token);
     /* The host allowlist narrows injection; the script and native receiver
      * both enforce the exact controller port. */
-    char *origin = g_strdup("http://localhost/*");
+    char *origin = g_strdup("http://127.0.0.1/*");
     const char *allowed[] = {origin, NULL};
     WebKitUserScript *user_script = webkit_user_script_new(code, WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
         WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, allowed, NULL);
@@ -1892,17 +1892,17 @@ static gboolean smoke_diagnostics(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 static int self_test(void) {
-    g_assert_true(valid_workbench("http://localhost:23456/#secret", 23456, TRUE));
-    g_assert_true(valid_workbench("http://localhost:23456/", 23456, FALSE));
-    g_assert_false(valid_workbench("http://localhost:23456/", 23456, TRUE));
-    g_assert_false(valid_workbench("http://localhost:23457/#secret", 23456, TRUE));
-    g_assert_false(valid_workbench("http://127.0.0.1:23456/#secret", 23456, TRUE));
+    g_assert_true(valid_workbench("http://127.0.0.1:23456/#secret", 23456, TRUE));
+    g_assert_true(valid_workbench("http://127.0.0.1:23456/", 23456, FALSE));
+    g_assert_false(valid_workbench("http://127.0.0.1:23456/", 23456, TRUE));
+    g_assert_false(valid_workbench("http://127.0.0.1:23457/#secret", 23456, TRUE));
+    g_assert_false(valid_workbench("http://localhost:23456/#secret", 23456, TRUE));
     g_assert_false(valid_workbench("http://localhost.evil.test:23456/#secret", 23456, TRUE));
-    g_assert_false(valid_workbench("http://user@localhost:23456/#secret", 23456, TRUE));
-    g_assert_false(valid_workbench("https://localhost:23456/#secret", 23456, TRUE));
+    g_assert_false(valid_workbench("http://user@127.0.0.1:23456/#secret", 23456, TRUE));
+    g_assert_false(valid_workbench("https://127.0.0.1:23456/#secret", 23456, TRUE));
     g_assert_false(valid_workbench("file:///tmp/workbench.html", 0, FALSE));
     g_assert_false(valid_workbench("javascript:alert(1)", 0, FALSE));
-    g_assert_false(valid_workbench("http://localhost:80/#secret", 0, TRUE));
+    g_assert_false(valid_workbench("http://127.0.0.1:80/#secret", 0, TRUE));
     g_assert_true(fabs(linux_display_scale_factor(1, -1) - 1.0) < 1e-6);
     g_assert_true(fabs(linux_display_scale_factor(1, 96 * 1024) - 1.0) < 1e-6);
     g_assert_true(fabs(linux_display_scale_factor(1, 120 * 1024) - 1.25) < 1e-6);

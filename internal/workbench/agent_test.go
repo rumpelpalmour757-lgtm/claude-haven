@@ -34,7 +34,7 @@ func agentTestController(t *testing.T) *Server {
 	t.Cleanup(server.Close)
 	u, _ := url.Parse(server.URL)
 	port, _ := strconv.Atoi(u.Port())
-	s.origin = "http://localhost:" + u.Port()
+	s.origin = "http://127.0.0.1:" + u.Port()
 	lock, err := openControllerLock(s.profile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		t.Fatal(err)

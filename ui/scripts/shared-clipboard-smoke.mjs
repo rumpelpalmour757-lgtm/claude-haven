@@ -6,13 +6,13 @@ import { startDisplay } from "./rfb-wire-fixture.mjs";
 
 const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:5198", { sharedClipboard: true });
 let revision = 1, clipboard = { text: "initial host text" };
-const writes = [];
+const writes = [], reads = [];
 const { browser, page, state, errors } = await createWorkbench({
   mockWebSockets: false, url: display.url,
   nativeRequest: request => {
     if (request.action === "clipboardWrite") { clipboard = { text: request.text }; revision++; return true; }
     if (request.action === "clipboardRevision") return revision;
-    if (request.action === "clipboardSyncRead") return { ...clipboard, revision };
+    if (request.action === "clipboardSyncRead") { reads.push(request.explicit); return { ...clipboard, revision }; }
     if (request.action === "clipboardSyncWrite") {
       if (request.revision !== revision) return { revision, superseded: true };
       clipboard = Object.fromEntries(Object.entries(request).filter(([key]) => ["text","png","files"].includes(key)));
@@ -29,7 +29,8 @@ try {
   await page.getByRole("button",{ name:"Claude Desktop", exact:true }).click();
   await page.getByText("正在连接画面",{ exact:true }).waitFor({ state:"hidden" });
   await page.waitForFunction(() => window.cageSharedClipboardActive === true);
-  assert.equal(display.stats.clipboardUpdates.at(-1).text,"initial host text");
+  assert.equal(display.stats.clipboardUpdates.at(-1).text, "");
+  assert.deepEqual(reads, [], "the handshake must not read host content");
 
   for (const content of [{ text:"Claude 消息🙂\n保留换行" },{ png:"fixture-png" },{ files:"10000000-2222-4333-8444-123456789abc" }]) {
     display.sharedClipboard(content);
@@ -39,8 +40,15 @@ try {
     assert.equal(display.stats.clipboardUpdates.length,count,"native writes must not echo");
   }
 
-  clipboard = { text:"new host copy" }; revision++;
   await page.locator(".remote-canvas canvas").click({ position:{ x:40,y:40 } });
+  clipboard = { sensitive:true, text:"fixture-secret" }; revision++;
+  display.stats.keys.length = 0;
+  await page.keyboard.press("Meta+v");
+  await waitFor(() => reads.length === 1);
+  await page.waitForTimeout(350);
+  assert.equal(display.stats.keys.some(key => key.down && key.symbol === 118),false,"protected paste never injects Ctrl+V");
+  assert.equal(display.stats.clipboardUpdates.some(value => value.text === "fixture-secret"),false);
+  clipboard = { text:"new host copy" }; revision++;
   display.stats.keys.length = 0;
   await page.keyboard.press("Meta+v");
   await waitFor(() => display.stats.keys.some(key => key.down && key.symbol === 118));
@@ -69,13 +77,17 @@ try {
   await page.locator(".xterm-helper-textarea").focus();
   const terminalCopy = "Claude 终端复制 → 共享剪贴板";
   display.terminalOutput(`\x1b]52;c;${Buffer.from(terminalCopy).toString("base64")}\x07`);
-  await waitFor(() => clipboard.text === terminalCopy && display.stats.clipboardUpdates.at(-1).text === terminalCopy);
+  await waitFor(() => clipboard.text === terminalCopy);
+  await page.waitForTimeout(400);
+  assert.equal(display.stats.clipboardUpdates.some(value => value.text === terminalCopy), false);
 
   const connections = display.stats.clipboardConnections;
   display.disconnectClipboard();
   clipboard = { text:"copy during disconnection" }; revision++;
-  await waitFor(() => display.stats.clipboardConnections > connections && display.stats.clipboardUpdates.at(-1).text === "copy during disconnection");
+  await waitFor(() => display.stats.clipboardConnections > connections && display.stats.clipboardUpdates.at(-1).text === "");
+  assert.equal(display.stats.clipboardUpdates.some(value => value.text === "copy during disconnection"), false);
+  assert.ok(reads.length >= 3 && reads.every(explicit => explicit === true));
   await page.waitForFunction(() => window.cageSharedClipboardActive === true);
   assert.deepEqual(errors,[]);
-  console.log("PASS: Desktop text/image/files copy, terminal OSC 52 to shared guest clipboard, no echo, native paste, background sharing and reconnect.");
+  console.log("PASS: Desktop text/image/files copy, terminal local-only copy, protected paste blocked, no echo or background transfer on reconnect.");
 } finally { await browser.close(); await display.close(); }

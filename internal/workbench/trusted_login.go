@@ -152,7 +152,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		if a.record != nil {
 			return errors.New("已有账户，请使用原登录方式")
 		}
-		record := &accountRecord{Version: 1, Username: "本机用户", TrustedDevice: randomToken()}
+		record := &accountRecord{Version: scopedAccountVersion, Username: "本机用户", TrustedDevice: randomToken()}
 		secret := randomToken()
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
@@ -203,7 +203,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		if _, err = rand.Read(device.Nonce); err != nil {
 			return err
 		}
-		device.SealedKey = aead.Seal(nil, device.Nonce, key, []byte("trusted:"+device.ID))
+		device.SealedKey = aead.Seal(nil, device.Nonce, key, a.record.wrapDomain("trusted:"+device.ID))
 		record := *a.record
 		record.TrustedUnlock = &device
 		// The shared desktop grant replaces the older macOS automatic grant.
@@ -270,7 +270,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 			if cipherErr != nil {
 				return cipherErr
 			}
-			key, err = aead.Open(nil, device.Nonce, device.SealedKey, []byte("trusted:"+device.ID))
+			key, err = aead.Open(nil, device.Nonce, device.SealedKey, a.record.wrapDomain("trusted:"+device.ID))
 		} else {
 			key, err = openAccountKey(a.record, secret)
 		}

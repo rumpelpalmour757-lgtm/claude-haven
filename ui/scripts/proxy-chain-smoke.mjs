@@ -49,7 +49,7 @@ try{
  let control;
  for(let i=0;i<100;i++){try{control=JSON.parse(await fs.readFile(path.join(profile,'control.json')));break;}catch{await new Promise(r=>setTimeout(r,100));}}
  assert.ok(control,'private service did not start');
- const origin=`http://localhost:${control.port}`;
+ const origin=`http://127.0.0.1:${control.port}`;
  assert.equal((await fetch(origin+'/api/proxy')).status,401);
  const launch=await fetch(origin+'/api/launch',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({token:control.token})}).then(r=>r.json());
  browser=await chromium.launch({headless:true,executablePath:process.env.CAGE_TEST_BROWSER_PATH});

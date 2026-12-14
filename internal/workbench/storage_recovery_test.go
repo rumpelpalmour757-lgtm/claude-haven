@@ -288,7 +288,7 @@ func TestStorageRecoveryProductionStartupKeepsLoginAndDiagnostics(t *testing.T) 
 	if control.PID != command.Process.Pid {
 		t.Fatal("pending recovery did not publish a reachable workbench")
 	}
-	origin := fmt.Sprintf("http://localhost:%d", control.Port)
+	origin := fmt.Sprintf("http://127.0.0.1:%d", control.Port)
 	base, _ := url.Parse(origin)
 	jar, _ := cookiejar.New(nil)
 	jar.SetCookies(base, []*http.Cookie{{Name: cookieName + "_" + base.Port() + "-desktop", Value: trustedViewProof(control.Token), Path: "/"}})

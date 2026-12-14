@@ -23,11 +23,7 @@ func revealHostFile(ctx context.Context, path string) error {
 	if err := hostRevealCommand(ctx, runtime.GOOS, path).Run(); err == nil {
 		return nil
 	}
-	if runtime.GOOS == "linux" {
-		if exec.CommandContext(ctx, "gio", "open", filepath.Dir(path)).Run() == nil {
-			return nil
-		}
-		return errors.New("无法打开本机文件管理器，请检查桌面环境和文件权限")
-	}
-	return errors.New("无法打开本机文件或文件管理器，请检查默认应用和文件权限")
+	// A guest-writable directory can be replaced after validation. Never
+	// fall back to an OS association handler, even for the parent directory.
+	return errors.New("无法在本机文件管理器中显示此项目，请检查桌面环境和文件权限")
 }

@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('prepare', 'move', 'restore', 'cleanup', 'complete', 'abandon', 'verify-rollback', 'recover-rollback', 'uninstall', 'detach', 'attach', 'lock-key')][string]$Operation,
+    [Parameter(Mandatory)][ValidateSet('create-stage', 'prepare', 'move', 'restore', 'cleanup', 'complete', 'abandon', 'verify-rollback', 'recover-rollback', 'uninstall', 'detach', 'attach', 'lock-key')][string]$Operation,
     [Parameter(Mandatory)][string]$Target,
     [string]$Source,
     [string]$Receipt,
@@ -47,6 +47,62 @@ if ($Operation -eq 'lock-key') {
 }
 $manifestName = 'NativeCage.install-files.json'
 $identityName = 'NativeCage.install-id'
+
+# Installation is per user. Never take ownership of another user's app or
+# accept a link in place of an application, staging or rollback directory.
+function Assert-InstallOwner([string]$Path) {
+    if ($env:OS -ne 'Windows_NT') { return }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '请选择实际的本地程序目录。' }
+    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier])
+    if ($owner.Value -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { throw '该目录属于其他 Windows 用户。请使用原账号升级或为当前用户选择其他空目录。' }
+}
+
+function New-InstallAcl {
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetOwner($sid)
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($identity in @($sid, [Security.Principal.SecurityIdentifier]::new('S-1-5-18'), [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    return $acl
+}
+
+function New-PrivateInstallDirectory([string]$Path) {
+    if (Test-Path -LiteralPath $Path) { throw '暂存或备份目录已存在，请重试。' }
+    if ($env:OS -ne 'Windows_NT') { [IO.Directory]::CreateDirectory($Path) | Out-Null; return }
+    $acl = New-InstallAcl
+    # Supply the protected DACL at creation time, not after extraction.
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null }
+    else { [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Path), $acl) | Out-Null }
+    Assert-InstallOwner $Path
+    $actual = Get-Acl -LiteralPath $Path
+    $expected = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')
+    $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    if (!$actual.AreAccessRulesProtected -or $rules.Count -ne $expected.Count -or
+        @(Get-ChildItem -LiteralPath $Path -Force).Count) { throw '无法建立私有安装目录。' }
+    foreach ($rule in $rules) {
+        $sid = $rule.IdentityReference.Value
+        if ($sid -notin $expected -or $rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or
+            $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or
+            $rule.InheritanceFlags -ne [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit') {
+            throw '私有安装目录权限不正确。'
+        }
+        $expected = @($expected | Where-Object { $_ -ne $sid })
+    }
+}
+
+if ($Operation -eq 'create-stage') {
+    $diagnosticStep = 'checking_target_owner'
+    if (Test-Path -LiteralPath $Target) { Assert-InstallOwner $Target }
+    $parent = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Target).TrimEnd('\'))
+    $leaf = [guid]::NewGuid().ToString('N')
+    $diagnosticStep = 'creating_private_stage'
+    New-PrivateInstallDirectory (Join-Path $parent $leaf)
+    [Console]::Out.Write($leaf)
+    exit 0
+}
 
 function Read-FileManifest([string]$Path) {
     $files = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -223,7 +279,16 @@ function Program-Names([string]$Root) {
 # every entry moved so far goes back.
 function Move-TopLevel([string]$From, [string]$To, [string[]]$Keep, [switch]$RemoveEmptyTarget) {
     $entry = $null
-    [IO.Directory]::CreateDirectory($To) | Out-Null
+    if ($RemoveEmptyTarget -or !(Test-Path -LiteralPath $To)) {
+        New-PrivateInstallDirectory $To
+    } elseif ($env:OS -eq 'Windows_NT') {
+        Assert-InstallOwner $To
+        # A user-selected empty folder can be held open, preventing the
+        # installer's rename. Do not change ACLs on an existing data tree.
+        if (!@(Get-ChildItem -LiteralPath $To -Force).Count) {
+            Set-Acl -LiteralPath $To -AclObject (New-InstallAcl)
+        }
+    }
     $moved = [Collections.Generic.List[string]]::new()
     try {
         foreach ($entry in @(Get-ChildItem -LiteralPath $From -Force)) {
@@ -374,6 +439,9 @@ $Target = [IO.Path]::GetFullPath($Target).TrimEnd([IO.Path]::DirectorySeparatorC
 foreach ($rootPath in @($Target, $Source)) {
     if (!$rootPath) { continue }
     $rootEntry = Get-Item -LiteralPath $rootPath -Force -ErrorAction SilentlyContinue
+    if ($rootEntry -and $Operation -in @('prepare', 'detach', 'attach', 'recover-rollback', 'uninstall')) {
+        Assert-InstallOwner $rootPath
+    }
     if ($rootEntry -and $rootEntry.Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw ('安装目录本身是文件系统链接，原文件已保留。请选择实际程序目录：' + $rootPath)
     }

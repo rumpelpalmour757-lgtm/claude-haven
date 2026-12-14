@@ -22,7 +22,7 @@ async function start() {
     catch { await new Promise(resolve => setTimeout(resolve, 100)); }
   }
   assert.ok(control, "isolated service did not start");
-  const origin = `http://localhost:${control.port}`;
+  const origin = `http://127.0.0.1:${control.port}`;
   const response = await fetch(origin + "/api/launch", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ token: control.token }) });
   assert.ok(response.ok);
   return (await response.json()).url;

@@ -9,6 +9,14 @@ function Check([bool]$Value, [string]$Message) {
     if (!$Value) { throw $Message }
     $script:checks++
 }
+function Assert-PrivateDirectory([string]$Path) {
+    $acl = Get-Acl -LiteralPath $Path
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    Check ($acl.AreAccessRulesProtected -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $me) 'Install directory must be owned by the user and protected.'
+    $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    $expected = @($me, 'S-1-5-18', 'S-1-5-32-544')
+    Check ($rules.Count -eq 3 -and !(Compare-Object $expected @($rules | ForEach-Object { $_.IdentityReference.Value }))) 'Unexpected principal in install directory ACL.'
+}
 function Write-File([string]$Path, [string]$Value) {
     [IO.Directory]::CreateDirectory((Split-Path $Path -Parent)) | Out-Null
     [IO.File]::WriteAllText($Path, $Value)
@@ -144,6 +152,7 @@ function Test-InstallerTransaction {
         Check ((Get-Content (Join-Path $target 'program.txt') -Raw) -eq 'fixture') 'NSIS did not publish its text payload.'
         Check (!(Test-Path -LiteralPath ($target + '.cage-installation.json'))) 'NSIS left the first-install receipt unfinished.'
         Check ((Get-ItemProperty $key).InstallLocation -eq $target) 'NSIS registered a different fixture target.'
+        Assert-PrivateDirectory $target
         # The full installer must rescue apps whose old updater never starts it.
         $cancelled = Join-Path $scenario 'cancelled-stage'
         $receipt = "$target.cage-installation.json"
@@ -177,6 +186,15 @@ function Test-InstallerTransaction {
 }
 try {
     if ($InstallerSmoke) { Test-InstallerTransaction }
+    if ($windows) {
+        $scenario = Join-Path $root 'private-directory'
+        [IO.Directory]::CreateDirectory($scenario) | Out-Null
+        $install = Join-Path $scenario 'application'
+        Invoke-Helper @('-Operation','create-stage','-Target',$install)
+        $stages = @(Get-ChildItem -LiteralPath $scenario -Force)
+        Check ($stages.Count -eq 1 -and $stages[0].Name -match '^[a-f0-9]{32}$') 'Stage name was not unique.'
+        Assert-PrivateDirectory $stages[0].FullName
+    }
     # A new install has no backup path or existing ownership manifest.
     $scenario = Join-Path $root 'first-install'
     $old = Join-Path $scenario 'empty-destination'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
@@ -439,6 +457,7 @@ try {
         Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','NativeCageData')
         Check (!(@((Get-Content $receipt -Raw | ConvertFrom-Json).moves) | Where-Object { $_.path -like 'NativeCageData*' })) 'Preparation scheduled the kept data folder for a move.'
         Invoke-Helper @('-Operation','detach','-Source',$old,'-Target',$backup,'-Receipt',$receipt)
+        if ($windows) { Assert-PrivateDirectory $backup }
         Check ((@(Get-ChildItem -LiteralPath $old -Force).Name -join ',') -eq 'NativeCageData') 'Detaching left program entries or moved the kept data folder.'
         Invoke-Helper @('-Operation','move','-Source',$backup,'-Target',$stage,'-Receipt',$receipt)
         Invoke-Helper @('-Operation','attach','-Source',$stage,'-Target',$old,'-Receipt',$receipt)

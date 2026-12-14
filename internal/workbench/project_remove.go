@@ -125,7 +125,14 @@ func (s *Server) checkProjectFoldersIdle(ctx context.Context, folders []string, 
 		return err
 	}
 	for _, terminal := range s.terminals.snapshot() {
-		if slices.Contains(folders, terminal["workspace"].(string)) && terminal["closed"] != true {
+		if terminal["closed"] == true {
+			continue
+		}
+		workspace, ok := terminal["workspace"].(string)
+		if !ok {
+			return errors.New("暂时无法核对运行中的终端，请稍后再移除项目。")
+		}
+		if slices.Contains(folders, workspace) {
 			return errors.New("请先关闭此项目的终端，再移除项目。会话历史会保留。")
 		}
 	}

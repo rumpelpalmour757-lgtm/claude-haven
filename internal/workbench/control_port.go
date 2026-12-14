@@ -48,6 +48,12 @@ func listenController(profile string) (net.Listener, int, error) {
 	return listener, port, nil
 }
 
+// Keep the listener, controller and native WebViews on one numeric origin.
+// Never resolve a second loopback address when passing launch credentials.
+func controllerAddress(port int) string { return fmt.Sprintf("127.0.0.1:%d", port) }
+
+func controllerOrigin(port int) string { return "http://" + controllerAddress(port) }
+
 func listenLoopback(port int) (net.Listener, error) {
-	return net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	return net.Listen("tcp4", controllerAddress(port))
 }

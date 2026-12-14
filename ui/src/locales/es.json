@@ -1,6 +1,6 @@
 {
   "独立账号环境": "Entornos independientes",
-  "新账号单独设置，原有账号和资料保留在这里。": "Las cuentas nuevas se configuran por separado. Las cuentas y los datos actuales se conservan aquí.",
+  "同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。": "Los Desktop de un entorno comparten el usuario del sistema. Los datos de las cuentas no están aislados. Para separarlos, usa «Entornos independientes».",
   "此环境只绑定一个账号。切换前请保存工作并停止当前环境。": "Este entorno se vincula a una sola cuenta. Guarda tu trabajo y detén el entorno antes de cambiar.",
   "browser.ssh.forward": "Error al conectar con el navegador: el entorno responde, pero el componente del navegador no aceptó el reenvío; puede que aún se esté iniciando o que esté detenido. Espera a que el entorno termine de iniciarse y vuelve a conectar el navegador; si el error continúa, reinicia el entorno.",
   "browser.ssh.host_key": "Error al conectar con el navegador: no se pudo verificar la clave de host SSH del entorno. Vuelve a comprobar el entorno en la configuración; si el error continúa, exporta un paquete de diagnóstico.",

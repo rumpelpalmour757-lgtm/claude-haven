@@ -49,7 +49,7 @@ class Profile:
                 time.sleep(.05)
             else:
                 raise TimeoutError(self.name)
-            self.origin = "http://localhost:" + str(control["port"])
+            self.origin = "http://127.0.0.1:" + str(control["port"])
             self._token = control["token"]
             self.cookies = http.cookiejar.CookieJar()
             self.client = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies))

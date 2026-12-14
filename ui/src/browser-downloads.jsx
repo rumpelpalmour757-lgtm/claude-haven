@@ -21,7 +21,7 @@ import {
   runtimeURL,
 } from "./client-context.mjs";
 import { translate, useTranslation } from "./interface-language.mjs";
-import { nativeChooserMatches } from "./desktop-file-routing.mjs";
+import { nativeChooserMatches, confirmFileReveal } from "./desktop-file-routing.mjs";
 
 export function useDownloadNotifications(
   downloads = [],
@@ -87,7 +87,9 @@ function desktopFilesPollDelay(failures, windowVisible) {
 
 // nativeDesktops lists the desktop IDs on screen whose choosers the native
 // bridge may answer (see nativeChooserDesktops); null answers none.
-export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible = true) {
+export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible = true, confirmReveal) {
+  const ask = useRef(confirmReveal);
+  ask.current = confirmReveal;
   const connection = getClientContext().connection_id;
   const windowShown = useRef(windowVisible);
   windowShown.current = windowVisible;
@@ -165,6 +167,20 @@ export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible =
               throw new Error(
                 "请在 Cage 桌面应用中打开文件，或从下载列表保存文件",
               );
+            }
+            // An incoming request is not permission to open a host window.
+            const permitted = await confirmFileReveal(request, {
+              visible: () => !disposed && windowShown.current &&
+                !isRemoteClient() && nativeChooserMatches(request, viewDesktops.current),
+              confirm: ask.current,
+            });
+            if (disposed) break;
+            assertConnection(connection);
+            if (!permitted) {
+              await api("/input/files/desktop/open", {
+                id: request.id, stage: "complete", error: "已取消在本机显示文件",
+              });
+              continue;
             }
             await native("desktopFileAction", { id: request.id });
           } catch (error) {
@@ -434,37 +450,24 @@ export function BrowserDownloads({
                         {nativeAvailable() &&
                           item.state === "saved" &&
                           (!remote || item.localSaved) &&
-                          [
-                            ["open", "打开文件"],
-                            ["reveal", "在文件夹中显示"],
-                          ].map(([operation, label]) => (
+                          (
                             <button
-                              className={
-                                operation === "open"
-                                  ? "download-text-action"
-                                  : "icon-button download-reveal"
-                              }
-                              key={operation}
-                              aria-label={tr(label)}
-                              title={tr(label)}
+                              className="icon-button download-reveal"
+                              aria-label={tr("在文件夹中显示")}
+                              title={tr("在文件夹中显示")}
                               onClick={async () => {
                                 try {
                                   await native("browserDownloadAction", {
-                                    operation,
-                                    id: item.id,
+                                    operation: "reveal", id: item.id,
                                   });
                                 } catch (error) {
                                   onStatus(error.message);
                                 }
                               }}
                             >
-                              {operation === "reveal" ? (
-                                <FolderOpen size={16} />
-                              ) : (
-                                tr(label)
-                              )}
+                              <FolderOpen size={16} />
                             </button>
-                          ))}
+                          )}
                         {item.retryable && (
                           <button
                             className="download-text-action"

@@ -81,3 +81,18 @@ func TestListenControllerKeepsProfileOriginsWhenStartingInReverseOrder(t *testin
 		t.Fatalf("starting the first profile second changed its port from %d to %d", firstPort, port)
 	}
 }
+
+func TestControllerOriginMatchesListener(t *testing.T) {
+	profile := t.TempDir()
+	listener, port, err := listenController(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	if tcp := listener.Addr().(*net.TCPAddr); tcp.IP.String() != "127.0.0.1" || tcp.Port != port {
+		t.Fatalf("unexpected control socket: %v", tcp)
+	}
+	if got := controllerOrigin(port); got != "http://"+listener.Addr().String() {
+		t.Fatalf("control origin %q must match listener %s", got, listener.Addr())
+	}
+}

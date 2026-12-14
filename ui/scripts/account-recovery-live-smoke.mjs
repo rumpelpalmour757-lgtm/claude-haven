@@ -60,6 +60,7 @@ const saveKey = async (reset = false) => {
   // The real native implementations are built/checked by platform checks.
   await page.evaluate(() => {
     window.recoverySaveMode = "cancel";
+    window.recoveryCopyChecks = [];
     window.cageNativeBridge = { async postMessage(request) {
       const key = document.querySelector('textarea[aria-label="恢复密钥"]').value;
       if (request.action === "saveRecoveryKey") {
@@ -68,7 +69,8 @@ const saveKey = async (reset = false) => {
         return window.recoverySaveMode === "save";
       }
       if (request.action === "clipboardWrite") {
-        if (request.text !== key) throw new Error("复制内容不完整");
+        const expected = window.recoveryCopyChecks.length === 0 ? key.slice(0, 8) : key;
+        window.recoveryCopyChecks.push(request.sensitive === true && request.text === expected);
         return true;
       }
       return false;
@@ -83,9 +85,18 @@ const saveKey = async (reset = false) => {
   await page.evaluate(() => { window.recoverySaveMode = "save"; });
   await saveNative.click();
   await region.getByRole("status").filter({ hasText: "恢复密钥文件已保存" }).waitFor();
+  const intercepted = await region.getByLabel("恢复密钥", { exact: true }).evaluate(field => {
+    field.focus();
+    field.setSelectionRange(0, 8);
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    field.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.equal(intercepted, true);
   await region.getByRole("button", { name: "复制恢复密钥", exact: true }).click();
   await region.getByRole("status").filter({ hasText: "恢复密钥已复制" }).waitFor();
-  await page.evaluate(() => { delete window.cageNativeBridge; delete window.recoverySaveMode; });
+  assert.deepEqual(await page.evaluate(() => window.recoveryCopyChecks), [true, true]);
+  await page.evaluate(() => { delete window.cageNativeBridge; delete window.recoverySaveMode; delete window.recoveryCopyChecks; });
   const downloadEvent = page.waitForEvent("download");
   await region.getByRole("button", { name: "下载密钥文件", exact: true }).click();
   const download = await downloadEvent;

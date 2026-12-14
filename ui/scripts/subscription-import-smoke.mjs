@@ -33,7 +33,7 @@ try {
     }
   }
   assert.ok(control, "Private control service did not start");
-  const origin = `http://localhost:${control.port}`;
+  const origin = `http://127.0.0.1:${control.port}`;
   const launch = await fetch(`${origin}/api/launch`, {
     method: "POST",
     headers: { Origin: origin, "Content-Type": "application/json" },

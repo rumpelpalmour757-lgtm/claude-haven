@@ -183,6 +183,19 @@ type failedDownloadReader struct{}
 
 func (failedDownloadReader) Read([]byte) (int, error) { return 0, errors.New("interrupted") }
 
+func TestBrowserDownloadNamesRejectMisleadingCharacters(t *testing.T) {
+	for _, name := range []string{"ok.txt\n", "photo\u202egnp.txt", "note\u2066.pdf", "report\x01.docx", "../outside"} {
+		if browserDownloadName(name) {
+			t.Errorf("unsafe name accepted: %q", name)
+		}
+	}
+	for _, name := range []string{"记录 #1.docx", "snapshot.tar.gz"} {
+		if !browserDownloadName(name) {
+			t.Errorf("valid name rejected: %q", name)
+		}
+	}
+}
+
 func TestSaveDownloadNeverPublishesPartialOrClobbersOnFailure(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "video.mp4")
@@ -286,7 +299,7 @@ func TestNativeSaveUsesAuthenticatedControllerAndPersistsChosenPath(t *testing.T
 	defer server.Close()
 	endpoint, _ := url.Parse(server.URL)
 	port, _ := strconv.Atoi(endpoint.Port())
-	s.origin = "http://localhost:" + endpoint.Port()
+	s.origin = "http://127.0.0.1:" + endpoint.Port()
 	if err := writePrivate(filepath.Join(s.profile, "control.json"), controlFile{Port: port, Token: s.token, PID: os.Getpid()}); err != nil {
 		t.Fatal(err)
 	}
@@ -315,6 +328,18 @@ func TestNativeSaveUsesAuthenticatedControllerAndPersistsChosenPath(t *testing.T
 	record, err := readSavedDownload(s.profile, testBrowserFileID)
 	if err != nil || record.Path != destination {
 		t.Fatal("chosen path not persisted", err)
+	}
+	// The older bridge still sends "open". Both actions can only reveal
+	// the authenticated receipt; the native selector is stubbed here.
+	for _, action := range []string{"open", "reveal"} {
+		var selected []string
+		_, err = browserFileForConnection(s.configPath, "", action, testBrowserFileID, source, func(path string) error {
+			selected = append(selected, path)
+			return nil
+		})
+		if err != nil || len(selected) != 1 || selected[0] != destination {
+			t.Fatalf("%s: selected %v, error %v", action, selected, err)
+		}
 	}
 	s.account.lock()
 	refused := filepath.Join(directory, "locked.mp4")

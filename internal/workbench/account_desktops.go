@@ -215,7 +215,7 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 			}
 			scope = "node-" + account.ID
 		}
-		key, err = s.account.desktopKey()
+		key, err = s.account.keyringKey("account/" + instance)
 		if err != nil {
 			return err
 		}

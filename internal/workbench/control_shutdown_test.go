@@ -99,7 +99,7 @@ func testServeShutdownHandoff(t *testing.T, saved string, timezone, language, ba
 		}
 		data, err := os.ReadFile(filepath.Join(profile, "control.json"))
 		if err == nil && json.Unmarshal(data, &record) == nil && record.PID == cmd.Process.Pid && record.Port > 0 && record.Token != "" {
-			origin = fmt.Sprintf("http://localhost:%d", record.Port)
+			origin = fmt.Sprintf("http://127.0.0.1:%d", record.Port)
 			response, err := client.Get(origin + "/healthz")
 			if err == nil {
 				_, _ = io.Copy(io.Discard, response.Body)

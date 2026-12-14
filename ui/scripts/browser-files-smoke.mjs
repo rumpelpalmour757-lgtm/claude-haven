@@ -103,24 +103,21 @@ try {
   await page
     .getByText("/Users/test/Downloads/视频.mp4", { exact: true })
     .waitFor();
-  await page
-    .getByRole("dialog", { name: "下载文件" })
-    .getByRole("button", { name: "打开文件", exact: true })
-    .click();
+  assert.equal(await page.getByRole("dialog", { name: "下载文件" })
+    .getByRole("button", { name: "打开文件", exact: true }).count(), 0);
   await page
     .getByRole("button", { name: "在文件夹中显示", exact: true })
     .click();
   await poll(
     () =>
       nativeCalls.filter((call) => call.action === "browserDownloadAction")
-        .length === 2,
+        .length === 1,
   );
   assert.deepEqual(
     nativeCalls
       .filter((call) => call.action === "browserDownloadAction")
       .map((call) => [call.operation, call.id]),
     [
-      ["open", id],
       ["reveal", id],
     ],
   );
@@ -146,16 +143,16 @@ try {
     .waitFor();
   await page
     .getByRole("dialog", { name: "下载文件" })
-    .getByRole("button", { name: "打开文件", exact: true })
+    .getByRole("button", { name: "在文件夹中显示", exact: true })
     .click();
   await poll(
     () =>
       nativeCalls.filter((call) => call.action === "browserDownloadAction")
-        .length === 3,
+        .length === 2,
   );
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: workbench native picker with opaque selection handle, multiple files, cancel, deferred Save As, canceled Save As keeps fallback, saved path, Open/Reveal IDs",
+    "PASS: workbench native picker with opaque selection handle, multiple files, cancel, deferred Save As, canceled Save As keeps fallback, saved path, reveal-only IDs",
   );
 } finally {
   await browser.close();

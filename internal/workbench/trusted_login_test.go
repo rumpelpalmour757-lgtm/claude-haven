@@ -218,7 +218,7 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
 	workload.instanceID = randomToken()
 	server := httptest.NewUnstartedServer(workload.handler())
 	port := server.Listener.Addr().(*net.TCPAddr).Port
-	workload.origin = "http://localhost:" + strconv.Itoa(port)
+	workload.origin = "http://127.0.0.1:" + strconv.Itoa(port)
 	server.Start()
 	defer server.Close()
 	record := controlFile{Port: port, PID: os.Getpid(), Token: workload.token}

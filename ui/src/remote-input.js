@@ -16,7 +16,7 @@ export function installRemoteInput(
   transport,
   container,
   { mode, claudeDesktop = false, systemClipboard = () => true, clipboardActive = () => window.cageSharedClipboardActive,
-    syncClipboard = () => window.cageSyncClipboard(), onStatus, onFallback, isActive,
+    syncClipboard = valid => window.cageSyncClipboard(valid), onStatus, onFallback, isActive,
     insertText, insertComposition, caretRect, surface, inputLabel = "Cage 网页输入", tabId: getTargetId = () => "", pasteContent, preparePaste, setCopyContext, copyText },
 ) {
   const listeners = [],
@@ -603,7 +603,7 @@ export function installRemoteInput(
       say("正在粘贴…");
       return transport.runKeyAction(async sendKey => {
         const before = await caretRect?.();
-        await syncClipboard();
+        await syncClipboard(() => !disposed && isActive() && id === getTargetId());
         const after = await caretRect?.();
         if (disposed || !isActive() || id !== getTargetId() ||
             (before?.available && (!after?.available || before.context !== after.context))) {
@@ -859,8 +859,12 @@ export function installRemoteInput(
         receive(imagePayload(files[0]), preparation);
       } else if (files.length) {
         receive({ files, kind: "paste" });
-      } else if (event.clipboardData.types.includes("text/plain"))
-        paste(event.clipboardData.getData("text/plain"));
+      } else if (event.clipboardData.types.includes("text/plain")) {
+        // DOM text omits the native protection marker. Read through the
+        // native bridge for this paste instead of using the unmarked copy.
+        if (nativeAvailable()) readAndPaste();
+        else paste(event.clipboardData.getData("text/plain"));
+      }
       else say("剪贴板中没有可粘贴的图片或文本");
     },
     true,

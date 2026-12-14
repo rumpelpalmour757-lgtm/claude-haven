@@ -314,7 +314,7 @@ func TestControllerRecordReplacedDuringLaunch(t *testing.T) {
 	}))
 	defer server.Close()
 	next.Port = server.Listener.Addr().(*net.TCPAddr).Port
-	s.origin = "http://localhost:" + strconv.Itoa(next.Port)
+	s.origin = "http://127.0.0.1:" + strconv.Itoa(next.Port)
 	old := next
 	old.Token = strings.Repeat("c", 64)
 	if err := writePrivate(filepath.Join(profile, "control.json"), old); err != nil {

@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 import { createWorkbench } from "./workbench-fixture.mjs";
 const output = process.env.CAGE_VAULT_CAPTURE || fileURLToPath(new URL("../../docs/test-reports/2026-11-05-password-vault/", import.meta.url));
 await fs.mkdir(output, { recursive: true });
-let clipboard = "";
-const { browser, page, state, errors } = await createWorkbench({ nativeRequest: async ({ action, text }) => {
-  if (action === "clipboardWrite") { clipboard = text; return true; }
+const copies = [];
+const { browser, page, state, errors } = await createWorkbench({ nativeRequest: async ({ action, text, sensitive }) => {
+  if (action === "clipboardWrite") { copies.push({ text, sensitive }); return true; }
   return null;
 } });
 let entries = [], blocked = [], candidate = null, filled = null, sequence = 0;
@@ -39,7 +39,7 @@ await page.route("**/api/vault**", async route => {
     else entries.push({ ...entry, id: `saved-${++sequence}` });
   }
   if (input.action === "reveal") {
-    if (input.account_password !== state.accountPassword) return route.fulfill({ status: 400, body: "密码不正确" });
+    if (input.account_password !== state.accountPassword) return route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: "密码不正确" });
     return route.fulfill({ json: { password: entries.find(e => e.id === input.id).password } });
   }
   if (input.action === "delete") entries = entries.filter(e => e.id !== input.id);
@@ -71,12 +71,24 @@ try {
   await page.getByRole("button", { name: "验证并查看" }).click();
   await page.getByLabel("已保存的网站密码").waitFor();
   assert.equal(await page.getByLabel("已保存的网站密码").textContent(), "fixture-mail-secret");
+  const intercepted = await page.getByLabel("已保存的网站密码").evaluate(output => {
+    const selection = window.getSelection();
+    selection.setBaseAndExtent(output.firstChild, 8, output.firstChild, 12);
+    const event = new Event("copy", { bubbles: true, cancelable: true });
+    output.dispatchEvent(event);
+    selection.removeAllRanges();
+    return event.defaultPrevented;
+  });
+  assert.equal(intercepted, true);
   await page.getByRole("button", { name: "隐藏密码" }).click();
   await page.getByRole("button", { name: "复制密码", exact: true }).click();
   await page.getByLabel("Claude Haven 账户密码", { exact: true }).fill(state.accountPassword);
   await page.getByRole("button", { name: "验证并复制" }).click();
   await page.getByRole("status").filter({ hasText: "密码已复制" }).waitFor();
-  assert.equal(clipboard, "fixture-mail-secret");
+  assert.deepEqual(copies, [
+    { text: "mail", sensitive: true },
+    { text: "fixture-mail-secret", sensitive: true },
+  ]);
   await page.getByRole("button", { name: "编辑", exact: true }).click();
   await page.getByLabel("账号或邮箱").fill("work@example.test");
   await page.getByRole("button", { name: "保存记录", exact: true }).click();
@@ -97,21 +109,25 @@ try {
   await page.getByRole("button", { name: "浏览器菜单", exact: true }).click();
   await page.getByRole("menuitem", { name: /密码 · 1 个账号/ }).waitFor();
   const trigger = page.getByRole("menuitem", { name: /密码 · 1 个账号/ });
-  const before = await page.locator(".browser-chrome").boundingBox();
+  const panel = page.locator(".browser-more-menu .vault-browser");
+  const header = page.locator(".browser-chrome");
+  const beforeHeader = await header.boundingBox();
+  const before = await panel.boundingBox();
   await trigger.press("Enter");
   const picker = page.getByRole("region", { name: "当前网站的密码" });
   await picker.waitFor();
-  const after = await page.locator(".browser-chrome").boundingBox();
+  const after = await panel.boundingBox();
   assert.ok(after.height > before.height + 60, "password picker did not occupy layout space");
+  assert.equal((await header.boundingBox()).height, beforeHeader.height, "opening a floating menu must not move the viewport");
   await picker.getByRole("button", { name: /work@example.test/ }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("status").filter({ hasText: "已填写" }).waitFor();
   assert.equal(filled, entries[0].id);
-  const filledHeight = (await page.locator(".browser-chrome").boundingBox()).height;
+  const filledHeight = (await panel.boundingBox()).height;
   const pickerHeight = (await picker.boundingBox()).height;
   await trigger.press("Escape");
   await picker.waitFor({ state: "hidden" });
-  assert.equal(Math.round((await page.locator(".browser-chrome").boundingBox()).height), Math.round(filledHeight - pickerHeight),
+  assert.equal(Math.round((await panel.boundingBox()).height), Math.round(filledHeight - pickerHeight),
     "closing the password picker releases its space while preserving the fill confirmation");
   candidate = { id: "pending", tab: "web-vault", origin: "https://mail.example.test", username: "work@example.test", password: "new-fixture-secret" };
   await page.getByText("更新此账号的密码？", { exact: true }).waitFor();

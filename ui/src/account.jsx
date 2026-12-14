@@ -18,7 +18,7 @@ import {
   LogOut,
   Settings,
 } from "lucide-react";
-import { api, native, nativeAvailable, writeClipboard } from "./api";
+import { api, native, nativeAvailable, writeSensitiveClipboard } from "./api";
 import { getClientContext, isRemoteClient } from "./client-context.mjs";
 import logo from "./logo.png";
 import "./account.css";
@@ -423,15 +423,23 @@ function RecoveryKeyScreen() {
   const { recovery, dismissRecovery } = useAccount();
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState("");
+  const copySelection = (event) => {
+    if (!nativeAvailable()) return;
+    event.preventDefault();
+    const { value, selectionStart, selectionEnd } = event.currentTarget;
+    if (selectionEnd > selectionStart)
+      void writeSensitiveClipboard(value.slice(selectionStart, selectionEnd), { requireNative: true })
+        .catch(() => setNotice("无法写入本机剪贴板"));
+  };
   return <main className="account-gate">
     <section className="account-entry account-recovery" aria-label={tr("保存恢复密钥")}>
       <h1>{recovery.reset ? tr("密码已重置") : tr("保存你的恢复密钥")}</h1>
       <p className="account-entry-intro">{recovery.reset && tr("请保存新的恢复密钥。")}{tr("账户：")}{recovery.username}{tr("。这份密钥可以重置密码并访问原有资料，请存入密码管理器或安全的离线位置，不要分享给他人。")}</p>
-      <label className="account-field">{tr("恢复密钥")}<textarea aria-label={tr("恢复密钥")} readOnly value={recovery.key} rows={4} spellCheck={false} autoComplete="off" onFocus={(event) => event.target.select()} /></label>
+      <label className="account-field">{tr("恢复密钥")}<textarea aria-label={tr("恢复密钥")} readOnly value={recovery.key} onCopy={copySelection} rows={4} spellCheck={false} autoComplete="off" onFocus={(event) => event.target.select()} /></label>
       <div className="account-recovery-actions">
         <button className="quiet-button" onClick={async () => {
-          try { await writeClipboard(recovery.key); setNotice("恢复密钥已复制，请粘贴到密码管理器。"); }
-          catch { setNotice("未能复制，请选中上方完整密钥，手动复制并保存。"); }
+          try { await writeSensitiveClipboard(recovery.key); setNotice("恢复密钥已复制，请粘贴到密码管理器。"); }
+          catch { setNotice("无法写入本机剪贴板"); }
         }}>{tr("复制恢复密钥")}</button>
         <button className="quiet-button" onClick={async () => {
           try {

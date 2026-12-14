@@ -153,7 +153,7 @@ func TestDesktopRejectsUnknownAndDifferentBuildsWithoutStoppingThem(t *testing.T
 			defer server.Close()
 			_, portString, _ := net.SplitHostPort(server.Listener.Addr().String())
 			port, _ := strconv.Atoi(portString)
-			origin = "http://localhost:" + portString
+			origin = "http://127.0.0.1:" + portString
 			if err := writePrivate(filepath.Join(profile, "control.json"), controlFile{Port: port, Token: string(make([]byte, 64)), PID: os.Getpid()}); err != nil {
 				t.Fatal(err)
 			}
@@ -228,7 +228,7 @@ func TestPrepareUpdateWaitsForRoutineProbeAndPreservesActiveWork(t *testing.T) {
 			defer server.Close()
 			_, portString, _ := net.SplitHostPort(server.Listener.Addr().String())
 			port, _ := strconv.Atoi(portString)
-			s.origin = "http://localhost:" + portString
+			s.origin = "http://127.0.0.1:" + portString
 			if err := writePrivate(filepath.Join(s.profile, "control.json"), controlFile{Port: port, Token: s.token, PID: os.Getpid(), Controller: s.identity}); err != nil {
 				t.Fatal(err)
 			}

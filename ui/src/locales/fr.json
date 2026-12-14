@@ -1,6 +1,6 @@
 {
   "独立账号环境": "Environnements séparés",
-  "新账号单独设置，原有账号和资料保留在这里。": "Les nouveaux comptes se configurent séparément. Vos comptes et données existants restent ici.",
+  "同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。": "Les Desktop d’un même environnement partagent le même utilisateur système. Les données des comptes ne sont pas isolées. Pour les séparer, choisissez « Environnements séparés ».",
   "此环境只绑定一个账号。切换前请保存工作并停止当前环境。": "Cet environnement est réservé à un seul compte. Enregistrez votre travail et arrêtez l’environnement avant de changer.",
   "browser.ssh.forward": "Échec de la connexion au navigateur : l’environnement est joint, mais le composant navigateur n’a pas accepté la redirection ; il est peut-être encore en cours de démarrage ou arrêté. Attendez la fin du démarrage de l’environnement, puis reconnectez le navigateur ; si l’échec persiste, redémarrez l’environnement.",
   "browser.ssh.host_key": "Échec de la connexion au navigateur : la clé d’hôte SSH de l’environnement n’a pas été validée. Relancez la vérification de l’environnement dans les paramètres ; si l’échec persiste, exportez un paquet de diagnostic.",

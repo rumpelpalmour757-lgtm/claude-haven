@@ -1,6 +1,7 @@
 """Run on Linux with permission to create a temporary network namespace."""
 import os
 from pathlib import Path
+import runpy
 import select
 import shutil
 import socket
@@ -8,6 +9,36 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+
+class DestinationPolicyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        script = Path(__file__).with_name("account-relay.py")
+        with patch.object(sys, "argv", [str(script), "unused", "unused", "unused", "18962"]):
+            cls.allowed = staticmethod(runpy.run_path(str(script))["allowed_destination"])
+
+    def test_public_unicast_only(self):
+        self.assertTrue(self.allowed("1.1.1.1", 443))
+        for address in ("0.0.0.0", "0.1.2.3", "127.0.0.1", "127.0.0.2",
+                        "10.0.0.1", "172.16.0.1", "192.168.1.1", "169.254.1.1",
+                        "100.64.0.1", "192.0.2.1", "224.0.0.1", "255.255.255.255",
+                        "::1", "invalid"):
+            with self.subTest(address=address):
+                self.assertFalse(self.allowed(address, 443))
+
+    def test_only_explicit_loopback_callbacks(self):
+        self.assertTrue(self.allowed("127.0.0.1", 5000, local_callback=True))
+        self.assertFalse(self.allowed("127.0.0.1", 5000))
+        for address in ("127.0.0.2", "0.0.0.0", "0.1.2.3"):
+            self.assertFalse(self.allowed(address, 5000, local_callback=True))
+        self.assertFalse(self.allowed("127.0.0.1", 80, local_callback=True))
+
+    def test_never_admit_internal_ports(self):
+        for port in (0, 53, 15301, 18962, 65536):
+            for address in ("1.1.1.1", "127.0.0.1"):
+                self.assertFalse(self.allowed(address, port, local_callback=True))
 
 
 @unittest.skipUnless(sys.platform == "linux" and os.geteuid() == 0 and shutil.which("ip"),

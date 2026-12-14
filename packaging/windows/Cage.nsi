@@ -295,20 +295,8 @@ FunctionEnd
 !include "CageInstallerDirectory.nsh"
 
 Function SetDefaultInstallDirectory
-  ${If} $CageInstallDirectory != ""
-    StrCpy $INSTDIR $CageInstallDirectory
-    Return
-  ${EndIf}
-  ; Keep upgrades in the registered location, including installations on C:.
   ReadRegStr $0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
-  ${If} $0 != ""
-    StrCpy $INSTDIR $0
-    Return
-  ${EndIf}
-  System::Call 'kernel32::GetDriveTypeW(w "D:\") i .r0'
-  ${If} $0 == 3
-    !insertmacro PreferWritableInstallParent "D:\" "D:\NativeCage"
-  ${EndIf}
+  !insertmacro SelectCageInstallDirectory "$0"
 FunctionEnd
 
 ; Records the first busy image in $BusyImage and leaves the decision to the caller.
@@ -523,12 +511,20 @@ Section "NativeCage" Main
   ${GetParent} "$INSTDIR" $0
   !insertmacro InstallPhase "creating_staging_directory"
   CreateDirectory "$0\"
-  !insertmacro CreateCageStage "$0\" $StageDir
-  ${If} $StageDir == ""
-    StrCpy $HelperExit "cannot_create_staging_directory"
+  ; The helper creates a private sibling before any application files are
+  ; unpacked. Only the ASCII GUID leaf crosses nsExec's text boundary.
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation create-stage -Target "$INSTDIR" $DiagnosticArguments'
+  Pop $1
+  Pop $2
+  StrLen $3 $2
+  ${If} $1 != 0
+  ${OrIf} $3 != 32
+    StrCpy $HelperExit "cannot_create_private_staging_directory"
+    DetailPrint "$2"
     SetErrorLevel 2
     Abort "$(CageSetupStage)"
   ${EndIf}
+  StrCpy $StageDir "$0\$2"
   ClearErrors
   SetOutPath "$StageDir"
   ${If} ${Errors}
@@ -595,9 +591,9 @@ Section "NativeCage" Main
   SetOutPath "$TEMP"
   StrCpy $BackupDir ""
   ${If} $ExistingInstall == "1"
-    ${GetParent} "$INSTDIR" $0
-    GetTempFileName $BackupDir "$0"
-    Delete "$BackupDir"
+    ; Reserved logically only. Detach creates the directory under a
+    ; protected ACL and refuses any pre-existing backup.
+    StrCpy $BackupDir "$StageDir.old"
   ${EndIf}
   ; Taken before the second probe below, so a Cage opened after it exits at
   ; launch and one opened earlier is still found by that probe.

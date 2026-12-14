@@ -16,7 +16,7 @@ test("address input retains loopback inside guest and rejects active schemes", (
   assert.throws(() => normalizeURL("file:///etc/passwd"));
 });
 
-import { api, native, nativeAvailable } from "./api.js";
+import { api, native, nativeAvailable, readClipboard, writeClipboard, writeSensitiveClipboard } from "./api.js";
 function nativeRuntime(t, fetcher, bridge) {
   const saved = {
     fetch: globalThis.fetch,
@@ -37,6 +37,46 @@ function nativeRuntime(t, fetcher, bridge) {
 }
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status });
+test("explicit clipboard reads and sensitive native copies keep normal writes unchanged", async t => {
+  const calls = [];
+  nativeRuntime(t, () => { throw Error("unexpected request"); }, async request => {
+    calls.push(request);
+    return request.action === "clipboardRead" ? "fixture" : true;
+  });
+  assert.equal(await readClipboard(), "fixture");
+  await writeClipboard("ordinary");
+  await writeSensitiveClipboard("sample");
+  assert.deepEqual(calls.map(({ connection_id, ...request }) => request), [
+    { action: "clipboardRead", explicit: true },
+    { action: "clipboardWrite", text: "ordinary" },
+    { action: "clipboardWrite", text: "sample", sensitive: true },
+  ]);
+});
+test("sensitive copies never retry via the browser after native refusal or failure", async t => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const copies = [];
+  Object.defineProperty(globalThis, "navigator", { configurable: true,
+    value: { clipboard: { writeText: async text => copies.push(text) } } });
+  t.after(() => {
+    if (saved) Object.defineProperty(globalThis, "navigator", saved);
+    else delete globalThis.navigator;
+  });
+  const diagnostics = [];
+  nativeRuntime(t, async path => { diagnostics.push(path); return json({}); }, null);
+  const bridge = window.webkit.messageHandlers.cage;
+  for (const result of [false, null, undefined, { accepted: false }]) {
+    bridge.postMessage = async () => result;
+    await assert.rejects(writeSensitiveClipboard("fixture"), /无法写入本机剪贴板/);
+  }
+  bridge.postMessage = async request => { throw new Error(request.text); };
+  await assert.rejects(writeSensitiveClipboard("fixture"), { message: "无法写入本机剪贴板" });
+  delete window.webkit;
+  await assert.rejects(writeSensitiveClipboard("fixture", { requireNative: true }), /无法写入本机剪贴板/);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(copies, []);
+  await writeSensitiveClipboard("browser only");
+  assert.deepEqual(copies, ["browser only"]);
+});
 test("aborted session opens preserve their cancellation reason and do not replay", async t => {
   const controller = new AbortController();
   const reason = new Error("打开会话超时");

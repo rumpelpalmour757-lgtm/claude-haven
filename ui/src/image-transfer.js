@@ -1,4 +1,4 @@
-import { api, native, nativeAvailable } from "./api";
+import { api, native, nativeAvailable } from "./api.js";
 
 export const imageLimit = 20 * 1024 * 1024;
 const imageTypes = new Set([
@@ -63,7 +63,8 @@ export async function imagePayload(file) {
 
 export async function readClipboardContent() {
   if (nativeAvailable()) {
-    const value = await native("clipboardReadContent");
+    const value = await native("clipboardReadContent", { explicit: true });
+    if (value?.sensitive === true) throw new Error("此剪贴板内容仅供本机使用，未粘贴到当前环境。");
     if (
       !value ||
       (typeof value.png !== "string" && typeof value.text !== "string" && typeof value.fileSelection !== "string")
