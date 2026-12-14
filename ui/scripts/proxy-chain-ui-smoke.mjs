@@ -35,7 +35,7 @@ const enter = async()=>{
 };
 const idle = ()=>page.waitForFunction(()=>!document.querySelector('.proxy-progress'));
 try {
- await page.getByRole('button',{name:'Claude Haven 环境 网络检查',exact:true}).click();
+ await page.getByRole('button',{name:'Haven 环境 网络检查',exact:true}).click();
  await page.getByRole('button',{name:'出口规则',exact:true}).click();
  await page.getByRole('heading',{name:'内置代理',exact:true}).waitFor();
  await page.getByRole('region',{name:'IP 变化规则',exact:true}).waitFor();

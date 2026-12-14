@@ -23,7 +23,7 @@ internal sealed class MainWindow : Form
 {
     private WebView2 web = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly NativeInput nativeInput;
-    private readonly Label message = new() { AutoSize = true, MaximumSize = new Size(720, 0), Text = InterfaceLanguage.Text("正在启动 Cage 工作台…"), Margin = new Padding(12) };
+    private readonly Label message = new() { AutoSize = true, MaximumSize = new Size(720, 0), Text = InterfaceLanguage.Text("正在启动 Cage 工作台…", InterfaceLanguage.WorkbenchName), Margin = new Padding(12) };
     private readonly FlowLayoutPanel status = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(48), WrapContents = false };
     private readonly Button retry = new() { Text = InterfaceLanguage.Text("重试连接"), AutoSize = true, Visible = false };
     private readonly Button existing = new() { Text = InterfaceLanguage.Text("打开现有环境保存文件"), AutoSize = true, Visible = false };
@@ -46,7 +46,8 @@ internal sealed class MainWindow : Form
     private bool pendingNotificationAmbiguous;
 
     private readonly AccountEnvironment? workspace;
-    private string WindowTitle => workspace == null ? InterfaceLanguage.DisplayName : $"{InterfaceLanguage.DisplayName} · {workspace.Name}";
+    private string WorkspaceTitle(string name) => workspace == null ? name : $"{name} · {workspace.Name}";
+    private string WindowTitle => WorkspaceTitle(InterfaceLanguage.WorkbenchName);
 
     private void ManageAccountEnvironments()
     {
@@ -114,7 +115,7 @@ internal sealed class MainWindow : Form
                 if (item.Tag is TrayItemMetadata meta) item.Text = InterfaceLanguage.Text(meta.SourceKey);
             (chrome ?? WindowChrome.SystemDefault()).ApplyMenu(trayMenu);
         };
-        tray = new NotifyIcon { Icon = Icon, Text = WindowTitle, Visible = true, ContextMenuStrip = trayMenu };
+        tray = new NotifyIcon { Icon = Icon, Text = WorkspaceTitle(InterfaceLanguage.DisplayName), Visible = true, ContextMenuStrip = trayMenu };
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RestoreWindow(); };
         tray.DoubleClick += (_, _) => RestoreWindow();
         tray.BalloonTipClicked += (_, _) => {
@@ -358,7 +359,7 @@ internal sealed class MainWindow : Form
         {
             if (recreate)
             {
-                message.Text = InterfaceLanguage.Text("正在启动 Cage 工作台…");
+                message.Text = InterfaceLanguage.Text("正在启动 Cage 工作台…", InterfaceLanguage.WorkbenchName);
                 status.Show(); status.BringToFront();
                 retry.Hide(); existing.Hide(); complete.Hide();
                 Controls.Remove(web); web.Dispose();
@@ -540,7 +541,7 @@ internal sealed class MainWindow : Form
     {
         if (bootstrapping || web.CoreWebView2 == null || updater.Installing) return;
         bootstrapping = true;
-        message.Text = InterfaceLanguage.Text("正在连接 Cage 工作台…"); status.Show(); status.BringToFront();
+        message.Text = InterfaceLanguage.Text("正在连接 Cage 工作台…", InterfaceLanguage.WorkbenchName); status.Show(); status.BringToFront();
         retry.Hide(); existing.Hide(); complete.Hide();
         try
         {
@@ -556,7 +557,7 @@ internal sealed class MainWindow : Form
             }
             var entry = UpdatePolicy.Entry(data.Text("url")); expectedPort = entry.Port;
             smokePhase = "loading_workbench";
-            Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）") : WindowTitle;
+            Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）", InterfaceLanguage.WorkbenchName) : WindowTitle;
             web.CoreWebView2.Navigate(entry.AbsoluteUri);
         }
         catch (OperationCanceledException) { if (!lifetime.IsCancellationRequested) Error(InterfaceLanguage.Text("启动工作台失败：等待本机后台响应超时。请点击“重试连接”；仍失败时请保留此提示并反馈给维护者。")); }
@@ -787,7 +788,7 @@ internal sealed class MainWindow : Form
                     retry.Text = InterfaceLanguage.Text("重试连接");
                     existing.Text = InterfaceLanguage.Text("打开现有环境保存文件");
                     complete.Text = InterfaceLanguage.Text("保存后停止环境并完成更新");
-                    Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）") : WindowTitle;
+                    Text = controllerNeedsUpdate ? InterfaceLanguage.Text("NativeCage（更新待完成）", InterfaceLanguage.WorkbenchName) : WindowTitle;
                     result = true; break;
                 case "appearance":
                     var mode = request.Text("mode"); var background = request.Text("background");

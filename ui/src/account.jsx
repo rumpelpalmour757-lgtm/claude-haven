@@ -1,4 +1,4 @@
-import { productName } from "./product-name.mjs";
+import { workbenchName } from "./product-name.mjs";
 import React, {
   createContext,
   useContext,
@@ -278,7 +278,7 @@ export function AccountGate({ children }) {
       <header className="account-gate-header">
         <div className="account-brand">
           <img src={logo} alt="" />
-          {productName}
+          {workbenchName}
         </div>
         <div className="startup-language-slot"><LanguageSettings compact /></div>
       </header>

@@ -169,7 +169,7 @@ try {
   );
   await page.getByRole("button", { name: "返回工作台", exact: true }).click();
   await page
-    .getByRole("button", { name: "启动 Claude Haven 环境", exact: true })
+    .getByRole("button", { name: "启动 Haven 环境", exact: true })
     .click();
   await page
     .getByRole("button", { name: "新建终端", exact: true })

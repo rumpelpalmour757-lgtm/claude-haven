@@ -52,8 +52,8 @@ try {
     ws.send(Buffer.from("n\r\nLive ready " + connections + "\x1b[c"));
   });
   await page.reload();
-  await page.getByRole("button", { name: "启动 Claude Haven 环境", exact: true }).waitFor();
-  await page.getByRole("button", { name: "启动 Claude Haven 环境", exact: true }).click();
+  await page.getByRole("button", { name: "启动 Haven 环境", exact: true }).waitFor();
+  await page.getByRole("button", { name: "启动 Haven 环境", exact: true }).click();
   await page.getByRole("button", { name: "新建终端", exact: true }).first().waitFor();
   await page.getByRole("button", { name: "新建终端", exact: true }).first().click();
   await page.getByRole("menuitem", { name: /Claude/ }).first().waitFor();

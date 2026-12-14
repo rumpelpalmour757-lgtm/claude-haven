@@ -46,7 +46,7 @@ try {
   await recovery.getByRole("button", { name: "继续使用 Claude Haven", exact: true }).click();
   const status = await (await statusResponse).json();
   assert.equal(status.vm_running, false);
-  await page.getByRole("heading", { name: "为 Claude Haven 准备独立环境", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "为 Haven 准备独立环境", exact: true }).waitFor();
   const nav = page.getByRole("navigation", {name:"主导航"});
   assert.equal(await nav.count(), 0, "fresh profile must not mount workbench navigation");
   await page.getByRole("button",{name:"只连接 SSH 主机",exact:true}).click();

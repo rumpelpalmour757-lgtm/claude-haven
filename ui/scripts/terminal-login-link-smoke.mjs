@@ -20,7 +20,7 @@ for (const [format, base] of [
       socket.send(Buffer.from(format === "printed" ? url : `\x1b]8;;${url}\x07Open Claude\x1b]8;;\x07`));
     });
     await page.reload();
-    await page.getByRole("button", { name: "启动 Claude Haven 环境", exact: true }).click();
+    await page.getByRole("button", { name: "启动 Haven 环境", exact: true }).click();
     await page.getByRole("button", { name: "新建终端", exact: true }).first().click();
     await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
     const row = page.locator(".xterm-rows > div").first();
@@ -44,7 +44,7 @@ console.log("Printed and OSC 8 authorization links open the guest login tab on c
 // focus again after the user has moved on.
 const { browser, page, state, errors } = await createWorkbench();
 try {
-  await page.getByRole("button", { name: "启动 Claude Haven 环境", exact: true }).click();
+  await page.getByRole("button", { name: "启动 Haven 环境", exact: true }).click();
   const settings = page.getByRole("button", { name: "设置", exact: true });
   const groups = page.getByRole("navigation", { name: "设置分组" });
   await settings.click();

@@ -4,8 +4,8 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 
 const { page, state, browser, errors } = await createWorkbench();
 try {
-  await page.getByRole("button", { name: "启动 Claude Haven 环境", exact: true }).click();
-  await page.getByRole("heading", { name: "Claude Haven 环境已就绪" }).waitFor();
+  await page.getByRole("button", { name: "启动 Haven 环境", exact: true }).click();
+  await page.getByRole("heading", { name: "Haven 环境已就绪" }).waitFor();
   await page.getByRole("button", { name: "打开浏览器", exact: true }).click();
   await page.getByRole("tablist", { name: "浏览器标签页" }).waitFor();
   await page.getByRole("button", { name: "新建网页", exact: true }).click();
@@ -198,13 +198,13 @@ try {
   const thirdTitle = state.terminals.find(tab => tab.id === thirdID).title;
   await page.evaluate(id => localStorage.setItem("cage-active", "terminal:" + id), term.id);
   await page.reload();
-  await page.waitForFunction(title => document.title === title + " · Claude Haven", thirdTitle);
+  await page.waitForFunction(title => document.title === title + " · Haven", thirdTitle);
 
   // A first visit after an upgrade can still use the old client preference.
   state.status.environment_directory = "/never-visited";
   await page.evaluate(id => localStorage.setItem("cage-active", "terminal:" + id), term.id);
   await page.reload();
-  await page.waitForFunction(title => document.title === title + " · Claude Haven", term.title);
+  await page.waitForFunction(title => document.title === title + " · Haven", term.title);
   assert.deepEqual(errors, []);
   console.log("Passed: cancel, left/right drops, pane focus, native split, independent headers and navigation, nested terminal splits, pointer/keyboard resize, move, close, exit, stale-list rejection and per-environment pane focus");
 } finally {

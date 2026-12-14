@@ -27,7 +27,7 @@ for (const platform of ["darwin", "windows", "linux"]) {
       socket.send(Buffer.from(warning.slice(22)));
     });
     await page.reload();
-    await page.getByRole("button", { name: "启动 Claude Haven 环境", exact: true }).click();
+    await page.getByRole("button", { name: "启动 Haven 环境", exact: true }).click();
     await page.getByRole("button", { name: "新建终端", exact: true }).first().click();
     await page.getByRole("menuitem", { name: /Claude/ }).first().click();
     await page.getByRole("button", { name: "创建 Claude Code 终端", exact: true }).click();

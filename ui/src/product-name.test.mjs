@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { setMessages, translate } from "./message-catalog.mjs";
-import { productName } from "./product-name.mjs";
+import { productName, workbenchName } from "./product-name.mjs";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -15,14 +15,19 @@ test("desktop, mobile and the public icon share the same artwork", () => {
   assert.deepEqual(png("../public/cage.png"), png("./logo.png"));
 });
 
-test("the web and mobile entry points use the same product name", () => {
+test("the workbench uses Haven while the installed application retains its full name", () => {
   assert.equal(productName, "Claude Haven");
-  assert.ok(read("../index.html").includes(`<title>${productName}</title>`));
+  assert.equal(workbenchName, "Haven");
+  assert.ok(read("../index.html").includes(`<title>${workbenchName}</title>`));
+  assert.equal(translate("关于 Cage"), "关于 Claude Haven");
+  assert.equal(translate("Cage 隔离环境"), "Haven 隔离环境");
+  assert.equal(translate("Cage 环境正在连接"), "Haven 环境正在连接");
+  assert.equal(translate("Cage 已准备就绪"), "Haven 已准备就绪");
   assert.ok(read("../mobile.html").includes(`<title>Claude Code · ${productName}</title>`));
-  assert.equal(translate("为 Cage 准备独立环境"), "为 Claude Haven 准备独立环境");
-  assert.equal(translate("Cage 环境已就绪"), "Claude Haven 环境已就绪");
-  assert.equal(translate("请在电脑上启动 Cage 环境。"), "请在电脑上启动 Claude Haven 环境。");
-  assert.equal(localizeBackendMessage("正在启动 Cage 环境…"), "正在启动 Claude Haven 环境…");
+  assert.equal(translate("为 Cage 准备独立环境"), "为 Haven 准备独立环境");
+  assert.equal(translate("Cage 环境已就绪"), "Haven 环境已就绪");
+  assert.equal(translate("请在电脑上启动 Cage 环境。"), "请在电脑上启动 Haven 环境。");
+  assert.equal(localizeBackendMessage("正在启动 Cage 环境…"), "正在启动 Haven 环境…");
 });
 
 test("display names cover every desktop locale without altering user data or upstream attribution", t => {
@@ -31,7 +36,11 @@ test("display names cover every desktop locale without altering user data or ups
   for (const file of readdirSync(new URL("./locales/", import.meta.url))) {
     const catalog = JSON.parse(read("./locales/" + file));
     setMessages(catalog);
-    for (const source of ["启动 Cage 环境", "关于 Cage", "注册 Cage 账户", "Cage 环境已就绪"]) {
+    for (const source of ["启动 Cage 环境", "Cage 环境已就绪", "Cage 隔离环境", "为 Cage 准备独立环境"]) {
+      const text = translate(source);
+      assert.ok(text.includes(workbenchName) && !text.includes(productName), file + ": " + source);
+    }
+    for (const source of ["关于 Cage", "注册 Cage 账户"]) {
       assert.ok(translate(source).includes(productName), file + ": " + source);
     }
     for (const source of ["Cage 官方", "Cage 官方中继", path]) {

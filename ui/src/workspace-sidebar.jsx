@@ -1,4 +1,4 @@
-import { productName } from "./product-name.mjs";
+import { workbenchName } from "./product-name.mjs";
 import { DesktopList } from "./account-desktops";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
 import { shortcut } from "./platform.mjs";
@@ -363,7 +363,7 @@ export function WorkspaceSidebar({
           title={tr("工作台")}
         >
           <img className="brand-logo" src={logo} alt="" />
-          <span>{productName}</span>
+          <span>{workbenchName}</span>
         </button>
         <button
           className="icon-button"

@@ -1,4 +1,4 @@
-import { productName } from "./product-name.mjs";
+import { workbenchName } from "./product-name.mjs";
 import React, { useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, LoaderCircle, ShieldCheck } from "lucide-react";
 import { api, native, nativeAvailable } from "./api";
@@ -30,7 +30,7 @@ function InitializationFrame({ children }) {
   const tr = useTranslation();
   return <main className="initialization">
     <header className="initialization-brand">
-      <img src={logo} alt="" /><strong>{productName}</strong><span>{tr("首次设置")}</span>
+      <img src={logo} alt="" /><strong>{workbenchName}</strong><span>{tr("首次设置")}</span>
       <div className="startup-language-slot"><LanguageSettings compact /></div>
     </header>
     {children}

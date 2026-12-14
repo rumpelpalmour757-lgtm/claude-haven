@@ -1,8 +1,11 @@
-import { productName } from "./product-name.mjs";
+import { productName, workbenchName } from "./product-name.mjs";
 
 // Vite supplies these keys at build time. Node-based consumers read the same
 // catalog index directly. Keep backend message keys and wire formats stable.
 const productSources = new Set(import.meta.productSources ?? (await import("./product-sources.mjs")).default);
+// Select by trusted source key so all languages use the same short label.
+// Application settings, account actions and About retain the full name.
+const workspaceLabel = /Cage (?:隔离环境|环境|工作台|已准备就绪|准备独立环境)/;
 let messages = {};
 
 export function setMessages(catalog) {
@@ -22,7 +25,8 @@ export function translate(source, ...values) {
   // publisher / relay attribution and the example Windows config path.
   if ((localized || productSources.has(source)) && template.includes("Cage") &&
       !source.startsWith("Cage 官方") && !source.includes("Cage Remote")) {
-    template = template.replace(/\b(?:NativeCage|Claude Cage|Cage)\b/g, productName);
+    const label = workspaceLabel.test(source) ? workbenchName : productName;
+    template = template.replace(/\b(?:NativeCage|Claude Cage|Cage)\b/g, label);
   }
   return formatMessage(template, ...values);
 }
