@@ -1,10 +1,28 @@
 <div align="center">
 
-<h1>Claude Cage</h1>
+<img src="logo.png" alt="Claude Haven" width="96" />
 
-**把 Claude 大小姐关起来，为了更好地保护我们的相遇**
+<h1>Claude Haven</h1>
 
-<img src="assets/claude-cage-character.png" alt="Claude Cage" width="320" />
+**Windows 私有版工作台**
+
+[安装与首次启动](packaging/windows/README.txt) · [开源许可](LICENSE)
+
+</div>
+
+Claude Haven 基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 独立开发，沿用上游的 MIT 许可。此分支仅供私下测试，与 Anthropic 官方产品无隶属关系。
+
+展开左栏的 **Claude Desktop** 可切换桌面。打开 **Claude 账号管理** 可进入多环境工作台或管理独立账号环境。
+
+为了兼容已有安装，启动文件仍叫 `NativeCage.exe`，终端命令仍为 `ncage`。原来的数据目录和安装标识保持不变。
+
+---
+
+## 上游项目说明
+
+下方保留原项目的文档与署名。文中的发布链接指向上游项目，私有版请使用随本项目提供的安装包。
+
+<div align="center">
 
 [![Release](https://img.shields.io/github/v/release/Lee-xeo/Claude-Cage?include_prereleases)](https://github.com/Lee-xeo/Claude-Cage/releases) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 

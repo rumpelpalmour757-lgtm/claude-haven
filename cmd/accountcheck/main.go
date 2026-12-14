@@ -283,7 +283,7 @@ func run(ctx context.Context, exe string) (failure string) {
 }
 
 func main() {
-	fmt.Println("NativeCage  ·  账号隔离自检")
+	fmt.Println("Claude Haven  ·  账号隔离自检")
 	fmt.Println("只使用临时本地账号。无需输入密码，不会打开现有虚拟机。")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

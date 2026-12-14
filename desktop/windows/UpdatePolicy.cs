@@ -79,7 +79,7 @@ internal static partial class UpdatePolicy
         if (!string.Equals(Path.GetDirectoryName(directory), Path.GetFullPath(updateRoot).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase) ||
             !Path.GetFileName(directory).StartsWith("download-", StringComparison.Ordinal) ||
             !string.Equals(Path.GetFileName(path), "NativeCage-setup.exe", StringComparison.Ordinal))
-            throw new InvalidDataException("更新安装包不属于 NativeCage 的私有下载目录");
+            throw new InvalidDataException("更新安装包不属于 Claude Haven 的私有下载目录");
         return path;
     }
 

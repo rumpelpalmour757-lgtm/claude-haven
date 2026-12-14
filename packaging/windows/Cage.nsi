@@ -31,15 +31,17 @@ ManifestSupportedOS all
 !define APP_ID "io.github.rumpelpalmour757.nativecage"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage"
 !define WEBVIEW2_APP_ID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-Name "NativeCage ${VERSION}"
+!define DISPLAY_NAME "Claude Haven"
+Name "${DISPLAY_NAME} ${VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\NativeCage"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 VIProductVersion "${VERSION_NUMERIC}"
+; Signed update validation checks the original product identity, including in older launchers.
 VIAddVersionKey /LANG=1033 "ProductName" "NativeCage"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1033 "FileDescription" "NativeCage Windows Installer"
+VIAddVersionKey /LANG=1033 "FileDescription" "${DISPLAY_NAME} Windows Installer"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "NativeCage contributors"
 
 !ifdef SIGN_SCRIPT
@@ -48,7 +50,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "NativeCage contributors"
 
 !define MUI_ABORTWARNING
 !define MUI_LANGDLL_ALLLANGUAGES
-!define MUI_LANGDLL_WINDOWTITLE "NativeCage"
+!define MUI_LANGDLL_WINDOWTITLE "${DISPLAY_NAME}"
 !define MUI_LANGDLL_INFO "$(CageInstallerLanguage)"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\NativeCage.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
@@ -246,10 +248,12 @@ Function LoadShortcutOptions
   ${If} $0 != ""
     StrCpy $DesktopShortcut 0
     StrCpy $StartMenuShortcuts 0
-    ${If} ${FileExists} "$DESKTOP\NativeCage.lnk"
+    ${If} ${FileExists} "$DESKTOP\${DISPLAY_NAME}.lnk"
+    ${OrIf} ${FileExists} "$DESKTOP\NativeCage.lnk"
       StrCpy $DesktopShortcut 1
     ${EndIf}
-    ${If} ${FileExists} "$SMPROGRAMS\NativeCage\NativeCage.lnk"
+    ${If} ${FileExists} "$SMPROGRAMS\${DISPLAY_NAME}\${DISPLAY_NAME}.lnk"
+    ${OrIf} ${FileExists} "$SMPROGRAMS\NativeCage\NativeCage.lnk"
       StrCpy $StartMenuShortcuts 1
     ${EndIf}
   ${EndIf}
@@ -734,9 +738,10 @@ Section "NativeCage" Main
     ${EndIf}
   ${EndIf}
   !insertmacro InstallPhase "registering_installation"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "NativeCage"
+  ReadRegStr $9 HKCU "${UNINSTALL_KEY}" "DisplayName"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${DISPLAY_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "NativeCage contributors"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${DISPLAY_NAME} contributors"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '$\"$INSTDIR\Uninstall.exe$\" /S'
@@ -745,18 +750,32 @@ Section "NativeCage" Main
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   SetOutPath "$INSTDIR"
   ${If} $DesktopShortcut == 1
-    CreateShortcut "$DESKTOP\NativeCage.lnk" "$INSTDIR\NativeCage.exe"
+    CreateShortcut "$DESKTOP\${DISPLAY_NAME}.lnk" "$INSTDIR\NativeCage.exe"
   ${Else}
-    Delete "$DESKTOP\NativeCage.lnk"
+    Delete "$DESKTOP\${DISPLAY_NAME}.lnk"
   ${EndIf}
   ${If} $StartMenuShortcuts == 1
-    CreateDirectory "$SMPROGRAMS\NativeCage"
-    CreateShortcut "$SMPROGRAMS\NativeCage\NativeCage.lnk" "$INSTDIR\NativeCage.exe"
-    CreateShortcut "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk" "$INSTDIR\Uninstall.exe"
+    CreateDirectory "$SMPROGRAMS\${DISPLAY_NAME}"
+    CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}\${DISPLAY_NAME}.lnk" "$INSTDIR\NativeCage.exe"
+    CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}\Uninstall ${DISPLAY_NAME}.lnk" "$INSTDIR\Uninstall.exe"
   ${Else}
-    Delete "$SMPROGRAMS\NativeCage\NativeCage.lnk"
-    Delete "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk"
-    RMDir "$SMPROGRAMS\NativeCage"
+    Delete "$SMPROGRAMS\${DISPLAY_NAME}\${DISPLAY_NAME}.lnk"
+    Delete "$SMPROGRAMS\${DISPLAY_NAME}\Uninstall ${DISPLAY_NAME}.lnk"
+    RMDir "$SMPROGRAMS\${DISPLAY_NAME}"
+  ${EndIf}
+  ; Retire only a registered legacy installation's links. If the shell
+  ; failed to create a replacement, keep its previous way to launch the app.
+  ${If} $9 == "NativeCage"
+    ${If} $DesktopShortcut == 0
+    ${OrIf} ${FileExists} "$DESKTOP\${DISPLAY_NAME}.lnk"
+      Delete "$DESKTOP\NativeCage.lnk"
+    ${EndIf}
+    ${If} $StartMenuShortcuts == 0
+    ${OrIf} ${FileExists} "$SMPROGRAMS\${DISPLAY_NAME}\${DISPLAY_NAME}.lnk"
+      Delete "$SMPROGRAMS\NativeCage\NativeCage.lnk"
+      Delete "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk"
+      RMDir "$SMPROGRAMS\NativeCage"
+    ${EndIf}
   ${EndIf}
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "DesktopShortcut" $DesktopShortcut
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "StartMenuShortcuts" $StartMenuShortcuts
@@ -842,10 +861,10 @@ Section "Uninstall"
   nsExec::ExecToLog /TIMEOUT=20000 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\terminal-path.ps1" -InstallLocation "$INSTDIR" -Action Unregister'
   Pop $0
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
-  Delete "$DESKTOP\NativeCage.lnk"
-  Delete "$SMPROGRAMS\NativeCage\NativeCage.lnk"
-  Delete "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk"
-  RMDir "$SMPROGRAMS\NativeCage"
+  Delete "$DESKTOP\${DISPLAY_NAME}.lnk"
+  Delete "$SMPROGRAMS\${DISPLAY_NAME}\${DISPLAY_NAME}.lnk"
+  Delete "$SMPROGRAMS\${DISPLAY_NAME}\Uninstall ${DISPLAY_NAME}.lnk"
+  RMDir "$SMPROGRAMS\${DISPLAY_NAME}"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   !insertmacro UninstallPhase "removing_install_directory"
   RMDir "$INSTDIR"

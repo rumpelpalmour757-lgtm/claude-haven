@@ -46,7 +46,7 @@ internal sealed class MainWindow : Form
     private bool pendingNotificationAmbiguous;
 
     private readonly AccountEnvironment? workspace;
-    private string WindowTitle => workspace == null ? "NativeCage" : $"NativeCage · {workspace.Name}";
+    private string WindowTitle => workspace == null ? InterfaceLanguage.DisplayName : $"{InterfaceLanguage.DisplayName} · {workspace.Name}";
 
     private void ManageAccountEnvironments()
     {
@@ -104,10 +104,10 @@ internal sealed class MainWindow : Form
         });
         completeUpdateTrayItem.Visible = false;
         AddTrayItem("关于 NativeCage", TrayIconKind.About, (_, _) => MessageBox.Show(this,
-            $"NativeCage {AppUpdater.Version}\n" + InterfaceLanguage.Text("本机隔离多环境与编码工作区"),
+            $"{InterfaceLanguage.DisplayName} {AppUpdater.Version}\n" + InterfaceLanguage.Text("本机隔离多环境与编码工作区"),
             InterfaceLanguage.Text("关于 NativeCage")));
         trayMenu.Items.Add(new ToolStripSeparator());
-        AddTrayItem("退出 NativeCage…", TrayIconKind.Quit, async (_, _) => await RequestQuit(), destructive: true);
+        AddTrayItem("退出 Cage…", TrayIconKind.Quit, async (_, _) => await RequestQuit(), destructive: true);
         trayMenu.Opening += (_, _) => {
             completeUpdateTrayItem.Visible = controllerNeedsUpdate;
             foreach (ToolStripItem item in trayMenu.Items)
@@ -873,7 +873,7 @@ internal sealed class MainWindow : Form
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true });
                     result = true; break;
                 case "refreshSession":
-                    if (updater.Installing) throw new IOException("正在安装更新，Cage 将自动重新启动");
+                    if (updater.Installing) throw new IOException("正在安装更新，Claude Haven 将自动重新启动");
                     var (exit, data) = await Backend.Json(controllerNeedsUpdate ? ["desktop", "--json", "--existing"] : ["desktop", "--json"], lifetime.Token);
                     if (exit != 0) throw new IOException("工作台会话恢复失败");
                     result = new { url = UpdatePolicy.Entry(data.Text("url")).AbsoluteUri }; break;

@@ -13,7 +13,8 @@ internal sealed class AccountEnvironmentDialog : Form
 
     internal AccountEnvironmentDialog()
     {
-        Text = "独立账号环境";
+        Text = $"{InterfaceLanguage.DisplayName} · 独立账号环境";
+        Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = MaximizeBox = false;

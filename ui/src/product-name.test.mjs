@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import test from "node:test";
+import { localizeBackendMessage } from "./backend-message.mjs";
+import { setMessages, translate } from "./message-catalog.mjs";
+import { productName } from "./product-name.mjs";
+
+const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("the web and mobile entry points use the same product name", () => {
+  assert.equal(productName, "Claude Haven");
+  assert.ok(read("../index.html").includes(`<title>${productName}</title>`));
+  assert.ok(read("../mobile.html").includes(`<title>Claude Code · ${productName}</title>`));
+  assert.equal(translate("为 Cage 准备独立环境"), "为 Claude Haven 准备独立环境");
+  assert.equal(translate("Cage 环境已就绪"), "Claude Haven 环境已就绪");
+  assert.equal(translate("请在电脑上启动 Cage 环境。"), "请在电脑上启动 Claude Haven 环境。");
+  assert.equal(localizeBackendMessage("正在启动 Cage 环境…"), "正在启动 Claude Haven 环境…");
+});
+
+test("display names cover every desktop locale without altering user data or upstream attribution", t => {
+  t.after(() => setMessages({}));
+  const path = "例如 C:\\ProgramData\\Cage Remote\\config.json";
+  for (const file of readdirSync(new URL("./locales/", import.meta.url))) {
+    const catalog = JSON.parse(read("./locales/" + file));
+    setMessages(catalog);
+    for (const source of ["启动 Cage 环境", "关于 Cage", "注册 Cage 账户", "Cage 环境已就绪"]) {
+      assert.ok(translate(source).includes(productName), file + ": " + source);
+    }
+    for (const source of ["Cage 官方", "Cage 官方中继", path]) {
+      assert.equal(translate(source), catalog[source], file + ": " + source);
+    }
+    assert.ok(translate("Cage 无法保留此连接设置：{0}", "Cage ID.txt").includes("Cage ID.txt"));
+    assert.equal(translate("我的 Cage 文件"), "我的 Cage 文件");
+    assert.equal(translate("X-Cage-Connection"), "X-Cage-Connection");
+    assert.equal(translate("https://github.com/Lee-xeo/Claude-Cage"), "https://github.com/Lee-xeo/Claude-Cage");
+  }
+});

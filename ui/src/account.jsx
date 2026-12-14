@@ -1,3 +1,4 @@
+import { productName } from "./product-name.mjs";
 import React, {
   createContext,
   useContext,
@@ -277,7 +278,7 @@ export function AccountGate({ children }) {
       <header className="account-gate-header">
         <div className="account-brand">
           <img src={logo} alt="" />
-          Cage
+          {productName}
         </div>
         <div className="startup-language-slot"><LanguageSettings compact /></div>
       </header>

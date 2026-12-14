@@ -210,7 +210,7 @@ try {
   await page.touchscreen.tap(380, 400);
   await drawer.waitFor({state:"hidden"});
   assert.equal(await page.locator(".topbar button").count(),1);
-  assert.ok(await menu.getByRole("img",{name:"Cage"}).count());
+  assert.ok(await menu.getByRole("img",{name:"Claude Haven"}).count());
   await page.getByRole("img",{name:"Claude Code",exact:true}).waitFor();
   await menu.click();
   await page.waitForFunction(() => document.querySelector(".workspace-drawer")?.getAnimations().some(animation => animation.transitionProperty === "transform"));
@@ -519,7 +519,7 @@ try {
   const bookmarks = page.getByRole("button",{name:"收藏夹",exact:true});
   const panel = page.getByRole("region",{name:"电脑收藏夹",exact:true});
   await bookmarks.click();
-  await panel.getByText("这台电脑尚不支持共享收藏夹，请更新电脑端 Cage。").waitFor();
+  await panel.getByText("这台电脑尚不支持共享收藏夹，请更新电脑端 Claude Haven。").waitFor();
   favoritesAvailable = true;
   await panel.getByRole("button",{name:"刷新收藏夹"}).click();
   const folder = panel.getByRole("button",{name:"参考资料",exact:true});

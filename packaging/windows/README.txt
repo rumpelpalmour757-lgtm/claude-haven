@@ -1,4 +1,4 @@
-NativeCage • Windows x64
+Claude Haven • Windows x64
 
 安装与首次启动
 
@@ -6,7 +6,7 @@ NativeCage • Windows x64
 请先开启硬件虚拟化和 Windows 虚拟机监控程序平台。启用 Windows 功能后需要重启。
 程序附带桌面窗口、工作台、后台服务、虚拟机组件和 WebView2 安装程序。无需另装 Go、Node.js 或 .NET SDK。
 首次启动环境会下载 Linux 镜像和工具。请预留磁盘空间，按工作台提示配置自己的网络连接和登录。
-私测安装包未签名，自动安装更新已关闭。请勿关闭系统防护。安装前先保存工作并退出旧版 NativeCage。
+私测安装包未签名，自动安装更新已关闭。请勿关闭系统防护。安装前先保存工作并退出旧版 Claude Haven 或 NativeCage。
 
 选桌面
 
@@ -24,7 +24,7 @@ NativeCage • Windows x64
 
 升级与卸载
 
-同一 Windows 用户升级请保留原安装目录。请勿覆盖便携版文件夹或把资料放入程序目录。
+升级时请保留原安装目录。为兼容旧版，程序文件仍名为 NativeCage.exe，桌面和开始菜单显示 Claude Haven。请勿覆盖便携版文件夹或把资料放入程序目录。
 通过 Windows 设置中的「已安装的应用」卸载。用户资料保存在 %USERPROFILE%\.nativecage 和选定的数据目录。
 升级或卸载前请备份重要文件。如遇中断，保留原目录、暂存目录和恢复记录。
 第三方组件及许可见 resources\licenses。

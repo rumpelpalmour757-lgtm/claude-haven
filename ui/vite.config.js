@@ -1,6 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import productSources from "./src/product-sources.mjs";
+
 export default defineConfig({
+  // Embed just the relevant source keys. Locale files remain lazy-loaded.
+  define: { "import.meta.productSources": JSON.stringify(productSources) },
   plugins: [react()],
   base: "/",
   build: {

@@ -31,7 +31,7 @@ internal static class CliUpdatePipe
         using var pipe = new NamedPipeClientStream(".", "NativeCage-Update-" + key, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try { await pipe.ConnectAsync(3000); }
-        catch (TimeoutException) { return await CliUpdate.Failure(output, "另一个 Cage 正在更新或尚未准备就绪，请稍后重试"); }
+        catch (TimeoutException) { return await CliUpdate.Failure(output, "另一个 Claude Haven 正在更新或尚未准备就绪，请稍后重试"); }
         if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out int server)) throw new IOException("无法识别工作台更新进程");
         _ = UpdateProcess.Identify(server, Environment.ProcessPath!);
         var header = new byte[12];

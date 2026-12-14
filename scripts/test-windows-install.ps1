@@ -7,7 +7,16 @@ if (-not $IsWindows) { throw 'Installation smoke tests must run on Windows.' }
 # Exercise QEMU's bundled firmware lookup from a path outside Windows-1252.
 $target = Join-Path $env:LOCALAPPDATA ('Programs/Cage-测试-' + [guid]::NewGuid().ToString('N'))
 $savedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
-if (Test-Path $savedKey) { throw 'Use a disposable Windows user without an existing Cage installation.' }
+if (Test-Path $savedKey) { throw 'Use a disposable Windows user without an existing installation.' }
+$desktopDirectory = [Environment]::GetFolderPath('DesktopDirectory')
+$programs = [Environment]::GetFolderPath('Programs')
+$desktopShortcut = Join-Path $desktopDirectory 'Claude Haven.lnk'
+$startMenuDirectory = Join-Path $programs 'Claude Haven'
+$legacyDesktop = Join-Path $desktopDirectory 'NativeCage.lnk'
+$legacyMenu = Join-Path $programs 'NativeCage'
+foreach ($path in @($desktopShortcut, $startMenuDirectory, $legacyDesktop, $legacyMenu)) {
+    if (Test-Path -LiteralPath $path) { throw "Use a disposable test account without existing application shortcuts: $path" }
+}
 $fixture = Join-Path $PSScriptRoot 'personal-data-fixture.mjs'
 $manifest = Join-Path ([IO.Path]::GetTempPath()) ('cage-personal-data-' + [guid]::NewGuid().ToString('N') + '.json')
 Invoke-BuildTool 'node' @($fixture, 'seed', $env:USERPROFILE, $manifest)
@@ -37,12 +46,11 @@ function Run-Installer {
         throw "Installer returned $($process.ExitCode), expected $ExpectedExitCode"
     }
 }
-$desktopShortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NativeCage.lnk'
-$startMenuDirectory = Join-Path ([Environment]::GetFolderPath('Programs')) 'NativeCage'
 function Assert-Shortcuts {
     param([bool]$Desktop, [bool]$StartMenu)
     if ((Test-Path -LiteralPath $desktopShortcut) -ne $Desktop) { throw 'Desktop shortcut differs from the installer selection.' }
-    foreach ($name in @('NativeCage.lnk', 'Uninstall NativeCage.lnk')) {
+    if ((Test-Path -LiteralPath $legacyMenu) -or (Test-Path -LiteralPath $legacyDesktop)) { throw 'Legacy shortcuts were not migrated.' }
+    foreach ($name in @('Claude Haven.lnk', 'Uninstall Claude Haven.lnk')) {
         if ((Test-Path -LiteralPath (Join-Path $startMenuDirectory $name)) -ne $StartMenu) { throw "Start menu shortcut differs from the installer selection: $name" }
     }
     if ($Desktop) {
@@ -59,6 +67,8 @@ New-Item -ItemType Directory -Path $target | Out-Null
 Run-Installer
 Assert-PersonalData
 Assert-Shortcuts $true $true
+if ((Get-ItemProperty $savedKey).DisplayName -ne 'Claude Haven') { throw 'Windows registration has the wrong display name.' }
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $target 'NativeCage.exe')).ProductName -ne 'Claude Haven') { throw 'Incorrect launcher product metadata.' }
 if (-not (Test-Path -LiteralPath (Join-Path $target 'NativeCage.exe'))) { throw 'Installer did not create NativeCage.exe.' }
 Invoke-BuildTool (Join-Path $target 'resources/ncage.exe') @('--help')
 Invoke-BuildTool (Join-Path $target 'resources/ncage.exe') @('verify-vm-assets')
@@ -89,6 +99,13 @@ $locked = [IO.File]::Open((Join-Path $target 'NativeCage.exe'), [IO.FileMode]::O
 try { Run-Installer -Update -ExpectedExitCode 2 } finally { $locked.Dispose() }
 Assert-PersonalData
 if ((Get-FileHash -LiteralPath (Join-Path $target 'NativeCage.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
+# Recreate the previous display name and links without stored shortcut preferences.
+Rename-Item -LiteralPath $desktopShortcut -NewName 'NativeCage.lnk'
+Rename-Item -LiteralPath (Join-Path $startMenuDirectory 'Claude Haven.lnk') -NewName 'NativeCage.lnk'
+Rename-Item -LiteralPath (Join-Path $startMenuDirectory 'Uninstall Claude Haven.lnk') -NewName 'Uninstall NativeCage.lnk'
+Rename-Item -LiteralPath $startMenuDirectory -NewName 'NativeCage'
+Set-ItemProperty -LiteralPath $savedKey -Name DisplayName -Value 'NativeCage'
+Remove-ItemProperty -LiteralPath $savedKey -Name DesktopShortcut,StartMenuShortcuts
 # Reinstall through the real atomic replacement path. User data must survive.
 Run-Installer -Update
 Assert-InstalledQemu

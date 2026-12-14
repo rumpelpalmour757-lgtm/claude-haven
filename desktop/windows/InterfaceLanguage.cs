@@ -20,7 +20,12 @@ internal static class InterfaceLanguage
         }
     }
 
-    public static string Text(string source) => messages.GetValueOrDefault(source, source);
+    public const string DisplayName = "Claude Haven";
+
+    // The shared translation keys keep their original spelling. Only rebrand
+    // static UI text, before any user names, paths or error details are added.
+    public static string Text(string source) => messages.GetValueOrDefault(source, source)
+        .Replace("NativeCage", DisplayName).Replace("Cage", DisplayName);
 
     // Translations are whole sentences; only the {0} detail is inserted, so word order, spacing and punctuation stay per-language.
     public static string Format(string source, string detail) => Text(source).Replace("{0}", detail);

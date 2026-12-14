@@ -106,7 +106,7 @@ internal static class UpdateInstaller
             // is invoked by a launcher that did not choose a safe directory.
             Directory.SetCurrentDirectory(AppUpdater.Root);
             if (File.ReadAllText(Path.Combine(plan.Target, "NativeCage.install-id")).Trim() != "io.github.rumpelpalmour757.nativecage")
-                throw new IOException("请先使用 NativeCage 安装程序安装应用，再自动更新");
+                throw new IOException("请先使用 Claude Haven 安装程序安装应用，再自动更新");
             UpdateRecovery.EnsureNoPendingTransaction(plan.Target);
             var original = Path.Combine(plan.Target, "NativeCage.exe");
             string targetPublisher;
@@ -185,7 +185,7 @@ internal static class UpdateInstaller
             if (File.Exists(marker)) File.Delete(marker);
             var launch = new ProcessStartInfo(original) { UseShellExecute = false, WorkingDirectory = plan.Target };
             launch.Environment["CAGE_UPDATE_CONFIRMATION"] = plan.Confirmation;
-            launched = Process.Start(launch) ?? throw new IOException("新版 Cage 无法启动");
+            launched = Process.Start(launch) ?? throw new IOException("新版 Claude Haven 无法启动");
             var deadline = DateTime.UtcNow.AddSeconds(120);
             var ready = false;
             while (DateTime.UtcNow < deadline && !launched.HasExited)
@@ -205,7 +205,7 @@ internal static class UpdateInstaller
             }
             if (!ready) throw new IOException("新版工作台未能完成启动确认");
             succeeded = true;
-            Result(true, "Cage 已更新至 " + plan.Version);
+            Result(true, "Claude Haven 已更新至 " + plan.Version);
             // The currently executing helper cannot delete itself on Windows.
             // Keep this small signed file; the next successful update may remove it.
             return 0;
@@ -289,7 +289,7 @@ internal static class UpdateInstaller
                 // The launch guard reads a held transaction as an update in progress,
                 // so opening Cage would do nothing until this dialog is dismissed.
                 transaction?.Dispose(); transaction = null;
-                MessageBoxW(IntPtr.Zero, detail, "Cage 更新需要恢复", 0x00010010);
+                MessageBoxW(IntPtr.Zero, detail, "Claude Haven 更新需要恢复", 0x00010010);
             }
             return 1;
         }

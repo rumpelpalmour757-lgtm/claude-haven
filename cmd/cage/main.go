@@ -35,7 +35,7 @@ import (
 	"syscall"
 )
 
-const help = `NativeCage — local isolated multi-environment & Claude development
+const help = `Claude Haven — local isolated multi-environment & Claude development
 
 ncage               Show this command overview
 ncage claude [args...]   Run Claude Code with the default account in the current
@@ -44,36 +44,36 @@ ncage claude [args...]   Run Claude Code with the default account in the current
                    --cage-close-on-disconnect, given first, ends this interactive
                    session when the terminal disconnects instead of keeping it
                    for the workbench
-ncage <name> [args...]   Use the named NativeCage account for this invocation.
+ncage <name> [args...]   Use the named Claude Haven account for this invocation.
                    Example: ncage sarah -p "Review this project"
                    Project invocations share the current folder automatically.
-ncage start         Start NativeCage in the background and wait for its local environment
+ncage start         Start Claude Haven in the background and wait for its local environment
                    --reset re-clones the VM; files and logins on its disk are lost
 ncage status        Show the state of the background service and the environment
 ncage account list  Show account numbers, stable IDs, names, Claude emails and status
 ncage account use SELECTOR|auto    Select a default CLI account or use workbench scheduling
 ncage account run SELECTOR [--] ARGS   Use an account just for this invocation
 ncage account rename SELECTOR NAME     Change the local name used by ncage <name>
-ncage restart       Restart the local NativeCage service and environment using the existing disk
+ncage restart       Restart the local Claude Haven service and environment using the existing disk
                    Running tasks are interrupted.
-ncage update [--check] [--yes]   Update the installed NativeCage application
+ncage update [--check] [--yes]   Update the installed Claude Haven application
                    --check only checks for a release. --yes confirms installation.
                    Save your work and run ncage stop yourself if the environment is in use.
 ncage update-tools  Update the tools installed inside the environment
 ncage install-cli   Install the terminal command (ncage) for this user
-ncage desktop       Open the unified NativeCage workbench (desktop launcher)
+ncage desktop       Open the unified Claude Haven workbench (desktop launcher)
 ncage agent         Discover and use the versioned, JSON-only external Agent interface
 ncage serve         Run the private localhost control service in the foreground
 ncage server-entry --json  Issue a private SSH remote connection entry
 ncage container-configure --json  Configure a Linux container from JSON stdin
-ncage init          Create a private profile; add and select nodes in NativeCage settings
+ncage init          Create a private profile; add and select nodes in Claude Haven settings
 ncage check         Verify proxy transport (no VM required)
 ncage guest-os --json  Check host prerequisites for a same-system guest
-ncage proxy-start   Start NativeCage's bundled proxy core with the applied node
-ncage proxy-stop    Stop NativeCage's core and close external networking
+ncage proxy-start   Start Claude Haven's bundled proxy core with the applied node
+ncage proxy-stop    Stop Claude Haven's core and close external networking
 ncage setup         Build the isolated base VM through the specified proxy
-ncage up            Open or bring forward the NativeCage desktop window
-ncage login         Sign in to your Claude account in NativeCage's browser for Claude Code
+ncage up            Open or bring forward the Claude Haven desktop window
+ncage login         Sign in to your Claude account in Claude Haven's browser for Claude Code
                    --reset re-clones the VM before Claude sign-in; files and logins on its disk are lost
 ncage access        Inspect legacy viewer credentials (diagnostics only)
 ncage shell         Open a shell in the shared environment
@@ -84,14 +84,14 @@ ncage run COMMAND   Execute a command in the shared environment: from the curren
                    it on a terminal, fails otherwise); --workdir DIR runs from
                    DIR in the environment
 ncage stop          Stop the local environment, its tasks, proxy and background service
-ncage list          List this NativeCage profile's VMs
+ncage list          List this Claude Haven profile's VMs
 ncage doctor        Diagnose the VM
 ncage diagnostics --json PATH.zip   Export a redacted diagnostic bundle
 ncage version       Print this build's version. --min VERSION fails if older
 ncage licenses      Print third-party license notices
 
 Configuration: ~/.nativecage/config.json (override NATIVECAGE_CONFIG).
-Each configuration directory is an independent NativeCage profile.
+Each configuration directory is an independent Claude Haven profile.
 Project commands share their current folder. Management commands do not.
 `
 
@@ -121,9 +121,9 @@ func run() int {
 	}
 	// The shared commands otherwise name agent-vm and suggest its installer.
 	cli.Command = "ncage"
-	cli.UpdateHint = "run 'ncage update' to update NativeCage"
+	cli.UpdateHint = "run 'ncage update' to update Claude Haven"
 	// --reset deletes the environment's disk with the user's files and logins.
-	cli.StaleBaseHint = "提示：NativeCage 的基础镜像比当前环境新。当前环境的磁盘会保留，不需要重建；请在 NativeCage 的“设置 > 环境与恢复”中更新环境组件或环境工具，也可以运行 ncage update-tools。"
+	cli.StaleBaseHint = "提示：Claude Haven 的基础镜像比当前环境新。当前环境的磁盘会保留，不需要重建；请在 Claude Haven 的“设置 > 环境与恢复”中更新环境组件或环境工具，也可以运行 ncage update-tools。"
 	args, namedAccount, err := cageArgs(os.Args[1:])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -540,7 +540,7 @@ func run() int {
 			if err := openWorkbench(entry.URL); err != nil {
 				return fail(err)
 			}
-			fmt.Println("Cage workbench opened.")
+			fmt.Println("Claude Haven workbench opened.")
 		}
 		return 0
 	}
@@ -791,7 +791,7 @@ func startEnvironment(args []string, stdio cli.IO, invoke func([]string, cli.IO)
 	if err := startServices(); err != nil {
 		return fail(err)
 	}
-	fmt.Fprintln(stdio.Stdout, "Cage local services are ready. External networking requires workbench verification.")
+	fmt.Fprintln(stdio.Stdout, "Claude Haven local services are ready. External networking requires workbench verification.")
 	return 0
 }
 

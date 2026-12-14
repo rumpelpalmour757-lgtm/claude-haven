@@ -1,3 +1,4 @@
+import { productName } from "./product-name.mjs";
 import { InlineSelect } from "./inline-select";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -795,7 +796,7 @@ export function AppearanceSettings() {
                 fontSize: appearance.codeFontSize,
               }}
             >
-              const workspace = "Cage";
+              const workspace = "{productName}";
             </code>
           </div>
         </div>

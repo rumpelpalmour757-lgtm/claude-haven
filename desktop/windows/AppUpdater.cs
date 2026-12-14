@@ -109,7 +109,7 @@ internal sealed class AppUpdater : IDisposable
             };
         }
         if (publisher == null && record.Text("phase") == "available")
-            Change("manual", "当前 Windows 程序未签名或签名无法验证，请从官方发布页下载安装包，退出 Cage 后安装到原位置；配置、凭据、项目和虚拟机磁盘会保留。");
+            Change("manual", "当前 Windows 程序未签名或签名无法验证，请从官方发布页下载安装包，退出 Claude Haven 后安装到原位置；配置、凭据、项目和虚拟机磁盘会保留。");
         else
         {
             state["officialUpgrade"] = record.Text("phase") != "current" && unsignedSource;
@@ -197,7 +197,7 @@ internal sealed class AppUpdater : IDisposable
         if (!Guid.TryParse(Environment.GetEnvironmentVariable("CAGE_UPDATE_CONFIRMATION"), out var token)) return;
         Directory.CreateDirectory(Root); UpdatePolicy.PlainPath(Root);
         File.WriteAllText(Path.Combine(Root, "launch-" + token + ".json"), JsonSerializer.Serialize(new { version = Version }));
-        Change("current", "Cage 已更新至 " + Version);
+        Change("current", "Claude Haven 已更新至 " + Version);
         Environment.SetEnvironmentVariable("CAGE_UPDATE_CONFIRMATION", null);
     }
 
@@ -338,7 +338,7 @@ internal sealed class AppUpdater : IDisposable
             {
                 await helper.StandardInput.WriteLineAsync("COMMIT"); await helper.StandardInput.FlushAsync(token);
                 helper.StandardInput.Close();
-                Change("installing", "正在安装并重启 Cage");
+                Change("installing", "正在安装并重启 Claude Haven");
                 if (handedOff != null)
                 {
                     if (await helper.StandardOutput.ReadLineAsync(token) != "COMMITTED") throw new IOException("未收到安全安装程序的接手确认，请检查更新结果");

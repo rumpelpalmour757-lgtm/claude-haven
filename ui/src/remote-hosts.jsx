@@ -1,3 +1,4 @@
+import { productName } from "./product-name.mjs";
 import React, {
   createContext,
   useCallback,
@@ -559,7 +560,7 @@ function Environment({ context, refresh, children }) {
         ) : (
           <img className="brand-logo" src={logo} alt="" />
         )}
-        <strong>{ready ? hostName : "Cage"}</strong>
+        <strong>{ready ? hostName : productName}</strong>
         {ready && (
           <span className="client-toolbar-hint">
             {remote ? tr("SSH · 云端运行") : tr("当前工作环境")}

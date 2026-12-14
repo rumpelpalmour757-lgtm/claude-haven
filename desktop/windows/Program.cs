@@ -48,7 +48,7 @@ internal static class Program
         try { workspace = AccountEnvironments.Local.Current(Backend.Root); }
         catch (Exception error)
         {
-            MessageBox.Show(error.Message, "NativeCage");
+            MessageBox.Show(error.Message, InterfaceLanguage.DisplayName);
             return 1; // Never start the default or a damaged profile instead.
         }
         InterfaceLanguage.Refresh().GetAwaiter().GetResult();
@@ -62,7 +62,7 @@ internal static class Program
         if (RuntimeInformation.ProcessArchitecture != architecture || Environment.OSVersion.Version.Build < minimumBuild)
         {
             if (SmokeOutput == null)
-                MessageBox.Show(InterfaceLanguage.Text("NativeCage 需要匹配的原生 Windows 架构。x64 需要 Windows 10 22H2 或更高版本，ARM64 需要 Windows 11 24H2 或更高版本。"), "NativeCage");
+                MessageBox.Show(InterfaceLanguage.Text("Cage 需要匹配的原生 Windows 架构。x64 需要 Windows 10 22H2 或更高版本，ARM64 需要 Windows 11 24H2 或更高版本。"), InterfaceLanguage.DisplayName);
             return 1;
         }
         var key = InstanceKey();
@@ -82,16 +82,16 @@ internal static class Program
                     // mutex then passes to this launch, which opens here.
                     try { owner = mutex.WaitOne(TimeSpan.FromSeconds(15)); }
                     catch (AbandonedMutexException) { owner = true; }
-                    if (!owner) MessageBox.Show(InterfaceLanguage.Text("NativeCage 已在运行，但窗口暂时无法唤起。请从任务栏打开 NativeCage。"), "NativeCage");
+                    if (!owner) MessageBox.Show(InterfaceLanguage.Text("Cage 已在运行，但窗口暂时无法唤起。请从任务栏打开 Cage。"), InterfaceLanguage.DisplayName);
                 }
             }
             // CurrentUserOnly rejects a pipe whose owner is the other elevation's
             // default owner (the user or Administrators) with UnauthorizedAccessException.
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                MessageBox.Show(InterfaceLanguage.Text("NativeCage 已在运行，但窗口暂时无法唤起。请从任务栏打开 NativeCage。"), "NativeCage");
+                MessageBox.Show(InterfaceLanguage.Text("Cage 已在运行，但窗口暂时无法唤起。请从任务栏打开 Cage。"), InterfaceLanguage.DisplayName);
             }
-            catch (TimeoutException) { MessageBox.Show(InterfaceLanguage.Text("NativeCage 正在启动，请稍候。"), "NativeCage"); }
+            catch (TimeoutException) { MessageBox.Show(InterfaceLanguage.Text("Cage 正在启动，请稍候。"), InterfaceLanguage.DisplayName); }
             if (!owner) return 0;
         }
         // Held, never locked: its existence tells a later launch that this
@@ -106,7 +106,7 @@ internal static class Program
             {
                 if (!exclusive.WaitOne(0))
                 {
-                    MessageBox.Show("请在另一个独立窗口中保存工作并停止环境后退出，再打开此环境。", "NativeCage");
+                    MessageBox.Show("请在另一个独立窗口中保存工作并停止环境后退出，再打开此环境。", InterfaceLanguage.DisplayName);
                     return 1;
                 }
             }

@@ -1,3 +1,8 @@
+import { productName } from "./product-name.mjs";
+
+// Vite supplies these keys at build time. Node-based consumers read the same
+// catalog index directly. Keep backend message keys and wire formats stable.
+const productSources = new Set(import.meta.productSources ?? (await import("./product-sources.mjs")).default);
 let messages = {};
 
 export function setMessages(catalog) {
@@ -11,5 +16,13 @@ export function formatMessage(message, ...values) {
 }
 
 export function translate(source, ...values) {
-  return formatMessage(Object.hasOwn(messages, source) ? messages[source] : source, ...values);
+  const localized = Object.hasOwn(messages, source);
+  let template = localized ? messages[source] : source;
+  // Apply the name to trusted templates *before* interpolation. Keep original
+  // publisher / relay attribution and the example Windows config path.
+  if ((localized || productSources.has(source)) && template.includes("Cage") &&
+      !source.startsWith("Cage 官方") && !source.includes("Cage Remote")) {
+    template = template.replace(/\b(?:NativeCage|Claude Cage|Cage)\b/g, productName);
+  }
+  return formatMessage(template, ...values);
 }
