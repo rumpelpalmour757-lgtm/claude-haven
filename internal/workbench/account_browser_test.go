@@ -10,42 +10,53 @@ import (
 	"time"
 )
 
-func TestAccountBrowserCanBeCreatedBeforeLogin(t *testing.T) {
+func TestAccountBrowserCanOnlyReuseSoleProfileBeforeLogin(t *testing.T) {
 	s := testServer(t)
 	const endpoint = "/api/claude-account-browsers"
 	if response := request(s, "POST", endpoint, "https://example.org", `{"label":"待核验"}`, true); response.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin browser profile creation: %d", response.Code)
 	}
-	var profiles []desktopEntry
-	for _, label := range []string{"工作", "个人"} {
-		response := request(s, "POST", endpoint, s.origin, `{"label":"`+label+`"}`, true)
-		var entry desktopEntry
-		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &entry) != nil {
-			t.Fatalf("cannot create browser profile: %d", response.Code)
+	// Neither an implicit default nor a pre-existing browser may gain a
+	// second desktop via the browser endpoint.
+	newBrowser := func() {
+		t.Helper()
+		w := request(s, "POST", endpoint, s.origin, `{"label":"个人"}`, true)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), errEnvironmentShared.Error()) {
+			t.Fatalf("created an additional browser: %d %s", w.Code, w.Body)
 		}
-		if !entry.BrowserProfile || entry.AccountBound || entry.Label != label || entry.Number == 0 || entry.AccountID != entry.ID {
-			t.Fatal("browser profile was not saved as a named, unbound account")
-		}
-		profiles = append(profiles, entry)
 	}
-	if profiles[0].ID == profiles[1].ID || profiles[0].Number == profiles[1].Number {
-		t.Fatal("two account browsers share a profile ID or account number")
+	newBrowser()
+	if list, err := s.loadClaudeAccounts(); err != nil || len(list.Accounts) != 0 || !list.hasDefaultDesktop() {
+		t.Fatal("unbound browser request changed the default", err)
+	}
+	// An existing, unverified browser can be reopened by its account ID.
+	id := strings.Repeat("a", 24)
+	draft := claudeAccount{ID: id, Source: "managed", Label: "工作", Number: 3, BrowserProfile: true, DesktopInstanceID: id}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{draft}, DefaultDesktopRemoved: true}); err != nil {
+		t.Fatal(err)
+	}
+	newBrowser()
+	response := request(s, "POST", endpoint, s.origin, `{"account_id":"`+id+`"}`, true)
+	var entry desktopEntry
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &entry) != nil ||
+		!entry.BrowserProfile || entry.AccountBound || entry.Label != draft.Label || entry.Number != draft.Number || entry.AccountID != id || entry.ID != id {
+		t.Fatalf("cannot reopen the stored browser: %d %s", response.Code, response.Body)
 	}
 	list, err := s.loadClaudeAccounts()
-	if err != nil || len(list.Accounts) != 2 || list.PendingLogin != "" {
-		t.Fatal("persistent browser drafts must not rely on the active login slot")
+	if err != nil || len(list.Accounts) != 1 || list.PendingLogin != "" || list.desktopCount() != 1 || list.hasDefaultDesktop() {
+		t.Fatal("the browser draft lost its exclusive slot", err)
 	}
 	selection, err := s.selectClaudeAccount("auto", false, "")
 	if err != nil || selection.ID != "" {
 		t.Fatal("unbound browser drafts changed the default Code launch")
 	}
-	account := list.find(profiles[0].ID)
-	if account == nil || account.Enabled || account.guestID() != profiles[0].ID {
+	account := list.find(id)
+	if account == nil || account.Enabled || account.guestID() != id {
 		t.Fatal("an unverified account became eligible for scheduling or lost its guest profile")
 	}
 	command, err := s.routeAccountCommand(context.Background(), account.ID, "true")
 	if err != nil || !strings.Contains(command, "ACCOUNT_BROWSER="+accountBrowserOpener) ||
-		!strings.Contains(command, "LOGIN_OWNER="+profiles[0].ID) {
+		!strings.Contains(command, "LOGIN_OWNER="+id) {
 		t.Fatal("unbound Code authentication did not select the permanent browser")
 	}
 }
@@ -63,6 +74,10 @@ func TestAccountBrowserBindingPreservesExitAndProfile(t *testing.T) {
 	if changed, dest, restart := list.bindDesktop(id, duplicate); !changed || dest != id || restart || list.Accounts[0].DesktopStatus != "identity_conflict" {
 		t.Fatal("Desktop login conflict moved or restarted the account browser")
 	}
+	if err := s.saveClaudeAccounts(list); !errors.Is(err, errEnvironmentShared) {
+		t.Fatalf("mixed browser registry persisted: %v", err)
+	}
+	list = claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{browser}}
 	snapshot := claudeGuestSnapshot{LoggedIn: true, Email: "work@example.org", Organization: "example"}
 	if changed, dest, restart := list.bindDesktop(id, snapshot); !changed || dest != id || restart {
 		t.Fatal("Desktop login did not bind the existing profile in place")
@@ -76,6 +91,9 @@ func TestAccountBrowserBindingPreservesExitAndProfile(t *testing.T) {
 	list, err := s.loadClaudeAccounts()
 	if err != nil || list.find(id) == nil || !list.find(id).CodeUnlinked || list.find(id).guestID() != id {
 		t.Fatalf("default login discovery displaced the independent Code profile: %v", err)
+	}
+	if _, err := s.archiveCodeReading(t.Context(), &list, id, duplicate); !errors.Is(err, errEnvironmentIdentity) {
+		t.Fatal("pinned browser accepted a different login", err)
 	}
 	if _, err := s.archiveCodeReading(t.Context(), &list, otherID, snapshot); err == nil {
 		t.Fatal("another guest's Code login took over the independent profile")

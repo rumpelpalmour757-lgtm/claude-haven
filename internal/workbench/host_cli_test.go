@@ -113,7 +113,7 @@ func TestHostCLINamedColdStartRejectsReassignedName(t *testing.T) {
 	s := agentTestController(t)
 	first := claudeAccount{Number: 1, ID: strings.Repeat("a", 24), Name: "work", Email: "one@example.test", Source: "managed", Status: "ready"}
 	second := claudeAccount{Number: 2, ID: strings.Repeat("b", 24), Name: "other", Email: "two@example.test", Source: "managed", Status: "ready"}
-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{first, second}}); err != nil {
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{first}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Completed: true}); err != nil {
@@ -126,8 +126,18 @@ func TestHostCLINamedColdStartRejectsReassignedName(t *testing.T) {
 		s.mu.Unlock()
 		s.claudeAccounts.mu.Lock()
 		defer s.claudeAccounts.mu.Unlock()
-		first.Name, second.Name = "renamed", "work"
-		return s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{first, second}})
+		second.Name = first.Name
+		if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{second}}); !errors.Is(err, errEnvironmentIdentity) {
+			return fmt.Errorf("foreign identity was not rejected: %v", err)
+		}
+		list, err := s.loadClaudeAccounts()
+		if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != first.ID {
+			return fmt.Errorf("rejected account replaced the owner: %v", err)
+		}
+		// Re-enrolling the same identity under a different registry ID
+		// must still invalidate the pre-boot name selection.
+		second.Email = first.Email
+		return s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{second}})
 	}
 	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
 	if err != nil {
@@ -522,7 +532,7 @@ func TestHostCLILoginDoesNotFallBackWhenAccountBrowserFails(t *testing.T) {
 	reading := claudeGuestSnapshot{LoggedIn: true, Email: "work@example.test", Organization: "example"}
 	a := claudeAccount{ID: id, Source: "managed", Email: reading.Email, Organization: reading.Organization,
 		Status: "ready", BrowserProfile: true, DesktopInstanceID: id}
-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{a}}); err != nil {
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{a}, DefaultDesktopRemoved: true}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)

@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -66,277 +65,129 @@ func desktopFileSocket(desktopID string) (string, error) {
 	}
 }
 
-func (s *Server) rememberDesktopFileOwner(id, desktopID string) {
-	if !browserFileID.MatchString(id) {
-		return
-	}
-	if desktopID == "default" {
-		desktopID = ""
+// A request ID is valid only in the controller that received it from the
+// selected broker. Keep "default" explicit so a cache miss can never route
+// a transfer to the default Desktop.
+func (s *Server) rememberDesktopFileOwner(id, desktopID string) bool {
+	if !browserFileID.MatchString(id) || !validDesktopInstance(desktopID) {
+		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.desktopFileOwners == nil {
+	if existing, ok := s.desktopFileOwners[id]; ok {
+		return existing == desktopID
+	}
+	if s.desktopFileOwners == nil || len(s.desktopFileOwners) >= 1024 {
 		s.desktopFileOwners = map[string]string{}
-	} else if len(s.desktopFileOwners) >= 1024 {
-		if _, exists := s.desktopFileOwners[id]; !exists {
-			clear(s.desktopFileOwners)
-		}
 	}
 	s.desktopFileOwners[id] = desktopID
+	return true
 }
 
-func (s *Server) desktopFileOwner(id string) string {
+var errDesktopFileExpired = errors.New("此文件请求已失效，请在当前桌面重新选择文件")
+
+func (s *Server) desktopFileOwner(id, requested string) (string, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.desktopFileOwners[id]
+	owner, known := s.desktopFileOwners[id]
+	s.mu.Unlock()
+	if !known || !validDesktopInstance(owner) || (requested != "" && requested != owner) {
+		return "", errDesktopFileExpired
+	}
+	if err := s.allowEnvironmentDesktop(owner); err != nil {
+		return "", err
+	}
+	return owner, nil
 }
 
-// desktopFilesPollAllScript polls the default Desktop broker (when active) and
-// any active independent account desktop brokers in a single guest command.
-func desktopFilesPollAllScript(asWorkUser string) string {
-	return `state=$(systemctl is-active desktop-session.service 2>/dev/null) || true
-default_active=0
-default_failed=0
-case "$state" in
-  inactive|activating|deactivating|unknown) ;;
-  active) default_active=1 ;;
-  # A failed default Desktop does not stop the account Desktops' transfers.
-  *) default_failed=1 ;;
-esac
-sources=()
-if [ "$default_active" -eq 1 ]; then
-  sources+=("default:/run/desktop-session/files.sock")
-fi
-for sock in /run/desktop-*/files.sock; do
-  [ -S "$sock" ] || continue
-  dir=${sock%/files.sock}
-  id=${dir#/run/desktop-}
-  case "$id" in
-    *[!a-f0-9]*) continue ;;
-  esac
-  [ "${#id}" -eq 24 ] || continue
-  astate=$(systemctl is-active "desktop-${id}.service" 2>/dev/null) || true
-  if [ "$astate" = active ]; then
-    sources+=("${id}:${sock}")
-  fi
-done
-if [ "${#sources[@]}" -eq 0 ]; then
-  if [ "$default_failed" -eq 1 ]; then
-    printf 'desktop file service state=%s\n' "$state" >&2
-    exit 1
-  fi
-  printf '%s\n' '{"available":false,"sources":{}}'
-  exit 0
-fi
-out=""
-for entry in "${sources[@]}"; do
-  key=${entry%%:*}
-  sock=${entry#*:}
-  if ! body=$(` + asWorkUser + `curl --silent --show-error --max-time 5 --write-out '\nCAGE_FILE_HTTP:%{http_code}' --unix-socket "$sock" -X GET http://localhost/requests); then
-    if [ "$key" = default ]; then
-      exit 1
-    fi
-    continue
-  fi
-  case "$body" in
-    *$'\n'CAGE_FILE_HTTP:*)
-      code=${body##*$'\n'CAGE_FILE_HTTP:}
-      json=${body%$'\n'CAGE_FILE_HTTP:*}
-      ;;
-    *)
-      if [ "$key" = default ]; then
-        printf 'desktop file broker missing status\n' >&2
-        exit 1
-      fi
-      continue
-      ;;
-  esac
-  if [ "$code" != 200 ] || [ -z "$json" ]; then
-    if [ "$key" = default ]; then
-      printf 'desktop file broker http=%s\n' "$code" >&2
-      exit 1
-    fi
-    continue
-  fi
-  if [ -n "$out" ]; then out+=","; fi
-  out+="\"${key}\":${json}"
-done
-printf '{"available":true,"sources":{%s}}\n' "$out"
-`
+// Never discover brokers by scanning the guest. Leftover services from a
+// previous installation have no authority to supply files to this controller.
+func desktopFilePollScript(asWorkUser, desktopID string) (string, error) {
+	if !validDesktopInstance(desktopID) {
+		return "", errDesktopFileExpired
+	}
+	sock, err := desktopFileSocket(desktopID)
+	if err != nil {
+		return "", err
+	}
+	check := desktopFilesPoll
+	if desktopID != "default" {
+		check = strings.ReplaceAll(check, "desktop-session.service", "desktop-"+desktopID+".service")
+	}
+	return check + asWorkUser + "curl --fail --silent --show-error --max-time 5 --unix-socket " + shellescape.Quote(sock) + " -X GET http://localhost/requests", nil
 }
 
-func (s *Server) mergeDesktopFilePoll(raw map[string]any) map[string]any {
-	merged := map[string]any{
-		"available": false,
-		"uploads":   []any{},
-		"downloads": []any{},
-		"opens":     []any{},
+// Project only the selected broker's request arrays. No guest-provided
+// desktop tag or nested source can redirect the follow-up to another socket.
+func (s *Server) desktopFilePollResult(desktopID string, raw map[string]any) (map[string]any, error) {
+	if err := s.allowEnvironmentDesktop(desktopID); err != nil {
+		return nil, err
 	}
-	sources, ok := raw["sources"].(map[string]any)
-	if !ok || len(sources) == 0 {
-		return merged
+	if _, multiple := raw["sources"]; multiple {
+		return nil, errDesktopFileExpired
 	}
-	keys := make([]string, 0, len(sources))
-	for key := range sources {
-		if key != "default" && !validClaudeID(key) {
-			continue
-		}
-		keys = append(keys, key)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i] == "default" {
-			return true
-		}
-		if keys[j] == "default" {
-			return false
-		}
-		return keys[i] < keys[j]
-	})
-	uploads := []any{}
-	downloads := []any{}
-	opens := []any{}
-	seenUploads := map[string]bool{}
-	seenDownloads := map[string]bool{}
-	seenOpens := map[string]bool{}
-	available := false
-	for _, key := range keys {
-		src, ok := sources[key].(map[string]any)
-		if !ok {
-			continue
-		}
-		if avail, _ := src["available"].(bool); avail {
-			available = true
-		}
-		if list, ok := src["uploads"].([]any); ok {
-			for _, value := range list {
-				item, ok := value.(map[string]any)
-				if !ok {
-					continue
-				}
-				id, _ := item["id"].(string)
-				if id != "" {
-					if seenUploads[id] {
-						continue
-					}
-					seenUploads[id] = true
-					s.rememberDesktopFileOwner(id, key)
-				}
-				item["desktop"] = key
-				uploads = append(uploads, item)
+	available, present := raw["available"].(bool)
+	result := map[string]any{"available": !present || available}
+	for _, field := range []string{"uploads", "downloads", "opens"} {
+		items := []any{}
+		seen := map[string]bool{}
+		list, _ := raw[field].([]any)
+		for _, value := range list {
+			item, _ := value.(map[string]any)
+			id, _ := item["id"].(string)
+			owner, tagged := item["desktop"]
+			if (present && !available) || (tagged && owner != desktopID) || seen[id] || !s.rememberDesktopFileOwner(id, desktopID) {
+				continue
 			}
+			seen[id] = true
+			item["desktop"] = desktopID
+			item["target"] = "desktop"
+			items = append(items, item)
 		}
-		if list, ok := src["downloads"].([]any); ok {
-			for _, value := range list {
-				item, ok := value.(map[string]any)
-				if !ok {
-					continue
-				}
-				id, _ := item["id"].(string)
-				if id != "" {
-					if seenDownloads[id] {
-						continue
-					}
-					seenDownloads[id] = true
-					s.rememberDesktopFileOwner(id, key)
-				}
-				item["desktop"] = key
-				downloads = append(downloads, item)
-			}
-		}
-		if list, ok := src["opens"].([]any); ok {
-			for _, value := range list {
-				item, ok := value.(map[string]any)
-				if !ok {
-					continue
-				}
-				id, _ := item["id"].(string)
-				if id != "" {
-					if seenOpens[id] {
-						continue
-					}
-					seenOpens[id] = true
-					s.rememberDesktopFileOwner(id, key)
-				}
-				item["desktop"] = key
-				opens = append(opens, item)
-			}
-		}
+		result[field] = items
 	}
-	merged["available"] = available
-	merged["uploads"] = uploads
-	merged["downloads"] = downloads
-	merged["opens"] = opens
-	return merged
+	return result, nil
 }
 
 func (s *Server) pollAllDesktopFiles(ctx context.Context) (map[string]any, error) {
-	asWorkUser, err := s.linuxTemplate("sudo -H -u cage ")
+	desktopID, err := s.soleEnvironmentDesktop()
 	if err != nil {
 		return nil, err
 	}
-	script := desktopFilesPollAllScript(asWorkUser)
-	var stderr fileControlStderr
-	var data []byte
-	var readErr error
-	const limit = 262144
-	shared := false
-	var reply guestSessionReply
-	if reply, shared, err = s.guestShared(ctx, script); shared {
-		data, stderr.data = reply.stdout, reply.stderr
-		if err == nil && reply.code != 0 {
-			err = fmt.Errorf("exit status %d", reply.code)
-		}
+	raw, err := s.guestFilesForDesktop(ctx, desktopID, "desktop", "GET", "/requests", nil, "")
+	if err != nil {
+		return nil, err
 	}
-	if !shared {
-		command := "exec /bin/bash --noprofile --norc -c " + shellescape.Quote(script)
-		cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", command)
-		cmd.Stderr = &stderr
-		pipe, pipeErr := cmd.StdoutPipe()
-		if pipeErr != nil {
-			return nil, pipeErr
-		}
-		if err = cmd.Start(); err != nil {
-			return nil, usererror.Wrap("连接文件传递服务", err, "请确认 Cage 安装完整，环境已经启动；持续失败时在设置中导出诊断包。")
-		}
-		data, readErr = io.ReadAll(io.LimitReader(pipe, limit+64))
-		if readErr != nil || len(data) > limit+64 {
-			_ = cmd.Process.Kill()
-		}
-		err = cmd.Wait()
-	}
-	var raw map[string]any
-	decodeErr := json.Unmarshal(data, &raw)
-	if err != nil || readErr != nil || len(data) > limit || decodeErr != nil || raw == nil {
-		_ = diagnostics.New(s.profile).Record("error", "desktop-files", fmt.Sprintf("target=desktop method=GET route=/requests exit=%v read=%v invalid_json=%t oversized=%t context=%v stderr=%s", err, readErr, decodeErr != nil || raw == nil, len(data) > limit, ctx.Err(), stderr.data))
-		switch {
-		case ctx.Err() != nil:
-			return nil, usererror.Wrap("传递文件", ctx.Err(), "请确认环境仍在运行；恢复连接后重新选择文件，并核对目标是否已收到文件。")
-		case err != nil:
-			return nil, executionFailure("连接文件传递服务", err, string(stderr.data))
-		case readErr != nil:
-			return nil, usererror.Wrap("读取文件传递结果", readErr, "结果没有完整返回，请恢复连接后核对文件是否已收到。")
-		case len(data) > limit:
-			return nil, errors.New("读取文件传递结果失败：服务返回的数据超过限制。请分批处理文件；持续出现时导出诊断包。")
-		default:
-			return nil, errors.New("读取文件传递结果失败：服务没有返回有效的文件记录。请重新打开接收文件的应用；旧环境请先更新环境组件。")
-		}
-	}
-	return s.mergeDesktopFilePoll(raw), nil
+	return s.desktopFilePollResult(desktopID, raw)
 }
 
 // Desktop requests use the private session socket, carried over the existing
 // SSH connection. Directory selections use an authorized project's guest path.
 func (s *Server) guestFiles(ctx context.Context, target, method, path string, body io.Reader, name string) (map[string]any, error) {
-	return s.guestFilesForDesktop(ctx, "", target, method, path, body, name)
+	return s.guestFilesForDesktop(ctx, "default", target, method, path, body, name)
 }
 
 func (s *Server) guestFilesForDesktop(ctx context.Context, desktopID, target, method, path string, body io.Reader, name string) (map[string]any, error) {
+	if target == "desktop" {
+		if err := s.allowEnvironmentDesktop(desktopID); err != nil {
+			return nil, err
+		}
+	} else if target != "terminal" {
+		return nil, errors.New("文件目标无效")
+	}
 	asWorkUser, err := s.linuxTemplate("sudo -H -u cage ")
 	if err != nil {
 		return nil, err
 	}
 	var script string
-	if target == "terminal" {
+	poll := target == "desktop" && method == "GET" && path == "/requests"
+	limit := int64(64 << 10)
+	if poll {
+		limit = 256 << 10
+		script, err = desktopFilePollScript(asWorkUser, desktopID)
+		if err != nil {
+			return nil, err
+		}
+	} else if target == "terminal" {
 		script = asWorkUser + "/usr/local/libexec/desktop-files --save-file " + shellescape.Quote(name)
 	} else {
 		sock, sockErr := desktopFileSocket(desktopID)
@@ -353,8 +204,7 @@ func (s *Server) guestFilesForDesktop(ctx context.Context, desktopID, target, me
 	var data []byte
 	var readErr error
 	shared := false
-	if target != "terminal" && method == "GET" && path == "/requests" && (desktopID == "" || desktopID == "default") {
-		script = desktopFilesPoll + script
+	if poll {
 		// The workbench asks for pending requests every second or two.
 		var reply guestSessionReply
 		if reply, shared, err = s.guestShared(ctx, script); shared {
@@ -376,8 +226,8 @@ func (s *Server) guestFilesForDesktop(ctx context.Context, desktopID, target, me
 		if err = cmd.Start(); err != nil {
 			return nil, usererror.Wrap("连接文件传递服务", err, "请确认 Cage 安装完整，环境已经启动；持续失败时在设置中导出诊断包。")
 		}
-		data, readErr = io.ReadAll(io.LimitReader(pipe, 65537+64))
-		if readErr != nil || len(data) > 65536+64 {
+		data, readErr = io.ReadAll(io.LimitReader(pipe, limit+65))
+		if readErr != nil || int64(len(data)) > limit+64 {
 			_ = cmd.Process.Kill()
 		}
 		err = cmd.Wait()
@@ -389,10 +239,10 @@ func (s *Server) guestFilesForDesktop(ctx context.Context, desktopID, target, me
 	}
 	var result map[string]any
 	decodeErr := json.Unmarshal(data, &result)
-	if err != nil || readErr != nil || len(data) > 65536 || decodeErr != nil || result == nil || httpStatus >= 400 {
+	if err != nil || readErr != nil || int64(len(data)) > limit || decodeErr != nil || result == nil || httpStatus >= 400 {
 		// No response body, filename, request ID or query string enters the log.
 		route := strings.SplitN(path, "?", 2)[0]
-		_ = diagnostics.New(s.profile).Record("error", "desktop-files", fmt.Sprintf("target=%s method=%s route=%s exit=%v read=%v invalid_json=%t oversized=%t context=%v stderr=%s", target, method, route, err, readErr, decodeErr != nil || result == nil, len(data) > 65536, ctx.Err(), stderr.data))
+		_ = diagnostics.New(s.profile).Record("error", "desktop-files", fmt.Sprintf("target=%s method=%s route=%s exit=%v read=%v invalid_json=%t oversized=%t context=%v stderr=%s", target, method, route, err, readErr, decodeErr != nil || result == nil, int64(len(data)) > limit, ctx.Err(), stderr.data))
 		switch {
 		case ctx.Err() != nil:
 			return nil, usererror.Wrap("传递文件", ctx.Err(), "请确认环境仍在运行；恢复连接后重新选择文件，并核对目标是否已收到文件。")
@@ -402,8 +252,8 @@ func (s *Server) guestFilesForDesktop(ctx context.Context, desktopID, target, me
 			return nil, executionFailure("连接文件传递服务", err, string(stderr.data))
 		case readErr != nil:
 			return nil, usererror.Wrap("读取文件传递结果", readErr, "结果没有完整返回，请恢复连接后核对文件是否已收到。")
-		case len(data) > 65536:
-			return nil, errors.New("读取文件传递结果失败：服务返回的数据超过 64 KiB。请分批处理文件；持续出现时导出诊断包。")
+		case int64(len(data)) > limit:
+			return nil, fmt.Errorf("读取文件传递结果失败：服务返回的数据超过 %d KiB。请分批处理文件；持续出现时导出诊断包。", limit>>10)
 		default:
 			return nil, errors.New("读取文件传递结果失败：服务没有返回有效的文件记录。请重新打开接收文件的应用；旧环境请先更新环境组件。")
 		}
@@ -513,6 +363,21 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	desktopID := input.Desktop
+	if input.Target == "desktop" {
+		var err error
+		if action == "start" {
+			if desktopID == "" {
+				desktopID = "default"
+			}
+		} else {
+			desktopID, err = s.desktopFileOwner(input.ID, input.Desktop)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	body, _ := json.Marshal(input)
@@ -554,18 +419,15 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data)
 		return
 	}
-	desktopID := input.Desktop
-	if action != "start" && desktopID == "" {
-		desktopID = s.desktopFileOwner(input.ID)
-	}
 	result, err := s.guestFilesForDesktop(ctx, desktopID, "desktop", "POST", "/"+action, bytes.NewReader(body), "")
 	if err != nil {
 		requestError(w, err)
 		return
 	}
 	if action == "start" {
-		if id, _ := result["id"].(string); id != "" {
-			s.rememberDesktopFileOwner(id, desktopID)
+		if id, _ := result["id"].(string); !s.rememberDesktopFileOwner(id, desktopID) {
+			http.Error(w, errDesktopFileExpired.Error(), http.StatusConflict)
+			return
 		}
 	}
 	jsonReply(w, result)
@@ -585,20 +447,27 @@ func (s *Server) desktopFileRequests(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	s.rememberDesktopDownloads(result)
+	if err = s.rememberDesktopDownloads(result); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	jsonReply(w, result)
 }
 
 // Register completed exports before the UI can ask a native bridge to save them.
 // Guest paths are never accepted as arbitrary host paths.
-func (s *Server) rememberDesktopDownloads(result map[string]any) {
+func (s *Server) rememberDesktopDownloads(result map[string]any) error {
+	desktopID, err := s.soleEnvironmentDesktop()
+	if err != nil {
+		return err
+	}
 	items, _ := result["downloads"].([]any)
 	downloads := make([]any, 0, len(items))
 	for _, value := range items {
 		item, _ := value.(map[string]any)
 		id, _ := item["id"].(string)
 		name, _ := item["name"].(string)
-		if !browserFileID.MatchString(id) || !browserFileName(name) {
+		if owner, tagged := item["desktop"]; (tagged && owner != desktopID) || !browserFileID.MatchString(id) || !browserFileName(name) {
 			continue
 		}
 		item["target"] = "desktop"
@@ -606,6 +475,7 @@ func (s *Server) rememberDesktopDownloads(result map[string]any) {
 		downloads = append(downloads, item)
 	}
 	result["downloads"] = downloads
+	return nil
 }
 
 func (s *Server) resolveSharedDesktopDownload(item map[string]any, id, name string) {
@@ -650,6 +520,15 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "每个文件不能超过 2 GB", 413)
 		return
 	}
+	desktopID := ""
+	if target == "desktop" {
+		var err error
+		desktopID, err = s.desktopFileOwner(id, "")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
 	r.Body = http.MaxBytesReader(w, r.Body, browserFileLimit)
@@ -661,10 +540,6 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 	defer prepared.Close()
 	if prepared.Unclean {
 		w.Header().Set("X-Cage-Metadata-Warning", "metadata-may-remain")
-	}
-	desktopID := ""
-	if target == "desktop" {
-		desktopID = s.desktopFileOwner(id)
 	}
 	result, err := s.guestFilesForDesktop(ctx, desktopID, target, "POST", "/upload?"+url.Values{"id": {id}, "name": {name}}.Encode(), prepared.Body, name)
 	if err != nil {

@@ -43,6 +43,11 @@ type claudeAccountInput struct {
 }
 
 func (s *Server) listClaudeAccounts(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := s.soleEnvironmentDesktop(); err != nil {
+		jsonReply(w, claudePanel{SingleDesktop: true, LegacyConflict: true, Accounts: []claudePanelAccount{}, DetectionStatus: "unavailable", DetectionError: err.Error()})
+		return
+	}
 	if r.URL.Query().Get("panel") == "visible" {
 		m := &s.claudeAccounts
 		m.mu.Lock()

@@ -77,6 +77,7 @@ type restoredDefaultDesktop struct {
 }
 
 type claudeAccountList struct {
+	OwnerPinned           bool                    `json:"owner_pinned,omitempty"`
 	RestoredDefault       *restoredDefaultDesktop `json:"restored_default,omitempty"`
 	DefaultDesktopRemoved bool                    `json:"default_desktop_removed,omitempty"`
 	PendingDesktop        string                  `json:"pending_desktop,omitempty"`
@@ -167,8 +168,21 @@ func (list *claudeAccountList) undismissDefault(subject string) {
 	list.DismissedDefaults = slices.DeleteFunc(list.DismissedDefaults, func(item string) bool { return item == subject })
 }
 
+// Never expose a partially decoded or disallowed registry to callers that
+// use account labels only as optional metadata.
 func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
+	list, err := s.readEnvironmentAccounts()
+	if err != nil {
+		return claudeAccountList{}, err
+	}
+	return list, nil
+}
+
+func (s *Server) readEnvironmentAccounts() (claudeAccountList, error) {
 	list := claudeAccountList{Accounts: []claudeAccount{}, Scheduling: (claudeScheduling{}).defaults()}
+	if fi, err := os.Lstat(filepath.Join(s.profile, "claude-accounts.json")); err == nil && !fi.Mode().IsRegular() || err != nil && !os.IsNotExist(err) {
+		return list, errEnvironmentDamaged
+	}
 	data, err := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
 	if os.IsNotExist(err) {
 		err = s.checkEnvironmentAccounts(&list, false)
@@ -251,6 +265,9 @@ func (list *claudeAccountList) assignNumbers() error {
 }
 
 func (s *Server) saveClaudeAccounts(list claudeAccountList) error {
+	if err := list.validateDesktopBindings(); err != nil {
+		return err
+	}
 	if err := list.prepareCLIAccounts(); err != nil {
 		return err
 	}

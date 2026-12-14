@@ -18,9 +18,9 @@ func pickerTestServer(t *testing.T) *Server {
 	s.instanceID = randomToken()
 	s.token = randomToken()
 	err := s.saveClaudeAccounts(claudeAccountList{
+		DefaultDesktopRemoved: true,
 		Accounts: []claudeAccount{
-			{ID: strings.Repeat("a", 24), Number: 2, Label: "same label", DesktopInstanceID: strings.Repeat("b", 24)},
-			{ID: strings.Repeat("c", 24), Number: 3, Label: "same label", DesktopInstanceID: strings.Repeat("d", 24)},
+			{ID: strings.Repeat("a", 24), Number: 2, Label: "same label", Email: "picker@example.invalid", DesktopInstanceID: randomToken()[:24]},
 		},
 	})
 	if err != nil {
@@ -49,7 +49,7 @@ func pickerGet(t *testing.T, s *Server) pickerView {
 func TestDesktopPickerTwoProfilesAndRestart(t *testing.T) {
 	a, b := pickerTestServer(t), pickerTestServer(t)
 	first, second := pickerGet(t, a), pickerGet(t, b)
-	if len(first.Rows) != 3 || first.Rows[0].ID != "default" || first.Last != "" || first.Revision == second.Revision {
+	if len(first.Rows) != 1 || len(second.Rows) != 1 || first.Rows[0].ID == second.Rows[0].ID || first.Last != "" || first.Revision == second.Revision {
 		t.Fatal(first, second)
 	}
 	registry := filepath.Join(a.profile, "claude-accounts.json")
@@ -57,9 +57,12 @@ func TestDesktopPickerTwoProfilesAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, y := first.Rows[1].ID, first.Rows[2].ID
+	x, y := first.Rows[0].ID, second.Rows[0].ID
 	if err = a.startPickedDesktop(x, second.Revision); !errors.Is(err, errPickerChanged) {
 		t.Fatal("cross-profile revision", err)
+	}
+	if err = a.startPickedDesktop(y, first.Revision); !errors.Is(err, errPickerChanged) {
+		t.Fatal("foreign desktop", err)
 	}
 	if err = a.startPickedDesktop(x, first.Revision); err != nil {
 		t.Fatal(err)
@@ -67,7 +70,7 @@ func TestDesktopPickerTwoProfilesAndRestart(t *testing.T) {
 	if pickerGet(t, b).Last != "" {
 		t.Fatal("selection leaked")
 	}
-	if err = a.startPickedDesktop(y, first.Revision); !errors.Is(err, errPickerChanged) {
+	if err = a.startPickedDesktop(x, first.Revision); !errors.Is(err, errPickerChanged) {
 		t.Fatal("stale selection", err)
 	}
 	if err = b.startPickedDesktop(y, second.Revision); err != nil {
@@ -99,7 +102,7 @@ func TestDesktopPickerTwoProfilesAndRestart(t *testing.T) {
 func TestDesktopPickerBoundaryAndJob(t *testing.T) {
 	s := pickerTestServer(t)
 	v := pickerGet(t, s)
-	id := v.Rows[1].ID
+	id := v.Rows[0].ID
 	prefix := "/api/desktop-picker/"
 	body := `{"revision":"` + v.Revision + `"}`
 	for _, tc := range []struct {
@@ -132,7 +135,7 @@ func TestDesktopPickerBoundaryAndJob(t *testing.T) {
 func TestDesktopPickerRechecksAndOnlyRemembersSuccess(t *testing.T) {
 	s := pickerTestServer(t)
 	v := pickerGet(t, s)
-	id := v.Rows[1].ID
+	id := v.Rows[0].ID
 	calls := 0
 	s.desktopAction = func(_ context.Context, _ string, _ claudeAccount, _ string) error {
 		calls++

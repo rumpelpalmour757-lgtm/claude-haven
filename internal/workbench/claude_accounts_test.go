@@ -1,13 +1,13 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +17,7 @@ import (
 func TestClaudeAccountPanelConcurrentWindowsAndLock(t *testing.T) {
 	s := testServer(t)
 	accountID := strings.Repeat("a", 24)
-	list := claudeAccountList{Accounts: []claudeAccount{{ID: accountID, Label: "原名称", Enabled: true, Status: "ready"}}}
+	list := claudeAccountList{Accounts: []claudeAccount{{ID: accountID, Email: "a@example.org", Label: "原名称", Enabled: true, Status: "ready"}}}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestClaudeAccountOnlyEmptyRegistryFallsBack(t *testing.T) {
 	if id, err := s.selectClaudeAccount("", false, ""); err != nil || id.ID != "" {
 		t.Fatalf("existing user compatibility: %q %v", id, err)
 	}
-	list := claudeAccountList{Accounts: []claudeAccount{{ID: strings.Repeat("a", 24), Label: "A", Enabled: true, Status: "pending"}}}
+	list := claudeAccountList{Accounts: []claudeAccount{{ID: strings.Repeat("a", 24), Label: "A", Email: "a@example.org", Enabled: true, Status: "pending"}}}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
 	}
@@ -122,42 +122,60 @@ func TestClaudeGuestIdentityAndPartialQuota(t *testing.T) {
 }
 
 func TestClaudeAllocationReadsGuestWithoutOpeningPanel(t *testing.T) {
-	s := testServer(t)
-	list := claudeAccountList{Accounts: []claudeAccount{
-		{ID: strings.Repeat("a", 24), Label: "A", Enabled: true, Status: "ready", Email: "a@example.org"},
-		{ID: strings.Repeat("b", 24), Label: "B", Enabled: true, Status: "ready", Email: "b@example.org"},
-		{ID: strings.Repeat("c", 24), Label: "C", Enabled: false, Status: "ready"},
-	}}
-	if err := s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
-	}
+
 	now := time.Now()
-	var calls int
-	read := func(ctx context.Context, ids []string) (map[string]claudeGuestQuota, error) {
-		calls++
-		if !sort.StringsAreSorted(ids) || len(ids) != 2 {
-			t.Fatalf("expected one batch of participating profiles: %v", ids)
+	var saved claudeAccountList
+	for _, tc := range []struct {
+		tag               string
+		enabled, matching bool
+	}{{"a", true, true}, {"b", true, false}, {"c", false, false}} {
+		s := testServer(t)
+		a := claudeAccount{ID: strings.Repeat(tc.tag, 24), Email: tc.tag + "@example.org", Status: "ready", Enabled: tc.enabled}
+		list := claudeAccountList{Accounts: []claudeAccount{a}}
+		if err := s.saveClaudeAccounts(list); err != nil {
+			t.Fatal(err)
 		}
-		q := claudeQuota{FiveHour: &claudeWindow{UsedPercentage: 100, ResetsAt: now.Add(time.Hour).Unix()}, ObservedAt: now.Unix()}
-		return map[string]claudeGuestQuota{
-			ids[0]: {claudeQuota: q, Identity: claudeIdentityHash("a@example.org", "")},
-			ids[1]: {claudeQuota: q, Identity: claudeIdentityHash("someoneelse@example.org", "")},
-		}, nil
+		var calls int
+		read := func(ctx context.Context, ids []string) (map[string]claudeGuestQuota, error) {
+			calls++
+			if !tc.enabled || len(ids) != 1 || ids[0] != a.ID {
+				t.Fatalf("cross-profile or disabled read: %v", ids)
+			}
+			identity := claudeIdentityHash("someoneelse@example.org", "")
+			if tc.matching {
+				identity = a.subject()
+			}
+			q := claudeQuota{FiveHour: &claudeWindow{UsedPercentage: 100, ResetsAt: now.Add(time.Hour).Unix()}, ObservedAt: now.Unix()}
+			return map[string]claudeGuestQuota{a.ID: {claudeQuota: q, Identity: identity}}, nil
+		}
+		check := func(id claudeSelection, err error) {
+			t.Helper()
+			if tc.enabled && !tc.matching {
+				if err != nil || id.ID != a.ID {
+					t.Fatalf("accepted a different subject's quota: %q %v", id, err)
+				}
+			} else if !errors.Is(err, errNoClaudeAllocation) || id.ID != "" {
+				t.Fatalf("allocated disabled or exhausted account: %v %v", id, err)
+			}
+		}
+		check(s.allocateClaudeAccount(list, "", read))
+		if tc.enabled && calls != 1 || !tc.enabled && calls != 0 {
+			t.Fatal("incorrect read count", calls)
+		}
+		check(s.allocateClaudeAccount(list, "", func(context.Context, []string) (map[string]claudeGuestQuota, error) {
+			return nil, errors.New("VM temporarily unavailable")
+		}))
+		got, err := s.loadClaudeAccounts()
+		if err != nil || len(got.Accounts) != 1 {
+			t.Fatal(err)
+		}
+		saved.Accounts = append(saved.Accounts, got.Accounts[0])
 	}
-	want := list.Accounts[1].ID
-	id, err := s.allocateClaudeAccount(list, "", read)
-	if err != nil || id.ID != want || calls != 1 {
-		t.Fatalf("did not react to A's new quota or accepted another identity's reading: %q %v", id, err)
-	}
-	id, err = s.allocateClaudeAccount(list, "", func(context.Context, []string) (map[string]claudeGuestQuota, error) {
-		return nil, errors.New("VM temporarily unavailable")
-	})
-	if err != nil || id.ID != want {
-		t.Fatalf("guest failure erased confirmed exhaustion: %q %v", id, err)
-	}
-	saved, _ := s.loadClaudeAccounts()
-	if saved.Accounts[1].Quota != nil || saved.Accounts[0].Quota.FiveHour.UsedPercentage != 100 {
+	if saved.Accounts[1].Quota != nil || saved.Accounts[2].Quota != nil || saved.Accounts[0].Quota == nil || saved.Accounts[0].Quota.FiveHour.UsedPercentage != 100 {
 		t.Fatal("new observations did not persist with their source identity")
+	}
+	if pickClaudeAccount(saved, nil, nil, "", "", now) != saved.Accounts[1].ID {
+		t.Fatal("wrong allocation for historical records")
 	}
 }
 
@@ -188,16 +206,17 @@ func TestClaudeProjectAffinityYieldsToAvailabilityAndLoad(t *testing.T) {
 		{ID: strings.Repeat("a", 24), Enabled: true, Status: "ready"},
 		{ID: strings.Repeat("b", 24), Enabled: true, Status: "ready"},
 	}}
-	if err := s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
+
+	if err := s.saveClaudeAccounts(list); !errors.Is(err, errEnvironmentShared) {
+		t.Fatal("multiple profiles admitted for one project", err)
 	}
-	noReadings := func(context.Context, []string) (map[string]claudeGuestQuota, error) { return nil, nil }
 	a, b := list.Accounts[0].ID, list.Accounts[1].ID
 	s.noteClaudeSelection(a, "/project")
 	check := func(project, want string) {
 		t.Helper()
-		if id, err := s.allocateClaudeAccount(list, project, noReadings); err != nil || id.ID != want {
-			t.Fatalf("project %q selected %q, want %q (%v)", project, id, want, err)
+		m := &s.claudeAccounts
+		if got := pickClaudeAccount(list, nil, nil, m.lastPick, m.recent[project].id, time.Now()); got != want {
+			t.Fatalf("project %q selected %q, want %q", project, got, want)
 		}
 	}
 	check("/project", a)
@@ -206,22 +225,17 @@ func TestClaudeProjectAffinityYieldsToAvailabilityAndLoad(t *testing.T) {
 		t.Fatal("affinity overrode a busier terminal", id)
 	}
 	list.Accounts[0].Enabled = false
-	if err := s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
-	}
 	check("/project", b)
 	list.Accounts[0].Enabled = true
-	if err := s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
-	}
 	s.claudeAccounts.recent["/project"] = claudeProjectPick{id: a, at: time.Now().Add(-2 * claudeProjectAffinity)}
+	s.noteClaudeSelection(a, "/other")
 	check("/project", b)
 }
 
 func TestClaudeDraftCancellationRespectsAdmissionsAndBoundIdentities(t *testing.T) {
 	s := testServer(t)
 	draft, guest := strings.Repeat("a", 24), strings.Repeat("b", 24)
-	list := claudeAccountList{Accounts: []claudeAccount{{ID: draft, ProfileID: guest, Label: "新账号", Status: "pending", Enabled: true}}}
+	list := claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{{ID: draft, ProfileID: guest, BrowserProfile: true, DesktopInstanceID: draft, Label: "新账号", Status: "pending", Enabled: true}}}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
 	}
@@ -283,39 +297,55 @@ func TestClaudeAccountNumbersSurviveLegacyReorderAndRemoval(t *testing.T) {
 	if err := writePrivate(filepath.Join(s.profile, "claude-accounts.json"), original); err != nil {
 		t.Fatal(err)
 	}
-	list, err := s.loadClaudeAccounts()
+
+	path := filepath.Join(s.profile, "claude-accounts.json")
+	before, err := os.ReadFile(path)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := s.loadClaudeAccounts(); !errors.Is(err, errEnvironmentShared) || len(loaded.Accounts) != 0 {
+		t.Fatal("legacy shared accounts were exposed", err)
+	}
+	// Exercise the file-format migration independently of admission.
+	var list claudeAccountList
+	if err := json.Unmarshal(before, &list); err != nil {
+		t.Fatal(err)
+	}
+	if err := list.prepareCLIAccounts(); err != nil {
 		t.Fatal(err)
 	}
 	if list.find(a).Number != 1 || list.find(b).Number != 2 {
 		t.Fatal("legacy numbers did not follow the saved order")
 	}
+
+	roundTrip := func() {
+		t.Helper()
+		if err := list.prepareCLIAccounts(); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list = claudeAccountList{}
+		if err := json.Unmarshal(raw, &list); err != nil {
+			t.Fatal(err)
+		}
+	}
 	list.Accounts[0], list.Accounts[1] = list.Accounts[1], list.Accounts[0]
-	if err := s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
-	}
-	list, err = s.loadClaudeAccounts()
-	if err != nil {
-		t.Fatal(err)
-	}
+	roundTrip()
 	if list.Accounts[0].Number != 2 || list.Accounts[1].Number != 1 {
 		t.Fatal("reorder changed an account number")
 	}
 	list.Accounts = list.Accounts[1:]
-	if err := s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
-	}
-	list, err = s.loadClaudeAccounts()
-	if err != nil {
-		t.Fatal(err)
-	}
+	roundTrip()
 	list.Accounts = append(list.Accounts, claudeAccount{ID: c})
-	if err := s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
+	roundTrip()
+	if err := s.saveClaudeAccounts(list); !errors.Is(err, errEnvironmentShared) {
+		t.Fatal("saved a shared registry", err)
 	}
-	list, err = s.loadClaudeAccounts()
-	if err != nil {
-		t.Fatal(err)
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("legacy registry changed on refusal", err)
 	}
 	if list.find(c).Number != 3 || list.find(a).Number != 1 {
 		t.Fatal("new account reused a retired number")
@@ -333,9 +363,8 @@ func TestClaudeAccountDeletionGuardsCleanupAndNoResurrection(t *testing.T) {
 	list := claudeAccountList{
 		Accounts: []claudeAccount{
 			{ID: bound, Source: "managed", Label: "工作", Status: "ready", Enabled: true, Email: emailA, Organization: orgA, DesktopInstanceID: desktop, DesktopStatus: "ready"},
-			{ID: defaultID, Source: "default", Label: emailB, Status: "ready", Enabled: true, Email: emailB, Organization: orgB},
 		},
-		DesktopLabels:    map[string]string{desktop: "工作桌面", "default": "主桌面"},
+		DefaultDesktopRemoved: true, DesktopLabels: map[string]string{desktop: "工作桌面"},
 		DesktopRedirects: map[string]string{redirectOld: desktop},
 	}
 	if err := s.saveClaudeAccounts(list); err != nil {
@@ -378,7 +407,7 @@ func TestClaudeAccountDeletionGuardsCleanupAndNoResurrection(t *testing.T) {
 	delete(s.mobileCLI.active, "turn-1")
 	s.mobileCLI.mu.Unlock()
 
-	// Deleting bound account cleans desktop label/redirect, preserves default label & LastNumber, and bumps catalog revision.
+	// Deleting bound account cleans desktop label/redirect, restores the sole default Desktop and preserves LastNumber, and bumps catalog revision.
 	beforeRev := s.desktopCatalogRevision.Load()
 	deleteReq(bound, http.StatusOK)
 	// Idempotent second delete succeeds.
@@ -390,20 +419,34 @@ func TestClaudeAccountDeletionGuardsCleanupAndNoResurrection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.find(bound) != nil || len(stored.Accounts) != 1 || stored.LastNumber != 2 {
+	if stored.find(bound) != nil || len(stored.Accounts) != 0 || stored.LastNumber != 1 || !stored.hasDefaultDesktop() {
 		t.Fatalf("unexpected accounts after bound delete: %+v", stored)
 	}
-	if stored.DesktopLabels[desktop] != "" || stored.DesktopLabels["default"] != "主桌面" || len(stored.DesktopRedirects) != 0 {
+	if stored.DesktopLabels[desktop] != "" || len(stored.DesktopRedirects) != 0 {
 		t.Fatalf("unexpected desktop metadata after account delete: %+v", stored)
 	}
 
+	if len(stored.DismissedDefaults) != 1 || stored.DismissedDefaults[0] != claudeIdentityHash(emailA, orgA) {
+		t.Fatal("deleted account lost its pin")
+	}
+	defaultList := claudeAccountList{Accounts: []claudeAccount{{ID: defaultID, Source: "default", Label: emailB, Status: "ready", Enabled: true, Email: emailB, Organization: orgB}}, DesktopLabels: map[string]string{"default": "主桌面"}}
+	if err := s.saveClaudeAccounts(defaultList); !errors.Is(err, errEnvironmentIdentity) {
+		t.Fatal("deletion freed this profile for a different account", err)
+	}
+	if got, err := s.loadClaudeAccounts(); err != nil || len(got.Accounts) != 0 || !got.OwnerPinned || len(got.DismissedDefaults) != 1 || got.DismissedDefaults[0] != claudeIdentityHash(emailA, orgA) {
+		t.Fatal("changed original profile after denied reassignment", err)
+	}
+	s = testServer(t)
+	if err := s.saveClaudeAccounts(defaultList); err != nil {
+		t.Fatal(err)
+	}
 	// Deleting a default-sourced account dismisses passive rediscovery from ~/.claude.
 	deleteReq(defaultID, http.StatusOK)
 	stored, err = s.loadClaudeAccounts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(stored.Accounts) != 0 {
+	if len(stored.Accounts) != 0 || stored.DesktopLabels["default"] != "主桌面" {
 		t.Fatalf("expected empty account list: %+v", stored)
 	}
 	reading := claudeGuestSnapshot{LoggedIn: true, Email: emailB, Organization: orgB}
@@ -413,16 +456,16 @@ func TestClaudeAccountDeletionGuardsCleanupAndNoResurrection(t *testing.T) {
 	if len(stored.Accounts) != 0 {
 		t.Fatalf("deleted default account must not resurrect on passive discovery: %+v", stored.Accounts)
 	}
-	// Explicit re-login (e.g. Desktop bind or adding account) clears dismissal and adds cleanly.
-	pendingDesktop, err := stored.createDesktop("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	changed, _, _ := stored.bindDesktop(pendingDesktop.ID, reading)
+
+	// Explicitly log the same subject back in on the original Desktop.
+	changed, _, _ := stored.bindDesktop("default", reading)
 	if !changed || len(stored.Accounts) != 1 || stored.Accounts[0].Email != emailB {
 		t.Fatalf("explicit login must re-add previously deleted account: %+v", stored)
 	}
-	if len(stored.DismissedDefaults) != 1 || stored.DismissedDefaults[0] != claudeIdentityHash(emailA, orgA) {
+	if err := s.saveClaudeAccounts(stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored.DismissedDefaults) != 0 {
 		t.Fatalf("explicit login must undismiss only its own subject: %+v", stored.DismissedDefaults)
 	}
 }

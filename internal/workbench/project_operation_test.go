@@ -73,6 +73,7 @@ func TestProjectDirectoryWaitPreservesAuthorization(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := testServer(t)
 		s.ready = true
+		s.rememberDesktopFileOwner(testBrowserFileID, "default")
 		stopMonitor := holdProjectNetworkMonitor(t, s)
 		defer stopMonitor()
 		done := startProjectOperationRequest(t, s, context.Background(), "/api/input/files/directory", map[string]string{

@@ -67,14 +67,13 @@ func (list *claudeAccountList) hasDefaultDesktop() bool {
 	return !list.DefaultDesktopRemoved && list.DesktopRedirects["default"] == ""
 }
 
-// A record that cannot be read leaves the decision to the start job, which
-// reports the read error itself.
+// An unreadable or quarantined registry cannot authorize a viewer.
 func (s *Server) hasDefaultDesktop() bool {
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	list, err := s.loadClaudeAccounts()
 	m.mu.Unlock()
-	return err != nil || list.hasDefaultDesktop()
+	return err == nil && list.hasDefaultDesktop()
 }
 
 func (list *claudeAccountList) hasDesktop(id string) bool {
@@ -241,6 +240,10 @@ func (s *Server) restoreDefaultDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !list.hasDefaultDesktop() {
+		if list.desktopCount() != 0 {
+			http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
+			return
+		}
 		if err := s.changeAccountDesktop(s.operationContext(), "default", claudeAccount{}, "restore-default"); err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -276,6 +279,12 @@ func (s *Server) newAccountDesktop(w http.ResponseWriter, r *http.Request) {
 	list, err := s.loadClaudeAccounts()
 	if err != nil {
 		requestError(w, err)
+		return
+	}
+	// A previous client may ask to reopen the existing desktop. Never
+	// allocate a new directory in an already occupied environment.
+	if input.AccountID == "" || list.find(input.AccountID) == nil || list.find(input.AccountID).DesktopInstanceID == "" {
+		http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
 		return
 	}
 	entry, err := list.createDesktop(input.AccountID)
@@ -529,9 +538,6 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	list, err := s.loadClaudeAccounts()
-	if err == nil && list.migrateDesktopInstances(observed) {
-		err = s.saveClaudeAccounts(list)
-	}
 	m.mu.Unlock()
 	if err != nil {
 		return err
@@ -543,6 +549,22 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 	sort.Strings(ids)
 	for _, id := range ids {
 		v := observed[id]
+		// Old controllers can leave a second service behind. Stop it
+		// before reading its identity into this registry, even at login.
+		if v.Running && !list.hasDesktop(id) {
+			reason := errEnvironmentShared
+			if v.Identity != nil {
+				if mismatch := s.checkEnvironmentSubject(v.Identity.subject(), false); mismatch != nil {
+					reason = mismatch
+				}
+			}
+			stopErr := s.stopDesktopInstance(ctx, id)
+			if stopErr == nil {
+				v.Running = false
+				observed[id] = v
+			}
+			return errors.Join(reason, stopErr)
+		}
 		if !v.Running || v.Identity == nil {
 			continue
 		}
@@ -619,6 +641,11 @@ func (s *Server) stopDesktopInstance(ctx context.Context, id string) error {
 }
 
 func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := s.soleEnvironmentDesktop(); err != nil {
+		jsonReply(w, map[string]any{"single_desktop": true, "legacy_conflict": true, "supported": false, "accounts": []desktopEntry{}, "instances": []desktopEntry{}, "default_removed": true})
+		return
+	}
 	supported := s.accountDesktopsSupported()
 	observed := map[string]desktopObservation{}
 	if supported && s.vmRunning() {
@@ -659,7 +686,7 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		accounts = append(accounts, e)
 	}
 	instances := list.desktopInstances(observed)
-	jsonReply(w, map[string]any{"supported": supported, "accounts": accounts, "instances": instances, "redirects": list.DesktopRedirects, "default_removed": list.DefaultDesktopRemoved})
+	jsonReply(w, map[string]any{"single_desktop": true, "supported": supported, "accounts": accounts, "instances": instances, "redirects": list.DesktopRedirects, "default_removed": list.DefaultDesktopRemoved})
 }
 
 // desktopInstances serves both the workbench and the picker. Listing a

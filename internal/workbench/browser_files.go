@@ -216,6 +216,10 @@ func (s *Server) guestDownloadInfo(ctx context.Context, token, id string) (brows
 }
 
 func (s *Server) browserDownload(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.soleEnvironmentDesktop(); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if action := r.PathValue("action"); action != "" && action != "content" {
 		http.NotFound(w, r)
 		return

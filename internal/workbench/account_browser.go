@@ -31,6 +31,10 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "此环境尚未支持账号浏览器", http.StatusNotImplemented)
 		return
 	}
+	if allowed, err := s.soleEnvironmentDesktop(); err != nil || allowed == "default" || input.AccountID == "" {
+		http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
+		return
+	}
 	if !s.op.TryLock() {
 		http.Error(w, "环境正在处理其他操作，请稍后重试", http.StatusConflict)
 		return

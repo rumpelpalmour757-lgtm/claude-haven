@@ -172,7 +172,11 @@ func (s *Server) desktopFileOpenAction(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
-	desktopID := s.desktopFileOwner(input.ID)
+	desktopID, err := s.desktopFileOwner(input.ID, "")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	body, _ := json.Marshal(input)
 	result, err := s.guestFilesForDesktop(ctx, desktopID, "desktop", "POST", "/open-"+input.Stage, bytes.NewReader(body), "")
 	if err != nil {
@@ -185,6 +189,10 @@ func (s *Server) desktopFileOpenAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if result["handled"] == true {
 		jsonReply(w, desktopFileOpen{Handled: true})
+		return
+	}
+	if err = s.allowEnvironmentDesktop(desktopID); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	claim, err := s.desktopRevealClaim(input.ID, result)

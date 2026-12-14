@@ -213,7 +213,7 @@ func TestAccountEnvironmentBrokenOrRestored(t *testing.T) {
 	}
 }
 
-func TestAccountEnvironmentLegacyUntouched(t *testing.T) {
+func TestAccountEnvironmentLegacyQuarantined(t *testing.T) {
 	s := testServer(t)
 	list, _ := s.loadClaudeAccounts()
 	for _, name := range []string{"a", "b"} {
@@ -221,12 +221,29 @@ func TestAccountEnvironmentLegacyUntouched(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.saveClaudeAccounts(list); err != nil {
+	// Seed an actual pre-policy registry. Never use the current save routine
+	// to manufacture a forbidden legacy state.
+	path := filepath.Join(s.profile, "claude-accounts.json")
+	if err := writePrivate(path, list); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := s.loadClaudeAccounts()
-	if err != nil || len(restored.Accounts) != 2 || restored.Scheduling.SwitchPolicy != "ask" {
-		t.Fatal("changed legacy", err)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := s.loadClaudeAccounts(); !errors.Is(err, errEnvironmentShared) || len(restored.Accounts) != 0 {
+		t.Fatal("exposed a shared registry", err)
+	}
+	if err := s.saveClaudeAccounts(list); !errors.Is(err, errEnvironmentShared) {
+		t.Fatal("accepted second account", err)
+	}
+	checkQuarantinedProfile(t, s)
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("legacy account list was changed", err)
+	}
+	if _, err := os.Lstat(filepath.Join(s.profile, "account-owner.json")); !os.IsNotExist(err) {
+		t.Fatal("arbitrarily chose an owner", err)
 	}
 }
 

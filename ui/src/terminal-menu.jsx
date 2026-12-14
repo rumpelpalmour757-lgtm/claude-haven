@@ -115,10 +115,10 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
           <option value="login">{tr("在此终端登录")}</option>
         </InlineSelect>
       </label>
-      <label className="check-line"><input type="checkbox" checked={handoff} disabled={busy}
-        onChange={e => { manualHandoff.current = true; setHandoff(e.target.checked); }} />{tr("额度用尽后自动接续")}</label>
-      {handoff && <small>{tr(handoffNote)}</small>}
-      <button className="primary" disabled={busy || (autoDisabled && account === "auto")} onClick={() => onSelect("claude", account, handoff)}>{tr("创建 Claude Code 终端")}</button>
+      {!profiles.singleDesktop && <label className="check-line"><input type="checkbox" checked={handoff} disabled={busy}
+        onChange={e => { manualHandoff.current = true; setHandoff(e.target.checked); }} />{tr("额度用尽后自动接续")}</label>}
+      {!profiles.singleDesktop && handoff && <small>{tr(handoffNote)}</small>}
+      <button className="primary" disabled={busy || (autoDisabled && account === "auto")} onClick={() => onSelect("claude", account, !profiles.singleDesktop && handoff)}>{tr("创建 Claude Code 终端")}</button>
     </div>;
   }
   return (
@@ -130,7 +130,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       <button role="menuitem" disabled={busy || atLimit} onClick={() => onSelect("shell")}>
         <TerminalSquare size={16} />{tr("普通终端")}
       </button>
-      <button role="menuitem" disabled={busy || atLimit} onClick={configureCode}>
+      <button role="menuitem" disabled={busy || atLimit || profiles.legacyConflict} onClick={configureCode}>
         <AgentIcon />{tr("Claude 终端")}
       </button>
     </div>

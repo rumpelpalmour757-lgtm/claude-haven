@@ -13,7 +13,7 @@ import (
 var (
 	errEnvironmentIdentity = errors.New("此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境")
 	errEnvironmentDamaged  = errors.New("账号环境记录缺失或不匹配，请检查原环境，未切换到其他账号")
-	errEnvironmentShared   = errors.New("独立环境只允许一个账号，不能新建第二个账号或跨账号接续")
+	errEnvironmentShared   = errors.New("每个环境只能使用一个账号和一个 Desktop。请从本机主窗口打开「独立账号环境」，原数据已保留。")
 )
 
 type environmentOwner struct {
@@ -22,7 +22,7 @@ type environmentOwner struct {
 }
 
 // Check the manifest on disk rather than trusting names, browser state, or
-// shell environment flags. Legacy and explicit custom profiles are untouched.
+// shell environment flags. Ordinary profiles have no launcher manifest.
 func environmentManifest(profile string) error {
 	if !cage.IsAccountEnvironment(profile) {
 		return nil
@@ -71,9 +71,6 @@ func environmentManifest(profile string) error {
 // Keep the owner separate from the editable account list, so removing a card
 // or cancelling a login never turns a populated VM into a new account's VM.
 func (s *Server) checkEnvironmentSubject(subject string, bind bool) error {
-	if !cage.IsAccountEnvironment(s.profile) {
-		return nil
-	}
 	if err := environmentManifest(s.profile); err != nil {
 		return err
 	}
@@ -111,10 +108,9 @@ func singleEnvironmentSlot(accounts int, login, desktop bool) bool {
 }
 
 func (s *Server) checkEnvironmentAccounts(list *claudeAccountList, save bool) error {
-	if !cage.IsAccountEnvironment(s.profile) {
-		return nil
-	}
-	if !singleEnvironmentSlot(len(list.Accounts), list.PendingLogin != "", list.PendingDesktop != "") || list.Scheduling.SwitchPolicy == "allow" {
+	// Count the implicit default too. A blank pending account is still a
+	// second desktop when the default is present, even before anyone logs in.
+	if list.desktopCount() > 1 || !singleEnvironmentSlot(len(list.Accounts), list.PendingLogin != "", list.PendingDesktop != "") || list.Scheduling.SwitchPolicy == "allow" {
 		return errEnvironmentShared
 	}
 	list.Scheduling.SwitchPolicy = "wait"
@@ -128,11 +124,95 @@ func (s *Server) checkEnvironmentAccounts(list *claudeAccountList, save bool) er
 		if subject == "" && !account.browserDraft() {
 			return errEnvironmentIdentity
 		}
-		if !save && subject != "" {
-			if _, err := os.Lstat(filepath.Join(s.profile, "account-owner.json")); err != nil {
+	}
+	// A removed account must not make an old profile available to a new
+	// identity. Do not guess between conflicting historical records.
+	for _, previous := range list.DismissedDefaults {
+		if subject != "" && subject != previous {
+			return errEnvironmentShared
+		}
+		subject = previous
+	}
+	// Only a pre-policy main profile with one unambiguous identity can
+	// acquire its initial pin. Never recreate a missing independent pin.
+	if list.OwnerPinned || !save && subject != "" {
+		if _, err := os.Lstat(filepath.Join(s.profile, "account-owner.json")); err != nil {
+			if !os.IsNotExist(err) || list.OwnerPinned || cage.IsAccountEnvironment(s.profile) {
 				return errEnvironmentDamaged
 			}
+			return s.checkEnvironmentSubject(subject, true)
 		}
 	}
-	return s.checkEnvironmentSubject(subject, save)
+	if err := s.checkEnvironmentSubject(subject, save); err != nil {
+		return err
+	}
+	if save && subject != "" {
+		list.OwnerPinned = true
+	}
+	return nil
+}
+
+// May be called before boot or without a running guest. No caller-supplied
+// desktop ID can widen this selection. Never call with claudeAccounts.mu held.
+func (s *Server) soleEnvironmentDesktop() (string, error) {
+	s.claudeAccounts.mu.Lock()
+	defer s.claudeAccounts.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return "", err
+	}
+	if list.hasDefaultDesktop() {
+		return "default", nil
+	}
+	if list.PendingDesktop != "" {
+		return list.PendingDesktop, nil
+	}
+	if len(list.Accounts) == 1 && validClaudeID(list.Accounts[0].DesktopInstanceID) {
+		return list.Accounts[0].DesktopInstanceID, nil
+	}
+	return "", errEnvironmentShared
+}
+
+func (s *Server) allowEnvironmentDesktop(id string) error {
+	allowed, err := s.soleEnvironmentDesktop()
+	if err != nil {
+		return err
+	}
+	if id != allowed {
+		return errEnvironmentShared
+	}
+	return nil
+}
+
+// A saved terminal may have been created before this profile was pinned.
+// Check it before returning a live PTY, mounting a project or importing history.
+func (s *Server) checkEnvironmentResume(record *mobileRecord) error {
+	if record.ResumeTranscript != "" || record.Switch != nil && record.Switch.Phase != "completed" {
+		return errEnvironmentShared
+	}
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return err
+	}
+	sel := record.Account
+	if sel.ID == "" {
+		if sel.GuestID != "" && sel.GuestID != "default" {
+			return errEnvironmentIdentity
+		}
+		if sel.Subject == "" {
+			return nil
+		}
+		if a := list.bySubject(sel.Subject); a == nil {
+			return errEnvironmentIdentity
+		}
+		return s.checkEnvironmentSubject(sel.Subject, false)
+	}
+	a := list.find(sel.ID)
+	if a == nil || sel.Subject == "" || sel.Subject != a.subject() || sel.GuestID != a.guestID() && sel.GuestID != "default" {
+		return errEnvironmentIdentity
+	}
+	return nil
 }

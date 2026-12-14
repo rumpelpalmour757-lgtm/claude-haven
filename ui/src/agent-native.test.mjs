@@ -233,3 +233,16 @@ test("consumer uses long-poll wait parameter and backs off only when server retu
   assert.equal(delays[1], 750);
   consumer.stop();
 });
+
+test("agents cannot inspect, open or manage local account environments", async () => {
+  const calls = [];
+  for (const mode of ["local", "remote"]) {
+    for (const action of ["listAccountEnvironments", "openAccountEnvironment", "accountEnvironments"]) {
+      await assert.rejects(executeAgentNative({
+        connection_id: context.connection_id,
+        request: { action, id: "test-only-handle" },
+      }, { getContext: () => ({ ...context, mode }), native: (...args) => calls.push(args) }), /仅限本机窗口/);
+    }
+  }
+  assert.deepEqual(calls, []);
+});

@@ -161,3 +161,5 @@
 .account-browser-heading {display:grid;gap:3px;min-width:0;}
 .account-browser-heading small {color:var(--muted);font-weight:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .account-browser-actions {display:flex;flex-wrap:wrap;gap:4px;margin-inline-start:auto;}
+.desktop-access-note {margin:4px 10px 8px;line-height:1.5;color:var(--muted);font-size:.84rem;overflow-wrap:anywhere;}
+.desktop-access-note[role="alert"] {color:var(--danger);}

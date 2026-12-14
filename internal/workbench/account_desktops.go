@@ -71,7 +71,7 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	if list.desktopOwner(id) == nil && list.PendingDesktop != id && (list.find(id) == nil || list.DesktopRedirects[id] != "") {
+	if !list.hasDesktop(id) {
 		http.NotFound(w, r)
 		return
 	}
@@ -124,14 +124,6 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		selected := current.desktopOwner(id)
-		// Older callers can launch an existing account by its registry ID.
-		if selected == nil && current.PendingDesktop != id && current.DesktopRedirects[id] == "" {
-			if a := current.find(id); a != nil && a.DesktopInstanceID == "" && action == "start" {
-				a.DesktopInstanceID = id
-				err = s.saveClaudeAccounts(current)
-				selected = a
-			}
-		}
 		var owner claudeAccount
 		if selected != nil {
 			owner = *selected
@@ -189,6 +181,11 @@ case $display in ''|*[!0-9]*) exit 1 ;; esac
 }
 
 func (s *Server) changeAccountDesktop(parent context.Context, instance string, account claudeAccount, action string) error {
+	if action == "start" || action == "browser" {
+		if err := s.allowEnvironmentDesktop(instance); err != nil {
+			return err
+		}
+	}
 	if s.desktopAction != nil {
 		return s.desktopAction(parent, instance, account, action)
 	}

@@ -21,6 +21,8 @@ func TestAccountEnvironmentFirstReservations(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			// Only the historical numbered-only layout has a spare slot.
+			list.DefaultDesktopRemoved = true
 			if _, err = list.createDesktop(""); err != nil {
 				return err
 			}
@@ -115,7 +117,7 @@ func TestAccountEnvironmentSlotProperty(t *testing.T) {
 			if mask&8 != 0 && count > 0 {
 				list.Accounts[0].HandoffGroup = "group"
 			}
-			allowed := count+(mask&1)+((mask>>1)&1) <= 1 && mask&4 == 0 && (count == 0 || mask&8 == 0)
+			allowed := count+(mask&1)+((mask>>1)&1) <= 1 && mask&2 == 0 && mask&4 == 0 && (count == 0 || mask&8 == 0)
 			err := s.checkEnvironmentAccounts(&list, mask&16 != 0)
 			if (err == nil) != allowed || (allowed && list.Scheduling.SwitchPolicy != "wait") || (!allowed && !errors.Is(err, errEnvironmentShared)) {
 				t.Fatalf("count %d mask %05b error %v", count, mask, err)

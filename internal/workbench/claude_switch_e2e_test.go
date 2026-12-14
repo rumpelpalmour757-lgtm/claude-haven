@@ -85,7 +85,7 @@ func testClaudeAccountSwitchThroughSharedSession(t *testing.T, automatic bool) {
 	memory := filepath.Join(home, ".claude/projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(project, "-"), "memory")
 	_ = os.MkdirAll(memory, 0700)
 	_ = os.WriteFile(filepath.Join(memory, "MEMORY.md"), []byte("PROJECT_SHARED_MEMORY"), 0600)
-	list := claudeAccountList{Scheduling: claudeScheduling{Mode: "sequential", SwitchPolicy: "ask"}}
+	list := claudeAccountList{Scheduling: claudeScheduling{Mode: "sequential", SwitchPolicy: "wait"}}
 	features := map[string]bool{}
 	if data, err := os.ReadFile(os.Getenv("CAGE_TEST_CHANNEL_FEATURES")); err == nil {
 		_ = json.Unmarshal(data, &features)
@@ -93,9 +93,11 @@ func testClaudeAccountSwitchThroughSharedSession(t *testing.T, automatic bool) {
 	if err := writePrivate(filepath.Join(home, ".claude.json"), map[string]any{"hasCompletedOnboarding": true, "cachedGrowthBookFeatures": features, "cachedGrowthBookFeaturesAt": time.Now().UnixMilli()}); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{strings.Repeat("a", 24), strings.Repeat("b", 24)} {
+	sourceAccountID, targetAccountID := strings.Repeat("a", 24), strings.Repeat("b", 24)
+	{
+		id := sourceAccountID
 		email := id[:1] + "@example.invalid"
-		list.Accounts = append(list.Accounts, claudeAccount{ID: id, Label: id[:1], Email: email, Enabled: true, Status: "ready", HandoffGroup: "test"})
+		list.Accounts = append(list.Accounts, claudeAccount{ID: id, Label: id[:1], Email: email, Enabled: true, Status: "ready"})
 		config := filepath.Join(home, ".local/share/workbench/claude-accounts", id, "config")
 		if err := writePrivate(filepath.Join(config, ".claude.json"), map[string]any{"hasCompletedOnboarding": true, "cachedGrowthBookFeatures": features, "cachedGrowthBookFeaturesAt": time.Now().UnixMilli(), "oauthAccount": map[string]string{"accountUuid": uuid.NewString(), "emailAddress": email}, "projects": map[string]any{project: map[string]bool{"hasTrustDialogAccepted": true}}}); err != nil {
 			t.Fatal(err)
@@ -165,7 +167,13 @@ func testClaudeAccountSwitchThroughSharedSession(t *testing.T, automatic bool) {
 	body := map[string]any{"id": id, "workspace": project}
 	if automatic {
 		path = "/api/terminals"
-		body = map[string]any{"kind": "claude", "workspace": project, "claude_account_id": list.Accounts[0].ID, "auto_handoff": true}
+		body = map[string]any{"kind": "claude", "workspace": project, "claude_account_id": sourceAccountID, "auto_handoff": true}
+		invalid, _ := json.Marshal(body)
+		denied := request(s, "POST", path, s.origin, string(invalid), true)
+		if denied.Code < 400 || denied.Code >= 500 || !strings.Contains(denied.Body.String(), errEnvironmentShared.Error()) || len(s.terminals.snapshot()) != 0 {
+			t.Fatal("automatic switch enabled at session startup", denied.Code, denied.Body.String())
+		}
+		body["auto_handoff"] = false
 	}
 	data, _ := json.Marshal(body)
 	response := request(s, "POST", path, s.origin, string(data), true)
@@ -221,13 +229,12 @@ func testClaudeAccountSwitchThroughSharedSession(t *testing.T, automatic bool) {
 	sourceID := record.CLIID
 	m.mu.Unlock()
 	switchID := uuid.NewString()
-	input := claudeSwitchInput{Action: "switch", RequestID: switchID, SourceID: sourceID, Target: list.Accounts[1].ID, Confirm: true}
+	input := claudeSwitchInput{Action: "switch", RequestID: switchID, SourceID: sourceID, Target: targetAccountID, Confirm: true}
 	raw, _ := json.Marshal(input)
 	if automatic {
-		// The real channel's StopFailure observation and a known exhausted
-		// quota are both required before the same production handoff can run.
-		if record.SwitchPolicy != "allow" {
-			t.Fatal("startup did not persist automatic handoff", record.SwitchPolicy)
+		// An exhausted rate limit must never trigger an account transfer.
+		if record.SwitchPolicy != "wait" {
+			t.Fatal("unsafe startup policy", record.SwitchPolicy)
 		}
 		statePath := filepath.Join(home, ".local/share/workbench/cli-channels", record.Connection, "state.json")
 		data, err := os.ReadFile(statePath)
@@ -253,28 +260,19 @@ func testClaudeAccountSwitchThroughSharedSession(t *testing.T, automatic bool) {
 		m.mu.Lock()
 		latest, err := m.record(s.profile, id)
 		m.mu.Unlock()
-		if err != nil || latest.Switch == nil {
-			t.Fatalf("automatic handoff did not start: %v", err)
+		if err != nil || latest.Switch != nil || latest.Account.ID != sourceAccountID || latest.CLIID != sourceID {
+			t.Fatalf("automatic transfer changed owner: %+v %v", latest, err)
 		}
-		input.RequestID = latest.Switch.ID
-		raw, _ = json.Marshal(input)
 	}
 	response = request(s, "POST", "/api/cli/sessions/"+id+"/account", s.origin, string(raw), true)
-	if response.Code == 409 && strings.Contains(response.Body.String(), "原进程尚未退出") {
-		// Shutdown can wait for a last hook. Reuse the same durable operation;
-		// the retry must never create a second source or target execution.
-		response = request(s, "POST", "/api/cli/sessions/"+id+"/account", s.origin, string(raw), true)
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), errEnvironmentShared.Error()) {
+		t.Fatal("manual transfer not blocked", response.Code, response.Body.String())
 	}
-	if response.Code != 200 {
-		t.Fatal(response.Code, response.Body.String())
+	view = wait(func(v mobileSession) bool { return v.CanSend != nil && *v.CanSend })
+	if len(view.Turns) != 1 || view.AccountID != sourceAccountID || view.AccountSwitch != nil {
+		t.Fatalf("history or binding changed after refusal: %#v", view)
 	}
-	view = wait(func(v mobileSession) bool {
-		return v.CanSend != nil && *v.CanSend && v.AccountSwitch != nil && v.AccountSwitch.Phase == "completed"
-	})
-	if len(view.Turns) != 1 || view.AccountID != list.Accounts[1].ID {
-		t.Fatalf("history or binding changed incorrectly: %#v", view)
-	}
-	// Replay an acknowledged pre-switch request through the new account channel.
+	// Replay still deduplicates in the original channel, with no second execution.
 	call("POST", "/messages", map[string]string{"request_id": messageID, "text": "initial mobile prompt"})
 	call("POST", "/messages", map[string]string{"request_id": uuid.NewString(), "text": "follow-up"})
 	view = wait(func(v mobileSession) bool { return len(v.Turns) == 2 && v.Turns[1].Text == "isolated continuation" })
@@ -283,8 +281,11 @@ func testClaudeAccountSwitchThroughSharedSession(t *testing.T, automatic bool) {
 		t.Fatal("completed work lost or history not resumed")
 	}
 	response = request(s, "POST", "/api/cli/sessions/"+id+"/account", s.origin, string(raw), true)
-	if response.Code != 200 || len(s.terminals.snapshot()) != 1 {
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), errEnvironmentShared.Error()) || len(s.terminals.snapshot()) != 1 || view.AccountID != sourceAccountID || view.AccountSwitch != nil {
 		t.Fatal("replayed switch created another execution", response.Code)
 	}
-	t.Log("shared session switched A to B through authenticated desktop/mobile routes, retained tool history, and deduplicated original message and switch")
+	if _, err := os.Stat(filepath.Join(home, ".local/share/workbench/claude-accounts", targetAccountID)); !os.IsNotExist(err) {
+		t.Fatal("target account data appeared after rejected switch", err)
+	}
+	t.Log("manual and automatic transfer blocked while the source retained history and deduplicated the acknowledged message")
 }

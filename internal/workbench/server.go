@@ -923,6 +923,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	view := map[string]any{
 		"account_desktops_supported": s.accountDesktopsSupported(),
+		"single_desktop":             true,
 		"desktop_catalog_revision":   s.desktopCatalogRevision.Load(),
 		"projects":                   projects, "project_groups": groups, "ready": s.ready, "vm_running": running,
 		"workspace": s.workspaceLocked(), "environment_directory": s.environmentDir(),
@@ -1128,6 +1129,10 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.soleEnvironmentDesktop(); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if requestInitiator(r) == jobInitiatorAgent && s.desktopOnboardingActive() {
 		w.Header().Set("X-Cage-Recovery", agentInitializationRecovery)
 		http.Error(w, "桌面端正在进行首次引导，请先在 Cage 窗口完成引导；如需由 Agent 继续，请先调用 initialization.set 并传入 {\"action\":\"release\"}", http.StatusConflict)

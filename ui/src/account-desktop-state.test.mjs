@@ -7,6 +7,7 @@ import {
   addDesktopBeside,
   canDeleteDesktop,
   claudeDesktopUpdateEventAction,
+  desktopAccess,
   desktopClipboardState,
   desktopMergeNoticeTarget,
   desktopTitle,
@@ -293,4 +294,22 @@ test("claudeDesktopUpdateEventAction deduplicates prompts and respects active jo
   assert.equal(claudeDesktopUpdateEventAction({ job: { running: true, kind: "claude-desktop-update" }, dialogOpen: false, prompting: false }), "ignore");
   assert.equal(claudeDesktopUpdateEventAction({ job: { running: true, kind: "claude-desktop-install" }, dialogOpen: false, prompting: false }), "ignore");
   assert.equal(claudeDesktopUpdateEventAction({ job: { running: true, kind: "environment-tools" }, dialogOpen: false, prompting: false }), "busy");
+});
+
+test("a single-desktop controller never falls back to shared desktop actions", () => {
+  const strict = { supported: true, single_desktop: true, instances: [defaultDesktop] };
+  assert.deepEqual(desktopAccess(strict), {singleDesktop:true, conflict:false, blocked:false});
+  assert.equal(desktopAccess({ ...strict, instances:[instanceA], default_removed:true }).blocked, false);
+  for (const pending of [null, {}, { instances:[instanceA] }, { ...strict, instances:[] }]) {
+    assert.equal(desktopAccess(pending, true).blocked, true);
+  }
+  for (const invalid of [
+    { ...strict, legacy_conflict:true },
+    { ...strict, instances:[defaultDesktop, instanceA] },
+    { ...strict, accounts:[instanceA, instanceB] },
+    { legacy_conflict:true },
+  ]) {
+    assert.deepEqual(desktopAccess(invalid), {singleDesktop:true, conflict:true, blocked:true});
+  }
+  assert.equal(desktopAccess({ supported:true, instances:[defaultDesktop, instanceA] }).singleDesktop, false);
 });

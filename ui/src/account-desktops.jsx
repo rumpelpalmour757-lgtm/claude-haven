@@ -4,7 +4,6 @@ import {
   ChevronRight,
   ChevronUp,
   Monitor,
-  ListFilter,
   Columns2,
   Pencil,
   Power,
@@ -13,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import RFB from "../.generated/novnc/core/rfb.js";
-import { DesktopPicker } from "./desktop-picker/Dialog";
+import { AccountEnvironmentRows } from "./account-environments";
 import { InlineSelect } from "./inline-select";
 import { api, native, nativeAvailable } from "./api";
 import { AccountIconNumber } from "./agent-icon";
@@ -33,6 +32,7 @@ import {
   activeDesktopPaneID,
   addDesktopBeside,
   canDeleteDesktop,
+  desktopAccess,
   desktopClipboardState,
   desktopMergeNoticeTarget,
   desktopTitle as title,
@@ -112,9 +112,10 @@ function DesktopCreateForm({ catalog, accountID, onAccountChange, disabled, pend
   );
 }
 
-export function useAccountDesktops(onShow, onHide, notify, confirm, visible, revision, onDefaultRemoved, preload = false) {
+export function useAccountDesktops(onShow, onHide, notify, confirm, visible, revision, onDefaultRemoved, preload = false, singleDesktop = false) {
   const [expanded, setExpanded] = useState(false);
   const [catalog, setCatalog] = useState(null);
+  const access = desktopAccess(catalog, singleDesktop);
   const [panes, setPanes] = useState([]);
   const [pending, setPending] = useState("");
   const lock = useRef(false);
@@ -146,6 +147,11 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       }
       previousDefaultRedirect.current = nextDefaultRedirect;
       setCatalog(next);
+      if (desktopAccess(next, singleDesktop).blocked) {
+        if (visibleRef.current) onHideRef.current?.();
+        setPanes([]);
+        return next;
+      }
       if (Boolean(visibleRef.current) && !panesRef.current.some((pane) => pane.id !== "default") && next?.default_removed) {
         onDefaultRemovedRef.current?.();
         onHideRef.current?.();
@@ -155,7 +161,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     } catch (e) {
       if (g === generation.current && !silent && !(background && e.status === 409)) notifyRef.current(e.message);
     }
-  }, []);
+  }, [singleDesktop]);
   // Guest login and window lifecycle events advance the revision in the
   // normal workbench status response. Idle panes need no extra SSH polling.
   useEffect(() => {
@@ -166,6 +172,8 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     document.getElementById("desktop-pane-" + id)?.querySelector("canvas")?.focus());
   async function act(account, action, beside = false, create = false, anchor = null) {
     if (lock.current) return;
+    if (access.singleDesktop && action !== "stop" &&
+        (access.blocked || beside || create || catalog?.instances?.[0]?.id !== account.id)) return;
     lock.current = true;
     try {
       if (
@@ -299,6 +307,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     return Boolean(confirmed);
   }
   return {
+    ...access,
     expanded,
     catalog,
     panes,
@@ -308,13 +317,6 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     restoreDefault,
     remove,
     refresh,
-    showPicked: (item) => {
-      ++generation.current;
-      setPanes(item.id === "default" ? [] : [{ ...item, running: true }]);
-      onShow();
-      focus(item.id);
-      void refresh(true, true);
-    },
     hidePane: (id) => setPanes((old) => old.filter((pane) => pane.id !== id)),
     clear: () => setPanes([]),
     expand: () => setExpanded(true),
@@ -328,17 +330,12 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
   const tr = useTranslation();
   const { catalog, expanded, panes, pending } = model;
   const [creating, setCreating] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const picker = picking && <DesktopPicker current={selected ? model.activeID : null}
-    onPick={model.showPicked} onDismiss={() => setPicking(false)} />;
-  const pickerLabel = tr("切换") + " Desktop";
-  const showPicker = () => { setCreating(false); setPicking(true); };
   const [accountID, setAccountID] = useState("");
   const instances = catalog?.instances ?? catalog?.accounts ?? [];
-  const multiMode = isMultiDesktopMode(catalog);
+  const multiMode = !model.singleDesktop && isMultiDesktopMode(catalog);
   const showDefault = hasDefaultDesktop(catalog);
   const showDelete = canDeleteDesktop(catalog);
-  const canCreate = catalog ? Boolean(catalog.supported && Array.isArray(catalog.instances)) : true;
+  const canCreate = !model.singleDesktop && Boolean(catalog?.supported && Array.isArray(catalog.instances));
   const original = instances.find((a) => a.id === "default");
   const defaultEntry = original || { id: "default", label: tr("默认 Desktop") };
   const isDefaultRunning = Boolean(defaultEntry.running || defaultRunning);
@@ -378,7 +375,7 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
     }
   };
   if (!multiMode) {
-    const sole = soleDesktopInstance(catalog);
+    const sole = model.singleDesktop ? (model.blocked ? null : catalog.instances[0]) : soleDesktopInstance(catalog);
     const isDefaultSole = !sole || sole.id === "default";
     const isSoleRunning = isDefaultSole ? isDefaultRunning : Boolean(sole.running);
     const isSolePending = Boolean(pending && (pending === (sole?.id || "default") || pending === "create"));
@@ -388,9 +385,10 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
         sole &&
         (sole.number > 0 || (sole.label && sole.label !== tr("默认 Desktop") && sole.label !== "默认 Desktop")),
     );
-    const showStop = isSoleRunning && (isDefaultSole ? Boolean(onDefaultStop) : true);
+    const showStop = !model.blocked && isSoleRunning && (isDefaultSole ? Boolean(onDefaultStop) : true);
     const openSole = () => {
       setCreating(false);
+      if (model.blocked) return;
       if (isDefaultSole) onDefault();
       else void model.act(sole, "start");
     };
@@ -406,7 +404,7 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
             className="sidebar-link"
             title={flatDesktopTooltip(sole, tr("默认 Desktop"))}
             aria-current={flatSelected ? "page" : undefined}
-            disabled={Boolean(pending) || disabled}
+            disabled={model.blocked || Boolean(pending) || disabled}
             onClick={openSole}
             onContextMenu={focusRowActions}
             onKeyDown={(event) => {
@@ -414,7 +412,8 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
             }}
           >
             <Monitor size={17} />
-            Claude Desktop
+            <span className="account-desktop-label">{model.singleDesktop
+              ? flatDesktopTooltip(sole, tr("默认 Desktop")) : "Claude Desktop"}</span>
             {isSolePending || isSoleRunning ? (
               <span className="account-desktop-status" aria-hidden="true">
                 {isSolePending ? "…" : "●"}
@@ -423,8 +422,6 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
           </button>
           {(showStop || canCreate) && (
             <div className="terminal-row-actions" role="group" aria-label={tr("{0} 的操作", "Claude Desktop")}>
-              {canCreate && <DesktopRowAction label={pickerLabel} icon={ListFilter}
-                disabled={Boolean(pending) || disabled} aria-haspopup="dialog" onClick={showPicker} />}
               {showStop && (
                 <DesktopRowAction
                   label={tr("关闭应用")}
@@ -445,7 +442,10 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
             </div>
           )}
         </div>
-        {picker}
+        {model.conflict && <p role="alert" className="desktop-access-note">
+          {tr("已停用")} · {tr("同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。")}
+        </p>}
+        {model.singleDesktop && <AccountEnvironmentRows />}
         {creating && canCreate && restoreButton}
         {creating && canCreate && (
           <DesktopCreateForm
@@ -478,13 +478,8 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
         Claude Desktop{" "}
         {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </button>
-      {picker}
       {expanded && (
         <div className="account-desktop-list">
-          <button type="button" className="sidebar-link" aria-haspopup="dialog"
-            disabled={Boolean(pending) || disabled} onClick={showPicker}>
-            <ListFilter size={16} />{pickerLabel}
-          </button>
           {showDefault && (
             <div className={`account-desktop-row ${defaultSelected ? "active" : ""}`}>
               <button

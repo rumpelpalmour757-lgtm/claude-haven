@@ -11,6 +11,72 @@ internal sealed record AccountEnvironment(string Id, string Name, int Version = 
     public override string ToString() => Name;
 }
 
+// WebView receives display names and one-use references, never the directory
+// identifiers or configuration paths. Only the window that issued a reference
+// can resolve it, against the same local connection and manifest.
+internal sealed class AccountEnvironmentShortcuts(AccountEnvironments catalog)
+{
+    private readonly Dictionary<string, AccountEnvironment> entries = new(StringComparer.Ordinal);
+    private string? connection;
+    internal long Revision { get; private set; }
+
+    internal void Clear()
+    {
+        Revision++;
+        entries.Clear();
+        connection = null;
+    }
+
+    internal object List(string generation)
+    {
+        Clear();
+        var items = catalog.List(out var unavailable);
+        connection = generation;
+        var environments = items.Select(item => {
+            var id = Guid.NewGuid().ToString();
+            entries.Add(id, item);
+            return new { id, name = item.Name };
+        }).ToArray();
+        return new { environments, unavailable };
+    }
+
+    internal ProcessStartInfo Launch(string generation, string id, string executable)
+    {
+        if (generation != connection || !entries.TryGetValue(id, out var item))
+            throw new InvalidDataException("环境列表已变化，请重新选择。");
+        Clear();
+        return catalog.Launch(item, executable);
+    }
+
+    // Use the authenticated, peer-checked CLI transport, not the connection
+    // mode or lock state reported by JavaScript. A switch between these reads
+    // invalidates the selected generation. Never forward either reply to JS.
+    internal static async Task<string> RequireLocalUnlock(string? requested,
+        Func<string[], Task<(int Exit, JsonElement Data)>> read)
+    {
+        async Task<JsonElement> Body(string[] args)
+        {
+            var (exit, data) = await read(args);
+            if (exit == 0 && data.Text("status") == "completed" &&
+                data.TryGetProperty("data", out var reply) &&
+                reply.GetProperty("http_status").GetInt32() == 200)
+                return reply.GetProperty("body");
+            throw new InvalidDataException("请先连接并解锁本机工作台。");
+        }
+        var context = await Body(["agent", "request", "GET", "/api/client/context", "--scope", "desktop"]);
+        var id = context.Text("connection_id");
+        if (id.Length != 64 || !id.All(char.IsAsciiHexDigitLower) ||
+            (requested != null && requested != id) || context.Text("mode") != "local" ||
+            context.Text("client_platform") != "windows" || !context.GetProperty("desktop_gateway").GetBoolean() ||
+            context.GetProperty("client_only").GetBoolean() || context.GetProperty("connection").Text("state") != "connected")
+            throw new InvalidDataException("请先连接本机工作台。");
+        var account = await Body(["agent", "request", "GET", "/api/account", "--scope", "selected", "--connection", id]);
+        if (!account.GetProperty("exists").GetBoolean() || !account.GetProperty("unlocked").GetBoolean())
+            throw new InvalidDataException("请先解锁本机工作台。");
+        return id;
+    }
+}
+
 internal sealed class AccountEnvironments(string profileHome)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

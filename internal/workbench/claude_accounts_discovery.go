@@ -32,6 +32,8 @@ type claudePanelAccount struct {
 }
 
 type claudePanel struct {
+	SingleDesktop          bool                 `json:"single_desktop"`
+	LegacyConflict         bool                 `json:"legacy_conflict,omitempty"`
 	Isolated               bool                 `json:"isolated,omitempty"`
 	Scheduling             claudeScheduling     `json:"scheduling"`
 	UsagePanelRunning      bool                 `json:"usage_panel_running"`
@@ -166,7 +168,7 @@ func (s *Server) claudePanelView(ctx context.Context) (claudePanel, claudeAccoun
 	s.mu.Lock()
 	ready, update := s.ready, s.guestUpdateRequired
 	s.mu.Unlock()
-	view := claudePanel{DetectionStatus: "offline", Isolated: cage.IsAccountEnvironment(s.profile)}
+	view := claudePanel{SingleDesktop: true, DetectionStatus: "offline", Isolated: cage.IsAccountEnvironment(s.profile)}
 	if unavailable := s.usageAvailability(); unavailable != nil {
 		view.UsageUnavailableReason = unavailable.Error()
 	}

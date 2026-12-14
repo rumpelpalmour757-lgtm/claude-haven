@@ -1,8 +1,9 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Globe2, GripVertical, Layers, Pencil, Plus, RefreshCw, SlidersHorizontal, TerminalSquare, Timer, Trash2 } from "lucide-react";
 import { Modal, TerminalView } from "./views";
-import { api, native, nativeAvailable } from "./api";
+import { api } from "./api";
 import { isRemoteClient } from "./client-context.mjs";
+import { canManageAccountEnvironments, manageAccountEnvironments } from "./account-environments";
 import { InlineSelect } from "./inline-select";
 import crabIcon from "./claude-account-crab.svg";
 import "./claude-accounts.css";
@@ -10,7 +11,7 @@ import { activeInterfaceLanguage, translate, useTranslation } from "./interface-
 import { localizeBackendMessage } from "./backend-message.mjs";
 
 // Ordinary reads never start an upstream usage query.
-export function useClaudeAccounts() {
+export function useClaudeAccounts(singleDesktop = false) {
   const [registry, setRegistry] = useState(null);
   const [error, setError] = useState("");
   const generation = useRef(0);
@@ -39,6 +40,8 @@ export function useClaudeAccounts() {
   }, []);
   useEffect(() => { load(); return () => { generation.current++; }; }, [load]);
   return { accounts: registry?.accounts ?? null, detected: registry?.detected, isolated: Boolean(registry?.isolated),
+    singleDesktop: singleDesktop || Boolean(registry?.single_desktop || registry?.legacy_conflict),
+    legacyConflict: Boolean(registry?.legacy_conflict),
     detectionStatus: registry?.detection_status, detectionError: registry?.detection_error,
     usageRunning: registry?.usage_panel_running, usageUnavailable: registry?.usage_unavailable_reason,
     scheduling: registry?.scheduling || {mode:"balanced",switch_policy:"ask"}, loginNotice: registry?.login_notice, error, load };
@@ -311,7 +314,7 @@ function AccountNameForm({ profile, busy, perform, change }) {
   </form>;
 }
 
-function ProfileCard({ isolated, proxySources, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, onConfirm }) {
+function ProfileCard({ isolated, singleDesktop, proxySources, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, onConfirm }) {
   const tr = useTranslation();
   const [renaming, setRenaming] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
@@ -323,7 +326,7 @@ function ProfileCard({ isolated, proxySources, desktopNetwork, profile, index, t
   const isDraft = !fromTerminal && !profile.email && ["pending", "signed_out", "duplicate"].includes(profile.status);
   const savedLabel = label.trim() || profile.email;
   const usage = useUsageCheck(profile, usageEnvironment, perform, change);
-  const canOpenBrowser = desktopNetwork && !fromTerminal && profile.desktop_instance_id !== "default" && !profile.desktop_dedicated_network;
+  const canOpenBrowser = desktopNetwork && (!singleDesktop || profile.browser_profile) && !fromTerminal && profile.desktop_instance_id !== "default" && !profile.desktop_dedicated_network;
   const codeStatusTitle = profile.code_unlinked ? tr("Code 待授权") : "Code · " + (statusLabels[profile.status] ? tr(statusLabels[profile.status]) : tr("状态未知"));
   const desktopStatusTitle = profile.desktop_status === "ready" ? tr("Desktop 已授权")
     : profile.desktop_status === "identity_conflict" ? tr("Desktop 登录身份不匹配")
@@ -510,8 +513,10 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
   const tr = useTranslation();
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const local = !isRemoteClient();
-  const picker = local && window.cageAccountMode === "launcher" && nativeAvailable();
-  const isolated = local && (window.cageAccountMode === "isolated" || store.isolated);
+  const picker = canManageAccountEnvironments();
+  const dedicated = store.isolated || (local && window.cageAccountMode === "isolated");
+  const isolated = dedicated || store.singleDesktop;
+  const canEnroll = !store.legacyConflict && (!isolated || accounts?.length === 0);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [openLoginTerminal, setOpenLoginTerminal] = useState("");
@@ -523,7 +528,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
   const [requestingUsage, setRequestingUsage] = useState(false);
   const [actionError, setActionError] = useState("");
   const [dragState, setDragState] = useState(null);
-  const reorderable = store.scheduling.mode === "sequential" && (accounts?.length || 0) > 1;
+  const reorderable = !isolated && store.scheduling.mode === "sequential" && (accounts?.length || 0) > 1;
   const applyOrder = (order) => {
     perform(() => load({ action: "scheduling", scheduling: store.scheduling, order }));
   };
@@ -587,8 +592,8 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
     const openPanel = () => {
       if (requested || document.hidden) return;
       requested = true;
-      setRequestingUsage(running);
-      if (running) {
+      setRequestingUsage(running && !store.legacyConflict);
+      if (running && !store.legacyConflict) {
         load({ action: "usage_panel" })
           .catch(() => {})
           .finally(() => { if (mounted) setRequestingUsage(false); });
@@ -597,7 +602,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
     openPanel();
     document.addEventListener("visibilitychange", openPanel);
     return () => { mounted = false; document.removeEventListener("visibilitychange", openPanel); };
-  }, [load, running]);
+  }, [load, running, store.legacyConflict]);
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) load(undefined, true); }, checking ? 2000 : 12000);
     return () => clearInterval(timer);
@@ -648,8 +653,8 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
     }
   };
   return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
-    {picker && <p className="claude-profile-note">{tr("同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。")}</p>}
-    {isolated && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
+    {(store.legacyConflict || (picker && !isolated)) && <p className="claude-profile-note">{tr("同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。")}</p>}
+    {isolated && !store.legacyConflict && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
     <div className="claude-toolbar">
       <div className="claude-toolbar-title">
         <h4>{tr("账号列表")}<span>{visibleProfiles?.length ?? "—"}</span></h4>
@@ -660,14 +665,14 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
         )}
       </div>
       <div className="claude-toolbar-actions">
-        {!isolated && onBrowserProfiles && <button type="button" onClick={onBrowserProfiles}><Layers size={14} />{tr("多环境工作台")}</button>}
+        {!dedicated && onBrowserProfiles && <button type="button" onClick={onBrowserProfiles}><Layers size={14} />{tr("多环境工作台")}</button>}
         {!isolated && <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
           <SlidersHorizontal size={14} />
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
         </button>}
         {picker ? <button type="button" className="primary" disabled={busy || !!enrollmentID}
-          onClick={() => perform(() => native("accountEnvironments"))}><Plus size={15} />{tr("独立账号环境")}</button>
-        : (!isolated || accounts?.length === 0) && <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
+          onClick={() => perform(manageAccountEnvironments)}><Plus size={15} />{tr("独立账号环境")}</button>
+        : canEnroll && <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
           aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(false); setBrowserLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>}
       </div>
     </div>
@@ -686,11 +691,11 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
         {reorderable && <p className="claude-order-hint">{tr("直接拖动下方账号卡片调整优先顺序。")}</p>}
       </div>
     )}
-    {!picker && (!isolated || accounts?.length === 0) && adding && <form className="claude-add-form" onSubmit={e=>{
+    {!picker && canEnroll && adding && <form className="claude-add-form" onSubmit={e=>{
       e.preventDefault();
       if (!nodeAvailable) return;
       perform(async () => {
-        if (browserFirst) {
+        if (browserFirst && !store.singleDesktop) {
           const entry = await api("/claude-account-browsers", { label: browserLabel, proxy_node_id: node });
           await load();
           setAdding(false);
@@ -701,7 +706,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
         }
       });
     }}>
-      {browserFirst && <label>{tr("账号浏览器名称")}
+      {!store.singleDesktop && browserFirst && <label>{tr("账号浏览器名称")}
         <input value={browserLabel} maxLength={64} required onChange={event => setBrowserLabel(event.target.value)} />
       </label>}
       {desktopNetwork && !!proxySources.length && <label>{tr("账号出口")}<InlineSelect aria-label={tr("新账号出口")} value={node} onValueChange={setNode}>
@@ -710,7 +715,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
       </InlineSelect></label>}
       <div><button className="primary" disabled={busy || !!environment || !nodeAvailable || browserFirst && !browserLabel.trim()}>
         {tr(browserFirst ? "创建并打开浏览器" : "开始授权")}</button>
-        {desktopNetwork && <button type="button" disabled={busy} onClick={() => setBrowserFirst(!browserFirst)}>
+        {desktopNetwork && !store.singleDesktop && <button type="button" disabled={busy} onClick={() => setBrowserFirst(!browserFirst)}>
           {tr(browserFirst ? "直接授权" : "先在浏览器核验出口")}
         </button>}
         <button type="button" onClick={()=>setAdding(false)}>{tr("取消")}</button></div>
@@ -733,14 +738,14 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
       detectionStatus === "signed_out" && !accounts?.length && <p className="claude-profile-note">{tr("普通终端尚未登录 Claude 订阅。可在其中运行") + " "}<code>claude auth login</code>{tr("，登录后会在这里出现。")}</p>}
     <div className="claude-profile-list" role="region" aria-label={tr("账号列表")} tabIndex={0}>
       {accounts === null && !error && <p role="status">{tr("正在读取账号…")}</p>}
-      {accounts?.length === 0 && !detected && <div className="claude-profile-empty">
+      {!store.legacyConflict && accounts?.length === 0 && !detected && <div className="claude-profile-empty">
         <img src={crabIcon} alt="" /><p>{tr("尚未添加账号")}</p><small>{tr("登录成功后，账号会出现在这里。")}</small>
       </div>}
       <QuotaClock accounts={visibleProfiles}>
-        {detected && <DetectedProfile key={detected.identity} profile={detected} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
+        {canEnroll && detected && <DetectedProfile key={detected.identity} profile={detected} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
           perform={perform} change={load}
           join={() => perform(joinDetected)} />}
-        {accounts?.map((profile, index) => <ProfileCard isolated={isolated} proxySources={proxySources} desktopNetwork={desktopNetwork} key={profile.id} profile={profile} index={index} total={accounts.length} reorderable={reorderable} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd} onMove={moveAccount} environment={environment} usageEnvironment={usageEnvironment}
+        {accounts?.map((profile, index) => <ProfileCard isolated={isolated} singleDesktop={store.singleDesktop} proxySources={proxySources} desktopNetwork={desktopNetwork} key={profile.id} profile={profile} index={index} total={accounts.length} reorderable={reorderable} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd} onMove={moveAccount} environment={environment} usageEnvironment={usageEnvironment}
           busy={busy || environmentBusy || Boolean(enrollmentID)} perform={perform} change={load} login={login} cancelDraft={cancelDraft} removeAccount={removeAccount} openAccountBrowser={openAccountBrowser} onConfirm={onConfirm}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>

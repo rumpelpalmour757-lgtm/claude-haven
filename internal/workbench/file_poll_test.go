@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"encoding/json"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -65,45 +64,18 @@ func TestDesktopFilePollDistinguishesUnopenedAndBrokenDesktop(t *testing.T) {
 	}
 }
 
-func TestDesktopFilesPollAllMergesDefaultAndAccountDesktops(t *testing.T) {
+func TestDesktopFilesPollOnlyEnvironmentBroker(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("POSIX Unix-socket poll script runs in Linux guest")
+		t.Skip("POSIX poll script runs in Linux guest")
 	}
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash unavailable")
 	}
-	// Keep Unix domain socket paths well below macOS's 104-byte sockaddr_un limit.
-	runRoot, err := os.MkdirTemp("/tmp", "cp-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(runRoot) })
 	accountID := strings.Repeat("a", 24)
-	defaultDir := filepath.Join(runRoot, "cage-desktop")
-	accountDir := filepath.Join(runRoot, "desktop-"+accountID)
-	if err := os.MkdirAll(defaultDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(accountDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	// Create real Unix socket files so `[ -S "$sock" ]` passes.
-	l1, err := net.Listen("unix", filepath.Join(defaultDir, "files.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l1.Close()
-	l2, err := net.Listen("unix", filepath.Join(accountDir, "files.sock"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l2.Close()
-
 	const defaultUploadID = "11111111-1111-4111-8111-111111111111"
 	const accountUploadID = "22222222-2222-4222-8222-222222222222"
 	const accountOpenID = "33333333-3333-4333-8333-333333333333"
-
 	fixture := `systemctl() {
   case "$2" in
     desktop-session.service) printf '%s\n' "$DEFAULT_STATE"; [ "$DEFAULT_STATE" = active ] ;;
@@ -119,120 +91,123 @@ curl() {
   done
   case "$sock" in
     */desktop-session/files.sock)
-      printf '{"available":true,"uploads":[{"id":"` + defaultUploadID + `","target":"desktop"}],"downloads":[],"opens":[]}\nCAGE_FILE_HTTP:200' ;;
+      printf '{"available":true,"uploads":[{"id":"` + defaultUploadID + `","target":"desktop"}],"downloads":[],"opens":[]}' ;;
     */desktop-` + accountID + `/files.sock)
-      printf '{"available":true,"uploads":[{"id":"` + accountUploadID + `","target":"desktop","directory":true}],"downloads":[],"opens":[{"id":"` + accountOpenID + `"}]}\nCAGE_FILE_HTTP:200' ;;
+      printf '{"available":true,"uploads":[{"id":"` + accountUploadID + `","target":"desktop","directory":true}],"downloads":[],"opens":[{"id":"` + accountOpenID + `"}]}' ;;
     *)
       return 7 ;;
   esac
 }
 `
-	script := strings.ReplaceAll(desktopFilesPollAllScript(""), "/run/", runRoot+"/")
-
-	// Case 1: default inactive, account desktop active -> account uploads/opens still polled!
-	cmd := exec.Command(bash, "--noprofile", "--norc", "-s")
-	cmd.Stdin = strings.NewReader("DEFAULT_STATE=inactive\nACCOUNT_STATE=active\n" + fixture + script)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("account-only poll failed: %v\n%s", err, out)
-	}
-	var raw map[string]any
-	if err := json.Unmarshal(out, &raw); err != nil {
-		t.Fatalf("invalid json: %v\n%s", err, out)
-	}
-	s := testServer(t)
-	merged := s.mergeDesktopFilePoll(raw)
-	if merged["available"] != true {
-		t.Fatalf("expected available=true, got %#v", merged)
-	}
-	if got := s.desktopFileOwner(accountUploadID); got != accountID {
-		t.Fatalf("expected owner %q, got %q", accountID, got)
-	}
-	if got := s.desktopFileOwner(accountOpenID); got != accountID {
-		t.Fatalf("expected open owner %q, got %q", accountID, got)
-	}
-
-	// Case 2: both active -> merged deterministically with owners tracked per socket.
-	cmd = exec.Command(bash, "--noprofile", "--norc", "-s")
-	cmd.Stdin = strings.NewReader("DEFAULT_STATE=active\nACCOUNT_STATE=active\n" + fixture + script)
-	out, err = cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("dual poll failed: %v\n%s", err, out)
-	}
-	raw = nil
-	if err := json.Unmarshal(out, &raw); err != nil {
-		t.Fatalf("invalid dual json: %v\n%s", err, out)
-	}
-	merged = s.mergeDesktopFilePoll(raw)
-	uploads := merged["uploads"].([]any)
-	if len(uploads) != 2 {
-		t.Fatalf("expected 2 merged uploads, got %#v", uploads)
-	}
-	if uploads[0].(map[string]any)["desktop"] != "default" || uploads[1].(map[string]any)["desktop"] != accountID {
-		t.Fatalf("unexpected desktop tags: %#v", uploads)
-	}
-	if got := s.desktopFileOwner(defaultUploadID); got != "" {
-		t.Fatalf("expected default owner empty, got %q", got)
-	}
-
-	// Case 3: a failed default Desktop does not stop an account Desktop's
-	// transfers; with no other source the failure is reported.
-	cmd = exec.Command(bash, "--noprofile", "--norc", "-s")
-	cmd.Stdin = strings.NewReader("DEFAULT_STATE=failed\nACCOUNT_STATE=active\n" + fixture + script)
-	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), accountID) || strings.Contains(string(out), `"default"`) {
-		t.Fatalf("expected the account Desktop to keep working beside a failed default, got: %s (%v)", out, err)
-	}
-	cmd = exec.Command(bash, "--noprofile", "--norc", "-s")
-	cmd.Stdin = strings.NewReader("DEFAULT_STATE=failed\nACCOUNT_STATE=inactive\n" + fixture + script)
-	if out, err := cmd.CombinedOutput(); err == nil {
-		t.Fatalf("expected a failed default service alone to error, got: %s", out)
+	for _, tc := range []struct {
+		owner, main, numbered, wantID string
+		wantError                     bool
+	}{
+		{accountID, "inactive", "active", accountUploadID, false},
+		{accountID, "active", "active", accountUploadID, false},
+		{"default", "active", "active", defaultUploadID, false},
+		{"default", "inactive", "active", "", false},
+		{accountID, "active", "inactive", "", false},
+		{accountID, "failed", "active", accountUploadID, false},
+		{"default", "failed", "active", "", true},
+		{"default", "failed", "inactive", "", true},
+		{accountID, "active", "failed", "", true},
+	} {
+		script, err := desktopFilePollScript("", tc.owner)
+		if err != nil || strings.Contains(script, "/run/desktop-*/") {
+			t.Fatalf("poll script: %v %s", err, script)
+		}
+		cmd := exec.Command(bash, "--noprofile", "--norc", "-s")
+		cmd.Stdin = strings.NewReader("DEFAULT_STATE=" + tc.main + "\nACCOUNT_STATE=" + tc.numbered + "\n" + fixture + script)
+		out, err := cmd.CombinedOutput()
+		if (err != nil) != tc.wantError {
+			t.Fatalf("poll %+v: %v %s", tc, err, out)
+		}
+		if tc.wantError {
+			continue
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(out, &raw); err != nil {
+			t.Fatalf("poll %+v: %v %s", tc, err, out)
+		}
+		s := testServer(t)
+		if tc.owner != "default" {
+			makeNumberedFileDesktop(t, s, tc.owner)
+		}
+		result, err := s.desktopFilePollResult(tc.owner, raw)
+		if err != nil || result["available"] != (tc.wantID != "") {
+			t.Fatalf("poll %+v: %v %#v", tc, err, result)
+		}
+		if tc.wantID == "" {
+			if len(result["uploads"].([]any)) != 0 || len(result["opens"].([]any)) != 0 {
+				t.Fatalf("contacted wrong broker: %s", out)
+			}
+			continue
+		}
+		uploads := result["uploads"].([]any)
+		if len(uploads) != 1 || uploads[0].(map[string]any)["id"] != tc.wantID || uploads[0].(map[string]any)["desktop"] != tc.owner {
+			t.Fatalf("wrong broker: %+v %v", tc, uploads)
+		}
+		if id, err := s.desktopFileOwner(tc.wantID, ""); err != nil || id != tc.owner {
+			t.Fatalf("missing transfer owner: %v %v", id, err)
+		}
+		id, err := s.desktopFileOwner(accountOpenID, "")
+		if tc.owner == accountID && (id != accountID || err != nil) || tc.owner == "default" && err == nil {
+			t.Fatalf("unexpected open owner: %+v %s %v", tc, id, err)
+		}
 	}
 }
 
-func TestMergeDesktopFilePollAndSocketValidation(t *testing.T) {
+func makeNumberedFileDesktop(t *testing.T, s *Server, accountID string) {
+	t.Helper()
+	list := claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{{ID: accountID, DesktopInstanceID: accountID, Source: "managed", Email: "owner@example.invalid"}}}
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDesktopFilePollAndSocketValidation(t *testing.T) {
 	accountID := strings.Repeat("a", 24)
 	const defaultUploadID = "11111111-1111-4111-8111-111111111111"
 	const accountUploadID = "22222222-2222-4222-8222-222222222222"
 	const accountOpenID = "33333333-3333-4333-8333-333333333333"
-
 	s := testServer(t)
 	raw := map[string]any{
-		"sources": map[string]any{
-			accountID: map[string]any{
-				"available": true,
-				"uploads":   []any{map[string]any{"id": accountUploadID, "target": "desktop", "directory": true}},
-				"downloads": []any{},
-				"opens":     []any{map[string]any{"id": accountOpenID}},
-			},
-			"default": map[string]any{
-				"available": true,
-				"uploads":   []any{map[string]any{"id": defaultUploadID, "target": "desktop"}},
-				"downloads": []any{},
-				"opens":     []any{},
-			},
-		},
+		"uploads":   []any{map[string]any{"id": defaultUploadID}, map[string]any{"id": defaultUploadID}, map[string]any{"id": accountUploadID, "desktop": accountID}},
+		"downloads": []any{map[string]any{"id": accountOpenID, "desktop": accountID}},
+		"opens":     []any{map[string]any{"id": accountOpenID, "desktop": accountID}},
 	}
-	merged := s.mergeDesktopFilePoll(raw)
-	if merged["available"] != true {
-		t.Fatalf("expected available=true, got %#v", merged)
+	for _, tc := range []struct {
+		id   string
+		body map[string]any
+	}{
+		{accountID, raw}, {"default", map[string]any{"sources": map[string]any{"default": raw, accountID: raw}}},
+	} {
+		if _, err := s.desktopFilePollResult(tc.id, tc.body); err == nil {
+			t.Fatal("accepted foreign/mixed brokers")
+		}
 	}
-	uploads := merged["uploads"].([]any)
-	if len(uploads) != 2 {
-		t.Fatalf("expected 2 merged uploads, got %#v", uploads)
+	result, err := s.desktopFilePollResult("default", raw)
+	if err != nil || result["available"] != true || len(result["uploads"].([]any)) != 1 || len(result["downloads"].([]any)) != 0 || len(result["opens"].([]any)) != 0 {
+		t.Fatalf("wrong broker projection: %v %v", result, err)
 	}
-	if uploads[0].(map[string]any)["desktop"] != "default" || uploads[1].(map[string]any)["desktop"] != accountID {
-		t.Fatalf("unexpected desktop tags: %#v", uploads)
+	for _, id := range []string{accountUploadID, accountOpenID} {
+		if _, err := s.desktopFileOwner(id, ""); err == nil {
+			t.Fatal("foreign request resolved")
+		}
 	}
-	if got := s.desktopFileOwner(defaultUploadID); got != "" {
-		t.Fatalf("expected default owner empty, got %q", got)
+	if owner, err := s.desktopFileOwner(defaultUploadID, "default"); err != nil || owner != "default" {
+		t.Fatal("default transfer not bound")
 	}
-	if got := s.desktopFileOwner(accountUploadID); got != accountID {
-		t.Fatalf("expected owner %q, got %q", accountID, got)
+	if s.rememberDesktopFileOwner(defaultUploadID, accountID) {
+		t.Fatal("transfer rebound to other desktop")
 	}
-	if got := s.desktopFileOwner(accountOpenID); got != accountID {
-		t.Fatalf("expected open owner %q, got %q", accountID, got)
+	if _, err := s.desktopFileOwner(defaultUploadID, accountID); err == nil {
+		t.Fatal("request overrode known owner")
 	}
-
+	if _, err := desktopFilePollScript("", "../escape"); err == nil {
+		t.Fatal("non-desktop service selected")
+	}
 	// Verify desktopFileSocket validation.
 	if sock, err := desktopFileSocket(""); err != nil || sock != "/run/desktop-session/files.sock" {
 		t.Fatalf("default socket: %q %v", sock, err)

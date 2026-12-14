@@ -1,4 +1,5 @@
 using Cage.Windows;
+using System.Text.Json;
 
 internal static class AccountEnvironmentTests
 {
@@ -45,11 +46,62 @@ internal static class AccountEnvironmentTests
             Reject(() => catalog.Create(" personal "));
             Reject(() => catalog.Launch(a with {Id = "../other"}, Environment.ProcessPath!));
             Reject(() => catalog.Launch(b with {Name = a.Name}, Environment.ProcessPath!));
+            var connection = new string('a', 64);
+            var other = new string('b', 64);
+            var menu = new AccountEnvironmentShortcuts(reopened);
+            string Show(string label)
+            {
+                var reply = JsonSerializer.SerializeToElement(menu.List(connection));
+                var rows = reply.GetProperty("environments");
+                var row = rows.EnumerateArray().Single(item => item.Text("name") == label);
+                Require(reply.GetProperty("unavailable").GetInt32() == 0 && rows.GetArrayLength() == 2, "unexpected shortcut list");
+                Require(rows.EnumerateArray().All(entry => entry.EnumerateObject().Count() == 2 && Guid.TryParse(entry.Text("id"), out _)),
+                    "shortcut includes metadata or profile directory ID");
+                return row.Text("id");
+            }
+            var handle = Show(a.Name);
+            Reject(() => menu.Launch(connection, a.Id, Environment.ProcessPath!));
+            Reject(() => menu.Launch(connection, pathA, Environment.ProcessPath!));
+            Reject(() => menu.Launch(other, handle, Environment.ProcessPath!));
+            Reject(() => new AccountEnvironmentShortcuts(reopened).Launch(connection, handle, Environment.ProcessPath!));
+            Require(menu.Launch(connection, handle, Environment.ProcessPath!).Environment["NATIVECAGE_CONFIG"] == pathA,
+                "shortcut selected a different profile");
+            Reject(() => menu.Launch(connection, handle, Environment.ProcessPath!));
+            var oldHandle = Show(b.Name);
+            var newHandle = Show(b.Name);
+            Reject(() => menu.Launch(connection, oldHandle, Environment.ProcessPath!));
+            menu.Clear();
+            Reject(() => menu.Launch(connection, newHandle, Environment.ProcessPath!));
+            var damaged = Show(b.Name);
             var marker = Path.Combine(Path.GetDirectoryName(pathA)!, "account-environment.json");
             File.Copy(marker, Path.Combine(Path.GetDirectoryName(pathB)!, "account-environment.json"), true);
+            Reject(() => menu.Launch(connection, damaged, Environment.ProcessPath!));
             Reject(() => reopened.Launch(b, Environment.ProcessPath!));
             Require(reopened.List(out skipped).Single() == a && skipped == 1, "one broken profile must not hide others");
             Require(File.ReadAllText(pathB) == "B only" && File.ReadAllText(Path.Combine(legacy, "config.json")) == "ordinary", "modified data while checking");
+            string Authorize(string requested, string mode = "local", bool unlocked = true, bool exists = true, int status = 200)
+            {
+                Task<(int, JsonElement)> Read(string[] args)
+                {
+                    object body;
+                    if (args is ["agent", "request", "GET", "/api/client/context", "--scope", "desktop"])
+                        body = new { mode, connection_id = connection, desktop_gateway = true,
+                            client_only = false, client_platform = "windows", connection = new { state = "connected" } };
+                    else if (args is ["agent", "request", "GET", "/api/account", "--scope", "selected", "--connection", var selected]
+                        && selected == connection && mode == "local" && requested == connection)
+                        body = new { exists, unlocked };
+                    else throw new Exception("unbound request or queried a remote account");
+                    return Task.FromResult((0, JsonSerializer.SerializeToElement(new { status = "completed", data = new { http_status = status, body } })));
+                }
+                return AccountEnvironmentShortcuts.RequireLocalUnlock(requested, Read).GetAwaiter().GetResult();
+            }
+            Require(Authorize(connection) == connection, "unlocked local entry refused");
+            Reject(() => Authorize(other));
+            Reject(() => Authorize(connection, mode: "remote"));
+            Reject(() => Authorize(connection, unlocked: false));
+            Reject(() => Authorize(connection, exists: false));
+            Reject(() => Authorize(connection, status: 423));
+            Console.WriteLine("PASS account shortcuts: local unlock, single-use handles, stale selection, changed connection and manifest");
             Console.WriteLine("PASS account environments: independent launches, reopen, labels and damaged metadata");
         }
         finally { Directory.Delete(home, true); }

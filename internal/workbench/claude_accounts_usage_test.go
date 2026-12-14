@@ -6,19 +6,21 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func usageServer(t *testing.T, n int) (*Server, claudeAccountList) {
+// Each nonzero number selects a distinct single-account fixture.
+func usageServer(t *testing.T, number int) (*Server, claudeAccountList) {
 	t.Helper()
 	s := testServer(t)
 	s.ready = true
 	t.Cleanup(func() { s.beginClose(); s.activities.Wait() })
 	list := claudeAccountList{Accounts: []claudeAccount{}}
-	for i := 1; i <= n; i++ {
-		id := fmt.Sprintf("%024x", i)
+	if number > 0 {
+		id := fmt.Sprintf("%024x", number)
 		list.Accounts = append(list.Accounts, claudeAccount{ID: id, Source: "managed", Status: "ready", Email: id + "@example.org", Enabled: true})
 	}
 	if err := s.saveClaudeAccounts(list); err != nil {
@@ -34,9 +36,10 @@ func usageServer(t *testing.T, n int) (*Server, claudeAccountList) {
 }
 
 func TestClaudeUsagePanelAndManualRefreshUseOfficialProbe(t *testing.T) {
-	s, list := usageServer(t, 2)
-	list.Accounts[1].Enabled = false // participation doesn't hide a subscription's quota.
-	if err := s.saveClaudeAccounts(list); err != nil {
+	s, list := usageServer(t, 1)
+	second, paused := usageServer(t, 2)
+	paused.Accounts[0].Enabled = false // participation doesn't hide a subscription's quota.
+	if err := second.saveClaudeAccounts(paused); err != nil {
 		t.Fatal(err)
 	}
 	var calls atomic.Int32
@@ -72,7 +75,8 @@ func TestClaudeUsagePanelAndManualRefreshUseOfficialProbe(t *testing.T) {
 		}
 		return r, nil
 	}
-	panel := func(method, path, body string) claudePanel {
+	second.claudeAccounts.usageProbe = s.claudeAccounts.usageProbe
+	panel := func(s *Server, method, path, body string) claudePanel {
 		t.Helper()
 		w := request(s, method, path, s.origin, body, true)
 		var v claudePanel
@@ -82,29 +86,32 @@ func TestClaudeUsagePanelAndManualRefreshUseOfficialProbe(t *testing.T) {
 		s.activities.Wait()
 		return v
 	}
-	panel("GET", "/api/claude-accounts", "")
-	panel("GET", "/api/claude-accounts?panel=visible", "")
+	panel(s, "GET", "/api/claude-accounts", "")
+	panel(s, "GET", "/api/claude-accounts?panel=visible", "")
 	if calls.Load() != 0 {
 		t.Fatal("passive GET ran /usage")
 	}
-	panel("POST", "/api/claude-accounts", `{"action":"usage_panel"}`)
+	panel(s, "POST", "/api/claude-accounts", `{"action":"usage_panel"}`)
+	panel(second, "POST", "/api/claude-accounts", `{"action":"usage_panel"}`)
 	if calls.Load() != 2 {
 		t.Fatalf("opening a panel checked %d accounts", calls.Load())
 	}
-	panel("POST", "/api/claude-accounts", `{"action":"usage_panel"}`)
-	panel("GET", "/api/claude-accounts?panel=visible", "")
+	panel(s, "POST", "/api/claude-accounts", `{"action":"usage_panel"}`)
+	panel(second, "POST", "/api/claude-accounts", `{"action":"usage_panel"}`)
+	panel(s, "GET", "/api/claude-accounts?panel=visible", "")
 	if calls.Load() != 2 {
 		t.Fatal("reopen/read amplified upstream traffic")
 	}
 	body := `{"action":"refresh","id":"` + list.Accounts[0].ID + `"}`
 	for i, status := range []string{"partial", "error", "unavailable", "cached", "identity_changed", "not_applicable"} {
 		mode.Store(int32(i + 1))
-		v := panel("POST", "/api/claude-accounts", body)
+		v := panel(s, "POST", "/api/claude-accounts", body)
 		a := v.Accounts[0]
 		if a.UsageStatus != status || a.UsageCheckedAt < now || a.Quota.FiveHour.UsedPercentage != 45 || a.Quota.FiveHour.ObservedAt != now-30 || a.Quota.SevenDay.ObservedAt != now-120 || a.Quota.SevenDay.UsedPercentage != 61 {
 			t.Fatalf("%s replaced the last valid observation: %+v %+v", status, a, a.Quota)
 		}
-		if v.Accounts[1].UsageStatus != "reported" || v.Accounts[1].Quota.FiveHour.UsedPercentage != 40 {
+		other, err := second.loadClaudeAccounts()
+		if err != nil || len(v.Accounts) != 1 || len(other.Accounts) != 1 || other.Accounts[0].UsageStatus != "reported" || other.Accounts[0].Quota == nil || other.Accounts[0].Quota.FiveHour.UsedPercentage != 40 {
 			t.Fatal("manual refresh affected unrelated account")
 		}
 	}
@@ -145,7 +152,7 @@ func TestClaudeUsageUnregisteredDefaultRequiresTheDisplayedIdentity(t *testing.T
 		t.Fatal("stale A triggered usage for B", w.Code, calls)
 	}
 	v, _, err := s.claudePanelView(context.Background())
-	if err != nil || len(v.Accounts) != 2 || v.Accounts[1].Quota != nil || v.Accounts[1].UsageStatus != "" {
+	if err != nil || len(v.Accounts) != 1 || v.Accounts[0].Email != a.Email || v.Accounts[0].Quota == nil || v.Accounts[0].Quota.FiveHour.UsedPercentage != 58 || v.DetectionStatus != "unavailable" || v.Detected != nil || v.DetectionError != errEnvironmentIdentity.Error() {
 		t.Fatal("B inherited A's readings", v, err)
 	}
 	current = a
@@ -161,9 +168,20 @@ func TestClaudeUsageUnregisteredDefaultRequiresTheDisplayedIdentity(t *testing.T
 func TestClaudeUsageBatchBoundedAndCancellable(t *testing.T) {
 	for _, how := range []string{"lock", "stop"} {
 		t.Run(how, func(t *testing.T) {
-			s, list := usageServer(t, 40)
+			s, list := usageServer(t, 1)
+			// A historical 40-card batch cannot be admitted to the queue.
+			shared := claudeAccountList{Accounts: append([]claudeAccount{}, list.Accounts...)}
+			for n := 2; n <= 40; n++ {
+				id := fmt.Sprintf("%024x", n)
+				shared.Accounts = append(shared.Accounts, claudeAccount{ID: id, Email: id + "@example.org", Enabled: true, Status: "ready"})
+			}
+			if err := s.saveClaudeAccounts(shared); !errors.Is(err, errEnvironmentShared) {
+				t.Fatal("accepted shared batch", err)
+			}
 			entered := make(chan string, 40)
 			release := make(chan struct{})
+			resume := sync.OnceFunc(func() { close(release) })
+			defer resume()
 			var calls atomic.Int32
 			s.claudeAccounts.usageProbe = func(ctx context.Context, id, subj string) (claudeGuestSnapshot, error) {
 				calls.Add(1)
@@ -182,8 +200,13 @@ func TestClaudeUsageBatchBoundedAndCancellable(t *testing.T) {
 				}
 			}
 			open()
-			if id := <-entered; id != list.Accounts[0].ID {
-				t.Fatal("wrong account at queue start")
+			select {
+			case id := <-entered:
+				if id != list.Accounts[0].ID {
+					t.Fatal("wrong account at queue start")
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("quota probe did not start")
 			}
 			open()
 			ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
@@ -191,14 +214,11 @@ func TestClaudeUsageBatchBoundedAndCancellable(t *testing.T) {
 			if err := s.refreshClaudeUsage(ctx, claudeAccountInput{Action: "refresh", ID: list.Accounts[0].ID}); !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal("same-account check did not join existing call", err)
 			}
-			second := make(chan error, 1)
-			go func() {
-				second <- s.refreshClaudeUsage(context.Background(), claudeAccountInput{Action: "refresh", ID: list.Accounts[1].ID})
-			}()
-			<-entered
-			body := `{"action":"refresh","id":"` + list.Accounts[2].ID + `"}`
-			if w := request(s, "POST", "/api/claude-accounts", s.origin, body, true); w.Code != http.StatusConflict {
-				t.Fatal("per-account probes exceeded global limit", w.Code)
+			for _, other := range shared.Accounts[1:] {
+				body := `{"action":"refresh","id":"` + other.ID + `"}`
+				if w := request(s, "POST", "/api/claude-accounts", s.origin, body, true); w.Code != http.StatusConflict {
+					t.Fatal("accepted foreign quota probe", w.Code)
+				}
 			}
 			if how == "lock" {
 				s.account.lock()
@@ -207,11 +227,13 @@ func TestClaudeUsageBatchBoundedAndCancellable(t *testing.T) {
 				s.ready = false
 				s.mu.Unlock()
 			}
-			close(release)
-			<-second
+			resume()
 			s.activities.Wait()
-			got, _ := s.loadClaudeAccounts()
-			if calls.Load() != 2 {
+			got, err := s.loadClaudeAccounts()
+			if err != nil || len(got.Accounts) != 1 || got.Accounts[0].ID != list.Accounts[0].ID {
+				t.Fatal("changed profile after refusal", err)
+			}
+			if calls.Load() != 1 {
 				t.Fatalf("after %s, started %d commands", how, calls.Load())
 			}
 			for _, a := range got.Accounts {
@@ -220,6 +242,19 @@ func TestClaudeUsageBatchBoundedAndCancellable(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestClaudeUsageCapacityStillBoundsOutstandingCalls(t *testing.T) {
+	s, list := usageServer(t, 1)
+	// Simulate occupied slots directly rather than authorizing extra accounts.
+	s.claudeAccounts.usageActive = map[string]*claudeUsageCall{"first": {done: make(chan struct{})}, "second": {done: make(chan struct{})}}
+	s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
+		t.Fatal("issued a probe while all slots were occupied")
+		return claudeGuestSnapshot{}, nil
+	}
+	if err := s.refreshClaudeUsage(context.Background(), claudeAccountInput{Action: "refresh", ID: list.Accounts[0].ID}); !errors.Is(err, errClaudeUsageBusy) {
+		t.Fatal(err)
 	}
 }
 
@@ -235,8 +270,10 @@ func TestClaudeUnknownResetOnlyBlocksWhileFresh(t *testing.T) {
 }
 
 func TestClaudeUsageHiddenPanelStopsDispatching(t *testing.T) {
-	s, _ := usageServer(t, 4)
+	s, _ := usageServer(t, 1)
 	entered, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
 	var calls atomic.Int32
 	s.claudeAccounts.usageProbe = func(_ context.Context, id, subject string) (claudeGuestSnapshot, error) {
 		if calls.Add(1) == 1 {
@@ -249,7 +286,11 @@ func TestClaudeUsageHiddenPanelStopsDispatching(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("quota probe did not start")
+	}
 	s.claudeAccounts.mu.Lock()
 	s.claudeAccounts.panelUntil = time.Now().Add(-time.Second)
 	s.claudeAccounts.mu.Unlock()
@@ -258,10 +299,10 @@ func TestClaudeUsageHiddenPanelStopsDispatching(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	close(release)
+	resume()
 	s.activities.Wait()
-	if calls.Load() != 1 {
-		t.Fatal("hidden panel kept issuing upstream queries", calls.Load())
+	if calls.Load() != 1 || time.Now().Before(s.claudeAccounts.panelUntil) || s.claudeAccounts.panelRunning {
+		t.Fatal("hidden panel renewed its lease or kept issuing upstream queries", calls.Load())
 	}
 }
 
@@ -274,35 +315,42 @@ func TestClaudeUsageKeepsExpiredHistoricalWindowsForBothSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	candidate := claudeGuestSnapshot{LoggedIn: true, Email: "default@example.org", Quota: history}
-	// Only a passive CLI snapshot has ever reported this unregistered account.
-	s.claudeAccounts.probe = func(_ context.Context, id string) (claudeGuestSnapshot, error) {
-		if id == "default" {
-			return candidate, nil
+	// Passive discovery and a managed login must live in separate profiles.
+	unregistered, _ := usageServer(t, 0)
+	unregistered.claudeAccounts.probe = func(_ context.Context, id string) (claudeGuestSnapshot, error) {
+		if id != "default" {
+			t.Error("unexpected managed login")
 		}
-		return claudeGuestSnapshot{LoggedIn: true, Email: list.find(id).Email}, nil
+		return candidate, nil
 	}
-	if _, _, err := s.claudePanelView(context.Background()); err != nil {
+	if _, _, err := unregistered.claudePanelView(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	candidate.Quota = nil
-	s.claudeAccounts.usageProbe = func(_ context.Context, id, expected string) (claudeGuestSnapshot, error) {
-		if id == "default" {
-			return claudeGuestSnapshot{LoggedIn: true, Email: candidate.Email, UsageStatus: "unavailable"}, nil
+	for _, source := range []struct {
+		server      *Server
+		body, email string
+	}{
+		{s, `{"action":"refresh","id":"` + list.Accounts[0].ID + `"}`, list.Accounts[0].Email},
+		{unregistered, `{"action":"refresh_default","identity":"` + candidate.subject() + `"}`, candidate.Email},
+	} {
+		server := source.server
+		server.claudeAccounts.usageProbe = func(_ context.Context, id, expected string) (claudeGuestSnapshot, error) {
+			if expected != claudeIdentityHash(source.email, "") {
+				t.Error("quota from unrelated profile")
+			}
+			return claudeGuestSnapshot{LoggedIn: true, Email: source.email, UsageStatus: "unavailable"}, nil
 		}
-		return claudeGuestSnapshot{LoggedIn: true, Email: list.find(id).Email, UsageStatus: "unavailable"}, nil
-	}
-	for _, body := range []string{`{"action":"refresh","id":"` + list.Accounts[0].ID + `"}`, `{"action":"refresh_default","identity":"` + candidate.subject() + `"}`} {
-		w := request(s, "POST", "/api/claude-accounts", s.origin, body, true)
+		w := request(server, "POST", "/api/claude-accounts", server.origin, source.body, true)
 		if w.Code != 200 {
 			t.Fatal(w.Code, w.Body)
 		}
-		s.activities.Wait()
-	}
-	view, _, err := s.claudePanelView(context.Background())
-	if err != nil || len(view.Accounts) != 2 {
-		t.Fatal(view, err)
-	}
-	for _, q := range []*claudeQuota{view.Accounts[0].Quota, view.Accounts[1].Quota} {
+		server.activities.Wait()
+		view, _, err := server.claudePanelView(context.Background())
+		if err != nil || len(view.Accounts) != 1 || view.Accounts[0].Email != source.email {
+			t.Fatal(view, err)
+		}
+		q := view.Accounts[0].Quota
 		if q == nil || q.FiveHour == nil || q.SevenDay == nil || q.FiveHour.UsedPercentage != 100 || q.FiveHour.ObservedAt != history.ObservedAt || q.SevenDay.ObservedAt != history.ObservedAt {
 			t.Fatal("missing read discarded or retimestamped historical quota", q)
 		}
@@ -359,13 +407,17 @@ func TestClaudeUsageFailedBatchOnlyRetriesOnOpeningAfterDebounce(t *testing.T) {
 }
 
 func TestClaudeDesktopOnlyUsageBeforeAndAfterCodeLogin(t *testing.T) {
-	s, list := usageServer(t, 2)
-	desktop, code := &list.Accounts[0], &list.Accounts[1]
+	s, list := usageServer(t, 1)
+	second, codeList := usageServer(t, 2)
+	desktop, code := &list.Accounts[0], &codeList.Accounts[0]
 	desktop.CodeUnlinked, desktop.Status, desktop.UsageStatus = true, "changed", "identity_changed"
-	desktop.DesktopInstanceID, desktop.DesktopStatus = desktop.ID, "ready"
+	desktop.DesktopInstanceID, desktop.DesktopStatus = "default", "ready"
 	desktop.UsageCheckedAt = time.Now().Unix()
 	desktop.Quota = &claudeQuota{FiveHour: &claudeWindow{UsedPercentage: 35}}
 	code.Status, code.UsageStatus, code.Enabled = "changed", "identity_changed", false
+	if err := second.saveClaudeAccounts(codeList); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +429,11 @@ func TestClaudeDesktopOnlyUsageBeforeAndAfterCodeLogin(t *testing.T) {
 	if a := list.find(desktop.ID); a.Status != "signed_out" || a.DesktopStatus != "ready" || a.UsageStatus != "" || a.UsageCheckedAt != 0 || a.Quota.FiveHour.UsedPercentage != 35 {
 		t.Fatalf("incorrect Desktop-only status or lost historical quota: %+v", a)
 	}
-	if a := list.find(code.ID); a.Status != "changed" || a.UsageStatus != "identity_changed" {
+	codeList, err = second.loadClaudeAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := codeList.find(code.ID); a == nil || a.Status != "changed" || a.UsageStatus != "identity_changed" {
 		t.Fatalf("lost genuine Code identity change: %+v", a)
 	}
 
@@ -411,7 +467,7 @@ func TestClaudeDesktopOnlyUsageBeforeAndAfterCodeLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := list.find(desktop.ID); len(list.Accounts) != 2 || a == nil || a.CodeUnlinked || a.Status != "ready" || a.DesktopStatus != "ready" || a.UsageStatus != "unavailable" {
+	if a := list.find(desktop.ID); len(list.Accounts) != 1 || a == nil || a.CodeUnlinked || a.Status != "ready" || a.DesktopStatus != "ready" || a.UsageStatus != "unavailable" {
 		t.Fatalf("completed Code login did not bind to the original card: %+v", a)
 	}
 }

@@ -335,8 +335,7 @@ func TestAgentParityClaudeSchedulingPointerValues(t *testing.T) {
 	s := agentTestController(t)
 	firstID, secondID := strings.Repeat("a", 24), strings.Repeat("b", 24)
 	list := claudeAccountList{Accounts: []claudeAccount{
-		{ID: firstID, Source: "default", Email: "first@example.test", Label: "First", Enabled: true, HandoffGroup: "shared"},
-		{ID: secondID, Source: "default", Email: "second@example.test", Label: "Second", Enabled: true, HandoffGroup: "shared"},
+		{ID: firstID, Source: "default", Email: "first@example.test", Label: "First", Enabled: true},
 	}, Scheduling: (claudeScheduling{}).defaults()}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
@@ -351,41 +350,51 @@ func TestAgentParityClaudeSchedulingPointerValues(t *testing.T) {
 	if view.Accounts[0].Enabled || view.Accounts[0].HandoffGroup != "" {
 		t.Fatal("Agent lost explicit false/empty UI fields")
 	}
-	data, err = AgentCall(context.Background(), s.configPath, "claude-accounts.change", parityJSON(t, map[string]any{"action": "update", "id": firstID, "enabled": true, "handoff_group": "from-agent"}))
+	_, err = AgentCall(context.Background(), s.configPath, "claude-accounts.change", parityJSON(t, map[string]any{"action": "update", "id": firstID, "enabled": true, "handoff_group": ""}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	view = parityDecode[claudePanel](t, parityUI(t, s, "GET", "/api/claude-accounts", nil, 200))
-	if !view.Accounts[0].Enabled || view.Accounts[0].HandoffGroup != "from-agent" {
+	if !view.Accounts[0].Enabled || view.Accounts[0].HandoffGroup != "" {
 		t.Fatal("UI missed Agent pointer-field update")
 	}
-	_, err = AgentCall(context.Background(), s.configPath, "claude-accounts.change", parityJSON(t, map[string]any{"action": "scheduling", "scheduling": map[string]any{"mode": "sequential", "switch_policy": "wait"}, "order": []string{secondID, firstID}}))
+	_, err = AgentCall(context.Background(), s.configPath, "claude-accounts.change", parityJSON(t, map[string]any{"action": "scheduling", "scheduling": map[string]any{"mode": "sequential", "switch_policy": "wait"}, "order": []string{firstID}}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	view = parityDecode[claudePanel](t, parityUI(t, s, "GET", "/api/claude-accounts", nil, 200))
-	if view.Scheduling.Mode != "sequential" || view.Scheduling.SwitchPolicy != "wait" || view.Accounts[0].ID != secondID {
+	if view.Scheduling.Mode != "sequential" || view.Scheduling.SwitchPolicy != "wait" || view.Accounts[0].ID != firstID {
 		t.Fatal("UI lost nested scheduling or order", view)
 	}
 	stored, err := s.loadClaudeAccounts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Scheduling != view.Scheduling || stored.Accounts[0].ID != secondID {
+	if stored.Scheduling != view.Scheduling || stored.Accounts[0].ID != firstID {
 		t.Fatal("scheduling/order success was not durable")
 	}
-	for _, input := range []map[string]any{
-		{"action": "update", "id": firstID, "enabled": "false"},
-		{"action": "scheduling", "scheduling": map[string]any{"mode": "sequential", "switch_policy": "wait", "unknown": true}},
+	for _, tc := range []struct {
+		input map[string]any
+		code  int
+	}{
+		{map[string]any{"action": "update", "id": firstID, "enabled": "false"}, 400},
+		{map[string]any{"action": "scheduling", "scheduling": map[string]any{"mode": "sequential", "switch_policy": "wait", "unknown": true}}, 400},
+		{map[string]any{"action": "update", "id": firstID, "enabled": false, "handoff_group": "from-agent"}, 409},
+		{map[string]any{"action": "scheduling", "scheduling": map[string]any{"mode": "balanced", "switch_policy": "allow"}}, 409},
+		{map[string]any{"action": "scheduling", "scheduling": map[string]any{"mode": "balanced", "switch_policy": "wait"}, "order": []string{secondID, firstID}}, 409},
 	} {
-		body, _ := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
-		if _, err := AgentCall(context.Background(), s.configPath, "claude-accounts.change", parityJSON(t, input)); err == nil {
-			t.Fatal("Agent accepted invalid nested/pointer value", input)
+		input := tc.input
+		body, err := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
+		if err != nil {
+			t.Fatal(err)
 		}
-		parityUI(t, s, "POST", "/api/claude-accounts", input, 400)
-		after, _ := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
-		if string(body) != string(after) {
-			t.Fatal("invalid scheduling write changed saved registry")
+		if _, err := AgentCall(context.Background(), s.configPath, "claude-accounts.change", parityJSON(t, input)); err == nil {
+			t.Fatal("Agent accepted invalid scheduling or handoff", input)
+		}
+		parityUI(t, s, "POST", "/api/claude-accounts", input, tc.code)
+		after, err := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
+		if err != nil || string(body) != string(after) {
+			t.Fatal("invalid scheduling write changed saved registry", err)
 		}
 	}
 }

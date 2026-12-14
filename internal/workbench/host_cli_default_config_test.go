@@ -27,14 +27,14 @@ func TestCLIKeepsDefaultConfigForPreviouslyArchivedLogin(t *testing.T) {
 		t.Fatalf("upgraded archive did not return to the default configuration: %+v, %v", got, err)
 	}
 
-	// A browser created to check its exit has no verified identity yet.
+	// An unverified browser must not occupy a second slot or alter CLI history.
 	response := request(s, "POST", "/api/claude-account-browsers", s.origin, `{"label":"Another browser"}`, true)
-	if response.Code != http.StatusOK {
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), errEnvironmentShared.Error()) {
 		t.Fatalf("create account browser: %d %s", response.Code, response.Body.String())
 	}
 	got, err = s.hostCLIHistoryAccount(t.Context(), nil, "", "")
 	if err != nil || got != (claudeSelection{ID: archived.ID, GuestID: "default", Subject: archived.subject()}) {
-		t.Fatalf("adding an unbound browser interrupted the existing Code login: %+v, %v", got, err)
+		t.Fatalf("rejecting an unbound browser interrupted the existing Code login: %+v, %v", got, err)
 	}
 
 	// Another subscription in the default directory is not this account's.
@@ -51,7 +51,7 @@ func TestCLIKeepsDefaultConfigForPreviouslyArchivedLogin(t *testing.T) {
 	// A browser-bound account keeps its independent profile.
 	browser := archived
 	browser.BrowserProfile, browser.DesktopInstanceID, browser.ProfileID = true, archived.ID, ""
-	if err = s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{browser}}); err != nil {
+	if err = s.saveClaudeAccounts(claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{browser}}); err != nil {
 		t.Fatal(err)
 	}
 	current = claudeGuestSnapshot{LoggedIn: true, Email: archived.Email, Organization: archived.Organization}

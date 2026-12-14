@@ -79,6 +79,10 @@ func rememberDownload(profile string, saved SavedDownload, firstOnly bool) error
 	return writePrivate(savedDownloadPath(profile, saved.ID), saved)
 }
 func (s *Server) savedBrowserDownloads(w http.ResponseWriter, r *http.Request) {
+	if _, err := s.soleEnvironmentDesktop(); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	serveSavedDownloads(w, s.profile)
 }
 

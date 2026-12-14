@@ -39,6 +39,9 @@ type mobileDesktopUploadRequest struct {
 
 func (s *Server) desktopUploadGuestFiles(ctx context.Context, method, path string, body io.Reader, name string) (map[string]any, error) {
 	if s.mobileDesktopGuestFiles != nil {
+		if err := s.allowEnvironmentDesktop("default"); err != nil {
+			return nil, err
+		}
 		return s.mobileDesktopGuestFiles(ctx, method, path, body, name)
 	}
 	return s.guestFiles(ctx, "desktop", method, path, body, name)
@@ -124,6 +127,13 @@ func (s *Server) serveMobileDesktopUpload(w http.ResponseWriter, r *http.Request
 	if !s.phoneSurfaceNetwork(r.Context()) {
 		s.retirePhoneSurfaceState(state, phoneDesktop, b)
 		http.Error(w, "请在电脑启动 Cage，并确保网络检查已放行。", http.StatusConflict)
+		return
+	}
+	// Paired phones are attached only to the default display. Recheck each
+	// chunk so a stale session cannot keep staging data after a policy change.
+	if err := s.allowEnvironmentDesktop("default"); err != nil {
+		s.cleanupMobileDesktopUploads(b)
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 	if b.uploads == nil {

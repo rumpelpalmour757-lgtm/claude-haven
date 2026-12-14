@@ -146,6 +146,30 @@ func (s *Server) acceptLoginHint(ctx context.Context, record *mobileRecord, subj
 	return s.runCLIChannel(ctx, "account-binding", query, &reply) == nil && reply.OK
 }
 
+// A probe can outlive /clear, a reconnect, or an archive. Seal input while
+// discovery is excluded, then let the caller drain the PTY without any locks.
+func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecord, terminal *terminalSession, notice string) bool {
+	s.conversationMu.Lock()
+	defer s.conversationMu.Unlock()
+	s.mobileCLI.mu.Lock()
+	defer s.mobileCLI.mu.Unlock()
+	current, err := s.mobileCLI.record(s.profile, record.ID)
+	if err != nil || current.Archived || current.Deleted || current.CLIID != record.CLIID ||
+		current.Connection != record.Connection || current.TerminalID != record.TerminalID ||
+		current.Account != record.Account || s.recordTerminal(current) != terminal {
+		return false
+	}
+	terminal.mu.Lock()
+	defer terminal.mu.Unlock()
+	if ctx.Err() != nil || terminal.conversationEnded || terminal.sharedID != record.ID ||
+		terminal.connectionID != record.Connection || terminal.claudeAccountID != record.Account.ID {
+		return false
+	}
+	terminal.closed = true
+	terminal.loginNotice = notice
+	return true
+}
+
 // Ordinary monitor ticks compare a file version alongside the existing CLI
 // view. Only a different OAuth identity starts an official auth status check.
 func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state *codeLoginObservation) bool {
@@ -160,6 +184,11 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 	m := &s.mobileCLI
 	m.mu.Lock()
 	record, err := m.record(s.profile, view.ID)
+	if err == nil {
+		// An active record can be updated in place while the guest answers.
+		snapshot := *record
+		record = &snapshot
+	}
 	m.mu.Unlock()
 	if err != nil || record.Launcher != "claude" || record.Connection != state.connection {
 		return true
@@ -184,17 +213,30 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 	var result claudeSelection
 	if owns {
 		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
+		if errors.Is(err, errEnvironmentIdentity) {
+			if s.markChangedLoginClosed(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。") {
+				terminal.close()
+			}
+			return true
+		}
 	} else {
 		// A sibling may share this CLI directory. Another process cannot take over this session.
 		var reading claudeGuestSnapshot
 		reading, err = s.probeCodeLogin(ctx, guest, record.Account.ID)
 		result.Subject = reading.subject()
 	}
-	if err != nil || ctx.Err() != nil || result.Subject == "" {
+	if err != nil || ctx.Err() != nil || result.Subject == "" || result.Subject != hint.Subject {
 		return true
 	}
 	sameLogin := result.Subject == record.Account.Subject && (!owns || result.ID == record.Account.ID)
-	if owns && !sameLogin {
+	if !owns && !sameLogin {
+		if s.markChangedLoginClosed(ctx, record, terminal, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。") {
+			terminal.close()
+			state.stamp = hint.Stamp
+		}
+		return true
+	}
+	if !sameLogin {
 		if !s.op.TryLock() {
 			state.nextTry = time.Time{}
 			return true
@@ -202,7 +244,7 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 		defer s.op.Unlock()
 	}
 	// Discovery can reassign this PTY while the guest is answering. Check the
-	// owner again and serialize the resulting writes or close with discovery.
+	// owner again and serialize the resulting writes with discovery.
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
 	if ctx.Err() != nil || s.recordTerminal(record) != terminal {
@@ -214,18 +256,6 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 		}
 		state.stamp = hint.Stamp
 		return false
-	}
-	if !owns {
-		terminal.mu.Lock()
-		if terminal.connectionID != record.Connection || terminal.claudeAccountID != record.Account.ID {
-			terminal.mu.Unlock()
-			return true
-		}
-		terminal.loginNotice = "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。"
-		terminal.mu.Unlock()
-		terminal.close()
-		state.stamp = hint.Stamp
-		return true
 	}
 	from, err := s.accountForRoute(record.Account.ID)
 	if err != nil {

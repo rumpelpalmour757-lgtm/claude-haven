@@ -16,10 +16,8 @@ func TestClaudeAccountNoticesInPanelView(t *testing.T) {
 		return claudeGuestSnapshot{}, nil
 	}
 	managed := strings.Repeat("a", 24)
-	quiet := strings.Repeat("b", 24)
 	list := claudeAccountList{Accounts: []claudeAccount{
 		{ID: managed, Source: "managed", Email: "a@example.org", Enabled: true, Status: "ready"},
-		{ID: quiet, Source: "managed", Email: "b@example.org", Enabled: true, Status: "ready"},
 	}}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
@@ -35,11 +33,33 @@ func TestClaudeAccountNoticesInPanelView(t *testing.T) {
 		}, nil
 	}
 	v, _, err := s.claudePanelView(context.Background())
-	if err != nil || len(v.Accounts) != 2 || len(v.Accounts[0].Notices) != 1 || v.Accounts[0].Notices[0].Kind != "resource_conflict" || v.Accounts[1].Notices != nil {
+	if err != nil || len(v.Accounts) != 1 || len(v.Accounts[0].Notices) != 1 || v.Accounts[0].Notices[0].Kind != "resource_conflict" {
 		t.Fatal(v, err)
 	}
-	if strings.Join(asked, " ") != managed+" "+quiet {
+	if len(asked) != 1 || asked[0] != managed {
 		t.Fatal(asked)
+	}
+	// An empty result for a separate owner must not inherit the first user's notices.
+	quiet := testServer(t)
+	quietID := strings.Repeat("b", 24)
+	if err := quiet.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{{
+		ID: quietID, Source: "managed", Email: "b@example.org", Enabled: true, Status: "ready",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	quiet.ready = true
+	quiet.claudeAccounts.probe = s.claudeAccounts.probe
+	quietCalls := 0
+	quiet.claudeAccounts.noticeProbe = func(_ context.Context, ids []string) (map[string][]claudeAccountNotice, error) {
+		quietCalls++
+		if len(ids) != 1 || ids[0] != quietID {
+			t.Fatal("wrong guest profile", ids)
+		}
+		return nil, nil
+	}
+	q, _, err := quiet.claudePanelView(context.Background())
+	if err != nil || len(q.Accounts) != 1 || q.Accounts[0].ID != quietID || q.Accounts[0].Notices != nil || quietCalls != 1 {
+		t.Fatal(q, quietCalls, err)
 	}
 	// Cached within the freshness window.
 	if _, _, err = s.claudePanelView(context.Background()); err != nil || calls != 1 {
@@ -61,14 +81,14 @@ func TestClaudeAccountNoticesInPanelView(t *testing.T) {
 		return nil, errors.New("usage: cage-claude-account")
 	}
 	v, _, err = s.claudePanelView(context.Background())
-	if err != nil || len(v.Accounts) != 2 || v.Accounts[0].Notices != nil {
+	if err != nil || len(v.Accounts) != 1 || v.Accounts[0].Notices != nil {
 		t.Fatal(v, err)
 	}
 }
 
 func TestClaudeAccountNoticesSkippedWhenOffline(t *testing.T) {
 	s := testServer(t)
-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{{ID: strings.Repeat("c", 24), Source: "managed", Status: "ready"}}}); err != nil {
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{{ID: strings.Repeat("c", 24), Source: "managed", Email: "c@example.org", Status: "ready"}}}); err != nil {
 		t.Fatal(err)
 	}
 	s.claudeAccounts.noticeProbe = func(context.Context, []string) (map[string][]claudeAccountNotice, error) {

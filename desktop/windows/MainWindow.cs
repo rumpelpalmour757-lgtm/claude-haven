@@ -46,13 +46,61 @@ internal sealed class MainWindow : Form
     private bool pendingNotificationAmbiguous;
 
     private readonly AccountEnvironment? workspace;
+    private readonly AccountEnvironmentShortcuts shortcuts = new(AccountEnvironments.Local);
     private string WorkspaceTitle(string name) => workspace == null ? name : $"{name} · {workspace.Name}";
     private string WindowTitle => WorkspaceTitle(InterfaceLanguage.WorkbenchName);
 
+    private void RequireLauncher()
+    {
+        if (Backend.ClientOnly || workspace != null || pickerOpen || bootstrapping || initializing || allowQuit ||
+            controllerNeedsUpdate || completingSmoke || webFailed || IsDisposed || web.IsDisposed)
+            throw new InvalidOperationException("请从本机主窗口打开独立账号环境。");
+    }
+
+    private async Task<object> AccountLauncher(string action, string? connection, string handle = "")
+    {
+        RequireLauncher();
+        if (action != "openAccountEnvironment") shortcuts.Clear();
+        var revision = shortcuts.Revision;
+        try
+        {
+            var core = web.CoreWebView2;
+            if (core == null || !UpdatePolicy.IsWorkbench(core.Source, expectedPort) || new Uri(core.Source).AbsolutePath != "/")
+                throw new InvalidOperationException();
+            var cookies = await core.CookieManager.GetCookiesAsync(core.Source);
+            var session = "nativecage_session_" + expectedPort;
+            bool Present(string name) => cookies.Any(c => c.Name == name && c.IsHttpOnly && c.Value.Length == 64);
+            if (!Present(session) || !Present(session + "-desktop")) throw new InvalidOperationException();
+
+            var generation = await AccountEnvironmentShortcuts.RequireLocalUnlock(connection,
+                args => Backend.Json(args, lifetime.Token, TimeSpan.FromSeconds(12), 4 << 20));
+            RequireLauncher();
+            if (shortcuts.Revision != revision || core != web.CoreWebView2)
+                throw new InvalidOperationException();
+            if (action == "listAccountEnvironments") return shortcuts.List(generation);
+            if (action == "openAccountEnvironment")
+            {
+                if (Form.ActiveForm != this) throw new InvalidOperationException();
+                // Same process handoff as the native picker. Program.cs wakes
+                // an existing matching window and refuses concurrent profiles.
+                using var process = Process.Start(shortcuts.Launch(generation, handle, Environment.ProcessPath!))
+                    ?? throw new IOException();
+                return true;
+            }
+            if (action != "accountEnvironments") throw new InvalidOperationException();
+            ManageAccountEnvironments();
+            return true;
+        }
+        catch
+        {
+            if (revision == shortcuts.Revision) shortcuts.Clear();
+            // File and subprocess exceptions can contain profile paths.
+            throw new InvalidOperationException("请在本机主窗口解锁工作台，再刷新独立环境列表重试。");
+        }
+    }
+
     private void ManageAccountEnvironments()
     {
-        if (Backend.ClientOnly || workspace != null || pickerOpen || bootstrapping || initializing || allowQuit)
-            throw new InvalidOperationException("请从本机主窗口打开独立账号环境。");
         pickerOpen = true;
         try
         {
@@ -93,9 +141,10 @@ internal sealed class MainWindow : Form
         var trayMenu = new TrayMenu();
         AddTrayItem("打开 Cage", TrayIconKind.Open, (_, _) => RestoreWindow());
         if (workspace == null && !Backend.ClientOnly)
-            AddTrayItem("独立账号环境…", TrayIconKind.Open, (_, _) => {
+            AddTrayItem("独立账号环境…", TrayIconKind.Open, async (_, _) => {
                 RestoreWindow();
-                if (!pickerOpen && !bootstrapping && !initializing && !allowQuit) ManageAccountEnvironments();
+                try { await AccountLauncher("accountEnvironments", null); }
+                catch (InvalidOperationException error) { if (!IsDisposed) MessageBox.Show(this, error.Message, Text); }
             });
         AddTrayItem("重新加载界面", TrayIconKind.CheckUpdates, async (_, _) => await ReloadWorkbench());
         AddTrayItem("检查应用更新…", TrayIconKind.CheckUpdates, (_, _) => updater!.Handle("check"));
@@ -376,7 +425,19 @@ internal sealed class MainWindow : Form
             core.Settings.IsPinchZoomEnabled = false; core.Settings.IsSwipeNavigationEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false; core.Settings.IsGeneralAutofillEnabled = false;
-            core.NavigationStarting += (_, e) => { if (!UpdatePolicy.IsWorkbench(e.Uri, expectedPort)) e.Cancel = true; };
+            core.NavigationStarting += (_, e) => {
+                if (!UpdatePolicy.IsWorkbench(e.Uri, expectedPort)) e.Cancel = true;
+                else shortcuts.Clear();
+            };
+            core.WebResourceResponseReceived += (_, e) => {
+                if (!UpdatePolicy.IsWorkbench(e.Request.Uri, expectedPort)) return;
+                var path = new Uri(e.Request.Uri).AbsolutePath;
+                if (e.Response.StatusCode is 401 or 423 || (e.Request.Method == "POST" &&
+                    path is "/api/account/lock" or "/api/account/logout" or "/api/account/suspend" or
+                        "/api/account/password" or "/api/account/recovery-reset" or
+                        "/api/client/commit" or "/api/client/disconnect"))
+                    shortcuts.Clear();
+            };
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.DownloadStarting += (_, e) => e.Cancel = true;
             core.PermissionRequested += (_, e) => {
@@ -392,6 +453,7 @@ internal sealed class MainWindow : Form
                     or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
                 {
                     webFailed = true;
+                    shortcuts.Clear();
                     Error(InterfaceLanguage.Text("工作台显示进程已退出。后台任务保留，可重试连接。"));
                 }
             };
@@ -638,9 +700,12 @@ internal sealed class MainWindow : Form
             switch (request.Text("action"))
             {
                 case "accountEnvironments":
-                    // Only opens a user-operated local picker. Never accept an
-                    // executable, profile path or account selector from JS.
-                    ManageAccountEnvironments(); result = true; break;
+                case "listAccountEnvironments":
+                case "openAccountEnvironment":
+                    if (new Uri(e.Source).AbsolutePath != "/" || sender != web.CoreWebView2)
+                        throw new InvalidOperationException("请从本机主窗口打开独立账号环境。");
+                    result = await AccountLauncher(request.Text("action"), request.Text("connection_id"), request.Text("id"));
+                    break;
                 case "remoteInput":
                     var accepted = nativeInput.ProcessRequest(request, web, web.ZoomFactor, out var returnedFocus);
                     result = request.TryGetProperty("returnFocus", out var restore) && restore.ValueKind == JsonValueKind.True

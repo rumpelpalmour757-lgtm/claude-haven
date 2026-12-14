@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -56,27 +57,52 @@ func TestClaudeAutomaticSwitchRequiresQuotaAndConsent(t *testing.T) {
 	s, id, _ := metadataFixture(t)
 	s.ready = true
 	a, b := strings.Repeat("a", 24), strings.Repeat("b", 24)
-	list := claudeAccountList{Accounts: []claudeAccount{{ID: a, Label: "A", Email: "a@example.test", Enabled: true, Status: "ready", HandoffGroup: "personal"}, {ID: b, Label: "B", Email: "b@example.test", Enabled: true, Status: "ready", HandoffGroup: "personal"}}}
+	list := claudeAccountList{Accounts: []claudeAccount{{ID: a, Label: "A", Email: "a@example.test", Enabled: true, Status: "ready"}}}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
 	}
-	record, _ := s.mobileCLI.record(s.profile, id)
+	record, err := s.mobileCLI.record(s.profile, id)
+	if err != nil {
+		t.Fatal(err)
+	}
 	record.Launcher = "claude"
-	record.Account = claudeSelection{a, a, claudeIdentityHash("a@example.test", "")}
+	owner := claudeSelection{a, a, claudeIdentityHash("a@example.test", "")}
+	record.Account = owner
 	epoch, _ := s.account.access()
 	ctx := context.WithValue(context.Background(), accountEpochKey{}, epoch)
-	for _, scenario := range []struct{ policy, failure, reason string }{{"ask", "rate_limit", "手动确认"}, {"allow", "overloaded", "手动确认"}, {"allow", "rate_limit", "尚未确认"}} {
+	// Old sessions may still carry consent. Even a verified rate limit and an
+	// explicit confirmation cannot transfer history to a different account.
+	for _, scenario := range []struct {
+		policy, failure string
+		exhausted       bool
+	}{
+		{"ask", "rate_limit", false}, {"allow", "overloaded", false}, {"allow", "rate_limit", false}, {"allow", "rate_limit", true},
+	} {
+		if scenario.exhausted {
+			list.Accounts[0].Quota = &claudeQuota{FiveHour: &claudeWindow{UsedPercentage: 100, ResetsAt: time.Now().Add(time.Hour).Unix(), ObservedAt: time.Now().Unix()}}
+			if err := s.saveClaudeAccounts(list); err != nil {
+				t.Fatal(err)
+			}
+		}
 		record.SwitchPolicy, record.AccountFailure = scenario.policy, scenario.failure
 		if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
 			t.Fatal(err)
 		}
-		err := s.switchClaudeAccount(ctx, id, claudeSwitchInput{SourceID: record.CLIID, Target: b}, true)
-		if err == nil || !strings.Contains(err.Error(), scenario.reason) {
-			t.Fatal(scenario, err)
+		for _, automatic := range []bool{true, false} {
+			err := s.switchClaudeAccount(ctx, id, claudeSwitchInput{SourceID: record.CLIID, Target: b, Confirm: true}, automatic)
+			if !errors.Is(err, errEnvironmentShared) {
+				t.Fatal(scenario, automatic, err)
+			}
+			stored, err := s.mobileCLI.record(s.profile, id)
+			if err != nil || stored.Switch != nil || stored.Account != owner || stored.CLIID != record.CLIID || len(stored.Executions) > 0 {
+				t.Fatal("preflight changed ownership", err)
+			}
 		}
-		stored, _ := s.mobileCLI.record(s.profile, id)
-		if stored.Switch != nil || stored.Account.ID != a {
-			t.Fatal("preflight changed ownership")
+	}
+	for _, policy := range []string{"allow", "ask"} {
+		response := request(s, "POST", "/api/cli/sessions/"+id+"/account", s.origin, `{"action":"policy","policy":"`+policy+`"}`, true)
+		if response.Code != 409 || !strings.Contains(response.Body.String(), errEnvironmentShared.Error()) {
+			t.Fatal("accepted session switch policy", policy, response.Code, response.Body.String())
 		}
 	}
 }
@@ -85,34 +111,50 @@ func TestClaudeSchedulingModesAndPersistence(t *testing.T) {
 	s := testServer(t)
 	a, b := strings.Repeat("a", 24), strings.Repeat("b", 24)
 	list := claudeAccountList{Accounts: []claudeAccount{{ID: a, Label: "A", Enabled: true, Status: "ready", Email: "a@example.test"}, {ID: b, Label: "B", Enabled: true, Status: "ready", Email: "b@example.test"}}}
-	if err := s.saveClaudeAccounts(list); err != nil {
+	if err := s.saveClaudeAccounts(list); !errors.Is(err, errEnvironmentShared) {
+		t.Fatal("mixed scheduling registry", err)
+	}
+	// Preserve pure scheduler coverage for legacy lists without authorizing
+	// a multi-account registry in a live controller.
+	if id := pickClaudeAccount(list, map[string]int{a: 2}, nil, "", "", time.Now()); id != b {
+		t.Fatal("balance ignored occupancy", id)
+	}
+	list.Scheduling.Mode = "sequential"
+	list.Accounts[0], list.Accounts[1] = list.Accounts[1], list.Accounts[0]
+	if id := pickClaudeAccount(list, map[string]int{b: 3}, nil, "", "", time.Now()); id != b {
+		t.Fatal("sequential did not keep priority", id)
+	}
+	list.Accounts[0].Quota = &claudeQuota{FiveHour: &claudeWindow{UsedPercentage: 100, ResetsAt: time.Now().Add(time.Hour).Unix(), ObservedAt: time.Now().Unix()}}
+	if id := pickClaudeAccount(list, nil, nil, "", "", time.Now()); id != a {
+		t.Fatal("exhausted account selected", id)
+	}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: list.Accounts[1:]}); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := s.loadClaudeAccounts()
-	if err != nil || loaded.Scheduling.Mode != "balanced" || loaded.Scheduling.SwitchPolicy != "ask" {
-		t.Fatal("legacy defaults", loaded, err)
+	if err != nil || loaded.Scheduling.Mode != "balanced" || loaded.Scheduling.SwitchPolicy != "wait" {
+		t.Fatal("unsafe defaults", loaded, err)
 	}
-	if id := pickClaudeAccount(loaded, map[string]int{a: 2}, nil, "", "", time.Now()); id != b {
-		t.Fatal("balance ignored occupancy", id)
+	change := func(policy string, order []string, want int) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"action": "scheduling", "scheduling": claudeScheduling{Mode: "sequential", SwitchPolicy: policy}, "order": order})
+		response := request(s, "POST", "/api/claude-accounts", s.origin, string(body), true)
+		if response.Code != want {
+			t.Fatalf("policy=%s order=%v: %d %s", policy, order, response.Code, response.Body.String())
+		}
 	}
-	response := request(s, "POST", "/api/claude-accounts", s.origin, `{"action":"scheduling","scheduling":{"mode":"sequential","switch_policy":"allow"},"order":["`+b+`","`+a+`"]}`, true)
-	if response.Code != 200 {
-		t.Fatal(response.Code, response.Body.String())
-	}
+	change("allow", []string{a}, 409)
+	change("wait", []string{b, a}, 409)
+	change("wait", []string{b}, 409)
+	change("wait", []string{a, a}, 409)
 	loaded, err = s.loadClaudeAccounts()
-	if err != nil || loaded.Scheduling.Mode != "sequential" || loaded.Accounts[0].ID != b {
+	if err != nil || loaded.Scheduling.Mode != "balanced" || loaded.Scheduling.SwitchPolicy != "wait" || len(loaded.Accounts) != 1 || loaded.Accounts[0].ID != a {
+		t.Fatal("refused changes altered owner", loaded, err)
+	}
+	change("wait", []string{a}, 200)
+	loaded, err = s.loadClaudeAccounts()
+	if err != nil || loaded.Scheduling.Mode != "sequential" || loaded.Scheduling.SwitchPolicy != "wait" || len(loaded.Accounts) != 1 || loaded.Accounts[0].ID != a {
 		t.Fatal(loaded, err)
-	}
-	if id := pickClaudeAccount(loaded, map[string]int{b: 3}, nil, "", "", time.Now()); id != b {
-		t.Fatal("sequential did not keep priority", id)
-	}
-	loaded.Accounts[0].Quota = &claudeQuota{FiveHour: &claudeWindow{UsedPercentage: 100, ResetsAt: time.Now().Add(time.Hour).Unix(), ObservedAt: time.Now().Unix()}}
-	if id := pickClaudeAccount(loaded, nil, nil, "", "", time.Now()); id != a {
-		t.Fatal("exhausted account selected", id)
-	}
-	response = request(s, "POST", "/api/claude-accounts", s.origin, `{"action":"scheduling","scheduling":{"mode":"sequential","switch_policy":"allow"},"order":["`+b+`","`+b+`"]}`, true)
-	if response.Code == 200 {
-		t.Fatal("duplicate order accepted")
 	}
 }
 

@@ -316,6 +316,9 @@ func (s *Server) createTerminal(input terminalRequest) (*terminalSession, error)
 	if input.AutoHandoff != nil && input.Kind != "claude" {
 		return nil, errors.New("只有 Claude Code 会话可选择自动接续")
 	}
+	if input.AutoHandoff != nil && *input.AutoHandoff {
+		return nil, errEnvironmentShared
+	}
 	if input.Kind == "claude" && input.sharedID == "" {
 		s.mu.Lock()
 		launcher := claudeTerminalCommand(s.preferences)
@@ -353,13 +356,21 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	if input.sharedID != "" {
 		s.mobileCLI.mu.Lock()
 		record, err := s.mobileCLI.record(s.profile, input.sharedID)
+		if err == nil {
+			snapshot := *record
+			if record.Switch != nil {
+				handoff := *record.Switch
+				snapshot.Switch = &handoff
+			}
+			record = &snapshot
+		}
 		s.mobileCLI.mu.Unlock()
 		if err != nil {
 			return nil, err
 		}
 		sharedRecord = record
-		if record.Switch != nil && record.Switch.Phase == "preparing" {
-			return nil, errors.New("账号交接尚未完成，请先重试或取消交接")
+		if err := s.checkEnvironmentResume(record); err != nil {
+			return nil, err
 		}
 		if record.Archived || record.Deleted {
 			return nil, errors.New("此会话已归档或删除，请先从已归档会话恢复")

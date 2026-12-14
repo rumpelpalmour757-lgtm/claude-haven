@@ -293,6 +293,12 @@ func (s *Server) phoneSurfaceRequest(surface phoneSurface, w http.ResponseWriter
 		http.Error(w, "操作参数或画面尺寸无效", 400)
 		return
 	}
+	if surface == phoneDesktop && op != "close" {
+		if err := s.allowEnvironmentDesktop("default"); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+	}
 	defaultHome := op == "open" && surface == phoneBrowser && input.URL == ""
 	if op == "open" && surface == phoneBrowser {
 		input.Profile = profile
@@ -404,7 +410,7 @@ func (s *Server) phoneSurfaceRequest(surface phoneSurface, w http.ResponseWriter
 		// start job could never succeed, so say so instead of queueing it.
 		if !s.hasDefaultDesktop() {
 			s.retirePhoneSurfaceState(state, surface, b)
-			http.Error(w, "请在电脑的「新建 Desktop」中选择「恢复默认 Desktop」，然后从手机重试", http.StatusConflict)
+			http.Error(w, "请从电脑打开对应的独立账号环境", http.StatusConflict)
 			return
 		}
 		job := s.jobs.snapshot()

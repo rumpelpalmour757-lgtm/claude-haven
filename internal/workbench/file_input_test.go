@@ -143,6 +143,7 @@ func TestFileInputTerminalRequiresOriginalLiveSession(t *testing.T) {
 func TestDesktopDirectorySelectionRequiresAuthorizedProject(t *testing.T) {
 	s := testServer(t)
 	s.ready = true
+	s.rememberDesktopFileOwner(testBrowserFileID, "default")
 	workspace, _ := json.Marshal(t.TempDir())
 	w := request(s, "POST", "/api/input/files/directory", s.origin,
 		`{"target":"desktop","id":"`+testBrowserFileID+`","workspace":`+string(workspace)+`}`, true)
@@ -159,5 +160,55 @@ func TestDesktopDirectorySelectionRequiresAuthorizedProject(t *testing.T) {
 		if w.Code < 400 || w.Code >= 500 {
 			t.Fatal("unapproved directory reached guest", w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestDesktopTransferRejectsUnknownForeignAndStaleOwners(t *testing.T) {
+	accountID := strings.Repeat("b", 24)
+	for _, mode := range []string{"unseen", "stale", "foreign"} {
+		t.Run(mode, func(t *testing.T) {
+			s := testServer(t)
+			s.ready = true
+			switch mode {
+			case "stale":
+				s.rememberDesktopFileOwner(testBrowserFileID, "default")
+				makeNumberedFileDesktop(t, s, accountID)
+			case "foreign":
+				s.rememberDesktopFileOwner(testBrowserFileID, accountID)
+			}
+			for _, route := range []struct{ path, body string }{
+				{"desktop/" + testBrowserFileID + "?name=demo.txt", "data"},
+				{"desktop/open", `{"id":"` + testBrowserFileID + `","stage":"claim"}`},
+				{"desktop/open", `{"id":"` + testBrowserFileID + `","stage":"complete"}`},
+				{"finish", `{"target":"desktop","id":"` + testBrowserFileID + `"}`},
+				{"cancel", `{"target":"desktop","id":"` + testBrowserFileID + `","desktop":"default"}`},
+				{"directory", `{"target":"desktop","id":"` + testBrowserFileID + `","workspace":"/example"}`},
+				{"download-retry", `{"target":"desktop","id":"` + testBrowserFileID + `"}`},
+			} {
+				w := request(s, "POST", "/api/input/files/"+route.path, s.origin, route.body, true)
+				if w.Code != http.StatusConflict {
+					t.Errorf("%s: status=%d body=%s", route.path, w.Code, w.Body.String())
+				}
+			}
+		})
+	}
+}
+
+func TestDesktopDownloadsDoNotRegisterForeignReceipt(t *testing.T) {
+	s := testServer(t)
+	result := map[string]any{"downloads": []any{map[string]any{"id": testBrowserFileID, "name": "note.txt", "state": "saved", "desktop": strings.Repeat("e", 24), "path": guestPath(filepath.Join(s.environmentDir(), "Downloads", "note.txt"))}}}
+	if err := s.rememberDesktopDownloads(result); err != nil || len(result["downloads"].([]any)) != 0 {
+		t.Fatal("accepted foreign receipt", err, result)
+	}
+	if _, err := readSavedDownload(s.profile, testBrowserFileID); err == nil {
+		t.Fatal("persisted foreign receipt")
+	}
+}
+
+func TestDesktopTransferOwnerIsLocalToOneController(t *testing.T) {
+	first, second := testServer(t), testServer(t)
+	first.rememberDesktopFileOwner(testBrowserFileID, "default")
+	if _, err := second.desktopFileOwner(testBrowserFileID, ""); err == nil {
+		t.Fatal("foreign transfer was routed to default")
 	}
 }

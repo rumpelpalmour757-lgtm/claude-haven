@@ -17,24 +17,28 @@ import (
 )
 
 func TestDesktopCatalogUsesStableNumbersWithoutStartingGuest(t *testing.T) {
-	s := testServer(t)
-	accounts := []claudeAccount{{ID: strings.Repeat("a", 24), Label: "工作", Number: 9, DesktopDedicatedNetwork: true}, {ID: strings.Repeat("b", 24), Label: "个人", Number: 3}}
-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: accounts}); err != nil {
-		t.Fatal(err)
+	accounts := []claudeAccount{
+		{ID: strings.Repeat("a", 24), Email: "work@example.org", Label: "工作", Number: 9, DesktopDedicatedNetwork: true},
+		{ID: strings.Repeat("b", 24), Email: "other@example.org", Label: "个人", Number: 3},
 	}
-	var view struct {
-		Supported bool
-		Accounts  []desktopEntry
-	}
-	resp := request(s, "GET", "/api/desktop-instances", s.origin, "", true)
-	if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &view) != nil || !view.Supported || len(view.Accounts) != 2 {
-		t.Fatalf("catalog: %d %s", resp.Code, resp.Body.String())
-	}
-	if a := view.Accounts[0]; a.Number != 9 || a.ID != accounts[0].ID || a.Running || !a.Dedicated {
-		t.Fatalf("incorrect account state: %+v", a)
-	}
-	if a := view.Accounts[1]; a.Number != 3 || a.Dedicated {
-		t.Fatalf("second entry: %+v", a)
+	for _, account := range accounts {
+		s := testServer(t)
+		if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{account}}); err != nil {
+			t.Fatal(err)
+		}
+		var view struct {
+			Supported bool
+			Single    bool `json:"single_desktop"`
+			Accounts  []desktopEntry
+			Instances []desktopEntry
+		}
+		resp := request(s, "GET", "/api/desktop-instances", s.origin, "", true)
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &view) != nil || !view.Supported || !view.Single || len(view.Accounts) != 1 || len(view.Instances) != 1 || view.Instances[0].ID != "default" {
+			t.Fatalf("catalog: %d %s", resp.Code, resp.Body.String())
+		}
+		if a := view.Accounts[0]; a.Number != account.Number || a.ID != account.ID || a.Running || a.Dedicated != account.DesktopDedicatedNetwork {
+			t.Fatalf("incorrect account state: %+v", a)
+		}
 	}
 }
 
@@ -53,19 +57,31 @@ func TestDesktopInstanceNeverFallsBackToNativeDefault(t *testing.T) {
 }
 
 func TestBoundAccountProbeUsesSubscriptionAndGuestCapability(t *testing.T) {
-	s := testServer(t)
 	first := claudeAccount{ID: strings.Repeat("a", 24), Source: "default", Email: "one@example.org", ProxyNodeID: strings.Repeat("c", 24)}
 	second := claudeAccount{ID: strings.Repeat("b", 24), Source: "default", Email: "two@example.org"}
-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{first, second}}); err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range []claudeAccount{first, second} {
-		route, err := s.boundGuestAccount("default", claudeIdentityHash(a.Email, ""))
-		if err != nil {
+	for _, owner := range []claudeAccount{first, second} {
+		s := testServer(t)
+		if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
 			t.Fatal(err)
 		}
-		if a.ID == first.ID && (route == nil || route.ID != first.ID) || a.ID == second.ID && route != nil {
-			t.Fatal("default profile took another subscription's route")
+		if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{first, second}}); !errors.Is(err, errEnvironmentShared) {
+			t.Fatalf("allowed two subscriptions in the default profile: %v", err)
+		}
+		for _, a := range []claudeAccount{first, second} {
+			route, err := s.boundGuestAccount("default", a.subject())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if owner.ID == first.ID && a.ID == first.ID {
+				if route == nil || route.ID != first.ID || route.ProxyNodeID != first.ProxyNodeID {
+					t.Fatal("lost bound subscription's route")
+				}
+			} else if route != nil {
+				t.Fatal("default profile took another subscription's route")
+			}
+		}
+		if list, err := s.loadClaudeAccounts(); err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID {
+			t.Fatal("failed assignment changed ownership", err)
 		}
 	}
 }
@@ -87,13 +103,12 @@ func TestPendingLoginProbeKeepsSelectedNodeBeforeEnrollment(t *testing.T) {
 }
 
 func TestDesktopMetadataRenameHTTP(t *testing.T) {
-	s := testServer(t)
-	accountID := strings.Repeat("a", 24)
 	instanceID := strings.Repeat("b", 24)
 	pendingID := strings.Repeat("c", 24)
+	s := testServer(t)
 	if err := s.saveClaudeAccounts(claudeAccountList{
-		Accounts:       []claudeAccount{{ID: accountID, Label: "工作", Number: 2, DesktopInstanceID: instanceID}},
-		PendingDesktop: pendingID,
+		Accounts:              []claudeAccount{{ID: strings.Repeat("a", 24), Email: "work@example.org", Label: "工作", Number: 2, DesktopInstanceID: instanceID}},
+		DefaultDesktopRemoved: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,120 +128,120 @@ func TestDesktopMetadataRenameHTTP(t *testing.T) {
 	if w := request(s, "POST", "/api/desktop-instances/"+instanceID+"/metadata", s.origin, `{"label":" 研发专用桌面 "}`, true); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &updated) != nil || updated.Label != "研发专用桌面" || updated.Number != 2 {
 		t.Fatalf("rename bound desktop: %d %s", w.Code, w.Body.String())
 	}
-	if w := request(s, "POST", "/api/desktop-instances/default/metadata", s.origin, `{"label":"主力桌面"}`, true); w.Code != http.StatusOK {
-		t.Fatalf("rename default desktop: %d %s", w.Code, w.Body.String())
+	if w := request(s, "POST", "/api/desktop-instances/default/metadata", s.origin, `{"label":"主力桌面"}`, true); w.Code != http.StatusNotFound {
+		t.Fatalf("rename retired default: %d", w.Code)
 	}
-	if w := request(s, "POST", "/api/desktop-instances/"+pendingID+"/metadata", s.origin, `{"label":"待登录工作台"}`, true); w.Code != http.StatusOK {
-		t.Fatalf("rename pending desktop: %d %s", w.Code, w.Body.String())
+	checkCatalog := func(s *Server, id, label string, accounts int) {
+		t.Helper()
+		var catalog struct {
+			Accounts  []desktopEntry
+			Instances []desktopEntry
+		}
+		w := request(s, "GET", "/api/desktop-instances", s.origin, "", true)
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &catalog) != nil {
+			t.Fatalf("catalog after rename: %d %s", w.Code, w.Body.String())
+		}
+		if len(catalog.Accounts) != accounts || accounts == 1 && catalog.Accounts[0].Label != "工作" {
+			t.Fatalf("account label must stay unchanged: %+v", catalog.Accounts)
+		}
+		if len(catalog.Instances) != 1 || catalog.Instances[0].ID != id || catalog.Instances[0].Label != label {
+			t.Fatalf("unexpected desktop after rename: %+v", catalog.Instances)
+		}
 	}
-	var catalog struct {
-		Accounts  []desktopEntry `json:"accounts"`
-		Instances []desktopEntry `json:"instances"`
+	checkCatalog(s, instanceID, "研发专用桌面", 1)
+	for id, label := range map[string]string{"default": "主力桌面", pendingID: "待登录工作台"} {
+		other := testServer(t)
+		if id == pendingID {
+			if err := other.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, DefaultDesktopRemoved: true, PendingDesktop: id}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w := request(other, "POST", "/api/desktop-instances/"+id+"/metadata", other.origin, `{"label":"`+label+`"}`, true)
+		if w.Code != http.StatusOK {
+			t.Fatalf("rename %s: %d %s", id, w.Code, w.Body)
+		}
+		checkCatalog(other, id, label, 0)
 	}
-	if w := request(s, "GET", "/api/desktop-instances", s.origin, "", true); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &catalog) != nil {
-		t.Fatalf("catalog after rename: %d %s", w.Code, w.Body.String())
-	}
-	if len(catalog.Accounts) != 1 || catalog.Accounts[0].Label != "工作" {
-		t.Fatalf("account label must stay unchanged: %+v", catalog.Accounts)
-	}
-	labels := map[string]string{}
-	for _, item := range catalog.Instances {
-		labels[item.ID] = item.Label
-	}
-	if labels["default"] != "主力桌面" || labels[instanceID] != "研发专用桌面" || labels[pendingID] != "待登录工作台" {
-		t.Fatalf("unexpected catalog instance labels: %+v", labels)
-	}
+	checkCatalog(s, instanceID, "研发专用桌面", 1)
 }
 
 func TestDesktopDeleteHTTP(t *testing.T) {
-	s := testServer(t)
 	accountID := strings.Repeat("a", 24)
 	instanceID := strings.Repeat("b", 24)
 	pendingID := strings.Repeat("c", 24)
-	if err := s.saveClaudeAccounts(claudeAccountList{
-		Accounts:       []claudeAccount{{ID: accountID, Label: "工作", Number: 5, DesktopInstanceID: instanceID, DesktopStatus: "ready"}},
-		PendingDesktop: pendingID,
-		DesktopLabels:  map[string]string{instanceID: "自定义桌面", pendingID: "待删桌面"},
-	}); err != nil {
+	account := claudeAccount{ID: accountID, Email: "work@example.org", Label: "工作", Number: 5, DesktopInstanceID: instanceID, DesktopStatus: "ready"}
+	for id, fixture := range map[string]claudeAccountList{
+		"default":  {Accounts: []claudeAccount{}},
+		instanceID: {DefaultDesktopRemoved: true, Accounts: []claudeAccount{account}, DesktopLabels: map[string]string{instanceID: "自定义桌面"}},
+		pendingID:  {DefaultDesktopRemoved: true, Accounts: []claudeAccount{}, PendingDesktop: pendingID, DesktopLabels: map[string]string{pendingID: "待删桌面"}},
+	} {
+		s := testServer(t)
+		if err := s.saveClaudeAccounts(fixture); err != nil {
+			t.Fatal(err)
+		}
+		path := "/api/desktop-instances/" + id
+		if w := request(s, "DELETE", path, "https://claude.ai", "", true); w.Code != http.StatusForbidden {
+			t.Fatalf("cross-origin delete: %d", w.Code)
+		}
+		if w := request(s, "DELETE", path, s.origin, "", false); w.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated delete: %d", w.Code)
+		}
+		if w := request(s, "DELETE", path, s.origin, "", true); w.Code != http.StatusConflict {
+			t.Fatalf("stopped vm delete: %d", w.Code)
+		}
+		markTestVMRunning(t, s)
+		s.desktopAction = func(context.Context, string, claudeAccount, string) error {
+			t.Fatal("refused delete reached the guest")
+			return nil
+		}
+		beforeRev := s.desktopCatalogRevision.Load()
+		if w := request(s, "DELETE", path, s.origin, "", true); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "最后一个") {
+			t.Fatalf("sole desktop delete: %d %s", w.Code, w.Body)
+		}
+		if w := request(s, "DELETE", "/api/desktop-instances/"+strings.Repeat("f", 24), s.origin, "", true); w.Code != http.StatusNotFound {
+			t.Fatalf("unknown desktop delete: %d", w.Code)
+		}
+		if id != "default" {
+			if _, err := s.defaultDesktopScope(t.Context()); err == nil {
+				t.Fatal("retired default must not be launchable")
+			}
+		}
+		list, err := s.loadClaudeAccounts()
+		if err != nil || !list.hasDesktop(id) || list.desktopCount() != 1 || list.PendingDesktop != fixture.PendingDesktop || list.DesktopLabels[id] != fixture.DesktopLabels[id] || s.desktopCatalogRevision.Load() != beforeRev {
+			t.Fatalf("rejected delete changed the registry: %+v %v", list, err)
+		}
+		if id == instanceID && (list.desktopOwner(id) == nil || list.desktopOwner(id).ID != accountID) {
+			t.Fatal("rejected delete changed owner")
+		}
+	}
+	// A legacy mixed registry must remain intact for manual recovery. Even
+	// a successful guest cleanup cannot authorize deleting one of its entries.
+	s := testServer(t)
+	legacy := claudeAccountList{
+		Accounts: []claudeAccount{account}, PendingDesktop: pendingID,
+		DesktopLabels: map[string]string{instanceID: "自定义桌面", pendingID: "待删桌面"},
+	}
+	path := filepath.Join(s.profile, "claude-accounts.json")
+	if err := writePrivate(path, legacy); err != nil {
 		t.Fatal(err)
 	}
-	if w := request(s, "DELETE", "/api/desktop-instances/"+instanceID, "https://claude.ai", "", true); w.Code != http.StatusForbidden {
-		t.Fatalf("cross-origin delete: %d", w.Code)
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/"+instanceID, s.origin, "", false); w.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated delete: %d", w.Code)
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/default", s.origin, "", true); w.Code != http.StatusConflict {
-		t.Fatalf("stopped vm default delete must return 409: %d", w.Code)
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/"+instanceID, s.origin, "", true); w.Code != http.StatusConflict {
-		t.Fatalf("stopped vm delete must return 409: %d", w.Code)
-	}
-	if err := writePrivate(filepath.Join(s.instanceDir(), "cage-running.json"), map[string]int{"pid": os.Getpid()}); err != nil {
+	before, err := os.ReadFile(path)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// Guest cleanup failure keeps the registry entry intact for retry.
-	var calls []string
-	s.desktopAction = func(_ context.Context, id string, _ claudeAccount, action string) error {
-		calls = append(calls, action+":"+id)
-		return errors.New("无法清理客机内的 Desktop 实例数据，暂未删除记录，请重试")
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/default", s.origin, "", true); w.Code != http.StatusBadGateway {
-		t.Fatalf("failed default guest cleanup: %d %s", w.Code, w.Body.String())
-	}
-	list, err := s.loadClaudeAccounts()
-	if err != nil || list.DefaultDesktopRemoved {
-		t.Fatalf("registry mutated after failed default guest delete: %+v %v", list, err)
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/"+instanceID, s.origin, "", true); w.Code != http.StatusBadGateway {
-		t.Fatalf("failed guest cleanup: %d %s", w.Code, w.Body.String())
-	}
-	list, err = s.loadClaudeAccounts()
-	if err != nil || list.Accounts[0].DesktopInstanceID != instanceID || list.DesktopLabels[instanceID] != "自定义桌面" {
-		t.Fatalf("registry mutated after failed guest delete: %+v %v", list, err)
-	}
-	// Successful guest cleanup deletes default and isolated instances until only one remains.
-	s.desktopAction = func(_ context.Context, id string, _ claudeAccount, action string) error {
-		calls = append(calls, action+":"+id)
+	markTestVMRunning(t, s)
+	s.desktopAction = func(context.Context, string, claudeAccount, string) error {
+		t.Fatal("legacy delete reached the guest")
 		return nil
 	}
-	beforeRev := s.desktopCatalogRevision.Load()
-	if w := request(s, "DELETE", "/api/desktop-instances/default", s.origin, "", true); w.Code != http.StatusOK {
-		t.Fatalf("delete default instance: %d %s", w.Code, w.Body.String())
+	for _, id := range []string{"default", instanceID, pendingID} {
+		w := request(s, "DELETE", "/api/desktop-instances/"+id, s.origin, "", true)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), errEnvironmentShared.Error()) {
+			t.Fatalf("legacy delete: %d %s", w.Code, w.Body)
+		}
 	}
-	if w := request(s, "DELETE", "/api/desktop-instances/default", s.origin, "", true); w.Code != http.StatusNotFound {
-		t.Fatalf("second default delete must return 404: %d", w.Code)
-	}
-	if _, err := s.defaultDesktopScope(context.Background()); err == nil {
-		t.Fatal("deleted default desktop must not be launchable via defaultDesktopScope")
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/"+instanceID, s.origin, "", true); w.Code != http.StatusOK {
-		t.Fatalf("delete bound instance: %d %s", w.Code, w.Body.String())
-	}
-	// Pending is now the sole remaining instance and cannot be deleted.
-	if w := request(s, "DELETE", "/api/desktop-instances/"+pendingID, s.origin, "", true); w.Code != http.StatusBadRequest {
-		t.Fatalf("last remaining desktop delete must return 400: %d %s", w.Code, w.Body.String())
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/"+instanceID, s.origin, "", true); w.Code != http.StatusNotFound {
-		t.Fatalf("second delete must return 404: %d", w.Code)
-	}
-	if s.desktopCatalogRevision.Load() <= beforeRev {
-		t.Fatal("delete did not advance desktopCatalogRevision")
-	}
-	list, err = s.loadClaudeAccounts()
-	if err != nil || !list.DefaultDesktopRemoved || len(list.Accounts) != 1 || list.Accounts[0].ID != accountID || list.Accounts[0].DesktopInstanceID != "" || list.PendingDesktop != pendingID || list.DesktopLabels[pendingID] != "待删桌面" || list.DesktopLabels[instanceID] != "" {
-		t.Fatalf("unexpected state after delete: %+v %v", list, err)
-	}
-	wantCalls := []string{"delete:default", "delete:" + instanceID, "delete:default", "delete:" + instanceID}
-	if strings.Join(calls, ",") != strings.Join(wantCalls, ",") {
-		t.Fatalf("unexpected desktopAction calls: %v", calls)
-	}
-	// When only default remains, default itself cannot be deleted either.
-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{{ID: accountID, Label: "工作"}}}); err != nil {
-		t.Fatal(err)
-	}
-	if w := request(s, "DELETE", "/api/desktop-instances/default", s.origin, "", true); w.Code != http.StatusBadRequest {
-		t.Fatalf("sole remaining default delete must return 400: %d %s", w.Code, w.Body.String())
+	if after, err := os.ReadFile(path); err != nil || string(before) != string(after) || s.desktopCatalogRevision.Load() != 0 {
+		t.Fatal("legacy delete changed saved desktops", err)
 	}
 }
 
@@ -234,7 +249,8 @@ func TestDesktopInstanceResizeHTTP(t *testing.T) {
 	s := testServer(t)
 	instanceID := strings.Repeat("b", 24)
 	if err := s.saveClaudeAccounts(claudeAccountList{
-		Accounts: []claudeAccount{{ID: strings.Repeat("a", 24), Label: "工作", Number: 2, DesktopInstanceID: instanceID}},
+		Accounts:              []claudeAccount{{ID: strings.Repeat("a", 24), Email: "work@example.org", Label: "工作", Number: 2, DesktopInstanceID: instanceID}},
+		DefaultDesktopRemoved: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -520,56 +536,78 @@ func TestHostCanRestoreRetiredDefaultForPhone(t *testing.T) {
 		if err := s.saveClaudeAccounts(list); err != nil {
 			t.Fatal(err)
 		}
-		if err := writePrivate(filepath.Join(s.instanceDir(), "cage-running.json"), map[string]int{"pid": os.Getpid()}); err != nil {
-			t.Fatal(err)
-		}
+		markTestVMRunning(t, s)
 		if s.hasDefaultDesktop() {
 			t.Fatal("retired default should not be reachable on phone")
 		}
-		calls := 0
-		s.desktopAction = func(_ context.Context, instance string, _ claudeAccount, action string) error {
-			calls++
-			if instance != "default" || action != "restore-default" {
-				t.Fatalf("unexpected operation %s %s", instance, action)
-			}
-			if calls == 1 {
-				return errors.New("archive failed")
-			}
+		s.desktopAction = func(context.Context, string, claudeAccount, string) error {
+			t.Fatal("a second default must be rejected before guest archival")
 			return nil
 		}
-		call := func() int { return configImportRequest(s, "POST", endpoint, `{"confirm":true}`, true).Code }
-		if configImportRequest(s, "POST", endpoint, `{"confirm":true}`, false).Code != http.StatusForbidden || configImportRequest(s, "POST", endpoint, `{}`, true).Code != http.StatusBadRequest || calls != 0 {
+		if configImportRequest(s, "POST", endpoint, `{"confirm":true}`, false).Code != http.StatusForbidden || configImportRequest(s, "POST", endpoint, `{}`, true).Code != http.StatusBadRequest {
 			t.Fatal("restore must require the host window and explicit confirmation")
 		}
-		if call() != 502 || s.hasDefaultDesktop() {
-			t.Fatal("failed archive must keep default retired")
+		rev := s.desktopCatalogRevision.Load()
+		for range 2 {
+			w := configImportRequest(s, "POST", endpoint, `{"confirm":true}`, true)
+			if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), errEnvironmentShared.Error()) {
+				t.Fatalf("restored a second desktop: %d %s", w.Code, w.Body)
+			}
 		}
-		if code := call(); code != 200 || !s.hasDefaultDesktop() {
-			t.Fatalf("default not restored: HTTP %d", code)
+		saved, err := s.loadClaudeAccounts()
+		if err != nil || s.hasDefaultDesktop() || saved.desktopOwner(id) == nil || saved.desktopOwner(id).ID != id || saved.desktopCount() != 1 ||
+			saved.RestoredDefault != nil || saved.DefaultDesktopRemoved != list.DefaultDesktopRemoved || saved.DesktopRedirects["default"] != list.DesktopRedirects["default"] || s.desktopCatalogRevision.Load() != rev {
+			t.Fatalf("failed restore changed desktop ownership: %+v %v", saved, err)
 		}
-		restored, err := s.loadClaudeAccounts()
-		if err != nil || restored.desktopOwner(id) == nil || restored.desktopOwner("default") != nil {
-			t.Fatal("restore changed independent account ownership", err)
+	}
+
+	// A retired default with no other desktop can still be recovered.
+	s := testServer(t)
+	id := strings.Repeat("b", 24)
+	login := claudeGuestSnapshot{LoggedIn: true, Email: "work@example.org", Organization: "work"}
+	if err := s.saveClaudeAccounts(claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{{ID: id, Source: "managed", Email: login.Email, Organization: login.Organization}}}); err != nil {
+		t.Fatal(err)
+	}
+	markTestVMRunning(t, s)
+	calls := 0
+	s.desktopAction = func(_ context.Context, instance string, _ claudeAccount, action string) error {
+		calls++
+		if instance != "default" || action != "restore-default" {
+			t.Fatalf("unexpected operation %s %s", instance, action)
 		}
-		login := claudeGuestSnapshot{LoggedIn: true, Email: "work@example.org", Organization: "work"}
-		changed, destination, restart := restored.bindDesktop("default", login)
-		if !changed || destination != "default" || !restart || restored.RestoredDefault.AccountID != id || restored.desktopOwner(id) == nil {
-			t.Fatal("original login must keep both displays and apply its account scope to the default")
+		if calls == 1 {
+			return errors.New("archive failed")
 		}
-		if err := s.saveClaudeAccounts(restored); err != nil {
-			t.Fatal(err)
-		}
-		observed := map[string]desktopObservation{"default": {Running: true, Identity: &login}}
-		if err := s.reconcileDesktops(context.Background(), observed); err != nil || !s.hasDefaultDesktop() || !observed["default"].Running {
-			t.Fatal("repeated login observation retired the restored phone display", err)
-		}
-		scope, err := s.defaultDesktopScope(context.Background())
-		if err != nil || !strings.Contains(scope, id+" shared "+id) {
-			t.Fatal("restored display did not retain the account Code profile", scope, err)
-		}
-		if call() != 200 || calls != 2 {
-			t.Fatal("retry repeated guest archive")
-		}
+		return nil
+	}
+	call := func() int { return configImportRequest(s, "POST", endpoint, `{"confirm":true}`, true).Code }
+	if call() != http.StatusBadGateway || s.hasDefaultDesktop() {
+		t.Fatal("failed archive must keep default retired")
+	}
+	if code := call(); code != http.StatusOK || !s.hasDefaultDesktop() {
+		t.Fatalf("default not restored: HTTP %d", code)
+	}
+	restored, err := s.loadClaudeAccounts()
+	if err != nil || restored.RestoredDefault == nil || restored.desktopCount() != 1 || restored.desktopOwner("default") != nil {
+		t.Fatal("unexpected restored desktop", err)
+	}
+	changed, destination, restart := restored.bindDesktop("default", login)
+	if !changed || destination != "default" || !restart || restored.RestoredDefault.AccountID != id || restored.desktopOwner(id) != nil {
+		t.Fatal("restoring an account created a second display")
+	}
+	if err := s.saveClaudeAccounts(restored); err != nil {
+		t.Fatal(err)
+	}
+	observed := map[string]desktopObservation{"default": {Running: true, Identity: &login}}
+	if err := s.reconcileDesktops(t.Context(), observed); err != nil || !s.hasDefaultDesktop() || !observed["default"].Running {
+		t.Fatal("repeated login observation retired the restored phone display", err)
+	}
+	scope, err := s.defaultDesktopScope(t.Context())
+	if err != nil || !strings.Contains(scope, id+" shared "+id) {
+		t.Fatal("restored display did not retain the account Code profile", scope, err)
+	}
+	if call() != http.StatusOK || calls != 2 {
+		t.Fatal("retry repeated guest archive")
 	}
 }
 

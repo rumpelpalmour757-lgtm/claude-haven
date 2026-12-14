@@ -5,7 +5,9 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -48,9 +50,19 @@ func TestCodeLoginReturnsToEachInitiatingTerminal(t *testing.T) {
 	})
 	t.Cleanup(func() { s.beginClose(); s.terminals.close(); s.activities.Wait() })
 	var logins []*terminalSession
-	for _, allow := range []bool{false, true} {
-		payload, _ := json.Marshal(map[string]any{"kind": "claude", "workspace": project, "claude_account_id": "login", "auto_handoff": allow})
+	for _, policy := range []string{"allow", "wait", "default"} {
+		input := map[string]any{"kind": "claude", "workspace": project, "claude_account_id": "login"}
+		if policy != "default" {
+			input["auto_handoff"] = policy == "allow"
+		}
+		payload, _ := json.Marshal(input)
 		w := request(s, "POST", "/api/terminals", s.origin, string(payload), true)
+		if policy == "allow" {
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), errEnvironmentShared.Error()) || len(s.terminals.snapshot()) != 0 {
+				t.Fatalf("automatic handoff opened a login: %d %s", w.Code, w.Body)
+			}
+			continue
+		}
 		var result struct{ ID, Kind, Workspace string }
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Kind != "claude-login" || result.Workspace != project {
 			t.Fatalf("login admission %d %s", w.Code, w.Body)
@@ -60,7 +72,7 @@ func TestCodeLoginReturnsToEachInitiatingTerminal(t *testing.T) {
 	if logins[0].loginGuestID == logins[1].loginGuestID || !validClaudeID(logins[0].loginGuestID) {
 		t.Fatal("login drafts were shared")
 	}
-	for i, login := range logins {
+	for _, login := range logins {
 		if err := login.enqueueInput(t.Context(), "confirmed\r"); err != nil {
 			t.Fatal(err)
 		}
@@ -82,8 +94,7 @@ func TestCodeLoginReturnsToEachInitiatingTerminal(t *testing.T) {
 		if record == nil {
 			t.Fatal("Code did not replace completed login", login.summary())
 		}
-		want := []string{"wait", "allow"}[i]
-		if record.SwitchPolicy != want || record.Account.ID != id || record.Account.GuestID != id || record.Workspace != project {
+		if record.SwitchPolicy != "wait" || record.Account.ID != id || record.Account.GuestID != id || record.Workspace != project {
 			t.Fatalf("wrong startup binding or quota policy: %+v", record)
 		}
 	}
@@ -160,22 +171,24 @@ func TestAbandonedCodeLoginDiscardsItsUnusedProfile(t *testing.T) {
 
 func TestObservedLoginPreservesSiblingSession(t *testing.T) {
 	s, id, project := metadataFixture(t)
-	a, b := strings.Repeat("a", 24), strings.Repeat("b", 24)
+	a := strings.Repeat("a", 24)
 	accounts := claudeAccountList{Accounts: []claudeAccount{
-		{ID: a, Email: "a@example.org", Source: "managed", Status: "ready", HandoffGroup: "test"},
-		{ID: b, Email: "b@example.org", Source: "managed", Status: "ready", HandoffGroup: "test", Enabled: true}}}
+		{ID: a, Email: "a@example.org", Source: "managed", Status: "ready", Enabled: true}}}
 	if err := s.saveClaudeAccounts(accounts); err != nil {
 		t.Fatal(err)
 	}
 	s.claudeAccounts.probe = func(_ context.Context, dir string) (claudeGuestSnapshot, error) {
-		return claudeGuestSnapshot{LoggedIn: true, Email: "b@example.org"}, nil
+		return claudeGuestSnapshot{LoggedIn: true, Email: "a@example.org"}, nil
 	}
-	first, _ := s.mobileCLI.record(s.profile, id)
-	first.Account = claudeSelection{a, a, claudeIdentityHash("a@example.org", "")}
+	first, err := s.mobileCLI.record(s.profile, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Account = claudeSelection{}
 	first.Connection = "22222222-2222-4222-8222-222222222222"
 	first.Launcher = "claude"
-	// The first session owns the browser. Both terminals retain their own
-	// connection IDs and private histories while observing the same directory.
+	// Both unbound sessions observe the default directory. Only the initiating
+	// session may claim the environment owner's first login there.
 	other := *first
 	other.ID = "00000000-0000-4000-8000-000000000001"
 	other.Connection = "11111111-1111-4111-8111-111111111111"
@@ -185,25 +198,89 @@ func TestObservedLoginPreservesSiblingSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		terminal := newTerminalSession(nil)
-		terminal.id, terminal.sharedID, terminal.connectionID, terminal.claudeAccountID = rec.TerminalID, rec.ID, rec.Connection, a
+		terminal.id, terminal.sharedID, terminal.connectionID = rec.TerminalID, rec.ID, rec.Connection
 		terminal.closed = true
 		close(terminal.done)
 		s.terminals.sessions[rec.TerminalID] = terminal
 	}
 	mobileTestSSHRewrite(t, s, project, []string{"HOME=" + project, "PATH=/usr/bin:/bin"}, func(string) string { return `echo '{"ok":true}'` })
 	for _, rec := range []*mobileRecord{&other, first} {
-		state := codeLoginObservation{current: codeLoginHint{Stamp: "1", Subject: claudeIdentityHash("b@example.org", ""), Owner: first.Connection}, connection: rec.Connection}
+		state := codeLoginObservation{current: codeLoginHint{Stamp: "1", Subject: accounts.Accounts[0].subject(), Owner: first.Connection}, connection: rec.Connection}
 		if !s.observeCodeLogin(t.Context(), rec.snapshot(), &state) {
 			t.Fatal("ignored changed identity")
 		}
-		got, _ := s.mobileCLI.record(s.profile, rec.ID)
+		got, err := s.mobileCLI.record(s.profile, rec.ID)
+		if err != nil || got.Connection != rec.Connection || got.TerminalID != rec.TerminalID {
+			t.Fatalf("login changed the connection: %+v %v", got, err)
+		}
+		tab := s.terminals.get(rec.TerminalID)
 		if rec == first {
-			if got.Account.ID != b || got.Account.GuestID != a {
+			if got.Account.ID != a || got.Account.GuestID != "default" || got.Account.Subject != state.current.Subject || tab.claudeAccountID != a {
 				t.Fatal("login owner did not retain its actual directory", got.Account)
 			}
-		} else if got.Account != rec.Account || !strings.Contains(s.terminals.get(rec.TerminalID).summary()["login_notice"].(string), "已停止") {
+		} else if got.Account != rec.Account || tab.claudeAccountID != "" || !strings.Contains(tab.summary()["login_notice"].(string), "已停止") {
 			t.Fatal("sibling was rebound", got.Account)
 		}
+	}
+}
+
+func TestObservedLoginRejectsDifferentEnvironmentOwner(t *testing.T) {
+	s, id, _ := metadataFixture(t)
+	owner := claudeAccount{ID: strings.Repeat("a", 24), Email: "a@example.org", Source: "managed", Status: "ready"}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
+		t.Fatal(err)
+	}
+	record, err := s.mobileCLI.record(s.profile, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
+	record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
+	if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
+		t.Fatal(err)
+	}
+	tab := s.terminals.get(record.TerminalID)
+	tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, owner.ID
+	sibling := newTerminalSession(nil)
+	sibling.kind, sibling.id, sibling.claudeAccountID = "claude", "other", owner.ID
+	sibling.sharedID, sibling.connectionID = "00000000-0000-4000-8000-000000000001", "11111111-1111-4111-8111-111111111111"
+	close(sibling.done)
+	s.terminals.sessions[sibling.id] = sibling
+	other := claudeGuestSnapshot{LoggedIn: true, Email: "b@example.org"}
+	hint := codeLoginHint{Stamp: "2", Subject: other.subject(), Owner: record.Connection}
+	state := codeLoginObservation{current: hint, connection: record.Connection}
+	// A hint alone or a failed status probe is not a confirmed mismatch.
+	s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
+		return claudeGuestSnapshot{}, context.DeadlineExceeded
+	}
+	if !s.observeCodeLogin(t.Context(), record.snapshot(), &state) || tab.closed || tab.loginNotice != "" || state.stamp == hint.Stamp {
+		t.Fatal("a transient probe failure closed the terminal or accepted the hint")
+	}
+	state.nextTry = time.Time{}
+	var probed string
+	s.claudeAccounts.probe = func(_ context.Context, guest string) (claudeGuestSnapshot, error) {
+		probed = guest
+		return other, nil
+	}
+	if !s.observeCodeLogin(t.Context(), record.snapshot(), &state) || probed != owner.ID || state.stamp == hint.Stamp {
+		t.Fatal("cross-owner login was ignored or accepted")
+	}
+	if !tab.closed || !tab.dismissed || !strings.Contains(tab.loginNotice, "已停止") || !strings.Contains(tab.loginNotice, "独立账号环境") {
+		t.Fatalf("wrong-owner terminal was not stopped with an isolation notice: %v", tab.summary())
+	}
+	if err := tab.enqueueInput(t.Context(), "hello"); !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("wrong-owner terminal still accepted input: %v", err)
+	}
+	if sibling.closed || sibling.loginNotice != "" || sibling.enqueueInput(t.Context(), "hello") != nil {
+		t.Fatal("a different terminal was stopped by the owner's probe")
+	}
+	got, err := s.mobileCLI.record(s.profile, id)
+	if err != nil || got.Account != record.Account || tab.claudeAccountID != owner.ID {
+		t.Fatalf("cross-owner login changed session binding: %+v %v", got, err)
+	}
+	list, err := s.loadClaudeAccounts()
+	if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].subject() != owner.subject() || list.Accounts[0].Status != "ready" {
+		t.Fatalf("cross-owner login changed the environment owner: %+v %v", list, err)
 	}
 }
 
@@ -226,13 +303,12 @@ func TestUnboundCodeLoginNeedsItsOwnRequestWhenSharingProfile(t *testing.T) {
 }
 
 func TestObservedLoginDoesNotActOnAReassignedTerminal(t *testing.T) {
-	for _, source := range []string{"sibling", "owner"} {
+	for _, source := range []string{"sibling", "owner", "foreign owner", "reconnected"} {
 		t.Run(source, func(t *testing.T) {
 			s, id, _ := metadataFixture(t)
-			a, b := strings.Repeat("a", 24), strings.Repeat("b", 24)
+			a := strings.Repeat("a", 24)
 			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{
 				{ID: a, Email: "a@example.org", Source: "managed", Status: "ready"},
-				{ID: b, Email: "b@example.org", Source: "managed", Status: "ready"},
 			}}); err != nil {
 				t.Fatal(err)
 			}
@@ -241,21 +317,39 @@ func TestObservedLoginDoesNotActOnAReassignedTerminal(t *testing.T) {
 				t.Fatal(err)
 			}
 			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
-			record.Account = claudeSelection{ID: a, GuestID: a, Subject: claudeIdentityHash("a@example.org", "")}
+			// The terminal has selected the only account but has yet to verify it.
+			record.Account = claudeSelection{ID: a, GuestID: a}
 			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
 				t.Fatal(err)
 			}
 			tab := s.terminals.get(record.TerminalID)
 			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, a
-			// Discovery reassigns the same PTY on /clear while auth status is in flight.
-			s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
-				tab.mu.Lock()
-				tab.sharedID = "11111111-1111-4111-8111-111111111111"
-				tab.mu.Unlock()
-				return claudeGuestSnapshot{LoggedIn: true, Email: "b@example.org"}, nil
+			email := "a@example.org"
+			if source == "foreign owner" || source == "reconnected" {
+				email = "b@example.org"
 			}
-			hint := codeLoginHint{Stamp: "2", Subject: claudeIdentityHash("b@example.org", ""), Owner: "sibling"}
-			if source == "owner" {
+			// Discovery can assign the PTY to another session or reconnect
+			// the original record while auth status is in flight.
+			wantSession := "11111111-1111-4111-8111-111111111111"
+			if source == "reconnected" {
+				wantSession = id
+			}
+			s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
+				if source == "reconnected" {
+					next := *record
+					next.Connection = "33333333-3333-4333-8333-333333333333"
+					if err := writePrivate(mobileRecordPath(s.profile, id), &next); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					tab.mu.Lock()
+					tab.sharedID = wantSession
+					tab.mu.Unlock()
+				}
+				return claudeGuestSnapshot{LoggedIn: true, Email: email}, nil
+			}
+			hint := codeLoginHint{Stamp: "2", Subject: claudeIdentityHash(email, ""), Owner: "sibling"}
+			if source != "sibling" {
 				hint.Owner = record.Connection
 			}
 			state := codeLoginObservation{current: hint, connection: record.Connection}
@@ -264,7 +358,10 @@ func TestObservedLoginDoesNotActOnAReassignedTerminal(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Account != record.Account || tab.loginNotice != "" || tab.claudeAccountID != a {
+			if source == "reconnected" && got.Connection != "33333333-3333-4333-8333-333333333333" {
+				t.Fatal("stale probe replaced the new connection")
+			}
+			if got.Account != record.Account || tab.sharedID != wantSession || tab.loginNotice != "" || tab.claudeAccountID != a {
 				t.Fatalf("stale login changed history or terminal: account=%+v terminal=%v", got.Account, tab.summary())
 			}
 			if err := tab.enqueueInput(t.Context(), "hello"); err != nil {

@@ -134,6 +134,10 @@ func (s *Server) claudeDesktopAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) updateClaudeDesktop() error {
+	allowedID, policyErr := s.soleEnvironmentDesktop()
+	if policyErr != nil {
+		return policyErr
+	}
 	ctx := s.operationContext()
 	s.mu.Lock()
 	allowed := s.toolsNetworkAllowedLocked()
@@ -185,7 +189,13 @@ func (s *Server) updateClaudeDesktop() error {
 	}
 	var active []string
 	for id, window := range observed {
-		if !window.Running || window.BrowserOnly {
+		if !window.Running {
+			continue
+		}
+		if id != allowedID {
+			return errEnvironmentShared
+		}
+		if window.BrowserOnly {
 			continue
 		}
 		active = append(active, id)
@@ -194,19 +204,6 @@ func (s *Server) updateClaudeDesktop() error {
 			captured = &claudeGuestSnapshot{LoggedIn: login.LoggedIn, Email: login.Email, Organization: login.Organization}
 		}
 		pending[id] = captured
-	}
-	// Only a currently observed guest directory can adopt a legacy binding.
-	// A previous update's record must not recreate a subsequently deleted one.
-	if len(active) > 0 && s.accountDesktopsSupported() {
-		s.claudeAccounts.mu.Lock()
-		list, err := s.loadClaudeAccounts()
-		if err == nil && list.migrateDesktopInstances(observed) {
-			err = s.saveClaudeAccounts(list)
-		}
-		s.claudeAccounts.mu.Unlock()
-		if err != nil {
-			return err
-		}
 	}
 	if len(pending) > 0 {
 		if err := writePrivate(recoveryPath, pending); err != nil {
@@ -279,6 +276,10 @@ func (s *Server) restoreUpdatedDesktops(ctx context.Context, path string, pendin
 				if err = s.checkEnvironmentSubject(identity.subject(), false); err != nil {
 					break
 				}
+				if !list.hasDesktop(id) {
+					err = errEnvironmentShared
+					break
+				}
 				// bindDesktop may request a restart to apply a changed native
 				// identity. Every closed desktop is restarted below, so the
 				// signal is intentionally not acted on separately here.
@@ -335,6 +336,9 @@ func (s *Server) restoreUpdatedDesktops(ctx context.Context, path string, pendin
 }
 
 func (s *Server) startClaudeDesktop() error {
+	if err := s.allowEnvironmentDesktop("default"); err != nil {
+		return err
+	}
 	defer func() { s.desktopViews.reset(); s.desktopViews.background(s.changeDesktopVisibility) }()
 	s.desktopStatus.invalidate()
 	defer s.desktopStatus.invalidate()
@@ -400,6 +404,10 @@ func (s *Server) runDesktopScript(script string, timeout time.Duration) error {
 }
 
 func (s *Server) claudeDesktopCredentials(w http.ResponseWriter, r *http.Request) {
+	if err := s.allowEnvironmentDesktop("default"); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	b, err := s.guestQuick(ctx, `set -eu
@@ -465,6 +473,10 @@ func displayResizeReply(w http.ResponseWriter, input displaySize, scale string, 
 }
 
 func (s *Server) claudeDesktopResize(w http.ResponseWriter, r *http.Request) {
+	if err := s.allowEnvironmentDesktop("default"); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	input, scale, ok := readDisplaySize(w, r)
 	if !ok {
 		return
@@ -536,6 +548,10 @@ fi
 }
 
 func (s *Server) claudeDesktopVNC(w http.ResponseWriter, r *http.Request) {
+	if err := s.allowEnvironmentDesktop("default"); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	if !s.vmRunning() {
 		http.Error(w, "环境尚未启动", 409)
 		return

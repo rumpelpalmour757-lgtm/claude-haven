@@ -137,7 +137,6 @@ function App() {
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, []);
-  const claudeProfiles = useClaudeAccounts();
   const [managementPage, setManagementPage] = useState("");
   const [pluginPage, setPluginPage] = useState(null);
   const [pluginSidebar, setPluginSidebar] = useState(false);
@@ -242,6 +241,7 @@ function App() {
   const status = clientStatus && startRequest
     ? { ...clientStatus, job: { running: true, kind: "start", message: "正在启动 Cage 环境…" } }
     : clientStatus;
+  const claudeProfiles = useClaudeAccounts(Boolean(status?.single_desktop));
   const layoutScope = terminalLayoutScope(status, clientStorageKey("cage-terminal-splits"));
   const layoutScopeRef = useRef(layoutScope);
   layoutScopeRef.current = layoutScope;
@@ -467,6 +467,7 @@ function App() {
     status?.desktop_catalog_revision,
     handleDefaultDesktopRemoved,
     Boolean(status?.account_desktops_supported && (!running || status?.ready)),
+    Boolean(status?.account_desktops_supported && claudeProfiles.singleDesktop),
   );
   useEffect(() => {
     if (!running) {
@@ -847,6 +848,7 @@ function App() {
     }
   };
   const openAccountBrowser = async (profile) => {
+    if (claudeProfiles.singleDesktop && (!profile.browser_profile || accountDesktops.blocked)) return false;
     const entry = profile.account_id ? profile : profile.browser_profile
       ? { ...profile, id: profile.desktop_instance_id, account_id: profile.id }
       : await api("/claude-account-browsers", { account_id: profile.id });
@@ -1438,6 +1440,7 @@ function App() {
           // The catalog loads lazily; without it a removed default Desktop
           // would be opened and fail to start.
           const catalog = currentDesktops?.catalog || await currentDesktops?.refresh?.(true);
+          if (currentDesktops?.blocked || catalog?.legacy_conflict) return;
           const target = fallbackDesktopInstance(catalog);
           if (target) {
             setSettingsOpen(false);
@@ -1910,7 +1913,7 @@ function App() {
     const detail = tab?.terminalKind === "claude-login" ? tr("登录 · {0}", account || tr("新账号"))
       : account ? tab.claude_account_source === "default" ? tr("Claude · {0}（启动时账号）", account) : `Claude · ${account}` : "";
     const location = tab ? `heading-${tab.id}` : "heading";
-    const accountControl = tab?.cli_session_id ? (
+    const accountControl = !claudeProfiles.singleDesktop && tab?.cli_session_id ? (
       <SessionAccount
         id={tab.cli_session_id}
         request={terminalAccountRequest}
@@ -2156,7 +2159,7 @@ function App() {
             onSessionOpen={openSessionTerminal}
             openingSession={openingSession}
             sessionOpenError={sessionOpenError}
-            onSessionAccount={setSessionAccount}
+            onSessionAccount={claudeProfiles.singleDesktop ? undefined : setSessionAccount}
             onSessionArchive={archiveSession}
             onSessionPin={pinSession}
             onSessionRename={session => setRename({id:session.id, title:session.title, session:true})}
@@ -2198,10 +2201,11 @@ function App() {
             onClaudeWeb={() => openBrowserPage("https://claude.ai/")}
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
-            accountDesktops={status.account_desktops_supported ? { ...accountDesktops, activeID: activeDesktopID } : null}
+            accountDesktops={status.account_desktops_supported ? accountDesktops : null}
             onDesktopRename={(desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
             onClaudeDesktop={async () => {
               const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
+              if (accountDesktops.blocked || catalog?.legacy_conflict) return;
               const target = fallbackDesktopInstance(catalog);
               if (target) {
                 void accountDesktops.act(target, "start");
@@ -2322,7 +2326,7 @@ function App() {
                 ? { left: tr("向左拆分"), right: tr("向右拆分"), top: tr("向上拆分"), bottom: tr("向下拆分") }[dropTarget.side]
                 : dropTarget.side === "left" ? tr("放到左侧") : tr("放到右侧")}
             </div>}
-            {!storageRecovery && desktopOpen && <DesktopPanes
+            {!storageRecovery && desktopOpen && !accountDesktops.blocked && <DesktopPanes
               ref={accountDesktopControl}
               defaultControl={remote}
               onActivePane={setActiveDesktopPane}
@@ -2872,7 +2876,7 @@ function App() {
           </form>
         </Modal>
       )}
-      {sessionAccount && (
+      {sessionAccount && !claudeProfiles.singleDesktop && (
         <Modal
           title={tr("用其他账号继续")}
           onClose={() => setSessionAccount(null)}

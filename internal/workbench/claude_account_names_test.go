@@ -58,16 +58,25 @@ func TestClaudeCLINamesMigrateWithoutWritingOrChoosingAnAmbiguousLabel(t *testin
 			t.Fatal("an ambiguous old label or email prefix silently selected an account")
 		}
 	}
-	list, err := s.loadClaudeAccounts()
-	if err != nil {
-		t.Fatal(err)
+	// The name migration is still deterministic for historical input. It
+	// must not make the shared registry usable or rewrite it on rejection.
+	migrate := func() claudeAccountList {
+		t.Helper()
+		if result, err := s.loadClaudeAccounts(); !errors.Is(err, errEnvironmentShared) || len(result.Accounts) != 0 {
+			t.Fatal("exposed a legacy shared registry", err)
+		}
+		var list claudeAccountList
+		if err := json.Unmarshal(data, &list); err != nil {
+			t.Fatal(err)
+		}
+		if err := list.prepareCLIAccounts(); err != nil {
+			t.Fatal(err)
+		}
+		check(list)
+		return list
 	}
-	check(list)
-	again, err := s.loadClaudeAccounts()
-	if err != nil {
-		t.Fatal(err)
-	}
-	check(again)
+	list := migrate()
+	migrate()
 	observed, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(observed, data) {
 		t.Fatal("loading the old registry rewrote its contents", err)
@@ -78,11 +87,14 @@ func TestClaudeCLINamesMigrateWithoutWritingOrChoosingAnAmbiguousLabel(t *testin
 	}
 	slices.Reverse(list.Accounts)
 	list.Accounts = append(list.Accounts, claudeAccount{ID: id(10), Email: "sarah@another.example", Label: "sarah@another.example"})
-	if err = s.saveClaudeAccounts(list); err != nil {
-		t.Fatal(err)
+	if err = s.saveClaudeAccounts(list); !errors.Is(err, errEnvironmentShared) {
+		t.Fatal("saved a shared registry after reordering", err)
 	}
-	saved, err := s.loadClaudeAccounts()
-	if err != nil {
+	if raw, err := os.ReadFile(path); err != nil || !bytes.Equal(raw, data) || s.desktopCatalogRevision.Load() != 0 {
+		t.Fatal("changed legacy records on a rejected save", err)
+	}
+	saved := list
+	if err := saved.prepareCLIAccounts(); err != nil {
 		t.Fatal(err)
 	}
 	check(saved)
@@ -101,7 +113,14 @@ func TestClaudeCLINameRenameUsesAccountIDAndPreservesIdentity(t *testing.T) {
 		Email: "qa@example.org", Organization: "team-a", Source: "managed", Status: "ready", ProfileID: strings.Repeat("b", 24),
 	}
 	other := claudeAccount{ID: strings.Repeat("c", 24), Name: "CAFÉ", Source: "managed", Email: "other@example.org"}
-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{first, other}}); err != nil {
+	legacy := claudeAccountList{Accounts: []claudeAccount{first, other}}
+	if err := legacy.renameCLIAccount(first.ID, "cafe\u0301"); err == nil || legacy.Accounts[0] != first {
+		t.Fatal("ambiguous name replaced an existing CLI identity")
+	}
+	if err := s.saveClaudeAccounts(legacy); !errors.Is(err, errEnvironmentShared) {
+		t.Fatal("accepted conflicting account profiles", err)
+	}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{first}}); err != nil {
 		t.Fatal(err)
 	}
 	update := func(fields string) int {
@@ -109,7 +128,7 @@ func TestClaudeCLINameRenameUsesAccountIDAndPreservesIdentity(t *testing.T) {
 		body := `{"action":"update","id":"` + first.ID + `",` + fields + `}`
 		return request(s, "POST", "/api/claude-accounts", s.origin, body, true).Code
 	}
-	for _, fields := range []string{`"name":""`, `"name":"Start"`, `"name":"001"`, `"name":"cafe\u0301","label":"不可落盘"`, `"name":"bad name"`, `"name":"` + first.ID + `"`} {
+	for _, fields := range []string{`"name":""`, `"name":"Start"`, `"name":"001"`, `"name":"Start","label":"不可落盘"`, `"name":"bad name"`, `"name":"` + first.ID + `"`} {
 		if code := update(fields); code != http.StatusConflict {
 			t.Fatalf("invalid rename %s returned %d", fields, code)
 		}

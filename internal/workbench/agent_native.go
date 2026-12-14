@@ -85,6 +85,11 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Native action required", 400)
 			return
 		}
+		switch action {
+		case "accountEnvironments", "listAccountEnvironments", "openAccountEnvironment":
+			http.Error(w, "请从本机主窗口打开独立账号环境", http.StatusForbidden)
+			return
+		}
 		if s.remote != nil && s.remote.context().ConnectionID != in.Connection {
 			http.Error(w, "Connection changed", 409)
 			return

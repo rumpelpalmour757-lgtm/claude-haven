@@ -116,6 +116,9 @@ func (s *Server) guestControlWithStderr(ctx context.Context, script string) ([]b
 	return s.link().output(ctx, script, "", true)
 }
 func (s *Server) attach() error {
+	if _, err := s.soleEnvironmentDesktop(); err != nil {
+		return err
+	}
 	if err := s.requireStorageReady(); err != nil {
 		return err
 	}
@@ -310,6 +313,9 @@ func (s *Server) runEnvironmentMonitorTick(skipped, healthFailures *int) {
 func (s *Server) runCage(args ...string) error {
 	boot := len(args) > 0 && args[0] == "vm-start"
 	if boot {
+		if _, err := s.soleEnvironmentDesktop(); err != nil {
+			return err
+		}
 		if err := s.requireCurrentLinuxTransferMount(); err != nil {
 			return err
 		}
@@ -428,6 +434,9 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 }
 
 func (s *Server) startEnvironmentDisk(syncTimezone, rebuild bool) error {
+	if _, err := s.soleEnvironmentDesktop(); err != nil {
+		return err
+	}
 	s.desktopViews.reset()
 	s.browserViews.reset()
 	s.link().session.close()

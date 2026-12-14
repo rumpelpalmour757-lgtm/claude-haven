@@ -160,3 +160,14 @@ export function desktopMergeNoticeTarget(previousRedirect, catalog) {
   if (!nextRedirect || nextRedirect === previousRedirect) return null;
   return mergedDefaultInstance(catalog);
 }
+
+// Never infer permission to open a second desktop from an older or inconsistent
+// response if the controller already announced a single-desktop policy.
+export function desktopAccess(catalog, single = false) {
+  const singleDesktop = Boolean(single || catalog?.single_desktop || catalog?.legacy_conflict);
+  const conflict = Boolean(catalog?.legacy_conflict || (singleDesktop &&
+    (catalog?.instances?.length > 1 || catalog?.accounts?.length > 1)));
+  const blocked = singleDesktop && (conflict || !catalog?.single_desktop ||
+    !Array.isArray(catalog.instances) || catalog.instances.length !== 1);
+  return { singleDesktop, conflict, blocked };
+}

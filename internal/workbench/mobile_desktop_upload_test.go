@@ -242,3 +242,18 @@ func TestMobileDesktopPhotoUploadLifecycle(t *testing.T) {
 		t.Fatalf("expected 1 guest /cancel call, got %d", cancelCount)
 	}
 }
+
+func TestMobileDesktopUploadsRefuseNumberedOnlyEnvironment(t *testing.T) {
+	s := testServer(t)
+	makeNumberedFileDesktop(t, s, strings.Repeat("d", 24))
+	called := false
+	s.mobileDesktopGuestFiles = func(context.Context, string, string, io.Reader, string) (map[string]any, error) {
+		called = true
+		return nil, nil
+	}
+	for _, path := range []string{"/start", "/upload", "/finish-image", "/cancel"} {
+		if _, err := s.desktopUploadGuestFiles(t.Context(), http.MethodPost, path, nil, ""); err == nil || called {
+			t.Fatalf("mobile default broker reached in numbered environment: %s", path)
+		}
+	}
+}

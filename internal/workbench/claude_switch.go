@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
-
 	"github.com/google/uuid"
 )
 
@@ -88,12 +86,12 @@ func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if input.Action == "policy" {
-		if cage.IsAccountEnvironment(s.profile) && input.Policy != "wait" {
-			http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
-			return
-		}
 		if !validSwitchPolicy(input.Policy) {
 			http.Error(w, "切换授权无效", 400)
+			return
+		}
+		if input.Policy != "wait" {
+			http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
 			return
 		}
 		if !s.op.TryLock() {
@@ -152,28 +150,32 @@ func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
 		record.AccountLabel = a.Label
 	}
 	snapshot := record.snapshot()
-	policy := effectiveSwitchPolicy(record.SwitchPolicy, list.Scheduling.SwitchPolicy)
 	sourceID := record.CLIID
-	options := switchCandidates(list, record)
-	supported := canSwitchClaudeRecord(record)
-	if cage.IsAccountEnvironment(s.profile) {
-		supported, policy = false, "wait"
-	}
+	options := []claudeSwitchOption{}
+	supported, policy := false, "wait"
 	unopened := record.Connection == "" && record.Launcher == ""
 	s.mobileCLI.mu.Unlock()
 	jsonReply(w, map[string]any{"session": snapshot, "source_id": sourceID, "switch_policy": policy, "candidates": options, "supported": supported, "unopened": unopened})
 }
 
 func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claudeSwitchInput, automatic bool) error {
-	if cage.IsAccountEnvironment(s.profile) {
-		return errEnvironmentShared
-	}
 	if !s.op.TryLock() {
 		return errTerminalBusy
 	}
 	defer s.op.Unlock()
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
+	s.claudeAccounts.mu.Lock()
+	list, err := s.loadClaudeAccounts()
+	s.claudeAccounts.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	// A managed environment cannot offer a second account, even if
+	// the request came from a session saved before the isolation policy.
+	if len(list.Accounts) < 2 {
+		return errEnvironmentShared
+	}
 	s.account.mu.Lock()
 	allowed := s.mobileAuthorized(ctx)
 	s.account.mu.Unlock()
@@ -185,12 +187,6 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 	s.mu.Unlock()
 	if !ready {
 		return errTerminalNotReady
-	}
-	s.claudeAccounts.mu.Lock()
-	list, err := s.loadClaudeAccounts()
-	s.claudeAccounts.mu.Unlock()
-	if err != nil {
-		return err
 	}
 	m := &s.mobileCLI
 	m.mu.Lock()
@@ -478,7 +474,7 @@ func (s *Server) maybeSwitchClaudeAccount(ctx context.Context, id string, lastUs
 	s.claudeAccounts.mu.Lock()
 	list, err := s.loadClaudeAccounts()
 	s.claudeAccounts.mu.Unlock()
-	if err != nil {
+	if err != nil || len(list.Accounts) < 2 {
 		return
 	}
 	s.mobileCLI.mu.Lock()

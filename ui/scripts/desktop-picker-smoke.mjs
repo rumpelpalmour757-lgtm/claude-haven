@@ -1,60 +1,114 @@
-// Use the production workbench with Playwright's isolated transport fixture.
+// Real workbench, isolated native launcher and API. No guest or OS account is used.
 import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
-const { browser, page, state, errors } = await createWorkbench({ url: process.env.CAGE_UI_URL });
-try {
-  const id = "b".repeat(24);
-  const rows = [{ id: "default", label: "演示", number: 0 }, { id, label: "演示", number: 2 }];
-  const actions = [];
-  let last;
-  state.status.ready = state.status.vm_running = state.status.account_desktops_supported = true;
-  state.status.desktop_catalog_revision = 1;
-  const target = { id: "123456789abc", target: id, kind: "desktop-instance-start" };
-  await page.route("**/api/desktop-instances", route => route.fulfill({ json: {
-    supported: true, accounts: [], redirects: {}, instances: rows.map(r => ({ ...r, running: r.id === last })),
-  }}));
-  await page.route("**/api/desktop-picker", route => route.fulfill({ json: {
-    rows, last, revision: (last ? "f" : "e").repeat(64),
-  }}));
-  await page.route("**/api/desktop-picker/*", route => {
-    actions.push([new URL(route.request().url()).pathname, route.request().postDataJSON()]);
-    return route.fulfill({ json: { ...target, running: true } });
-  });
-  await page.route("**/api/agent/jobs/*", route => {
-    if (actions.length === 1) return route.fulfill({ json: { ...target, running: false, error: "test failure" } });
-    last = id;
-    return route.fulfill({ json: { ...target, running: false } });
-  });
+const rows = [{id:"default",label:"主桌面",number:0}, {id:"a".repeat(24),label:"项目开发",number:2}];
+const windows = {mode:"local",connection_id:"windows-main",client_platform:"windows",server_platform:"windows",connection:{state:"disconnected"}};
+let mode = "launcher", strict = true, conflict = false, version = 0, added = false, fail = true;
+const requests = [], opened = [];
+const { browser, page, state, errors } = await createWorkbench({
+  url: process.env.CAGE_UI_URL, clientContext: windows,
+  nativeRequest(request) {
+    const { action, id } = request;
+    if (action === "listAccountEnvironments") {
+      version++;
+      const environments = [{id:"handle-" + version,name:"文档整理"}];
+      if (added) environments.push({id:"another-" + version,name:"资料库"});
+      return { environments, unavailable:0 };
+    }
+    if (action === "openAccountEnvironment") {
+      opened.push(request);
+      assert.equal(id, "handle-" + version);
+      if (fail) throw new Error("请先停止原环境");
+      return true;
+    }
+    if (action === "accountEnvironments") { added = true; return true; }
+    return null;
+  },
+  async beforeNavigate(page, state) {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, "cageAccountMode", {value:sessionStorage.getItem("test-mode") || "launcher"});
+    });
+    Object.assign(state.status, {ready:true,vm_running:true,account_desktops_supported:true,desktop_catalog_revision:1,single_desktop:true});
+    await page.route("**/api/desktop-instances", route => route.fulfill({json:{
+      supported:true, single_desktop:strict, legacy_conflict:conflict, accounts:[], redirects:{},
+      instances:conflict ? [] : strict ? rows.slice(0,1) : rows,
+    }}));
+    await page.route("**/api/claude-accounts*", route => route.fulfill({json:{
+      single_desktop:strict, legacy_conflict:conflict, accounts:[], detection_status:"ready",
+    }}));
+    await page.route("**/api/desktop-instances/*/start", route => route.fulfill({json:{id:"123456789abc",running:false}}));
+    await page.route("**/api/desktop-instances/*/vnc-credentials", route => route.fulfill({json:{password:"fixture1"}}));
+    page.on("request", r => {
+      const path = new URL(r.url()).pathname;
+      if (path.includes("/desktop-picker") || (path.includes("/desktop-instances") && r.method() !== "GET")) requests.push(path);
+    });
+  },
+});
+const button = name => page.getByRole("button",{name,exact:true});
+const nav = page.locator(".account-desktop-nav");
+const row = nav.locator("button.account-environment-row").filter({hasText:"文档整理"});
+const hiddenPicker = async () => {
+  assert.equal(await button("切换 Desktop").count(), 0);
+  assert.equal(await page.locator(".desktop-picker-dialog").count(), 0);
+};
+async function changeMode(next) {
+  mode = next;
+  await page.evaluate(value => sessionStorage.setItem("test-mode",value), mode);
   await page.reload();
-  await page.locator('.account-desktop-nav > button.sidebar-link[aria-expanded="false"]').click();
-  const show = page.getByRole("button", { name: "切换 Desktop", exact: true });
-  await show.click();
-  const panel = page.locator(".desktop-picker-dialog");
-  const search = panel.getByRole("searchbox");
-  const button = panel.locator('[data-do="open"]');
-  const row = panel.locator('[data-key="' + id + '"]');
-  await row.click();
-  await search.fill("nobody");
-  assert.ok(await button.isDisabled());
-  await search.press("Escape");
+}
+try {
+  page.setDefaultTimeout(7000);
   await row.waitFor();
-  assert.ok(await button.isEnabled());
-  if (process.env.PICKER_CAPTURE) await page.screenshot({path: process.env.PICKER_CAPTURE});
-  await button.click();
-  await panel.getByRole("alert").waitFor();
-  assert.equal(last, undefined);
-  await panel.locator('[data-do="retry"]').click();
-  await panel.waitFor({ state: "detached" });
-  await page.locator("#desktop-pane-" + id).waitFor();
-  assert.deepEqual(actions, Array(2).fill(["/api/desktop-picker/" + id, { revision:"e".repeat(64) }]));
-  await show.click();
-  await panel.locator('[aria-current="true"]').waitFor();
-  assert.equal(await row.getAttribute("aria-current"), "true");
-  assert.match(await row.innerText(), /上次使用/);
-  await panel.getByRole("button", { name: "关闭", exact: true }).click();
-  assert.deepEqual(errors, []);
-  console.log("PASS picker: duplicate labels, filter, escape, failed job, retry, presentation and reopen");
+  const local = nav.getByRole("button",{name:/Claude Desktop · 主桌面/});
+  await local.waitFor();
+  assert.equal(await local.isEnabled(),true);
+  await local.hover();
+  await hiddenPicker();
+  assert.equal(await nav.getByRole("button",{name:/新建 Desktop|并排打开|恢复默认 Desktop|删除/}).count(),0);
+  if (process.env.PICKER_CAPTURE) await page.screenshot({path:process.env.PICKER_CAPTURE});
+  await row.click();
+  await nav.getByRole("alert").waitFor();
+  assert.equal(opened.length,1);
+  fail = false;
+  await row.click();
+  await nav.getByRole("alert").waitFor({state:"hidden"});
+  assert.equal(opened.length,2);
+  assert.notEqual(opened[0].id, opened[1].id);
+  assert.deepEqual(Object.keys(opened[1]).sort(),["action","connection_id","id"]);
+  assert.equal(opened[1].connection_id,windows.connection_id);
+  await nav.getByRole("button",{name:"独立账号环境",exact:true}).click();
+  await button("资料库").waitFor();
+  await button("Claude 账号管理").click();
+  await button("多环境工作台").waitFor();
+  assert.equal(await button("均衡分配").count(),0);
+  assert.equal(await button("添加账号").count(),0);
+  conflict = true;
+  await page.reload();
+  await nav.getByRole("alert").waitFor();
+  assert.equal(await nav.getByRole("button",{name:"Claude Desktop",exact:true}).isDisabled(),true);
+  await row.click();
+  assert.equal(opened.length,3);
+  assert.deepEqual(requests,[]);
+  conflict = false;
+  const before = version;
+  await changeMode("isolated");
+  await local.waitFor();
+  assert.equal(await row.count(),0);
+  assert.equal(version,before);
+  await hiddenPicker();
+  // Compatibility with a previous server: click a row directly without
+  // reviving the search dialog or going through the desktop-picker endpoint.
+  strict = false;
+  state.status.single_desktop = false;
+  await page.reload();
+  await nav.locator('button[aria-expanded="false"]').first().click();
+  await hiddenPicker();
+  await nav.getByRole("button",{name:/项目开发/}).click();
+  await page.locator("#desktop-pane-" + rows[1].id).waitFor();
+  assert.deepEqual(requests,["/api/desktop-instances/" + rows[1].id + "/start"]);
+  assert.deepEqual(errors,[]);
+  console.log("PASS: direct click, single desktop, stale handle retry, account launcher, legacy conflict and old-server compatibility");
 } finally {
   await browser.close();
 }
