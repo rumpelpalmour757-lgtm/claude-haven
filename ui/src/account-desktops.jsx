@@ -4,6 +4,7 @@ import {
   ChevronRight,
   ChevronUp,
   Monitor,
+  ListFilter,
   Columns2,
   Pencil,
   Power,
@@ -12,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import RFB from "../.generated/novnc/core/rfb.js";
+import { DesktopPicker } from "./desktop-picker/Dialog";
 import { InlineSelect } from "./inline-select";
 import { api, native, nativeAvailable } from "./api";
 import { AccountIconNumber } from "./agent-icon";
@@ -306,6 +308,13 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     restoreDefault,
     remove,
     refresh,
+    showPicked: (item) => {
+      ++generation.current;
+      setPanes(item.id === "default" ? [] : [{ ...item, running: true }]);
+      onShow();
+      focus(item.id);
+      void refresh(true, true);
+    },
     hidePane: (id) => setPanes((old) => old.filter((pane) => pane.id !== id)),
     clear: () => setPanes([]),
     expand: () => setExpanded(true),
@@ -319,6 +328,11 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
   const tr = useTranslation();
   const { catalog, expanded, panes, pending } = model;
   const [creating, setCreating] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const picker = picking && <DesktopPicker current={selected ? model.activeID : null}
+    onPick={model.showPicked} onDismiss={() => setPicking(false)} />;
+  const pickerLabel = tr("切换") + " Desktop";
+  const showPicker = () => { setCreating(false); setPicking(true); };
   const [accountID, setAccountID] = useState("");
   const instances = catalog?.instances ?? catalog?.accounts ?? [];
   const multiMode = isMultiDesktopMode(catalog);
@@ -409,6 +423,8 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
           </button>
           {(showStop || canCreate) && (
             <div className="terminal-row-actions" role="group" aria-label={tr("{0} 的操作", "Claude Desktop")}>
+              {canCreate && <DesktopRowAction label={pickerLabel} icon={ListFilter}
+                disabled={Boolean(pending) || disabled} aria-haspopup="dialog" onClick={showPicker} />}
               {showStop && (
                 <DesktopRowAction
                   label={tr("关闭应用")}
@@ -429,6 +445,7 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
             </div>
           )}
         </div>
+        {picker}
         {creating && canCreate && restoreButton}
         {creating && canCreate && (
           <DesktopCreateForm
@@ -461,8 +478,13 @@ export function DesktopList({ model, disabled, selected, defaultRunning = false,
         Claude Desktop{" "}
         {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </button>
+      {picker}
       {expanded && (
         <div className="account-desktop-list">
+          <button type="button" className="sidebar-link" aria-haspopup="dialog"
+            disabled={Boolean(pending) || disabled} onClick={showPicker}>
+            <ListFilter size={16} />{pickerLabel}
+          </button>
           {showDefault && (
             <div className={`account-desktop-row ${defaultSelected ? "active" : ""}`}>
               <button

@@ -1,0 +1,40 @@
+{
+  "rows": [
+    {
+      "id": "item-01",
+      "code": "01",
+      "label": "沿海观测",
+      "detail": "北区 · 24 条记录",
+      "disabled": false
+    },
+    {
+      "id": "item-02",
+      "code": "02",
+      "label": "植物图谱",
+      "detail": "温室 · 16 条记录",
+      "disabled": false
+    },
+    {
+      "id": "item-03",
+      "code": "03",
+      "label": "沿海观测",
+      "detail": "南区 · 31 条记录",
+      "disabled": false
+    },
+    {
+      "id": "item-04",
+      "code": "04",
+      "label": "旧城街道",
+      "detail": "东区 · 8 条记录",
+      "disabled": true
+    },
+    {
+      "id": "item-05",
+      "code": "05",
+      "label": "声音档案",
+      "detail": "研究室 · 12 条记录",
+      "disabled": false
+    }
+  ],
+  "current": "item-01"
+}

@@ -654,6 +654,17 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	accounts := make([]desktopEntry, 0, len(list.Accounts))
+	for _, a := range list.Accounts {
+		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Dedicated: a.DesktopDedicatedNetwork || a.ProxyNodeID != "", Running: observed[a.DesktopInstanceID].Running}
+		accounts = append(accounts, e)
+	}
+	instances := list.desktopInstances(observed)
+	jsonReply(w, map[string]any{"supported": supported, "accounts": accounts, "instances": instances, "redirects": list.DesktopRedirects, "default_removed": list.DefaultDesktopRemoved})
+}
+
+// desktopInstances serves both the workbench and the picker. Listing a
+// desktop must not create an instance for an account that has none.
+func (list *claudeAccountList) desktopInstances(observed map[string]desktopObservation) []desktopEntry {
 	instances := make([]desktopEntry, 0, len(list.Accounts)+1)
 	add := func(id string) {
 		e := list.desktopEntry(id)
@@ -666,8 +677,6 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		add("default")
 	}
 	for _, a := range list.Accounts {
-		e := desktopEntry{ID: a.ID, AccountID: a.ID, Number: a.Number, Label: a.Label, Dedicated: a.DesktopDedicatedNetwork || a.ProxyNodeID != "", Running: observed[a.DesktopInstanceID].Running}
-		accounts = append(accounts, e)
 		if a.DesktopInstanceID != "" && a.DesktopInstanceID != "default" {
 			add(a.DesktopInstanceID)
 		}
@@ -675,7 +684,7 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 	if list.PendingDesktop != "" {
 		add(list.PendingDesktop)
 	}
-	jsonReply(w, map[string]any{"supported": supported, "accounts": accounts, "instances": instances, "redirects": list.DesktopRedirects, "default_removed": list.DefaultDesktopRemoved})
+	return instances
 }
 
 // The legacy window retains its original HOME, keyring and Desktop data. Add

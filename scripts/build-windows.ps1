@@ -228,6 +228,9 @@ try {
         $notices | Copy-Item -Destination $target
     }
     Copy-Item -LiteralPath 'packaging/windows/dependencies.json' -Destination (Join-Path $resources 'dependencies.json')
+    if (-not ($Release -or $Sign)) {
+        Invoke-BuildTool $go @('build', '-trimpath', '-ldflags', '-s -w', '-o', (Join-Path $app '双击自检.exe'), './cmd/accountcheck')
+    }
     Copy-Item -LiteralPath 'packaging/windows/README.txt' -Destination (Join-Path $app 'README.txt')
     Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $app 'LICENSE.txt')
     [IO.File]::WriteAllText((Join-Path $app 'NativeCage.install-id'), 'io.github.rumpelpalmour757.nativecage')

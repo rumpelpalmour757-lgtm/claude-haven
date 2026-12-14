@@ -1,61 +1,30 @@
-Cage for Windows 10 and Windows 11 (x64)
+NativeCage • Windows x64
 
-Install Cage for the current Windows user. On the Shortcuts page, choose a
-desktop shortcut and Start menu entries. Both are selected on a fresh install.
-Upgrades remember the selection. Open Cage from either selected location.
-For a first installation, the default is D:\Cage when D: is a local fixed
-drive, or %LOCALAPPDATA%\Programs\Cage otherwise. Upgrades keep the existing
-installation folder. You can choose another location in the installer.
-No Go, Node.js, .NET SDK, QEMU, OpenSSH or Clash installation is required.
-The installer includes the Microsoft WebView2 offline runtime installer.
-It also includes Microsoft Windows Console ConPTY (conpty.dll and
-OpenConsole.exe under resources/runtime/conpty) so a Windows 10 fullscreen
-terminal can receive mouse-wheel reports. Windows 11 keeps the system console
-host. The MIT license is in resources/licenses/conpty.
+安装与首次启动
 
-Requirements: Windows 10 22H2 (build 19045) or Windows 11, Intel/AMD 64-bit
-processor with hardware virtualization enabled, and Windows Hypervisor Platform.
-Enable Windows Hypervisor Platform in "Turn Windows features on or off", then
-restart Windows if Cage reports that the hypervisor is unavailable.
-Windows on ARM and 32-bit Windows are not supported by this package.
+适用于 Intel 或 AMD 64 位 Windows 11 和 Windows 10 22H2。
+请先开启硬件虚拟化和 Windows 虚拟机监控程序平台。启用 Windows 功能后需要重启。
+程序附带桌面窗口、工作台、后台服务、虚拟机组件和 WebView2 安装程序。无需另装 Go、Node.js 或 .NET SDK。
+首次启动环境会下载 Linux 镜像和工具。请预留磁盘空间，按工作台提示配置自己的网络连接和登录。
+私测安装包未签名，自动安装更新已关闭。请勿关闭系统防护。安装前先保存工作并退出旧版 NativeCage。
 
-In Cage, choose an environment data folder before starting the environment if
-you want the Linux image, cache and virtual disks on another drive. Configure
-your own proxy and start the environment to download the Linux image and tools.
-Proxy service and Claude account are not included. Changes to shared projects
-affect the original files.
+选桌面
 
-Updates preserve the Cage configuration, virtual disk and project files.
-Projects and links inside the installation folder are retained. Modified files
-that conflict with the new program, and unrecognized libraries in program load
-directories, are kept in Cage-preserved-files inside that folder. Changes made
-during installation can also be retained in its late-* subdirectories.
-If recovery is interrupted, a .cage-installation.json record beside the
-application folder identifies the retained installation, staged and backup
-folders. Keep the record and those folders until recovery is complete.
-Automatic updates stop application launch while recovery remains incomplete.
-Stop the environment and quit Cage before running an installer manually.
-In-app updates stop the environment after your confirmation, verify the new
-installer and publisher, and restart the application after installation.
-If installation fails while the original program is intact, Cage reopens it
-without replacing its directory. If the new version cannot become ready, Cage
-attempts to restore the previous program and keeps the latest personal files.
-Unsigned development builds cannot install automatic updates.
+启动环境后，展开左边的 Claude Desktop，点「切换 Desktop」。只有一项时，鼠标移到该行，点筛选图标。
+按名称或编号搜索，选中后点「打开 Desktop」。未安装 Claude Desktop 时，先从原入口下载安装。
+「当前」指屏幕正在显示的桌面。「上次使用」指本环境上次从切换面板成功打开的桌面。
+如果列表已变更，请刷新后重新选择。也可以直接使用原列表，新建、重命名和并排打开仍在原处。
 
-When upgrading from Windows v0.1.7 to a version containing the updater fix,
-install the full fixed package manually once. Save work, stop the environment,
-and quit Cage, then run the installer under the same Windows user and keep the
-existing installation folder. Accounts, configuration, credentials, projects
-and environment disks are preserved. After checking the reopened application,
-use in-app updates for subsequent versions. Resolve any pending recovery record
-before attempting another installation.
+独立账号环境
 
-Uninstall using Windows Settings > Apps > Installed apps (Windows 11) or
-Apps & features (Windows 10). Uninstall removes application files and shortcuts.
-It preserves user data in %USERPROFILE%\.claude-cage and all shared projects.
-If personal files remain inside the installation folder, the folder remains
-available for a later installation.
-Microsoft WebView2 is a shared runtime and is not removed by Cage uninstall.
+需要分开保存两套账号资料时，在主窗口的「Claude 账号管理」或系统托盘里打开「独立账号环境」。
+每个新环境需要单独初始化。先保存工作并停止上一个环境，再打开另一个。旧账号资料不会自动搬到新环境。
+同一环境里的多个 Desktop 仍共用该环境的部分资源。请只授权需要的项目，修改共享文件会改到电脑上的原件。
+如需自检，运行安装目录里的「双击自检.exe」。它只创建临时本地账号，不会启动虚拟机或登录 Claude。
 
-Getting started: https://github.com/Lee-xeo/Claude-Cage/blob/main/docs/windows.md
-Issues: https://github.com/Lee-xeo/Claude-Cage/issues
+升级与卸载
+
+同一 Windows 用户升级请保留原安装目录。请勿覆盖便携版文件夹或把资料放入程序目录。
+通过 Windows 设置中的「已安装的应用」卸载。用户资料保存在 %USERPROFILE%\.nativecage 和选定的数据目录。
+升级或卸载前请备份重要文件。如遇中断，保留原目录、暂存目录和恢复记录。
+第三方组件及许可见 resources\licenses。

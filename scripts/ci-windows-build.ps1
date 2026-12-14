@@ -100,6 +100,10 @@ try {
     Enter-CiPhase $(if ($Release) { 'Build and sign the application' } else { 'Build the application' })
     & (Join-Path $PSScriptRoot 'build-windows.ps1') -Release:$Release
     Enter-CiPhase 'Go and desktop shell tests'
+    if (-not $Release) {
+        Invoke-BuildTool (Join-Path $repository '_output/windows-amd64/app/双击自检.exe') @('--batch')
+        Invoke-BuildTool 'node' @('--test', 'ui/src/desktop-picker-model.test.mjs', 'ui/src/desktop-picker-search.test.mjs', 'ui/src/desktop-picker-source.test.mjs')
+    }
     Invoke-BuildTool 'dotnet' @('run', '--project', 'desktop/windows.tests/Cage.Windows.Tests.csproj')
     # RUNNER_TEMP and the checkout share D: on hosted runners. Use a
     # unique system-drive directory, outside user data, for the other side.

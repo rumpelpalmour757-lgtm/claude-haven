@@ -2192,7 +2192,7 @@ function App() {
             onClaudeWeb={() => openBrowserPage("https://claude.ai/")}
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
-            accountDesktops={status.account_desktops_supported ? accountDesktops : null}
+            accountDesktops={status.account_desktops_supported ? { ...accountDesktops, activeID: activeDesktopID } : null}
             onDesktopRename={(desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
             onClaudeDesktop={async () => {
               const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
