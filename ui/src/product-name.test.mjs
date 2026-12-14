@@ -7,6 +7,14 @@ import { productName } from "./product-name.mjs";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 
+test("desktop, mobile and the public icon share the same artwork", () => {
+  for (const entry of ["../index.html", "../mobile.html"]) {
+    assert.match(read(entry), /<link\b[^>]*rel="icon"[^>]*href="\/src\/logo\.png"/);
+  }
+  const png = path => readFileSync(new URL(path, import.meta.url));
+  assert.deepEqual(png("../public/cage.png"), png("./logo.png"));
+});
+
 test("the web and mobile entry points use the same product name", () => {
   assert.equal(productName, "Claude Haven");
   assert.ok(read("../index.html").includes(`<title>${productName}</title>`));

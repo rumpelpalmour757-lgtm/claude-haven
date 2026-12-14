@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, ExternalLink, KeyRound, LoaderCircle, Monitor
 import { api, writeClipboard } from "./api";
 import { tailnetText } from "./tailscale-text.mjs";
 import { useTranslation } from "./interface-language.mjs";
+import { productName } from "./product-name.mjs";
 import { useWindowVisibility } from "./window-visibility";
 import "./tailscale.css";
 
@@ -178,7 +179,7 @@ export function TailscalePanel({ status, onOpenLogin, onOpenBrowser, onInstall, 
       </div>}
       {connected && <section className="tailscale-self" aria-label={tr(tailnetText.currentDevice)}>
         <DeviceIcon os={state.os} />
-        <div><strong>{state.hostname || state.name?.split(".")[0] || "Cage"} <span className="tailscale-badge">{tr(tailnetText.currentEnvironment)}</span></strong><span className="tailscale-address">{address || tr(tailnetText.allocatingAddress)}{state.os ? ` · ${state.os}` : ""}</span></div>
+        <div><strong>{state.hostname || state.name?.split(".")[0] || productName} <span className="tailscale-badge">{tr(tailnetText.currentEnvironment)}</span></strong><span className="tailscale-address">{address || tr(tailnetText.allocatingAddress)}{state.os ? ` · ${state.os}` : ""}</span></div>
         {address && <button className="quiet-button" onClick={() => copy(address, tailnetText.copiedOwnAddress)}><Copy size={14} />{tr(tailnetText.copyAddress)}</button>}
       </section>}
       <section className="tailscale-section tailscale-devices" aria-labelledby="tailscale-devices-title">
