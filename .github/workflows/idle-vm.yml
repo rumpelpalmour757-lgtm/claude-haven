@@ -2,7 +2,7 @@ name: Idle policy and isolated Linux guest
 on:
   workflow_dispatch:
   push:
-    branches: [private/desktop-integration, private/idle-vm-92f9589]
+    branches: [main, private/desktop-integration]
     paths:
       - '.github/workflows/idle-vm.yml'
       - 'ui/src/idle/**'
@@ -11,7 +11,6 @@ permissions:
   contents: read
 jobs:
   linux-guest:
-    if: github.event.repository.private
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
@@ -20,8 +19,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: node --test ui/src/idle/*.test.mjs
+          node-version: 24
+      - run: node --test ui/src/idle/*.test.mjs scripts/vm-idle/qemu.test.mjs
       - name: Install the distribution kernel and emulator
         run: |
           sudo apt-get update -qq

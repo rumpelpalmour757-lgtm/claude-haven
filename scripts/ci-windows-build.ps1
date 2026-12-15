@@ -1,7 +1,7 @@
 ﻿#requires -Version 7.0
 # CI orchestration only. Builds the checked-out version and never publishes it.
 [CmdletBinding()]
-param([switch]$Release)
+param([switch]$Release, [switch]$TestIdleGuest)
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
 if (-not $IsWindows) { throw 'This CI entry point requires a disposable Windows runner.' }
 if ($env:CAGE_BUILD_REF -notmatch '^[0-9A-Fa-f]{40}$') { throw 'CAGE_BUILD_REF must be a complete commit SHA.' }
@@ -146,13 +146,21 @@ try {
     Enter-CiPhase 'Package the installer'
     $packageArguments = @{ Release = $Release; SkipBuild = $true }
     if ($Release) { $packageArguments.QemuSourceArchive = $qemuSource }
+    elseif ($env:HAVEN_BUNDLE_SOURCES -eq 'true') {
+        $packageArguments.QemuSourceArchive = Join-Path $repository '_output/windows-qemu-sources/full-source.tar.gz'
+    }
     & (Join-Path $PSScriptRoot 'package-windows.ps1') @packageArguments
+    # No signing call follows packaging. Never pass signing credentials to the guest test.
+    if ($Release) {
+        Remove-Item Env:CAGE_ESIGNER_USERNAME, Env:CAGE_ESIGNER_PASSWORD, Env:CAGE_ESIGNER_TOTP_SECRET,
+            Env:CAGE_ESIGNER_CREDENTIAL_ID, Env:CAGE_WINDOWS_PFX_BASE64, Env:CAGE_WINDOWS_PFX_PASSWORD -ErrorAction SilentlyContinue
+    }
     $version = Get-CageVersion $repository
     $suffix = if ($Release) { '' } else { '-unsigned' }
     Invoke-BuildTool 'node' @('scripts/package-size-report.mjs', (Join-Path $repository '_output/windows-amd64/app'), '--title', 'Windows amd64 application',
         '--package', "$repository/_output/releases/$version/windows/NativeCage-$version-windows-amd64-setup$suffix.exe")
     Enter-CiPhase 'Install, update and uninstall with isolated data'
-    & (Join-Path $PSScriptRoot 'test-windows-install.ps1') -Installer "$repository/_output/releases/$version/windows/NativeCage-$version-windows-amd64-setup$suffix.exe" -RequireSignedQemu:$Release
+    & (Join-Path $PSScriptRoot 'test-windows-install.ps1') -Installer "$repository/_output/releases/$version/windows/NativeCage-$version-windows-amd64-setup$suffix.exe" -RequireSignedQemu:$Release -TestIdleGuest:$TestIdleGuest
     if ($Release) {
         Enter-CiPhase 'Signed automatic update and rollback transactions'
         & (Join-Path $PSScriptRoot 'test-windows-update-flow.ps1')

@@ -118,7 +118,13 @@ if (Test-Path (Join-Path $qemuRuntime 'cage-build.json')) {
         'scripts/build-qemu-windows.sh', '-C', $qemuRuntime, 'cage-build.json', 'build-packages.txt')
     $releaseFiles += @($keymapSource, $changesSource)
 }
-if ($Release) {
+if ($Release -or (-not $signed -and $QemuSourceArchive)) {
+    if (-not $signed) {
+        $runtimeHash = (Get-FileHash -LiteralPath (Join-Path $qemuRuntime 'cage-build.json') -Algorithm SHA256).Hash
+        if ((Get-WindowsQemuSourceManifestHash $QemuSourceArchive) -ne $runtimeHash) {
+            throw 'The corresponding sources differ from the packaged development runtime.'
+        }
+    }
     $sourceExtension = if ($QemuSourceArchive.EndsWith('.tar.gz', [StringComparison]::OrdinalIgnoreCase)) { '.tar.gz' } else { [IO.Path]::GetExtension($QemuSourceArchive) }
     $qemuSourceTarget = Join-Path $OutputDirectory ('qemu-' + $dependencies.qemu.version + '-windows-full-source' + $sourceExtension)
     Copy-Item -LiteralPath $QemuSourceArchive -Destination $qemuSourceTarget -Force

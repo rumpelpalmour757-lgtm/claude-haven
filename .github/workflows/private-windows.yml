@@ -1,4 +1,4 @@
-name: NativeCage private Windows installer
+name: Haven Windows installer and guest checks
 on:
   push:
     branches: [private/desktop-integration]
@@ -10,9 +10,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    if: github.event.repository.private
     uses: ./.github/workflows/windows-build.yml
     with:
       ref: ${{ github.sha }}
       release: false
-      artifact_name: NativeCage-private-x64
+      artifact_name: Haven-Windows-x64

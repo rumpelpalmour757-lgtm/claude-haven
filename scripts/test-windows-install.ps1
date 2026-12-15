@@ -1,7 +1,7 @@
 ﻿#requires -Version 7.0
-# Runs only on a disposable Windows test user. Does not start a VM.
+# Runs only on a disposable Windows test user. The optional check boots a new, networkless guest.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Installer, [switch]$RequireSignedQemu)
+param([Parameter(Mandatory)][string]$Installer, [switch]$RequireSignedQemu, [switch]$TestIdleGuest)
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
 if (-not $IsWindows) { throw 'Installation smoke tests must run on Windows.' }
 # Exercise QEMU's bundled firmware lookup from a path outside Windows-1252.
@@ -82,6 +82,24 @@ function Assert-InstalledQemu {
     Assert-WindowsQemuRuntime $qemu -Firmware
 }
 Assert-InstalledQemu
+if ($TestIdleGuest) {
+    if (-not $env:RUNNER_TEMP) { throw 'A disposable runner temp directory is required.' }
+    $image = Join-Path $env:RUNNER_TEMP 'idle-guest'
+    $report = Join-Path $env:RUNNER_TEMP 'haven-idle.json'
+    $installedQemu = Join-Path $qemu 'qemu-system-x86_64.exe'
+    $runner = Join-Path $PSScriptRoot 'vm-idle/qemu.mjs'
+    Write-Host 'Checking busy writes, idle pause and wake with the installed QEMU.'
+    Invoke-BuildTool 'node' @($runner, $image, $installedQemu, $report)
+    $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json -AsHashtable
+    if ($result.host -ne 'win32' -or $result.arch -ne 'x64' -or -not $result.sameBoot -or
+        -not $result.sameWorker -or -not $result.continuousSequence -or -not $result.verifiedGuestFile -or $result.postWakeWrites -lt 5) {
+        throw 'Windows VM acceptance evidence is incomplete.'
+    }
+    $result.commit = $env:CAGE_BUILD_REF
+    $result.installerSha256 = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash
+    $result.qemuSha256 = (Get-FileHash -LiteralPath $installedQemu -Algorithm SHA256).Hash
+    $result | ConvertTo-Json | Set-Content -LiteralPath $report -Encoding utf8
+}
 Invoke-BuildTool (Join-Path $target 'resources/runtime/openssh/ssh.exe') @('-V')
 foreach ($name in @('conpty.dll', 'OpenConsole.exe')) {
     $conptyFile = Join-Path $target "resources/runtime/conpty/$name"
@@ -136,4 +154,4 @@ if (Test-Path -LiteralPath $target) { throw 'Uninstall left packaged files or di
 if (Test-Path $savedKey) { throw 'Uninstall left the Cage registration behind.' }
 Assert-PersonalData
 Assert-Shortcuts $false $false
-Write-Host 'Install, WebView2 workbench, reinstall, uninstall and user-data preservation passed. VM startup was not tested.'
+Write-Host 'Install, WebView2 workbench, reinstall, uninstall and user-data preservation passed.'

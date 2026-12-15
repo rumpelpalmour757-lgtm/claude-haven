@@ -26,7 +26,7 @@ echo busy >/mode
 /bin/sh /worker &
 while IFS= read -r mode; do
   case "$mode" in
-    busy|quiet)
+    busy|quiet|audit)
       echo "$mode" >/mode.next
       /bin/busybox mv -f /mode.next /mode
       ;;
@@ -42,6 +42,12 @@ read -r boot </proc/sys/kernel/random/boot_id
 seq=0
 while :; do
   read -r mode </mode
+  if [ "$mode" = audit ]; then
+    # Let the same worker finish the last write before reading the file back.
+    sum=$(/bin/busybox sha256sum /work.log)
+    printf 'AUDIT %s\n' "${sum%% *}"
+    exit 0
+  fi
   seq=$((seq + 1))
   # Write in the guest only. Quiet leaves just a liveness probe.
   if [ "$mode" = busy ]; then

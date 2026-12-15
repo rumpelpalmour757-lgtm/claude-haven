@@ -1,75 +1,164 @@
-// Uses only a newly spawned, networkless Linux VM. Never opens an installed VM.
-import {spawn} from "node:child_process";
-import {createConnection} from "node:net";
-import {createInterface} from "node:readline";
-import {resolve,join} from "node:path";
-import {mkdtemp,rm,stat} from "node:fs/promises";
-import {setTimeout as sleep} from "node:timers/promises";
-import {once} from "node:events";
+// Disposable guest only. QMP travels over child pipes. The single serial
+// connection is outbound from QEMU to an ephemeral loopback listener.
 import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {createHash} from "node:crypto";
+import {once} from "node:events";
+import {mkdtemp, rm, stat, writeFile} from "node:fs/promises";
+import {createServer} from "node:net";
+import {tmpdir} from "node:os";
+import {join, resolve} from "node:path";
+import {createInterface} from "node:readline";
+import {pathToFileURL} from "node:url";
 import {exercise} from "./exercise.mjs";
 
-const image=resolve(process.argv[2]);
-const tmp=await mkdtemp("/tmp/hv-");
-const vm=spawn("qemu-system-x86_64",[
-  "-machine","pc,accel=tcg","-m","512","-smp","1","-display","none","-no-reboot",
-  "-nodefaults","-nic","none","-serial","stdio","-monitor","none",
-  "-qmp","unix:qmp.sock,server=on,wait=off","-kernel",join(image,"vmlinuz"),
-  "-initrd",join(image,"initramfs.cpio.gz"),"-append","console=ttyS0,115200 quiet panic=-1 rdinit=/init",
-],{cwd:tmp,stdio:["pipe","pipe","inherit"]});
-let qmp, failure, nextID=0;
-const fail=e=>{failure??=e;};
-const check=()=>{if(failure)throw failure;};
-vm.on("error",fail);
-vm.stdin.on("error",fail);
-vm.once("exit",()=>fail(new Error("Test guest exited")));
-const serial=createInterface({input:vm.stdout});
-try {
-  const socket=join(tmp,"qmp.sock");
-  for(let i=0;!(await stat(socket).catch(()=>null))?.isSocket();i++){
-    check();
-    if(i>=200) throw new Error("QMP did not start");
-    await sleep(50);
+export async function bounded(task, ms, operation) {
+  let timer;
+  try {
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(operation + " timed out")), ms);
+    });
+    return await Promise.race([task, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
-  qmp=createConnection(socket);
-  qmp.on("error",fail);
-  const incoming=createInterface({input:qmp})[Symbol.asyncIterator]();
-  const read=async()=>{
-    const {value,done}=await incoming.next();
-    if(done) throw new Error("QMP ended");
+}
+
+export function monitor(input, output) {
+  const incoming = createInterface({input})[Symbol.asyncIterator]();
+  let nextID = 0;
+  async function read() {
+    const {value, done} = await incoming.next();
+    if (done) throw new Error("QMP ended");
     return JSON.parse(value);
-  };
-  const command=async execute=>{
-    const id=++nextID;
-    qmp.write(JSON.stringify({execute,id})+"\r\n");
-    for(;;){
-      const row=await read();
-      if(row.event)continue;
-      assert.equal(row.id,id);
-      assert.ok(!row.error && row.return);
+  }
+  async function exchange(execute) {
+    const id = ++nextID;
+    output.write(JSON.stringify({execute, id}) + "\r\n");
+    for (;;) {
+      const row = await read();
+      if (row.event) continue;
+      assert.equal(row.id, id, "Unexpected QMP response ID");
+      assert.ok(!row.error && row.return, "QMP request failed: " + execute);
       return row.return;
     }
-  };
-  qmp.setTimeout(8000,()=>qmp.destroy(new Error("QMP timeout")));
-  assert.ok((await read()).QMP);
-  await command("qmp_capabilities");
-  qmp.setTimeout(0);
-  await exercise({
-    check,mode:mode=>vm.stdin.write(mode+"\n"),
-    onBeat:listener=>serial.on("line",line=>{
-      const m=line.match(/BEAT ([a-f0-9-]+) (\d+) (\d+) (busy|quiet)$/);
-      if(m) listener({boot:m[1],pid:+m[2],seq:+m[3],mode:m[4]});
-    }),
-    status:async()=> (await command("query-status")).status,
-    pause:()=>command("stop"),resume:()=>command("cont"),
-  });
-} finally {
-  qmp?.destroy();
-  serial.close();
-  if(vm.pid && vm.exitCode===null && vm.signalCode===null){
-    const end=once(vm,"exit");
-    vm.kill("SIGKILL");
-    await end;
   }
-  await rm(tmp,{recursive:true,force:true});
+  const command = execute => bounded(exchange(execute), 8000, execute);
+  return {
+    async start() {
+      assert.ok((await bounded(read(), 15000, "QMP greeting")).QMP);
+      await command("qmp_capabilities");
+    },
+    status: async () => (await command("query-status")).status,
+    pause: () => command("stop"),
+    resume: () => command("cont"),
+  };
+}
+
+export function parseBeat(line) {
+  const match = line.match(/^BEAT ([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}) (\d+) (\d+) (busy|quiet)$/);
+  if (!match) return null;
+  return {boot:match[1], pid:+match[2], seq:+match[3], mode:match[4]};
+}
+
+async function run(image, binary) {
+  const kernel = join(image, "vmlinuz");
+  const initrd = join(image, "initramfs.cpio.gz");
+  for (const path of [kernel, initrd]) {
+    const info = await stat(path);
+    assert.ok(info.isFile() && info.size > 0, "Missing guest image");
+  }
+  const tmp = await mkdtemp(join(tmpdir(), "hv-"));
+  let serial, vm, failure, listener, receiveAudit;
+  const writes = createHash("sha256");
+  let written = 0;
+  const fail = error => { failure ??= error; };
+  function check() {
+    if (failure) throw failure;
+  }
+  const server = createServer(socket => {
+    if (serial) return socket.destroy();
+    serial = socket;
+    server.close();
+    socket.on("error", fail);
+    socket.once("close", () => fail(new Error("Serial connection lost")));
+    createInterface({input:socket}).on("line", line => {
+      const audit = /^AUDIT ([a-f0-9]{64})$/.exec(line);
+      if (audit) {
+        if (!receiveAudit) return fail(new Error("Unexpected guest audit"));
+        return receiveAudit(audit[1]);
+      }
+      const beat = parseBeat(line);
+      if (beat) {
+        if (beat.mode === "busy") {
+          writes.update(beat.boot + " " + beat.pid + " " + beat.seq + "\n");
+          ++written;
+        }
+        if (listener) listener(beat);
+        else fail(new Error("Unexpected early guest heartbeat"));
+      } else if (line.startsWith("BEAT ")) fail(new Error("Malformed guest heartbeat"));
+    });
+  });
+  server.on("error", fail);
+  try {
+    server.listen(0, "127.0.0.1");
+    await bounded(once(server, "listening"), 5000, "Listening for serial port");
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+      /^(?:SystemRoot|WinDir|TEMP|TMP|TMPDIR|PATH|PATHEXT|SYSTEMDRIVE|LANG)$/i.test(name)));
+    vm = spawn(binary, [
+      "-machine", "pc,accel=tcg", "-m", "512", "-smp", "1", "-display", "none", "-no-reboot",
+      "-nodefaults", "-nic", "none", "-serial", "tcp:127.0.0.1:" + server.address().port,
+      "-monitor", "none", "-qmp", "stdio", "-S", "-kernel", kernel, "-initrd", initrd,
+      "-append", "console=ttyS0,115200 quiet panic=-1 rdinit=/init",
+    ], {cwd:tmp, env, windowsHide:true, stdio:["pipe", "pipe", "inherit"]});
+    for (const stream of [vm, vm.stdin, vm.stdout]) stream.on("error", fail);
+    vm.once("exit", () => fail(new Error("Test guest exited")));
+    const qmp = monitor(vm.stdout, vm.stdin);
+    await qmp.start();
+    // -S holds the virtual CPU until the serial receiver is ready.
+    if (!serial) await bounded(once(server, "connection"), 5000, "Serial connection");
+    const guest = {
+      ...qmp, check, start:qmp.resume,
+      mode: value => serial.write(value + "\n"),
+      onBeat: callback => { listener = callback; },
+    };
+    const result = await exercise(guest);
+    const audit = new Promise(resolve => { receiveAudit = resolve; });
+    guest.mode("audit");
+    const digest = await bounded(audit, 8000, "Reading back guest writes");
+    check();
+    assert.ok(digest === writes.digest("hex"), "In-guest file differs from observed writes");
+    assert.equal(await qmp.status(), "running");
+    console.log("Verified guest file against", written, "writes");
+    return {...result, verifiedWrites:written, verifiedGuestFile:true};
+  } finally {
+    if (server.listening) server.close();
+    serial?.destroy();
+    if (vm?.pid && vm.exitCode === null && vm.signalCode === null) {
+      const stop = once(vm, "exit");
+      vm.kill("SIGKILL");
+      await bounded(stop, 5000, "QEMU shutdown");
+    }
+    await rm(tmp, {recursive:true, force:true, maxRetries:3});
+  }
+}
+
+async function main([directory, executable, report, ...extra]) {
+  if (!directory || extra.length || (process.platform === "win32" && !executable)) {
+    throw new Error("Usage: node qemu.mjs IMAGE_DIRECTORY [EXACT_QEMU_EXECUTABLE] [REPORT_JSON_PATH] (explicit executable required on Windows)");
+  }
+  const binary = executable ? resolve(executable) : "qemu-system-x86_64";
+  if (executable) assert.ok((await stat(binary)).isFile(), "Expected an executable file");
+  const result = await run(resolve(directory), binary);
+  if (report) {
+    const summary = {host:process.platform, arch:process.arch, accelerator:"tcg", guest:"linux-x86_64", ...result};
+    await writeFile(report, JSON.stringify(summary, null, 2) + "\n", {flag:"wx"});
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
 }
