@@ -174,7 +174,6 @@ export class LoginBrowser {
             deferred = true;
             resolve();
           }, this.navigateWait);
-          waitTimer.unref?.();
         }),
       ]);
     } finally {

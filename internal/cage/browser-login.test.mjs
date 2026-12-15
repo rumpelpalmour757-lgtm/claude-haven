@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,6 +81,18 @@ test("only official sign-in paths opt external links into login handling", () =>
   for (const address of ["https://claude.ai/chat/123","https://claude.ai.example.org/login","https://docs.example.org/login","https://claude.ai:445/login","https://api.workos.com/sso/authorize","https://api.workos.com/sso/authorize?redirect_uri=https://example.org/auth","https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=https://claude.ai.example.org/auth"])
     assert.equal(isClaudeSignIn(address), false, address);
   assert.equal(isClaudeSignIn("https://api.workos.com/sso/authorize", true), true);
+});
+
+test("navigation handoff completes without another active event-loop handle", () => {
+  // A test runner can keep Node alive even when the only timeout was unref'ed.
+  const child = spawnSync(process.execPath, ["--input-type=module", "--eval", `
+    import { LoginBrowser } from "${new URL("./browser-login.mjs", import.meta.url).href}";
+    const browser = new LoginBrowser(() => new Promise(() => {}), undefined, {navigateWait: 15});
+    await browser.navigate("https://example.invalid/", "session");
+    console.log("handed off");
+  `], { encoding: "utf8", timeout: 5000 });
+  assert.equal(child.status, 0, child.error?.message || child.stderr);
+  assert.equal(child.stdout.trim(), "handed off");
 });
 
 test("slow Page.navigate hands off the live login tab instead of disposing it (#791)", async () => {

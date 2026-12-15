@@ -184,9 +184,19 @@ func TestHostCLIStartBootsOnceWithoutSharingOrLoggingIn(t *testing.T) {
 	s.account.mu.Lock()
 	s.account.setKey(make([]byte, 32))
 	s.account.mu.Unlock()
-	for range 2 {
-		if code, err := HostCLI(ctx, s.configPath, "start", nil, null, null, null); code != 0 || err != nil {
-			t.Fatalf("start: code=%d err=%v", code, err)
+	for _, action := range []string{"start", "start", "status"} {
+		out, err := os.CreateTemp(t.TempDir(), "ready")
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := HostCLI(ctx, s.configPath, action, nil, null, out, null)
+		out.Close()
+		if code != 0 || err != nil {
+			t.Fatalf("%s: code=%d err=%v", action, code, err)
+		}
+		got, err := os.ReadFile(out.Name())
+		if err != nil || !strings.Contains(string(got), "Haven 环境已就绪。") {
+			t.Fatalf("%s: unexpected ready message %q err=%v", action, got, err)
 		}
 	}
 	if boots != 1 || !s.vmRunning() || s.hostCLIBrowser.ID != "" {

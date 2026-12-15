@@ -30,6 +30,22 @@ test("the workbench uses Haven while the installed application retains its full 
   assert.equal(localizeBackendMessage("正在启动 Cage 环境…"), "正在启动 Haven 环境…");
 });
 
+test("desktop confirmation messages are localized without a filename or ambiguous Touch ID label", t => {
+  t.after(() => setMessages({}));
+  const title = "允许在本机显示文件位置？";
+  const body = "当前桌面中的应用请求在本机显示文件所在位置。只有当你刚刚发起了这个操作时才允许。";
+  for (const file of readdirSync(new URL("./locales/", import.meta.url))) {
+    setMessages(JSON.parse(read("./locales/" + file)));
+    for (const text of [title, body]) {
+      assert.notEqual(translate(text), text, file);
+      assert.doesNotMatch(translate(text), /\{\d+\}/, file);
+    }
+    const touch = translate("开启 Touch ID 前验证账户密码");
+    assert.match(touch, /Touch ID/, file);
+    assert.notEqual(touch, translate("验证账户密码"), file);
+  }
+});
+
 test("display names cover every desktop locale without altering user data or upstream attribution", t => {
   t.after(() => setMessages({}));
   const path = "例如 C:\\ProgramData\\Cage Remote\\config.json";

@@ -39,6 +39,8 @@ typedef struct {
     gboolean initial_dark, media_plugins_isolated, dmabuf_default_set, software_fallback, has_background_color, quit_pending;
 } Cage;
 static Cage app;
+static const char product_name[] = "Claude Haven";
+static const char workbench_name[] = "Haven";
 typedef struct { GPtrArray *paths; gint64 expires; } FileSelection;
 static GHashTable *file_selections;
 static guint64 clipboard_revision = 1;
@@ -84,6 +86,12 @@ static const char *text_member(JsonObject *object, const char *name) {
 static const char *ui_text(const char *source) {
     const char *message = text_member(app.messages, source);
     return *message ? message : source;
+}
+/* Call only with static catalog keys. Never rewrite paths or user content. */
+static const char *workbench_text(const char *source) {
+    g_auto(GStrv) parts = g_strsplit(ui_text(source), "Cage", -1);
+    g_autofree char *text = g_strjoinv(workbench_name, parts);
+    return g_intern_string(text);
 }
 /* Translations are whole sentences; only the {0} detail is inserted, so word order, spacing and punctuation stay per-language. */
 static char *ui_format(const char *source, const char *detail) {
@@ -543,7 +551,7 @@ static void notification_send(WebKitScriptMessageReply *reply, JSCContext *conte
     GVariantBuilder actions, hints;
     g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
     g_variant_builder_add(&actions, "s", "default");
-    g_variant_builder_add(&actions, "s", "Cage");
+    g_variant_builder_add(&actions, "s", product_name);
     g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
     g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string("io.github.rumpelpalmour757.NativeCage"));
     if (sound) g_variant_builder_add(&hints, "{sv}", "sound-name", g_variant_new_string("message-new-instant"));
@@ -552,7 +560,7 @@ static void notification_send(WebKitScriptMessageReply *reply, JSCContext *conte
     send->pending = pending_reply(reply, context);
     send->target = g_strdup_printf("%s\n%s", terminal_id, connection_id);
     g_dbus_connection_call(bus, NOTIFY_NAME, NOTIFY_PATH, NOTIFY_NAME, "Notify",
-        g_variant_new("(susssasa{sv}i)", "Cage", 0, "io.github.rumpelpalmour757.NativeCage", title, body, &actions, &hints, -1),
+        g_variant_new("(susssasa{sv}i)", product_name, 0, "io.github.rumpelpalmour757.NativeCage", title, body, &actions, &hints, -1),
         G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, notification_sent, send);
 }
 static void language_refreshed(JsonObject *object, const GError *error, gpointer data) {
@@ -564,7 +572,7 @@ static void language_refreshed(JsonObject *object, const GError *error, gpointer
         gtk_button_set_label(GTK_BUTTON(app.retry), ui_text("重试连接"));
         gtk_button_set_label(GTK_BUTTON(app.existing), ui_text("打开现有环境保存文件"));
         gtk_button_set_label(GTK_BUTTON(app.complete), ui_text("保存后停止环境并完成更新"));
-        gtk_window_set_title(GTK_WINDOW(app.window), app.needs_update ? ui_text("Cage（更新待完成）") : "Cage");
+        gtk_window_set_title(GTK_WINDOW(app.window), app.needs_update ? workbench_text("Cage（更新待完成）") : workbench_name);
         reply_json(pending->reply, pending->context, "true");
     }
     pending_free(pending);
@@ -1543,13 +1551,13 @@ static void bootstrapped(JsonObject *object, const GError *error, gpointer data)
     g_uri_unref(uri);
     app.ready = FALSE;
     install_bridge();
-    gtk_window_set_title(GTK_WINDOW(app.window), app.needs_update ? ui_text("Cage（更新待完成）") : "Cage");
+    gtk_window_set_title(GTK_WINDOW(app.window), app.needs_update ? workbench_text("Cage（更新待完成）") : workbench_name);
     webkit_web_view_load_uri(app.web, url);
 }
 static void bootstrap(const char *option) {
     if (app.bootstrapping) return;
     app.bootstrapping = TRUE;
-    gtk_label_set_text(GTK_LABEL(app.status), ui_text("正在连接 Cage 工作台…"));
+    gtk_label_set_text(GTK_LABEL(app.status), workbench_text("正在连接 Cage 工作台…"));
     gtk_stack_set_visible_child_name(GTK_STACK(app.stack), "status");
     gtk_widget_hide(app.retry); gtk_widget_hide(app.existing); gtk_widget_hide(app.complete);
     backend("desktop", option, bootstrapped, NULL);
@@ -1757,7 +1765,7 @@ static void menu_action(GSimpleAction *simple, GVariant *parameter, gpointer dat
             "%s", ui_text("Linux 版本通过安装包更新。请保存文件、停止环境并退出 Cage，再安装已核对摘要的官方新版本。"));
         gtk_dialog_run(GTK_DIALOG(dialog)); gtk_widget_destroy(dialog);
     } else if (!strcmp(name, "about")) {
-        gtk_show_about_dialog(GTK_WINDOW(app.window), "program-name", "Cage", "version", CAGE_VERSION,
+        gtk_show_about_dialog(GTK_WINDOW(app.window), "program-name", product_name, "version", CAGE_VERSION,
             "comments", ui_text("本机隔离编码工作区"), "license-type", GTK_LICENSE_MIT_X11, NULL);
     } else action(name);
 }
@@ -1784,7 +1792,7 @@ static void create_window(void) {
     /* The layout owns its menu bar. Global menu modules may publish it back
      * to GtkApplication; rendering that model again recurses on Wayland. */
     gtk_application_window_set_show_menubar(GTK_APPLICATION_WINDOW(app.window), FALSE);
-    gtk_window_set_title(GTK_WINDOW(app.window), "Cage");
+    gtk_window_set_title(GTK_WINDOW(app.window), workbench_name);
     gtk_window_set_default_size(GTK_WINDOW(app.window), 1280, 850);
     gtk_widget_set_size_request(app.window, 820, 580);
     gtk_window_set_icon_name(GTK_WINDOW(app.window), "io.github.rumpelpalmour757.NativeCage");
@@ -1817,7 +1825,7 @@ static void create_window(void) {
     GtkWidget *status_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
     gtk_widget_set_margin_start(status_box, 48); gtk_widget_set_margin_end(status_box, 48);
     gtk_widget_set_margin_top(status_box, 48); gtk_widget_set_valign(status_box, GTK_ALIGN_START);
-    app.status = gtk_label_new(ui_text("正在启动 Cage 工作台…"));
+    app.status = gtk_label_new(workbench_text("正在启动 Cage 工作台…"));
     gtk_label_set_line_wrap(GTK_LABEL(app.status), TRUE);
     gtk_label_set_xalign(GTK_LABEL(app.status), 0);
     gtk_box_pack_start(GTK_BOX(status_box), app.status, FALSE, FALSE, 0);

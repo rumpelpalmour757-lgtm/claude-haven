@@ -1,6 +1,15 @@
 import Foundation
 
 enum CageLanguage {
+    static let productName = "Claude Haven"
+    static let workbenchName = "Haven"
+
+    // Brand only known UI strings, before interpolating paths or user text.
+    static func branded(_ source: String, as name: String = productName) -> String {
+        text(source).replacingOccurrences(of: "NativeCage", with: name)
+            .replacingOccurrences(of: "Cage", with: name)
+    }
+
     private struct Catalog: Decodable {
         let messages: [String: String]
     }

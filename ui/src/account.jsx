@@ -877,6 +877,7 @@ function TrustedDeviceRow() {
           <input
             type="password"
             aria-label={tr("验证账户密码")}
+            aria-description={tr("信任此电脑")}
             placeholder={tr("账户密码")}
             value={password}
             disabled={busy}
@@ -908,6 +909,7 @@ function AccountDeviceSettings({ onOpenPassword, passwordDisabled, recoveryDisab
   const [message, setMessage] = useState("");
   const showDevice = !account.trusted_local && Boolean(deviceSupport?.supported);
   const legacyLauncher = showDevice && !deviceSupport.device_status;
+  const devicePasswordLabel = localDesktop() ? tr("开启 Touch ID 前验证账户密码") : tr("验证账户密码");
   const states = deviceSupport?.device_status || {};
   const issueText = (kind) => states[kind] === "missing"
     ? tr("当前目录的凭据缺失或已失效，请重新开启。")
@@ -935,12 +937,12 @@ function AccountDeviceSettings({ onOpenPassword, passwordDisabled, recoveryDisab
       {showDevice && !legacyLauncher && (
         <div className="settings-row account-security-row">
           <div className="settings-row-copy">
-            <strong>{tr("验证账户密码")}</strong>
+            <strong>{devicePasswordLabel}</strong>
           </div>
           <div className="account-inline-form">
             <input
               type="password"
-              aria-label={tr("验证账户密码")}
+              aria-label={devicePasswordLabel}
               placeholder={tr("账户密码")}
               value={devicePassword}
               disabled={busy}
