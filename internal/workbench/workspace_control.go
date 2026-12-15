@@ -82,6 +82,14 @@ func (b *workspaceControlBridge) authorize(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if b.owner == nil || b.owner.account == nil {
+			http.Error(w, "workspace locked", http.StatusLocked)
+			return
+		}
+		if _, unlocked := b.owner.account.accessFor(true, false); !unlocked {
+			http.Error(w, "workspace locked", http.StatusLocked)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }

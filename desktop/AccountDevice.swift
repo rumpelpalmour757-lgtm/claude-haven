@@ -136,7 +136,7 @@ enum CageAccountKeychain {
 }
 
 extension CageAccountDevice {
-    func handle(operation: String, kind: String?) async throws -> [String: Any] {
+    func handle(operation: String, kind: String?, password: String? = nil) async throws -> [String: Any] {
         defer { session.invalidateAndCancel() }
         _ = try await call("@session", ["token": ticket])
         let account = try await call("")
@@ -171,7 +171,8 @@ extension CageAccountDevice {
         switch operation {
         case "enable":
             if kind == "biometric" && !biometricAvailable { throw CageAccountError("请先在 macOS 系统设置中设置 Touch ID") }
-            let credential = try await call("/device-enroll", ["kind": kind])
+            guard let password, !password.isEmpty else { throw CageAccountError("开启快捷登录前需要重新验证账户密码") }
+            let credential = try await call("/device-enroll", ["kind": kind, "password": password])
             do { try CageAccountKeychain.store(credential, binding: binding, kind: kind) }
             catch {
                 _ = try? await call("/device-revoke", ["kind": kind])

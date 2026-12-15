@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -9,6 +10,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
+	"time"
 )
 
 type accountDevice struct {
@@ -33,12 +37,25 @@ func deviceAEAD(secret []byte) (cipher.AEAD, error) {
 	}
 	return cipher.NewGCM(block)
 }
-func (a *localAccount) enrollDevice(kind string) (deviceCredential, error) {
+func (a *localAccount) enrollDevice(kind, password string) (deviceCredential, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !validDeviceKind(kind) || len(a.key) != 32 {
+	if a.migrationPending() {
+		return deviceCredential{}, errLegacyKeyMigrationPending
+	}
+	if !validDeviceKind(kind) || len(a.key) != 32 || a.record == nil {
 		return deviceCredential{}, errors.New("请先解锁 Cage，再设置快捷登录")
 	}
+	if time.Now().Before(a.nextAttempt) {
+		return deviceCredential{}, errors.New("请稍后再试")
+	}
+	verifiedKey, err := openAccountKey(a.record, password)
+	if err != nil {
+		a.nextAttempt = time.Now().Add(time.Second)
+		return deviceCredential{}, err
+	}
+	defer clear(verifiedKey)
+	a.nextAttempt = time.Time{}
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		return deviceCredential{}, err
@@ -53,7 +70,7 @@ func (a *localAccount) enrollDevice(kind string) (deviceCredential, error) {
 		return deviceCredential{}, err
 	}
 	aead, _ := deviceAEAD(secret)
-	device.SealedKey = aead.Seal(nil, device.Nonce, a.key, a.record.wrapDomain(kind+":"+device.ID))
+	device.SealedKey = aead.Seal(nil, device.Nonce, verifiedKey, a.record.wrapDomain(kind+":"+device.ID))
 	record := *a.record
 	record.Devices = maps.Clone(record.Devices)
 	if record.Devices == nil {
@@ -69,6 +86,9 @@ func (a *localAccount) enrollDevice(kind string) (deviceCredential, error) {
 func (a *localAccount) revokeDevice(kind string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return errLegacyKeyMigrationPending
+	}
 	if !validDeviceKind(kind) || len(a.key) != 32 {
 		return errors.New("请先解锁 Cage")
 	}
@@ -79,6 +99,10 @@ func (a *localAccount) revokeDevice(kind string) error {
 		return errors.New("快捷登录未能关闭，请重试")
 	}
 	a.record = &record
+	// Invalidate outstanding work without upgrading a desktop-only grant.
+	desktopOnly := a.trustedSession
+	a.setKey(bytes.Clone(a.key))
+	a.trustedSession = desktopOnly
 	return nil
 }
 
@@ -127,10 +151,23 @@ func (a *localAccount) unlockDevice(kind string, credential deviceCredential) er
 	return nil
 }
 func (a *localAccount) lockAccess(logout bool) error {
+	return a.lockAccessWithCleanup(logout, "")
+}
+
+func (a *localAccount) lockAccessWithCleanup(logout bool, trustedDevicesDir string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.record == nil {
 		return nil
+	}
+	var staleTrusted []string
+	if logout {
+		if a.record.TrustedDevice != "" {
+			staleTrusted = append(staleTrusted, a.record.TrustedDevice)
+		}
+		if a.record.TrustedUnlock != nil && a.record.TrustedUnlock.ID != "" {
+			staleTrusted = append(staleTrusted, a.record.TrustedUnlock.ID)
+		}
 	}
 	record := *a.record
 	record.RequireAuthentication = true
@@ -140,6 +177,13 @@ func (a *localAccount) lockAccess(logout bool) error {
 	}
 	if err := writePrivate(a.path, record); err != nil {
 		return errors.New("无法保存账户锁定状态，请重试")
+	}
+	if logout && trustedDevicesDir != "" {
+		for _, id := range staleTrusted {
+			if validTrustedID(id) && id != "" {
+				_ = os.Remove(filepath.Join(trustedDevicesDir, id+".json"))
+			}
+		}
 	}
 	a.record = &record
 	if a.cancel != nil {

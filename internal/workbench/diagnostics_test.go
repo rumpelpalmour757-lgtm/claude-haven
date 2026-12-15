@@ -16,15 +16,23 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 )
 
-func TestDiagnosticRoutesAuthenticateRedactAndExportWhenLocked(t *testing.T) {
+func TestDiagnosticRoutesAuthenticateRedactAndBlockWhenLocked(t *testing.T) {
 	s := testServer(t)
 	s.account.lock()
 	for _, path := range []string{"/api/diagnostics", "/api/diagnostics/export"} {
 		if w := request(s, "GET", path, "", "", false); w.Code != 401 {
 			t.Fatalf("anonymous %s: %d", path, w.Code)
 		}
+		if w := request(s, "GET", path, "", "", true); w.Code != http.StatusLocked {
+			t.Fatalf("locked %s not rejected with 423: %d", path, w.Code)
+		}
 	}
 	body := `{"source":"frontend","level":"error","message":"token=sample-private-token https://user:pass@example.com/secret Error: UI failed"}`
+	if w := request(s, "POST", "/api/diagnostics/events", s.origin, body, true); w.Code != http.StatusLocked {
+		t.Fatalf("locked event accepted: %d %s", w.Code, w.Body.String())
+	}
+	// Unlock and verify origin checks, redaction, export, validation, and rate limiting.
+	s.account.setKey(make([]byte, 32))
 	if w := request(s, "POST", "/api/diagnostics/events", "http://evil.example", body, true); w.Code != 403 {
 		t.Fatal("cross-origin event accepted")
 	}

@@ -28,13 +28,26 @@ func browserFileName(name string) bool {
 }
 func browserDownloadName(name string) bool {
 	if name == "" || len(name) > 1024 || !utf8.ValidString(name) || name == "." || name == ".." ||
-		strings.ContainsAny(name, "/\\") || !filepath.IsLocal(name) {
+		strings.ContainsAny(name, `/\<>:"|?*`) || !filepath.IsLocal(name) {
+		return false
+	}
+	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
 		return false
 	}
 	for _, r := range name {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
 			return false
 		}
+	}
+	stem := name
+	if dot := strings.IndexByte(stem, '.'); dot >= 0 {
+		stem = stem[:dot]
+	}
+	switch strings.ToUpper(strings.TrimRight(stem, " ")) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return false
 	}
 	return true
 }

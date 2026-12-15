@@ -51,13 +51,22 @@ func TestScopedKeyringSecrets(t *testing.T) {
 
 func TestScopedKeyringRejectsDowngrade(t *testing.T) {
 	a := newTestAccount(t)
-	cred, err := a.enrollDevice("biometric")
+	cred, err := a.enrollDevice("biometric", "initial-test-password")
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.lock()
 	record := *a.record
 	record.Version = 1
+	if err := writePrivate(a.path, &record); err != nil {
+		t.Fatal(err)
+	}
+	// Flipping only version while key_salt remains must be rejected on load.
+	if _, err := loadLocalAccount(filepath.Dir(a.path)); err == nil {
+		t.Fatal("hybrid v1 record with key_salt loaded")
+	}
+	// Stripping key_salt alongside version=1 must still fail device & password GCM AAD checks.
+	record.KeySalt = nil
 	if err := writePrivate(a.path, &record); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +83,7 @@ func TestScopedKeyringRejectsDowngrade(t *testing.T) {
 	}
 }
 
-func TestLegacyKeyringRetainsAccess(t *testing.T) {
+func TestLegacyKeyringPreservesRecordAndRefusesRawRootKey(t *testing.T) {
 	profile := t.TempDir()
 	root := bytes.Repeat([]byte{0x75}, 32)
 	defer clear(root)
@@ -96,11 +105,18 @@ func TestLegacyKeyringRetainsAccess(t *testing.T) {
 	if err = a.unlock("old-test-password"); err != nil {
 		t.Fatal(err)
 	}
+	// Legacy v1 accounts must refuse emitting raw root key to guest keyrings.
 	for _, id := range []string{"default", "account/one", "app/one"} {
-		k, err := a.keyringKey(id)
-		if err != nil || string(k) != base64.RawStdEncoding.EncodeToString(root) {
-			t.Fatal("old keyring is no longer accessible")
+		if k, err := a.keyringKey(id); err == nil || len(k) != 0 {
+			t.Fatalf("legacy v1 account silently emitted raw master key for %s", id)
 		}
-		clear(k)
 	}
+	if !a.view().LegacyKeyMigrationRequired {
+		t.Fatal("legacy profile warning missing")
+	}
+	reopened, err := loadLocalAccount(profile)
+	if err != nil || reopened.record.Version != 1 || reopened.unlock("old-test-password") != nil || !bytes.Equal(reopened.key, root) {
+		t.Fatal("legacy account unexpectedly rewritten", err)
+	}
+	reopened.lock()
 }

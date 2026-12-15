@@ -572,6 +572,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                   let operation = body["operation"] as? String, ["status", "enable", "disable", "unlock"].contains(operation) else { replyHandler(nil,"账户操作正在进行或后台需要更新，请稍后重试"); return }
             accountDeviceBusy = true
             let kind = body["kind"] as? String
+            let password = body["password"] as? String
             let connection = body["connection_id"] as? String ?? "local"
             requestEntry { result in
                 guard case .success(let entry) = result, let url = entry.url else {
@@ -580,7 +581,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                 Task.detached {
                     do {
                         let client = try CageAccountDevice(entry: url, connection: connection)
-                        let value = try await client.handle(operation: operation, kind: kind)
+                        let value = try await client.handle(operation: operation, kind: kind, password: password)
                         await MainActor.run { self.accountDeviceBusy = false; replyHandler(value,nil) }
                     } catch {
                         await MainActor.run { self.accountDeviceBusy = false; replyHandler(nil,error.localizedDescription) }

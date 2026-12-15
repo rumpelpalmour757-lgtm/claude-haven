@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -20,6 +21,7 @@ import (
 )
 
 const vaultDomain = "Cage password vault v1"
+const vaultDomainV2 = "Claude Haven password vault v2"
 const vaultLimit = 4 << 20
 
 type vaultEntry struct {
@@ -52,6 +54,85 @@ func vaultOrigin(raw string) (string, error) {
 	return "https://" + host, nil
 }
 
+func vaultAEAD(masterKey, keySalt []byte, accountVersion int) (cipher.AEAD, int, []byte, error) {
+	if accountVersion >= scopedAccountVersion && len(keySalt) == 32 {
+		derived, err := hkdf.Key(sha256.New, masterKey, keySalt, vaultDomainV2, 32)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		defer clear(derived)
+		block, err := aes.NewCipher(derived)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		aead, err := cipher.NewGCM(block)
+		if err != nil {
+			return nil, 0, nil, err
+		}
+		return aead, 2, []byte(vaultDomainV2), nil
+	}
+	mac := hmac.New(sha256.New, masterKey)
+	mac.Write([]byte(vaultDomain))
+	key := mac.Sum(nil)
+	defer clear(key)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	return aead, 1, []byte(vaultDomain), nil
+}
+
+func openVaultBytes(masterKey, keySalt []byte, accountVersion int, raw []byte) (vaultData, error) {
+	db := vaultData{Entries: []vaultEntry{}, Blocked: []string{}}
+	aead, wantVersion, aad, err := vaultAEAD(masterKey, keySalt, accountVersion)
+	if err != nil {
+		return db, err
+	}
+	var sealed vaultEnvelope
+	if len(raw) > vaultLimit*2 || json.Unmarshal(raw, &sealed) != nil || sealed.Version != wantVersion || len(sealed.Nonce) != aead.NonceSize() {
+		return db, errors.New("密码保险箱损坏，请从备份恢复；现有文件未修改")
+	}
+	plain, err := aead.Open(nil, sealed.Nonce, sealed.Data, aad)
+	if err != nil {
+		return db, errors.New("密码保险箱无法解密；现有文件未修改")
+	}
+	defer clear(plain)
+	if len(plain) > vaultLimit || json.Unmarshal(plain, &db) != nil {
+		return db, errors.New("密码保险箱内容无效；现有文件未修改")
+	}
+	if db.Entries == nil {
+		db.Entries = []vaultEntry{}
+	}
+	if db.Blocked == nil {
+		db.Blocked = []string{}
+	}
+	return db, nil
+}
+
+func sealVaultBytes(masterKey, keySalt []byte, accountVersion int, db vaultData) ([]byte, error) {
+	aead, envVersion, aad, err := vaultAEAD(masterKey, keySalt, accountVersion)
+	if err != nil {
+		return nil, err
+	}
+	plain, err := json.Marshal(db)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(plain)
+	if len(plain) > vaultLimit {
+		return nil, errors.New("密码保险箱已满，请删除不再使用的记录")
+	}
+	nonce := make([]byte, aead.NonceSize())
+	if _, err = rand.Read(nonce); err != nil {
+		return nil, err
+	}
+	return json.Marshal(vaultEnvelope{envVersion, nonce, aead.Seal(nil, nonce, plain, aad)})
+}
+
 // The account mutex serializes vault transactions with lock/password changes.
 // No decrypted database or derived key is retained between requests.
 func (a *localAccount) withVault(ctx context.Context, mutate bool, fn func(*vaultData) error) error {
@@ -60,17 +141,14 @@ func (a *localAccount) withVault(ctx context.Context, mutate bool, fn func(*vaul
 	if len(a.key) != 32 || ctx.Err() != nil {
 		return errors.New("请先解锁 Cage")
 	}
-	mac := hmac.New(sha256.New, a.key)
-	mac.Write([]byte(vaultDomain))
-	key := mac.Sum(nil)
-	defer clear(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return err
+	if a.migrationPending() {
+		return errLegacyKeyMigrationPending
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return err
+	accountVersion := 1
+	var keySalt []byte
+	if a.record != nil {
+		accountVersion = a.record.Version
+		keySalt = a.record.KeySalt
 	}
 	path := filepath.Join(filepath.Dir(a.path), "password-vault.json")
 	db := vaultData{Entries: []vaultEntry{}, Blocked: []string{}}
@@ -82,17 +160,9 @@ func (a *localAccount) withVault(ctx context.Context, mutate bool, fn func(*vaul
 		if host.CheckPrivateFile(path) != nil {
 			return errors.New("密码保险箱文件权限不安全")
 		}
-		var sealed vaultEnvelope
-		if len(raw) > vaultLimit*2 || json.Unmarshal(raw, &sealed) != nil || sealed.Version != 1 || len(sealed.Nonce) != aead.NonceSize() {
-			return errors.New("密码保险箱损坏，请从备份恢复；现有文件未修改")
-		}
-		plain, err := aead.Open(nil, sealed.Nonce, sealed.Data, []byte(vaultDomain))
+		db, err = openVaultBytes(a.key, keySalt, accountVersion, raw)
 		if err != nil {
-			return errors.New("密码保险箱无法解密；现有文件未修改")
-		}
-		defer clear(plain)
-		if len(plain) > vaultLimit || json.Unmarshal(plain, &db) != nil {
-			return errors.New("密码保险箱内容无效；现有文件未修改")
+			return err
 		}
 	}
 	if err = fn(&db); err != nil {
@@ -104,19 +174,11 @@ func (a *localAccount) withVault(ctx context.Context, mutate bool, fn func(*vaul
 	if ctx.Err() != nil {
 		return errors.New("操作已取消")
 	}
-	plain, err := json.Marshal(db)
+	sealed, err := sealVaultBytes(a.key, keySalt, accountVersion, db)
 	if err != nil {
 		return err
 	}
-	defer clear(plain)
-	if len(plain) > vaultLimit {
-		return errors.New("密码保险箱已满，请删除不再使用的记录")
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err = rand.Read(nonce); err != nil {
-		return err
-	}
-	if err = writePrivate(path, vaultEnvelope{1, nonce, aead.Seal(nil, nonce, plain, []byte(vaultDomain))}); err != nil {
+	if err = writePrivate(path, json.RawMessage(sealed)); err != nil {
 		return errors.New("密码保险箱未能保存，请检查磁盘空间与权限")
 	}
 	return nil

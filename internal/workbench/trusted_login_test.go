@@ -101,11 +101,11 @@ func TestTrustedPasswordRememberMigrationAndRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := bytes.Clone(a.key)
-	automatic, err := a.enrollDevice("automatic")
+	automatic, err := a.enrollDevice("automatic", "first-password")
 	if err != nil {
 		t.Fatal(err)
 	}
-	biometric, err := a.enrollDevice("biometric")
+	biometric, err := a.enrollDevice("biometric", "first-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestTrustedPasswordRememberMigrationAndRepair(t *testing.T) {
 	// Disabling remember must revoke a legacy automatic grant too, including
 	// when no shared trusted grant exists. Touch ID remains available.
 	for range 2 {
-		if _, err = a.enrollDevice("automatic"); err != nil {
+		if _, err = a.enrollDevice("automatic", "first-password"); err != nil {
 			t.Fatal(err)
 		}
 		if err = a.trustedLogin("disable", "", otherDevice); err != nil {

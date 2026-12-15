@@ -336,6 +336,9 @@ func (s *Server) restoreUpdatedDesktops(ctx context.Context, path string, pendin
 }
 
 func (s *Server) startClaudeDesktop() error {
+	if err := s.requireCurrentGuestComponents(); err != nil {
+		return err
+	}
 	if err := s.allowEnvironmentDesktop("default"); err != nil {
 		return err
 	}

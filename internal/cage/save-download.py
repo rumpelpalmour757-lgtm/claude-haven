@@ -11,6 +11,7 @@ import socket
 import stat
 import subprocess
 import sys
+import unicodedata
 import zipfile
 
 _MAX_ZIP_ENTRIES = 10000
@@ -22,11 +23,39 @@ _ODF_MIMETYPES = {
 }
 
 
+_WINDOWS_RESERVED = frozenset(
+    {'CON', 'PRN', 'AUX', 'NUL'}
+    | {f'COM{i}' for i in range(1, 10)}
+    | {f'LPT{i}' for i in range(1, 10)}
+)
+_BIDI_CONTROLS = frozenset(
+    {'\u061c', '\u200e', '\u200f'}
+    | {chr(cp) for cp in range(0x202a, 0x202f)}
+    | {chr(cp) for cp in range(0x2066, 0x206a)}
+)
+
+
+def _is_valid_filename(name):
+    if (not isinstance(name, str) or not name or name in ('.', '..')
+            or len(name.encode('utf-8')) > 255):
+        return False
+    if name.endswith('.') or name.endswith(' '):
+        return False
+    if re.search(r'[/\\:<>|"?*\x00-\x1f\x7f-\x9f]', name):
+        return False
+    for ch in name:
+        if ch in _BIDI_CONTROLS or unicodedata.category(ch) == 'Cc':
+            return False
+    stem = name.split('.', 1)[0].rstrip(' ').upper()
+    if stem in _WINDOWS_RESERVED:
+        return False
+    return True
+
+
 def checked_download(source_name, name):
     if not re.fullmatch(r'[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}', source_name):
         raise ValueError('下载标识无效')
-    if (not name or name in ('.', '..') or len(name.encode('utf-8')) > 255
-            or re.search(r'[/\\:\x00-\x1f]', name)):
+    if not _is_valid_filename(name):
         raise ValueError('下载文件名无效')
 
 

@@ -78,7 +78,8 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "两次密码不一致", http.StatusBadRequest)
 			return
 		}
-		recoveryKey, err = s.account.resetPassword(input.RecoveryKey, input.Password)
+		devices, _ := trustedDevicesDir()
+		recoveryKey, err = s.account.resetPasswordWithCleanup(input.RecoveryKey, input.Password, devices)
 	case "unlock":
 		err = s.account.unlock(input.Password)
 	case "profile":
@@ -88,14 +89,15 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "两次密码不一致", 400)
 			return
 		}
-		err = s.account.changePassword(input.OldPassword, input.Password)
+		devices, _ := trustedDevicesDir()
+		err = s.account.changePasswordWithCleanup(input.OldPassword, input.Password, devices)
 	case "lock":
 		err = s.account.lockAccess(false)
 	case "suspend":
 		s.account.lock()
 	case "device-enroll":
 		var credential deviceCredential
-		credential, err = s.account.enrollDevice(input.Kind)
+		credential, err = s.account.enrollDevice(input.Kind, input.Password)
 		if err == nil {
 			jsonReply(w, credential)
 			return
@@ -112,12 +114,16 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
+	if action == "password" || action == "recovery-reset" || action == "device-revoke" {
+		s.rotateSession(w)
+	}
+	if action == "password" || action == "lock" || action == "suspend" || action == "recovery-reset" || action == "device-revoke" {
+		s.clearBrowserVault(vaultLease)
+		s.cancelPendingAgentNative("账户状态已变更，请重新操作")
+	}
 	if action == "unlock" || action == "device-unlock" || action == "recovery-reset" {
 		s.refreshShellLoginWatch()
 		s.restartPluginsAfterUnlock()
-	}
-	if action == "lock" || action == "suspend" || action == "recovery-reset" {
-		s.clearBrowserVault(vaultLease)
 	}
 	if recoveryKey != "" {
 		jsonReply(w, struct {

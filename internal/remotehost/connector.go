@@ -321,6 +321,24 @@ type sessionTransport struct {
 	origin     string
 	ctx        context.Context
 	invalidate func() error
+
+	// A stale request may receive its 401 while a credential change is
+	// returning a new cookie, or after the new cookie was installed.
+	// Protect only the jar snapshot and bookkeeping, never the network.
+	cookieMu   sync.Mutex
+	generation uint64
+	rotations  int
+}
+
+func rotatesControllerSession(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	switch r.URL.Path {
+	case "/api/account/password", "/api/account/recovery-reset", "/api/account/device-revoke":
+		return true
+	}
+	return false
 }
 
 func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
@@ -343,10 +361,32 @@ func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, err
 	req.Header.Del("X-Idempotency-Key")
 	req.GetBody = nil
 	req.Header.Set("Origin", t.origin)
+	rotating := rotatesControllerSession(req)
+	t.cookieMu.Lock()
+	generation := t.generation
+	if rotating {
+		t.rotations++
+	}
 	for _, cookie := range t.jar.Cookies(req.URL) {
 		req.AddCookie(cookie)
 	}
+	t.cookieMu.Unlock()
+
 	response, err := t.base.RoundTrip(req)
+
+	t.cookieMu.Lock()
+	if rotating {
+		t.rotations--
+	}
+	if err == nil && response.StatusCode != http.StatusUnauthorized {
+		cookies := response.Cookies()
+		t.jar.SetCookies(req.URL, cookies)
+		if rotating && response.StatusCode == http.StatusOK && len(cookies) > 0 {
+			t.generation++
+		}
+	}
+	superseded := t.rotations > 0 || generation != t.generation
+	t.cookieMu.Unlock()
 	if err != nil {
 		finish()
 		return nil, failure("remote_request_failed", "远程请求中断，请检查连接；已提交的操作不会自动重发")
@@ -354,12 +394,16 @@ func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, err
 	if response.StatusCode == http.StatusUnauthorized {
 		response.Body.Close()
 		finish()
+		if superseded {
+			// Reject this request without retrying it. A subsequent 401 on
+			// the current credentials still invalidates the session.
+			return nil, failure("connection_changed", "账户凭证已变更或正在更新，原操作未自动重试")
+		}
 		if t.invalidate != nil {
 			_ = t.invalidate()
 		}
 		return nil, failure("remote_session_expired", "云端会话已失效，请重新连接并核对云端任务")
 	}
-	t.jar.SetCookies(req.URL, response.Cookies())
 	response.Header.Del("Set-Cookie")
 	if response.StatusCode >= 300 && response.StatusCode < 400 && response.Header.Get("Location") != "" {
 		response.Body.Close()

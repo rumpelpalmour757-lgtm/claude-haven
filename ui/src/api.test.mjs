@@ -72,10 +72,9 @@ test("sensitive copies never retry via the browser after native refusal or failu
   await assert.rejects(writeSensitiveClipboard("fixture"), { message: "无法写入本机剪贴板" });
   delete window.webkit;
   await assert.rejects(writeSensitiveClipboard("fixture", { requireNative: true }), /无法写入本机剪贴板/);
+  await assert.rejects(writeSensitiveClipboard("browser only"), /无法写入本机剪贴板/);
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(copies, []);
-  await writeSensitiveClipboard("browser only");
-  assert.deepEqual(copies, ["browser only"]);
 });
 test("aborted session opens preserve their cancellation reason and do not replay", async t => {
   const controller = new AbortController();

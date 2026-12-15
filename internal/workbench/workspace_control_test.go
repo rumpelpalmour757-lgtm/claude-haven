@@ -67,7 +67,11 @@ func TestWorkspaceControlBridgeSecurityAndEndToEndMCP(t *testing.T) {
 	}
 
 	profile := t.TempDir()
+	acct := &localAccount{path: filepath.Join(profile, "account.json"), record: &accountRecord{Version: scopedAccountVersion, Username: "Test"}}
+	acct.setKey(make([]byte, 32))
+	t.Cleanup(acct.lock)
 	s := &Server{
+		account:            acct,
 		profile:            profile,
 		token:              randomToken(),
 		origin:             "http://localhost:19010",

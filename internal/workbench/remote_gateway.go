@@ -252,6 +252,19 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/client/") {
+		// Connection selection and recovery must work before an account is
+		// available. Local handlers that touch workload data require access.
+		path := strings.TrimPrefix(r.URL.Path, "/api/client/")
+		if path == "browser-extensions" || path == "project-shares" || strings.HasPrefix(path, "project-shares/") || strings.HasPrefix(path, "plugins/") {
+			var cleanup func()
+			var handled bool
+			r, cleanup, handled = s.enforceAccountAccess(w, r)
+			if handled {
+				return true
+			}
+			defer cleanup()
+			defer interruptHTTPOnCancel(w, r)()
+		}
 		s.clientRequest(w, r)
 		return true
 	}
@@ -331,6 +344,12 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	if remote && r.Method == "GET" && r.URL.Path == "/api/browser/files/saved" {
+		checked, cleanup, handled := s.enforceGatewayAccess(w, r, session)
+		if handled {
+			return true
+		}
+		defer cleanup()
+		defer interruptHTTPOnCancel(w, checked)()
 		profile, err := clientDownloadProfile(s.profile, ClientContext{Mode: "remote", InstanceID: session.Ref.InstanceID})
 		if err != nil {
 			requestError(w, err)
@@ -359,6 +378,12 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 			p.Out.URL.RawQuery = query.Encode()
 		},
 		ModifyResponse: func(response *http.Response) error {
+			if r.Method == http.MethodPost && response.StatusCode == http.StatusOK {
+				switch r.URL.Path {
+				case "/api/account/lock", "/api/account/suspend", "/api/account/logout", "/api/account/password", "/api/account/recovery-reset", "/api/account/device-revoke":
+					s.cancelPendingAgentNative("账户状态已变更，请重新操作")
+				}
+			}
 			response.Header.Del("Set-Cookie")
 			response.Header.Del("Content-Security-Policy")
 			response.Header.Del("Access-Control-Allow-Origin")

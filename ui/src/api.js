@@ -164,10 +164,11 @@ export const writeClipboard = (text) =>
   nativeAvailable()
     ? native("clipboardWrite", { text })
     : navigator.clipboard.writeText(text);
-// A desktop copy must be acknowledged by the shell. A browser retry could
-// silently bypass its local-only handling after a failed native write.
-export async function writeSensitiveClipboard(text, { requireNative = false } = {}) {
-  if (!requireNative && !nativeAvailable()) return navigator.clipboard.writeText(text);
+// Sensitive secrets must use the native shell's protected clipboard handler
+// (excluded from OS clipboard history and cloud sync, cleared after timeout).
+// Pure-web sessions must never silently fall back to navigator.clipboard.
+export async function writeSensitiveClipboard(text) {
+  if (!nativeAvailable()) throw new Error(translate("无法写入本机剪贴板"));
   if (await native("clipboardWrite", { text, sensitive: true }) !== true)
     throw new Error(translate("无法写入本机剪贴板"));
 }

@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -8,7 +9,21 @@ import (
 	"time"
 )
 
+// Native requests can outlive a single HTTP request. A new unlock must
+// neither claim old work nor read results from the previous account epoch.
+type nativeAccessScope struct {
+	local   context.Context
+	gateway string
+}
+
+func nativeScope(r *http.Request) nativeAccessScope {
+	local, _ := r.Context().Value(accountEpochKey{}).(context.Context)
+	gateway, _ := r.Context().Value(gatewayEpochKey{}).(string)
+	return nativeAccessScope{local: local, gateway: gateway}
+}
+
 type agentNativeItem struct {
+	scope      nativeAccessScope
 	ID         string          `json:"id"`
 	Connection string          `json:"connection_id"`
 	Request    json.RawMessage `json:"request,omitempty"`
@@ -96,6 +111,9 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 		}
 		q.mu.Lock()
 		defer q.mu.Unlock()
+		if r.Context().Err() != nil {
+			return
+		}
 		now := time.Now()
 		kept := q.items[:0]
 		for _, item := range q.items {
@@ -117,7 +135,7 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Read or finish outstanding native requests before submitting more", 409)
 			return
 		}
-		item := &agentNativeItem{ID: randomToken()[:24], Request: append(json.RawMessage(nil), in.Request...), Connection: in.Connection, Status: "pending", created: now}
+		item := &agentNativeItem{scope: nativeScope(r), ID: randomToken()[:24], Request: append(json.RawMessage(nil), in.Request...), Connection: in.Connection, Status: "pending", created: now}
 		q.items = append(q.items, item)
 		if q.notify != nil {
 			close(q.notify)
@@ -142,6 +160,15 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, item := range q.items {
 		if item.ID == id {
+			if item.scope != nativeScope(r) {
+				if r.Method == "POST" {
+					// Acknowledge a late receipt without storing it. The
+					// window retries lost receipts, never the action itself.
+					jsonReply(w, map[string]bool{"ok": true})
+					return
+				}
+				break
+			}
 			item.expireLocked(time.Now())
 			if r.Method == "POST" {
 				if item.Status == "completed" || item.Status == "failed" {
@@ -225,7 +252,7 @@ func (s *Server) claimAgentNative(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		for _, item := range q.items {
 			item.expireLocked(now)
-			if item.Status == "pending" && item.Connection == conn {
+			if item.Status == "pending" && item.Connection == conn && item.scope == nativeScope(r) {
 				item.Status = "running"
 				item.claimed = now
 				claimed := *item
@@ -300,4 +327,23 @@ func (s *Server) agentNativeWindow(w http.ResponseWriter, r *http.Request) {
 	proof := randomToken()
 	q.windows[proof] = now.Add(12 * time.Hour)
 	jsonReply(w, map[string]string{"window_proof": proof})
+}
+
+func (s *Server) cancelPendingAgentNative(reason string) {
+	q := &s.agentNativeQueue
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	changed := false
+	for _, item := range q.items {
+		if item.Status == "pending" || item.Status == "running" {
+			item.Request = nil
+			item.Status = "failed"
+			item.Error = reason
+			changed = true
+		}
+	}
+	if changed && q.notify != nil {
+		close(q.notify)
+		q.notify = nil
+	}
 }

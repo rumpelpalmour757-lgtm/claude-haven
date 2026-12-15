@@ -9,11 +9,11 @@ import (
 
 func TestDeviceLoginRespectsPersistentManualLock(t *testing.T) {
 	a := newTestAccount(t)
-	automatic, err := a.enrollDevice("automatic")
+	automatic, err := a.enrollDevice("automatic", "initial-test-password")
 	if err != nil {
 		t.Fatal(err)
 	}
-	biometric, err := a.enrollDevice("biometric")
+	biometric, err := a.enrollDevice("biometric", "initial-test-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,12 +83,12 @@ func TestDeviceLoginRespectsPersistentManualLock(t *testing.T) {
 
 func TestDeviceEnrollmentRequiresAccountAndAuthenticToken(t *testing.T) {
 	a := newTestAccount(t)
-	credential, err := a.enrollDevice("automatic")
+	credential, err := a.enrollDevice("automatic", "initial-test-password")
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.lock()
-	if _, err = a.enrollDevice("biometric"); err == nil {
+	if _, err = a.enrollDevice("biometric", "initial-test-password"); err == nil {
 		t.Fatal("locked account issued a device token")
 	}
 	tampered := credential
@@ -99,7 +99,7 @@ func TestDeviceEnrollmentRequiresAccountAndAuthenticToken(t *testing.T) {
 	if err = a.unlockDevice("automatic", credential); err != nil {
 		t.Fatal(err)
 	}
-	replacement, err := a.enrollDevice("automatic")
+	replacement, err := a.enrollDevice("automatic", "initial-test-password")
 	if err != nil {
 		t.Fatal(err)
 	}

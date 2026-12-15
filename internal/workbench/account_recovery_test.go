@@ -20,7 +20,7 @@ func TestRecoveryResetPreservesDataRevokesGrantsAndRotatesSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	device, err := a.enrollDevice("biometric")
+	device, err := a.enrollDevice("biometric", "initial-test-password")
 	if err != nil {
 		t.Fatal(err)
 	}

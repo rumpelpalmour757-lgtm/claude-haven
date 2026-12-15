@@ -72,7 +72,16 @@ func TestAgentRawInputAndBinaryOutputUseProductionHandler(t *testing.T) {
 
 func TestAgentNativeQueueClaimsOnceAndKeepsReceipts(t *testing.T) {
 	s := agentTestController(t)
-	s.account.lock() // Native account unlock must be reachable from the lock screen.
+	s.account.lock()
+	// While locked, agent-native submission and claiming must be rejected (423).
+	if w := request(s, "POST", "/api/agent/native", s.origin, `{"connection_id":"local","request":{"action":"accountDevice"}}`, true); w.Code != http.StatusLocked {
+		t.Fatal("locked agent/native submission not blocked with 423", w.Code)
+	}
+	if w := request(s, "GET", "/api/agent/native?consumer=window", "", "", true); w.Code != http.StatusLocked {
+		t.Fatal("locked agent/native claim not blocked with 423", w.Code)
+	}
+	// Unlock and verify normal launcher proof, ticket exchange, claim, and receipt behavior.
+	s.account.setKey(make([]byte, 32))
 	if w := request(s, "POST", "/api/agent/native", s.origin, `{"connection_id":"local","request":{"action":"accountDevice"}}`, true); w.Code != 403 {
 		t.Fatal("submission lacked launcher proof", w.Code)
 	}

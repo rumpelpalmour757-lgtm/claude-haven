@@ -98,6 +98,7 @@ type Server struct {
 	browserTabOpenUntil                              time.Time
 	guestLink                                        guestLink
 	op                                               sync.Mutex
+	sessionMu                                        sync.RWMutex
 	profile, configPath, exe, origin, token, session string
 	mu                                               sync.Mutex
 	preferences                                      Preferences
@@ -459,7 +460,7 @@ func (s *Server) handler() http.Handler {
 			http.Error(w, "访问凭证无效，请从 Cage 应用重新打开。", http.StatusUnauthorized)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: s.session, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
+		http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: s.currentSession(), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
 		switch scope {
 		case ticketRemoteDesktop:
 			http.SetCookie(w, &http.Cookie{Name: s.cookieName() + "-remote-desktop", Value: remoteDesktopProof(s.token), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
@@ -487,6 +488,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/vault", s.vaultMutation)
 	mux.HandleFunc("POST /api/vault/browser", s.vaultBrowser)
 	mux.HandleFunc("GET /api/account", s.accountStatus)
+	// Internal authorization stream, excluded from agent route discovery.
+	mux.ServeMux.HandleFunc("GET /api/gateway-access", s.gatewayAccess)
 	mux.HandleFunc("POST /api/account/{action}", s.accountAction)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("GET /api/host-tools", s.getHostTools)
@@ -661,8 +664,26 @@ func (s *Server) handler() http.Handler {
 		// A plugin's page belongs to the currently selected workload (local or
 		// sandbox-proxied from the active remote host), and sets its own headers.
 		if strings.HasPrefix(r.URL.Path, hostViewPrefix) {
+			if s.account != nil {
+				if _, ok := s.account.accessFor(true, false); !ok {
+					s.account.markMissingAccount(w)
+					http.Error(w, "Cage 已锁定，请先登录", http.StatusLocked)
+					return
+				}
+			}
 			if s.routeRemotePluginView(w, r) {
 				return
+			}
+			// Local plugin files are served from the desktop profile itself.
+			// Their URL key does not authorize access across a controller lock.
+			if s.account == nil && (s.desktopEntry || s.clientOnly) {
+				checked, cleanup, handled := s.enforceGatewayAccess(w, r, nil)
+				if handled {
+					return
+				}
+				defer cleanup()
+				defer interruptHTTPOnCancel(w, checked)()
+				r = checked
 			}
 			s.servePluginView(w, r)
 			return
@@ -677,21 +698,30 @@ func (s *Server) handler() http.Handler {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		if r.URL.Path == "/api/remote/manifest" && (s.desktopEntry || s.clientOnly) {
+		if (r.URL.Path == "/api/remote/manifest" || r.URL.Path == "/api/gateway-access") && (s.desktopEntry || s.clientOnly) {
 			http.NotFound(w, r)
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/session" && r.URL.Path != "/api/launch" && r.URL.Path != "/api/handoff" {
 			c, e := r.Cookie(s.cookieName())
-			if e != nil || !equalSecret(c.Value, s.session) {
+			if e != nil || !equalSecret(c.Value, s.currentSession()) {
 				http.Error(w, "请从 Cage 应用重新打开工作台", 401)
 				return
 			}
 		}
 		// Shell preferences and metadata belong to this computer, even while an
-		// SSH workload is selected. They use local session authentication.
+		// SSH workload is selected. They use local session authentication and
+		// respect the current account lock, including a selected controller.
 		if r.URL.Path == "/api/client/about" || r.URL.Path == "/api/client/language" || r.URL.Path == "/api/client/notifications" ||
 			r.URL.Path == "/api/client/approvals/events" || strings.HasPrefix(r.URL.Path, "/api/client/approvals/") {
+			var cleanup func()
+			var handled bool
+			r, cleanup, handled = s.enforceAccountAccess(w, r)
+			if handled {
+				return
+			}
+			defer cleanup()
+			defer interruptHTTPOnCancel(w, r)()
 			mux.ServeHTTP(w, r)
 			return
 		}
@@ -702,6 +732,14 @@ func (s *Server) handler() http.Handler {
 			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/agent/native") || r.URL.Path == "/api/agent/routes" {
+			var cleanup func()
+			var handled bool
+			r, cleanup, handled = s.enforceAccountAccess(w, r)
+			if handled {
+				return
+			}
+			defer cleanup()
+			defer interruptHTTPOnCancel(w, r)()
 			mux.ServeHTTP(w, r)
 			return
 		}
@@ -734,35 +772,13 @@ func (s *Server) handler() http.Handler {
 		}
 		defer finish()
 		r = r.WithContext(ctx)
-		accountRoute := r.URL.Path == "/api/account" || strings.HasPrefix(r.URL.Path, "/api/account/")
-		bootstrapRoute := r.URL.Path == "/api/session" || r.URL.Path == "/api/launch" || r.URL.Path == "/api/handoff" || r.URL.Path == "/api/remote/manifest"
-		trustedDesktop := s.hasTrustedView(r)
-		phoneRoom := s.pairedPhoneRoom(r)
-		if strings.HasPrefix(r.URL.Path, "/api/") && !accountRoute && !bootstrapRoute && !strings.HasPrefix(r.URL.Path, "/api/diagnostics") && !(r.Method == "GET" && r.URL.Path == "/api/appearance") {
-			epoch, access := s.account.accessStateFor(trustedDesktop, phoneRoom != nil)
-			if access != accountAccessGranted {
-				if access == accountAccessDesktopOnly {
-					w.Header().Set("X-Cage-Recovery", "desktop-account-mobile-access")
-					http.Error(w, s.account.desktopOnlyMobileMessage(), http.StatusLocked)
-					return
-				}
-				if access == accountAccessLocked && phoneRoom == nil && s.account.exists() && s.lockedAgentRead(w, r) {
-					return
-				}
-				s.account.markMissingAccount(w)
-				http.Error(w, "Cage 已锁定，请先登录", http.StatusLocked)
-				return
-			}
-			ctx, cancel := context.WithCancel(r.Context())
-			ctx = context.WithValue(ctx, accountEpochKey{}, epoch)
-			stop := context.AfterFunc(epoch, cancel)
-			defer func() { stop(); cancel() }()
-			if phoneRoom != nil {
-				stopPhone := context.AfterFunc(phoneRoom, cancel)
-				defer stopPhone()
-			}
-			r = r.WithContext(ctx)
+		var cleanupAccess func()
+		var accessHandled bool
+		r, cleanupAccess, accessHandled = s.enforceAccountAccess(w, r)
+		if accessHandled {
+			return
 		}
+		defer cleanupAccess()
 		defer interruptHTTPOnCancel(w, r)()
 		response := &diagnosticResponse{ResponseWriter: w}
 		w = response
@@ -1299,6 +1315,97 @@ func (s *Server) requestStop(w http.ResponseWriter, r *http.Request, logout bool
 }
 
 func (s *Server) cookieName() string { u, _ := url.Parse(s.origin); return cookieName + "_" + u.Port() }
+
+// isLockedAllowedRoute defines the minimal explicit allowlist permitted while
+// the local account is locked. Every other /api/* route is denied by default
+// with HTTP 423 Locked.
+func isLockedAllowedRoute(r *http.Request) bool {
+	p := r.URL.Path
+	if p == "/api/session" || p == "/api/launch" || p == "/api/handoff" || p == "/api/remote/manifest" {
+		return true
+	}
+	// These actions check access in accountAction. Credential changes
+	// must be able to finish writing their response after revoking the epoch.
+	if p == "/api/account" && r.Method == http.MethodGet {
+		return true
+	}
+	if r.Method == http.MethodPost {
+		switch p {
+		case "/api/account/create", "/api/account/unlock", "/api/account/device-unlock", "/api/account/recovery-reset",
+			"/api/account/password", "/api/account/device-revoke", "/api/account/logout", "/api/account/lock", "/api/account/suspend":
+			return true
+		}
+	}
+	if r.Method == http.MethodGet && (p == "/api/appearance" || p == "/api/client/about" || p == "/api/client/language" || p == "/api/client/context") {
+		return true
+	}
+	if r.Method == http.MethodPost && p == "/api/client/language" {
+		return true
+	}
+	return false
+}
+
+func (s *Server) enforceAccountAccess(w http.ResponseWriter, r *http.Request) (*http.Request, func(), bool) {
+	if !strings.HasPrefix(r.URL.Path, "/api/") || isLockedAllowedRoute(r) {
+		return r, func() {}, false
+	}
+	if s.account == nil {
+		if s.desktopEntry || s.clientOnly {
+			return s.enforceGatewayAccess(w, r, nil)
+		}
+		http.Error(w, "账户尚未初始化", http.StatusLocked)
+		return r, nil, true
+	}
+	trustedDesktop := s.hasTrustedView(r)
+	phoneRoom := s.pairedPhoneRoom(r)
+	epoch, access := s.account.accessStateFor(trustedDesktop, phoneRoom != nil)
+	if access != accountAccessGranted {
+		if access == accountAccessDesktopOnly {
+			w.Header().Set("X-Cage-Recovery", "desktop-account-mobile-access")
+			http.Error(w, s.account.desktopOnlyMobileMessage(), http.StatusLocked)
+			return r, func() {}, true
+		}
+		if access == accountAccessLocked && phoneRoom == nil && s.account.exists() && s.lockedAgentRead(w, r) {
+			return r, func() {}, true
+		}
+		s.account.markMissingAccount(w)
+		http.Error(w, "Cage 已锁定，请先登录", http.StatusLocked)
+		return r, func() {}, true
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	ctx = context.WithValue(ctx, accountEpochKey{}, epoch)
+	stop := context.AfterFunc(epoch, cancel)
+	var stopPhone func() bool
+	if phoneRoom != nil {
+		stopPhone = context.AfterFunc(phoneRoom, cancel)
+	}
+	cleanup := func() {
+		if stopPhone != nil {
+			stopPhone()
+		}
+		stop()
+		cancel()
+	}
+	return r.WithContext(ctx), cleanup, false
+}
+
+func (s *Server) currentSession() string {
+	s.sessionMu.RLock()
+	defer s.sessionMu.RUnlock()
+	return s.session
+}
+
+// rotateSession invalidates all previously issued session cookies. When w is
+// non-nil, the fresh cookie is issued to the caller that completed the action.
+func (s *Server) rotateSession(w http.ResponseWriter) {
+	next := randomToken()
+	s.sessionMu.Lock()
+	s.session = next
+	s.sessionMu.Unlock()
+	if w != nil {
+		http.SetCookie(w, &http.Cookie{Name: s.cookieName(), Value: next, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 86400 * 30})
+	}
+}
 
 // ticketScope records which extra proof /api/session grants with a ticket.
 type ticketScope int

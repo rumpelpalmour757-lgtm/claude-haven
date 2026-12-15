@@ -104,10 +104,11 @@ type codeLoginHint struct {
 }
 
 type codeLoginObservation struct {
-	stamp      string
-	current    codeLoginHint
-	connection string
-	nextTry    time.Time
+	stamp          string
+	current        codeLoginHint
+	connection     string
+	nextTry        time.Time
+	pendingBinding codeLoginHint
 }
 
 // Terminal links and keyboard /login are the native-browser fallback. Two
@@ -138,12 +139,18 @@ func (m *terminalManager) ownsLoginRequest(owner *terminalSession, guest string,
 	return claimed || unbound && !sibling
 }
 
-func (s *Server) acceptLoginHint(ctx context.Context, record *mobileRecord, subject string) bool {
+func (s *Server) acceptLoginHint(ctx context.Context, record *mobileRecord, subject string) (bool, error) {
 	query := map[string]any{"connection": record.Connection, "cli_id": record.CLIID, "config": record.GuestConfig, "subject": subject}
 	var reply struct {
-		OK bool `json:"ok"`
+		OK *bool `json:"ok"`
 	}
-	return s.runCLIChannel(ctx, "account-binding", query, &reply) == nil && reply.OK
+	if err := s.runCLIChannel(ctx, "account-binding", query, &reply); err != nil {
+		return false, err
+	}
+	if reply.OK == nil {
+		return false, errors.New("登录确认结果缺失")
+	}
+	return *reply.OK, nil
 }
 
 // A probe can outlive /clear, a reconnect, or an archive. Seal input while
@@ -173,7 +180,14 @@ func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecor
 // Ordinary monitor ticks compare a file version alongside the existing CLI
 // view. Only a different OAuth identity starts an official auth status check.
 func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state *codeLoginObservation) bool {
+	return s.observeCodeLoginWithConfirmation(ctx, view, state, s.acceptLoginHint)
+}
+
+func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobileSession, state *codeLoginObservation, accept func(context.Context, *mobileRecord, string) (bool, error)) bool {
 	hint := state.current
+	if state.pendingBinding != hint {
+		state.pendingBinding = codeLoginHint{}
+	}
 	if hint.Stamp == "" || hint.Stamp == state.stamp {
 		return false
 	}
@@ -193,7 +207,7 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 	if err != nil || record.Launcher != "claude" || record.Connection != state.connection {
 		return true
 	}
-	if hint.Subject == record.Account.Subject {
+	if hint.Subject == record.Account.Subject && state.pendingBinding != hint {
 		state.stamp = hint.Stamp
 		return false
 	}
@@ -213,7 +227,7 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 	var result claudeSelection
 	if owns {
 		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
-		if errors.Is(err, errEnvironmentIdentity) {
+		if errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared) {
 			if s.markChangedLoginClosed(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。") {
 				terminal.close()
 			}
@@ -251,11 +265,7 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 		return true
 	}
 	if sameLogin {
-		if !s.acceptLoginHint(ctx, record, hint.Subject) {
-			return true
-		}
-		state.stamp = hint.Stamp
-		return false
+		return s.finishCodeBinding(ctx, record, terminal, state, accept)
 	}
 	from, err := s.accountForRoute(record.Account.ID)
 	if err != nil {
@@ -287,7 +297,7 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 	terminal = s.recordTerminal(current)
 	if terminal != nil {
 		terminal.mu.Lock()
-		matches := terminal.connectionID == record.Connection
+		matches := terminal.connectionID == record.Connection && terminal.sharedID == record.ID
 		if matches {
 			terminal.loginRequested = time.Time{}
 			terminal.claudeAccountID = result.ID
@@ -304,12 +314,37 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 			terminal.close()
 		}
 	}
-	if from.ProxyNodeID == to.ProxyNodeID && !s.acceptLoginHint(ctx, current, hint.Subject) && terminal != nil {
+	if from.ProxyNodeID == to.ProxyNodeID {
+		s.finishCodeBinding(ctx, current, terminal, state, accept)
+	} else {
+		state.stamp = hint.Stamp
+	}
+	return true
+}
+
+// The local owner may already be recorded when the reply is lost. Keep
+// monitoring that exact hint until the guest gives a definitive answer.
+func (s *Server) finishCodeBinding(ctx context.Context, record *mobileRecord, terminal *terminalSession, state *codeLoginObservation, accept func(context.Context, *mobileRecord, string) (bool, error)) bool {
+	hint := state.current
+	accepted, err := accept(ctx, record, hint.Subject)
+	if err != nil || ctx.Err() != nil {
+		state.pendingBinding = hint
+		return true
+	}
+	state.pendingBinding = codeLoginHint{}
+	if !accepted && terminal != nil && s.recordTerminal(record) == terminal {
 		terminal.mu.Lock()
-		terminal.loginNotice = "已确认新账号。请重新打开会话以应用登录。"
+		closeOwner := !terminal.conversationEnded && terminal.connectionID == record.Connection &&
+			terminal.sharedID == record.ID && terminal.claudeAccountID == record.Account.ID
+		if closeOwner {
+			terminal.closed = true
+			terminal.loginNotice = "已确认新账号。请重新打开会话以应用登录。"
+		}
 		terminal.mu.Unlock()
-		terminal.close()
+		if closeOwner {
+			terminal.close()
+		}
 	}
 	state.stamp = hint.Stamp
-	return true
+	return !accepted
 }

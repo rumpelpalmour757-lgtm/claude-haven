@@ -162,8 +162,13 @@ class DownloadSaveTests(unittest.TestCase):
     def test_only_fixed_guid_and_leaf_names_are_accepted(self):
         valid = '01234567-89ab-cdef-0123-456789abcdef'
         helper.checked_download(valid, '中文文件.txt')
-        for name in ('../outside', '/absolute', '.', '..', 'bad\0name'):
-            with self.assertRaises(ValueError):
+        for name in (
+            '../outside', '/absolute', '.', '..', 'bad\0name',
+            'photo\u202Egnp.exe', 'CON', 'nul.txt', 'LPT1.exe', 'com9',
+            'a.exe.', 'a.exe ', 'x<y>.txt', 'a|b.txt', 'a?b.txt', 'a*b.txt',
+            'a"b.txt', 'bad\x7fname.txt', 'c1\x85name.txt',
+        ):
+            with self.assertRaises(ValueError, msg=f'expected rejection for {name!r}'):
                 helper.checked_download(valid, name)
         with self.assertRaises(ValueError):
             helper.checked_download('../outside', 'report.txt')

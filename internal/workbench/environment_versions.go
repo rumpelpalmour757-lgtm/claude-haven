@@ -24,6 +24,16 @@ func guestComponentsUnavailable(err error) bool {
 	return errors.Is(err, errGuestUpdateRequired) || errors.Is(err, errGuestRecoveryRequired)
 }
 
+func (s *Server) requireCurrentGuestComponents() error {
+	s.mu.Lock()
+	required := s.guestUpdateRequired
+	s.mu.Unlock()
+	if required {
+		return errGuestUpdateRequired
+	}
+	return nil
+}
+
 func parseGuestConnection(data []byte) (guestCredentials, *cage.GuestManifest, error) {
 	lines := strings.SplitN(strings.TrimSpace(string(data)), "\n", 3)
 	var credentials guestCredentials

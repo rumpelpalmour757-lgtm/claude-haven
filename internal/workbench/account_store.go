@@ -5,10 +5,9 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/hkdf"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"image"
@@ -33,11 +32,15 @@ import (
 // must retain their format until the keyrings can be migrated and verified.
 const scopedAccountVersion = 2
 
-// Bind the key format to every encrypted copy of the root key. Rewriting
-// only the JSON version must never make a scoped account export its root.
+// Bind the key format and environment salt to every encrypted copy of the root
+// key. Rewriting the JSON version or salt must never allow downgrade or raw
+// root key export.
 func (r *accountRecord) wrapDomain(purpose string) []byte {
 	if r.Version == 1 {
 		return []byte(purpose)
+	}
+	if len(r.KeySalt) == 32 {
+		return []byte("Claude Haven account v2\x00" + hex.EncodeToString(r.KeySalt) + "\x00" + purpose)
 	}
 	return []byte("Claude Haven account v2\x00" + purpose)
 }
@@ -50,6 +53,8 @@ type accountRecord struct {
 	TrustedDevice         string                   `json:"trusted_device,omitempty"`
 	TrustedUnlock         *accountDevice           `json:"trusted_unlock,omitempty"`
 	Version               int                      `json:"version"`
+	KeyGeneration         int                      `json:"key_generation,omitempty"`
+	KeySalt               []byte                   `json:"key_salt,omitempty"`
 	Username              string                   `json:"username"`
 	Avatar                string                   `json:"avatar,omitempty"`
 	Salt                  []byte                   `json:"salt"`
@@ -72,21 +77,27 @@ type localAccount struct {
 }
 
 type accountView struct {
-	RecoveryReady         bool              `json:"recovery_ready"`
-	TrustedLocal          bool              `json:"trusted_local,omitempty"`
-	TrustedLogin          bool              `json:"trusted_login,omitempty"`
-	Exists                bool              `json:"exists"`
-	Unlocked              bool              `json:"unlocked"`
-	Username              string            `json:"username"`
-	Avatar                string            `json:"avatar,omitempty"`
-	BackgroundRunning     bool              `json:"background_running"`
-	DeviceBinding         string            `json:"device_binding"`
-	Devices               map[string]string `json:"devices,omitempty"`
-	RequireAuthentication bool              `json:"require_authentication"`
+	RecoveryReady              bool              `json:"recovery_ready"`
+	TrustedLocal               bool              `json:"trusted_local,omitempty"`
+	TrustedLogin               bool              `json:"trusted_login,omitempty"`
+	Exists                     bool              `json:"exists"`
+	Unlocked                   bool              `json:"unlocked"`
+	Username                   string            `json:"username"`
+	Avatar                     string            `json:"avatar,omitempty"`
+	BackgroundRunning          bool              `json:"background_running"`
+	DeviceBinding              string            `json:"device_binding"`
+	Devices                    map[string]string `json:"devices,omitempty"`
+	RequireAuthentication      bool              `json:"require_authentication"`
+	LegacyKeyMigrationRequired bool              `json:"legacy_key_migration_required,omitempty"`
+	LegacyKeyMigrationPending  bool              `json:"legacy_key_migration_pending,omitempty"`
+	LegacyKeyWarning           string            `json:"legacy_key_warning,omitempty"`
 }
 
 func loadLocalAccount(profile string) (*localAccount, error) {
 	a := &localAccount{path: filepath.Join(profile, "account.json")}
+	if a.migrationPending() {
+		return nil, errLegacyKeyMigrationPending
+	}
 	b, err := os.ReadFile(a.path)
 	if os.IsNotExist(err) {
 		return a, nil
@@ -98,7 +109,7 @@ func loadLocalAccount(profile string) (*localAccount, error) {
 		return nil, errors.New("本地账户文件权限不安全，请恢复私有文件权限")
 	}
 	var record accountRecord
-	if len(b) > 256<<10 || json.Unmarshal(b, &record) != nil || (record.Version != 1 && record.Version != scopedAccountVersion) || !validTrustedID(record.TrustedDevice) || len(record.Salt) != 16 || len(record.Nonce) != 12 || len(record.SealedKey) != 48 || validAccountName(record.Username) != nil {
+	if len(b) > 256<<10 || json.Unmarshal(b, &record) != nil || (record.Version != 1 && record.Version != scopedAccountVersion) || (len(record.KeySalt) != 0 && len(record.KeySalt) != 32) || (record.Version == 1 && len(record.KeySalt) != 0) || !validTrustedID(record.TrustedDevice) || len(record.Salt) != 16 || len(record.Nonce) != 12 || len(record.SealedKey) != 48 || validAccountName(record.Username) != nil {
 		return nil, errors.New("本地账户文件损坏，请从备份恢复；已有数据未修改")
 	}
 	if device := record.TrustedUnlock; device != nil && (len(device.ID) != 64 || !validTrustedID(device.ID) || len(device.Nonce) != 12 || len(device.SealedKey) != 48 || record.TrustedDevice != "") {
@@ -197,12 +208,23 @@ func (a *localAccount) viewFor(desktop bool) accountView {
 		v.RecoveryReady = a.record.Recovery != nil
 		v.TrustedLocal = a.record.TrustedDevice != ""
 		v.TrustedLogin = a.record.TrustedUnlock != nil
-		v.Username = a.record.Username
-		v.Avatar = a.record.Avatar
 		v.RequireAuthentication = a.record.RequireAuthentication
 		v.Devices = make(map[string]string)
 		for kind, device := range a.record.Devices {
 			v.Devices[kind] = device.ID
+		}
+		// Never expose username, avatar, or migration details while locked.
+		if v.Unlocked {
+			v.Username = a.record.Username
+			v.Avatar = a.record.Avatar
+			if a.migrationPending() {
+				v.LegacyKeyMigrationPending = true
+				v.LegacyKeyMigrationRequired = true
+				v.LegacyKeyWarning = pendingMigrationText
+			} else if a.record.Version == 1 {
+				v.LegacyKeyMigrationRequired = true
+				v.LegacyKeyWarning = legacyKeyWarningText
+			}
 		}
 	}
 	return v
@@ -318,6 +340,9 @@ func (a *localAccount) createAccount(name, password, avatar string) (string, err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return "", errLegacyKeyMigrationPending
+	}
 	if a.record != nil {
 		return "", errors.New("此配置已创建本地账户，请登录")
 	}
@@ -326,7 +351,11 @@ func (a *localAccount) createAccount(name, password, avatar string) (string, err
 		return "", err
 	}
 	defer clear(key)
-	record := &accountRecord{Version: scopedAccountVersion, Username: name, Avatar: normalized}
+	keySalt := make([]byte, 32)
+	if _, err = rand.Read(keySalt); err != nil {
+		return "", err
+	}
+	record := &accountRecord{Version: scopedAccountVersion, KeyGeneration: 2, KeySalt: keySalt, Username: name, Avatar: normalized}
 	if err = sealAccountKey(record, password, key); err != nil {
 		return "", err
 	}
@@ -376,6 +405,9 @@ func (a *localAccount) updateProfile(name, avatar string) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return errLegacyKeyMigrationPending
+	}
 	if len(a.key) != 32 {
 		return errors.New("请先解锁 Cage")
 	}
@@ -390,11 +422,18 @@ func (a *localAccount) updateProfile(name, avatar string) error {
 }
 
 func (a *localAccount) changePassword(oldPassword, newPassword string) error {
+	return a.changePasswordWithCleanup(oldPassword, newPassword, "")
+}
+
+func (a *localAccount) changePasswordWithCleanup(oldPassword, newPassword, trustedDevicesDir string) error {
 	if err := validAccountPassword(newPassword); err != nil {
 		return err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return errLegacyKeyMigrationPending
+	}
 	if len(a.key) != 32 {
 		return errors.New("请先解锁 Cage")
 	}
@@ -407,14 +446,34 @@ func (a *localAccount) changePassword(oldPassword, newPassword string) error {
 		return err
 	}
 	defer clear(key)
+	var staleTrusted []string
+	if a.record.TrustedDevice != "" {
+		staleTrusted = append(staleTrusted, a.record.TrustedDevice)
+	}
+	if a.record.TrustedUnlock != nil && a.record.TrustedUnlock.ID != "" {
+		staleTrusted = append(staleTrusted, a.record.TrustedUnlock.ID)
+	}
 	record, err := a.passwordRecord(key, newPassword)
 	if err != nil {
 		return err
 	}
+	// Revoke all enrolled device credentials and trusted-login grants on password change.
+	record.Devices = nil
+	record.TrustedUnlock = nil
+	record.TrustedDevice = ""
 	if err = writePrivate(a.path, record); err != nil {
 		return errors.New("新密码未能保存，原密码仍然有效")
 	}
+	if trustedDevicesDir != "" {
+		for _, id := range staleTrusted {
+			if validTrustedID(id) && id != "" {
+				_ = os.Remove(filepath.Join(trustedDevicesDir, id+".json"))
+			}
+		}
+	}
 	a.record = record
+	// Rotate epoch and vault lease so active connections/streams from prior sessions end.
+	a.setKey(bytes.Clone(key))
 	a.nextAttempt = time.Time{}
 	return nil
 }
@@ -441,24 +500,18 @@ func (a *localAccount) keyringKey(identity string) ([]byte, error) {
 	if len(a.key) != 32 || a.record == nil || identity == "" {
 		return nil, errors.New("请先登录 Cage，再打开 Claude Desktop")
 	}
-	key := a.key
+	if a.migrationPending() {
+		return nil, errLegacyKeyMigrationPending
+	}
 	switch a.record.Version {
 	case scopedAccountVersion:
-		derived, err := hkdf.Key(sha256.New, a.key, nil, "Claude Haven guest keyring v2\x00"+identity, 32)
-		if err != nil {
-			return nil, errors.New("无法生成桌面密钥")
-		}
-		defer clear(derived)
-		key = derived
+		return deriveScopedKeyringPassword(a.key, a.record.KeySalt, identity)
 	case 1:
-		// Old GNOME keyrings need their original password.
+		// Never continue issuing the raw host master key to guest keyrings.
+		return nil, errLegacyKeyMigrationRequired
 	default:
 		return nil, errors.New("无法识别本地账户密钥版本")
 	}
-	// Base64 is accepted by the keyring without newline/encoding ambiguity.
-	encoded := make([]byte, base64.RawStdEncoding.EncodedLen(len(key)))
-	base64.RawStdEncoding.Encode(encoded, key)
-	return encoded, nil
 }
 
 func normalizeAccountAvatar(value string) (string, error) {

@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -44,6 +46,9 @@ func newAccountRecovery(record *accountRecord, key []byte) (string, error) {
 func (a *localAccount) generateRecovery(password string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return "", errLegacyKeyMigrationPending
+	}
 	if a.record == nil || len(a.key) != 32 {
 		return "", errors.New("请先解锁 Cage")
 	}
@@ -70,11 +75,18 @@ func (a *localAccount) generateRecovery(password string) (string, error) {
 }
 
 func (a *localAccount) resetPassword(code, password string) (string, error) {
+	return a.resetPasswordWithCleanup(code, password, "")
+}
+
+func (a *localAccount) resetPasswordWithCleanup(code, password, trustedDevicesDir string) (string, error) {
 	if err := validAccountPassword(password); err != nil {
 		return "", err
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return "", errLegacyKeyMigrationPending
+	}
 	if time.Now().Before(a.nextAttempt) {
 		return "", errors.New("请稍后再试")
 	}
@@ -95,6 +107,13 @@ func (a *localAccount) resetPassword(code, password string) (string, error) {
 		return "", errors.New("恢复密钥不正确或已失效，请核对保存的最新密钥")
 	}
 	defer clear(key)
+	var staleTrusted []string
+	if a.record.TrustedDevice != "" {
+		staleTrusted = append(staleTrusted, a.record.TrustedDevice)
+	}
+	if a.record.TrustedUnlock != nil && a.record.TrustedUnlock.ID != "" {
+		staleTrusted = append(staleTrusted, a.record.TrustedUnlock.ID)
+	}
 	record, err := a.passwordRecord(key, password)
 	if err != nil {
 		return "", err
@@ -111,6 +130,13 @@ func (a *localAccount) resetPassword(code, password string) (string, error) {
 	record.RequireAuthentication = true
 	if err = writePrivate(a.path, record); err != nil {
 		return "", errors.New("新密码未能保存，原密码与恢复密钥仍然有效")
+	}
+	if trustedDevicesDir != "" {
+		for _, id := range staleTrusted {
+			if validTrustedID(id) && id != "" {
+				_ = os.Remove(filepath.Join(trustedDevicesDir, id+".json"))
+			}
+		}
 	}
 	a.record = record
 	a.nextAttempt = time.Time{}

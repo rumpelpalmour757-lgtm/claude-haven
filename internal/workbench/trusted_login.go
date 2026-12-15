@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -108,6 +107,18 @@ func (d *desktopGateway) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, map[string]bool{"ok": true})
 }
 
+func trustedDevicesDir() (string, error) {
+	base, err := os.UserConfigDir()
+	if runtime.GOOS == "windows" {
+		base = os.Getenv("LOCALAPPDATA")
+		err = nil
+	}
+	if err != nil || !filepath.IsAbs(base) {
+		return "", errors.New("无法确定本机系统用户配置目录")
+	}
+	return filepath.Join(base, "Cage", "trusted-local"), nil
+}
+
 func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 	var in trustedLoginRequest
 	if !readJSON(w, r, &in) {
@@ -127,15 +138,9 @@ func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 		jsonReply(w, trustedLoginReply{Error: "请先注册 Cage 用户名和密码，再开始安装"})
 		return
 	}
-	base, err := os.UserConfigDir()
-	if runtime.GOOS == "windows" {
-		base = os.Getenv("LOCALAPPDATA")
-	}
-	if !filepath.IsAbs(base) {
-		err = errors.New("无法确定本机系统用户配置目录")
-	}
+	devices, err := trustedDevicesDir()
 	if err == nil {
-		err = s.account.trustedLogin(in.Action, in.Password, filepath.Join(base, "Cage", "trusted-local"))
+		err = s.account.trustedLogin(in.Action, in.Password, devices)
 	}
 	reply := trustedLoginReply{}
 	if err != nil {
@@ -147,12 +152,19 @@ func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 func (a *localAccount) trustedLogin(action, password, devices string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return errLegacyKeyMigrationPending
+	}
 	switch action {
 	case "create":
 		if a.record != nil {
 			return errors.New("已有账户，请使用原登录方式")
 		}
-		record := &accountRecord{Version: scopedAccountVersion, Username: "本机用户", TrustedDevice: randomToken()}
+		keySalt := make([]byte, 32)
+		if _, err := rand.Read(keySalt); err != nil {
+			return err
+		}
+		record := &accountRecord{Version: scopedAccountVersion, KeyGeneration: 2, KeySalt: keySalt, Username: "本机用户", TrustedDevice: randomToken()}
 		secret := randomToken()
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
@@ -165,7 +177,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		path := filepath.Join(devices, record.TrustedDevice+".json")
 		// Store the wrapping credential first. A crash cannot publish a record
 		// whose credential has not been persisted.
-		if err := writePrivate(path, secret); err != nil {
+		if err := writeProtectedTrustedSecret(path, record.TrustedDevice, secret); err != nil {
 			return errors.New("无法保存当前系统用户的信任凭据")
 		}
 		if err := writePrivate(a.path, record); err != nil {
@@ -212,7 +224,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		record.Devices = maps.Clone(record.Devices)
 		delete(record.Devices, "automatic")
 		path := filepath.Join(devices, device.ID+".json")
-		if err = writePrivate(path, secret); err != nil {
+		if err = writeProtectedTrustedSecret(path, device.ID, secret); err != nil {
 			return errors.New("无法保存本机信任凭据")
 		}
 		if err = writePrivate(a.path, &record); err != nil {
@@ -231,6 +243,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		if a.record.TrustedUnlock == nil && a.record.Devices["automatic"].ID == "" {
 			return nil
 		}
+		previous := a.record.TrustedUnlock
 		record := *a.record
 		record.TrustedUnlock = nil
 		record.Devices = maps.Clone(record.Devices)
@@ -239,6 +252,9 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 			return errors.New("本机信任未能关闭")
 		}
 		a.record = &record
+		if previous != nil && devices != "" {
+			_ = os.Remove(filepath.Join(devices, previous.ID+".json"))
+		}
 	case "resume":
 		if a.record == nil || (a.record.TrustedDevice == "" && a.record.TrustedUnlock == nil) || a.record.RequireAuthentication {
 			return errors.New("请使用原有账户验证方式")
@@ -255,8 +271,11 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 			return errors.New("找不到当前系统用户的私有信任凭据，请恢复备份")
 		}
 		data, err := os.ReadFile(path)
-		var secret string
-		if err != nil || len(data) > 128 || json.Unmarshal(data, &secret) != nil || len(secret) != 64 {
+		if err != nil {
+			return errors.New("本机信任凭据无法读取，请恢复备份")
+		}
+		secret, wasLegacy, err := unprotectTrustedSecret(id, data)
+		if err != nil || len(secret) != 64 {
 			return errors.New("本机信任凭据无法读取，请恢复备份")
 		}
 		var key []byte
@@ -277,6 +296,10 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		if err != nil {
 			return errors.New("信任凭据与工作区不匹配，请恢复备份")
 		}
+		if wasLegacy {
+			// Best-effort upgrade of legacy plaintext secret to DPAPI on Windows.
+			_ = writeProtectedTrustedSecret(path, id, secret)
+		}
 		a.setKey(key)
 		a.trustedSession = true
 	case "protect":
@@ -286,6 +309,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		if err := validAccountPassword(password); err != nil {
 			return err
 		}
+		previousTrusted := a.record.TrustedDevice
 		record := *a.record
 		record.TrustedDevice = ""
 		if err := sealAccountKey(&record, password, a.key); err != nil {
@@ -295,6 +319,9 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 			return errors.New("密码未能保存，仍可使用本机登录")
 		}
 		a.record = &record
+		if previousTrusted != "" && devices != "" {
+			_ = os.Remove(filepath.Join(devices, previousTrusted+".json"))
+		}
 	default:
 		return errors.New("未知的信任登录操作")
 	}

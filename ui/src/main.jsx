@@ -624,9 +624,11 @@ function App() {
   const confirm = (options) =>
     new Promise((resolve) => setDialog({ ...options, resolve }));
   const desktopFiles = useDesktopFiles(Boolean(status?.ready), notify, nativeDesktops, windowVisible,
-    dialog ? null : () => confirm({
+    dialog ? null : (request) => confirm({
       title: "允许在本机显示文件位置？",
-      body: "当前桌面中的应用请求在本机显示文件所在位置。只有当你刚刚发起了这个操作时才允许。",
+      body: request?.name
+        ? `当前桌面中的应用请求在本机显示「${request.name}」的所在位置。只有当你刚刚发起了这个操作时才允许。`
+        : "当前桌面中的应用请求在本机显示文件所在位置。只有当你刚刚发起了这个操作时才允许。",
       confirm: "在文件夹中显示",
     }));
   const downloads = [...(browser.downloads || []), ...desktopFiles.downloads];
@@ -2272,7 +2274,7 @@ function App() {
               {!pluginDesktopOpen && (
                 <header className="chrome management-header">
                   {sidebarButton()}
-                  <h1 id={managementPage + "-title"} tabIndex={-1}>{managementPage === "browser-profiles" ? tr("多环境指纹工作台") : managementPage === "tailscale" ? "Tailscale" : managementPage === "plugins" && pluginPage ? pluginPageTitle(hostPlugins, pluginPage) : managementPage === "plugin-view" ? openPage?.title || tr("插件页面") : tr("Claude 账号管理")}</h1>
+                  <h1 id={managementPage + "-title"} tabIndex={-1}>{managementPage === "browser-profiles" ? tr("多环境工作台") : managementPage === "tailscale" ? "Tailscale" : managementPage === "plugins" && pluginPage ? pluginPageTitle(hostPlugins, pluginPage) : managementPage === "plugin-view" ? openPage?.title || tr("插件页面") : tr("Claude 账号管理")}</h1>
                 </header>
               )}
               <div className="management-content">

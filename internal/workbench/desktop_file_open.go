@@ -324,10 +324,16 @@ func desktopOpenCall(client *controllerClient, input map[string]string, output a
 }
 
 func revealHostLocation(path string) error {
+	return revealCheckedLocation(path, revealHostFile)
+}
+
+// Revealing a project file or existing download must be read-only. Internet
+// zone tags belong on new, host-owned copies before publication.
+func revealCheckedLocation(path string, reveal func(context.Context, string) error) error {
 	if err := checkRevealTarget(path); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return revealHostFile(ctx, path)
+	return reveal(ctx, path)
 }

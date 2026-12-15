@@ -530,6 +530,11 @@ func (s *Server) changeDesktopApp(t desktopAppTarget, action string) error {
 }
 
 func (s *Server) runDesktopAppSession(ctx context.Context, t desktopAppTarget, action string) error {
+	if action == "start" {
+		if err := s.requireCurrentGuestComponents(); err != nil {
+			return err
+		}
+	}
 	if s.desktopAppOpRunner != nil {
 		return s.desktopAppOpRunner(ctx, t, action)
 	}

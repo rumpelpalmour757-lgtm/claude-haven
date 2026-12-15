@@ -103,6 +103,13 @@ func TestLocalAccountProfileAndAvatarPersistWithoutRekey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer loaded.lock()
+	if loaded.view().Username != "" || loaded.view().Avatar != "" {
+		t.Fatal("locked account exposed username or avatar")
+	}
+	if err := loaded.unlock("initial-test-password"); err != nil {
+		t.Fatal(err)
+	}
 	if loaded.view().Username != "山雀" || loaded.view().Avatar != a.view().Avatar {
 		t.Fatal("profile did not persist")
 	}

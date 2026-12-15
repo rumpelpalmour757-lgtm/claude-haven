@@ -184,7 +184,7 @@ type failedDownloadReader struct{}
 func (failedDownloadReader) Read([]byte) (int, error) { return 0, errors.New("interrupted") }
 
 func TestBrowserDownloadNamesRejectMisleadingCharacters(t *testing.T) {
-	for _, name := range []string{"ok.txt\n", "photo\u202egnp.txt", "note\u2066.pdf", "report\x01.docx", "../outside"} {
+	for _, name := range []string{"ok.txt\n", "photo\u202egnp.txt", "note\u2066.pdf", "report\x01.docx", "../outside", "NUL.txt", "COM1", "LPT9.log", "a.exe.", "b ", "bad:stream", "1?2"} {
 		if browserDownloadName(name) {
 			t.Errorf("unsafe name accepted: %q", name)
 		}

@@ -424,6 +424,12 @@ func TestAgentNativeDiagnosticExport(t *testing.T) {
 		t.Run(system, func(t *testing.T) {
 			s := agentTestController(t)
 			s.account.lock()
+			lockedPath := filepath.Join(t.TempDir(), "locked-diagnostics.zip")
+			if err := ExportAgentDiagnostics(s.configPath, lockedPath); err == nil {
+				t.Fatal("diagnostic export succeeded while account was locked")
+			}
+			// Unlock and verify diagnostic export succeeds with manifest.
+			s.account.setKey(make([]byte, 32))
 			path := filepath.Join(t.TempDir(), "diagnostics.zip")
 			if err := ExportAgentDiagnostics(s.configPath, path); err != nil {
 				t.Fatal(err)

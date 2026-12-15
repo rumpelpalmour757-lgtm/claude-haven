@@ -55,7 +55,14 @@ export function AccountProvider({ children }) {
       }
       return value;
     } catch (e) {
-      if (sequence.current === current) setError(e.message);
+      if (sequence.current === current) {
+        if (e.status === 401 || e.status === 423) {
+          setAccount(null);
+          setRecovery(null);
+          setDeviceCheck(null);
+        }
+        setError(e.message);
+      }
       throw e;
     }
   };
@@ -69,7 +76,13 @@ export function AccountProvider({ children }) {
       ++sequence.current;
       setRecovery({ key: recoveryKey, binding: view.device_binding, username: view.username, reset: action === "recovery-reset" });
       setAccount(view);
-    } else if (action !== "logout" && sequence.current === current) setAccount(view);
+    } else if (action === "logout") {
+      ++sequence.current;
+      setAccount(null);
+      setRecovery(null);
+      setDeviceCheck(null);
+      setDeviceNotice("");
+    } else if (sequence.current === current) setAccount(view);
     return value;
   };
   useEffect(() => {
@@ -84,10 +97,10 @@ export function AccountProvider({ children }) {
       .catch(() => { if (live) setDeviceCheck({ key: deviceKey, value: { supported: false } }); });
     return () => { live = false; };
   }, [Boolean(account), deviceKey, deviceSupport]);
-  const deviceAction = async (operation, kind) => {
+  const deviceAction = async (operation, kind, password = "") => {
     if (!deviceSupport?.device_status) throw new Error("当前应用启动器需要更新，请重新安装完整的 Cage 应用后再设置快捷登录。");
     try {
-      await native("accountDevice", { operation, kind });
+      await native("accountDevice", password ? { operation, kind, password } : { operation, kind });
     } finally {
       // Failed enrollment may have revoked its server record. Reconcile both
       // sides after failures too, including a credential removed while open.
@@ -262,7 +275,7 @@ export function AccountGate({ children }) {
           setDeviceNotice(rememberThisDevice ? translate("已登录，记住我未能开启：{0}。可在「设置 → 账户」中重试。", e.message) : translate("已登录，记住我未能关闭：{0}。可在「设置 → 账户」中重试。", e.message));
         }
       } else if (creating && rememberThisDevice && deviceSupport?.supported && deviceSupport.device_status) {
-        try { await deviceAction("enable", "automatic"); }
+        try { await deviceAction("enable", "automatic", password); }
         catch (e) { setDeviceNotice(translate("账户已创建，记住登录未能开启：{0}。可在「设置 → 账户」中重试。", e.message)); }
       }
       setPassword("");
@@ -295,7 +308,7 @@ export function AccountGate({ children }) {
           {creating
             ? tr("注册 Cage 账户")
             : account
-              ? tr("欢迎回来，{0}", (account.username))
+              ? account.username ? tr("欢迎回来，{0}", (account.username)) : tr("解锁 Cage")
               : tr("正在连接 Cage")}
         </h1>
         <p className="account-entry-intro">
@@ -473,7 +486,7 @@ function AccountRecovery({ onBack, onReset }) {
   return <main className="account-gate">
     <section className="account-entry account-recovery" aria-label={tr("恢复账户")}>
       <h1>{tr("使用恢复密钥重置密码")}</h1>
-      <p className="account-entry-intro">{tr("为") + " "}{account.username}{" " + tr("设置新密码，原来的资料和 Claude 登录状态会保留。")}</p>
+      <p className="account-entry-intro">{account.username ? tr("为") + " " + account.username + " " + tr("设置新密码，原来的资料和 Claude 登录状态会保留。") : tr("设置新密码，原来的资料和 Claude 登录状态会保留。")}</p>
       {account.recovery_ready ? <form onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -865,10 +878,18 @@ function TrustedDeviceRow() {
   );
 }
 
+function LegacyKeyWarning() {
+  const { account } = useAccount();
+  return account?.legacy_key_warning
+    ? <p role="alert" className="account-error">{account.legacy_key_warning}</p>
+    : null;
+}
+
 function AccountDeviceSettings({ onOpenPassword, passwordDisabled, recoveryDisabled, onRecoveryDirty }) {
   const tr = useTranslation();
   const { account, deviceSupport, deviceAction, recheckDevices } = useAccount();
   const [busy, setBusy] = useState(false);
+  const [devicePassword, setDevicePassword] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const showDevice = !account.trusted_local && Boolean(deviceSupport?.supported);
@@ -883,16 +904,38 @@ function AccountDeviceSettings({ onOpenPassword, passwordDisabled, recoveryDisab
     ? tr("此安装包不支持 Touch ID，请使用密码解锁。")
     : issueText("biometric") || (!deviceSupport?.biometric_available && !credentialPresent(states.biometric) ? tr("请先在 macOS 系统设置中设置 Touch ID。") : "");
   const change = async (kind, enabled) => {
+    if (enabled && !devicePassword) {
+      setError("开启快捷登录前，请先输入账户密码验证");
+      return;
+    }
     setBusy(true); setError(""); setMessage("");
     try {
-      await deviceAction(enabled ? "enable" : "disable", kind);
+      await deviceAction(enabled ? "enable" : "disable", kind, enabled ? devicePassword : "");
       setMessage(enabled ? "已开启，解锁凭据保存在这台 Mac 的系统钥匙串中" : "已关闭快捷登录授权");
     } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+    finally { setDevicePassword(""); setBusy(false); }
   };
   return <section className="account-device-settings" aria-label={tr("登录与解锁")}>
     <h4>{tr("登录与解锁")}</h4>
     <div className="settings-card">
+      {showDevice && !legacyLauncher && (
+        <div className="settings-row account-security-row">
+          <div className="settings-row-copy">
+            <strong>{tr("验证账户密码")}</strong>
+          </div>
+          <div className="account-inline-form">
+            <input
+              type="password"
+              aria-label={tr("验证账户密码")}
+              placeholder={tr("账户密码")}
+              value={devicePassword}
+              disabled={busy}
+              autoComplete="current-password"
+              onChange={(e) => setDevicePassword(e.target.value)}
+            />
+          </div>
+        </div>
+      )}
       {showDevice && !legacyLauncher && !localDesktop() && (
         <label className="settings-row settings-switch-row">
           <span className="settings-row-copy">
@@ -933,6 +976,7 @@ function AccountDeviceSettings({ onOpenPassword, passwordDisabled, recoveryDisab
         </div>
       </div>
       {!account.trusted_local && <AccountRecoveryRow disabled={recoveryDisabled} onDirty={onRecoveryDirty} />}
+      <LegacyKeyWarning />
     </div>
     {legacyLauncher && (
       <p className="field-help" role="status">{tr("当前应用启动器需要更新，无法检查快捷登录状态。请重新安装完整的 Cage 应用后再设置；现有授权已保留。")}</p>

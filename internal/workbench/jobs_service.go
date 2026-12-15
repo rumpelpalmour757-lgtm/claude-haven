@@ -57,7 +57,15 @@ func (s *Server) submitJobWithInitiatorTarget(initiator, kind, target string, ru
 	var afterSuccess func() error
 	if kind == "logout" {
 		kind = "stop"
-		afterSuccess = func() error { return s.account.lockAccess(true) }
+		afterSuccess = func() error {
+			devices, _ := trustedDevicesDir()
+			if err := s.account.lockAccessWithCleanup(true, devices); err != nil {
+				return err
+			}
+			s.rotateSession(nil)
+			s.cancelPendingAgentNative("账户已退出，请重新登录")
+			return nil
+		}
 	}
 	intentFailed := false
 	job, err := s.jobs.submitWithInitiatorTarget(&s.op, kind, target, initiator, s.safety.pauseVersion, func() error {

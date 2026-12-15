@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location('desktop_files', Path(__file__).with_name('desktop-files.py'))
 files = importlib.util.module_from_spec(spec)
@@ -40,8 +40,9 @@ class FileBrokerTests(unittest.TestCase):
 
     def test_single_selection_invalid_names_and_cancel_midstream(self):
         key = self.broker.start('chooser', multiple=False)['id']
-        for name in ['../secret', 'a/b', 'a\\b', '..', 'a\x00b']:
-            with self.assertRaises(ValueError): self.broker.receive(key, name, [b'bad'])
+        for name in ['../secret', 'a/b', 'a\\b', '..', 'a\x00b', 'photo\u202Egnp.exe', 'CON', 'nul.txt', 'a.exe.', 'a.exe ', 'x<y>.txt', 'bad\x7f.txt']:
+            with self.assertRaises(ValueError, msg=f'expected rejection for {name!r}'):
+                self.broker.receive(key, name, [b'bad'])
         self.broker.receive(key, 'one.txt', [b'one'])
         with self.assertRaises(ValueError): self.broker.receive(key, 'two.txt', [b'two'])
         self.broker.cancel(key)
@@ -104,11 +105,18 @@ class FileBrokerTests(unittest.TestCase):
         key = self.broker.start('chooser')['id']
         with self.assertRaises(ValueError): self.broker.choose_directory(key, str(project))
 
+    def test_open_snapshot_suppresses_misleading_name(self):
+        document = Path(self.temp.name) / 'photo\u202egnp.txt'
+        document.write_bytes(b'document')
+        key = self.broker.open_path(str(document), 'reveal')['id']
+        self.assertEqual(self.broker.snapshot()['opens'], [{'id': key, 'name': ''}])
+        self.assertEqual(self.broker.claim_open(key)['path'], str(document.resolve()))
+
     def test_local_file_uri_and_relative_folder_become_single_use_requests(self):
         document = Path(self.temp.name) / '报告 #+%.docx'
         document.write_bytes(b'document')
         key = self.broker.open_path(document.as_uri(), 'reveal')['id']
-        self.assertEqual(self.broker.snapshot()['opens'], [{'id': key}])
+        self.assertEqual(self.broker.snapshot()['opens'], [{'id': key, 'name': document.name}])
         # Two native windows must not launch the same action twice.
         results = []
         threads = [threading.Thread(target=lambda: results.append(self.broker.claim_open(key))) for _ in range(2)]
@@ -154,6 +162,56 @@ class FileBrokerTests(unittest.TestCase):
         self.assertEqual(self.broker.snapshot()['opens'], [])
         self.assertNotIn(key, self.broker.requests)
         self.assertIsNone(self.delivered[-1][1])
+
+    @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
+                         'requires Linux SO_PEERCRED')
+    def test_file_server_peer_policy(self):
+        # Keep the real socket integration test below. This also exercises
+        # kernel credential read failures without needing a second local user.
+        server = files.FileServer.__new__(files.FileServer)
+        peer = Mock()
+        uid = os.geteuid()
+        peer.getsockopt.return_value = files.struct.pack('3i', 100, uid, 100)
+        self.assertTrue(server.verify_request(peer, None))
+        peer.getsockopt.return_value = files.struct.pack('3i', 101, uid + 1, 100)
+        self.assertFalse(server.verify_request(peer, None))
+        peer.getsockopt.return_value = b''
+        self.assertFalse(server.verify_request(peer, None))
+        peer.getsockopt.side_effect = OSError('peer unavailable')
+        self.assertFalse(server.verify_request(peer, None))
+
+    @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
+                         'requires Linux SO_PEERCRED')
+    def test_file_server_verifies_peer_uid(self):
+        sock_path = Path(self.temp.name) / 'peercred.sock'
+        server = files.FileServer(str(sock_path), files.Handler)
+        server.broker = self.broker
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            class UnixConn(http.client.HTTPConnection):
+                def connect(self):
+                    self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    self.sock.settimeout(3)
+                    self.sock.connect(str(sock_path))
+
+            conn = UnixConn('localhost')
+            conn.request('GET', '/requests')
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 200)
+            resp.read()
+            conn.close()
+
+            # Simulate a mismatched peer UID: request must be rejected before serving.
+            server.expected_uid = os.geteuid() + 1
+            conn2 = UnixConn('localhost')
+            with self.assertRaises((OSError, http.client.HTTPException)):
+                conn2.request('GET', '/requests')
+                conn2.getresponse()
+            conn2.close()
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 @unittest.skipUnless(sys.platform == 'linux' and os.environ.get('DBUS_SESSION_BUS_ADDRESS'),

@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
@@ -64,7 +65,7 @@ func testServer(t *testing.T) *Server {
 	}
 	// Non-account tests exercise an already unlocked workbench. Account tests
 	// replace this in-memory fixture with the real persisted account store.
-	account := &localAccount{path: filepath.Join(profile, "account.json"), record: &accountRecord{Version: 1, Username: "Test"}}
+	account := &localAccount{path: filepath.Join(profile, "account.json"), record: &accountRecord{Version: scopedAccountVersion, KeyGeneration: 2, KeySalt: bytes.Repeat([]byte{0x42}, 32), Username: "Test"}}
 	account.setKey(make([]byte, 32))
 	s := &Server{account: account, profile: profile, configPath: path, origin: "http://localhost:17777", token: strings.Repeat("a", 64), session: strings.Repeat("b", 64), preferences: Preferences{Keyboard: "mac"}}
 	t.Cleanup(func() {
@@ -89,7 +90,7 @@ func request(s *Server, method, path, origin, body string, auth bool) *httptest.
 	}
 	r.Header.Set("Content-Type", "application/json")
 	if auth {
-		r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.session})
+		r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: s.currentSession()})
 	}
 	w := httptest.NewRecorder()
 	s.handler().ServeHTTP(w, r)

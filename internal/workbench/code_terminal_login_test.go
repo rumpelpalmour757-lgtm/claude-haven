@@ -370,3 +370,87 @@ func TestObservedLoginDoesNotActOnAReassignedTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestObservedLoginTimeoutAndReassignmentDuringAcceptHint(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		timeout      bool
+		networkError bool
+		reassign     bool
+		wantClose    bool
+	}{
+		{name: "lost confirmation is retried", networkError: true},
+		{name: "timeout does not close terminal", timeout: true, wantClose: false},
+		{name: "reassigned terminal not closed on hint refusal", reassign: true, wantClose: false},
+		{name: "matching terminal closed on explicit hint refusal", wantClose: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, id, _ := metadataFixture(t)
+			a := strings.Repeat("a", 24)
+			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{
+				{ID: a, Email: "a@example.org", Source: "managed", Status: "ready", Enabled: true},
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
+				return claudeGuestSnapshot{LoggedIn: true, Email: "a@example.org"}, nil
+			}
+			record, err := s.mobileCLI.record(s.profile, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
+			record.Account = claudeSelection{}
+			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
+				t.Fatal(err)
+			}
+			tab := s.terminals.get(record.TerminalID)
+			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, ""
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			called := 0
+			accept := func(context.Context, *mobileRecord, string) (bool, error) {
+				called++
+				if tc.timeout {
+					cancel()
+					return false, context.Canceled
+				}
+				if tc.networkError {
+					if called == 1 {
+						return false, errors.New("connection lost")
+					}
+					return true, nil
+				}
+				if tc.reassign {
+					tab.mu.Lock()
+					tab.connectionID = "33333333-3333-4333-8333-333333333333"
+					tab.sharedID = "11111111-1111-4111-8111-111111111111"
+					tab.mu.Unlock()
+				}
+				return false, nil
+			}
+			hint := codeLoginHint{Stamp: "9", Subject: claudeIdentityHash("a@example.org", ""), Owner: record.Connection}
+			state := codeLoginObservation{current: hint, connection: record.Connection}
+			s.observeCodeLoginWithConfirmation(ctx, record.snapshot(), &state, accept)
+			if called != 1 {
+				t.Fatal("confirmation callback was not invoked exactly once")
+			}
+			if tab.closed != tc.wantClose {
+				t.Fatalf("closed=%v want %v (notice=%q)", tab.closed, tc.wantClose, tab.loginNotice)
+			}
+			if (tc.timeout || tc.networkError) && state.stamp == hint.Stamp {
+				t.Fatal("timeout advanced login observation stamp")
+			}
+			if tc.networkError {
+				state.nextTry = time.Time{}
+				s.observeCodeLoginWithConfirmation(ctx, record.snapshot(), &state, accept)
+				if called != 2 || state.stamp != hint.Stamp || tab.closed {
+					t.Fatal("lost confirmation not retried or terminal closed")
+				}
+			}
+			if !tc.wantClose && tab.loginNotice != "" {
+				t.Fatalf("reassigned terminal received stale login notice: %q", tab.loginNotice)
+			}
+		})
+	}
+}
