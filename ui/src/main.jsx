@@ -95,6 +95,7 @@ import { needsProxySetup } from "./onboarding-state.mjs";
 import { NetworkLatency } from "./network-latency";
 import { NetworkSpeed } from "./network-speed";
 import { isWindowFocused, useWindowVisibility } from "./window-visibility";
+import { canIdleView, createIdleView, idleConnection, statusPollDelay } from "./idle-view.mjs";
 import {
   createNotificationDeduplicator,
   defaultNotificationPreferences,
@@ -631,6 +632,30 @@ function App() {
     }));
   const downloads = [...(browser.downloads || []), ...desktopFiles.downloads];
   useDownloadNotifications(downloads, notify, Boolean(browser.uploads?.length || desktopFiles.uploads.length));
+  const reducedPolling = useRef(false);
+  const mayIdle = !windowVisible && canIdleView({
+    context: getClientContext(), unlocked: account?.unlocked, status, browser, desktopFiles, mic,
+    liveTerminals: liveTerminalCount(tabs),
+    blocked: Boolean(fatal || connectionError || browserError || transfer || projectRefreshing || dialog ||
+      startRequest || quitting || enrollmentID || openingSession || accountDesktops.pending ||
+      ["checking", "downloading", "downloaded", "verifying", "installing"].includes(appUpdates.state.phase)),
+  });
+  useEffect(() => {
+    const apply = reduced => {
+      const restored = reducedPolling.current && !reduced;
+      reducedPolling.current = reduced;
+      if (restored && !windowVisibleRef.current) refreshStatus.current?.(true);
+    };
+    apply(false);
+    if (!mayIdle) return;
+    const sample = createIdleView();
+    const tick = () => apply(sample(!windowVisibleRef.current &&
+      idleConnection(getClientContext()) === clipboardConnection));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [mayIdle, clipboardConnection, account?.device_binding, account?.username, status?.job?.id, status?.environment_identity_directory]);
+
   const refreshSettings = async () => {
     const results = await Promise.allSettled([api("/settings"), api("/proxy")]);
     if (results[0].status === "fulfilled") setSettings(results[0].value);
@@ -1097,9 +1122,14 @@ function App() {
   useEffect(() => {
     let live = true,
       timer,
-      polling = false;
-    const poll = async () => {
-      if (!live || polling) return;
+      polling = false, wakePending = false;
+    const poll = async (wake = false) => {
+      if (!live) return;
+      if (polling) {
+        if (wake === true) wakePending = true;
+        return;
+      }
+      wakePending = false;
       clearTimeout(timer);
       polling = true;
       let jobRunning = false, refreshTerminals = false;
@@ -1245,7 +1275,10 @@ function App() {
         if (live)
           timer = setTimeout(
             poll,
-            refreshTerminals ? 0 : jobRunning ? 1200 : windowVisibleRef.current ? 3000 : 15000,
+            statusPollDelay({
+              visible: windowVisibleRef.current, running: jobRunning,
+              refresh: refreshTerminals || wakePending, reduced: reducedPolling.current,
+            }),
           );
       }
     };
@@ -1280,7 +1313,7 @@ function App() {
     };
   }, []);
   useEffect(() => {
-    if (windowVisible) refreshStatus.current?.();
+    if (windowVisible) refreshStatus.current?.(true);
   }, [windowVisible]);
   const statusLoaded = Boolean(status);
   useEffect(() => {
