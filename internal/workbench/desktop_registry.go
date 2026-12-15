@@ -740,6 +740,9 @@ func (s *Server) defaultDesktopScope(ctx context.Context) (string, error) {
 	if account == nil {
 		return "sudo rm -f -- " + override + " " + marker + "\n", nil
 	}
+	if err := s.checkDesktopCodeOwner(ctx, *account); err != nil {
+		return "", err
+	}
 	mode := "shared"
 	config := "[Service]\nBindReadOnlyPaths=" + marker + ":/run/desktop-session/account-scope\n"
 	if account.ProxyNodeID != "" {

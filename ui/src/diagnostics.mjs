@@ -36,8 +36,10 @@ export function reportDiagnostic(source, error) {
   if (error instanceof Error) message = `${error.name}: ${error.message}\n${error.stack || ""}`;
   else if (typeof error === "string") message = error;
   else message = "异步操作发生异常，未收集原始对象";
-  // The backend redacts before persisting. Never report the report's own failure.
-  pending.push({ source, level: "error", message: message.slice(0, 4096) });
+  // A cut through a credential can make it unrecognizable to the controller's
+  // redactor. Keep the event, but do not send an oversized payload in pieces.
+  if (message.length > 4096) message = "[oversized frontend diagnostic omitted]";
+  pending.push({ source, level: "error", message });
   void flush();
 }
 export function installDiagnostics(target = window) {

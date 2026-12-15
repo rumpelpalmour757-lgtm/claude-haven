@@ -142,13 +142,10 @@ if [[ -s "$XDG_RUNTIME_DIR/account-scope" ]]; then
   if [[ $code =~ ^[a-f0-9]{24}$ ]]; then
     export CLAUDE_CONFIG_DIR="$HOME/.local/share/workbench/claude-accounts/$code/config"
     mkdir -p "$CLAUDE_CONFIG_DIR"
-    # Desktop's Code tab starts the CLI without Cage's launch flags. Link the
-    # shared skills and instructions and add shared settings first; a conflict
-    # keeps the original files, is logged by this unit and does not block Desktop.
-    /usr/local/libexec/claude-account share "$code" >/dev/null || :
-    if [[ $subject =~ ^[a-f0-9]{64}$ ]]; then
-      history_args=("$CLAUDE_CONFIG_DIR" "$subject")
-    fi
+    # The managed CLI profile must still belong to the selected account.
+    [[ $subject =~ ^[a-f0-9]{64}$ ]] || exit 1
+    ACCOUNT_SUBJECT="$subject" /usr/local/libexec/claude-account share "$code" "$CLAUDE_CONFIG_DIR" >/dev/null
+    history_args=("$CLAUDE_CONFIG_DIR" "$subject")
   fi
 fi
 browser_lang=${BROWSER_LANG:-}

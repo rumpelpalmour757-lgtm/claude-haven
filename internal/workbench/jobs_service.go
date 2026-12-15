@@ -54,19 +54,6 @@ func (s *Server) submitJobWithInitiatorTarget(initiator, kind, target string, ru
 		s.mu.Unlock()
 		return Job{}, err
 	}
-	var afterSuccess func() error
-	if kind == "logout" {
-		kind = "stop"
-		afterSuccess = func() error {
-			devices, _ := trustedDevicesDir()
-			if err := s.account.lockAccessWithCleanup(true, devices); err != nil {
-				return err
-			}
-			s.rotateSession(nil)
-			s.cancelPendingAgentNative("账户已退出，请重新登录")
-			return nil
-		}
-	}
 	intentFailed := false
 	job, err := s.jobs.submitWithInitiatorTarget(&s.op, kind, target, initiator, s.safety.pauseVersion, func() error {
 		if kind == "safety" || (kind == "start" || kind == "restore") {
@@ -79,7 +66,7 @@ func (s *Server) submitJobWithInitiatorTarget(initiator, kind, target string, ru
 			s.monitorCancel()
 		}
 		return nil
-	}, afterSuccess, run)
+	}, nil, run)
 	if err == nil && agentInstall {
 		// A window opened after admission may follow this job. Its polls must
 		// not take the Agent's lease, including while the Agent handles a retry.

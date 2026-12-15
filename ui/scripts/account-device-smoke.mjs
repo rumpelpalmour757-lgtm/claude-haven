@@ -16,6 +16,7 @@ fixture=await createWorkbench({nativeRequest:async(body)=>{
    k,!a.devices[k]?'disabled':unavailable?'unavailable':keychain.get(binding+'.'+k)===a.devices[k]?(k==='biometric'?'authentication_required':'available'):'missing',
  ]))};
  if(operation==='enable'){
+   if(body.password!==fixture.state.accountPassword)throw Error('密码不正确');
    a.devices[kind]='fixture-'+kind+'-'+(++sequence);
    if(failEnrollment){delete a.devices[kind];throw Error('钥匙串保存失败');}
    keychain.set(binding+'.'+kind,a.devices[kind]);
@@ -35,7 +36,8 @@ try {
  Object.assign(state.account,{exists:false,unlocked:false,username:'',devices:{}});
  await page.reload();
  const defaultRemember=page.getByRole('checkbox',{name:/记住登录/});
- await defaultRemember.waitFor();assert.equal(await defaultRemember.isChecked(),true);
+ await defaultRemember.waitFor();assert.equal(await defaultRemember.isChecked(),false);
+ await defaultRemember.check();
  await page.getByLabel('用户名',{exact:true}).fill('林间工作室');
  await page.getByLabel('设置密码',{exact:true}).fill('fixture-password');
  await page.getByLabel('确认密码',{exact:true}).fill('fixture-password');
@@ -43,9 +45,17 @@ try {
  await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
  const automatic=page.getByRole('checkbox',{name:/记住登录/});
  const biometric=page.getByRole('checkbox',{name:/使用 Touch ID 解锁/});
- await page.waitForFunction(()=>document.querySelector('.account-device-settings input')?.checked);
+ const confirmPassword=page.locator('.account-device-settings').getByLabel('验证账户密码',{exact:true});
+ const authorize=async checkbox=>{
+   await confirmPassword.fill('fixture-password');
+   await checkbox.click();
+ };
+ await page.waitForFunction(()=>document.querySelector('.account-device-settings input[type=checkbox]')?.checked);
  assert.equal(await automatic.isChecked(),true);
- await biometric.click();await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
+ await biometric.click();
+ await page.getByRole('alert').filter({hasText:'开启快捷登录前，请先输入账户密码验证'}).waitFor();
+ assert.equal(calls.some(x=>x.operation==='enable'&&x.kind==='biometric'),false);
+ await authorize(biometric);await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
  assert.ok(state.account.devices.automatic&&state.account.devices.biometric);
  await page.screenshot({path:'.oil-ui/local-account/shots/device-settings.png'});
  // A genuine reopen keeps enrollment but starts with a locked server.
@@ -55,7 +65,7 @@ try {
  await automatic.click();await page.getByRole('status').filter({hasText:'已关闭'}).waitFor();
  await page.reload();await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
  assert.equal(await automatic.isChecked(),false,'explicit opt-out was overridden');
- await automatic.click();await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
+ await authorize(automatic);await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
  await page.getByRole('button',{name:'返回工作台',exact:true}).click();
  await menu().click();await page.getByRole('menuitem',{name:/锁定 Claude Haven/}).click();
  await page.getByRole('region',{name:'解锁 Claude Haven',exact:true}).waitFor();
@@ -87,12 +97,12 @@ try {
  assert.equal(await automatic.isChecked(),false);assert.equal(await biometric.isChecked(),false);
  assert.deepEqual(state.account.devices,oldDevices,'checking status mutated authorization');
  await page.locator('.account-device-settings').screenshot({path:'.oil-ui/local-account/shots/device-migrated.png'});
- failEnrollment=true;await automatic.click();await page.getByRole('alert').filter({hasText:'钥匙串保存失败'}).waitFor();
+ failEnrollment=true;await authorize(automatic);await page.getByRole('alert').filter({hasText:'钥匙串保存失败'}).waitFor();
  await automatic.waitFor();assert.equal(await automatic.isChecked(),false);assert.equal(state.account.devices.automatic,undefined);
- failEnrollment=false;await automatic.click();await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
- await page.waitForFunction(()=>document.querySelector('.account-device-settings input')?.checked);
- await biometric.click();await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
- await page.waitForFunction(()=>[...document.querySelectorAll('.account-device-settings input')].every(e=>e.checked));
+ failEnrollment=false;await authorize(automatic);await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
+ await page.waitForFunction(()=>document.querySelector('.account-device-settings input[type=checkbox]')?.checked);
+ await authorize(biometric);await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
+ await page.waitForFunction(()=>[...document.querySelectorAll('.account-device-settings input[type=checkbox]')].every(e=>e.checked));
  assert.equal(keychain.get('original-directory.automatic'),oldDevices.automatic,'repair touched original binding');
  state.account.unlocked=false;await page.reload();await menu().waitFor();
  assert.equal(calls.filter(x=>x.operation==='unlock').length,unlocksBeforeMigration+1,'repaired enrollment did not unlock');
@@ -103,7 +113,7 @@ try {
  assert.equal(await automatic.isChecked(),false);assert.equal(await automatic.isDisabled(),true);
  const savedDevices=structuredClone(state.account.devices);
  unavailable=false;await page.getByRole('button',{name:'重新检查快捷登录'}).click();
- await page.waitForFunction(()=>document.querySelector('.account-device-settings input')?.checked);
+ await page.waitForFunction(()=>document.querySelector('.account-device-settings input[type=checkbox]')?.checked);
  assert.deepEqual(state.account.devices,savedDevices);
  // An older launcher can save credentials but cannot report their availability.
  // Do not present unchecked toggles that repeatedly re-enroll successfully.

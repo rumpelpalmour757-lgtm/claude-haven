@@ -7,14 +7,32 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/version"
 )
+
+// The file name is part of the shared diagnostic bundle too. Only preserve
+// the event names produced by the log rotator.
+var diagnosticLogName = regexp.MustCompile(`^logs/events(?:-[0-9]+-[0-9]+)?\.jsonl$`)
+
+// Replacement markers can be longer than the original input.
+type diagnosticOutput struct {
+	target    io.Writer
+	remaining int64
+}
+
+func (w *diagnosticOutput) Write(b []byte) (int, error) {
+	if int64(len(b)) > w.remaining {
+		return 0, errors.New("诊断包超过允许大小")
+	}
+	n, err := w.target.Write(b)
+	w.remaining -= int64(n)
+	return n, err
+}
 
 // The desktop entry and selected workload have separate log ownership. Keep
 // their source names while exporting both through the normal download route.
@@ -26,6 +44,7 @@ func diagnosticBundleWithDesktop(workload []byte, desktopProfile string) ([]byte
 	var output bytes.Buffer
 	writer := zip.NewWriter(&output)
 	remaining := MaxDiagnosticBundle
+	limit := diagnosticOutput{remaining: MaxDiagnosticBundle}
 	for _, source := range []struct {
 		prefix string
 		data   []byte
@@ -38,8 +57,8 @@ func diagnosticBundleWithDesktop(workload []byte, desktopProfile string) ([]byte
 		for _, file := range reader.File {
 			name := file.Name
 			allowed := name == "manifest.json" || name == "README.txt" || name == "guest/services.log" || name == "safety/latest-report.json" ||
-				strings.HasPrefix(name, "logs/") && path.Dir(name) == "logs" && strings.HasSuffix(name, ".jsonl")
-			if !allowed || strings.ContainsAny(name, "\\\x00") || seen[name] || file.FileInfo().IsDir() || file.UncompressedSize64 > uint64(remaining) {
+				diagnosticLogName.MatchString(name)
+			if !allowed || seen[name] || file.FileInfo().IsDir() || file.UncompressedSize64 > uint64(remaining) {
 				return nil, errors.New("诊断包内容或大小不符合导出范围")
 			}
 			seen[name] = true
@@ -52,12 +71,20 @@ func diagnosticBundleWithDesktop(workload []byte, desktopProfile string) ([]byte
 				input.Close()
 				return nil, err
 			}
-			written, copyErr := io.Copy(target, io.LimitReader(input, remaining+1))
+			limit.target = target
+			bounded := &io.LimitedReader{R: input, N: remaining + 1}
+			var copyErr error
+			if source.prefix == "" {
+				copyErr = diagnostics.ReexportWorkloadEntry(&limit, name, bounded)
+			} else {
+				_, copyErr = io.Copy(&limit, bounded)
+			}
+
 			closeErr := input.Close()
 			if copyErr != nil || closeErr != nil {
 				return nil, errors.Join(copyErr, closeErr)
 			}
-			remaining -= written
+			remaining = bounded.N - 1
 			if remaining < 0 || output.Len() > int(MaxDiagnosticBundle) {
 				return nil, errors.New("诊断包超过允许大小")
 			}

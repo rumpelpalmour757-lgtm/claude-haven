@@ -36,5 +36,7 @@ export function nativeChooserMatches(request, desktops) {
 // Never carry a decision across an account switch or a hidden window.
 export async function confirmFileReveal(request, { visible, confirm }) {
   if (!request?.id || !visible() || !confirm) return false;
-  return await confirm(request) === true && visible();
+  // Older controllers include unverified guest text in the poll result.
+  // The native helper resolves the real file only after the user agrees.
+  return await confirm() === true && visible();
 }

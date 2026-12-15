@@ -31,6 +31,8 @@ import { LanguageSettings } from "./language-settings";
 const AccountContext = createContext(null);
 export const useAccount = () => useContext(AccountContext);
 const localDesktop = () => getClientContext().desktop_gateway && !isRemoteClient();
+const hasFileTrust = () => localDesktop() && getClientContext().client_platform !== "windows";
+const fileTrustWarning = "本机信任凭据以明文文件保存。以同一系统用户运行的程序也能读取它，建议仅在可信电脑上开启。";
 const trustedLogin = (action, password) => api("/client/trusted-login", {
   action, password, connection_id: getClientContext().connection_id,
 });
@@ -44,6 +46,7 @@ export function AccountProvider({ children }) {
   const deviceSupport = deviceCheck?.key === deviceKey ? deviceCheck.value : null;
   const [deviceNotice, setDeviceNotice] = useState("");
   const [recovery, setRecovery] = useState(null);
+  const [logoutNotice, setLogoutNotice] = useState("");
   const sequence = useRef(0);
   const refresh = async () => {
     const current = ++sequence.current;
@@ -67,6 +70,25 @@ export function AccountProvider({ children }) {
     }
   };
   const act = async (action, input = {}) => {
+    if (action === "logout") {
+      // Stop can fail after the lock has committed. Drop stale state on
+      // either outcome, then ask the controller for the actual lock state.
+      let result;
+      try {
+        result = await api("/account/logout", input);
+        setLogoutNotice(result.error ? "账户已锁定，但环境未停止。请检查存储和后台任务。" : "");
+        return result;
+      } catch (e) {
+        setLogoutNotice("退出未完成，请核对账户和后台任务状态。");
+        throw e;
+      } finally {
+        setAccount(null);
+        setRecovery(null);
+        setDeviceCheck(null);
+        setDeviceNotice("");
+        await refresh().catch(() => {});
+      }
+    }
     const current = ++sequence.current;
     const value = await api(`/account/${action}`, input);
     const { recovery_key: recoveryKey, ...view } = value;
@@ -76,15 +98,12 @@ export function AccountProvider({ children }) {
       ++sequence.current;
       setRecovery({ key: recoveryKey, binding: view.device_binding, username: view.username, reset: action === "recovery-reset" });
       setAccount(view);
-    } else if (action === "logout") {
-      ++sequence.current;
-      setAccount(null);
-      setRecovery(null);
-      setDeviceCheck(null);
-      setDeviceNotice("");
     } else if (sequence.current === current) setAccount(view);
     return value;
   };
+  useEffect(() => {
+    if (account?.unlocked) setLogoutNotice("");
+  }, [account?.unlocked]);
   useEffect(() => {
     if (recovery && account && (recovery.binding !== account.device_binding || (!recovery.reset && !account.unlocked))) setRecovery(null);
   }, [account?.device_binding, account?.unlocked, recovery]);
@@ -150,7 +169,7 @@ export function AccountProvider({ children }) {
     };
   }, []);
   return (
-    <AccountContext.Provider value={{ account, error, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: recovery?.binding === account?.device_binding ? recovery : null, dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
+    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: recovery?.binding === account?.device_binding ? recovery : null, dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
       {children}
     </AccountContext.Provider>
   );
@@ -207,7 +226,7 @@ function PasswordField({
 
 export function AccountGate({ children }) {
   const tr = useTranslation();
-  const { account, error: connectionError, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery } = useAccount();
+  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery } = useAccount();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -218,6 +237,7 @@ export function AccountGate({ children }) {
   const automaticAttempt = useRef("");
   const gateAcknowledged = useRef(false);
   const trustedAttempt = useRef(false);
+  useEffect(() => { setRememberLogin(null); }, [account?.device_binding, account?.exists]);
   const enterTrusted = async (action) => {
     setBusy(true); setError("");
     try { await trustedLogin(action); await refresh(); }
@@ -250,7 +270,7 @@ export function AccountGate({ children }) {
   if (account?.unlocked) return children;
   if (recovering) return <AccountRecovery onBack={() => setRecovering(false)} onReset={() => { setRecovering(false); setPassword(""); setConfirmation(""); setRememberLogin(false); setError(""); }} />;
   const creating = account && !account.exists;
-  const rememberThisDevice = rememberLogin ?? Boolean(creating || account?.trusted_login || account?.devices?.automatic);
+  const rememberThisDevice = rememberLogin ?? Boolean(!creating && (account?.trusted_login || account?.devices?.automatic));
   const submit = async (event) => {
     event.preventDefault();
     if (busy) return;
@@ -269,7 +289,7 @@ export function AccountGate({ children }) {
       );
       if (localDesktop()) {
         try {
-          await trustedLogin(rememberThisDevice ? "enable" : "disable", password);
+          await trustedLogin(rememberThisDevice ? "enable" : "disable", rememberThisDevice ? password : undefined);
           await refresh();
         } catch (e) {
           setDeviceNotice(rememberThisDevice ? translate("已登录，记住我未能开启：{0}。可在「设置 → 账户」中重试。", e.message) : translate("已登录，记住我未能关闭：{0}。可在「设置 → 账户」中重试。", e.message));
@@ -318,6 +338,7 @@ export function AccountGate({ children }) {
               ? account.trusted_local ? tr("本机工作区") : tr("输入密码，继续你的工作。")
               : isRemoteClient() ? tr("正在读取云端账户…") : tr("正在读取本机账户…")}
         </p>
+        {logoutNotice && <p className="account-error" role="alert">{logoutNotice}</p>}
         {account?.background_running && (
           <div className="account-background">
             <i />
@@ -377,7 +398,7 @@ export function AccountGate({ children }) {
               {(localDesktop() || (creating && deviceSupport?.supported && deviceSupport.device_status)) && (
                 <label className="account-device-option check-line">
                   <input type="checkbox" checked={rememberThisDevice} onChange={(e) => setRememberLogin(e.target.checked)} />
-                  <span><strong>{localDesktop() ? tr("记住我") : tr("记住登录")}</strong><small>{localDesktop() ? tr("信任此电脑，下次用当前系统用户打开时直接进入。手动锁定仍需验证。") : tr("下次打开直接进入。手动锁定后仍需验证。")}</small></span>
+                  <span><strong>{localDesktop() ? tr("记住我") : tr("记住登录")}</strong><small>{localDesktop() ? tr("信任此电脑，下次用当前系统用户打开时直接进入。手动锁定仍需验证。") : tr("下次打开直接进入。手动锁定后仍需验证。")}</small>{hasFileTrust() && <small>{fileTrustWarning}</small>}</span>
                 </label>
               )}
               {!creating && deviceSupport?.supported && credentialPresent(deviceSupport.device_status?.biometric) && account.devices?.biometric && (
@@ -599,7 +620,7 @@ export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
       action === "logout" &&
       !(await onConfirm({
         title: isRemoteClient() ? "退出云端账户？" : "退出本地账户？",
-        body: "这会停止 Cage 环境与后台任务，并锁定登录凭据。请先保存文件。",
+        body: "账户会立即锁定，系统会尝试停止环境。若停止失败，后台任务可能继续运行。请先保存文件。",
         confirm: "停止环境并退出账户",
       }))
     )
@@ -671,7 +692,7 @@ export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
 
 export function AccountSettings({ busy: environmentBusy, onDirty, onConfirm }) {
   const tr = useTranslation();
-  const { account, act, refresh } = useAccount();
+  const { account, act } = useAccount();
   const [name, setName] = useState(account.username),
     [avatar, setAvatar] = useState(account.avatar || "");
   const [oldPassword, setOldPassword] = useState(""),
@@ -729,19 +750,11 @@ export function AccountSettings({ busy: environmentBusy, onDirty, onConfirm }) {
     setError("");
     setMessage("");
     try {
-      if (changingPassword && account.trusted_local) {
-        await trustedLogin("protect", password);
-        await refresh();
-        setPassword(""); setConfirmation("");
-        setMessage("已设置密码，下次打开 Cage 时使用密码登录。");
-        setPasswordOpen(false);
-        return;
-      }
       const value = await act(
         changingPassword ? "password" : "profile",
         changingPassword
           ? {
-              old_password: oldPassword,
+              ...(account.trusted_local ? { protect_local: true } : { old_password: oldPassword }),
               password,
               confirm_password: confirmation,
             }
@@ -752,7 +765,7 @@ export function AccountSettings({ busy: environmentBusy, onDirty, onConfirm }) {
         setOldPassword("");
         setPassword("");
         setConfirmation("");
-        setMessage("密码已修改，应用登录状态保持不变");
+        if (!account.trusted_local) setMessage("密码已修改，应用登录状态保持不变");
       } else {
         setName(value.username);
         setAvatar(value.avatar || "");
@@ -856,6 +869,7 @@ function TrustedDeviceRow() {
     <div className="settings-row account-security-row">
       <div className="settings-row-copy">
         <strong>{tr("记住我")}</strong>
+        {hasFileTrust() && <small>{fileTrustWarning}</small>}
         {message && <small className="account-inline-error" role="alert">{tr(message)}</small>}
       </div>
       <form className="account-inline-form" onSubmit={update}>

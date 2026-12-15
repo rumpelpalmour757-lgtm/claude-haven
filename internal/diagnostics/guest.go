@@ -14,10 +14,12 @@ func GuestRunner() string {
 	}
 	b, _ := json.Marshal(rules)
 	return "#!/usr/bin/python3\n" + `import json, os, re, select, signal, subprocess, sys
-rules = [(re.compile(pattern), replacement) for pattern, replacement in json.loads(` + string(mustJSON(string(b))) + `)]
-host_in_message = re.compile(` + string(mustJSON(hostInMessage.String())) + `)
-public_diagnostic = re.compile(` + string(mustJSON(publicDiagnostic.String())) + `)
-private_block_begin = re.compile(` + string(mustJSON(privateBlockBegin.String())) + `)
+# Go regex word boundaries are ASCII. Python's Unicode default would treat a
+# Chinese character next to a token as part of that token and miss it.
+rules = [(re.compile(pattern, re.ASCII), replacement) for pattern, replacement in json.loads(` + string(mustJSON(string(b))) + `)]
+host_in_message = re.compile(` + string(mustJSON(hostInMessage.String())) + `, re.ASCII)
+public_diagnostic = re.compile(` + string(mustJSON(publicDiagnostic.String())) + `, re.ASCII)
+private_block_begin = re.compile(` + string(mustJSON(privateBlockBegin.String())) + `, re.ASCII)
 def redact_host(match):
     return match[0] if public_diagnostic.fullmatch(match[0]) else match[1] + '[host]'
 # Handle stop signals before the child exists, so a stop that arrives while

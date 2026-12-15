@@ -17,6 +17,12 @@ import (
 
 const maxImageBytes = 20 << 20
 
+func (s *Server) uploadDesktopPNG(ctx context.Context, transfer string, data []byte) error {
+	const name = "image.png"
+	_, err := s.desktopUploadGuestFiles(ctx, http.MethodPost, desktopUploadPath(transfer, name), bytes.NewReader(data), name)
+	return err
+}
+
 type imageInputRequest struct {
 	PNG      string  `json:"png"`
 	Text     *string `json:"text,omitempty"`
@@ -207,10 +213,10 @@ func (s *Server) imageInput(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "图片目标尚未绑定，请重新点击输入框后粘贴", http.StatusConflict)
 			return
 		}
-		if _, err = s.guestFiles(ctx, "desktop", "POST", "/upload?id="+input.Transfer, bytes.NewReader(data), "image.png"); err == nil {
+		if err = s.uploadDesktopPNG(ctx, input.Transfer, data); err == nil {
 			body, _ := json.Marshal(map[string]string{"id": input.Transfer})
 			var result map[string]any
-			result, err = s.guestFiles(ctx, "desktop", "POST", "/finish-image", bytes.NewReader(body), "")
+			result, err = s.desktopUploadGuestFiles(ctx, http.MethodPost, "/finish-image", bytes.NewReader(body), "")
 			if err == nil {
 				jsonReply(w, result)
 				return

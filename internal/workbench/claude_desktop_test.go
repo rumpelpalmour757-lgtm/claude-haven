@@ -82,6 +82,9 @@ func TestClaudeDesktopUpdateStopsAndRestartsRunningInstances(t *testing.T) {
 		if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}, DefaultDesktopRemoved: id != "default"}); err != nil {
 			t.Fatal(err)
 		}
+		s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
+			return claudeGuestSnapshot{LoggedIn: true, Email: owner.Email, Organization: owner.Organization}, nil
+		}
 		var trace []string
 		s.desktopAction = func(_ context.Context, instance string, _ claudeAccount, action string) error {
 			trace = append(trace, action+":"+instance)

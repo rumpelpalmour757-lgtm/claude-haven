@@ -624,11 +624,9 @@ function App() {
   const confirm = (options) =>
     new Promise((resolve) => setDialog({ ...options, resolve }));
   const desktopFiles = useDesktopFiles(Boolean(status?.ready), notify, nativeDesktops, windowVisible,
-    dialog ? null : (request) => confirm({
+    dialog ? null : () => confirm({
       title: "允许在本机显示文件位置？",
-      body: request?.name
-        ? `当前桌面中的应用请求在本机显示「${request.name}」的所在位置。只有当你刚刚发起了这个操作时才允许。`
-        : "当前桌面中的应用请求在本机显示文件所在位置。只有当你刚刚发起了这个操作时才允许。",
+      body: "当前桌面中的应用请求在本机显示文件所在位置。只有当你刚刚发起了这个操作时才允许。",
       confirm: "在文件夹中显示",
     }));
   const downloads = [...(browser.downloads || []), ...desktopFiles.downloads];

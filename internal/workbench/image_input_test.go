@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -71,6 +72,37 @@ func TestInputImageRemovesMetadata(t *testing.T) {
 	}
 	if _, err := png.Decode(bytes.NewReader(cleaned)); err != nil {
 		t.Fatal("cleaned PNG is invalid", err)
+	}
+}
+
+func TestDesktopImageUploadIncludesBrokerFileName(t *testing.T) {
+	s := testServer(t)
+	s.ready = true
+	uploaded, finished := false, false
+	s.mobileDesktopGuestFiles = func(_ context.Context, method, path string, body io.Reader, name string) (map[string]any, error) {
+		if method != http.MethodPost {
+			t.Fatalf("unexpected method %q", method)
+		}
+		switch path {
+		case "/upload?id=" + testBrowserFileID + "&name=image.png":
+			if _, err := png.Decode(body); err != nil || name != "image.png" {
+				t.Fatalf("invalid PNG upload: %s %v", name, err)
+			}
+			uploaded = true
+		case "/finish-image":
+			var finish struct{ ID string }
+			if !uploaded || json.NewDecoder(body).Decode(&finish) != nil || finish.ID != testBrowserFileID {
+				t.Fatal("image finished without a matching upload")
+			}
+			finished = true
+		default:
+			t.Fatalf("unexpected broker URL %q", path)
+		}
+		return map[string]any{"ok": true}, nil
+	}
+	payload := `{"target":"desktop","transfer":"` + testBrowserFileID + `","png":"` + testPNG(t) + `"}`
+	if w := request(s, http.MethodPost, "/api/input/image", s.origin, payload, true); w.Code != http.StatusOK || !finished {
+		t.Fatal(w.Code, w.Body.String())
 	}
 }
 

@@ -7,6 +7,7 @@ code=$2
 scope=$3
 profile=${4:-legacy}
 action=${5:-start}
+expected_subject=${6:-}
 if [[ $id == default && $action == restore-default ]]; then
   # Archive only the original Electron profile. Account-specific Desktop
   # homes, Claude Code data and the user's keyrings are separate.
@@ -151,6 +152,7 @@ base=$1
 code=$2
 profile=${3:-legacy}
 action=${4:-start}
+expected_subject=${5:-}
 if [[ $code == default ]]; then
   config="$base/code"
 else
@@ -161,11 +163,10 @@ else
   config="$data/claude-accounts/$code/config"
 fi
 mkdir -p "$config"
-# Desktop's Code tab starts the CLI without Cage's launch flags. Link the
-# shared skills and instructions and add shared settings first; a conflict
-# keeps the original files, is logged by this unit and does not block Desktop.
-if [[ $code != default ]]; then
-  /usr/local/libexec/claude-account share "$code" >/dev/null || :
+# Only a verified Code owner may prepare shared resources. A standalone
+# browser does not launch Code and must still be usable for reauthorization.
+if [[ $code != default && $action != browser ]]; then
+  ACCOUNT_SUBJECT="$expected_subject" /usr/local/libexec/claude-account share "$code" "$config" >/dev/null
 fi
 # client_runtime creates temporary compatibility aliases. Resolve the path
 # inside the service's private /tmp so it also exists for the Code tab.
@@ -410,5 +411,5 @@ desktop_start "$runtime" "$unit.service" sudo systemd-run --quiet --collect --un
   --property=NotifyAccess=all --property=TimeoutStartSec=45 --property=TimeoutStopSec=8 \
   --property="ExecStop=/bin/bash /usr/local/lib/desktop-finish.sh $runtime $unit.service" \
   --property=KillMode=control-group --property=PrivateTmp=yes ${props[@]+"${props[@]}"} \
-  /usr/bin/dbus-run-session -- /bin/bash "$program" "$base" "$code" "$profile" "$action"
+  /usr/bin/dbus-run-session -- /bin/bash "$program" "$base" "$code" "$profile" "$action" "$expected_subject"
 ok=1

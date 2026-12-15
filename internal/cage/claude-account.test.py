@@ -721,6 +721,51 @@ printf '%s\\n' "$@"
             self.assertEqual(settings["statusLine"],supplied["statusLine"])
             self.assertEqual(flags[2:],["--model","haiku"])
 
+    def test_desktop_share_checks_owner_before_sync_and_preserves_credentials(self):
+        config = self.home / ".local/share/workbench/claude-accounts" / FIRST / "config"
+        config.mkdir(parents=True)
+        common = self.home / ".claude"
+        common.mkdir()
+        (common / "settings.json").write_text('{"theme":"dark"}')
+        (config / ".credentials.json").write_text("synthetic-unchanged")
+        for env in ({"TEST_EMAIL": "different@example.test"}, {"ACCOUNT_SUBJECT": ""},
+                    {"ACCOUNT_SUBJECT": "a" * 64}, {"TEST_PROVIDER": "other"},
+                    {"TEST_CONFIG_RESULT": str(common)}):
+            with self.subTest(env=env):
+                result = self.run_helper("share", FIRST, str(config), env={**self.env, **env}, check=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("must-not-appear", result.stderr + result.stdout)
+                self.assertFalse((config / "settings.json").exists())
+                self.assertEqual((config / ".credentials.json").read_text(), "synthetic-unchanged")
+        reading = self.run_helper("desktop-snapshot", FIRST)
+        self.assertEqual(helper.subject(json.loads(reading.stdout)), self.subject)
+        self.assertNotIn("must-not-appear", reading.stdout)
+        self.assertFalse((config / "settings.json").exists())
+        self.assertNotEqual(self.run_helper("share", FIRST, str(common), check=False).returncode, 0)
+        self.run_helper("share", FIRST, str(config))
+        self.assertEqual(json.loads((config / "settings.json").read_text()), {"theme": "dark"})
+        self.assertEqual((config / ".credentials.json").read_text(), "synthetic-unchanged")
+
+    def test_desktop_share_allows_empty_logged_out_profile_without_sync(self):
+        common = self.home / ".claude"
+        common.mkdir()
+        (common / "settings.json").write_text('{"theme":"dark"}')
+        fake = self.home / ".local/bin/claude"
+        fake.write_text("""#!/bin/sh
+printf '{"configDirectory":"%s","loggedIn":false}' "$CLAUDE_CONFIG_DIR"
+exit 1
+""")
+        config = self.home / ".local/share/workbench/claude-accounts" / FIRST / "config"
+        for expected in ("", self.subject):
+            self.run_helper("share", FIRST, str(config), env={**self.env, "ACCOUNT_SUBJECT": expected})
+            self.assertFalse((config / "settings.json").exists())
+        self.assertEqual(json.loads(self.run_helper("desktop-snapshot", FIRST).stdout), {"logged_in": False})
+        (config / ".credentials.json").write_text("synthetic-stale")
+        self.assertNotEqual(self.run_helper("desktop-snapshot", FIRST, check=False).returncode, 0)
+        self.assertNotEqual(self.run_helper("share", FIRST, str(config), check=False).returncode, 0)
+        self.assertFalse((config / "settings.json").exists())
+        self.assertEqual((config / ".credentials.json").read_text(), "synthetic-stale")
+
     def test_desktop_share_adds_only_missing_settings_and_is_idempotent(self):
         # Every path, including the helper's own profile lookup, stays in the fixture home.
         fixture=patch.dict(os.environ,self.env,clear=True);fixture.start();self.addCleanup(fixture.stop)
@@ -1005,9 +1050,15 @@ class SharedPluginsMcpAndMemoryTests(unittest.TestCase):
         self.addCleanup(temp_patch.stop)
         fake = self.home / ".local/bin/claude"
         fake.parent.mkdir(parents=True)
-        fake.write_text("#!/bin/sh\nexit 0\n")
+        fake.write_text("""#!/bin/sh
+if [ "$1" = auth ] && [ "$2" = status ]; then
+  printf '{"configDirectory":"%s","authMethod":"claude.ai","apiProvider":"firstParty","loggedIn":true,"email":"owner@example.test","orgId":"test-org"}' "$CLAUDE_CONFIG_DIR"
+fi
+exit 0
+""")
         fake.chmod(0o700)
-        self.env = {"HOME": str(self.home), "PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(self.home)}
+        self.env = {"HOME": str(self.home), "PATH": os.defpath, "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(self.home),
+                    "ACCOUNT_SUBJECT": hashlib.sha256(b"owner@example.test\ntest-org").hexdigest()}
         fixture = patch.dict(os.environ, self.env, clear=True)
         fixture.start()
         self.addCleanup(fixture.stop)

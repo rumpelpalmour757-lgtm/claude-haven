@@ -175,7 +175,16 @@ func (a *localAccount) lockAccessWithCleanup(logout bool, trustedDevicesDir stri
 		record.Devices = nil
 		record.TrustedUnlock = nil
 	}
+	// Keep this process locked even if durable revocation fails. Never
+	// delete the old secret file before its replacement record is durable.
+	if logout {
+		a.record = &record
+		a.lockHeld()
+	}
 	if err := writePrivate(a.path, record); err != nil {
+		if logout {
+			return errors.New("当前账户已锁定，但未能保存退出状态。重启后快捷登录可能仍有效，请检查存储后重新登录并退出")
+		}
 		return errors.New("无法保存账户锁定状态，请重试")
 	}
 	if logout && trustedDevicesDir != "" {
@@ -185,12 +194,9 @@ func (a *localAccount) lockAccessWithCleanup(logout bool, trustedDevicesDir stri
 			}
 		}
 	}
-	a.record = &record
-	if a.cancel != nil {
-		a.cancel()
-		a.cancel = nil
+	if !logout {
+		a.record = &record
+		a.lockHeld()
 	}
-	clear(a.key)
-	a.key = nil
 	return nil
 }

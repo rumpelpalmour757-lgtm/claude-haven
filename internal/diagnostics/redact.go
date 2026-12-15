@@ -18,14 +18,17 @@ var patterns = []struct {
 	replacement string
 }{
 	{regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`), ""},
-	{regexp.MustCompile(`(?im)^(\s*(?:cookie|set-cookie|authorization|proxy-authorization)\s*[:=]).*$`), "${1} [redacted]"},
+	{regexp.MustCompile(`(?i)(\b(?:cookie|set-cookie|authorization|proxy-authorization)["']?[ \t]*[:=][ \t]*).*`), "${1}[redacted]"},
 	{regexp.MustCompile(`(?is)-----BEGIN [^-]*(?:PRIVATE KEY|CERTIFICATE)-----.*?(?:-----END [^-]+-----|$)`), "[redacted key]"},
 	{regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"'` + "`" + `]+`), "[url]"},
+	// A proxy address can be logged without its scheme. Redact the entire
+	// authority before the email or host patterns can leave the password.
+	{regexp.MustCompile(`(?i)(^|[\s"'=(,;])[^:\s/@="'<>]+:[^@\s"'<>]+@(?:\[[a-z0-9:.%_-]+\]|[a-z0-9._-]+)(?::[0-9]+)?`), "${1}[endpoint]"},
+	{regexp.MustCompile(`\b[0-9a-fA-F]{8}(?:[- \t]+[0-9a-fA-F]{8}){7}\b`), "[redacted recovery key]"},
 	{regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[a-z0-9._~+/=-]+`), "[redacted authorization]"},
-	{regexp.MustCompile(`(?i)([?&](?:code|state|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|key|secret|password|sig|signature|auth)=)[^&\s"'<>]+`), "${1}[redacted]"},
-	{regexp.MustCompile(`(?i)(["']?(?:password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|secret|client[_-]?secret|authorization|proxy-authorization|cookie|set-cookie|auth|credential|subscription[_-]?url)["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)`), "${1}[redacted]"},
+	{regexp.MustCompile(`(?i)([?&](?:code|state|session|ticket|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|key|secret|password|sig|signature|auth)=)[^&\s"'<>]+`), "${1}[redacted]"},
+	{regexp.MustCompile(`(?i)(["']?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|secret|client[_-]?secret|authorization|proxy-authorization|cookie|set-cookie|auth|credential|subscription[_-]?url)["']?\s*[:=]\s*)(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;}]+)`), "${1}[redacted]"},
 	{regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]+|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]+|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`), "[redacted token]"},
-	{regexp.MustCompile(`\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{8}){7}\b`), "[redacted recovery key]"},
 	// Imported proxy names are replaced with 24-character node IDs at runtime.
 	{regexp.MustCompile(`\b(?:[a-fA-F0-9]{24,}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})\b`), "[redacted id]"},
 	// Lima formats socket paths with Go's %#q, usually as backtick strings.

@@ -602,6 +602,9 @@ func TestHostCanRestoreRetiredDefaultForPhone(t *testing.T) {
 	if err := s.reconcileDesktops(t.Context(), observed); err != nil || !s.hasDefaultDesktop() || !observed["default"].Running {
 		t.Fatal("repeated login observation retired the restored phone display", err)
 	}
+	s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
+		return login, nil
+	}
 	scope, err := s.defaultDesktopScope(t.Context())
 	if err != nil || !strings.Contains(scope, id+" shared "+id) {
 		t.Fatal("restored display did not retain the account Code profile", scope, err)
@@ -654,5 +657,75 @@ func TestRestoreDefaultArchivesOnlyLegacyGUIData(t *testing.T) {
 		if err != nil || string(data) != name {
 			t.Fatalf("protected path changed: %s: %v", name, err)
 		}
+	}
+}
+
+func TestDesktopCodeOwnerCheckedBeforeLaunchAndReconnect(t *testing.T) {
+	for _, instance := range []string{"default", strings.Repeat("b", 24)} {
+		t.Run(instance, func(t *testing.T) {
+			s := testServer(t)
+			a := claudeAccount{
+				ID: strings.Repeat("a", 24), ProfileID: strings.Repeat("d", 24), DesktopInstanceID: instance,
+				Source: "managed", Status: "ready", Email: "owner@example.invalid", Organization: "owner-org",
+			}
+			if err := s.saveClaudeAccounts(claudeAccountList{DefaultDesktopRemoved: instance != "default", Accounts: []claudeAccount{a}}); err != nil {
+				t.Fatal(err)
+			}
+			reading := claudeGuestSnapshot{LoggedIn: true, Email: a.Email, Organization: a.Organization}
+			var probeErr error
+			s.claudeAccounts.probe = func(_ context.Context, id string) (claudeGuestSnapshot, error) {
+				if id != a.ProfileID {
+					t.Fatal("checked a different profile")
+				}
+				return reading, probeErr
+			}
+			opens := 0
+			s.desktopAction = func(context.Context, string, claudeAccount, string) error {
+				opens++
+				return nil
+			}
+			open := func() error {
+				if instance == "default" {
+					scope, err := s.defaultDesktopScope(t.Context())
+					if err == nil {
+						if !strings.Contains(scope, a.ProfileID+" "+a.subject()) {
+							t.Fatal("missing desktop owner marker")
+						}
+						opens++
+					}
+					return err
+				}
+				return s.changeAccountDesktop(t.Context(), instance, a, "start")
+			}
+			if err := open(); err != nil || opens != 1 {
+				t.Fatal("matching login rejected", err)
+			}
+			reading.Organization = "other-org"
+			if err := open(); !errors.Is(err, errEnvironmentIdentity) || opens != 1 {
+				t.Fatal("reconnected with a different organization", err)
+			}
+			a.CodeUnlinked = true
+			if err := s.checkDesktopCodeOwner(t.Context(), a); !errors.Is(err, errEnvironmentIdentity) {
+				t.Fatal("a stale unlinked flag bypassed the current login check", err)
+			}
+			a.CodeUnlinked = false
+			reading.Email = ""
+			if err := open(); !errors.Is(err, errEnvironmentIdentity) || opens != 1 {
+				t.Fatal("accepted an incomplete logged-in response", err)
+			}
+			probeErr = context.DeadlineExceeded
+			if err := open(); err == nil || opens != 1 {
+				t.Fatal("transient failure authorized desktop launch")
+			}
+			probeErr = nil
+			reading = claudeGuestSnapshot{}
+			if err := open(); err != nil || opens != 2 {
+				t.Fatal("cleanly signed-out profile cannot reopen", err)
+			}
+			list, err := s.loadClaudeAccounts()
+			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].subject() != a.subject() || list.Accounts[0].guestID() != a.ProfileID {
+				t.Fatal("admission changed owner or profile", err)
+			}
+		})
 	}
 }

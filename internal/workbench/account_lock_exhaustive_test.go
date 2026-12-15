@@ -253,6 +253,9 @@ func TestLockedDisconnectsApprovalSSEAndCancelsQueuedNativeWork(t *testing.T) {
 		if item.Status != "failed" || item.Request != nil {
 			t.Errorf("queued agent native item %s stayed %q after lock", item.ID, item.Status)
 		}
+		if got := strings.Contains(item.Error, "可能已执行"); got != (item.ID == "in-progress") {
+			t.Errorf("unexpected execution warning for %s: %q", item.ID, item.Error)
+		}
 	}
 	s.agentNativeQueue.mu.Unlock()
 }

@@ -313,12 +313,18 @@ func (a *localAccount) lock() {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.lockHeld()
+}
+
+// Caller holds a.mu.
+func (a *localAccount) lockHeld() {
 	if a.cancel != nil {
 		a.cancel()
 		a.cancel = nil
 	}
 	clear(a.key)
 	a.key = nil
+	a.vaultLease = ""
 }
 
 func (a *localAccount) create(name, password, avatar string) error {

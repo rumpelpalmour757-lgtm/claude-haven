@@ -14,7 +14,7 @@ const cage = process.argv[2];
 assert.ok(path.isAbsolute(cage || ""), "Supply an absolute Cage helper path");
 const run = promisify(execFile);
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "cage-remember-live-"));
-const env = { ...process.env, HOME: root, LOCALAPPDATA: root, CLAUDE_CAGE_CONFIG: path.join(root, "profile", "config.json") };
+const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, LOCALAPPDATA: root, CLAUDE_CAGE_CONFIG: path.join(root, "profile", "config.json") };
 const output = new URL("../../docs/test-reports/2026-11-08-remember-device/", import.meta.url);
 await fs.mkdir(output, { recursive: true });
 const require = createRequire(import.meta.url);
@@ -52,14 +52,15 @@ try {
   await restart();
   await page.getByRole("heading", { name: "注册 Claude Haven 账户", exact: true }).waitFor();
   await remember().waitFor();
-  assert.equal(await remember().isChecked(), true);
-  await remember().uncheck();
+  assert.equal(await remember().isChecked(), false);
   await page.getByLabel("用户名", { exact: true }).fill("remember_live_qa");
   await page.getByLabel("设置密码", { exact: true }).fill(password);
   await page.getByLabel("确认密码", { exact: true }).fill(password);
   const created = page.waitForResponse(r => r.url().endsWith("/api/client/trusted-login"));
   await page.getByRole("button", { name: "创建本地账户", exact: true }).click();
   assert.equal((await created).status(), 200);
+  await page.getByRole("checkbox", { name: /我已安全保存完整恢复密钥/ }).check();
+  await page.getByRole("button", { name: "继续使用 Claude Haven", exact: true }).click();
   await menu().waitFor();
   assert.equal(Boolean((await account()).trusted_login), false);
 

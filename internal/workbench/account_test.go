@@ -222,7 +222,7 @@ func TestLoginRequiresValidPasswordBeforeProtectedAPIs(t *testing.T) {
 	}
 }
 
-func TestLogoutJoinsActiveStopAndLocksOnlyOnSuccess(t *testing.T) {
+func TestLogoutRevokesOldSessionBeforeStopCompletes(t *testing.T) {
 	for _, failed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "success", true: "failure"}[failed], func(t *testing.T) {
 			s := testServer(t)
@@ -236,19 +236,89 @@ func TestLogoutJoinsActiveStopAndLocksOnlyOnSuccess(t *testing.T) {
 				return nil
 			})
 			<-started
+			defer func() {
+				select {
+				case <-finish:
+				default:
+					close(finish)
+				}
+			}()
+			old := s.currentSession()
+			epoch, _ := s.account.access()
 			w := request(s, "POST", "/api/account/logout", s.origin, "{}", true)
 			if w.Code != 200 {
 				t.Fatal(w.Code, w.Body.String())
 			}
-			if !s.account.view().Unlocked {
-				t.Fatal("logout locked before stop completed")
+			if s.account.view().Unlocked || epoch.Err() == nil || old == s.currentSession() {
+				t.Fatal("logout retained access while stopping")
+			}
+			r := httptest.NewRequest("GET", s.origin+"/api/settings", nil)
+			r.AddCookie(&http.Cookie{Name: s.cookieName(), Value: old})
+			stale := httptest.NewRecorder()
+			s.handler().ServeHTTP(stale, r)
+			if stale.Code != http.StatusUnauthorized {
+				t.Fatalf("stale cookie: %d", stale.Code)
+			}
+			if got := request(s, "GET", "/api/settings", "", "", true); got.Code != http.StatusLocked {
+				t.Fatalf("current cookie bypassed lock: %d", got.Code)
 			}
 			close(finish)
 			s.op.Lock()
 			defer s.op.Unlock()
-			if s.account.view().Unlocked != failed {
-				t.Fatal("logout did not follow the active stop result")
+			if s.account.view().Unlocked {
+				t.Fatal("finishing stop restored access")
 			}
 		})
+	}
+}
+
+func TestLogoutWriteFailureStillSealsCurrentProcess(t *testing.T) {
+	s := testServer(t)
+	s.account.path = t.TempDir() // Cannot replace an existing directory with a regular file.
+	epoch, _ := s.account.access()
+	session := s.currentSession()
+	s.agentNativeQueue.items = []*agentNativeItem{{Status: "running"}}
+	w := request(s, "POST", "/api/account/logout", s.origin, "{}", true)
+	if w.Code < 400 || !strings.Contains(w.Body.String(), "未能保存退出状态") {
+		t.Fatalf("durability failure not reported: %d %s", w.Code, w.Body.String())
+	}
+	if epoch.Err() == nil || session == s.currentSession() || s.account.view().Unlocked || s.account.vaultLease != "" || s.agentNativeQueue.items[0].Status != "failed" {
+		t.Fatal("failed logout left the current session active")
+	}
+}
+
+func TestLogoutThroughGatewayDoesNotRelockNewSession(t *testing.T) {
+	s, c, id := authenticatedDesktop(t)
+	c.account = newTestAccount(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		c.jobs.close()
+	}()
+	if _, err := c.submitJob("stop", func() error { close(started); <-release; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	awaitJobSignal(t, started)
+	before := c.currentSession()
+	logout := desktopPost(t, s, id, "/api/account/logout", "{}")
+	if logout.Code != 200 || c.currentSession() == before || c.account.view().Unlocked || len(logout.Result().Cookies()) != 0 {
+		t.Fatalf("logout failed to seal the controller: %d", logout.Code)
+	}
+	if got := gatewayRequest(s, "/api/client/notifications", id); got.Code != http.StatusLocked {
+		t.Fatalf("gateway access remained after logout: %d", got.Code)
+	}
+	opened := desktopPost(t, s, id, "/api/account/unlock", `{"password":"initial-test-password"}`)
+	if opened.Code != 200 || !c.account.view().Unlocked {
+		t.Fatalf("unable to sign back in: %d", opened.Code)
+	}
+	after := c.currentSession()
+	close(release)
+	awaitJobIdle(t, &c.jobs)
+	if !c.account.view().Unlocked || after != c.currentSession() {
+		t.Fatal("old stop locked a new session")
 	}
 }

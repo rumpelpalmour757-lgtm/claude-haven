@@ -37,10 +37,10 @@ func TestTrustedLocalLifecycle(t *testing.T) {
 	if err = a.trustedLogin("resume", "", devices); err != nil || !bytes.Equal(original, a.key) {
 		t.Fatal("restart lost workspace", err)
 	}
-	if err = a.trustedLogin("protect", "123", devices); err == nil {
+	if _, err = a.protectTrustedLocal("123", devices); err == nil {
 		t.Fatal("accepted short password")
 	}
-	if err = a.trustedLogin("protect", "first-password", devices); err != nil {
+	if _, err = a.protectTrustedLocal("first-password", devices); err != nil {
 		t.Fatal(err)
 	}
 	if err = a.trustedLogin("create", "", devices); err == nil {
@@ -270,13 +270,41 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
 	if w.Code != http.StatusOK || !workload.account.view().Unlocked {
 		t.Fatalf("local resume failed: %d %s", w.Code, w.Body.String())
 	}
-	// Existing password accounts use the same launcher path on every platform.
-	for _, action := range []string{"protect", "enable"} {
-		body, _ = json.Marshal(trustedLoginRequest{Action: action, Password: "first-password", ConnectionID: d.generation})
-		w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
-		if w.Code != http.StatusOK {
-			t.Fatalf("password account %s: %d %s", action, w.Code, w.Body.String())
-		}
+	// The old launch path cannot deliver recovery credentials. It must not
+	// convert the profile, and neither can an automated request.
+	body, _ = json.Marshal(trustedLoginRequest{Action: "protect", Password: "first-password", ConnectionID: d.generation})
+	w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
+	if w.Code != http.StatusConflict || !workload.account.view().TrustedLocal {
+		t.Fatal("legacy trusted-login silently changed the profile")
+	}
+	const protect = `{"protect_local":true,"password":"first-password","confirm_password":"first-password"}`
+	agent := httptest.NewRequest("POST", workload.origin+"/api/account/password", strings.NewReader(protect))
+	agent.AddCookie(&http.Cookie{Name: workload.cookieName(), Value: workload.currentSession()})
+	agent.AddCookie(&http.Cookie{Name: workload.cookieName() + "-desktop", Value: trustedViewProof(workload.token)})
+	agent.Header.Set("Origin", workload.origin)
+	agent.Header.Set("Content-Type", "application/json")
+	agent.Header.Set(jobInitiatorHeader, jobInitiatorAgent)
+	blocked := httptest.NewRecorder()
+	workload.handler().ServeHTTP(blocked, agent)
+	if blocked.Code != http.StatusForbidden || !workload.account.view().TrustedLocal {
+		t.Fatal("agent was able to set a local password", blocked.Code)
+	}
+	oldCookie := workload.currentSession()
+	w = desktopPost(t, gateway, d.generation, "/api/account/password", protect)
+	var result struct {
+		accountView
+		RecoveryKey string `json:"recovery_key"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || !result.RecoveryReady || !result.Unlocked || result.TrustedLocal || len(result.RecoveryKey) != 71 || oldCookie == workload.currentSession() {
+		t.Fatal("password setup did not return a new recovery key and session", w.Code)
+	}
+	if after := gatewayRequest(gateway, "/api/account", d.generation); after.Code != http.StatusOK || strings.Contains(after.Body.String(), result.RecoveryKey) {
+		t.Fatal("session renewal failed or account status disclosed the recovery key", after.Code)
+	}
+	body, _ = json.Marshal(trustedLoginRequest{Action: "enable", Password: "first-password", ConnectionID: d.generation})
+	w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
+	if w.Code != http.StatusOK {
+		t.Fatal("could not enable explicit trust after conversion", w.Code)
 	}
 	workload.account.lock()
 	workload.account, err = loadLocalAccount(workload.profile)
@@ -328,7 +356,7 @@ func TestLegacyPasswordlessWorkspaceReturnsActionableMobileState(t *testing.T) {
 	}
 
 	// Setting a password and enabling remember-me enables phone access on resumed sessions.
-	if err = a.trustedLogin("protect", "first-password", devices); err != nil {
+	if _, err = a.protectTrustedLocal("first-password", devices); err != nil {
 		t.Fatal(err)
 	}
 	if err = a.trustedLogin("enable", "first-password", devices); err != nil {
@@ -356,5 +384,61 @@ func TestLegacyPasswordlessWorkspaceReturnsActionableMobileState(t *testing.T) {
 	got = phoneRequestForTest(t, s, "GET", "/api/mobile/cli/projects", "", proof)
 	if got.Code != http.StatusLocked || got.Header().Get("X-Cage-Recovery") != "" || !strings.Contains(got.Body.String(), "Cage 已锁定") {
 		t.Fatalf("expected normal locked response, got %d header=%q body=%q", got.Code, got.Header().Get("X-Cage-Recovery"), got.Body.String())
+	}
+}
+
+func TestTrustedLocalProtectionPreservesRecoveryAndData(t *testing.T) {
+	profile, devices := t.TempDir(), t.TempDir()
+	a, err := loadLocalAccount(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.trustedLogin("create", "", devices); err != nil {
+		t.Fatal(err)
+	}
+	original := bytes.Clone(a.key)
+	defer clear(original)
+	oldEpoch, lease := a.epoch, a.vaultLease
+	grant := filepath.Join(devices, a.record.TrustedDevice+".json")
+	// A refused write must leave the only working credential intact.
+	path := a.path
+	a.path = filepath.Join(path, "invalid")
+	if key, err := a.protectTrustedLocal("first-password", devices); err == nil || key != "" || oldEpoch.Err() != nil || a.record.TrustedDevice == "" {
+		t.Fatal("failed conversion changed access")
+	}
+	a.path = path
+	if _, err := os.Stat(grant); err != nil {
+		t.Fatal("lost original credential", err)
+	}
+	key, err := a.protectTrustedLocal("first-password", devices)
+	if err != nil || key == "" || !bytes.Equal(original, a.key) || a.vaultLease == lease || oldEpoch.Err() == nil {
+		t.Fatal("failed to preserve data and replace the access epoch", err)
+	}
+	if _, ok := a.accessFor(false, false); ok {
+		t.Fatal("conversion widened the previous desktop grant")
+	}
+	if _, err := os.Stat(grant); !os.IsNotExist(err) {
+		t.Fatal("old trust file not removed")
+	}
+	if data, err := os.ReadFile(path); err != nil || bytes.Contains(data, []byte(key)) {
+		t.Fatal("recovery secret saved in the account file", err)
+	}
+	if _, err := a.protectTrustedLocal("second-password", devices); err == nil {
+		t.Fatal("passwordless conversion repeated on password account")
+	}
+	a.lock()
+	a, err = loadLocalAccount(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.lock()
+	if a.trustedLogin("resume", "", devices) == nil || !a.view().RecoveryReady {
+		t.Fatal("password setup failed to replace the local grant")
+	}
+	if next, err := a.resetPassword(key, "recovered-password"); err != nil || next == "" || next == key {
+		t.Fatal("recovery after restart failed", err)
+	}
+	if err := a.unlock("recovered-password"); err != nil || !bytes.Equal(original, a.key) {
+		t.Fatal("reset lost existing data", err)
 	}
 }

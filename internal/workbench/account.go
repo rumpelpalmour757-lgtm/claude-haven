@@ -40,6 +40,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		Password        string           `json:"password"`
 		ConfirmPassword string           `json:"confirm_password"`
 		OldPassword     string           `json:"old_password"`
+		ProtectLocal    bool             `json:"protect_local"`
 		RecoveryKey     string           `json:"recovery_key"`
 		Avatar          string           `json:"avatar"`
 		Kind            string           `json:"kind"`
@@ -89,8 +90,19 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "两次密码不一致", 400)
 			return
 		}
-		devices, _ := trustedDevicesDir()
-		err = s.account.changePasswordWithCleanup(input.OldPassword, input.Password, devices)
+		if input.ProtectLocal {
+			if !s.hasTrustedView(r) || requestInitiator(r) != jobInitiatorDesktop {
+				http.Error(w, "请在本机桌面设置账户密码", http.StatusForbidden)
+				return
+			}
+			var devices string
+			if devices, err = trustedDevicesDir(); err == nil {
+				recoveryKey, err = s.account.protectTrustedLocal(input.Password, devices)
+			}
+		} else {
+			devices, _ := trustedDevicesDir()
+			err = s.account.changePasswordWithCleanup(input.OldPassword, input.Password, devices)
+		}
 	case "lock":
 		err = s.account.lockAccess(false)
 	case "suspend":
@@ -107,7 +119,22 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 	case "device-unlock":
 		err = s.account.unlockDevice(input.Kind, input.Credential)
 	case "logout":
-		s.requestStop(w, r, true)
+		// Revoke access before attempting any VM operation. A stop can join
+		// an existing job, fail, or be unavailable during storage recovery.
+		devices, _ := trustedDevicesDir()
+		err = s.account.lockAccessWithCleanup(true, devices)
+		s.rotateSession(w)
+		s.cancelPendingAgentNative("账户已退出，请重新登录")
+		s.clearBrowserVault(vaultLease)
+		if err != nil {
+			requestError(w, err)
+			return
+		}
+		if s.storageRecoveryStatus().Required {
+			jsonReply(w, Job{Kind: "stop", Error: "账户已锁定，环境存储待恢复，未执行停机。"})
+			return
+		}
+		s.stop(w, r)
 		return
 	}
 	if err != nil {

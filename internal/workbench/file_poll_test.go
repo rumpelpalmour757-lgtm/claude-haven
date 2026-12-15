@@ -166,6 +166,21 @@ func makeNumberedFileDesktop(t *testing.T, s *Server, accountID string) {
 	}
 }
 
+func TestDesktopFilePollOmitsUntrustedRevealLabels(t *testing.T) {
+	s := testServer(t)
+	for _, name := range []any{"report.pdf", "name\u202Efdp", "ok\nallow", 42, nil} {
+		raw := map[string]any{"opens": []any{map[string]any{"id": testBrowserFileID, "name": name, "path": "/unused"}}}
+		result, err := s.desktopFilePollResult("default", raw)
+		if err != nil || len(result["opens"].([]any)) != 1 {
+			t.Fatalf("missing reveal request: %v %v", result, err)
+		}
+		item := result["opens"].([]any)[0].(map[string]any)
+		if len(item) != 3 || item["id"] != testBrowserFileID || item["desktop"] != "default" || item["target"] != "desktop" {
+			t.Fatalf("unexpected reveal metadata: %v", item)
+		}
+	}
+}
+
 func TestDesktopFilePollAndSocketValidation(t *testing.T) {
 	accountID := strings.Repeat("a", 24)
 	const defaultUploadID = "11111111-1111-4111-8111-111111111111"

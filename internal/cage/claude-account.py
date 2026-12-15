@@ -108,7 +108,7 @@ def cli_environment(base):
     return _runtime["environment"](env)
 
 
-def identity(binary, env, cwd, settings=(), timeout=10, pass_fds=()):
+def identity(binary, env, cwd, settings=(), timeout=10, pass_fds=(), *, desktop=False):
     sink = subprocess.PIPE if _controller_context.get("CAGE_REMOTE_APP_CONTAINER") == "1" else subprocess.DEVNULL
     try:
         result = subprocess.run([_runtime["path"](binary), *settings, "auth", "status"], cwd=cwd, env=env, timeout=timeout,
@@ -130,6 +130,9 @@ def identity(binary, env, cwd, settings=(), timeout=10, pass_fds=()):
     ok = (result.returncode == 0 and data.get("loggedIn") is True and data.get("authMethod") == "claude.ai"
           and data.get("apiProvider") == "firstParty")
     if not ok:
+        # A different provider or an ambiguous reply is not a clean logout.
+        if desktop and not (result.returncode == 1 and data.get("loggedIn") is False):
+            raise SubscriptionStatusError("Unverified desktop login")
         return {"logged_in": False}
     return {"logged_in": True, "email": data.get("email"), "organization": data.get("orgId") or data.get("orgName"),
             "plan": data.get("subscriptionType")}
@@ -2708,14 +2711,19 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
         print(json.dumps(changed_identity() if mode == "usage" else {"logged_in": False}))
         return 0
     original_umask = os.umask(0o077)
+    desktop_check = mode in ("share", "desktop-snapshot")
+    if desktop_check:
+        if account_id == DEFAULT:
+            if mode == "share":
+                return 0
+            raise ValueError("expected a managed desktop profile")
+        # Do not validate one directory, then start Code with a different one.
+        directory = config_directory(base)
+        if directory.resolve() != directory or (rest and rest != [str(directory)]):
+            raise ValueError("unexpected desktop profile")
     if account_id != DEFAULT:
         config_directory(base).mkdir(mode=PRIVATE_MODE, parents=True, exist_ok=True)
-    if mode == "share":
-        # Desktop starts its own CLI without arguments; prepare the profile.
-        if account_id != DEFAULT:
-            shared_profile_resources(base, desktop=True)
-        return 0
-    elif mode == "statusline":
+    if mode == "statusline":
         base.mkdir(mode=PRIVATE_MODE, parents=True, exist_ok=True)
     env = cli_environment(base)
     if account_id == DEFAULT:
@@ -2727,6 +2735,28 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
                 return 0
             raise ValueError("not the default subscription configuration")
     binary = os.environ.get("CAGE_CLI_BINARY") if os.name == "nt" else shutil.which("claude", path=env["PATH"])
+    if desktop_check:
+        # A first launch may have no CLI or login. Never treat a failed probe,
+        # stale credentials or another provider as a clean, empty login.
+        reading = identity(binary, env, Path.home(), desktop=True) if binary else {"logged_in": False}
+        if not reading["logged_in"]:
+            try:
+                (directory / ".credentials.json").lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise SubscriptionStatusError("Cannot verify existing desktop credentials")
+        if mode == "desktop-snapshot":
+            print(json.dumps(reading))
+            return 0
+        if not reading["logged_in"]:
+            return 0
+        expected = _controller_context.get("ACCOUNT_SUBJECT", "")
+        if not re.fullmatch("[0-9a-f]{64}", expected) or subject(reading) != expected:
+            print("Code 登录与此环境不符或无法确认，未共享资料，原登录已保留。", file=sys.stderr)
+            return 1
+        shared_profile_resources(base, desktop=True)
+        return 0
     if not binary:
         if _runtime["claude_installing"]():
             raise ClaudeCLIInstalling("Claude is being installed")

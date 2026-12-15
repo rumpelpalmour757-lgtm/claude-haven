@@ -81,8 +81,7 @@ func (m *jobManager) submitWithInitiatorTarget(operation sync.Locker, kind, targ
 	}
 	if m.state.Running {
 		if kind == "stop" && m.state.Kind == "stop" {
-			// Logout can join a pending stop and request account locking once
-			// that same stop succeeds. A plain repeated stop cannot undo it.
+			// A repeated stop must not discard the original completion hook.
 			if afterSuccess != nil {
 				m.afterSuccess = afterSuccess
 			}

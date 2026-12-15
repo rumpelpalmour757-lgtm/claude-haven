@@ -119,7 +119,9 @@ for (const platform of ["windows", "darwin", "linux"]) {
     await page.reload();
     await page.getByRole("heading", { name: "注册 Claude Haven 账户", exact: true }).waitFor();
     await remember().waitFor();
-    assert.equal(await remember().isChecked(), true);
+    assert.equal(await remember().isChecked(), false, "new account was opted in without consent");
+    assert.equal(await page.getByText(/本机信任凭据以明文文件保存/).count(), platform === "windows" ? 0 : 1);
+    await remember().check();
     await page.getByLabel("用户名", { exact: true }).fill("测试工作区");
     await page.getByLabel("设置密码", { exact: true }).fill("fixture-password");
     await page.getByLabel("确认密码", { exact: true }).fill("fixture-password");
@@ -128,13 +130,34 @@ for (const platform of ["windows", "darwin", "linux"]) {
     await (await createdTrust).finished();
     assert.equal(state.account.trusted_login, true);
     await menu().click();
+    state.stopError = "账户已锁定，环境存储待恢复，未执行停机。";
     await page.getByRole("menuitem", { name: "退出账户", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "停止环境并退出账户", exact: true }).click();
-    // The real backend revokes the grant after a successful environment stop.
-    state.account.trusted_login = false;
+    await page.getByRole("alert").filter({ hasText: "账户已锁定，但环境未停止" }).waitFor();
+    assert.equal(state.account.trusted_login, false);
+    state.stopError = "";
     await page.reload();
     await remember().waitFor();
     assert.equal(await remember().isChecked(), false);
+    // Upgrading a legacy passwordless workspace must use the recovery screen.
+    Object.assign(state.account, { trusted_local: true, trusted_login: false, unlocked: true, require_authentication: false, devices: {} });
+    await page.reload();
+    await settings();
+    await page.getByRole("button", { name: "设置密码", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("新密码", { exact: true }).fill("new-fixture-password");
+    await dialog.getByLabel("确认新密码", { exact: true }).fill("new-fixture-password");
+    await dialog.getByRole("button", { name: "设置密码并关闭免账号登录", exact: true }).click();
+    const recovery = page.getByRole("region", { name: "保存恢复密钥" });
+    await recovery.waitFor();
+    assert.equal(await recovery.getByLabel("恢复密钥", { exact: true }).inputValue(), "fixture-only-recovery");
+    const proceed = recovery.getByRole("button", { name: "继续使用 Claude Haven", exact: true });
+    assert.equal(await proceed.isDisabled(), true);
+    await recovery.getByRole("checkbox", { name: /我已安全保存完整恢复密钥/ }).check();
+    await proceed.click();
+    await menu().waitFor();
+    assert.equal(state.account.trusted_local, false);
+    assert.equal(state.account.recovery_ready, true);
     assert.deepEqual(errors, []);
     console.log(`PASS ${platform}: create, password login, remember, reopen, manual lock, opt-out, legacy migration, settings, storage failure and logout`);
   } catch (error) {

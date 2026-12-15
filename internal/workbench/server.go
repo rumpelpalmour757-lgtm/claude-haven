@@ -1286,10 +1286,6 @@ func (s *Server) startAfterSettingAside(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
-	s.requestStop(w, r, false)
-}
-
-func (s *Server) requestStop(w http.ResponseWriter, r *http.Request, logout bool) {
 	if err := s.requireStorageReady(); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -1305,11 +1301,7 @@ func (s *Server) requestStop(w http.ResponseWriter, r *http.Request, logout bool
 		_ = cage.RequestJobStop(s.profile, jobID)
 	}
 	_ = s.pauseNetworkNow("正在停止环境")
-	kind := "stop"
-	if logout {
-		kind = "logout"
-	}
-	s.launchFrom(w, initiator, kind, s.stopEnvironment)
+	s.launchFrom(w, initiator, "stop", s.stopEnvironment)
 }
 
 func (s *Server) cookieName() string { u, _ := url.Parse(s.origin); return cookieName + "_" + u.Port() }

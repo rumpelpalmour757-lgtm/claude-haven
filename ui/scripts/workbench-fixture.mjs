@@ -113,7 +113,7 @@ export async function createWorkbench({
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api", "");
     const body = request.headers()["content-type"]?.includes("application/json") ? request.postDataJSON() : undefined;
-    state.requests.push({ path, method: request.method(), body: path.startsWith("/account") ? undefined : body });
+    state.requests.push({ path, method: request.method(), body: path.startsWith("/account") || path === "/client/trusted-login" ? undefined : body });
     if (clientRequest && path.startsWith("/client/")) return clientRequest(route, path, body);
     if (path === "/client/context") return route.fulfill({ json: clientContext });
     if (path === "/environment/initialization") {
@@ -138,6 +138,11 @@ export async function createWorkbench({
         if (state.failAccountSave) return route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: "资料未能保存，请重试" });
         Object.assign(state.account, { username: body.username.trim(), avatar: body.avatar });
       } else if (action === "password") {
+        if (body.protect_local && state.account.trusted_local && body.password?.length >= 8 && body.password === body.confirm_password) {
+          Object.assign(state.account, { trusted_local: false, recovery_ready: true, devices: {} });
+          state.accountPassword = body.password;
+          return route.fulfill({ json: { ...accountView(), recovery_key: "fixture-only-recovery" } });
+        }
         if (body.old_password !== state.accountPassword) return route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: "密码不正确" });
         if (body.password?.length < 8 || body.password !== body.confirm_password) return route.fulfill({ status: 400, body: "新密码无效" });
         state.accountPassword = body.password;
@@ -146,10 +151,12 @@ export async function createWorkbench({
       else if (action === "logout") {
         Object.assign(state.status, { ready: false, vm_running: false });
         state.account.unlocked = false;
+        state.account.trusted_login = false;
         state.account.devices = {};
         state.account.require_authentication = true;
         state.terminals = [];
         state.status.job = { id: "account-logout", kind: "stop", running: false };
+        if (state.stopError) state.status.job.error = state.stopError;
         return route.fulfill({ json: state.status.job });
       }
       return route.fulfill({ json: accountView() });

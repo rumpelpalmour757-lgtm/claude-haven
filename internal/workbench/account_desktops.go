@@ -180,12 +180,52 @@ case $display in ''|*[!0-9]*) exit 1 ;; esac
 	return displayResizeScript(run, prelude, "", enter, wid, hei, scale)
 }
 
+// Recheck a linked Code profile even when the desktop service is already
+// active and the launch script would simply reconnect to it. New and
+// Desktop-only accounts may not have a CLI login. The guest checks again
+// before it applies any shared settings to a managed directory.
+func (s *Server) checkDesktopCodeOwner(parent context.Context, a claudeAccount) error {
+	if a.ID == "" {
+		return nil
+	}
+	expected := a.subject()
+	if (expected == "" && !a.browserDraft()) || !validClaudeGuestID(a.guestID()) {
+		return errEnvironmentIdentity
+	}
+	if err := s.checkEnvironmentSubject(expected, false); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+	// CodeUnlinked records the previous observation, not the current login.
+	// Check the actual managed directory on reconnect as well as first launch.
+	var reading claudeGuestSnapshot
+	var err error
+	if a.guestID() == "default" || s.claudeAccounts.probe != nil {
+		reading, err = s.probeClaude(ctx, a.guestID())
+	} else {
+		reading, err = s.readClaudeGuestReport(ctx, a.guestID(), "exec /usr/local/libexec/claude-account desktop-snapshot "+a.guestID())
+	}
+	if err != nil || ctx.Err() != nil {
+		return errors.New("无法核对此桌面的 Code 登录，请检查环境后重试。原登录资料已保留。")
+	}
+	if reading.LoggedIn && (expected == "" || reading.subject() != expected) {
+		return errEnvironmentIdentity
+	}
+	return nil
+}
+
 func (s *Server) changeAccountDesktop(parent context.Context, instance string, account claudeAccount, action string) error {
 	if action == "start" || action == "browser" {
 		if err := s.requireCurrentGuestComponents(); err != nil {
 			return err
 		}
 		if err := s.allowEnvironmentDesktop(instance); err != nil {
+			return err
+		}
+	}
+	if action == "start" && account.guestID() != "default" {
+		if err := s.checkDesktopCodeOwner(parent, account); err != nil {
 			return err
 		}
 	}
@@ -254,7 +294,7 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 	if account.BrowserProfile {
 		profile = "persistent"
 	}
-	command := fmt.Sprintf("exec env %s/bin/bash -c %s -- %s %s %s %s %s", envPrefix, shellescape.Quote(linuxAccountDesktop), instance, code, scope, profile, action)
+	command := fmt.Sprintf("exec env %s/bin/bash -c %s -- %s %s %s %s %s %s", envPrefix, shellescape.Quote(linuxAccountDesktop), instance, code, scope, profile, action, shellescape.Quote(account.subject()))
 	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", command)
 	cmd.Stdin = bytes.NewReader(key)
 	output, err := cmd.CombinedOutput()

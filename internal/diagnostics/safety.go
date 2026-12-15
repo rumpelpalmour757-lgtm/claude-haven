@@ -36,12 +36,16 @@ func (s *Store) safetySnapshot() ([]byte, string) {
 	if err != nil || len(data) > 128<<10 || json.Unmarshal(data, &report) != nil || report.CreatedAt == "" || len(report.Checks) == 0 {
 		return nil, "saved report invalid or oversized"
 	}
+	report.redact()
+	data, _ = json.MarshalIndent(report, "", "  ")
+	return data, "saved report; compare created_at with incident time"
+}
+
+func (report *safetyEvidence) redact() {
 	report.Policy, report.CreatedAt = Redact(report.Policy), Redact(report.CreatedAt)
 	for i := range report.Checks {
 		c := &report.Checks[i]
 		c.ID, c.Title, c.State = Redact(c.ID), Redact(c.Title), Redact(c.State)
 		c.Evidence, c.Remedy, c.CheckedAt = Redact(c.Evidence), Redact(c.Remedy), Redact(c.CheckedAt)
 	}
-	data, _ = json.MarshalIndent(report, "", "  ")
-	return data, "saved report; compare created_at with incident time"
 }

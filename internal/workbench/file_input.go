@@ -53,6 +53,12 @@ func validFileTargetID(target, id string) bool {
 	return browserFileID.MatchString(id)
 }
 
+// The guest broker gets the file name from the request URL, not the
+// separate name argument used by the terminal transport.
+func desktopUploadPath(id, name string) string {
+	return "/upload?" + url.Values{"id": {id}, "name": {name}}.Encode()
+}
+
 func desktopFileSocket(desktopID string) (string, error) {
 	switch desktopID {
 	case "", "default":
@@ -139,6 +145,11 @@ func (s *Server) desktopFilePollResult(desktopID string, raw map[string]any) (ma
 				continue
 			}
 			seen[id] = true
+			if field == "opens" {
+				// The actual host target is resolved only after consent. Do
+				// not present guest-supplied display text as a verified name.
+				item = map[string]any{"id": id}
+			}
 			item["desktop"] = desktopID
 			item["target"] = "desktop"
 			items = append(items, item)
@@ -541,7 +552,7 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 	if prepared.Unclean {
 		w.Header().Set("X-Cage-Metadata-Warning", "metadata-may-remain")
 	}
-	result, err := s.guestFilesForDesktop(ctx, desktopID, target, "POST", "/upload?"+url.Values{"id": {id}, "name": {name}}.Encode(), prepared.Body, name)
+	result, err := s.guestFilesForDesktop(ctx, desktopID, target, "POST", desktopUploadPath(id, name), prepared.Body, name)
 	if err != nil {
 		requestError(w, err)
 		return

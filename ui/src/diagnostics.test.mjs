@@ -16,10 +16,11 @@ test("reports retry after local controller failure, bound payloads, and omit arb
     return { ok: true };
   };
   const { reportDiagnostic } = await import("./diagnostics.mjs?report-test");
-  reportDiagnostic("frontend", new Error("failure " + "x".repeat(20_000)));
+  reportDiagnostic("frontend", new Error("x".repeat(4080) + "sk-test-synthetic-value" + "y".repeat(20_000)));
   await Promise.resolve(); await Promise.resolve();
   assert.ok(retry, "failed reports were lost");
   assert.ok(attempts[0].message.length <= 4096);
+  assert.ok(!attempts[0].message.includes("sk-test"), "oversized reports must not expose a token prefix");
   online = true;
   await retry();
   reportDiagnostic("frontend", { password: "never-serialize-objects" });

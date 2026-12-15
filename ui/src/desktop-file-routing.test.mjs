@@ -66,7 +66,7 @@ test("default and numbered Desktop views keep answering their own choosers", () 
 
 test("a guest file request needs explicit, current consent in its own desktop", async () => {
   const { confirmFileReveal } = await import("./desktop-file-routing.mjs");
-  const file = { id: "synthetic", name: "report.pdf" };
+  const file = { id: "synthetic", name: "report\u202Efdp\nAllow" };
   let shown = false, prompts = 0, seenRequest = null;
   const options = { visible: () => shown, confirm: (req) => { prompts++; seenRequest = req; return true; } };
   assert.equal(await confirmFileReveal(file, options), false);
@@ -75,6 +75,6 @@ test("a guest file request needs explicit, current consent in its own desktop", 
   assert.equal(await confirmFileReveal(file, { ...options, confirm: null }), false);
   assert.equal(await confirmFileReveal(file, { ...options, confirm: () => false }), false);
   assert.equal(await confirmFileReveal(file, options), true);
-  assert.equal(seenRequest?.name, "report.pdf");
+  assert.equal(seenRequest, undefined, "untrusted guest text reached the consent dialog");
   assert.equal(await confirmFileReveal(file, { ...options, confirm: () => { shown = false; return true; } }), false);
 });

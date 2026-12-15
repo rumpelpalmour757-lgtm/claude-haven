@@ -36,6 +36,7 @@ func TestMobileDesktopPhotoUploadLifecycle(t *testing.T) {
 
 	var mu sync.Mutex
 	var uploadedBytes []byte
+	var transferID string
 	var guestOps []string
 	var cancelledTransfers []string
 	s.mobileDesktopGuestFiles = func(_ context.Context, method, path string, body io.Reader, name string) (map[string]any, error) {
@@ -44,8 +45,9 @@ func TestMobileDesktopPhotoUploadLifecycle(t *testing.T) {
 		guestOps = append(guestOps, method+" "+path)
 		switch {
 		case path == "/start":
-			return map[string]any{"id": uuid.NewString()}, nil
-		case strings.HasPrefix(path, "/upload?id="):
+			transferID = uuid.NewString()
+			return map[string]any{"id": transferID}, nil
+		case path == "/upload?id="+transferID+"&name=image.png":
 			data, err := io.ReadAll(body)
 			if err != nil {
 				return nil, err

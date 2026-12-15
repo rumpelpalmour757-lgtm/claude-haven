@@ -336,9 +336,12 @@ func (s *Server) cancelPendingAgentNative(reason string) {
 	changed := false
 	for _, item := range q.items {
 		if item.Status == "pending" || item.Status == "running" {
+			item.Error = reason
+			if item.Status == "running" {
+				item.Error = "此操作可能已执行，请先检查结果，避免重复操作。"
+			}
 			item.Request = nil
 			item.Status = "failed"
-			item.Error = reason
 			changed = true
 		}
 	}

@@ -1,6 +1,10 @@
 package diagnostics
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -47,4 +51,51 @@ func TestRedactCoversUNCPathsTildePathsQuerySecretsRecoveryKeysAndCloudTokens(t 
 			}
 		})
 	}
+}
+
+func TestRedactHostAndGuestProtectUnstructuredCredentials(t *testing.T) {
+	cases := []struct{ raw, want string }{
+		{"令牌sk-test-synthetic123已过期", "令牌[redacted token]已过期"},
+		{"主机private.example已超时", "主机[host]已超时"},
+		{"连接203.0.113.55:8123中断", "连接[ip]中断"},
+		{"错误uuid=0123456789abcdef01234567重试", "错误uuid=[redacted id]重试"},
+		{"timeout passphrase='phrase one' private-key: another trace=7", "timeout passphrase=[redacted] private-key: [redacted] trace=7"},
+		{"pass_phrase=\"part\\\"two with space\" done", "pass_phrase=[redacted] done"},
+		{"callback /done?session=sessionValue&ticket=oneTime&stage=ok", "callback /done?session=[redacted]&ticket=[redacted]&stage=ok"},
+		{"request Cookie: a=red; b=blue; c=purple", "request Cookie: [redacted]"},
+		{"response Set-Cookie: id=red; path=/; secure", "response Set-Cookie: [redacted]"},
+		{"request authorization=Token abc123", "request authorization=[redacted]"},
+		{"WARN proxy-authorization: Digest username=red, token=blue", "WARN proxy-authorization: [redacted]"},
+		{"dial demo:fictional@host:3210 failed", "dial [endpoint] failed"},
+		{"dial address=example:fictional@relay.invalid:3210 failed", "dial address=[endpoint] failed"},
+		{"key 00000000 11111111 22222222 33333333 44444444 55555555 66666666 77777777 invalid", "key [redacted recovery key] invalid"},
+		{"status=502 retry pending", "status=502 retry pending"},
+	}
+	var input, expected strings.Builder
+	for _, tc := range cases {
+		if got := Redact(tc.raw); got != tc.want || Redact(got) != tc.want {
+			t.Errorf("incorrect host redaction: %q, expected %q", got, tc.want)
+		}
+		input.WriteString(tc.raw + "\n")
+		expected.WriteString(tc.want + "\n")
+	}
+	t.Run("guest", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("guest uses POSIX signal handling")
+		}
+		python, err := exec.LookPath("python3")
+		if err != nil {
+			t.Skip("python3 is unavailable")
+		}
+		script := filepath.Join(t.TempDir(), "guest.py")
+		if err := os.WriteFile(script, []byte(GuestRunner()), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(python, "-I", script, python, "-I", "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())")
+		cmd.Stdin = strings.NewReader(input.String())
+		got, err := cmd.CombinedOutput()
+		if err != nil || string(got) != expected.String() {
+			t.Fatalf("guest redaction mismatch: %v, %q", err, got)
+		}
+	})
 }

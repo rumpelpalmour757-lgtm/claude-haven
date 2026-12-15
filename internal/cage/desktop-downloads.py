@@ -24,11 +24,19 @@ TEMP_SUFFIXES = ('.crdownload', '.part', '.tmp', '.download', '.opdownload')
 
 
 def valid_name(name):
+    # Keep staging, saved manifests and user Downloads in sync with the
+    # guest's save-download and desktop-files file-name policy.
+    if not isinstance(name, str) or not name or name in ('.', '..') or name.endswith(('.', ' ')):
+        return False
     try:
-        return (isinstance(name, str) and bool(name) and len(name.encode()) <= 255
-                and name not in ('.', '..') and not re.search(r'[/\\\x00-\x1f]', name))
+        if len(name.encode('utf-8')) > 255:
+            return False
     except UnicodeEncodeError:
         return False
+    if re.search(r'[/\\:<>|"?*\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]', name):
+        return False
+    stem = name.split('.', 1)[0].rstrip(' ').upper()
+    return not re.fullmatch(r'CON|PRN|AUX|NUL|(?:COM|LPT)[1-9]', stem)
 
 
 def _is_temp_download_name(name):

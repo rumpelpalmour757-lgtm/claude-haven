@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/durable"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
@@ -303,27 +305,51 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		a.setKey(key)
 		a.trustedSession = true
 	case "protect":
-		if a.record == nil || a.record.TrustedDevice == "" || len(a.key) != 32 {
-			return errors.New("请先在受信任的本机进入工作区")
-		}
-		if err := validAccountPassword(password); err != nil {
-			return err
-		}
-		previousTrusted := a.record.TrustedDevice
-		record := *a.record
-		record.TrustedDevice = ""
-		if err := sealAccountKey(&record, password, a.key); err != nil {
-			return err
-		}
-		if err := writePrivate(a.path, &record); err != nil {
-			return errors.New("密码未能保存，仍可使用本机登录")
-		}
-		a.record = &record
-		if previousTrusted != "" && devices != "" {
-			_ = os.Remove(filepath.Join(devices, previousTrusted+".json"))
-		}
+		// This legacy transport cannot display a one-time recovery key.
+		return errors.New("请更新桌面应用后再设置密码并保存恢复密钥")
 	default:
 		return errors.New("未知的信任登录操作")
 	}
 	return nil
+}
+
+// A passwordless local profile must gain both recovery methods in one write.
+// Only the password endpoint returns the recovery key and rotates the session.
+func (a *localAccount) protectTrustedLocal(password, devices string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.migrationPending() {
+		return "", errLegacyKeyMigrationPending
+	}
+	if a.record == nil || a.record.TrustedDevice == "" || !a.trustedSession || len(a.key) != 32 {
+		return "", errors.New("请先在受信任的本机进入免密码工作区")
+	}
+	if err := validAccountPassword(password); err != nil {
+		return "", err
+	}
+	previous := a.record.TrustedDevice
+	record, err := a.passwordRecord(a.key, password)
+	if err != nil {
+		return "", err
+	}
+	record.TrustedDevice, record.TrustedUnlock, record.Devices = "", nil, nil
+	recoveryKey, err := newAccountRecovery(record, a.key)
+	if err != nil {
+		return "", err
+	}
+	if err = writePrivate(a.path, record); err != nil {
+		return "", errors.New("密码未能保存，仍可使用本机登录")
+	}
+	a.record = record
+	a.setKey(bytes.Clone(a.key))
+	// Setting a new password is not proof of an existing password. Keep the
+	// desktop-only scope until the first explicit password login.
+	a.trustedSession = true
+	a.nextAttempt = time.Time{}
+	// Keep the previous local credential if durability of the rename is
+	// uncertain. The committed record no longer grants access with it.
+	if durable.SyncDir(filepath.Dir(a.path)) == nil && devices != "" && validTrustedID(previous) {
+		_ = os.Remove(filepath.Join(devices, previous+".json"))
+	}
+	return recoveryKey, nil
 }
