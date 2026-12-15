@@ -102,7 +102,7 @@ try {
     Enter-CiPhase 'Go and desktop shell tests'
     if (-not $Release) {
         Invoke-BuildTool (Join-Path $repository '_output/windows-amd64/app/双击自检.exe') @('--batch')
-        Invoke-BuildTool 'node' @('--test', 'ui/src/desktop-picker-model.test.mjs', 'ui/src/desktop-picker-search.test.mjs', 'ui/src/desktop-picker-source.test.mjs')
+        Invoke-BuildTool 'node' @('--test', 'ui/src/account-desktop-state.test.mjs', 'ui/src/desktop-file-routing.test.mjs', 'ui/src/desktop-input-channel.test.mjs')
     }
     Invoke-BuildTool 'dotnet' @('run', '--project', 'desktop/windows.tests/Cage.Windows.Tests.csproj')
     # RUNNER_TEMP and the checkout share D: on hosted runners. Use a

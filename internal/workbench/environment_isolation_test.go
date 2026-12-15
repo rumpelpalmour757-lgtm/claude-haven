@@ -36,11 +36,28 @@ func checkQuarantinedProfile(t *testing.T, s *Server) {
 			t.Fatalf("unsafe catalog %s: %d %s", url, w.Code, w.Body)
 		}
 	}
-	for _, tc := range [][2]string{{"POST", "/api/start"}, {"POST", "/api/desktop-instances"}, {"GET", "/api/desktop-picker"}, {"GET", "/api/browser/files/saved"}, {"GET", "/api/browser/files/downloads/1234/content"}, {"GET", "/api/claude-desktop/vnc-credentials"}, {"GET", "/api/claude-desktop/vnc"}, {"POST", "/api/claude-desktop/resize"}, {"POST", "/api/claude-account-browsers"}} {
+	for _, tc := range [][2]string{{"POST", "/api/start"}, {"POST", "/api/desktop-instances"}, {"GET", "/api/browser/files/saved"}, {"GET", "/api/browser/files/downloads/1234/content"}, {"GET", "/api/claude-desktop/vnc-credentials"}, {"GET", "/api/claude-desktop/vnc"}, {"POST", "/api/claude-desktop/resize"}, {"POST", "/api/claude-account-browsers"}} {
 		w := request(s, tc[0], tc[1], s.origin, "{}", true)
 		if w.Code < 400 || w.Code >= 500 || strings.Contains(w.Body.String(), "@") {
 			t.Errorf("%s: %d %s", tc[1], w.Code, w.Body)
 		}
+	}
+}
+
+// The sidebar reads the instance catalog directly. No separate selection API
+// should be able to read state or start a desktop, even for a signed-in user.
+func TestDesktopSidebarDirectRoutes(t *testing.T) {
+	s := testServer(t)
+	enrollObserved(t, s, observedAccount("sidebar@example.invalid"))
+	if w := request(s, "GET", "/api/desktop-instances", s.origin, "", true); w.Code != http.StatusOK {
+		t.Fatalf("desktop catalog unavailable: %d", w.Code)
+	}
+	if w := request(s, "GET", "/api/desktop-picker", s.origin, "", true); w.Code != http.StatusNotFound {
+		t.Fatalf("unexpected selection catalog: %d", w.Code)
+	}
+	w := request(s, "POST", "/api/desktop-picker/default", s.origin, "{}", true)
+	if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("unexpected selection action: %d", w.Code)
 	}
 }
 

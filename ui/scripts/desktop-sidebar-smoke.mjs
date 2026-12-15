@@ -48,7 +48,7 @@ const { browser, page, state, errors } = await createWorkbench({
 const button = name => page.getByRole("button",{name,exact:true});
 const nav = page.locator(".account-desktop-nav");
 const row = nav.locator("button.account-environment-row").filter({hasText:"文档整理"});
-const hiddenPicker = async () => {
+const assertDirectNavigation = async () => {
   assert.equal(await button("切换 Desktop").count(), 0);
   assert.equal(await page.locator(".desktop-picker-dialog").count(), 0);
 };
@@ -64,9 +64,9 @@ try {
   await local.waitFor();
   assert.equal(await local.isEnabled(),true);
   await local.hover();
-  await hiddenPicker();
+  await assertDirectNavigation();
   assert.equal(await nav.getByRole("button",{name:/新建 Desktop|并排打开|恢复默认 Desktop|删除/}).count(),0);
-  if (process.env.PICKER_CAPTURE) await page.screenshot({path:process.env.PICKER_CAPTURE});
+  if (process.env.SIDEBAR_CAPTURE) await page.screenshot({path:process.env.SIDEBAR_CAPTURE});
   await row.click();
   await nav.getByRole("alert").waitFor();
   assert.equal(opened.length,1);
@@ -96,14 +96,13 @@ try {
   await local.waitFor();
   assert.equal(await row.count(),0);
   assert.equal(version,before);
-  await hiddenPicker();
-  // Compatibility with a previous server: click a row directly without
-  // reviving the search dialog or going through the desktop-picker endpoint.
+  await assertDirectNavigation();
+  // Older servers expose multiple desktops. A row click must open the target directly.
   strict = false;
   state.status.single_desktop = false;
   await page.reload();
   await nav.locator('button[aria-expanded="false"]').first().click();
-  await hiddenPicker();
+  await assertDirectNavigation();
   await nav.getByRole("button",{name:/项目开发/}).click();
   await page.locator("#desktop-pane-" + rows[1].id).waitFor();
   assert.deepEqual(requests,["/api/desktop-instances/" + rows[1].id + "/start"]);
