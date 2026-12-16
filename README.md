@@ -4,7 +4,7 @@
 
 上午用工作账号改代码，晚上用个人账号整理笔记。在 Haven 里，你可以把两个环境分别叫作「客户项目」和「个人笔记」。下次打开电脑，从左栏点名字，就能回到对应的桌面。
 
-[查看 Windows 私测版源码](https://github.com/rumpelpalmour757-lgtm/nativecage/tree/private/desktop-integration) · [账号隔离自检](https://github.com/rumpelpalmour757-lgtm/nativecage/tree/private/desktop-integration/cmd/accountcheck)
+[查看 Windows 私测版源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/tree/private/desktop-integration) · [账号隔离自检](https://github.com/rumpelpalmour757-lgtm/claude-haven/tree/private/desktop-integration/cmd/accountcheck)
 
 ## 第一次使用
 
@@ -24,7 +24,7 @@
 
 ## 来源与许可
 
-NativeCage 是 Claude Haven 的代码仓库。Haven 基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 改造，沿用了 [agent-vm](https://github.com/sylvinus/agent-vm) 的虚拟机工作环境。感谢原作者和贡献者。Haven 与 Anthropic 无隶属关系。
+Claude Haven 基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 改造，沿用了 [agent-vm](https://github.com/sylvinus/agent-vm) 的虚拟机工作环境。感谢原作者和贡献者。Haven 与 Anthropic 无隶属关系。
 
 本项目采用 [MIT 许可](LICENSE)。各组件沿用各自的许可，详见 [版权声明](NOTICE) 和 [第三方许可](THIRD_PARTY_LICENSES)。
 
