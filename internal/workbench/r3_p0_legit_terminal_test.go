@@ -21,13 +21,26 @@ import (
 func init() { r3LegitTerminal = r3LegitTerminalLaunch }
 
 // Records each invocation's arguments, base64-encoded, and exits 0.
+//
+// Each call writes its own file: the line is built first, written to a
+// temporary name and renamed into the record directory, so a call is either
+// recorded whole or not at all. The terminal starts several ssh calls at
+// once (the launch and the monitor's reads); when they all appended to one
+// file with several printf calls, a busy machine could interleave their
+// pieces and the reader failed with "illegal base64 data" or found no launch
+// line, which is a test-tool failure, not a product one.
 func r3LegitRecordingSSH(t *testing.T) string {
 	t.Helper()
 	h := newFakeSSHHost(t)
 	h.dir(t, "usr/bin")
-	log := filepath.Join(t.TempDir(), "ssh-calls.log")
+	log := filepath.Join(t.TempDir(), "ssh-calls")
+	if err := os.MkdirAll(log, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	script := "#!" + h.bash + "\n" +
-		"{ printf CALL; for a in \"$@\"; do printf ' %s' \"$(printf '%s' \"$a\" | base64 | tr -d '\\n')\"; done; printf '\\n'; } >> '" + log + "'\n" +
+		"line=CALL; for a in \"$@\"; do line=\"$line $(printf '%s' \"$a\" | base64 | tr -d '\\n')\"; done\n" +
+		"tmp=$(mktemp '" + log + "'/.part.XXXXXXXX) || exit 0\n" +
+		"printf '%s\\n' \"$line\" > \"$tmp\" && mv -f \"$tmp\" \"$(mktemp -u '" + log + "'/call.XXXXXXXXXX)\"\n" +
 		"exit 0\n"
 	path := h.path("usr/bin/ssh")
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
@@ -41,9 +54,17 @@ func r3LegitRecordingSSH(t *testing.T) string {
 
 func r3LegitRemoteCommands(t *testing.T, log string) []string {
 	t.Helper()
-	data, err := os.ReadFile(log)
-	if err != nil && !os.IsNotExist(err) {
+	calls, err := filepath.Glob(filepath.Join(log, "call.*"))
+	if err != nil {
 		t.Fatal(err)
+	}
+	var data []byte
+	for _, call := range calls {
+		b, err := os.ReadFile(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = append(data, b...)
 	}
 	var remote []string
 	for _, line := range strings.Split(string(data), "\n") {
@@ -55,7 +76,7 @@ func r3LegitRemoteCommands(t *testing.T, log string) []string {
 		for _, field := range fields[1:] {
 			b, err := base64.StdEncoding.DecodeString(field)
 			if err != nil {
-				t.Fatalf("recorded argument: %v", err)
+				t.Fatalf("fixture: recorded argument: %v", err)
 			}
 			args = append(args, string(b))
 		}

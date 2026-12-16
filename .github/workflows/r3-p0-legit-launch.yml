@@ -72,12 +72,15 @@ jobs:
           log="$LOGS/legit.log"
           [ -f "$log" ] || { echo "no test log: the tests did not run"; exit 1; }
           echo "--- per-case lines"
-          grep -E 'R3LEGIT|hint \(original text\)|message \(original text\)' "$log" | sed -E 's/^ +r3_p0_legit_launch_test.go:[0-9]+: //' || true
+          grep -E 'R3LEGIT|hint \(original text\)|message \(original text\)' "$log" | sed -E 's/^ +r3_p0_legit_[a-z_]+_test.go:[0-9]+: //' || true
           echo "--- subtests"
           pass=$(grep -cE '^ +--- PASS: TestR3P0Legit[^ ]*/' "$log" || true)
           fail=$(grep -cE '^ +--- FAIL: TestR3P0Legit[^ ]*/' "$log" || true)
           skip=$(grep -cE '^ +--- SKIP: TestR3P0Legit[^ ]*/' "$log" || true)
           echo "pass=$pass fail=$fail skip=$skip (skipped = not covered on this platform, not passed)"
+          for t in TestR3P0LegitLaunch TestR3P0LegitDailyUse TestR3P0LegitCheckFails; do
+            echo "  $t: pass=$(grep -cE "^ +--- PASS: $t/" "$log" || true) fail=$(grep -cE "^ +--- FAIL: $t/" "$log" || true) skip=$(grep -cE "^ +--- SKIP: $t/" "$log" || true)"
+          done
           grep -E '^ +--- (FAIL|SKIP): TestR3P0Legit' "$log" || true
           if [ -f "$LOGS/legit-repeat.log" ]; then
             r="$LOGS/legit-repeat.log"
