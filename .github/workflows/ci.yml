@@ -116,6 +116,10 @@ jobs:
         run: |
           bash scripts/fetch-linux-proxy-core.sh
           node scripts/test-proxy-core.mjs _output/linux-deps/mihomo --lifecycle
+      - name: Desktop file broker against real cgroups and network namespaces
+        # Root creates the units' cgroups and the accounts' namespaces; the
+        # broker and its peers run as one ordinary user. Must not skip.
+        run: sudo env CAGE_REQUIRE_REAL_PEER_TEST=1 python3 -I internal/cage/desktop-files.test.py -v
       - name: Install QEMU and open KVM to this user
         run: |
           printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null

@@ -184,11 +184,17 @@ class FileBrokerTests(unittest.TestCase):
         peer.getsockopt.side_effect = OSError('peer unavailable')
         self.assertFalse(server.verify_request(peer, None))
 
-    def fake_proc(self, entries):
+    def fake_proc(self, entries, no_new_privs=None):
+        # Like the kernel's /proc, every entry has a status file; a process is
+        # unconfined unless no_new_privs names it (None leaves status out).
+        no_new_privs = no_new_privs or {}
         root = Path(self.temp.name) / 'proc'
         for pid, text in entries.items():
             (root / pid).mkdir(parents=True)
             (root / pid / 'cgroup').write_text(text)
+            flag = no_new_privs.get(pid, 0)
+            if flag is not None:
+                (root / pid / 'status').write_text('Name:\tpeer\nNoNewPrivs:\t%d\nSeccomp:\t0\n' % flag)
         return str(root)
 
     def test_cgroup_parsing_prefers_unified_hierarchy(self):
@@ -269,6 +275,33 @@ class FileBrokerTests(unittest.TestCase):
         for pid, expected in [(200, True), (201, False)]:
             peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
             self.assertIs(guest.verify_request(peer, None), expected, pid)
+
+    @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
+                         'requires Linux SO_PEERCRED')
+    def test_confined_terminal_of_another_account_cannot_reach_this_desktop(self):
+        # Account terminals run in an SSH session scope like the host
+        # controller, as the same Linux user, but always with no_new_privs
+        # set; the controller reaches the socket through sudo, which cannot
+        # run with it.
+        uid = os.geteuid()
+        peer = Mock()
+        for own in ('/system.slice/desktop-alice-test.service', '/system.slice/desktop-session.service'):
+            shutil.rmtree(Path(self.temp.name) / 'proc', ignore_errors=True)
+            server = files.FileServer.__new__(files.FileServer)
+            server.require_cgroup = True
+            server.proc_root = self.fake_proc({
+                'self': '0::' + own + '\n',
+                '300': '0::/user.slice/user-1000.slice/session-7.scope\n',
+                '301': '0::/user.slice/user-1000.slice/session-9.scope\n',
+                '302': '0::' + own + '/app\n',
+                '303': '0::/user.slice/user-1000.slice/session-9.scope\n',
+                '304': '0::/system.slice/ssh.service\n',
+                '305': '0::/system.slice/desktop-operation.service\n',
+            }, no_new_privs={'self': 1, '301': 1, '302': 1, '303': None, '304': 1})
+            for pid, expected in [(300, True), (301, False), (302, True), (303, False),
+                                  (304, False), (305, True)]:
+                peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
+                self.assertIs(server.verify_request(peer, None), expected, (own, pid))
 
     @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
                          'requires Linux SO_PEERCRED')
@@ -503,6 +536,183 @@ class DesktopFileDBusTests(unittest.TestCase):
                 os.environ.pop('XDG_RUNTIME_DIR', None)
             else:
                 os.environ['XDG_RUNTIME_DIR'] = old_runtime
+
+
+# Runs the broker and its peers as real processes in real cgroups and network
+# namespaces. It needs root to create both; CAGE_REQUIRE_REAL_PEER_TEST=1
+# turns a missing prerequisite into a failure, so CI cannot skip it silently.
+def _cgroup2_mount():
+    try:
+        for line in Path('/proc/self/mountinfo').read_text().splitlines():
+            fields = line.split(' - ', 1)
+            if len(fields) == 2 and fields[1].split()[0] == 'cgroup2':
+                return Path(fields[0].split()[4])
+    except OSError:
+        pass
+    return None
+
+
+def _real_peer_prerequisites():
+    if sys.platform != 'linux' or not hasattr(socket, 'SO_PEERCRED'):
+        return 'requires Linux SO_PEERCRED'
+    if os.geteuid() != 0:
+        return 'requires root to create cgroups and network namespaces'
+    for tool in ('setpriv', 'unshare', 'nsenter'):
+        if not shutil.which(tool):
+            return 'requires ' + tool
+    mount = _cgroup2_mount()
+    if mount is None:
+        return 'requires a cgroup2 hierarchy'
+    probe = mount / ('desktop-files-probe-%d' % os.getpid())
+    try:
+        probe.mkdir()
+        probe.rmdir()
+    except OSError as error:
+        return 'cannot create cgroups: %s' % error
+    if subprocess.run(['unshare', '-n', 'true'], capture_output=True).returncode:
+        return 'cannot create network namespaces'
+    return None
+
+
+_REAL_PEER_SKIP = _real_peer_prerequisites()
+if _REAL_PEER_SKIP and os.environ.get('CAGE_REQUIRE_REAL_PEER_TEST') == '1':
+    raise SystemExit('real peer test required but unavailable: ' + _REAL_PEER_SKIP)
+
+_BROKER = """
+import importlib.util, json, os, sys
+spec = importlib.util.spec_from_file_location('desktop_files', sys.argv[1])
+files = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(files)
+broker = files.Broker(sys.argv[3])
+server = files.FileServer(sys.argv[2], files.Handler)
+server.require_cgroup = True
+server.own_cgroup = files.read_cgroup('self')
+os.chmod(sys.argv[2], 0o600)
+server.broker = broker
+key = broker.start('chooser')['id']
+print(json.dumps({'id': key, 'cgroup': server.own_cgroup}), flush=True)
+server.serve_forever()
+"""
+
+_PEER = """
+import http.client, json, socket, sys
+class Conn(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(5)
+        self.sock.connect(sys.argv[1])
+def call(method, path, body=None):
+    conn = Conn('localhost')
+    try:
+        conn.request(method, path, body, {'Content-Length': str(len(body or b''))})
+        response = conn.getresponse()
+        return [response.status, response.read().decode()]
+    except (OSError, http.client.HTTPException) as error:
+        return ['refused', type(error).__name__]
+    finally:
+        conn.close()
+result = {'requests': call('GET', '/requests')}
+if sys.argv[2]:
+    result['upload'] = call('POST', '/upload?id=' + sys.argv[2] + '&name=planted.txt', b'FROM-BOB')
+print(json.dumps(result))
+"""
+
+
+@unittest.skipIf(_REAL_PEER_SKIP, _REAL_PEER_SKIP or '')
+class RealKernelPeerTests(unittest.TestCase):
+    """alice-test's Desktop broker against same-user peers placed by the kernel."""
+
+    uid = 65534
+
+    def setUp(self):
+        self.temp = Path(tempfile.mkdtemp(prefix='desktop-files-peer-'))
+        self.addCleanup(shutil.rmtree, self.temp, True)
+        os.chmod(self.temp, 0o755)
+        shutil.copy(Path(__file__).with_name('desktop-files.py'), self.temp / 'desktop-files.py')
+        (self.temp / 'broker.py').write_text(_BROKER)
+        (self.temp / 'peer.py').write_text(_PEER)
+        self.runtime = self.temp / 'desktop-alice-test'
+        self.runtime.mkdir()
+        os.chown(self.runtime, self.uid, self.uid)
+        self.sock = self.runtime / 'files.sock'
+        self.uploads = self.runtime / 'uploads'
+        self.cgroups = _cgroup2_mount() / ('desktop-files-test-%d' % os.getpid())
+        self.addCleanup(self.remove_cgroups)
+        broker = self.spawn('system.slice/desktop-alice-test.service', ['unshare', '-n'], True,
+                            [str(self.temp / 'broker.py'), str(self.temp / 'desktop-files.py'),
+                             str(self.sock), str(self.uploads)], stdout=subprocess.PIPE)
+        self.broker = broker
+        self.addCleanup(self.stop_broker)
+        line = broker.stdout.readline()
+        self.assertTrue(line, 'the broker did not start')
+        started = json.loads(line)
+        self.key = started['id']
+        self.assertTrue(started['cgroup'].endswith('/system.slice/desktop-alice-test.service'), started)
+
+    def remove_cgroups(self):
+        for path in sorted(self.cgroups.rglob('*'), key=lambda p: len(p.parts), reverse=True) + [self.cgroups]:
+            if path.is_dir():
+                try:
+                    path.rmdir()
+                except OSError:
+                    pass
+
+    def stop_broker(self):
+        self.broker.kill()
+        self.broker.wait()
+        self.broker.stdout.close()
+
+    def spawn(self, cgroup, namespace, no_new_privs, args, **options):
+        group = self.cgroups / cgroup
+        group.mkdir(parents=True, exist_ok=True)
+        drop = ['setpriv', '--reuid=%d' % self.uid, '--regid=%d' % self.uid, '--clear-groups']
+        if no_new_privs:
+            drop.append('--no-new-privs')
+        command = ['sh', '-c', 'echo $$ > "$0" && exec "$@"', str(group / 'cgroup.procs')]
+        return subprocess.Popen(command + namespace + drop + [sys.executable, '-I'] + args, **options)
+
+    def peer(self, cgroup, namespace, no_new_privs, upload=False):
+        process = self.spawn(cgroup, namespace, no_new_privs,
+                             [str(self.temp / 'peer.py'), str(self.sock), self.key if upload else ''],
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out, err = process.communicate(timeout=30)
+        self.assertEqual(process.returncode, 0, err.decode())
+        return json.loads(out)
+
+    def own_netns(self):
+        return ['nsenter', '--net=/proc/%d/ns/net' % self.broker.pid]
+
+    def assertAccepted(self, result):
+        self.assertEqual(result['requests'][0], 200, result)
+        self.assertIn(self.key, result['requests'][1])
+
+    def assertRefused(self, result):
+        for name, outcome in result.items():
+            self.assertEqual(outcome[0], 'refused', (name, result))
+
+    def test_terminal_of_another_account_is_refused(self):
+        # bob-test's terminal: an SSH session scope like the host controller,
+        # in bob-test's own network namespace, with no_new_privs set.
+        result = self.peer('user.slice/user-1000.slice/session-9.scope', ['unshare', '-n'], True, upload=True)
+        self.assertRefused(result)
+        self.assertFalse(self.uploads.exists() and any(self.uploads.rglob('planted.txt')))
+
+    def test_host_controller_and_own_desktop_are_accepted(self):
+        self.assertAccepted(self.peer('user.slice/user-1000.slice/session-7.scope', [], False))
+        self.assertAccepted(self.peer('system.slice/desktop-alice-test.service/app', self.own_netns(), True))
+        self.assertAccepted(self.peer('system.slice/desktop-operation.service', [], False))
+        result = self.peer('user.slice/user-1000.slice/session-7.scope', [], False, upload=True)
+        self.assertEqual(result['upload'][0], 200, result)
+        self.assertEqual([p.name for p in self.uploads.rglob('planted.txt')], ['planted.txt'])
+
+    def test_other_desktops_and_user_manager_are_refused(self):
+        for cgroup, namespace, confined in [
+                ('system.slice/desktop-bob-test.service', ['unshare', '-n'], True),
+                ('system.slice/desktop-session.service', [], True),
+                ('system.slice/cage-claude-desktop.service', [], True),
+                ('user.slice/user-1000.slice/user@1000.service/app.slice/run-u5.service', [], False)]:
+            self.assertRefused(self.peer(cgroup, namespace, confined, upload=True))
+        self.assertFalse(self.uploads.exists() and any(self.uploads.rglob('planted.txt')))
 
 
 if __name__ == '__main__':
