@@ -44,3 +44,27 @@ func TestAccountNamespaceDropsPrivilegesForGood(t *testing.T) {
 		t.Fatalf("setpriv keeps the ability to gain privileges:\n%s", wrapped)
 	}
 }
+
+// The offline identity probe runs the same masks; sudo started inside it must
+// not leave them either (L11). Every privileged setpriv, including the probe
+// that decides whether the privileged path is used, sets no-new-privs.
+func TestOfflineAccountNamespaceDropsPrivilegesForGood(t *testing.T) {
+	wrapped := wrapOfflineAccountNamespace("true")
+	if n := strings.Count(wrapped, "setpriv "); n < 2 {
+		t.Fatalf("expected the probe and the payload to drop privileges, found %d setpriv:\n%s", n, wrapped)
+	}
+	for rest := wrapped; ; {
+		at := strings.Index(rest, "setpriv ")
+		if at < 0 {
+			break
+		}
+		rest = rest[at+len("setpriv "):]
+		end := strings.IndexAny(rest, "\n'")
+		if end < 0 {
+			end = len(rest)
+		}
+		if call := rest[:end]; !strings.Contains(call, "--init-groups --no-new-privs ") {
+			t.Fatalf("setpriv keeps the ability to gain privileges: setpriv %s\n%s", call, wrapped)
+		}
+	}
+}

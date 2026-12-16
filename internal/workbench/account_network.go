@@ -565,11 +565,15 @@ func wrapAccountNamespace(namespace, setup, command string) string {
 // (dropping back to the invoking UID via setpriv) when available, and falls
 // back to unprivileged `unshare -Urnm` without setpriv in non-root guests
 // where `unshare -nm` returns EPERM (#814). It never falls back to running
-// unisolated.
+// unisolated. Like wrapAccountNamespace, the privileged path drops privileges
+// with no-new-privs: sudo or a setuid program started by the probe could
+// otherwise leave the masked namespace again. The probe uses the same flags,
+// so a guest whose setpriv cannot set them falls back to the unprivileged
+// namespace instead of failing in the privileged one.
 func wrapOfflineAccountNamespace(command string) string {
-	enterPrivileged := accountNamespaceMaskSockets + "\n" + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups /bin/bash -c '` + accountNamespaceRunPayload + `'`
+	enterPrivileged := accountNamespaceMaskSockets + "\n" + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
 	enterDirect := accountNamespaceMaskSockets + "\n" + accountNamespaceRunPayload
-	probePrivileged := `set -eu; mount --make-rprivate /; exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups true`
+	probePrivileged := `set -eu; mount --make-rprivate /; exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs true`
 	return "ROUTE_COMMAND=" + shellescape.Quote(command) + "; export ROUTE_COMMAND\n" +
 		"if [ \"$(id -u)\" -eq 0 ] && unshare -nm /bin/bash -c 'set -eu; mount --make-rprivate /' 2>/dev/null; then\n" +
 		"  exec unshare -nm /bin/bash -c " + shellescape.Quote(enterDirect) + "\n" +
