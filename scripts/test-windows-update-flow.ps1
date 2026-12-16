@@ -289,6 +289,103 @@ try {
             }
         }
     }
+    # A plan names its backup folder after its confirmation. A folder already
+    # under that name (a backup an unfinished recovery kept, or a replayed plan)
+    # must keep every byte; a transaction that never commits removes only the
+    # backup it made itself. The helper runs directly with a fixed plan.
+    Write-Host 'Running Windows update transaction: backup-collision'
+    $scenario = Join-Path $root 'backup-collision'
+    $target = Join-Path $scenario 'installed application'
+    $profile = Join-Path $scenario 'selected profile'
+    $hold = Join-Path $scenario 'parent hold'
+    $parent = $null
+    try {
+        Write-Text (Join-Path $profile 'fixture.json') (@{mode = 'backup-collision'; installer = $new.setup} | ConvertTo-Json)
+        Run-Installer $old.setup $target (Join-Path $profile 'initial-installer.json')
+        $originalHash = (Get-FileHash -LiteralPath (Join-Path $target 'NativeCage.exe')).Hash
+        $updates = Join-Path $profile 'updates'
+        $download = Join-Path $updates ('download-' + [guid]::NewGuid().ToString())
+        [IO.Directory]::CreateDirectory($download) | Out-Null
+        $archive = Join-Path $download 'NativeCage-setup.exe'
+        Copy-Item -LiteralPath $new.setup -Destination $archive
+        $digest = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        $publisher = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($certificate.PublicKey.ExportSubjectPublicKeyInfo()))
+        $helperPath = Join-Path $updates ('helper-' + [guid]::NewGuid().ToString() + '.exe')
+        Copy-Item -LiteralPath (Join-Path $target 'NativeCage.exe') -Destination $helperPath
+        # The plan's parent must be a live process of the installed launcher.
+        Write-Text (Join-Path $hold 'NativeCage.install-id') 'parent'
+        $parent = Start-Fixture (Join-Path $target 'NativeCage.exe') $profile @('--hold-directory', $hold)
+        $null = Wait-File (Join-Path $profile 'held.json')
+        $parentTicks = $parent.StartTime.ToUniversalTime().Ticks
+        function Start-Helper([string]$Confirmation) {
+            $start = [Diagnostics.ProcessStartInfo]::new($helperPath)
+            $start.ArgumentList.Add('--install-update')
+            $start.UseShellExecute = $false
+            $start.WorkingDirectory = $updates
+            $start.RedirectStandardInput = $true
+            $start.RedirectStandardOutput = $true
+            $start.Environment['NATIVECAGE_CONFIG'] = Join-Path $profile 'config.json'
+            $process = [Diagnostics.Process]::Start($start)
+            $plan = [ordered]@{
+                Archive = $archive; Digest = $digest; Version = '0.1.8'; Publisher = $publisher; Target = $target
+                ParentPid = $parent.Id; ParentStartTicks = $parentTicks; Confirmation = $Confirmation; UnsignedSource = $false
+            } | ConvertTo-Json -Compress
+            $process.StandardInput.WriteLine($plan)
+            $process.StandardInput.Flush()
+            return $process
+        }
+        # 1. Same name as an existing backup: refused, existing bytes unchanged.
+        $kept = [guid]::NewGuid().ToString()
+        $keptBackup = Join-Path $updates ('previous-' + $kept)
+        $keptFile = Join-Path $keptBackup 'NativeCage.exe'
+        [IO.Directory]::CreateDirectory($keptBackup) | Out-Null
+        $keptBytes = [Security.Cryptography.RandomNumberGenerator]::GetBytes(4096)
+        [IO.File]::WriteAllBytes($keptFile, $keptBytes)
+        $keptHash = (Get-FileHash -LiteralPath $keptFile).Hash
+        $helper = Start-Helper $kept
+        try {
+            $output = $helper.StandardOutput.ReadToEnd()
+            Check ($helper.WaitForExit(120000)) 'The helper did not finish after a backup name collision.'
+            Check ($helper.ExitCode -eq 1) "A backup name collision returned $($helper.ExitCode)."
+            Check ($output -notmatch 'READY') 'The helper prepared an update over an existing backup.'
+        } finally { $helper.Dispose() }
+        $collision = Wait-File (Join-Path $updates 'last-result.json')
+        # The cancelled run below reaches READY with the same plan, so this run
+        # stopped at the backup name and not at an earlier check.
+        Check (!$collision.success) "Unexpected collision result: $($collision.message)"
+        Check ((Test-Path -LiteralPath $keptFile -PathType Leaf) -and (Get-FileHash -LiteralPath $keptFile).Hash -eq $keptHash) 'A refused update removed or changed the existing backup.'
+        Check (@(Get-ChildItem -LiteralPath $keptBackup -Force).Count -eq 1) 'A refused update wrote into the existing backup.'
+        # 2. Prepared, then cancelled before COMMIT: only its own backup goes.
+        Remove-Item -LiteralPath (Join-Path $updates 'last-result.json')
+        $cancelled = [guid]::NewGuid().ToString()
+        $helper = Start-Helper $cancelled
+        try {
+            Check ($helper.StandardOutput.ReadLine() -eq 'READY') 'The helper did not prepare the cancelled update.'
+            Check (Test-Path -LiteralPath (Join-Path $updates ('previous-' + $cancelled)) -PathType Container) 'The prepared update made no backup.'
+            $helper.StandardInput.Close()
+            Check ($helper.WaitForExit(120000)) 'The helper did not finish after cancellation.'
+            Check ($helper.ExitCode -eq 1) "A cancelled update returned $($helper.ExitCode)."
+        } finally { $helper.Dispose() }
+        Check (!(Test-Path -LiteralPath (Join-Path $updates ('previous-' + $cancelled)))) 'A cancelled update left its own backup behind.'
+        Check ((Get-FileHash -LiteralPath $keptFile).Hash -eq $keptHash) 'A cancelled update changed another backup.'
+        Check ((Get-FileHash -LiteralPath (Join-Path $target 'NativeCage.exe')).Hash -eq $originalHash) 'A refused or cancelled update changed the installed program.'
+        Check (!(Test-Path -LiteralPath ($target + '.cage-installation.json'))) 'A refused or cancelled update left a recovery receipt.'
+        Check (!(Test-Path -LiteralPath (Join-Path $profile 'handoff-0.1.7.json'))) 'A refused or cancelled update stopped the environment.'
+        $results += @{scenario = 'backup-collision'; passed = $true; existingBackupPreserved = $true}
+        Write-Host 'PASS: complete Windows update transaction (backup-collision).'
+    } catch {
+        $results += @{scenario = 'backup-collision'; passed = $false; error = $_.Exception.Message}
+        throw
+    } finally {
+        Write-Text (Join-Path $profile 'release.json') '{}'
+        if ($parent) {
+            try { if (!$parent.WaitForExit(10000)) { $parent.Kill($true); $parent.WaitForExit() } } finally { $parent.Dispose() }
+        }
+        if (Test-Path $registration) {
+            Check ((Get-ItemProperty $registration).InstallLocation -eq $target) 'Fixture registration changed owner; retained for inspection.'
+            Remove-Item -LiteralPath $registration -Recurse
+        }
+    }
     $passed = $true
 } finally {
     @{success = $passed; scenarios = $results; transport = 'local fixture'; readiness = 'headless acknowledgement'} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $reportPath

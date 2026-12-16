@@ -285,6 +285,11 @@ try
         using var runningChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "resources", "ncage.exe"), "smoke-wait", runningRelease))!;
         try
         {
+            // Rollback stops only this Windows account's processes in this
+            // session. A system service stands in for another account here.
+            Check(UpdateRecovery.OwnedByCurrentUser(runningApp), "rollback did not recognise this account's own App");
+            foreach (var service in System.Diagnostics.Process.GetProcessesByName("services"))
+                using (service) Check(!UpdateRecovery.OwnedByCurrentUser(service), "rollback treated another account's process as its own");
             Check(!await UpdateRecovery.StopInstalledApps(backup), "rollback stopped an App of another installation");
             Check(!runningApp.HasExited, "another installation's App exited");
             Check(await UpdateRecovery.StopInstalledApps(running), "rollback left the candidate App running");
