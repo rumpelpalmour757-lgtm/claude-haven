@@ -1,0 +1,41 @@
+package workbench
+
+// R3 independent test helper v2 (test branch only, not business code), for
+// versions with account confinement (8b503ff and later). Prints the exact
+// commands that routeSelected (an account with its own exit) and
+// confinedAccountCommand (an account on the shared network) build, with the
+// real confinement scope, so a real-namespace harness can run them unchanged.
+// Run: R3_WRAP_ID=<routed id> R3_WRAP_SHARED_ID=<shared id> R3_WRAP_CMD=R3SENTINEL \
+//      R3_WRAP_OUT=<file> R3_WRAP_SHARED_OUT=<file> go test -run TestR3LinksDumpConfinedCommands ./internal/workbench/
+
+import (
+	"os"
+	"testing"
+)
+
+func TestR3LinksDumpConfinedCommands(t *testing.T) {
+	id, shared, command := os.Getenv("R3_WRAP_ID"), os.Getenv("R3_WRAP_SHARED_ID"), os.Getenv("R3_WRAP_CMD")
+	out, sharedOut := os.Getenv("R3_WRAP_OUT"), os.Getenv("R3_WRAP_SHARED_OUT")
+	if id == "" || out == "" || shared == "" || sharedOut == "" {
+		t.Skip("R3_WRAP_* not set")
+	}
+	// Routed: the same string routeSelected returns, without the optional timezone setup.
+	scope, err := claudeAccount{ID: id}.confinement()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opener := "/usr/local/lib/account-routes/" + id + "/open"
+	routed := wrapAccountNamespace("ip netns exec net-"+id+" unshare -m", "", "export ACCOUNT_BROWSER="+opener+" BROWSER="+opener+"; "+command, scope)
+	// Shared network: routeAccountCommand adds LOGIN_OWNER for an account with a
+	// Source, then calls confinedAccountCommand.
+	plain, err := confinedAccountCommand(claudeAccount{ID: shared}, "export LOGIN_OWNER="+shared+"; "+command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, []byte(routed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sharedOut, []byte(plain), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
