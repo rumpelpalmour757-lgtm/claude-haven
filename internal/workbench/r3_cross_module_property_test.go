@@ -29,7 +29,9 @@ package workbench
 //   HAVEN_R3_X_SEED     first seed (default 20261800)
 //   HAVEN_R3_X_RUNS     seeds (default 1000)
 //   HAVEN_R3_X_STEPS    steps per seed (default 40)
-//   HAVEN_R3_X_DIR      directory for samples (JSON, one per finding class and seed)
+//   HAVEN_R3_X_DIR      directory for samples (JSON, one per finding class and seed,
+//                       first 5 seeds per class) and <class>-seeds.txt with every
+//                       failing seed of the class
 //   HAVEN_R3_X_VERSION  commit under test, copied into samples
 //   HAVEN_R3_X_ONLY     run only this seed
 
@@ -1225,6 +1227,7 @@ func TestR3CrossModuleProperty(t *testing.T) {
 	clear(xLaunchTally)
 	counts := map[string]int{}
 	firstSeeds := map[string][]int64{}
+	allSeeds := map[string][]int64{}
 	examples := map[string]string{}
 	stopped := false
 	for _, seed := range seeds {
@@ -1249,6 +1252,7 @@ func TestR3CrossModuleProperty(t *testing.T) {
 		}
 		for class := range classes {
 			counts[class]++
+			allSeeds[class] = append(allSeeds[class], seed)
 			if len(firstSeeds[class]) < 20 {
 				firstSeeds[class] = append(firstSeeds[class], seed)
 			}
@@ -1278,6 +1282,19 @@ func TestR3CrossModuleProperty(t *testing.T) {
 	}
 	if len(classes) == 0 {
 		t.Logf("no findings")
+	}
+	if dir != "" {
+		// Every failing seed of every class, one per line, so that no seed
+		// is lost beyond the first 20 in the log and the first 5 samples.
+		for _, class := range classes {
+			var b strings.Builder
+			for _, seed := range allSeeds[class] {
+				fmt.Fprintf(&b, "%d\n", seed)
+			}
+			if err := os.MkdirAll(dir, 0o755); err == nil {
+				_ = os.WriteFile(filepath.Join(dir, xClassFile(class)+"-seeds.txt"), []byte(b.String()), 0o644)
+			}
+		}
 	}
 	for _, class := range classes {
 		t.Logf("SUMMARY class=%s seeds=%d first=%v example=%s", xClassFile(class), counts[class], firstSeeds[class], examples[class])
