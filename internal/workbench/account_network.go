@@ -524,11 +524,24 @@ fi
 unset environment account_environment`
 }
 
+// Each of these reaches a service that resolves names or starts programs
+// outside the account's network namespace: the host resolvers, the system and
+// user buses, the user's service manager and container engines. The browser
+// sockets of every account's route stay out of reach as well; nothing inside a
+// namespace uses them.
 const accountNamespaceMaskSockets = `set -eu
 mount --make-rprivate /
-for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket; do
+for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket \
+    /run/docker.sock /var/run/docker.sock /run/podman/podman.sock; do
   if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
-done`
+done
+if [ -n "${SUDO_UID:-}" ]; then
+  for endpoint in "/run/user/$SUDO_UID/bus" "/run/user/$SUDO_UID/systemd/private" \
+      "/run/user/$SUDO_UID/docker.sock" "/run/user/$SUDO_UID/podman/podman.sock"; do
+    if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
+  done
+fi
+if [ -d /run/account-routes ]; then mount -t tmpfs -o mode=0755,size=16k tmpfs /run/account-routes; fi`
 
 const accountNamespaceRunPayload = `script=$ROUTE_COMMAND; unset ROUTE_COMMAND SUDO_COMMAND SUDO_UID SUDO_GID SUDO_USER; exec /bin/bash -c "$script"`
 
@@ -540,7 +553,9 @@ func wrapAccountNamespace(namespace, setup, command string) string {
 	if setup != "" {
 		setup += "\n"
 	}
-	enter := accountNamespaceMaskSockets + "\n" + setup + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups /bin/bash -c '` + accountNamespaceRunPayload + `'`
+	// no-new-privs keeps sudo and setuid programs from leaving the namespace
+	// again, as NoNewPrivileges already does for account desktops.
+	enter := accountNamespaceMaskSockets + "\n" + setup + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
 	return "exec env ROUTE_COMMAND=" + shellescape.Quote(command) + " sudo -n --preserve-env=ROUTE_COMMAND,HOME,USER,LOGNAME,TERM " + namespace + " /bin/bash -c " + shellescape.Quote(enter)
 }
 
