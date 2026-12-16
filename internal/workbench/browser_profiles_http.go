@@ -75,6 +75,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			view.CookieCount = rt.CookieCount
 			view.CookieSaveError = rt.CookieSaveError
 			view.SessionOverrideError = rt.SessionOverrideError
+			view.NavigationError = rt.NavigationError
 			view.DroppedPartitionedCookies = rt.DroppedPartitionedCookies
 			view.DownloadsIsolated = rt.DownloadsIsolated
 			view.DownloadsDenied = rt.DownloadsDenied

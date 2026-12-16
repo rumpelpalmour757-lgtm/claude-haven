@@ -15,7 +15,7 @@ function createMockCDP() {
   const contextCookies = new Map();
   const liveTargets = new Map(); // targetId -> browserContextId
   // Mutable fault switches for failure-simulation tests.
-  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false };
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false };
   const cdp = async (method, params = {}, sessionId) => {
     calls.push({ method, params, sessionId });
     if (method === "Target.createBrowserContext") {
@@ -42,6 +42,9 @@ function createMockCDP() {
           type: "page",
         })),
       };
+    }
+    if (method === "Page.navigate" && faults.navigateErrorText) {
+      return { errorText: "net::ERR_NAME_NOT_RESOLVED" };
     }
     if (method === "Emulation.setTimezoneOverride" && faults.timezoneOverride) {
       throw new Error("setTimezoneOverride failed (simulated)");
@@ -641,6 +644,36 @@ test("reuse pruning a silently dead tab also clears its stale region override er
     assert.equal(reused.session_override_error, "");
     assert.equal(browser.list(null, "").find((item) => item.id === PROFILE_A).session_override_error, "");
     await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("startup navigation failure (Page.navigate errorText) is surfaced instead of reporting a clean open", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 50 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = { id: PROFILE_A, startup_urls: ["https://example.com/"] };
+    // CDP resolves Page.navigate with errorText when the page fails to
+    // load (dead route proxy, DNS failure): the tab sits on an error page,
+    // so open/list must say so instead of reporting a clean success.
+    faults.navigateErrorText = true;
+    const opened = await browser.open(spec, activate);
+    assert.equal(opened.running, true);
+    assert.match(opened.navigation_error || "", /启动页面未能打开/);
+    assert.match(opened.navigation_error || "", /ERR_NAME_NOT_RESOLVED/);
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.match(listed.navigation_error || "", /启动页面未能打开/);
+    // The live window is kept for the user to retry from; reuse still
+    // reports the failed startup page rather than clearing it silently.
+    const reused = await browser.open(spec, activate);
+    assert.equal(reused.reused, true);
+    assert.match(reused.navigation_error || "", /启动页面未能打开/);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.list(null, "").some((item) => item.id === PROFILE_A), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

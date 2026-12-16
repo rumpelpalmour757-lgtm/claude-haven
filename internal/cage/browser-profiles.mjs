@@ -170,6 +170,10 @@ export class ProfileBrowser {
     return entry.overrideErrors?.values().next().value || "";
   }
 
+  navigationError(entry) {
+    return entry.navigationErrors?.values().next().value || "";
+  }
+
   async applySession(targetId, sessionId) {
     const entry = this.targets.get(targetId);
     if (!entry) return;
@@ -241,6 +245,7 @@ export class ProfileBrowser {
         cookie_count: entry.cookieCount || 0,
         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
         session_override_error: this.sessionOverrideError(entry),
+        navigation_error: this.navigationError(entry),
         dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
         downloads_isolated: entry.downloadsIsolated,
         downloads_denied: Boolean(entry.downloadsDenied),
@@ -268,6 +273,7 @@ export class ProfileBrowser {
         cookie_count: 0,
         cookie_save_error: error,
         session_override_error: "",
+        navigation_error: "",
         dropped_partitioned_cookies: 0,
         downloads_isolated: undefined,
         downloads_denied: false,
@@ -344,6 +350,7 @@ export class ProfileBrowser {
               // cleared this tab's override error; drop it with the tab or
               // the stale warning sticks even after a successful replay.
               existing.overrideErrors.delete(targetId);
+              existing.navigationErrors.delete(targetId);
               if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
             }
           }
@@ -368,6 +375,7 @@ export class ProfileBrowser {
           route_id: existing.route,
           cookie_save_error: existing.cookieSaveError || "",
           session_override_error: this.sessionOverrideError(existing),
+          navigation_error: this.navigationError(existing),
           dropped_partitioned_cookies: existing.droppedPartitionedCookies || 0,
           downloads_isolated: existing.downloadsIsolated,
           downloads_denied: Boolean(existing.downloadsDenied),
@@ -467,6 +475,7 @@ export class ProfileBrowser {
         cookieCount: restored.length,
         cookieSaveError: "",
         overrideErrors: new Map(),
+        navigationErrors: new Map(),
         droppedPartitionedCookies: 0,
         downloadsIsolated,
         downloadsDenied,
@@ -502,7 +511,7 @@ export class ProfileBrowser {
         });
         await this.applySession(targetId, sessionId);
         stage = "navigate";
-        await this.navigate(urls[i], sessionId);
+        await this.navigate(urls[i], sessionId, entry, targetId);
       }
 
       return {
@@ -514,6 +523,7 @@ export class ProfileBrowser {
         cookie_count: entry.cookieCount,
         cookie_save_error: entry.cookieSaveError || "",
         session_override_error: this.sessionOverrideError(entry),
+        navigation_error: this.navigationError(entry),
         downloads_isolated: downloadsIsolated,
         downloads_denied: downloadsDenied,
       };
@@ -531,12 +541,26 @@ export class ProfileBrowser {
     }
   }
 
-  async navigate(url, sessionId) {
+  async navigate(url, sessionId, entry, targetId) {
     const navigation = Promise.resolve(this.cdp("Page.navigate", { url }, sessionId, this.navigateTimeout));
+    // Page.navigate resolves with errorText when the page itself fails to
+    // load (dead route proxy, DNS failure): the tab sits on an error page
+    // while open() would otherwise report a clean success. Record it per
+    // tab and surface it in open()/list(), keeping the live window for the
+    // user to retry from. Only record against a tab still tracked, so a
+    // failure landing after the tab closed leaves no stale warning.
+    const record = (detail) => {
+      if (!entry?.targets.has(targetId)) return;
+      entry.navigationErrors.set(
+        targetId,
+        `启动页面未能打开${detail ? `（${detail}）` : ""}，请检查网络或出口后重试`,
+      );
+    };
     let deferred = false;
     let waitTimer;
+    let result;
     try {
-      await Promise.race([
+      result = await Promise.race([
         navigation,
         new Promise((resolve) => {
           waitTimer = setTimeout(() => {
@@ -550,9 +574,17 @@ export class ProfileBrowser {
       clearTimeout(waitTimer);
     }
     if (deferred) {
-      void navigation.catch((error) => {
-        console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
-      });
+      void navigation.then(
+        (late) => {
+          if (late?.errorText) record(String(late.errorText).slice(0, 120));
+        },
+        (error) => {
+          console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
+          record("");
+        },
+      );
+    } else if (result?.errorText) {
+      record(String(result.errorText).slice(0, 120));
     }
   }
 
@@ -591,6 +623,7 @@ export class ProfileBrowser {
       this.targets.delete(targetId);
       entry.targets.delete(targetId);
       entry.overrideErrors.delete(targetId);
+      entry.navigationErrors.delete(targetId);
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
       } else {

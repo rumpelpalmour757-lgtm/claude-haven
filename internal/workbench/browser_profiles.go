@@ -146,7 +146,9 @@ type guestProfileRuntime struct {
 	CookieCount int      `json:"cookie_count,omitempty"`
 	// SessionOverrideError is set when a timezone/locale/viewport override
 	// was rejected for a running tab, so the configured region is not in
-	// effect there; CookieSaveError is set when persisting cookies failed
+	// effect there; NavigationError is set when a startup page failed to
+	// load (Page.navigate errorText) and its tab sits on an error page;
+	// CookieSaveError is set when persisting cookies failed
 	// in the guest;
 	// DroppedPartitionedCookies counts opaque-partition cookies that cannot
 	// be restored after restart; DownloadsIsolated is false when the
@@ -156,6 +158,7 @@ type guestProfileRuntime struct {
 	// deny cannot be enforced).
 	CookieSaveError           string `json:"cookie_save_error,omitempty"`
 	SessionOverrideError      string `json:"session_override_error,omitempty"`
+	NavigationError           string `json:"navigation_error,omitempty"`
 	DroppedPartitionedCookies int    `json:"dropped_partitioned_cookies,omitempty"`
 	DownloadsIsolated         *bool  `json:"downloads_isolated,omitempty"`
 	DownloadsDenied           *bool  `json:"downloads_denied,omitempty"`
@@ -186,6 +189,7 @@ type browserProfileView struct {
 	// See guestProfileRuntime for the meaning of these three fields.
 	CookieSaveError           string                      `json:"cookie_save_error,omitempty"`
 	SessionOverrideError      string                      `json:"session_override_error,omitempty"`
+	NavigationError           string                      `json:"navigation_error,omitempty"`
 	DroppedPartitionedCookies int                         `json:"dropped_partitioned_cookies,omitempty"`
 	DownloadsIsolated         *bool                       `json:"downloads_isolated,omitempty"`
 	DownloadsDenied           *bool                       `json:"downloads_denied,omitempty"`
