@@ -194,6 +194,26 @@ try {
         $stages = @(Get-ChildItem -LiteralPath $scenario -Force)
         Check ($stages.Count -eq 1 -and $stages[0].Name -match '^[a-f0-9]{32}$') 'Stage name was not unique.'
         Assert-PrivateDirectory $stages[0].FullName
+
+        # Reproduce the native helper host with unusable ACL cmdlets. Check
+        # both directories with the unmodified outer host, as NSIS would see them.
+        $entry = Join-Path $root 'helper-without-acl.ps1'
+        Write-File $entry @'
+param([string]$Helper, [string]$Operation, [string]$Target, [string]$Source)
+$ErrorActionPreference = 'Stop'
+function global:Get-Acl { throw 'Get-Acl is unavailable in this helper fixture.' }
+function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.' }
+& $Helper -Operation $Operation -Target $Target -Source $Source
+'@
+        [IO.Directory]::CreateDirectory($install) | Out-Null
+        $leaf = & $HelperShell -NoProfile -File $entry $helper create-stage $install
+        Check ($LASTEXITCODE -eq 0 -and $leaf -is [string] -and $leaf -cmatch '^[a-f0-9]{32}$') 'NSIS expects only a stage name on stdout.'
+        $stage = Join-Path $scenario $leaf
+        Assert-PrivateDirectory $stage
+        Write-File (Join-Path $stage 'payload.txt') 'fixture'
+        & $HelperShell -NoProfile -File $entry $helper attach $install $stage
+        Check ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $install 'payload.txt'))) 'Could not attach into a kept empty directory.'
+        Assert-PrivateDirectory $install
     }
     # A new install has no backup path or existing ownership manifest.
     $scenario = Join-Path $root 'first-install'

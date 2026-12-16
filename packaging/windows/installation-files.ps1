@@ -48,13 +48,22 @@ if ($Operation -eq 'lock-key') {
 $manifestName = 'NativeCage.install-files.json'
 $identityName = 'NativeCage.install-id'
 
+# NSIS runs the 32-bit Windows PowerShell host. Read directory security
+# directly, without depending on the host's ACL cmdlets or resolving names.
+function Get-InstallDirectoryAcl([string]$Path) {
+    $directory = [IO.DirectoryInfo]::new($Path)
+    $sections = [Security.AccessControl.AccessControlSections]'Owner,Access'
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { return $directory.GetAccessControl($sections) }
+    return [IO.FileSystemAclExtensions]::GetAccessControl($directory, $sections)
+}
+
 # Installation is per user. Never take ownership of another user's app or
 # accept a link in place of an application, staging or rollback directory.
 function Assert-InstallOwner([string]$Path) {
     if ($env:OS -ne 'Windows_NT') { return }
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '请选择实际的本地程序目录。' }
-    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier])
+    $owner = (Get-InstallDirectoryAcl $item.FullName).GetOwner([Security.Principal.SecurityIdentifier])
     if ($owner.Value -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { throw '该目录属于其他 Windows 用户。请使用原账号升级或为当前用户选择其他空目录。' }
 }
 
@@ -77,7 +86,7 @@ function New-PrivateInstallDirectory([string]$Path) {
     if ($PSVersionTable.PSEdition -eq 'Desktop') { [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null }
     else { [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Path), $acl) | Out-Null }
     Assert-InstallOwner $Path
-    $actual = Get-Acl -LiteralPath $Path
+    $actual = Get-InstallDirectoryAcl $Path
     $expected = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')
     $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
     if (!$actual.AreAccessRulesProtected -or $rules.Count -ne $expected.Count -or
@@ -286,7 +295,10 @@ function Move-TopLevel([string]$From, [string]$To, [string[]]$Keep, [switch]$Rem
         # A user-selected empty folder can be held open, preventing the
         # installer's rename. Do not change ACLs on an existing data tree.
         if (!@(Get-ChildItem -LiteralPath $To -Force).Count) {
-            Set-Acl -LiteralPath $To -AclObject (New-InstallAcl)
+            $directory = [IO.DirectoryInfo]::new($To)
+            $acl = New-InstallAcl
+            if ($PSVersionTable.PSEdition -eq 'Desktop') { $directory.SetAccessControl($acl) }
+            else { [IO.FileSystemAclExtensions]::SetAccessControl($directory, $acl) }
         }
     }
     $moved = [Collections.Generic.List[string]]::new()
