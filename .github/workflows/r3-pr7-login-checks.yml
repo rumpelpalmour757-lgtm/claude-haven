@@ -24,6 +24,8 @@
 # the allow-path checks (first setup, normal login and re-binding must
 # still start, and the new-task and new-terminal entries must agree). The
 # marker [p0-noid-all] runs the same set on the two macOS runners as well.
+# The marker [p0-noid-macos] runs the same set on the two macOS runners only,
+# for a version whose Linux and Windows results are already in.
 # Nothing is removed from the other modes.
 # Each commit has its own concurrency group: a push never cancels the
 # jobs of an earlier commit that are still queued.
@@ -41,9 +43,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((startsWith(github.event.head_commit.message, '[full suite]') || startsWith(github.event.head_commit.message, '[p0-noid-all]')) && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[macos]') && '["macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[cross-module]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[no-identity]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]')))) }}
+        os: ${{ fromJSON((startsWith(github.event.head_commit.message, '[full suite]') || startsWith(github.event.head_commit.message, '[p0-noid-all]')) && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || ((startsWith(github.event.head_commit.message, '[macos]') || startsWith(github.event.head_commit.message, '[p0-noid-macos]')) && '["macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[cross-module]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[no-identity]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]')))) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ (startsWith(github.event.head_commit.message, '[p0-noid]') || startsWith(github.event.head_commit.message, '[p0-noid-all]')) && 60 || 40 }}
+    timeout-minutes: ${{ (startsWith(github.event.head_commit.message, '[p0-noid]') || startsWith(github.event.head_commit.message, '[p0-noid-all]') || startsWith(github.event.head_commit.message, '[p0-noid-macos]')) && 60 || 40 }}
     defaults:
       run:
         shell: bash
@@ -52,7 +54,7 @@ jobs:
       FULL: ${{ startsWith(github.event.head_commit.message, '[full suite]') }}
       XMOD: ${{ startsWith(github.event.head_commit.message, '[cross-module]') }}
       NOID: ${{ startsWith(github.event.head_commit.message, '[no-identity]') }}
-      P0: ${{ startsWith(github.event.head_commit.message, '[p0-noid]') || startsWith(github.event.head_commit.message, '[p0-noid-all]') }}
+      P0: ${{ startsWith(github.event.head_commit.message, '[p0-noid]') || startsWith(github.event.head_commit.message, '[p0-noid-all]') || startsWith(github.event.head_commit.message, '[p0-noid-macos]') }}
     steps:
       - uses: actions/checkout@v4
         with:
