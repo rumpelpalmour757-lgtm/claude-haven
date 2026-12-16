@@ -6,7 +6,7 @@
 # 20261300 with their real-conflict controls, and the guest launcher check,
 # on Linux and Windows. The full suite (deterministic reproduction, 500-seed
 # property tests and race pass on four runners) runs only when the commit
-# message contains [full suite], so a push does not start the same suite
+# message starts with [full suite], so a push does not start the same suite
 # again. Each commit has its own concurrency group: a push never cancels the
 # jobs of an earlier commit that are still queued.
 name: R3 #7 login check tests (test only)
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(contains(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]') }}
+        os: ${{ fromJSON(startsWith(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -31,7 +31,7 @@ jobs:
         shell: bash
     env:
       HAVEN_R3_PR7_VERSION: ${{ github.sha }}
-      FULL: ${{ contains(github.event.head_commit.message, '[full suite]') }}
+      FULL: ${{ startsWith(github.event.head_commit.message, '[full suite]') }}
     steps:
       - uses: actions/checkout@v4
         with:
