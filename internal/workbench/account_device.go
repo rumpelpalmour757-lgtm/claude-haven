@@ -181,13 +181,13 @@ func (a *localAccount) lockAccessWithCleanup(logout bool, trustedDevicesDir stri
 	a.record = &record
 	a.lockHeld()
 	if err := writePrivate(a.path, record); err != nil {
-		a.lockSaveWarning = "当前账户已锁定，但未能保存锁定状态。重启 Cage 后可能需要再锁定一次"
+		a.lockSaveState = lockUnsaved
 		if logout {
-			a.lockSaveWarning = "当前账户已锁定，但未能保存退出状态。重启后快捷登录可能仍有效，请检查存储后重新登录并退出"
+			a.lockSaveState = logoutUnsaved
 		}
-		return errors.New(a.lockSaveWarning)
+		return errors.New(lockSaveWarnings[a.lockSaveState])
 	}
-	a.lockSaveWarning = ""
+	a.lockSaveState = ""
 	if logout && trustedDevicesDir != "" {
 		for _, id := range staleTrusted {
 			if validTrustedID(id) && id != "" {

@@ -74,10 +74,25 @@ type localAccount struct {
 	epoch          context.Context
 	cancel         context.CancelFunc
 	nextAttempt    time.Time
-	// Set when a lock or logout took effect in this process but its saved
-	// state could not be written. Reported by every status read until the
-	// account is opened again or a later lock is saved.
-	lockSaveWarning string
+	// lockUnsaved or logoutUnsaved when a lock or logout took effect in this
+	// process but its saved state could not be written. Reported by every
+	// status read until the account is opened again or a later lock is saved.
+	lockSaveState string
+}
+
+// Codes of accountView.LockSaveState. Every status of an existing account
+// carries one, so the UI can tell this controller, whose status decides
+// whether a lock save warning still holds, from an older one, and show its
+// own translated notice for the code.
+const (
+	lockSaved     = "ok"
+	lockUnsaved   = "lock_unsaved"
+	logoutUnsaved = "logout_unsaved"
+)
+
+var lockSaveWarnings = map[string]string{
+	lockUnsaved:   "当前账户已锁定，但未能保存锁定状态。重启 Cage 后可能需要再锁定一次",
+	logoutUnsaved: "当前账户已锁定，但未能保存退出状态。重启后快捷登录可能仍有效，请检查存储后重新登录并退出",
 }
 
 type accountView struct {
@@ -96,6 +111,7 @@ type accountView struct {
 	LegacyKeyMigrationPending  bool              `json:"legacy_key_migration_pending,omitempty"`
 	LegacyKeyWarning           string            `json:"legacy_key_warning,omitempty"`
 	LockSaveWarning            string            `json:"lock_save_warning,omitempty"`
+	LockSaveState              string            `json:"lock_save_state,omitempty"`
 }
 
 func loadLocalAccount(profile string) (*localAccount, error) {
@@ -214,8 +230,10 @@ func (a *localAccount) viewFor(desktop bool) accountView {
 		v.TrustedLocal = a.record.TrustedDevice != ""
 		v.TrustedLogin = a.record.TrustedUnlock != nil
 		v.RequireAuthentication = a.record.RequireAuthentication
-		if !v.Unlocked {
-			v.LockSaveWarning = a.lockSaveWarning
+		v.LockSaveState = lockSaved
+		if !v.Unlocked && a.lockSaveState != "" {
+			v.LockSaveState = a.lockSaveState
+			v.LockSaveWarning = lockSaveWarnings[a.lockSaveState]
 		}
 		v.Devices = make(map[string]string)
 		for kind, device := range a.record.Devices {
@@ -310,7 +328,7 @@ func (a *localAccount) setKey(key []byte) {
 	}
 	clear(a.key)
 	a.key = key
-	a.lockSaveWarning = ""
+	a.lockSaveState = ""
 	a.trustedSession = false
 	a.vaultLease = randomToken()
 	a.epoch, a.cancel = context.WithCancel(context.Background())

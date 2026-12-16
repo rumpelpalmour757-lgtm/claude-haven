@@ -91,16 +91,25 @@ const logoutFailedNotice = "退出未完成，请核对账户和后台任务状�
 export const staleRecoveryNotice = "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。";
 export const staleResetNotice = "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。";
 // A lock or logout that took effect may still not have been saved, so a
-// restart can bring back an open account or a working quick login. The lock
-// screen keeps saying so for the account it was started for until that
-// account is open again. The controller's own warning, which survives a page
-// reload, takes precedence.
+// restart can bring back an open account or a working quick login. A failed
+// request may also not have reached the controller at all, so these notices
+// only say the lock or logout was not confirmed as saved, never that saving
+// failed. The lock screen keeps saying so for the account the request was
+// started for until that account is open again or, with a controller that
+// reports lock_save_state, a status read begun after the request reports the
+// lock as saved.
 export const lockSaveNotice = "本次锁定未能确认保存。重启 Cage 后请检查账户是否仍为锁定状态，必要时再锁定一次。";
 export const logoutSaveNotice = "本次退出未能确认保存。重启 Cage 后快捷登录可能仍有效，请检查账户状态，必要时重新登录并退出。";
 const savesLock = (action) => action === "lock" || action === "logout";
+// The controller's lock save state (internal/workbench/account_store.go),
+// which survives a page reload, is shown as the matching translated notice.
+const lockSaveStates = { lock_unsaved: lockSaveNotice, logout_unsaved: logoutSaveNotice };
 export const visibleLockNotice = (notice, account) => {
   if (!account || account.unlocked) return null;
-  if (account.lock_save_warning) return account.lock_save_warning;
+  const reported = lockSaveStates[account.lock_save_state];
+  if (reported) return reported;
+  // Warning text without a code is shown as sent.
+  if (account.lock_save_warning && !account.lock_save_state) return account.lock_save_warning;
   if (!notice || notice.binding !== account.device_binding) return null;
   return notice.action === "logout" ? logoutSaveNotice : lockSaveNotice;
 };
@@ -136,9 +145,14 @@ export function createAccountController({
   };
   // Only the account a notice belongs to being open again ends it.
   const endLockNotice = (binding) => setLockNotice((notice) => (notice && notice.binding === binding ? null : notice));
+  // Only statuses the provider applies get here: reads begun after every
+  // lock request ended, and replies of writes still current. A status that
+  // carries lock_save_state comes from a controller that tracks lock saves,
+  // so it decides for its account; without the field (an older controller)
+  // only the account being open again ends a notice.
   const apply = (view) => {
     if (observeStatus(state, view)) invalidate();
-    if (view?.unlocked) endLockNotice(view.device_binding ?? "");
+    if (view?.unlocked || view?.lock_save_state === "ok") endLockNotice(view.device_binding ?? "");
     setAccount(view);
   };
   // Shows a pending key once a status read begun after its reply finds the
@@ -184,8 +198,11 @@ export function createAccountController({
     invalidate();
     setAccount((value) => value && { ...value, unlocked: false });
   };
-  // Wraps a lock or logout request: a failure records a warning for the
+  // Wraps a lock or logout request: a failure records a notice for the
   // account the request was started for, before any status read can run.
+  // Any failure does, as the lock may have taken effect even when the reply
+  // was lost; the notice says only that the lock was not confirmed as saved,
+  // and a later status from a controller that tracks lock saves decides.
   const noteSave = (action, request) => {
     const binding = state.binding;
     return async () => {
