@@ -8,7 +8,11 @@
 # property tests and race pass on four runners) runs only when the commit
 # message starts with [full suite], so a push does not start the same suite
 # again. A commit message that starts with [macos] runs only the replays and
-# their controls, on the two macOS runners. Each commit has its own concurrency group: a push never cancels the
+# their controls, on the two macOS runners. A commit message that starts
+# with [cross-module] runs only the cross-module random-order property test
+# (1000 seeds), its detector self-check and the R3-7d reconnect check, on
+# Linux, Windows and Intel macOS; the [full suite] marker runs them too.
+# Each commit has its own concurrency group: a push never cancels the
 # jobs of an earlier commit that are still queued.
 name: R3 #7 login check tests (test only)
 on:
@@ -24,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(startsWith(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[macos]') && '["macos-15","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]')) }}
+        os: ${{ fromJSON(startsWith(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[macos]') && '["macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[cross-module]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]'))) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -33,6 +37,7 @@ jobs:
     env:
       HAVEN_R3_PR7_VERSION: ${{ github.sha }}
       FULL: ${{ startsWith(github.event.head_commit.message, '[full suite]') }}
+      XMOD: ${{ startsWith(github.event.head_commit.message, '[cross-module]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,18 +58,19 @@ jobs:
           mkdir -p internal/workbench/web
           [ -e internal/workbench/web/index.html ] || printf '<!doctype html><title>test stub</title>\n' > internal/workbench/web/index.html
       - name: Fixed-order replays of seeds 20261662, 20261217, 20261300 and their real-conflict controls
+        if: ${{ env.XMOD != 'true' }}
         run: |
           set -o pipefail
           go test ./internal/workbench/ -run '^TestR3Seed' -count=1 -v 2>&1 | tee "$LOGS/seeds.log"
       - name: Same replays, 20 rounds
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.XMOD != 'true' }}
         env:
           HAVEN_R3_PR7_FAILURE_DIR: ''
         run: |
           set -o pipefail
           go test ./internal/workbench/ -run '^TestR3Seed(Replay|ReplayControl)$' -count=20 2>&1 | tee "$LOGS/seeds-repeat.log"
       - name: Same replays under the race detector, three rounds
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && env.XMOD != 'true' && runner.os != 'Windows' }}
         env:
           HAVEN_R3_PR7_FAILURE_DIR: ''
         run: |
@@ -72,7 +78,7 @@ jobs:
           go test -race ./internal/workbench/ -run '^TestR3Seed(Replay|ReplayControl)$' -count=3 2>&1 | tee "$LOGS/seeds-race.log"
           ! grep -q 'WARNING: DATA RACE' "$LOGS/seeds-race.log"
       - name: Guest launcher with a hand-over to A while the login holds B (seed 20261217)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && env.XMOD != 'true' && runner.os == 'Linux' }}
         run: |
           set -o pipefail
           python3 -I internal/cage/r3-stale-login-launch.test.py -v 2>&1 | tee "$LOGS/launcher.log"
@@ -92,16 +98,33 @@ jobs:
         if: ${{ !cancelled() && env.FULL == 'true' && runner.os != 'Windows' }}
         env:
           HAVEN_R3_PR7_RUNS: '100'
+          HAVEN_R3_X_RUNS: '200'
           HAVEN_R3_PR7_FAILURE_DIR: ''
         run: |
           set -o pipefail
           go test -race ./internal/workbench/ -run '^TestR3' -count=3 -timeout 30m 2>&1 | tee "$LOGS/race.log"
           ! grep -q 'WARNING: DATA RACE' "$LOGS/race.log"
+      - name: Cross-module random-order property test (1000 seeds), detector self-check, R3-7d reconnect check
+        if: ${{ !cancelled() && (env.XMOD == 'true' || env.FULL == 'true') }}
+        env:
+          HAVEN_R3_X_RUNS: '1000'
+        run: |
+          set -o pipefail
+          HAVEN_R3_X_DIR="$LOGS/xmod-samples" HAVEN_R3_X_VERSION="test commit $(git rev-parse HEAD)" \
+            go test ./internal/workbench/ -run '^(TestR3CrossModuleDetectors|TestR3CrossModuleProperty|TestR3ReconnectAfterOwnLogin)$' -count=1 -v -timeout 30m 2>&1 | tee "$LOGS/xmod.log"
+      - name: Cross-module property test under the race detector (300 seeds)
+        if: ${{ !cancelled() && env.XMOD == 'true' && runner.os != 'Windows' }}
+        env:
+          HAVEN_R3_X_RUNS: '300'
+        run: |
+          set -o pipefail
+          go test -race ./internal/workbench/ -run '^(TestR3CrossModuleDetectors|TestR3CrossModuleProperty)$' -count=1 -timeout 30m 2>&1 | tee "$LOGS/xmod-race.log"
+          ! grep -q 'WARNING: DATA RACE' "$LOGS/xmod-race.log"
       - name: Summary
         if: ${{ always() }}
         run: |
-          grep -hE '^(--- |    --- FAIL)|sequences violated|WARNING: DATA RACE|^(OK|FAILED)' "$LOGS"/*.log 2>/dev/null | sed 's/.*_test.go:[0-9]*: //' | tee "$LOGS/summary.txt" || true
-          echo "failure samples: $(ls "$LOGS/samples" 2>/dev/null | wc -l)" | tee -a "$LOGS/summary.txt"
+          grep -hE '^(--- |    --- FAIL)|sequences violated|SUMMARY class=|重大问题|WARNING: DATA RACE|^(OK|FAILED)' "$LOGS"/*.log 2>/dev/null | sed 's/.*_test.go:[0-9]*: //' | tee "$LOGS/summary.txt" || true
+          echo "failure samples: $(ls "$LOGS/samples" 2>/dev/null | wc -l); cross-module samples: $(ls "$LOGS/xmod-samples" 2>/dev/null | wc -l)" | tee -a "$LOGS/summary.txt"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
