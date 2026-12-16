@@ -19,6 +19,7 @@
 | `ui/src/r3-lock-failure-kinds.test.mjs` | 前端账户状态逻辑 | K 组：区分“后台已确认保存失败”（400 加保存失败原文）和“断线后状态未知”（请求没有回复）。前者要说未保存并提醒重启后核实，后者不能写成保存失败；两者提示不能相同；警告只给对应账户；正常轮询保留，被成功的锁定取代后消失 |
 | `ui/src/r3-terminal-reconnect-end.test.mjs` | 终端流 | 重连等待期间会话结束，不应再连一次。只对含自动重连的版本有意义（`claude/r3-resume-recovery`）；5e531de 没有自动重连，T1 对照组会失败，T2 因此通过不算数 |
 | `tests/r3-pr9-pr13/render-forms.mjs` | 页面渲染（jsdom 模拟） | 用真实 AccountProvider、AccountGate 和 DiagnosticBoundary：锁屏密码框和恢复表单在状态换成另一账户后是否还留着输入；恢复页上状态读取返回 401（含续期后仍 401）是否崩成“工作台显示遇到异常”；单次 423 的对照 |
+| `tests/r3-pr9-pr13/forms-verdicts.mjs` | 判定 | 读 render-forms 的结果文件，按期望行为给每个场景判通过、失败或未跑；缺文件或中途出错算未跑，不算通过 |
 | `tests/r3-pr9-pr13/fixtures/<提交>/` | 样例 | 由 Go 测试在对应提交上录下的真实请求和回复 |
 
 ## 命令
@@ -45,6 +46,9 @@ node --test src/r3-lock-failure-kinds.test.mjs
 node --test src/r3-terminal-reconnect-end.test.mjs
 # 表单与 401/423 页面模拟；场景：switch-login switch-recovery renew-401 plain-401 single-423 lock-401
 R3_JSDOM=/dir/that/has/node_modules/jsdom node tests/r3-pr9-pr13/render-forms.mjs ui switch-login /tmp/r3-forms.json
+# 为复测 PR #19 新增的场景：same-login same-recovery switch-back-login offline-login 423-then-switch
+# 判定（结果文件名为 <目录>/<前缀>-<场景>.json）
+node tests/r3-pr9-pr13/forms-verdicts.mjs /tmp/r3-forms-dir mybuild
 ```
 
 ## 局限

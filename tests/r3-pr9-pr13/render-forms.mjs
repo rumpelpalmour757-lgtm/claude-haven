@@ -16,6 +16,12 @@
 //   plain-401        recovery form; status reads answer 401, no native bridge
 //   single-423       recovery form; one status read answers 423, then A again
 //   lock-401         control: the plain lock screen with renew-401 replies
+// Added for the PR #19 retest (the scenarios above are unchanged):
+//   same-login       A's lock screen, type a password, A's status keeps coming
+//   same-recovery    A's recovery form, fill it, A's status keeps coming
+//   switch-back-login  A typed, the status names B, then A again
+//   offline-login    A typed, status reads fail (no reply) for a while, then A
+//   423-then-switch  A's recovery form filled, one 423, then the status names B
 import { createRequire } from "node:module";
 import { writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -65,6 +71,7 @@ const fakeFetch = async (input, init = {}) => {
   requests.push(`${method} ${path}`);
   await new Promise((r) => setTimeout(r, 5));
   if (path === "/account" && method === "GET") {
+    if (plan.offline) throw new TypeError("Failed to fetch");
     if (plan.answer) {
       const next = plan.answer();
       if (next) return next;
@@ -184,6 +191,47 @@ try {
     plan.answer = () => text("工作台会话已失效", 401);
     await sleep(3000);
     result.steps.push(snapshot("after 401"));
+  } else if (scenario === "same-login") {
+    setValue(document.querySelector('input[autocomplete="current-password"]'), "r3-甲的密码-虚构");
+    await sleep(50);
+    result.steps.push(snapshot("A typed"));
+    const before = requests.length;
+    await sleep(6000);
+    result.steps.push({ ...snapshot("after more of A's status"), reads: requests.slice(before).filter((r) => r === "GET /account").length });
+  } else if (scenario === "same-recovery") {
+    await openRecovery();
+    result.steps.push(snapshot("A recovery filled"));
+    const before = requests.length;
+    await sleep(6000);
+    result.steps.push({ ...snapshot("after more of A's status"), reads: requests.slice(before).filter((r) => r === "GET /account").length });
+  } else if (scenario === "switch-back-login") {
+    setValue(document.querySelector('input[autocomplete="current-password"]'), "r3-甲的密码-虚构");
+    await sleep(50);
+    result.steps.push(snapshot("A typed"));
+    plan.status = locked(B);
+    await sleep(3000);
+    result.steps.push(snapshot("after B's status"));
+    plan.status = locked(A);
+    await sleep(3000);
+    result.steps.push(snapshot("after A's status again"));
+  } else if (scenario === "offline-login") {
+    setValue(document.querySelector('input[autocomplete="current-password"]'), "r3-甲的密码-虚构");
+    await sleep(50);
+    result.steps.push(snapshot("A typed"));
+    plan.offline = true;
+    await sleep(4000);
+    result.steps.push(snapshot("while status reads fail"));
+    plan.offline = false;
+    await sleep(4000);
+    result.steps.push(snapshot("after A's status again"));
+  } else if (scenario === "423-then-switch") {
+    await openRecovery();
+    result.steps.push(snapshot("A recovery filled"));
+    let once = true;
+    plan.answer = () => { if (!once) return null; once = false; return text("账户已锁定", 423); };
+    plan.status = locked(B);
+    await sleep(5500);
+    result.steps.push(snapshot("after one 423 and B's status"));
   } else {
     throw new Error(`unknown scenario ${scenario}`);
   }

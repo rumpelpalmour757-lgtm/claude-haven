@@ -88,3 +88,52 @@ test("R3-T3 the session ends during a later, longer backoff: no new stream is op
   assert.equal(f.sockets.length, 2, `opened ${f.sockets.length - 2} stream(s) after the session ended`);
   f.view.close();
 });
+
+// Added for the PR #20 retest (T1 to T3 above are unchanged).
+
+test("R3-T4 hidden during the backoff, shown again while the session runs: exactly one new stream", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t);
+  f.view.setVisible(true);
+  f.live().close();
+  f.view.setVisible(false);
+  t.mock.timers.tick(10000);
+  assert.equal(f.sockets.length, 1, "a hidden pane does not reconnect");
+  f.view.setVisible(true);
+  assert.equal(f.sockets.length, 2, "showing the pane again reconnects at once");
+  t.mock.timers.tick(10000);
+  assert.equal(f.sockets.length, 2, "no extra stream from an old timer");
+  f.view.close();
+});
+
+test("R3-T5 the session ended, the pane is shown again: no repeated reconnects after that stream drops", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t);
+  f.view.setVisible(true);
+  f.live().close();
+  f.session.closed = true;
+  f.view.setVisible(false);
+  f.view.setVisible(true);
+  const shown = f.sockets.length;
+  f.sockets.at(-1).close();
+  t.mock.timers.tick(60000);
+  assert.equal(f.sockets.length, shown, `opened ${f.sockets.length - shown} more stream(s) for an ended session`);
+  f.view.close();
+});
+
+test("R3-T6 the session keeps running and the service stays down: retries keep going with a capped wait", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t);
+  f.view.setVisible(true);
+  f.live().close();
+  let opened = 1;
+  for (const wait of [1000, 2000, 4000, 5000, 5000]) {
+    t.mock.timers.tick(wait - 1);
+    assert.equal(f.sockets.length, opened, `no stream before the ${wait} ms wait ends`);
+    t.mock.timers.tick(1);
+    opened++;
+    assert.equal(f.sockets.length, opened, `one stream after the ${wait} ms wait`);
+    f.sockets.at(-1).close();
+  }
+  f.view.close();
+});
