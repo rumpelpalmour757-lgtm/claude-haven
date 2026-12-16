@@ -69,7 +69,7 @@
 | Ubuntu 22.04 当来宾（job 153756516864） | 模拟 | 68 | 11 | 3（另有重启、暂停、挂起三个阶段整体跳过） | 79 |
 
 - 正常：两个账户桌面同时运行互不打断；本账户上传、下载、打开文件、链接都落在本账户；本账户终端用自己的 files.sock；100 次启停后资源仍可用，另一账户不受影响；未绑定的主桌面全部正常；虚拟机重启、30 秒暂停、QEMU 模拟的来宾 S3 睡眠后归属和数据保留。
-- 新缺陷（正常功能，修复前就有）：**主桌面绑定账户后起不来**（T17，两层各 3/3）。ae793f6 的 account-isolation.sh 对 bound 类型也屏蔽 ~/.config/workbench/desktop-password，会话脚本第 40 行写它失败。已按反馈格式交给 Code（经统筹）。
+- 新缺陷 R3-LF9-BOUND（正常功能，修复前就有）：**主桌面绑定账户后起不来**（T17，两层各 3/3）。ae793f6 的 account-isolation.sh 对 bound 类型也屏蔽 ~/.config/workbench/desktop-password，会话脚本第 40 行写它失败。已按反馈格式交给 Code（经统筹）。
 - 复现已知 LF-9：T12.desk-other、T13.lf9-terminal、T13.lf9-desktop，与链接测试会话矩阵一致。
 - 未测：真机睡眠（暂停不是睡眠，S3 是 QEMU 模拟）；workbench 浏览器服务打开的链接；绑定后主桌面的拒绝项；持久化配置的桌面；dedicated、node 网络范围；真 Claude Desktop。
 

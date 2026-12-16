@@ -22,7 +22,7 @@
 ## 失败项
 
 1. T12.desk-other、T13.lf9-terminal、T13.lf9-desktop：已知 LF-9（后启动的桌面运行目录被先启动的终端或桌面读到：VNC 密码可读、VNC 应答 RFB；files.sock 被对端检查拒绝；会话总线连不上）。与链接测试会话矩阵“其他账户桌面晚启动”一致，不另开一栏。
-2. T17.start-bound、T17.running、T17.a-reaches：**新的正常功能缺陷**，主桌面绑定到账户后起不来（两层各 3/3）。见 t17-bound-main-desktop-journal-and-unit.txt：单元配置里有 `InaccessiblePaths=-/home/cage/.config/workbench/desktop-password`，会话脚本第 40 行写这个文件失败（产品日志过滤把 “Read-only” 遮成了 [redacted]）。来源：ae793f6 的 account-isolation.sh 对所有类型（含 bound）都屏蔽 desktop-password，而 claude-desktop-session.sh 第 37 到 42 行要读写它。5e531de 和 8b503ff 没有这段屏蔽。
+2. T17.start-bound、T17.running、T17.a-reaches：**新的正常功能缺陷 R3-LF9-BOUND**，主桌面绑定到账户后起不来（两层各 3/3）。见 t17-bound-main-desktop-journal-and-unit.txt：单元配置里有 `InaccessiblePaths=-/home/cage/.config/workbench/desktop-password`，会话脚本第 40 行写这个文件失败（产品日志过滤把 “Read-only” 遮成了 [redacted]）。来源：ae793f6 的 account-isolation.sh 对所有类型（含 bound）都屏蔽 desktop-password，而 claude-desktop-session.sh 第 37 到 42 行要读写它。5e531de 和 8b503ff 没有这段屏蔽。
 3. hostsim 多出的 5 项（T11.other-bus、T12.other-bus、T12.desk-other-bus、T13.lf9-terminal-bus、T13.lf9-desktop-bus）：dbus 1.12 用抽象 socket，按网络命名空间共享，所以跨账户连得上会话总线。Debian 13 上总线是私有 /tmp 里的路径 socket，跨账户连上 0 次。只有来宾系统的 dbus 用抽象 socket 时才相关；产品来宾是 Debian 13，所以这是模拟层现象，已交链接测试会话记录。
 
 ## 通过的本账户和主账户项（Debian 13 虚拟机）
