@@ -22,6 +22,9 @@ func (s *Server) verifiedCodeAccount(ctx context.Context, guest, routeID string)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	stop := context.AfterFunc(epoch, cancel)
 	defer func() { stop(); cancel() }()
+	// Taken before the probe: the reading may predate a login that lands
+	// while it runs.
+	start := s.claudeAccounts.beginIdentityRead()
 	reading, err := s.probeCodeLogin(ctx, guest, routeID)
 	if err != nil {
 		return empty, err
@@ -39,7 +42,7 @@ func (s *Server) verifiedCodeAccount(ctx context.Context, guest, routeID string)
 	if err != nil {
 		return empty, err
 	}
-	return s.archiveCodeReading(ctx, &list, guest, reading)
+	return s.archiveCodeReadingAt(ctx, &list, guest, reading, start)
 }
 
 func (s *Server) probeCodeLogin(ctx context.Context, guest, routeID string) (claudeGuestSnapshot, error) {
@@ -66,9 +69,17 @@ func (s *Server) probeCodeLogin(ctx context.Context, guest, routeID string) (cla
 	return reading, err
 }
 
+// Caller holds the account lock. Archive a reading whose start is unknown: it
+// is not ordered against login checks, so it confirms no owner unless a
+// recovery read the owner's directory afresh.
+func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList, guest string, reading claudeGuestSnapshot) (claudeSelection, error) {
+	return s.archiveCodeReadingAt(ctx, list, guest, reading, 0)
+}
+
 // Caller holds the account lock. Use the canonical registry ID for labels
 // and the login directory that the official CLI verified for future launches.
-func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList, guest string, reading claudeGuestSnapshot) (claudeSelection, error) {
+// start is the identity sequence taken before reading was probed.
+func (s *Server) archiveCodeReadingAt(ctx context.Context, list *claudeAccountList, guest string, reading claudeGuestSnapshot, start uint64) (claudeSelection, error) {
 	var empty claudeSelection
 	// Whether this reading (or a verified recovery) came from dest's own
 	// login directory. Only then does it confirm dest's environment.
@@ -136,6 +147,8 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 			dest.Source, dest.ProfileID, dest.CodeUnlinked = "managed", guest, false
 		}
 		if dest.guestID() != guest && dest.Status != "ready" {
+			// The recovery reads dest's own directory afresh.
+			start = s.claudeAccounts.beginIdentityReadLocked()
 			recovered, err := s.recoverClaudeLogin(ctx, dest.ID, dest.guestID(), guest, subject)
 			if err != nil || recovered.subject() != subject {
 				return empty, errors.New("请从原账号卡片重新授权 Code，以保留会话目录")
@@ -160,7 +173,7 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 		return empty, err
 	}
 	if dest.Status == "ready" && dest.subject() == subject && (dest.guestID() == guest || recoveredOwn) {
-		s.claudeAccounts.confirmIdentity(dest.ID)
+		s.claudeAccounts.confirmIdentity(dest.ID, start)
 	}
 	return claudeSelection{ID: dest.ID, GuestID: dest.guestID(), Subject: subject}, nil
 }

@@ -136,38 +136,53 @@ type claudeAccountManager struct {
 	noticesKey      string
 	noticesAt       time.Time
 	noticesFetching bool
-	// In-memory sequence of verified owner readings. A login check records
-	// the sequence when it starts; a later confirmation of the same account
-	// makes that check's late conflict stale.
+	// In-memory sequence of identity readings, ordered by when each reading
+	// STARTED. Every login check and every reading that may confirm an
+	// owner takes a fresh number before it probes. identityLatest keeps, per
+	// account, the start number of the latest reading that confirmed it. A
+	// login check's late conflict is stale only if a confirming reading
+	// started after the check did; a reading that started earlier may have
+	// read the directory before the foreign login landed, however late it
+	// finishes.
 	identitySeq    uint64
 	identityLatest map[string]uint64
 }
 
+// Caller holds mu. Start an identity reading: the returned number orders it
+// against login checks. Take it before the probe, never after.
+func (m *claudeAccountManager) beginIdentityReadLocked() uint64 {
+	m.identitySeq++
+	return m.identitySeq
+}
+
+func (m *claudeAccountManager) beginIdentityRead() uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.beginIdentityReadLocked()
+}
+
 // Caller holds mu. Record that a reading of this account's own login
-// directory positively returned its identity. Callers must not report a
-// failed probe, a different identity, or a reading of another directory.
-func (m *claudeAccountManager) confirmIdentity(id string) {
-	if id == "" {
+// directory, started at start, positively returned its identity. Callers
+// must not report a failed probe, a different identity, or a reading of
+// another directory. An older reading never moves the mark back.
+func (m *claudeAccountManager) confirmIdentity(id string, start uint64) {
+	if id == "" || start == 0 {
 		return
 	}
-	m.identitySeq++
 	if m.identityLatest == nil {
 		m.identityLatest = make(map[string]uint64)
 	}
-	m.identityLatest[id] = m.identitySeq
+	if m.identityLatest[id] < start {
+		m.identityLatest[id] = start
+	}
 }
 
-// Caller holds mu. Only a confirmation of this exact account counts. A
-// session without an account binding is never suppressed: confirming some
-// other account says nothing about the login in its environment.
+// Caller holds mu. Whether a reading that started after since confirmed this
+// exact account. A session without an account binding is never suppressed:
+// confirming some other account says nothing about the login in its
+// environment.
 func (m *claudeAccountManager) confirmedSince(id string, since uint64) bool {
 	return id != "" && m.identityLatest[id] > since
-}
-
-func (m *claudeAccountManager) identitySequence() uint64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.identitySeq
 }
 
 type claudeRefresh struct {

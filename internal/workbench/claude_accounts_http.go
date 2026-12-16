@@ -566,6 +566,7 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 	m := &s.claudeAccounts
 	var err error
 	var notice, recoveredOwner string
+	var recoveredStart uint64
 	defer func() { m.finish(id, call, err) }()
 	epoch, unlocked := s.account.access()
 	if !unlocked {
@@ -575,6 +576,8 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 	ctx, cancel := context.WithTimeout(parent, claudeAccountProbeTimeout)
 	stop := context.AfterFunc(epoch, cancel)
 	defer func() { stop(); cancel() }()
+	// Taken before the probe; see claudeAccountManager.identitySeq.
+	start := m.beginIdentityRead()
 	reading, probeErr := s.probeClaude(ctx, guestID)
 	if epoch.Err() != nil {
 		err = errClaudeAccessLost
@@ -631,6 +634,8 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 					} else {
 						// Rebinding ProfileID would strand conversations pinned to
 						// the old directory. Recover its missing login in the guest.
+						// The recovery reads the original directory afresh.
+						recoveredStart = m.beginIdentityReadLocked()
 						recovered, recoveryErr := s.recoverClaudeLogin(ctx, existing.ID, existing.guestID(), id, reading.subject())
 						if epoch.Err() != nil {
 							err = errClaudeAccessLost
@@ -680,7 +685,7 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 				notice = errAccountBrowserIdentity.Error()
 			}
 		} else if a := list.find(id); a != nil && reading.subject() != "" && (a.CodeUnlinked || a.Email != "" && claudeIdentityHash(a.Email, a.Organization) != reading.subject()) {
-			_, err = s.archiveCodeReading(ctx, &list, guestID, reading)
+			_, err = s.archiveCodeReadingAt(ctx, &list, guestID, reading, start)
 			if err == nil {
 				if m.loginAccount == "" || m.loginAccount == id {
 					m.loginNotice = "已按 Claude 确认的身份归档"
@@ -702,9 +707,15 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 			// verified. A pending profile or a directory from an older list
 			// snapshot says nothing about another account's environment.
 			for _, a := range list.Accounts {
-				read := a.guestID() == guestID || recoveredOwner != "" && a.ID == recoveredOwner
-				if read && a.Status == "ready" && a.subject() == reading.subject() {
-					m.confirmIdentity(a.ID)
+				readAt := uint64(0)
+				switch {
+				case recoveredOwner != "" && a.ID == recoveredOwner:
+					readAt = recoveredStart
+				case a.guestID() == guestID:
+					readAt = start
+				}
+				if readAt != 0 && a.Status == "ready" && a.subject() == reading.subject() {
+					m.confirmIdentity(a.ID, readAt)
 				}
 			}
 		}

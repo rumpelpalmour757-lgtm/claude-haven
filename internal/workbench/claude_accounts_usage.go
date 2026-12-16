@@ -206,6 +206,8 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
 	}
 	call := &claudeUsageCall{done: make(chan struct{})}
 	m.usageActive[target.subject] = call
+	// Taken before the probe; see claudeAccountManager.identitySeq.
+	start := m.beginIdentityReadLocked()
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
@@ -279,7 +281,7 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
 		// returned its identity confirms it. A failed probe read nothing.
 		if err == nil && probeErr == nil && status != "error" && status != "identity_changed" &&
 			reading.subject() == target.subject && owner.Status == "ready" {
-			m.confirmIdentity(owner.ID)
+			m.confirmIdentity(owner.ID, start)
 		}
 	}
 	return err

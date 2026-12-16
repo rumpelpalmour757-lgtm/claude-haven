@@ -190,8 +190,8 @@ func (s *Server) markChangedLoginClosedLocked(ctx context.Context, record *mobil
 // reports it ready; a later reading of the original identity marks it ready
 // again. Caller holds conversationMu.
 //
-// A reading that confirmed the same account after the check started (since)
-// is newer evidence: the stale conflict must not overwrite it. The check and
+// A reading of the same account's own directory that started after the check
+// started (since) and confirmed it is newer evidence: the stale conflict must not overwrite it. The check and
 // the status change run under one hold of claudeAccounts.mu, the lock every
 // confirmation is recorded under, so no confirmation can land between them.
 // It reports whether the conflict still applies. An unbound session
@@ -224,20 +224,21 @@ func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) boo
 // Apply an identity conflict found by the auth status check that started at
 // since. The decision is made once, under conversationMu and then
 // claudeAccounts.mu (the existing order, as in accountForRoute): if the
-// owner was confirmed after since, nothing changes and the caller leaves the
-// hint pending. Otherwise the owner is marked changed in the same critical
+// owner was confirmed by a reading that started after since, nothing changes
+// (stale is true) and the caller leaves the hint pending and reads the
+// environment again on the next monitor tick. Otherwise the owner is marked changed in the same critical
 // section and the session is sealed before conversationMu is released. A
 // confirmation that arrives after that decision is a later event: it may
 // mark the owner ready again, but the session it read for already stopped,
-// which errs on the side of not running a foreign login. It reports whether
-// the session was sealed; the caller drains its PTY without locks.
-func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64) bool {
+// which errs on the side of not running a foreign login. sealed reports
+// whether the session was sealed; the caller drains its PTY without locks.
+func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64) (stale, sealed bool) {
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
 	if !s.markEnvironmentLoginChanged(record.Account.ID, since) {
-		return false
+		return true, false
 	}
-	return s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
+	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
 }
 
 // Ordinary monitor ticks compare a file version alongside the existing CLI
@@ -289,13 +290,21 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 	owns := record.Connection != "" && hint.Owner == record.Connection || hint.Owner == "" && s.terminals.ownsLoginRequest(terminal, guest, record.Account.ID == "")
 	var result claudeSelection
 	if owns {
-		since := s.claudeAccounts.identitySequence()
+		// Taken before the check reads anything, so only readings that
+		// start after it can make its conflict stale.
+		since := s.claudeAccounts.beginIdentityRead()
 		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
 		if errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared) {
-			// A check that started later may already have confirmed the
-			// owner; then nothing changes, the hint stays pending and the
-			// next check reads again.
-			if s.stopEnvironmentLoginConflict(ctx, record, terminal, since) {
+			// A reading that started after this check may already have
+			// confirmed the owner; then nothing changes and the hint stays
+			// pending. Read again on the next monitor tick rather than after
+			// nextTry, so a foreign login that is still there is stopped
+			// without a one-minute window.
+			stale, sealed := s.stopEnvironmentLoginConflict(ctx, record, terminal, since)
+			if stale {
+				state.nextTry = time.Time{}
+			}
+			if sealed {
 				terminal.close()
 			}
 			return true
