@@ -45,6 +45,10 @@ type Info struct {
 	GuestMaxBytes int64 `json:"guest_max_bytes"`
 	Bytes         int64 `json:"bytes"`
 	Files         int   `json:"files"`
+	// Degraded reports logs that could not be rotated, written to the
+	// active log or cleaned up; Problem says why.
+	Degraded bool   `json:"log_degraded"`
+	Problem  string `json:"log_problem,omitempty"`
 }
 
 func New(profile string) *Store {
@@ -145,12 +149,16 @@ func recordable(err error) bool {
 	return err == nil || errors.Is(err, ErrNotRemoved) && !errors.Is(err, errOverBudget)
 }
 
+// cleanLocked removes expired logs, then the oldest others until reserve more
+// bytes fit the budget. It never removes the active log or the newest
+// fallback log, the files new records go to; when removing every other log
+// would not make room it removes none of them and reports errOverBudget.
 func (s *Store) cleanLocked(reserve int64) error {
 	files, err := s.files()
 	if err != nil {
 		return err
 	}
-	var size int64
+	var size, removable int64
 	var live []os.FileInfo
 	var kept []error
 	remove := func(f os.FileInfo) bool {
@@ -161,6 +169,7 @@ func (s *Store) cleanLocked(reserve int64) error {
 		kept = append(kept, err)
 		return false
 	}
+	newestFallback := ""
 	seen := make(map[string]bool, len(files))
 	for _, f := range files {
 		path := filepath.Join(s.dir, f.Name())
@@ -169,17 +178,28 @@ func (s *Store) cleanLocked(reserve int64) error {
 			if !remove(f) {
 				size += f.Size()
 			}
-		} else {
-			size += f.Size()
-			live = append(live, f)
+			continue
+		}
+		size += f.Size()
+		live = append(live, f)
+		if fallbackLog(f.Name()) {
+			newestFallback = f.Name() // files are sorted oldest first
 		}
 	}
+	current := func(f os.FileInfo) bool { return f.Name() == "events.jsonl" || f.Name() == newestFallback }
 	for _, f := range live {
-		if size+reserve <= s.maxBytes {
-			break
+		if !current(f) {
+			removable += f.Size()
 		}
-		if remove(f) {
-			size -= f.Size()
+	}
+	if size+reserve > s.maxBytes && size-removable+reserve <= s.maxBytes {
+		for _, f := range live {
+			if size+reserve <= s.maxBytes {
+				break
+			}
+			if !current(f) && remove(f) {
+				size -= f.Size()
+			}
 		}
 	}
 	for path := range rotatedBirths {
@@ -187,11 +207,13 @@ func (s *Store) cleanLocked(reserve int64) error {
 			delete(rotatedBirths, path)
 		}
 	}
-	if len(kept) == 0 {
-		return nil
+	if len(kept) > 0 {
+		err = fmt.Errorf("%w: %w", ErrNotRemoved, errors.Join(kept...))
 	}
-	err = fmt.Errorf("%w: %w", ErrNotRemoved, errors.Join(kept...))
 	if size+reserve > s.maxBytes {
+		if err == nil {
+			return errOverBudget
+		}
 		err = fmt.Errorf("%w: %w", errOverBudget, err)
 	}
 	return err
@@ -239,9 +261,22 @@ func (s *Store) Clean() error { return s.withLock(func() error { return s.cleanL
 func (s *Store) Info() (info Info, err error) {
 	info = Info{RetentionDays: RetentionDays, MaxBytes: s.maxBytes, GuestMaxBytes: 10 << 20}
 	err = s.withLock(func() error {
-		if err := s.cleanLocked(0); !recordable(err) {
-			return err
+		var problems []string
+		if problem := logProblems[s.dir]; problem != "" {
+			problems = append(problems, problem)
 		}
+		if err := s.cleanLocked(0); err != nil {
+			// Logs that cannot be removed, even past the budget, are a
+			// state to report, not a reason to hide the summary.
+			if !errors.Is(err, ErrNotRemoved) && !errors.Is(err, errOverBudget) {
+				return err
+			}
+			if problem := s.describe(err); len(problems) == 0 || problems[0] != problem {
+				problems = append(problems, problem)
+			}
+		}
+		info.Degraded = len(problems) > 0
+		info.Problem = strings.Join(problems, "\n")
 		files, err := s.files()
 		if err != nil {
 			return err
@@ -300,6 +335,13 @@ func (s *Store) EventsSince(since time.Time, source string) ([]Event, error) {
 		}
 		return nil
 	})
+	// Records written to a fallback log while the active one was held can
+	// sit in a file older than the active log.
+	sort.SliceStable(events, func(i, j int) bool {
+		a, _ := time.Parse(time.RFC3339Nano, events[i].Time)
+		b, _ := time.Parse(time.RFC3339Nano, events[j].Time)
+		return a.Before(b)
+	})
 	return events, err
 }
 
@@ -336,78 +378,177 @@ func (s *Store) appendEvents(events []Event) error {
 		records = append(records, b)
 		size += int64(len(b))
 	}
-	return s.withLock(func() error {
-		// Oversized batches are split by Stream; cap reserve for small test stores.
-		reserve := min(size, s.fileBytes, s.maxBytes)
-		if err := s.cleanLocked(reserve); !recordable(err) {
-			return err
+	return s.withLock(func() error { return s.appendLocked(records, size) })
+}
+
+// fallbackLog reports a log that took records while the active log could
+// not be rotated or opened, for example because another program held it.
+func fallbackLog(name string) bool {
+	return strings.HasPrefix(name, "events-held-") && strings.HasSuffix(name, ".jsonl")
+}
+
+// logProblems keeps, per log directory, why the latest records could not
+// be written to the active log. Info reports it until a later write reaches
+// the active log again. Guarded by storeMu.
+var logProblems = map[string]string{}
+
+// describe removes the log directory from an error shown to the user.
+func (s *Store) describe(err error) string {
+	return strings.ReplaceAll(err.Error(), s.dir+string(filepath.Separator), "")
+}
+
+type logFile struct {
+	path string
+	f    *os.File
+	size int64
+	buf  []byte
+}
+
+func (l *logFile) flush() error {
+	if len(l.buf) == 0 {
+		return nil
+	}
+	written := l.size - int64(len(l.buf))
+	_, err := l.f.Write(l.buf)
+	if err != nil {
+		// A disk that filled up mid-record would otherwise leave a partial
+		// line that also spoils the next record appended to it.
+		_ = l.f.Truncate(written)
+		l.size = written
+	}
+	l.buf = l.buf[:0]
+	return err
+}
+
+func (l *logFile) close() error {
+	if l.f == nil {
+		return nil
+	}
+	err := l.flush()
+	err = errors.Join(err, l.f.Close())
+	l.f = nil
+	return err
+}
+
+func (s *Store) appendLocked(records [][]byte, size int64) (returned error) {
+	path := filepath.Join(s.dir, "events.jsonl")
+	day := s.now().UTC().Format("2006-01-02")
+	// problem is why records went to a fallback log instead of the active one.
+	var problem error
+	active := &logFile{path: path}
+	var fallback *logFile
+	defer func() {
+		returned = errors.Join(returned, active.close())
+		if fallback != nil {
+			returned = errors.Join(returned, fallback.close())
 		}
-		path := filepath.Join(s.dir, "events.jsonl")
-		var f *os.File
-		defer func() {
-			if f != nil {
-				_ = f.Close()
-			}
-		}()
-		var buffered []byte
-		flush := func() error {
-			if len(buffered) == 0 {
-				return nil
-			}
-			if f == nil {
-				var err error
-				f, err = openLog(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
-				if err != nil {
-					return err
-				}
-			}
-			_, err := f.Write(buffered)
-			buffered = buffered[:0]
-			return err
+		switch {
+		case returned != nil:
+			logProblems[s.dir] = s.describe(returned)
+		case problem != nil:
+			logProblems[s.dir] = "诊断日志暂时写入备用文件：" + s.describe(problem)
+		default:
+			delete(logProblems, s.dir)
 		}
-		var activeSize int64
-		if st, err := os.Lstat(path); err == nil {
-			if !st.Mode().IsRegular() {
-				return errors.New("diagnostic file is not regular")
+	}()
+	usable, stale := true, false
+	if st, err := os.Lstat(path); err == nil {
+		if !st.Mode().IsRegular() {
+			return errors.New("diagnostic file is not regular")
+		} else {
+			active.size = st.Size()
+			// A record of an earlier day starts a new file. After the file
+			// could not be rotated it may have been appended today, so its
+			// first record decides.
+			stale = st.ModTime().UTC().Format("2006-01-02") != day
+			if _, degraded := logProblems[s.dir]; degraded && !stale {
+				stale = s.born(path, st).UTC().Format("2006-01-02") != day
 			}
-			activeSize = st.Size()
-			if st.ModTime().UTC().Format("2006-01-02") != s.now().UTC().Format("2006-01-02") {
-				activeSize = s.fileBytes // Rotate before the first new record.
-			}
-		} else if !os.IsNotExist(err) {
-			return err
 		}
-		for _, b := range records {
-			if activeSize > 0 && activeSize+int64(len(b)) > s.fileBytes {
-				if err := flush(); err != nil {
-					return err
-				}
-				if f != nil {
-					if err := f.Close(); err != nil {
+	} else if !os.IsNotExist(err) {
+		usable, problem = false, err
+	}
+	// Every file that is about to receive records must leave room for them.
+	clean := true
+	for _, b := range records {
+		n := int64(len(b))
+		if usable && active.size > 0 && (stale || active.size+n > s.fileBytes) {
+			if err := active.close(); err != nil {
+				return err
+			}
+			next := filepath.Join(s.dir, fmt.Sprintf("events-%d-%d.jsonl", s.now().UnixNano(), os.Getpid()))
+			if err := renameLog(path, next); err != nil && !os.IsNotExist(err) {
+				// Keep appending while the held file has room, as Windows
+				// allows; otherwise use a fallback log until it is released.
+				problem, stale = err, false
+				usable = active.size+n <= s.fileBytes
+			} else {
+				active.size, stale, clean = 0, false, true
+			}
+		}
+		if usable && active.f == nil {
+			f, err := openLog(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
+			if err != nil {
+				usable, problem = false, err
+			} else {
+				active.f = f
+			}
+		}
+		target := active
+		if !usable {
+			if fallback == nil || fallback.size+n > s.fileBytes {
+				if fallback != nil {
+					if err := fallback.close(); err != nil {
 						return err
 					}
-					f = nil
 				}
-				next := filepath.Join(s.dir, fmt.Sprintf("events-%d-%d.jsonl", s.now().UnixNano(), os.Getpid()))
-				if err := renameLog(path, next); err != nil {
+				var err error
+				if fallback, err = s.fallbackFor(n, day); err != nil {
 					return err
 				}
-				if err := s.cleanLocked(min(size, s.fileBytes, s.maxBytes)); !recordable(err) {
-					return err
-				}
-				activeSize = 0
+				clean = true
 			}
-			buffered = append(buffered, b...)
-			activeSize += int64(len(b))
-			size -= int64(len(b))
+			target = fallback
 		}
-		err := flush()
-		if f != nil {
-			err = errors.Join(err, f.Close())
-			f = nil
+		if clean {
+			// Oversized batches are split by Stream; cap reserve for small test stores.
+			if err := s.cleanLocked(min(size, s.fileBytes, s.maxBytes)); !recordable(err) {
+				return err
+			}
+			clean = false
 		}
-		return err
-	})
+		if target.f == nil {
+			f, err := openLog(target.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
+			if err != nil {
+				return err
+			}
+			target.f = f
+		}
+		target.buf = append(target.buf, b...)
+		target.size += n
+		size -= n
+	}
+	return nil
+}
+
+// fallbackFor continues today's newest fallback log while it has room for n
+// more bytes, or names a new one.
+func (s *Store) fallbackFor(n int64, day string) (*logFile, error) {
+	files, err := s.files()
+	if err != nil {
+		return nil, err
+	}
+	for i := len(files) - 1; i >= 0; i-- {
+		f := files[i]
+		if !fallbackLog(f.Name()) {
+			continue
+		}
+		if f.ModTime().UTC().Format("2006-01-02") == day && f.Size()+n <= s.fileBytes {
+			return &logFile{path: filepath.Join(s.dir, f.Name()), size: f.Size()}, nil
+		}
+		break
+	}
+	return &logFile{path: filepath.Join(s.dir, fmt.Sprintf("events-held-%d-%d.jsonl", s.now().UnixNano(), os.Getpid()))}, nil
 }
 
 var defaultMu sync.RWMutex

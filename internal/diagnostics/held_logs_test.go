@@ -294,10 +294,12 @@ func TestLockedActiveLogOfTodayKeepsRecording(t *testing.T) {
 		t.Fatal(err)
 	}
 	release := simulateHold(t, filepath.Join(s.dir, "events.jsonl"), holdLocked)
+	now = now.Add(time.Second)
 	if err := s.Record("info", "test", "while-held"); err != nil {
 		t.Fatalf("a record failed while the active log was locked: %v", err)
 	}
 	release()
+	now = now.Add(time.Second)
 	if err := s.Record("info", "test", "after-release"); err != nil {
 		t.Fatal(err)
 	}
