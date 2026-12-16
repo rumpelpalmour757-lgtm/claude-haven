@@ -19,9 +19,65 @@ import (
 	"github.com/google/uuid"
 )
 
+// A stand-in ssh that records each call in a file of its own, so that
+// concurrent calls (a launch and the conversation channel's startup reads)
+// never interleave. It runs nothing.
+func noidRecordingSSH(t *testing.T) string {
+	t.Helper()
+	h := newFakeSSHHost(t)
+	h.dir(t, "usr/bin")
+	dir := t.TempDir()
+	script := "#!" + h.bash + "\n" +
+		"f='" + dir + "'/\"$(date +%s%N)-$$\"\n" +
+		"{ printf CALL; for a in \"$@\"; do printf ' %s' \"$(printf '%s' \"$a\" | base64 | tr -d '\\n')\"; done; printf '\\n'; } > \"$f.tmp\" && mv \"$f.tmp\" \"$f.call\"\n" +
+		"exit 0\n"
+	path := h.path("usr/bin/ssh")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// The recorded calls so far, in call order, as one log for r3RemoteCommands.
+func noidCallLog(t *testing.T, dir string) string {
+	t.Helper()
+	calls, err := filepath.Glob(filepath.Join(dir, "*.call"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(calls)
+	var all []byte
+	for _, call := range calls {
+		data, err := os.ReadFile(call)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, data...)
+	}
+	log := filepath.Join(t.TempDir(), "ssh-calls.log")
+	if err := os.WriteFile(log, all, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return log
+}
+
 func noidRunning(t *testing.T, s *Server) (log, workspace string) {
 	t.Helper()
-	log = r3RecordingSSH(t)
+	log = noidRecordingSSH(t)
+	// Background work a terminal started (the conversation channel's
+	// startup reads) ends before the stand-in ssh is taken away.
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		go func() { s.activities.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Error("fixture: terminal background work did not finish")
+		}
+	})
 	workspace = s.environmentDir()
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
 		t.Fatal(err)
@@ -126,7 +182,7 @@ func noidTerminal(t *testing.T, s *Server, log string, input terminalRequest) no
 	case <-time.After(10 * time.Second):
 		t.Fatal("fixture: the terminal's stand-in ssh did not finish")
 	}
-	prefix, _ := r3TerminalLaunch(r3RemoteCommands(t, log))
+	prefix, _ := r3TerminalLaunch(r3RemoteCommands(t, noidCallLog(t, log)))
 	out := noidOutcome{prefix: prefix}
 	session.mu.Lock()
 	out.termAccount = session.claudeAccountID
