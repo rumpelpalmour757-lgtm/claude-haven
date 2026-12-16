@@ -48,7 +48,7 @@ node --test scripts/build-intel-macos-runtime.test.mjs
 
 三平台检查在 `macos-15-intel` 上独立运行 Intel 构建，产物名为 `cage-macos-amd64-test`，与 `cage-macos-arm64-test` 并列。Intel 任务使用标准的 `scripts/build-app.sh` 构建完整 `Cage.app`，包含 QEMU/HVF、Linux 启动固件和相应源代码材料；本地独立测试包只是额外的应用标识与配置隔离选项。
 
-上传前执行 Go、工作台、更新和账户检查，核对主程序与运行时的 x86_64 架构，并解压回验签名及可执行权限。GitHub 托管 runner 不启动嵌套虚拟机；环境首次安装和工作台验收仍需 Intel Mac 实机记录。
+上传前执行 Go、工作台、更新和账户检查，核对主程序与运行时的 x86_64 架构，并解压回验签名及可执行权限。Homebrew 已不再为 Intel Mac 提供预编译包，安装或升级的公式都要在 runner 上编译，所以 CI 只安装镜像缺少的 gettext、libffi、pixman、pkgconf、ninja，不升级已有公式，也不安装构建脚本自己编译的 GLib 和 PCRE2；Meson 为纯 Python，按固定版本与 SHA-256 安装在独立环境中，只把 `meson` 命令加入 `PATH`（`scripts/intel-ci-dependencies.test.mjs` 检查这一步）。GitHub 托管 runner 不启动嵌套虚拟机；环境首次安装和工作台验收仍需 Intel Mac 实机记录。
 
 ## 正式发行
 
