@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/durable"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
@@ -276,7 +278,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		if err != nil {
 			return errors.New("本机信任凭据无法读取，请恢复备份")
 		}
-		secret, wasLegacy, err := unprotectTrustedSecret(id, data)
+		secret, wasLegacy, err := decodeTrustedSecret(id, data)
 		if err != nil || len(secret) != 64 {
 			return errors.New("本机信任凭据无法读取，请恢复备份")
 		}
@@ -299,8 +301,7 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 			return errors.New("信任凭据与工作区不匹配，请恢复备份")
 		}
 		if wasLegacy {
-			// Best-effort upgrade of legacy plaintext secret to DPAPI on Windows.
-			_ = writeProtectedTrustedSecret(path, id, secret)
+			a.upgradeLegacyTrustedSecret(path, id, secret)
 		}
 		a.setKey(key)
 		a.trustedSession = true
@@ -311,6 +312,30 @@ func (a *localAccount) trustedLogin(action, password, devices string) error {
 		return errors.New("未知的信任登录操作")
 	}
 	return nil
+}
+
+// The resume path reads and upgrades the stored secret through these hooks so
+// tests can exercise the Windows legacy upgrade on any platform.
+var (
+	decodeTrustedSecret  = unprotectTrustedSecret
+	upgradeTrustedSecret = writeProtectedTrustedSecret
+)
+
+// Caller holds mu. A legacy plaintext secret moves to the platform store
+// (DPAPI on Windows) only when the workspace has another way back in. In a
+// passwordless profile the secret is the only key and there is no recovery
+// key, so binding it to this Windows profile would make the workspace
+// unrecoverable after a move, a profile rebuild or an admin password reset.
+// It stays as it is until the user sets a password and saves a recovery key;
+// protectTrustedLocal then retires it.
+func (a *localAccount) upgradeLegacyTrustedSecret(path, id, secret string) {
+	if a.record.TrustedDevice != "" {
+		diagnostics.Log("info", "trusted-login", "legacy trusted secret kept: passwordless workspace has no recovery key")
+		return
+	}
+	if err := upgradeTrustedSecret(path, id, secret); err != nil {
+		diagnostics.Log("warn", "trusted-login", fmt.Sprintf("legacy trusted secret upgrade failed err=%v", err))
+	}
 }
 
 // A passwordless local profile must gain both recovery methods in one write.
