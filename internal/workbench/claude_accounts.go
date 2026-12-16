@@ -146,6 +146,11 @@ type claudeAccountManager struct {
 	// finishes.
 	identitySeq    uint64
 	identityLatest map[string]uint64
+	// Per account, the start number of the latest login check whose
+	// conflict withdrew it (status "changed"). A reading that started at or
+	// before that check read the login earlier than the conflict did and
+	// cannot mark the account ready again.
+	identityWithdrawn map[string]uint64
 }
 
 // Caller holds mu. Start an identity reading: the returned number orders it
@@ -175,7 +180,39 @@ func (m *claudeAccountManager) confirmIdentity(id string, start uint64) {
 	if m.identityLatest[id] < start {
 		m.identityLatest[id] = start
 	}
+	if mark := m.identityWithdrawn[id]; mark != 0 && start > mark {
+		delete(m.identityWithdrawn, id)
+	}
 }
+
+// Caller holds mu. Record that the conflict found by the login check that
+// started at since withdrew this account.
+func (m *claudeAccountManager) withdrawIdentity(id string, since uint64) {
+	if id == "" || since == 0 {
+		return
+	}
+	if m.identityWithdrawn == nil {
+		m.identityWithdrawn = make(map[string]uint64)
+	}
+	if m.identityWithdrawn[id] < since {
+		m.identityWithdrawn[id] = since
+	}
+}
+
+// Caller holds mu. Before saving the result of a reading, keep withdrawn
+// every account whose conflict is newer than the reading: startOf returns
+// when the reading that may have marked the account ready started (0 when
+// unknown). A stale reading never overwrites a newer conflict.
+func (m *claudeAccountManager) keepWithdrawn(list *claudeAccountList, startOf func(id string) uint64) {
+	for i := range list.Accounts {
+		a := &list.Accounts[i]
+		if mark := m.identityWithdrawn[a.ID]; mark != 0 && a.Status == "ready" && startOf(a.ID) <= mark {
+			a.Status = "changed"
+		}
+	}
+}
+
+func readingStart(start uint64) func(string) uint64 { return func(string) uint64 { return start } }
 
 // Caller holds mu. Whether a reading that started after since confirmed this
 // exact account. A session without an account binding is never suppressed:
@@ -575,13 +612,19 @@ func (s *Server) selectClaudeAccount(requestedID string, login bool, workspace s
 		}
 		return claudeSelection{ID: requestedID, GuestID: guestID}, nil
 	}
-	if requestedID != "" && requestedID != "auto" {
-		return list.explicitCodeAccount(requestedID)
+	var selection claudeSelection
+	switch {
+	case requestedID != "" && requestedID != "auto":
+		selection, err = list.explicitCodeAccount(requestedID)
+	case !slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return !a.browserDraft() }):
+		// No account to schedule: the environment's own login, if any.
+	default:
+		selection, err = s.allocateClaudeAccount(list, workspace, s.readClaudeGuestQuotas)
 	}
-	if !slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return !a.browserDraft() }) {
-		return empty, nil
+	if err != nil {
+		return empty, err
 	}
-	return s.allocateClaudeAccount(list, workspace, s.readClaudeGuestQuotas)
+	return s.pinnedLaunch(selection)
 }
 
 type claudeGuestQuota struct {

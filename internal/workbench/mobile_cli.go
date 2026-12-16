@@ -111,15 +111,27 @@ func (s *Server) prepareMobileLaunch(record *mobileRecord) (claudeSelection, str
 		}
 		// An existing default subscription can use the same guest-side subject
 		// check as a registered account, without enrolling it in scheduling.
-		if launcher == "claude" && selection.ID == "" && !update {
+		// A failed check is reported, never replaced by the plain CLI.
+		if launcher == "claude" && selection.ID == "" && selection.Subject == "" && !update {
 			if epoch, ok := s.account.access(); ok {
-				if status, _, err := s.inspectClaudeDefault(epoch, true); err == nil && status.subject() != "" {
+				status, _, err := s.inspectClaudeDefault(epoch, true)
+				if err != nil {
+					return selection, "", empty, err
+				}
+				if status.subject() != "" {
 					selection = claudeSelection{GuestID: "default", Subject: status.subject()}
 				}
 			}
 		}
 	} else if launcher != configured {
 		return selection, "", empty, errors.New("主机已更改 Claude 启动命令。请恢复原配置或新建会话")
+	}
+	if launcher == "claude" {
+		// A resumed conversation is held to the same rule as a new one.
+		var err error
+		if selection, err = s.pinnedLaunch(selection); err != nil {
+			return selection, "", empty, err
+		}
 	}
 	if selection.ID != "" {
 		if update {

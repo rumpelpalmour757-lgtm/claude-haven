@@ -451,6 +451,11 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 		} else {
 			selection, err = s.selectTerminalClaudeAccount(command, input.ClaudeAccountID, login, workspace)
 		}
+		if err == nil && !login && input.loginDraft == nil && !ccsLauncher(command) {
+			// A reopened, switched or handed-off conversation keeps its
+			// binding only if it still carries the environment's identity.
+			selection, err = s.pinnedLaunch(selection)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -504,6 +509,16 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 					}
 				}
 			}
+		} else if !login && selection.Subject != "" {
+			// The environment's own login, verified for this launch without a
+			// registered account: the guest checks the same subject.
+			if componentUpdate {
+				return nil, errGuestUpdateRequired
+			}
+			if selection.GuestID != "default" {
+				return nil, errors.New("Claude 账号 ID 无效")
+			}
+			script = managedClaudeTerminalScript(guestPath(workspace), launchCommand, selection.GuestID, selection.Subject, false, input.programStatusID)
 		}
 	}
 	ordinaryShell := !managed && !componentUpdate
@@ -565,9 +580,14 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 
 func validClaudeGuestID(id string) bool { return id == "default" || validClaudeID(id) }
 
-func (s *Server) selectTerminalClaudeAccount(command, requested string, login bool, workspace string) (claudeSelection, error) {
+// CCS runs its own provider profiles and never carries a Cage account.
+func ccsLauncher(command string) bool {
 	parts, valid := mobileLaunchArgs(command, claudeSelection{})
-	if !login && valid == nil && len(parts) == 2 && parts[0] == "ccs" {
+	return valid == nil && len(parts) == 2 && parts[0] == "ccs"
+}
+
+func (s *Server) selectTerminalClaudeAccount(command, requested string, login bool, workspace string) (claudeSelection, error) {
+	if !login && ccsLauncher(command) {
 		if requested != "" && requested != "auto" {
 			return claudeSelection{}, errors.New("CCS 使用自己的配置，不能指定 Cage 账号")
 		}

@@ -163,6 +163,17 @@ func cliInfo(args []string) bool {
 	return found
 }
 
+// Commands that read or change the login itself, or maintain the CLI, without
+// running work on an account: help and version, auth (the way back to the
+// pinned login), and installing, updating or diagnosing the CLI.
+func cliIdentityFree(args []string) bool {
+	if cliInfo(args) {
+		return true
+	}
+	command, _ := cliWords(args)
+	return slices.Contains([]string{"auth", "doctor", "install", "update", "upgrade"}, command)
+}
+
 func cliGlobal(args []string) bool {
 	if cliInfo(args) {
 		return true

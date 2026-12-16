@@ -700,6 +700,12 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 		if finished && notice == "" && reading.subject() == "" {
 			notice = "本次登录未完成。"
 		}
+		m.keepWithdrawn(&list, func(id string) uint64 {
+			if recoveredOwner != "" && id == recoveredOwner {
+				return recoveredStart
+			}
+			return start
+		})
 		err = s.saveClaudeAccounts(list)
 		if err == nil && reading.subject() != "" {
 			// Confirm only the account whose own directory was read: the

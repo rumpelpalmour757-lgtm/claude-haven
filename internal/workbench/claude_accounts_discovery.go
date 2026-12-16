@@ -95,6 +95,8 @@ func (s *Server) inspectClaudeDefault(parent context.Context, force bool) (claud
 		m.mu.Unlock()
 		return reading, checked, err
 	}
+	// Taken before the probe; see claudeAccountManager.identitySeq.
+	start := m.beginIdentityReadLocked()
 	m.mu.Unlock()
 	reading, err := s.probeClaude(ctx, "default")
 	now := time.Now()
@@ -121,6 +123,7 @@ func (s *Server) inspectClaudeDefault(parent context.Context, force bool) (claud
 			if reading.subject() != "" || slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return a.Source == "default" }) {
 				err = s.archiveDefaultIfAvailable(ctx, &list, reading, now, force)
 				if err == nil {
+					m.keepWithdrawn(&list, readingStart(start))
 					err = s.saveClaudeAccounts(list)
 				}
 			}

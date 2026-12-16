@@ -276,6 +276,7 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
 	}
 	owner.UsageStatus, owner.UsageCheckedAt = status, now.Unix()
 	if target.id != "" || list.bySubject(target.subject) == owner {
+		m.keepWithdrawn(&list, readingStart(start))
 		err = s.saveClaudeAccounts(list)
 		// Only a successful reading of the owner's own directory that
 		// returned its identity confirms it. A failed probe read nothing.

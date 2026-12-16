@@ -3,6 +3,7 @@ package workbench
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,9 @@ var (
 	errEnvironmentIdentity = errors.New("此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境")
 	errEnvironmentDamaged  = errors.New("账号环境记录缺失或不匹配，请检查原环境，未切换到其他账号")
 	errEnvironmentShared   = errors.New("每个环境只能使用一个账号和一个 Desktop。请从本机主窗口打开「独立账号环境」，原数据已保留。")
+	// A launch in a pinned environment that cannot carry the pinned identity.
+	errEnvironmentOwnerLogin = errors.New("此环境固定给原账号，当前登录不是该账号，未启动。请在此环境重新登录原账号，或在账号面板重新加入它；其他账号请在「独立账号环境」打开对应环境。")
+	errEnvironmentOwnerCheck = errors.New("无法确认此环境固定账号的登录，未启动。请确认环境已启动后重试；若原账号已退出，请在此环境重新登录原账号。")
 )
 
 type environmentOwner struct {
@@ -71,12 +75,11 @@ func environmentManifest(profile string) error {
 // Keep the owner separate from the editable account list, so removing a card
 // or cancelling a login never turns a populated VM into a new account's VM.
 func (s *Server) checkEnvironmentSubject(subject string, bind bool) error {
-	if err := environmentManifest(s.profile); err != nil {
+	pin, err := s.environmentPin()
+	if err != nil {
 		return err
 	}
-	path := filepath.Join(s.profile, "account-owner.json")
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
+	if pin == "" {
 		if subject == "" {
 			return nil
 		}
@@ -86,20 +89,86 @@ func (s *Server) checkEnvironmentSubject(subject string, bind bool) error {
 		if !bind {
 			return nil
 		}
-		return writePrivate(path, environmentOwner{ID: filepath.Base(s.profile), Subject: subject})
+		return writePrivate(filepath.Join(s.profile, "account-owner.json"), environmentOwner{ID: filepath.Base(s.profile), Subject: subject})
+	}
+	if subject != "" && pin != subject {
+		return errEnvironmentIdentity
+	}
+	return nil
+}
+
+// environmentPin returns the identity this profile is pinned to, or "" when
+// no account-owner.json exists yet (a profile before its first login). A
+// damaged or foreign record is an error, never an unpinned profile.
+func (s *Server) environmentPin() (string, error) {
+	if err := environmentManifest(s.profile); err != nil {
+		return "", err
+	}
+	path := filepath.Join(s.profile, "account-owner.json")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return errEnvironmentDamaged
+		return "", errEnvironmentDamaged
 	}
 	data, err := os.ReadFile(path)
 	var owner environmentOwner
 	if err != nil || json.Unmarshal(data, &owner) != nil || owner.ID != filepath.Base(s.profile) || !validClaudeSubject(owner.Subject) {
-		return errEnvironmentDamaged
+		return "", errEnvironmentDamaged
 	}
-	if subject != "" && owner.Subject != subject {
-		return errEnvironmentIdentity
+	return owner.Subject, nil
+}
+
+// pinnedLaunch is the one identity rule for every Claude launch: a new task,
+// a new or reopened terminal, a resumed or adopted conversation, an account
+// handoff and a host CLI run. A profile that is not pinned keeps its
+// selection, including the plain official CLI before the first login. In a
+// pinned profile a launch either carries the pinned identity, so the guest
+// launcher compares it with the login it runs on (ACCOUNT_SUBJECT), or it is
+// refused. A selection without an identity (the pinned account was removed,
+// or a conversation predates the pin) is resolved only by a fresh check of
+// the environment's login that returns the pinned identity itself; any other
+// identity, a signed-out login or a failed check refuses the launch. It never
+// falls back to the plain CLI. Never call with claudeAccounts.mu held.
+func (s *Server) pinnedLaunch(selection claudeSelection) (claudeSelection, error) {
+	pin, err := s.environmentPin()
+	if err != nil {
+		return claudeSelection{}, err
 	}
-	return nil
+	if pin == "" {
+		return selection, nil
+	}
+	if selection.Subject != "" {
+		if selection.Subject != pin {
+			return claudeSelection{}, errEnvironmentOwnerLogin
+		}
+		return selection, nil
+	}
+	if selection.ID != "" || selection.GuestID != "" && selection.GuestID != "default" {
+		// An account binding without its verified identity.
+		return claudeSelection{}, errEnvironmentOwnerLogin
+	}
+	s.mu.Lock()
+	update := s.guestUpdateRequired
+	s.mu.Unlock()
+	if update {
+		return claudeSelection{}, errGuestUpdateRequired
+	}
+	epoch, unlocked := s.account.access()
+	if !unlocked {
+		return claudeSelection{}, errClaudeAccessLost
+	}
+	reading, _, err := s.inspectClaudeDefault(epoch, true)
+	switch {
+	case errors.Is(err, errEnvironmentIdentity):
+		return claudeSelection{}, errEnvironmentOwnerLogin
+	case err != nil:
+		return claudeSelection{}, fmt.Errorf("%w（%w）", errEnvironmentOwnerCheck, err)
+	case reading.subject() != pin:
+		return claudeSelection{}, errEnvironmentOwnerLogin
+	}
+	return claudeSelection{GuestID: "default", Subject: pin}, nil
 }
 
 // Either first-login route reserves the only slot before an account exists.
@@ -206,7 +275,11 @@ func (s *Server) checkEnvironmentResume(record *mobileRecord) error {
 			return nil
 		}
 		if a := list.bySubject(sel.Subject); a == nil {
-			return errEnvironmentIdentity
+			// The pinned owner's own login after its account card was
+			// removed: the launch still carries that identity.
+			if pin, err := s.environmentPin(); err != nil || pin != sel.Subject {
+				return errEnvironmentIdentity
+			}
 		}
 		return s.checkEnvironmentSubject(sel.Subject, false)
 	}

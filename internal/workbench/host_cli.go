@@ -322,6 +322,13 @@ func (s *Server) hostCLIStart(ctx context.Context, c *hostCLIConn, in hostCLIReq
 	}
 	command, verb := cliWords(in.Args)
 	changeAuth := command == "auth" && (verb == "login" || verb == "logout")
+	if !cliIdentityFree(in.Args) {
+		// The same rule as a desktop launch: in a pinned environment the
+		// command carries the pinned identity or does not start.
+		if account, err = s.pinnedLaunch(account); err != nil {
+			return nil, err
+		}
+	}
 	use := &hostCLIUse{account: account.ID, changesAuth: changeAuth}
 	if !cliInfo(in.Args) {
 		use.profile = nativeCLIProfile(account)

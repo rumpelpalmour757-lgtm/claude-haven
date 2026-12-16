@@ -112,6 +112,10 @@ type codeLoginObservation struct {
 	connection     string
 	nextTry        time.Time
 	pendingBinding codeLoginHint
+	// The identity sequence taken before current was read from the guest
+	// (claudeAccountManager.identitySeq); 0 when the caller set current
+	// itself, and then the check takes one when it starts.
+	hintSeq uint64
 }
 
 // Terminal links and keyboard /login are the native-browser fallback. Two
@@ -157,14 +161,8 @@ func (s *Server) acceptLoginHint(ctx context.Context, record *mobileRecord, subj
 }
 
 // A probe can outlive /clear, a reconnect, or an archive. Seal input while
-// discovery is excluded, then let the caller drain the PTY without any locks.
-func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecord, terminal *terminalSession, notice string) bool {
-	s.conversationMu.Lock()
-	defer s.conversationMu.Unlock()
-	return s.markChangedLoginClosedLocked(ctx, record, terminal, notice)
-}
-
-// Caller holds conversationMu.
+// discovery is excluded, then let the caller drain the PTY without any
+// locks. Caller holds conversationMu.
 func (s *Server) markChangedLoginClosedLocked(ctx context.Context, record *mobileRecord, terminal *terminalSession, notice string) bool {
 	s.mobileCLI.mu.Lock()
 	defer s.mobileCLI.mu.Unlock()
@@ -211,7 +209,11 @@ func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) boo
 		return true
 	}
 	a := list.find(accountID)
-	if a == nil || a.Status == "changed" {
+	if a == nil {
+		return true
+	}
+	m.withdrawIdentity(a.ID, since)
+	if a.Status == "changed" {
 		return true
 	}
 	a.Status, a.CheckedAt = "changed", time.Now().Unix()
@@ -233,12 +235,116 @@ func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) boo
 // which errs on the side of not running a foreign login. sealed reports
 // whether the session was sealed; the caller drains its PTY without locks.
 func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64) (stale, sealed bool) {
+	return s.stopLoginConflict(ctx, record, terminal, since, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
+}
+
+// The same decision for any check that found another identity in the
+// session's login directory, whichever terminal started that login: the
+// owner is withdrawn unless a newer reading confirmed it, and the session is
+// sealed with notice.
+func (s *Server) stopLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64, notice string) (stale, sealed bool) {
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
 	if !s.markEnvironmentLoginChanged(record.Account.ID, since) {
 		return true, false
 	}
-	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
+	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, notice)
+}
+
+// A login hint that shows the identity this session is already bound to is
+// accepted without a probe. It is still an observation: record it in the
+// identity order (seq was taken before the hint was read), so a check that
+// started earlier and returns a conflict later is stale. Only an owner that
+// is ready can be accepted this way; one that a conflict withdrew is read
+// again, which also restores it when the login is the owner again.
+func (s *Server) acceptBoundIdentity(sel claudeSelection, seq uint64) bool {
+	if sel.ID == "" {
+		// The pinned owner's login without a registered account (its card
+		// was removed): there is no account state to order.
+		return true
+	}
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return false
+	}
+	a := list.find(sel.ID)
+	if a == nil || a.Status != "ready" || a.CodeUnlinked || a.subject() != sel.Subject {
+		return false
+	}
+	m.confirmIdentity(a.ID, seq)
+	return true
+}
+
+// A check that did not start the login reads the session's directory. When
+// that reading is the identity of the account the session is bound to, the
+// login did not move the session to anyone else: it is the same account,
+// verified or not yet. A reading of the account's own directory then counts
+// like any verified reading (it restores a withdrawn owner and orders
+// against older conflicts). It reports whether the reading is the bound
+// account's identity.
+func (s *Server) confirmBoundReading(sel claudeSelection, guest string, reading claudeGuestSnapshot, start uint64) bool {
+	subject := reading.subject()
+	if sel.ID == "" || subject == "" {
+		return false
+	}
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return false
+	}
+	a := list.find(sel.ID)
+	if a == nil || a.CodeUnlinked || a.subject() != subject || s.checkEnvironmentSubject(subject, false) != nil {
+		return false
+	}
+	if a.guestID() != guest {
+		return true
+	}
+	if a.Status != "ready" {
+		if mark := m.identityWithdrawn[a.ID]; mark != 0 && start <= mark {
+			return true
+		}
+		if list.observe(a.ID, reading, time.Now()) != nil || a.Status != "ready" {
+			return true
+		}
+		if err := s.saveClaudeAccounts(list); err != nil {
+			diagnostics.Log("warn", "accounts", fmt.Sprintf("confirm bound login failed err=%v", err))
+			return true
+		}
+	}
+	m.confirmIdentity(a.ID, start)
+	return true
+}
+
+// One reading of the session's login directory for observeCodeLogin. since
+// is the identity sequence taken before it. conflict reports another
+// identity: an environment conflict on the owner path, and on the other
+// path a reading that is neither the bound account nor the session's
+// identity.
+func (s *Server) readSessionLogin(ctx context.Context, record *mobileRecord, guest string, owns bool) (result claudeSelection, conflict bool, since uint64, err error) {
+	// Taken before the check reads anything, so only readings that start
+	// after it can make its conflict stale.
+	since = s.claudeAccounts.beginIdentityRead()
+	if owns {
+		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
+		conflict = errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared)
+		return result, conflict, since, err
+	}
+	// A sibling may share this CLI directory. Another process cannot take over this session.
+	reading, err := s.probeCodeLogin(ctx, guest, record.Account.ID)
+	result.Subject = reading.subject()
+	if err != nil || ctx.Err() != nil || result.Subject == "" {
+		return result, false, since, err
+	}
+	if s.confirmBoundReading(record.Account, guest, reading, since) {
+		result.ID = record.Account.ID
+		return result, false, since, nil
+	}
+	return result, result.Subject != record.Account.Subject, since, nil
 }
 
 // Ordinary monitor ticks compare a file version alongside the existing CLI
@@ -249,6 +355,8 @@ func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state
 
 func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobileSession, state *codeLoginObservation, accept func(context.Context, *mobileRecord, string) (bool, error)) bool {
 	hint := state.current
+	seq := state.hintSeq
+	state.hintSeq = 0
 	if state.pendingBinding != hint {
 		state.pendingBinding = codeLoginHint{}
 	}
@@ -272,8 +380,13 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 		return true
 	}
 	if hint.Subject == record.Account.Subject && state.pendingBinding != hint {
-		state.stamp = hint.Stamp
-		return false
+		if seq == 0 {
+			seq = s.claudeAccounts.beginIdentityRead()
+		}
+		if s.acceptBoundIdentity(record.Account, seq) {
+			state.stamp = hint.Stamp
+			return false
+		}
 	}
 	if time.Now().Before(state.nextTry) {
 		return true
@@ -288,44 +401,39 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 		return true
 	}
 	owns := record.Connection != "" && hint.Owner == record.Connection || hint.Owner == "" && s.terminals.ownsLoginRequest(terminal, guest, record.Account.ID == "")
-	var result claudeSelection
-	if owns {
-		// Taken before the check reads anything, so only readings that
-		// start after it can make its conflict stale.
-		since := s.claudeAccounts.beginIdentityRead()
-		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
-		if errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared) {
-			// A reading that started after this check may already have
-			// confirmed the owner; then nothing changes and the hint stays
-			// pending. Read again on the next monitor tick rather than after
-			// nextTry, so a foreign login that is still there is stopped
-			// without a one-minute window.
-			stale, sealed := s.stopEnvironmentLoginConflict(ctx, record, terminal, since)
-			if stale {
-				state.nextTry = time.Time{}
-			}
-			if sealed {
-				terminal.close()
-			}
-			return true
+	result, conflict, since, err := s.readSessionLogin(ctx, record, guest, owns)
+	if conflict && owns {
+		// A reading that started after this check may already have
+		// confirmed the owner; then nothing changes and the hint stays
+		// pending. Read again on the next monitor tick rather than after
+		// nextTry, so a foreign login that is still there is stopped
+		// without a one-minute window.
+		stale, sealed := s.stopEnvironmentLoginConflict(ctx, record, terminal, since)
+		if stale {
+			state.nextTry = time.Time{}
 		}
-	} else {
-		// A sibling may share this CLI directory. Another process cannot take over this session.
-		var reading claudeGuestSnapshot
-		reading, err = s.probeCodeLogin(ctx, guest, record.Account.ID)
-		result.Subject = reading.subject()
+		if sealed {
+			terminal.close()
+		}
+		return true
 	}
 	if err != nil || ctx.Err() != nil || result.Subject == "" || result.Subject != hint.Subject {
 		return true
 	}
-	sameLogin := result.Subject == record.Account.Subject && (!owns || result.ID == record.Account.ID)
-	if !owns && !sameLogin {
-		if s.markChangedLoginClosed(ctx, record, terminal, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。") {
+	if conflict {
+		// Another terminal or program logged a different identity into this
+		// session's directory: the bound account no longer holds it either.
+		stale, sealed := s.stopLoginConflict(ctx, record, terminal, since, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。")
+		if stale {
+			state.nextTry = time.Time{}
+		}
+		if sealed {
 			terminal.close()
 			state.stamp = hint.Stamp
 		}
 		return true
 	}
+	sameLogin := result.Subject == record.Account.Subject && (!owns || result.ID == record.Account.ID)
 	if !sameLogin {
 		if !s.op.TryLock() {
 			state.nextTry = time.Time{}

@@ -169,6 +169,7 @@ func (s *Server) archiveCodeReadingAt(ctx context.Context, list *claudeAccountLi
 	if ctx.Err() != nil {
 		return empty, ctx.Err()
 	}
+	s.claudeAccounts.keepWithdrawn(list, readingStart(start))
 	if err := s.saveClaudeAccounts(*list); err != nil {
 		return empty, err
 	}
