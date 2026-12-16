@@ -1,7 +1,10 @@
 import { languages, type CageLocale } from './languages';
+// The bundled upstream site has its own ten-section copy (README.md at
+// 14f7e2a). Haven's repository overview has a different audience and structure.
+import upstreamChinese from './cage.zh.md?raw';
 export { languages, type CageLocale } from './languages';
 export const locales = languages.map(language => language.code);
-const readmes = import.meta.glob<string>('../../../README*.md', { query: '?raw', import: 'default', eager: true });
+const readmes = import.meta.glob<string>('../../../README.*.md', { query: '?raw', import: 'default', eager: true });
 
 function plain(text: string) {
   return text.replace(/<img\b[^>]*>/g, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '')
@@ -28,8 +31,8 @@ function premisePair(text: string): [string, string] {
   return [title, body.replace(/^[\s—–\-:：]+/, '').trim()];
 }
 function readCopy(language: typeof languages[number]) {
-  const file = language.code === 'zh' ? 'README.md' : `README.${language.code}.md`;
-  const source = readmes[`../../../${file}`];
+  const file = language.code === 'zh' ? 'cage.zh.md' : `README.${language.code}.md`;
+  const source = language.code === 'zh' ? upstreamChinese : readmes[`../../../${file}`];
   if (!source) throw new Error(`Missing website language source: ${file}`);
   const allHeadings = [...source.matchAll(/^## (.+)$/gm)];
   const headings = allHeadings.filter(heading => !/^Star (?:History|增长曲线|成長曲線)$/.test(heading[1]));
