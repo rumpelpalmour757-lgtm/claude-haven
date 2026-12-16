@@ -689,8 +689,11 @@ try {
             $node.Member.Extent.Text -in @('ReadToEnd', 'ReadLine') -and $node.Expression.Extent.Text -match 'StandardOutput'
         }, $true))
         Note 'unboundedReads' @($calls | ForEach-Object { "line $($_.Extent.StartLineNumber): $($_.Extent.Text)" })
-        Note 'directHelperTest' ([bool]($ast.Extent.Text -match 'function Start-Helper'))
+        $direct = [bool]($ast.Extent.Text -match 'function Start-Helper')
+        Note 'directHelperTest' $direct
         Check ($calls.Count -eq 0) "No unbounded read of helper output ($($calls.Count) found)"
+        # A version whose test never talks to the helper directly has nothing to bound: say so, not pass.
+        if (!$direct -and $calls.Count -eq 0) { Note 'coverage' 'not-covered' }
     } -SkipOtherAccountCheck
 
     Write-Host 'Preparing the isolated test root, temporary signer and fixture packages.'
@@ -1060,6 +1063,8 @@ try {
 } finally {
     # --- Cleanup: only what this run created ---------------------------------------
     Write-Host 'Cleaning up this run''s accounts, processes, folders and trust.'
+    $cleanup.errors = [Collections.Generic.List[string]]::new()
+    try {
     try { if ($script:B -and $script:B.Release) { Write-Text $script:B.Release '{}' } } catch { $cleanup.releaseError = $_.Exception.Message }
     foreach ($label in @('A', 'B')) {
         try {
@@ -1114,7 +1119,13 @@ try {
                 $computer.Children.Remove($computer.Children.Find($user.Name, 'user'))
             }
         } catch { }
-        if ([DirectoryServices.DirectoryEntry]::Exists("WinNT://$env:COMPUTERNAME/$($user.Name),user")) { $cleanup.accountsLeft += $user.Label }
+        try {
+            if ([DirectoryServices.DirectoryEntry]::Exists("WinNT://$env:COMPUTERNAME/$($user.Name),user")) { $cleanup.accountsLeft += $user.Label }
+        } catch {
+            # Exists throws NERR_UserNotFound (0x800708AD) once the account is gone; anything else is unknown.
+            $inner = if ($_.Exception.InnerException) { $_.Exception.InnerException } else { $_.Exception }
+            if ($inner.HResult -ne -2147022675) { $cleanup.accountsLeft += "$($user.Label) (check failed: $($inner.Message))" }
+        }
     }
     if ($cleanup.seclogonChanged) { try { Set-Service seclogon -StartupType Disabled } catch { } }
     if ([IO.Directory]::Exists($script:Root)) {
@@ -1127,9 +1138,14 @@ try {
         }
     }
     $cleanup.testRootLeft = [IO.Directory]::Exists($script:Root)
+    } catch {
+        $cleanup.errors.Add("$($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)")
+        Log "  Cleanup error: $($_.Exception.Message)"
+    }
     $leftCount = { param($Value) if ($null -eq $Value) { 0 } else { @($Value | Where-Object { $null -ne $_ }).Count } }
     $cleanupClean = !$cleanup.testRootLeft -and (& $leftCount $cleanup.profilesLeft) -eq 0 -and (& $leftCount $cleanup.accountsLeft) -eq 0 -and
-        (& $leftCount $cleanup.processesLeft) -eq 0 -and (& $leftCount $cleanup.compilerFoldersLeft) -eq 0 -and (& $leftCount $cleanup.certificateLeft) -eq 0
+        (& $leftCount $cleanup.processesLeft) -eq 0 -and (& $leftCount $cleanup.compilerFoldersLeft) -eq 0 -and (& $leftCount $cleanup.certificateLeft) -eq 0 -and
+        $cleanup.errors.Count -eq 0
     $cleanup.clean = $cleanupClean
     if (!$cleanupClean) { $exitCode = 1 }
 
