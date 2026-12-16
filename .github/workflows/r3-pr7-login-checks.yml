@@ -24,8 +24,6 @@ jobs:
         shell: bash
     env:
       HAVEN_R3_PR7_VERSION: ${{ github.sha }}
-      HAVEN_R3_PR7_FAILURE_DIR: ${{ runner.temp }}/r3-pr7/samples
-      LOGS: ${{ runner.temp }}/r3-pr7
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +33,8 @@ jobs:
           go-version-file: go.mod
       - name: Record the commit and platform under test
         run: |
+          LOGS="$RUNNER_TEMP/r3-pr7"
+          { echo "LOGS=$LOGS"; echo "HAVEN_R3_PR7_FAILURE_DIR=$LOGS/samples"; } >> "$GITHUB_ENV"
           mkdir -p "$LOGS/samples"
           { echo "commit=$(git rev-parse HEAD)"; echo "runner=${{ matrix.os }}"; uname -a; go version; } | tee "$LOGS/platform.txt"
       # The embedded web UI is not needed for these tests; a placeholder
