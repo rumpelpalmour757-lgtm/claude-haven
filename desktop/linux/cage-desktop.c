@@ -46,6 +46,51 @@ static GHashTable *file_selections;
 static guint64 clipboard_revision = 1;
 static guint64 clipboard_generation = 0;
 static gboolean clipboard_watching = FALSE;
+static gboolean clipboard_sensitive_active = FALSE;
+static guint clipboard_sensitive_timer = 0;
+typedef struct { char *text; gsize length; } SensitiveClipboardPayload;
+static void clipboard_sensitive_provide(GtkClipboard *clipboard, GtkSelectionData *selection, guint info, gpointer data) {
+    (void)clipboard;
+    SensitiveClipboardPayload *payload = data;
+    if (info == 1) {
+        static const guchar hint[] = "secret";
+        gtk_selection_data_set(selection, gdk_atom_intern_static_string("x-kde-passwordManagerHint"), 8, hint, 6);
+    } else if (info == 2) {
+        gtk_selection_data_set(selection, gdk_atom_intern_static_string("application/x-claude-haven-private-clipboard"), 8, (const guchar *)"", 0);
+    } else {
+        gtk_selection_data_set_text(selection, payload->text, (gint)payload->length);
+    }
+}
+static void clipboard_sensitive_clear(GtkClipboard *clipboard, gpointer data) {
+    (void)clipboard;
+    SensitiveClipboardPayload *payload = data;
+    clipboard_sensitive_active = FALSE;
+    if (clipboard_sensitive_timer) { g_source_remove(clipboard_sensitive_timer); clipboard_sensitive_timer = 0; }
+    if (payload) {
+        if (payload->text) {
+            volatile unsigned char *p = (volatile unsigned char *)payload->text;
+            for (gsize i = 0; i < payload->length; i++) p[i] = 0;
+            g_free(payload->text);
+        }
+        g_free(payload);
+    }
+}
+static gboolean clipboard_sensitive_expire(gpointer data) {
+    (void)data;
+    clipboard_sensitive_timer = 0;
+    if (clipboard_sensitive_active) {
+        gtk_clipboard_clear(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+        clipboard_revision++;
+    }
+    return G_SOURCE_REMOVE;
+}
+static void clipboard_sensitive_clear_now(void) {
+    if (clipboard_sensitive_timer) { g_source_remove(clipboard_sensitive_timer); clipboard_sensitive_timer = 0; }
+    if (clipboard_sensitive_active) {
+        gtk_clipboard_clear(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD));
+        clipboard_revision++;
+    }
+}
 typedef struct { GPtrArray *paths; gboolean pending, releasing; } ClipboardCopy;
 static GHashTable *clipboard_copies;
 static GPtrArray *clipboard_readers;
@@ -722,14 +767,38 @@ static void clipboard_rich_text(GtkClipboard *clipboard, const gchar *text, gpoi
 /* Word processors and spreadsheets publish a rendered picture next to the
    text they copied. Such a copy is text: sharing the picture would replace
    the text with an image on both sides. */
-static void clipboard_content_targets(GtkClipboard *clipboard, GdkAtom *targets, gint count, gpointer data) {
+static void clipboard_read_targets(GtkClipboard *clipboard, GdkAtom *targets, gint count, gpointer data) {
     PendingReply *pending = data;
-    gboolean spreadsheet = FALSE, rich = FALSE;
     for (gint index = 0; targets && index < count; index++) {
         char *name = gdk_atom_name(targets[index]);
-        if (clipboard_is_spreadsheet_target(name)) spreadsheet = TRUE;
+        gboolean sensitive = clipboard_is_sensitive_target(name);
+        g_free(name);
+        if (sensitive) {
+            reply_string(pending->reply, pending->context, "");
+            pending_free(pending);
+            return;
+        }
+    }
+    gtk_clipboard_request_text(clipboard, clipboard_received, pending);
+}
+static void clipboard_content_targets(GtkClipboard *clipboard, GdkAtom *targets, gint count, gpointer data) {
+    PendingReply *pending = data;
+    gboolean spreadsheet = FALSE, rich = FALSE, sensitive = FALSE;
+    for (gint index = 0; targets && index < count; index++) {
+        char *name = gdk_atom_name(targets[index]);
+        if (clipboard_is_sensitive_target(name)) sensitive = TRUE;
+        else if (clipboard_is_spreadsheet_target(name)) spreadsheet = TRUE;
         else if (clipboard_is_rich_text_target(name)) rich = TRUE;
         g_free(name);
+    }
+    if (sensitive) {
+        char *json = pending->sync
+            ? g_strdup_printf("{\"revision\":%lu,\"sensitive\":true}", (unsigned long)pending->revision)
+            : g_strdup("{\"sensitive\":true}");
+        reply_json(pending->reply, pending->context, json);
+        g_free(json);
+        pending_free(pending);
+        return;
     }
     pending->clipboard_spreadsheet = spreadsheet;
     if (spreadsheet) {
@@ -839,11 +908,22 @@ static void clipboard_file_uris(GtkClipboard *clipboard, gchar **uris, gpointer 
     if (uris && uris[0]) reply_selected_uris(uris, data);
     else gtk_clipboard_request_contents(clipboard, gdk_atom_intern_static_string("x-special/gnome-copied-files"), clipboard_gnome_files, data);
 }
+typedef struct { PendingReply *pending; gboolean superseded; } ClipboardSyncReply;
+static gboolean clipboard_sync_reply_idle(gpointer data) {
+    ClipboardSyncReply *op = data;
+    char *json = g_strdup_printf("{\"revision\":%lu,\"superseded\":%s}", (unsigned long)clipboard_current_revision(), op->superseded ? "true" : "false");
+    reply_json(op->pending->reply, op->pending->context, json);
+    g_free(json);
+    pending_free(op->pending);
+    g_free(op);
+    return G_SOURCE_REMOVE;
+}
 static void clipboard_sync_reply(PendingReply *pending, gboolean superseded) {
     gdk_display_sync(gdk_display_get_default());
-    while (g_main_context_iteration(NULL, FALSE)) { }
-    char *json = g_strdup_printf("{\"revision\":%lu,\"superseded\":%s}", (unsigned long)clipboard_current_revision(), superseded ? "true" : "false");
-    reply_json(pending->reply, pending->context, json); g_free(json); pending_free(pending);
+    ClipboardSyncReply *op = g_new0(ClipboardSyncReply, 1);
+    op->pending = pending;
+    op->superseded = superseded;
+    g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, clipboard_sync_reply_idle, op, NULL);
 }
 typedef struct {
     PendingReply *pending;
@@ -1293,7 +1373,8 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
             g_free(path);
         }
     } else if (!strcmp(name, "clipboardRead")) {
-        gtk_clipboard_request_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), clipboard_received, pending_reply(reply, context));
+        if (clipboard_sensitive_active) reply_string(reply, context, "");
+        else gtk_clipboard_request_targets(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), clipboard_read_targets, pending_reply(reply, context));
     } else if (!strcmp(name, "clipboardRevision")) {
         char revision[32]; g_snprintf(revision,sizeof(revision),"%lu",(unsigned long)clipboard_current_revision()); reply_json(reply,context,revision);
     } else if (!strcmp(name, "clipboardSyncCancel")) {
@@ -1315,10 +1396,16 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
     } else if (!strcmp(name, "clipboardSyncRead")) {
         const char *connection = text_member(request, "connection_id");
         if (!*connection) connection = "local";
-        PendingReply *pending = pending_reply(reply,context); pending->sync = TRUE; pending->generation = clipboard_generation; pending->revision = clipboard_current_revision(); pending->connection = g_strdup(connection);
-        JsonNode *defer = json_object_get_member(request,"defer_files");
-        pending->defer_files = defer && JSON_NODE_HOLDS_VALUE(defer) && json_node_get_value_type(defer) == G_TYPE_BOOLEAN && json_node_get_boolean(defer);
-        gtk_clipboard_request_uris(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),clipboard_file_uris,pending);
+        if (clipboard_sensitive_active) {
+            char *json = g_strdup_printf("{\"revision\":%lu,\"sensitive\":true}", (unsigned long)clipboard_current_revision());
+            reply_json(reply, context, json);
+            g_free(json);
+        } else {
+            PendingReply *pending = pending_reply(reply,context); pending->sync = TRUE; pending->generation = clipboard_generation; pending->revision = clipboard_current_revision(); pending->connection = g_strdup(connection);
+            JsonNode *defer = json_object_get_member(request,"defer_files");
+            pending->defer_files = defer && JSON_NODE_HOLDS_VALUE(defer) && json_node_get_value_type(defer) == G_TYPE_BOOLEAN && json_node_get_boolean(defer);
+            gtk_clipboard_request_uris(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD),clipboard_file_uris,pending);
+        }
     } else if (!strcmp(name, "clipboardSyncWrite")) {
         const char *connection = text_member(request, "connection_id");
         if (!*connection) connection = "local";
@@ -1344,7 +1431,8 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
             gtk_clipboard_request_targets(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), clipboard_sync_write_targets, op);
         } else { reply_error(reply,"剪贴板内容格式或大小无效。"); pending_free(pending); }
     } else if (!strcmp(name, "clipboardReadContent")) {
-        gtk_clipboard_request_uris(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), clipboard_file_uris, pending_reply(reply, context));
+        if (clipboard_sensitive_active) reply_json(reply, context, "{\"sensitive\":true}");
+        else gtk_clipboard_request_uris(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), clipboard_file_uris, pending_reply(reply, context));
     } else if (!strcmp(name, "chooseUploadFiles")) {
         if (app.picker_open) reply_error(reply, "请先完成当前文件窗口。");
         else {
@@ -1384,10 +1472,44 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
         }
     } else if (!strcmp(name, "clipboardWrite")) {
         const char *text = text_member(request, "text");
+        JsonNode *sensitive_node = json_object_get_member(request, "sensitive");
+        gboolean sensitive = sensitive_node && JSON_NODE_HOLDS_VALUE(sensitive_node) &&
+            json_node_get_value_type(sensitive_node) == G_TYPE_BOOLEAN && json_node_get_boolean(sensitive_node);
         GtkClipboard *clipboard = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-        gtk_clipboard_set_text(clipboard, text, -1);
-        gtk_clipboard_store(clipboard);
-        reply_json(reply, context, "true");
+        if (sensitive) {
+            gsize length = strlen(text);
+            if (!length || length > MAX_MESSAGE) {
+                reply_error(reply, "无法写入本机剪贴板。");
+            } else {
+                if (clipboard_sensitive_timer) { g_source_remove(clipboard_sensitive_timer); clipboard_sensitive_timer = 0; }
+                SensitiveClipboardPayload *payload = g_new0(SensitiveClipboardPayload, 1);
+                payload->text = g_strndup(text, length);
+                payload->length = length;
+                GtkTargetEntry targets[] = {
+                    {"UTF8_STRING", 0, 0},
+                    {"text/plain;charset=utf-8", 0, 0},
+                    {"text/plain", 0, 0},
+                    {"STRING", 0, 0},
+                    {"x-kde-passwordManagerHint", 0, 1},
+                    {"application/x-claude-haven-private-clipboard", 0, 2},
+                };
+                if (!gtk_clipboard_set_with_data(clipboard, targets, G_N_ELEMENTS(targets), clipboard_sensitive_provide, clipboard_sensitive_clear, payload)) {
+                    clipboard_sensitive_clear(clipboard, payload);
+                    reply_error(reply, "无法写入本机剪贴板。");
+                } else {
+                    /* Never call gtk_clipboard_store() for secrets so clipboard managers do not persist them. */
+                    clipboard_sensitive_active = TRUE;
+                    clipboard_revision++;
+                    clipboard_sensitive_timer = g_timeout_add_seconds(30, clipboard_sensitive_expire, NULL);
+                    reply_json(reply, context, "true");
+                }
+            }
+        } else {
+            if (clipboard_sensitive_timer) { g_source_remove(clipboard_sensitive_timer); clipboard_sensitive_timer = 0; }
+            gtk_clipboard_set_text(clipboard, text, -1);
+            gtk_clipboard_store(clipboard);
+            reply_json(reply, context, "true");
+        }
     } else if (!strcmp(name, "appearance")) {
         const char *mode = text_member(request, "mode");
         const char *background = text_member(request, "background");
@@ -1975,6 +2097,7 @@ int main(int argc, char **argv) {
         g_timeout_add_seconds(15, smoke_diagnostics, NULL);
     }
     int status = g_application_run(G_APPLICATION(app.application), 1, argv);
+    clipboard_sensitive_clear_now();
     if (app.window) gtk_widget_destroy(app.window);
     g_object_unref(app.application);
     g_free(app.backend); g_free(app.profile); g_free(app.token); g_free(app.smoke_output);

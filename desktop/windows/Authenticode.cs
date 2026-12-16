@@ -24,10 +24,24 @@ internal static class Authenticode
     private static (string Key, string Organization) Identity(string path, bool currentApp)
     {
         UpdatePolicy.PlainPath(path);
-        var file = new TrustFile { Size = (uint)Marshal.SizeOf<TrustFile>(), Path = path };
-        var memory = Marshal.AllocHGlobal(Marshal.SizeOf<TrustFile>());
+        // Pin the file with a single read handle across WinVerifyTrust and
+        // certificate extraction so external packages cannot be modified,
+        // renamed, or deleted between signature verification and reading the
+        // signer identity. Running executables permit delete-sharing by the OS.
+        var share = currentApp ? FileShare.Read | FileShare.Delete : FileShare.Read;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, share);
+        var handleAdded = false;
+        var memory = IntPtr.Zero;
         try
         {
+            stream.SafeFileHandle.DangerousAddRef(ref handleAdded);
+            var file = new TrustFile
+            {
+                Size = (uint)Marshal.SizeOf<TrustFile>(),
+                Path = path,
+                Handle = stream.SafeFileHandle.DangerousGetHandle(),
+            };
+            memory = Marshal.AllocHGlobal(Marshal.SizeOf<TrustFile>());
             Marshal.StructureToPtr(file, memory, false);
             var data = new TrustData {
                 Size = (uint)Marshal.SizeOf<TrustData>(), UiChoice = 2, UnionChoice = 1,
@@ -52,7 +66,11 @@ internal static class Authenticode
 #pragma warning restore SYSLIB0057
             return (Convert.ToHexString(SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo())), UpdatePolicy.PublisherOrganization(certificate.SubjectName));
         }
-        finally { Marshal.DestroyStructure<TrustFile>(memory); Marshal.FreeHGlobal(memory); }
+        finally
+        {
+            if (memory != IntPtr.Zero) { Marshal.DestroyStructure<TrustFile>(memory); Marshal.FreeHGlobal(memory); }
+            if (handleAdded) stream.SafeFileHandle.DangerousRelease();
+        }
     }
 
     // A file matches when it carries the expected certificate key, or when the
