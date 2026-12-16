@@ -13,6 +13,7 @@ finally { $identity.Dispose() }
 if (!$administrator) { throw 'Use an elevated disposable Windows runner for temporary test certificate trust.' }
 $repository = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'windows-install-fixture.ps1')
+. (Join-Path $PSScriptRoot 'windows-update-helper-io.ps1')
 # Bounded helper reads, checked on this Windows host before they guard the flow.
 & (Join-Path $PSScriptRoot 'test-windows-update-helper-io.ps1')
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
@@ -346,8 +347,7 @@ try {
         $keptHash = (Get-FileHash -LiteralPath $keptFile).Hash
         $helper = Start-Helper $kept
         try {
-            $output = $helper.StandardOutput.ReadToEnd()
-            Check ($helper.WaitForExit(120000)) 'The helper did not finish after a backup name collision.'
+            $output = Read-HelperOutput $helper 120000 'its result after a backup name collision'
             Check ($helper.ExitCode -eq 1) "A backup name collision returned $($helper.ExitCode)."
             Check ($output -notmatch 'READY') 'The helper prepared an update over an existing backup.'
         } finally { $helper.Dispose() }
@@ -362,7 +362,7 @@ try {
         $cancelled = [guid]::NewGuid().ToString()
         $helper = Start-Helper $cancelled
         try {
-            Check ($helper.StandardOutput.ReadLine() -eq 'READY') 'The helper did not prepare the cancelled update.'
+            Check ((Read-HelperLine $helper 120000 'READY for the cancelled update') -eq 'READY') 'The helper did not prepare the cancelled update.'
             Check (Test-Path -LiteralPath (Join-Path $updates ('previous-' + $cancelled)) -PathType Container) 'The prepared update made no backup.'
             $helper.StandardInput.Close()
             Check ($helper.WaitForExit(120000)) 'The helper did not finish after cancellation.'
