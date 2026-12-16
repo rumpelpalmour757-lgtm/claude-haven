@@ -170,6 +170,21 @@ func TestAccountRelayStaysDownWithoutBoundProcesses(t *testing.T) {
 	guest.waitFor(t, "relays", 1, "opening the account network")
 	guest.write(t, "drop-1", "")
 	guest.waitFor(t, "probes", 1, "after the relay ended")
+	// The check must conclude that nothing needs a relay, not be cut short.
+	r := &s.accountNetworks.restore
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		r.mu.Lock()
+		settled := !r.running && !r.wanted
+		r.mu.Unlock()
+		if settled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the restore check did not conclude")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	s.beginClose()
 	s.activities.Wait()
 	if got := guest.count("relays"); got != 1 {

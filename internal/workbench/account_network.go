@@ -36,8 +36,9 @@ type accountNetworkLink struct {
 	cancel context.CancelFunc
 }
 type accountNetworks struct {
-	mu    sync.Mutex
-	links map[string]*accountNetworkLink
+	mu      sync.Mutex
+	links   map[string]*accountNetworkLink
+	restore accountNetworkRestore
 }
 
 var (
@@ -360,6 +361,8 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		io.Copy(io.Discard, reader)
 		waitErr := cmd.Wait()
 		waitDone <- waitErr
+		// No stop, replacement or shutdown ended it: its connection did.
+		dropped := life.Err() == nil
 		in.Close()
 		cancel()
 		if bridge != nil {
@@ -369,8 +372,13 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		m.mu.Lock()
 		if m.links[id] == link {
 			delete(m.links, id)
+		} else {
+			dropped = false
 		}
 		m.mu.Unlock()
+		if dropped {
+			s.requestAccountNetworkRestore()
+		}
 	}()
 	timer := time.NewTimer(25 * time.Second)
 	defer timer.Stop()
