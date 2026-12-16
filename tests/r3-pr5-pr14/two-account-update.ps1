@@ -16,8 +16,9 @@
 # A's is installed, updated by the App, refused uninstall while running or
 # mid-update, uninstalled, installed again into the folder that kept its data,
 # rolled back, refused a manual upgrade while running, upgraded by hand and
-# uninstalled again, with A's files, settings and backups and B's whole state
-# checked after every step.
+# uninstalled again; then installed, rolled back and uninstalled straight away;
+# then installed, rolled back and updated again, with A's files, settings and
+# backups and B's whole state checked after every step.
 #
 # It needs an elevated, disposable Windows runner (GitHub Actions) or
 # -DisposableMachine on an isolated test machine. Never run it on a computer
@@ -1243,6 +1244,51 @@ try {
         $outcome = Invoke-Uninstaller $script:C 'uninstall again'
         Assert-Uninstalled $script:C $outcome 'the second uninstall'
         Assert-AccountDataKept $script:C $script:CProject 'the second uninstall'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C11' 'P2' 'Uninstall right after a rollback: A reinstalls 0.1.7, the update to 0.1.8 fails to start and rolls back, then A uninstalls' "Back on 0.1.7, then program, registration, shortcuts and PATH entry removed; A's projects, data, personal files and backups kept; B unchanged" {
+        if ((Get-InstalledVersion $script:C) -ne 'none') { throw "C10 did not leave the folder uninstalled ($(Get-InstalledVersion $script:C))." }
+        $outcome = Invoke-Installer $script:C $script:Old '' 'reinstall 0.1.7 before the second rollback'
+        Check ($outcome.exit -eq 0 -and $outcome.status -eq 'success') "The installer finished (exit $($outcome.exit), $($outcome.status), $($outcome.phase), $($outcome.helperExit))" -Hard
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.7') 'Version 0.1.7 is installed'
+        $script:C.OriginalHash = Get-Hash (Join-Path $script:C.Target 'NativeCage.exe')
+        # Put the project back to its first contents, so the rollback check sees what the
+        # failed new version saves in this scenario and not what it saved in C7.
+        Write-Text (Join-Path $script:C.Target 'my-project/work.txt') 'original project'
+        Set-OwnerTree (Join-Path $script:C.Target 'my-project') $userA
+        $script:CSettings = Get-AccountSettings $userA
+        Clear-Records $script:C 'startup-failure'
+        Invoke-AppUpdate $script:C 'startup-failure'
+        $script:CProject = 'saved by new version'
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.7') 'Version 0.1.7 is installed after the rollback'
+        # The registration's version after a rollback is C7's check; record it here without counting it twice.
+        Note 'settings after the second rollback' (Get-AccountSettings $userA)
+        Assert-AccountDataKept $script:C $script:CProject 'the second rollback'
+        $outcome = Invoke-Uninstaller $script:C 'uninstall right after the rollback'
+        Assert-Uninstalled $script:C $outcome 'the uninstall right after the rollback'
+        Assert-AccountDataKept $script:C $script:CProject 'the uninstall right after the rollback'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C12' 'P2' 'Update again after a rollback: A reinstalls 0.1.7, an update rolls back, then the next update succeeds' "Rolled back to 0.1.7, then updated to 0.1.8; the registration names 0.1.8; settings, files and earlier backup kept; 0.1.8 starts; B unchanged" {
+        if ((Get-InstalledVersion $script:C) -ne 'none') { throw "C11 did not leave the folder uninstalled ($(Get-InstalledVersion $script:C))." }
+        $outcome = Invoke-Installer $script:C $script:Old '' 'reinstall 0.1.7 before the third rollback'
+        Check ($outcome.exit -eq 0 -and $outcome.status -eq 'success') "The installer finished (exit $($outcome.exit), $($outcome.status), $($outcome.phase), $($outcome.helperExit))" -Hard
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.7') 'Version 0.1.7 is installed'
+        $script:C.OriginalHash = Get-Hash (Join-Path $script:C.Target 'NativeCage.exe')
+        Write-Text (Join-Path $script:C.Target 'my-project/work.txt') 'original project'
+        Set-OwnerTree (Join-Path $script:C.Target 'my-project') $userA
+        $script:CSettings = Get-AccountSettings $userA
+        Clear-Records $script:C 'startup-failure'
+        Invoke-AppUpdate $script:C 'startup-failure'
+        $script:CProject = 'saved by new version'
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.7') 'Version 0.1.7 is installed after the rollback'
+        Note 'settings after the third rollback' (Get-AccountSettings $userA)
+        Assert-AccountDataKept $script:C $script:CProject 'the third rollback'
+        Test-Starts $script:C '0.1.7' 'the third rollback'
+        Invoke-AppUpgrade $script:C
+        Assert-SettingsKept $script:C '0.1.8' 'the update after the rollback'
+        Assert-AccountDataKept $script:C $script:CProject 'the update after the rollback'
+        Test-Starts $script:C '0.1.8' 'the update after the rollback'
         Assert-OtherSettingsUnchanged
     }
     } else {
