@@ -27,6 +27,7 @@ import (
 func r3NoidTerminalEntry(t *testing.T, s *Server) func(r3NoidLogin) r3NoidOutcome {
 	t.Helper()
 	log := r3RecordingSSH(t)
+	r3StopServerFirst(t, s)
 	workspace := s.environmentDir()
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
 		t.Fatal(err)
@@ -36,7 +37,7 @@ func r3NoidTerminalEntry(t *testing.T, s *Server) func(r3NoidLogin) r3NoidOutcom
 	}
 	running := filepath.Join(s.instanceDir(), "cage-running.json")
 	r3AcceptedWorkspace(t, s, workspace)
-	seen := 0
+	seen := map[string]bool{}
 	return func(login r3NoidLogin) r3NoidOutcome {
 		if err := writePrivate(running, map[string]int{"pid": os.Getpid()}); err != nil {
 			t.Fatal(err)
@@ -63,9 +64,17 @@ func r3NoidTerminalEntry(t *testing.T, s *Server) func(r3NoidLogin) r3NoidOutcom
 			session.mu.Unlock()
 			s.terminals.remove(session.id)
 		}
-		remote := r3RemoteCommands(t, log)
-		fresh := remote[seen:]
-		seen = len(remote)
+		// Only this entry's calls: records not seen by an earlier entry.
+		var fresh []string
+		for _, call := range r3RecordedCalls(t, log) {
+			if seen[call.name] {
+				continue
+			}
+			seen[call.name] = true
+			if call.remote != "" {
+				fresh = append(fresh, call.remote)
+			}
+		}
 		prefix, _ := r3TerminalLaunch(fresh)
 		if r3FixtureRefusal(err) {
 			t.Fatalf("fixture: terminal stopped for a reason unrelated to identity: %v", err)
