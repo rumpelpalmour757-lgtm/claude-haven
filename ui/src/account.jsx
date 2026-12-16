@@ -27,7 +27,7 @@ import { TokenUsagePanel } from "./token-usage.jsx";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { LanguageSettings } from "./language-settings";
-import { lockAccount } from "./account-lock.mjs";
+import { beginRead, coversWorkspace, lockAccount, newStatusState } from "./account-lock.mjs";
 
 const AccountContext = createContext(null);
 export const useAccount = () => useContext(AccountContext);
@@ -48,18 +48,18 @@ export function AccountProvider({ children }) {
   const [deviceNotice, setDeviceNotice] = useState("");
   const [recovery, setRecovery] = useState(null);
   const [logoutNotice, setLogoutNotice] = useState("");
-  const sequence = useRef(0);
+  const statusState = useRef(newStatusState()).current;
   const refresh = async () => {
-    const current = ++sequence.current;
+    const applicable = beginRead(statusState);
     try {
       const value = await api("/account");
-      if (sequence.current === current) {
+      if (applicable()) {
         setAccount(value);
         setError("");
       }
       return value;
     } catch (e) {
-      if (sequence.current === current) {
+      if (applicable()) {
         if (e.status === 401 || e.status === 423) {
           setAccount(null);
           setRecovery(null);
@@ -90,31 +90,30 @@ export function AccountProvider({ children }) {
         await refresh().catch(() => {});
       }
     }
-    if (action === "lock" || action === "suspend") {
+    if (coversWorkspace(action)) {
       // A status read started before or during the lock must not show the
       // old workspace again; a read started after it decides.
-      ++sequence.current;
       return lockAccount({
+        state: statusState,
         cover: () => setAccount((value) => value && { ...value, unlocked: false }),
         request: async () => {
           const value = await api(`/account/${action}`, input);
-          ++sequence.current;
           setAccount(value);
           return value;
         },
         reconcile: () => refresh(),
       });
     }
-    const current = ++sequence.current;
+    const current = ++statusState.sequence;
     const value = await api(`/account/${action}`, input);
     const { recovery_key: recoveryKey, ...view } = value;
     if (recoveryKey) {
       // A status read started during this write must not replace its result or
       // discard the only response containing the newly generated secret.
-      ++sequence.current;
+      ++statusState.sequence;
       setRecovery({ key: recoveryKey, binding: view.device_binding, username: view.username, reset: action === "recovery-reset" });
       setAccount(view);
-    } else if (sequence.current === current) setAccount(view);
+    } else if (statusState.sequence === current) setAccount(view);
     return value;
   };
   useEffect(() => {
@@ -179,7 +178,7 @@ export function AccountProvider({ children }) {
     window.addEventListener("cage-account-locked", locked);
     return () => {
       live = false;
-      sequence.current++;
+      statusState.sequence++;
       clearTimeout(timer);
       window.removeEventListener("cage-account-locked", locked);
     };
