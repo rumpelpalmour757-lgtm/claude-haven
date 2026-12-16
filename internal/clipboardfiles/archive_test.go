@@ -19,3 +19,27 @@ func TestValidNameRejectsBidirectionalControls(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowsNamesThatWouldBeRewrittenAreRefused(t *testing.T) {
+	for _, name := range []string{
+		"tool.exe ", "tool.exe.", "report.pdf...", // Win32 drops the trailing dot or space
+		"NUL", "nul.txt", "Con", "AUX.tar.gz", "PRN", "CON .txt", "conin$", "CONOUT$.log",
+		"COM1", "com9.log", "LPT1", "lpt0.txt", "COM\u00b9", "LPT\u00b3.bin",
+		"a?b.txt", "a*b", "a|b", "a<b", "a>b", "a\"b", "a:b",
+	} {
+		if validNameOn(name, true) {
+			t.Errorf("accepted %q on Windows", name)
+		}
+	}
+	for _, name := range []string{"COM10", "LPT", "console.txt", "nullable.go", "auxiliary.md", ".gitignore", "my file.txt", " leading.txt", "报告.pdf"} {
+		if !validNameOn(name, true) {
+			t.Errorf("refused %q on Windows", name)
+		}
+	}
+	// Linux and macOS store these names exactly as written.
+	for _, name := range []string{"tool.exe ", "notes.", "aux.c", "nul.txt", "a?b"} {
+		if !validNameOn(name, false) {
+			t.Errorf("refused %q outside Windows", name)
+		}
+	}
+}

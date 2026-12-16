@@ -42,4 +42,13 @@ func TestGuestFilesCarryMarkOfTheWeb(t *testing.T) {
 	if data, err := os.ReadFile(saved + ":Zone.Identifier"); err != nil || string(data) != zoneIdentifier {
 		t.Errorf("saved file zone identifier %q err=%v", data, err)
 	}
+
+	// A trailing space would create "tool.exe" but mark "tool.exe ", a new sibling.
+	spaced := t.TempDir()
+	if _, err := save(bytes.NewReader([]byte("MZ")), "tool.exe ", func() (string, error) { return spaced, nil }); err == nil {
+		t.Error("saved a name that Windows rewrites")
+	}
+	if entries, _ := os.ReadDir(spaced); len(entries) != 0 {
+		t.Errorf("left %d entries for a refused name", len(entries))
+	}
 }
