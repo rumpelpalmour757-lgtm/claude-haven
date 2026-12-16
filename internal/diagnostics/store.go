@@ -663,6 +663,34 @@ func SetDefault(s *Store) { defaultMu.Lock(); defaultStore = s; defaultMu.Unlock
 func Default() *Store     { defaultMu.RLock(); defer defaultMu.RUnlock(); return defaultStore }
 func Log(level, source, message string) {
 	if s := Default(); s != nil {
-		_ = s.Record(level, source, message)
+		reportLogFailure(source, message, s.Record(level, source, message))
 	}
+}
+
+// lastLogFailure is the latest failure Log reported, so a store that keeps
+// failing the same way is reported once rather than for every record.
+var (
+	logFailureMu   sync.Mutex
+	lastLogFailure string
+)
+
+// reportLogFailure writes a record the logs could not store to standard
+// error, so that why diagnostics are missing stays visible.
+func reportLogFailure(source, message string, err error) {
+	logFailureMu.Lock()
+	defer logFailureMu.Unlock()
+	if err == nil {
+		lastLogFailure = ""
+		return
+	}
+	reason := Redact(err.Error())
+	if reason == lastLogFailure {
+		return
+	}
+	lastLogFailure = reason
+	message = Redact(message)
+	if len(message) > 512 {
+		message = message[:512] + " [truncated]"
+	}
+	fmt.Fprintf(os.Stderr, "diagnostics: could not record %s %q: %s\n", Redact(source), message, reason)
 }
