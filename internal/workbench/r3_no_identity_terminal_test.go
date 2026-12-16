@@ -15,11 +15,14 @@ package workbench
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -133,6 +136,67 @@ func r3RemoteCommands(t *testing.T, dir string) []string {
 		}
 	}
 	return remote
+}
+
+// The stand-in ssh's records stay whole and complete when several calls run
+// at once, as the terminal's own ssh and the server's background ssh calls do.
+// A check of the test's own recorder (7.3 in the baseline README): the old
+// shared log lost records to interleaved writes on macOS runners.
+func TestR3RecordingSSHConcurrentCalls(t *testing.T) {
+	dir := r3RecordingSSH(t)
+	ssh := filepath.Join(sshSearchDirs[0], "ssh")
+	const writers, calls = 4, 40
+	want := map[string]bool{}
+	var commands [][]string
+	for w := 0; w < writers; w++ {
+		for i := 0; i < calls; i++ {
+			remote := fmt.Sprintf("view conversation-%d-%d", w, i)
+			if w%2 == 0 {
+				remote = fmt.Sprintf("env WORKBENCH_TERMINAL=1 call-%d-%d %s", w, i, strings.Repeat("x", 3000))
+			}
+			want[remote] = true
+			commands = append(commands, []string{"-T", "guest.invalid", "--", remote})
+		}
+	}
+	errs := make(chan error, len(commands))
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < calls; i++ {
+				if out, err := exec.Command(ssh, commands[w*calls+i]...).CombinedOutput(); err != nil {
+					errs <- fmt.Errorf("stand-in ssh: %v: %s", err, out)
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, call := range r3RecordedCalls(t, dir) {
+		got[call.remote]++
+	}
+	if len(got) != len(want) {
+		t.Errorf("recorded %d distinct calls, want %d", len(got), len(want))
+	}
+	for remote := range want {
+		if got[remote] != 1 {
+			t.Errorf("call %.40q recorded %d times, want once", remote, got[remote])
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".call") {
+			t.Errorf("incomplete record left behind: %s", entry.Name())
+		}
+	}
 }
 
 // r3StopServerFirst stops the server's own goroutines (the conversation
