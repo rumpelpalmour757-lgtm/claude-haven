@@ -245,3 +245,32 @@ func TestLogoutJoinsActiveStopAndLocksOnlyOnSuccess(t *testing.T) {
 		})
 	}
 }
+
+func TestManualLockWriteFailureStillLocksCurrentProcess(t *testing.T) {
+	s := testServer(t)
+	s.account.path = t.TempDir() // Cannot replace an existing directory with a regular file.
+	epoch, _ := s.account.access()
+	s.agentNativeQueue.items = []*agentNativeItem{{Status: "running"}}
+	w := request(s, "POST", "/api/account/lock", s.origin, "{}", true)
+	if w.Code < 400 || !strings.Contains(w.Body.String(), "未能保存锁定状态") {
+		t.Fatalf("durability failure not reported: %d %s", w.Code, w.Body.String())
+	}
+	if epoch.Err() == nil || s.account.view().Unlocked || s.account.vaultLease != "" || s.agentNativeQueue.items[0].Status != "failed" {
+		t.Fatal("failed lock left the account unlocked")
+	}
+	if got := request(s, "GET", "/api/settings", "", "", true); got.Code != http.StatusLocked {
+		t.Fatalf("current cookie bypassed lock: %d", got.Code)
+	}
+}
+
+func TestLogoutWriteFailureStillLocksCurrentProcess(t *testing.T) {
+	a := newTestAccount(t)
+	a.path = t.TempDir() // Cannot replace an existing directory with a regular file.
+	epoch, _ := a.access()
+	if err := a.lockAccess(true); err == nil || !strings.Contains(err.Error(), "未能保存退出状态") {
+		t.Fatalf("durability failure not reported: %v", err)
+	}
+	if epoch.Err() == nil || a.view().Unlocked || a.vaultLease != "" {
+		t.Fatal("failed logout left the account unlocked")
+	}
+}

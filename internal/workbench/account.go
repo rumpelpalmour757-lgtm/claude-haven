@@ -90,7 +90,14 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		}
 		err = s.account.changePassword(input.OldPassword, input.Password)
 	case "lock":
-		err = s.account.lockAccess(false)
+		if err = s.account.lockAccess(false); err != nil {
+			// The account is already locked in this process; only saving
+			// that state failed. Revoke what an unlocked account holds.
+			s.clearBrowserVault(vaultLease)
+			s.cancelPendingAgentNative("账户状态已变更，请重新操作")
+			requestError(w, err)
+			return
+		}
 	case "suspend":
 		s.account.lock()
 	case "device-enroll":
@@ -118,6 +125,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if action == "lock" || action == "suspend" || action == "recovery-reset" {
 		s.clearBrowserVault(vaultLease)
+		s.cancelPendingAgentNative("账户状态已变更，请重新操作")
 	}
 	if recoveryKey != "" {
 		jsonReply(w, struct {
