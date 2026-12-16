@@ -1,0 +1,24 @@
+package workbench
+
+// R3 independent test helper (test branch only, not business code).
+// Prints the exact command routeSelected builds for a routed account's
+// terminal, so a real-namespace harness can run it unchanged.
+// Run: R3_WRAP_ID=<24 hex> R3_WRAP_CMD='<command>' R3_WRAP_OUT=<file> go test -run TestR3LinksDumpRoutedCommand ./internal/workbench/
+
+import (
+	"os"
+	"testing"
+)
+
+func TestR3LinksDumpRoutedCommand(t *testing.T) {
+	id, command, out := os.Getenv("R3_WRAP_ID"), os.Getenv("R3_WRAP_CMD"), os.Getenv("R3_WRAP_OUT")
+	if id == "" || out == "" {
+		t.Skip("R3_WRAP_ID / R3_WRAP_OUT not set")
+	}
+	opener := "/usr/local/lib/account-routes/" + id + "/open"
+	// Same string routeSelected passes, without the optional timezone setup.
+	wrapped := wrapAccountNamespace("ip netns exec net-"+id+" unshare -m", "", "export ACCOUNT_BROWSER="+opener+" BROWSER="+opener+"; "+command)
+	if err := os.WriteFile(out, []byte(wrapped), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
