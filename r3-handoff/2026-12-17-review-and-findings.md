@@ -8,11 +8,12 @@
 - **第三次提交（v3）写于 2026-12-17 02:44（台北时间）**：补进 #5、#14 兼容测试的 R3-514-F5、R3-514-F6（负责方 Code）；按统筹的确认更新“分工更正”；R3-LF-9、R3-LF-10 加上 d3e6f7f 的复测结果。第一部分没有改动。
 - **第四次提交（v4）写于 2026-12-17 02:48（台北时间）**：在总表和 P0 最前面补进 #7 测试会话新发现的重大问题 R3-7-NOID（负责方 Code，属 #7 登录检查）。其余内容没有改动。
 - **第五次提交（v5）写于 2026-12-17 02:52（台北时间）**：R3-7-NOID 补上云端结果，本地和云端 Linux、Windows 都复现。其余内容没有改动。
+- **第六次提交（v6）写于 2026-12-17 02:59（台北时间）**：补进历史问题测试会话第二轮报告里“需要转给 Code”的 10 项（第 6 项按 F3、F4、F6 拆成 3 条，共 12 条，编号 R3-HIST-*），负责方按所在代码分；这一批的优先级是 Duet 按影响初定的，原报告没有定级。其余内容没有改动。
 - 修复建议都是测试方读代码后的推测，**未经验证**，请 Code 自行判断。修好后请回传完整提交号、草稿 PR 和测试包 SHA-256，Duet 用同一套用例复测；新提交出现后旧结论不沿用。
 
 ## 总表
 
-状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交出；“v2 新交”指本文件第二次提交新加的；“v3 新交”指第三次提交新加的；“v4 新交”指第四次提交新加的；“撤回”指已确认是测试误判，不用处理。状态里的“复测”都是 Duet 在云端模拟上的结果，不是真机。负责方以下文“分工更正”为准：“修复线程”指本项目的线程“让 nativecage 能正式使用”，“Code”指用户的 Code 会话“Haven VM 第三轮修复验证”。
+状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交出；“v2 新交”指本文件第二次提交新加的；“v3 新交”指第三次提交新加的；“v4 新交”指第四次提交新加的；“v6 新交”指第六次提交新加的；“撤回”指已确认是测试误判，不用处理。状态里的“复测”都是 Duet 在云端模拟上的结果，不是真机。负责方以下文“分工更正”为准：“修复线程”指本项目的线程“让 nativecage 能正式使用”，“Code”指用户的 Code 会话“Haven VM 第三轮修复验证”。
 
 | 编号 | 优先级 | 一句话 | 负责方 | 状态 |
 |---|---|---|---|---|
@@ -49,6 +50,18 @@
 | R3-LF-7 | P2 | 新虚拟机里被拦下的链接只返回 node 原始堆栈，没有中文提示 | 修复线程 | 新交；复测 c40aae8 仍在 |
 | R3-LF-8 | P2（仅记录） | #8 修复后零宽字符等不可见字符仍能做文件名 | Code（待定） | 新交 |
 | R3-LF-10 | P2（测试问题） | c40aae8 的 TestSharedNetworkAccountCommandIsConfined 把用法说明里的 `--desktop` 当成参数，CI linux/debian 因此失败 | 修复线程 | v2 新交；v3 复测 d3e6f7f 已改好这项测试 |
+| R3-HIST-F3 | P1（初定） | 中继上游没有认证：同一虚拟机用户在独立网络空间里不带凭据也能经 `/tmp/socket-*` 连出去 | 修复线程 | v6 新交 |
+| R3-HIST-F4 | P1（初定） | 账户桌面共用一个 Linux 用户，A 的桌面单元能读 B 的桌面密码和授权文件（和 R3-LF-9、LF-5 同根） | 修复线程 | v6 新交 |
+| R3-HIST-A7 | P1（初定） | 审计 7：V1 旧格式工作区不迁移、不换主密钥，旧主密钥仍能打开保险箱 | Code | v6 新交 |
+| R3-HIST-A2 | P1（初定） | 审计 2：Linux 上开启“记住我”后，明文文件加 account.json 能离线恢复主密钥 | Code | v6 新交 |
+| R3-HIST-F6 | P2（初定） | 删除账户、撤销账号浏览器、删除浏览器环境都不删 `net-<id>`；改登录草稿出口时旧中继也不停 | 修复线程 | v6 新交 |
+| R3-HIST-18500 | P2（初定） | 端口 18500 的令牌路径不检查账户和出口是否匹配，route 是 A、账户是 B 时 B 的 Cookie 走 A 的出口 | 修复线程 | v6 新交 |
+| R3-HIST-L6 | P2（初定） | 反复交换 Downloads 目录和符号链接，保存下载仍能读到主机文件 | Code | v6 新交 |
+| R3-HIST-L5 | P2（初定） | 通用写文件 writePrivate 改名后不同步目录 | Code | v6 新交 |
+| R3-HIST-RESTORE | P2（初定） | Windows 回滚中途失败会留下 `.restore-<id>` 旧程序目录，没人清理也不提示 | Code | v6 新交 |
+| R3-HIST-L18 | P3（初定） | 主桌面被阻止、默认已删除且无实例这两种情况，点左栏没有任何提示 | Code | v6 新交 |
+| R3-HIST-A1UI | P3（低风险） | 审计 1 界面：退出后 `/account` 仍是解锁时，界面回到工作区且没有提示 | Code | v6 新交 |
+| R3-HIST-I10 | P3（低风险） | 休眠：未交出的暂停提议正好到 10 秒上限时进入“未知”，和 3 到 10 秒时回到活动不一致 | Code | v6 新交 |
 | R3-PERF-W2 | 撤回 | Windows 关掉第二个窗口后剩一个 ncage.exe | 无 | 撤回：测试误判 |
 
 优先级按用户定的口径：P0 是账户隔离、数据安全、启动闪退；P1 是休眠唤醒、后台任务连续性、运行稳定性；P2 是安装升级、回滚、资源占用和提示文字。R3-913 系列在原报告里标为“中”或“低”，这里分别暂列 P1、P2；R3-913-9 涉及账户隔离，请负责方评估是否按 P0 处理。R3-7-SEEDS 按 #7 测试会话的判断列 P1（R3-7b 是 P1 级状态错误）。
@@ -60,6 +73,7 @@ Code 会话读了 v1 后指出负责方写错了，用户在 Code 会话里确�
 - claude/r3-account-isolation、claude/r3-startup-stability、claude/r3-account-network、claude/r3-resume-recovery 四个分支不是 Code 会话“Haven VM 第三轮修复验证”做的，是本项目的修复线程“让 nativecage 能正式使用”做的。
 - 修复线程负责：R3-LF-1、LF-2、LF-3、LF-5、LF-6、LF-7，R3-LOG-1、LOG-2、LOG-3，F-N1、F-N2、F-N3，R3-RLY-1。v2 新加的 R3-LF-9、LF-10、LOG-4、RLY-2 也归修复线程，统筹已确认。
 - Code 会话负责：#7（含 R3-7-SEEDS、R3-7d，v4 新加的 R3-7-NOID），#9、#13 的 R3-913-7 和 913-8，#5、#14（含 R3-514-S6、H1、X3，v3 新加的 F5、F6），R3-U24-1 Ubuntu 24.04 闪退（在 claude/r3-ubuntu2404-launch 上修），R3-LF-4 中与它自己分支相关的 CI 接入；R3-LF-8 待定。
+- v6 新加的历史问题第二轮 12 条按所在代码分：账户网络、出口中继、18500、账户桌面隔离相关的 R3-HIST-F3、F4、F6、18500 归修复线程；R3-HIST-A7、A2、L5、L6、L18、RESTORE、A1UI、I10 归 Code 会话。原报告把 56265a5 写成“Code 最新分支”，按本节更正，claude/r3-resume-recovery 是修复线程的分支。
 - R3-913-9、913-10、913-11 归 Gemini 的 PR #19 和反重力的 PR #20。
 - Code 会话另推了 files.sock 的备选修复 claude/r3-files-owner 9e7af798d82623719d08dbb7fd7f542a9df8f9b2，只覆盖 files.sock，不覆盖会话总线、VNC 和 X 授权，不建 PR，以 claude/r3-account-isolation 为主。Duet 没有测这个备选分支。
 - Duet 测上面四个分支的结果交给项目统筹，由统筹转给修复线程。
@@ -517,6 +531,115 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - 性能测试会话之前报过：Windows 上开两个窗口、关掉第二个后，还剩一个 ncage.exe。
 - 核实后是测试误判：剩下的是仍开着的那个窗口的后台日志转发进程，不是关掉的窗口留下的。测试已在 test/r3-perf-stability 66f4812d17dd5edd4ba2921fffe69ebe2b44d159 和 4a7e2f2623163ff4c8a7aa9927024484df549858 改正，windows-2022 和 windows-2025 都通过。
 - 不需要任何一方处理。
+
+### 历史问题第二轮（v6 新交）
+
+来源：Duet 历史问题测试会话第二轮报告（写于 2026-12-16 19:00 UTC）第六节“需要转交的内容”给 Code 的 10 项，细节以它的 D 组、E 组和休眠结果为准。第 6 项按 F3、F4、F6 拆开写，共 12 条。原报告没有定级，下面的优先级是 Duet 按影响初定的，请 Code 或 GPT 调整。原报告没有发现新的跨账户问题或资料丢失，F3、F4、18500 和 L6 都是旧报告里已有的问题，所以没有另按重大问题上报。
+
+这一批共用的信息：
+- **版本**：每项都在两个版本上各跑一次，结论相同，两个版本都未修：基线 5e531deb10578b24c197db1633a593fdfacdf45e，和 claude/r3-resume-recovery 56265a5eb2bb2a2a8f7a3b982418b8720a178abe（修复线程的分支，只改了账户网络恢复和终端流，没碰到这些代码路径）。
+- **环境**：云端 Linux 容器里的模拟测试（Go 1.27、Node 22、Python 3.13），用替身、钩子和合成数据，账户、节点、密码、Cookie 和文件都是虚构的。不是真机。休眠另在云端一次性 QEMU 客机上做过暂停再继续（运行 49876485963），那是虚拟机暂停，不算整机睡眠。
+- **测试分支**（都以 5e531de 为底，只新增测试文件，没开 PR）：test/r3-hist-d b0c936df0955ed680ac28691d0f5ef5db436859c（审计 2、7，L5、L6、L-18），test/r3-hist-e 14418426e5411cf47846c832f85cc61506569449（F3、F4、F6、18500、`.restore-<id>`、审计 1 界面），test/r3-hist-idle d5bb7d03db7e2af464989acef838a32b9de037da（休眠 I10，测试文件 ui/src/r3-hist-idle.test.mjs）。测试都按“修好后应有的行为”写，失败表示问题仍在。
+- **证据**：历史问题测试会话的 evidence/hist-d、hist-e、hist-idle 目录，各有 SHA256SUMS，日志已去掉个人路径，没有令牌和密码。
+
+#### R3-HIST-F3 中继上游没有认证（v6 新交，修复线程）
+
+- **最短复现**：让真实的 `ensureAccountNetwork` 启动中继，看 ssh 参数：转发是 `-R /tmp/socket-<随机>:<网关目录>/n-<节点>`，目标就是节点的原始套接字，中继没带 `--stdin-auth`。再用同一个虚拟机用户、在只有 lo 的独立网络空间里起一个进程，到共享的 /tmp 里找 `socket-<随机>`，不带凭据去连。
+- **预期与实际**：预期没有凭据的连接被拒绝。实际拿到 `HEAD /ready` 204、`CONNECT 1.1.1.1:443` 200，替身出口收到了 `1.1.1.1:443`。对照：换成另一个用户得到 EACCES。账户终端都用同一个 SUDO_UID 运行，/tmp 也共享。
+- **位置（代码核对）**：account_network.go 第 278 行；只有 Windows 加 `--stdin-auth`（第 292 行）。
+- **证据摘要**：`TestR3HistE_F3_RelayForwardTargetRequiresCredential`、`TestR3HistE_F3_UpstreamSocketServesAnyLocalClient` 两版都失败。
+- **修复建议（未验证）**：Linux 和 macOS 的中继上游也要求凭据，或者把转发套接字放到只有对应账户能进的目录。
+- **未测项**：真实 sshd 建立的反向转发套接字、真实账户终端进程、macOS 主机。
+- **说明**：5e531de 上每个环境只允许一个账户，独立账户环境里不能用浏览器环境，所以主环境里的跨身份场景是“账户终端用到浏览器环境的出口”。
+
+#### R3-HIST-F4 账户桌面共用一个 Linux 用户（v6 新交，修复线程）
+
+- **最短复现**：用普通用户把真实的 linux-account-desktop.sh 为 A、B 两个账户各跑一次（sudo、systemctl、systemd-run 是记录参数的替身），再以 A 单元的用户身份（no-new-privs、没有能力、独立网络空间）去读 B 的运行目录。
+- **预期与实际**：预期读不到。实际两个单元都是 `User=nobody`（脚本第 403、410 行），运行目录 0700、属主相同，A 能读 B 的 vnc-password、Xauthority、password，也能列出 B 的配置目录。对照用户三个文件都被拒绝。
+- **背景**：控制器目前拒绝在同一环境里保存或启动第二个账户桌面（`errEnvironmentShared`，`TestR3HistE_F4_Context_OneAccountDesktopPerEnvironment` 通过），所以实际影响取决于这个限制是否在所有路径上都成立，未测。和 R3-LF-9、R3-LF-5 是同一个根：所有账户桌面同一个系统用户。
+- **证据摘要**：test_r3_hist_e_desktop_user.py 两版都失败。
+- **修复建议（未验证）**：每个账户桌面用自己的系统用户，或者把运行目录放到只有本账户能进的上层目录（见 R3-LF-9 的建议）。
+- **未测项**：真实 systemd-run 建立的 `/run/desktop-<id>`、真实桌面进程、同一虚拟机里是否有别的路径同时出现两个账户桌面。
+
+#### R3-HIST-A7 审计 7：V1 旧格式工作区不迁移、不换主密钥（v6 新交，Code）
+
+- **最短复现**：用合成的 V1 记录加 V1 保险箱解锁工作区。
+- **预期与实际**：预期解锁前提示迁移，解锁后升级并轮换主密钥，旧主密钥打不开。实际解锁前没有迁移提示；解锁后记录仍是 version=1、没有 KeySalt；`keyringKey` 仍拒绝（account_store.go 第 517 行）；主密钥没有轮换，旧的暴露主密钥仍能打开保险箱。
+- **证据摘要**：`TestR3HistD_P7_LegacyV1WorkspaceMigratesAndRotatesExposedRootKey` 两版都失败。
+- **修复建议（未验证）**：加 V1 到新格式的迁移，迁移时轮换主密钥并让旧密钥失效。
+- **未测项**：虚拟机内钥匙环口令迁移、真实 V1 工作区样本（目前没有迁移代码，真机上也只会是未修）。
+
+#### R3-HIST-A2 审计 2：Linux 上“记住我”的明文文件能离线恢复主密钥（v6 新交，Code）
+
+- **最短复现**：在 Linux 上新建账户并开启“记住我”，读 `trusted-local/<id>.json`，再加上 account.json 离线解主密钥。
+- **预期与实际**：默认开启的部分已修：新建账户时不勾选，旁边有明文风险说明（account.jsx 第 227、42 行）。明文部分未修：文件里是明文十六进制秘密，加上 account.json 就能离线解出主密钥。macOS 走同一段代码（trusted_login_protect_other.go 第 1 行构建条件是 `!windows`，第 11 行调用 `writePrivate`）。
+- **证据摘要**：`TestR3HistD_P2_RememberMeSecretIsNotUsablePlaintextOnLinux` 两版都失败；界面部分的测试通过。
+- **修复建议（未验证）**：Linux 和 macOS 用系统钥匙串或类似的平台保护存放，不写明文。
+- **未测项**：Mac 真机上文件的实际位置、权限和 Time Machine 备份暴露。
+
+#### R3-HIST-F6 命名空间不清理，改登录草稿出口时旧中继不停（v6 新交，修复线程）
+
+- **最短复现**：删除账户、撤销未绑定的账号浏览器、删除浏览器环境，看客机是否收到 `ip netns del net-<id>`；再把登录草稿的出口清空或换成另一节点。
+- **预期与实际**：预期删除对应的 `net-<id>`，改草稿出口时停掉旧中继。实际三种删除都只停中继，不删命名空间（claude_accounts_http.go 第 239、375 行，browser_profiles_http.go 第 601 行只调用 `stopAccountNetworkLink`）。改草稿出口时 `setLoginDraftNode`（account_network.go 第 583 到 607 行）只改保存的节点，旧中继也不停，命名空间也不删；草稿出口清空后，打开链接仍会经旧中继走旧出口，而不是失败。只影响同一个草稿，不跨账户。对照：清除出口时会删命名空间（第 666 到 668 行）。浏览器环境的关闭、轮换（browser_profiles_http.go 第 525、546 行）也只停中继，只读了代码。
+- **证据摘要**：`TestR3HistE_F6_RemovedAccountNamespaceIsDeleted` 三个子测试、`TestR3HistE_F6_LoginDraftExitChangeClearsNamespace` 两种情况，两版都失败。56265a5 的恢复不会复活已删除账户的中继，也不会把出口交给别的账户（`TestR3HistE_F6_RemovedOwnerRelayNotRestored` 通过）。
+- **修复建议（未验证）**：这几条删除路径和改草稿出口都走清除出口那段逻辑：停中继并删命名空间。
+- **未测项**：真实 `ip netns` 删除和残留进程；恢复读到节点后、拿到锁前删除恰好完成的并发窗口（只在报告里注明，没写测试）。
+
+#### R3-HIST-18500 端口 18500 的令牌路径不检查账户和出口是否匹配（v6 新交，修复线程）
+
+- **最短复现**：从 browser-agent.mjs 原样取出两个处理器，在 VM 上下文里用真实的 `LoginBrowser` 和 `openerRequestRoute` 运行（CDP 和 Cookie 存储是替身）。经 18500 发两种请求：带 account、不带 route；route=A、account=B。
+- **预期与实际**：预期和 open.sock 一样，前一种改到账户自己的出口，后一种拒绝（400）。实际前一种把该账户的 Cookie 装进走共享出口的上下文，后一种让 B 的 Cookie 走 A 的出口。
+- **位置（代码核对）**：browser-agent.mjs 第 1006 到 1017 行直接把 route 和 account 交给 `loginBrowser.open`；只有 open.sock 在第 1294 行调用了 `openerRequestRoute`。
+- **谁能用到**：只有令牌持有者：令牌文件是 0640 root:cage-browser，能读到的是主机控制器、能 sudo 的虚拟机主用户和 cage-browser 进程；账户终端和桌面带 no-new-privs，读不到。旧客机没有 open.sock 时，guest-open.sh 会 `sudo -u cage-browser` 改走 18500（第 77 到 110 行）。和 R3-LF-6 有关。
+- **证据摘要**：r3-hist-e-token-route.test.mjs 两版都失败。
+- **修复建议（未验证）**：18500 这条路径也调用 `openerRequestRoute`，和 open.sock 一致。
+- **未测项**：真实 Chromium 和 CDP、客机里令牌文件的实际权限和组成员。
+
+#### R3-HIST-L6 交换 Downloads 目录仍能让保存下载读到主机文件（v6 新交，Code）
+
+- **最短复现**：把 `Downloads` 目录和指向主机目录的符号链接来回交换，同时让 `openDownloadedFile` 反复打开。
+- **预期与实际**：预期始终读不到主机文件。实际 5e531de 打开 56934 次，读到主机文件 16435 次；56265a5 打开 59233 次，读到 10638 次。静态文件、目录符号链接和文件交换的子测试都通过，只有目录交换失败。92f9589 评审称“已缓解”，缓解不完整。需要用户点保存，内容写到用户选的主机位置，不回传客机，也不跨账户。
+- **位置（代码核对）**：browser_files.go 第 285 到 307 行的 Lstat、EvalSymlinks、Open 仍是分开的几步，路径是 `环境目录/Downloads/<名>`（第 178 行），客机能改这个目录。
+- **证据摘要**：`TestR3HistD_L6_SavedDownloadNeverReadsHostFileThroughSymlinks/race-directory-swap` 两版都失败。
+- **修复建议（未验证）**：打开时用基于目录句柄的方式一次完成检查，例如 openat 加 O_NOFOLLOW。
+- **未测项**：经 SFTP 或 virtiofs 共享时，客机能否以足够速度交换目录并赢得竞争。
+
+#### R3-HIST-L5 通用写文件改名后不同步目录（v6 新交，Code）
+
+- **预期与实际**：预期 Rename 之后同步所在目录。实际 settings.go 第 189 到 216 行的 `writePrivate` 在 Rename 后没有调用任何 SyncDir。保护流程那条路径已修：目录同步失败时保留免密秘密，同步成功后才删除（trusted_login.go 第 376 行）。
+- **证据摘要**：`TestR3HistD_L5_WritePrivateFlushesDirectoryAfterRename` 两版都失败；`TestR3HistD_L5_ProtectKeepsLocalSecretUntilPasswordRecordIsDurable` 通过。只用 `durable.SyncDir` 钩子判断调用顺序。
+- **修复建议（未验证）**：`writePrivate` 改名后调用 SyncDir，失败时报错。
+- **未测项**：真实断电后目录项是否丢失。
+
+#### R3-HIST-RESTORE Windows 回滚中途失败留下 `.restore-<id>` 目录（v6 新交，Code）
+
+- **环境**：只读源码确认，没有在 Windows 上实际运行。
+- **预期与实际**：回滚成功时 `attach` 会删掉这个目录（对照通过）。从建目录、复制到 attach 完成之间任何一步失败，目录都会留下：UpdateInstaller.cs 第 256 到 277 行的失败路径既不删它，也不在提示里提到它，仓库里也没有别的代码以后去清理 `.restore-*`。最清楚的情况是 move 失败：内层 catch 依次执行 restore、attach、complete，complete 会删掉回执，然后再抛出异常，这时目录里还留着旧程序副本，没有任何记录。如果失败发生在 prepare 之后、回执还在，回执里把它记为 stagePath（installation-files.ps1 第 564 行），下次 `recover-rollback` 会拒绝并要求先核对。目录里只有程序副本，没有个人数据。
+- **证据摘要**：test_r3_hist_e_restore_leftover.py（只读源码）。
+- **修复建议（未验证）**：失败路径里删掉或登记这个目录，并在提示里说明。
+- **未测项**：Windows 上实际运行回滚失败。
+
+#### R3-HIST-L18 两种主桌面冲突点击后没有提示（v6 新交，Code）
+
+- **预期与实际**：预期点左栏主桌面时说明原因。实际被阻止时按钮被禁用但没有原因说明（account-desktops.jsx 第 407 行），点击处理函数在 main.jsx 第 2241 行直接返回；默认已删除且无实例时按钮可点，但 main.jsx 第 2247 行直接返回，没有任何提示。旧冲突那种情况已修（左栏常显“已停用 · …”）。
+- **证据摘要**：界面测试 `L-18 blocked …`、`L-18 default removed and no instance` 两版都失败；对照 `L-18 harness control` 通过。用 Vite SSR 渲染真实组件，并从 main.jsx 抽出真实的点击处理函数执行。
+- **修复建议（未验证）**：这两种情况给出提示，说明为什么不能打开。
+- **未测项**：真实桌面应用里点击的视觉反馈。
+
+#### R3-HIST-A1UI 审计 1 界面：退出后仍解锁时没有提示（v6 新交，Code，低风险）
+
+- **预期与实际**：后端已修：退出先上锁再停止（account.go 第 128 到 145 行）。界面在回复带错误和请求失败时都会遮住工作区并提示。审计建议的用例失败：退出后 `/account` 仍返回 `unlocked:true` 时，界面回到工作区，也没有提示。现在后端先上锁，这种情况不应出现，缺的只是界面这一层防御。另外，退出回复如果是正在运行的停止任务，之后停止失败，界面不会提示“环境未停止”。
+- **证据摘要**：r3-hist-e-logout.test.mjs 的这条用例两版都失败，其余通过。
+- **修复建议（未验证）**：退出后核对 `/account`，仍是解锁时留在锁屏并提示；正在运行的停止任务失败时补上提示。
+- **未测项**：真实界面渲染。
+
+#### R3-HIST-I10 休眠：未交出的暂停提议到 10 秒上限时进入“未知”（v6 新交，Code，低风险）
+
+- **预期与实际**：提议停留 3 到 10 秒时会放弃并回到活动；正好到 10 秒反而进入“未知”，需要人工确认。预期和 3 到 10 秒一样回到活动。当前两个调用方都是同步接手，碰不到这条路径，属于设计一致性问题。
+- **位置**：ui/src/idle/controller.mjs（策略常量在 ui/src/idle/policy.mjs）。
+- **证据摘要**：test/r3-hist-idle 的 17 个新用例里 16 个通过，只有 R3-I10 失败；仓库自带的 60 个休眠测试全过。云端虚拟机暂停再继续（运行 49876485963）通过。
+- **修复建议（未验证）**：到 10 秒上限的未交出提议按放弃处理，回到活动。
+- **未测项**：主机整机睡眠、长时间暂停、真机唤醒。
 
 ---
 
