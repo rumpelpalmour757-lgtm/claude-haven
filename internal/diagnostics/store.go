@@ -150,17 +150,30 @@ func recordable(err error) bool {
 }
 
 // cleanLocked removes expired logs, then the oldest others until reserve more
-// bytes fit the budget. The active log and the newest fallback log, the
-// files new records go to, are removed only when the others are not enough.
-// When removing every log would still not make room, for example because
-// another program holds expired ones, it removes none of them and reports
-// errOverBudget.
+// bytes fit the budget. It never removes the active log or the newest
+// fallback log, the files new records go to: a write may already have one
+// of them open. When the logs it could remove do not make room, for example
+// because another program holds some, it reports errOverBudget.
 func (s *Store) cleanLocked(reserve int64) error {
+	_, err := s.cleanFiles(reserve, false)
+	return err
+}
+
+// activeRemovedProblem tells the summary that maintenance removed the files
+// new records go to, because logs another program holds left no other way
+// to stay within the budget.
+const activeRemovedProblem = "已删除当前诊断日志以保持在上限内（其他日志被占用无法删除）"
+
+// cleanFiles is cleanLocked. With removeCurrent, which only maintenance
+// passes while no write has a log open, it may also remove the active and
+// newest fallback logs, after every other log and only when that brings the
+// store within its budget; removedCurrent reports that it did.
+func (s *Store) cleanFiles(reserve int64, removeCurrent bool) (removedCurrent bool, err error) {
 	files, err := s.files()
 	if err != nil {
-		return err
+		return false, err
 	}
-	var size, removable int64
+	var size int64
 	var live []os.FileInfo
 	var kept []error
 	remove := func(f os.FileInfo) bool {
@@ -189,26 +202,46 @@ func (s *Store) cleanLocked(reserve int64) error {
 		}
 	}
 	current := func(f os.FileInfo) bool { return f.Name() == "events.jsonl" || f.Name() == newestFallback }
-	var currentSize int64
+	// pending counts the bytes removal may still free.
+	var pending, currentSize int64
 	for _, f := range live {
 		if current(f) {
 			currentSize += f.Size()
 		} else {
-			removable += f.Size()
+			pending += f.Size()
 		}
 	}
-	// Only remove logs when that makes room, older ones first; the files
-	// new records go to only when the others are not enough.
-	if size+reserve > s.maxBytes && size-removable-currentSize+reserve <= s.maxBytes {
-		for _, last := range []bool{false, true} {
-			for _, f := range live {
-				if size+reserve <= s.maxBytes {
-					break
-				}
-				if current(f) == last && remove(f) {
-					size -= f.Size()
-				}
+	if !removeCurrent {
+		currentSize = 0
+	}
+	// Remove older logs only while removing the rest can still make room.
+	// A log another program holds cannot be removed; once that leaves too
+	// little, stop rather than remove logs for nothing.
+	for _, f := range live {
+		if size+reserve <= s.maxBytes || size-pending-currentSize+reserve > s.maxBytes {
+			break
+		}
+		if current(f) {
+			continue
+		}
+		pending -= f.Size()
+		if remove(f) {
+			size -= f.Size()
+		}
+	}
+	if removeCurrent && size+reserve > s.maxBytes && size-currentSize+reserve <= s.maxBytes {
+		for _, f := range live {
+			if size+reserve <= s.maxBytes {
+				break
 			}
+			if !current(f) {
+				continue
+			}
+			if !remove(f) {
+				break
+			}
+			size -= f.Size()
+			removedCurrent = true
 		}
 	}
 	for path := range rotatedBirths {
@@ -221,11 +254,11 @@ func (s *Store) cleanLocked(reserve int64) error {
 	}
 	if size+reserve > s.maxBytes {
 		if err == nil {
-			return errOverBudget
+			return removedCurrent, errOverBudget
 		}
 		err = fmt.Errorf("%w: %w", errOverBudget, err)
 	}
-	return err
+	return removedCurrent, err
 }
 
 func (s *Store) expired(path string, f os.FileInfo) bool {
@@ -266,7 +299,14 @@ func (s *Store) born(path string, f os.FileInfo) time.Time {
 	}
 	return born
 }
-func (s *Store) Clean() error { return s.withLock(func() error { return s.cleanLocked(0) }) }
+// Clean is the periodic maintenance. No write has a log open meanwhile, so
+// it may remove the active log as a last resort; see cleanFiles.
+func (s *Store) Clean() error {
+	return s.withLock(func() error {
+		_, err := s.cleanFiles(0, true)
+		return err
+	})
+}
 func (s *Store) Info() (info Info, err error) {
 	info = Info{RetentionDays: RetentionDays, MaxBytes: s.maxBytes, GuestMaxBytes: 10 << 20}
 	err = s.withLock(func() error {
@@ -274,7 +314,8 @@ func (s *Store) Info() (info Info, err error) {
 		if problem := logProblems[s.dir]; problem != "" {
 			problems = append(problems, problem)
 		}
-		if err := s.cleanLocked(0); err != nil {
+		removedCurrent, err := s.cleanFiles(0, true)
+		if err != nil {
 			// Logs that cannot be removed, even past the budget, are a
 			// state to report, not a reason to hide the summary.
 			if !errors.Is(err, ErrNotRemoved) && !errors.Is(err, errOverBudget) {
@@ -283,6 +324,9 @@ func (s *Store) Info() (info Info, err error) {
 			if problem := s.describe(err); len(problems) == 0 || problems[0] != problem {
 				problems = append(problems, problem)
 			}
+		}
+		if removedCurrent {
+			problems = append(problems, activeRemovedProblem)
 		}
 		info.Degraded = len(problems) > 0
 		info.Problem = strings.Join(problems, "\n")
