@@ -12,6 +12,7 @@ try { $administrator = [Security.Principal.WindowsPrincipal]::new($identity).IsI
 finally { $identity.Dispose() }
 if (!$administrator) { throw 'Use an elevated disposable Windows runner for temporary test certificate trust.' }
 $repository = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'windows-install-fixture.ps1')
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
 if (Test-Path $registration) { throw 'Use a test account without an installed Cage application.' }
 $root = Join-Path ([IO.Path]::GetTempPath()) ('cage-update-flow-' + [guid]::NewGuid().ToString('N'))
@@ -152,7 +153,13 @@ try {
                 # A historical installer removed its stage after a failed rollback
                 # finalization. The installed updater must recover before handoff.
                 $staleStage = Join-Path $scenario 'cancelled-upgrade'
-                Copy-Item -LiteralPath $target -Destination $staleStage -Recurse
+                # Copying the whole folder would give its new root the elevated
+                # runner's default owner. A historical installer created its stage
+                # for the current user, so model that root; the helper keeps its
+                # strict owner check.
+                New-UserInstallFixture $staleStage
+                Get-ChildItem -LiteralPath $target -Force | Copy-Item -Destination $staleStage -Recurse -Force
+                Check (Test-Path -LiteralPath (Join-Path $staleStage 'NativeCage.install-files.json') -PathType Leaf) 'The stale stage did not copy the manifest into its root.'
                 $staleReceipt = $target + '.cage-installation.json'
                 $fileHelper = Join-Path $repository 'packaging/windows/installation-files.ps1'
                 Run-Tool 'powershell.exe' @('-NoProfile','-ExecutionPolicy','Bypass','-File',$fileHelper,'-Operation','prepare','-Source',$target,'-Target',$staleStage,'-Backup',(Join-Path $scenario 'unused-backup'),'-Receipt',$staleReceipt,'-KeepInPlace','NativeCageData')
