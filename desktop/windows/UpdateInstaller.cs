@@ -139,14 +139,8 @@ internal static class UpdateInstaller
             // snapshot, replacement and potential recovery in a single transaction.
             transaction = new Mutex(false, TransactionMutex(plan.Target), out bool onlyInstaller);
             if (!onlyInstaller) { Console.WriteLine("BUSY"); await Console.Out.FlushAsync(); return 1; }
-            // A folder already under this name can be a backup an earlier,
-            // unfinished recovery kept. Only a folder this run made may be
-            // removed later, so record it only once it exists and is ours.
-            var backupPath = Path.Combine(AppUpdater.Root, "previous-" + plan.Confirmation);
-            if (Directory.Exists(backupPath) || File.Exists(backupPath))
-                throw new IOException("更新备份目录已存在，本次更新未开始，已有备份未改动");
-            CreatePrivateDirectory(backupPath);
-            backup = backupPath;
+            backup = Path.Combine(AppUpdater.Root, "previous-" + plan.Confirmation);
+            if (Directory.Exists(backup)) throw new IOException("更新备份目录已存在");
             // Preparation is reversible and completes before the controller stops.
             CopyTree(plan.Target, backup);
             if (plan.UnsignedSource)
