@@ -188,6 +188,8 @@ function Compiler-TemporaryFolder {
     if ($PSVersionTable.PSEdition -ne 'Desktop' -or (Test-AnsiPath $temporary)) { return $null }
     if ($env:SystemRoot) {
         $private = Join-Path $env:SystemRoot ('Temp\cage-' + [guid]::NewGuid().ToString('N'))
+        # Only a folder this call created may be removed after a failure.
+        $existed = [IO.Directory]::Exists($private)
         try {
             # New folders under the shared system temporary folder inherit a
             # rule that lets other local users add files. The compiler writes
@@ -197,7 +199,7 @@ function Compiler-TemporaryFolder {
             return @{path = $private; created = $true}
         } catch {
             try {
-                if ([IO.Directory]::Exists($private) -and ![IO.Directory]::EnumerateFileSystemEntries($private).GetEnumerator().MoveNext()) { [IO.Directory]::Delete($private) }
+                if (!$existed -and [IO.Directory]::Exists($private) -and ![IO.Directory]::EnumerateFileSystemEntries($private).GetEnumerator().MoveNext()) { [IO.Directory]::Delete($private) }
             } catch { }
         }
     }
