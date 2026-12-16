@@ -316,6 +316,9 @@ func r3NoidLaunchEntry(t *testing.T, s *Server) func(r3NoidLogin) r3NoidOutcome 
 	return func(login r3NoidLogin) r3NoidOutcome {
 		s.claudeAccounts.probe = login.probe()
 		sel, command, err, inspectErr := r3LaunchSelection(s)
+		if r3FixtureRefusal(err) {
+			t.Fatalf("fixture: launch stopped for a reason unrelated to identity: %v", err)
+		}
 		o := r3NoidOutcome{refused: err != nil}
 		if err != nil {
 			o.prompt = err.Error()
