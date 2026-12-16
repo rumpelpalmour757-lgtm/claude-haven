@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import select
+import shutil
 import signal
 import stat
 import struct
@@ -158,8 +159,22 @@ class Downloads:
                 self.records[item['id']] = item
         except (OSError, ValueError, TypeError, KeyError):
             self.records = {}
+        self._prune_orphaned_staging_dirs()
         if watch_user_downloads:
             self._start_user_downloads_watcher()
+
+    def _remove_staging_dir(self, key):
+        if re.fullmatch(r'[a-f0-9-]{36}', str(key)):
+            shutil.rmtree(self.directory / key, ignore_errors=True)
+
+    def _prune_orphaned_staging_dirs(self):
+        try:
+            entries = list(self.directory.iterdir())
+        except OSError:
+            return
+        for entry in entries:
+            if re.fullmatch(r'[a-f0-9-]{36}', entry.name) and entry.name not in self.records:
+                shutil.rmtree(entry, ignore_errors=True)
 
     def close(self):
         self._watcher_stop.set()
@@ -178,7 +193,9 @@ class Downloads:
     def persist(self):
         finished = [key for key, item in self.records.items() if item['state'] in ('saved', 'failed', 'canceled')]
         for key in finished[:-50]:
-            del self.records[key]
+            evicted = self.records.pop(key, None)
+            if evicted and not evicted.get('sourcePath'):
+                self._remove_staging_dir(key)
         temporary = self.manifest.with_suffix('.tmp')
         with temporary.open('w') as output:
             os.chmod(temporary, 0o600)
@@ -473,10 +490,12 @@ class Downloads:
             libc = C.CDLL(None, use_errno=True)
             fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
             if fd < 0:
+                shutil.rmtree(folder, ignore_errors=True)
                 raise OSError(C.get_errno(), '无法监听下载完成')
             watch = libc.inotify_add_watch(fd, os.fsencode(folder), 0x2 | 0x8 | 0x80 | 0x200)
             if watch < 0:
                 os.close(fd)
+                shutil.rmtree(folder, ignore_errors=True)
                 raise OSError(C.get_errno(), '无法监听下载目录')
             item = dict(id=key, name=name, sourceName=name, state='downloading', target='desktop',
                         startedAt=datetime.now(timezone.utc).isoformat(), complete=False, retryable=False)
@@ -486,6 +505,7 @@ class Downloads:
             except Exception:
                 del self.records[key]
                 os.close(fd)
+                shutil.rmtree(folder, ignore_errors=True)
                 raise
             threading.Thread(target=self.watch, args=(item, fd), daemon=True).start()
             return str(self.source(item))
@@ -510,6 +530,8 @@ class Downloads:
                         with self.lock:
                             item.update(state='canceled', retryable=False)
                             self.persist()
+                            if not item.get('sourcePath'):
+                                self._remove_staging_dir(item['id'])
                         return
                     if name != item['sourceName']:
                         continue

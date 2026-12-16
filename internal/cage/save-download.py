@@ -200,7 +200,16 @@ def copy_to_workspace(source, size, workspace, name):
             name = with_extension(name, head, destination, temporary)
             root, extension = os.path.splitext(name)
             for number in range(1000):
-                candidate = name if number == 0 else f'{root} ({number}){extension}'
+                if number == 0:
+                    candidate = name
+                else:
+                    suffix = f' ({number}){extension}'
+                    budget = 255 - len(suffix.encode('utf-8'))
+                    trimmed = root
+                    while len(trimmed.encode('utf-8')) > budget and trimmed:
+                        trimmed = trimmed[:-1]
+                    trimmed = trimmed.rstrip(' .')
+                    candidate = f'{trimmed or "download"}{suffix}'
                 try:
                     # The complete file is published without replacing any entry.
                     os.link(temporary, candidate, src_dir_fd=destination, dst_dir_fd=destination, follow_symlinks=False)

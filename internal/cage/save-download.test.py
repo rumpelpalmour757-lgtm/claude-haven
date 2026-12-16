@@ -104,6 +104,16 @@ class DownloadSaveTests(unittest.TestCase):
         self.assertLessEqual(len(second['name'].encode('utf-8')), 255)
         self.assertEqual(Path(second['path']).read_bytes(), payload)
 
+        # Duplicate deduplication on a 253-byte UTF-8 name that already has an extension
+        # must truncate the root to stay within the 255-byte filesystem limit.
+        long_with_ext = '图' * 83 + '.png'  # 253 UTF-8 bytes
+        first_ext = self.copy(long_with_ext)
+        second_ext = self.copy(long_with_ext)
+        self.assertEqual(first_ext['name'], long_with_ext)
+        self.assertTrue(second_ext['name'].endswith(' (1).png'))
+        self.assertLessEqual(len(second_ext['name'].encode('utf-8')), 255)
+        self.assertEqual(Path(second_ext['path']).read_bytes(), payload)
+
     def test_zip_container_distinguishes_ooxml_epub_odf_and_plain_zip(self):
         cases = [
             ('doc_export', self._make_zip([('[Content_Types].xml', b'<Types/>', zipfile.ZIP_DEFLATED), ('word/document.xml', b'<w/>', zipfile.ZIP_DEFLATED)]), 'doc_export.docx'),
