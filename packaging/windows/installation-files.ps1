@@ -70,7 +70,10 @@ function Assert-InstallOwner([string]$Path) {
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '请选择实际的本地程序目录。' }
     $owner = (Get-DirectoryAcl $Path).GetOwner([Security.Principal.SecurityIdentifier])
-    if ($owner.Value -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { throw '该目录属于其他 Windows 用户。请使用原账号升级或为当前用户选择其他空目录。' }
+    # An elevated administrator's new folders belong to Administrators, the
+    # token's default owner, not to the user. Without elevation both are the user.
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($owner.Value -notin @($me.User.Value, $me.Owner.Value)) { throw '该目录属于其他 Windows 用户。请使用原账号升级或为当前用户选择其他空目录。' }
 }
 
 function New-InstallAcl {
