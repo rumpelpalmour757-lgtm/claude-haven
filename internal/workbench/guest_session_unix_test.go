@@ -337,3 +337,72 @@ func TestGuestSessionKeepsLiveTransportAfterOneTimeout(t *testing.T) {
 		t.Fatalf("live transport dropped: kept=%v starts=%d", kept, starts.Load())
 	}
 }
+
+// Opening the shared connection may take up to guestSessionStartup when the
+// guest's SSH login hangs. The lock that guards the connection must not be
+// held across that wait: a status poll with a short deadline, and shutdown,
+// return at their own pace instead of waiting for the stuck login.
+func TestGuestSessionStartupHonorsCallerDeadlineAndClose(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is unavailable")
+	}
+	session := &guestSession{}
+	t.Cleanup(session.close)
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	hung := func(ctx context.Context) *exec.Cmd {
+		// A login that never reaches the server.
+		return exec.CommandContext(ctx, "bash", "-c", "echo $$ > \"$0\"; exec sleep 600", pidFile)
+	}
+	call := func(timeout time.Duration) (bool, error, time.Duration) {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		started := time.Now()
+		_, sent, err := session.run(ctx, context.Background(), hung, "true")
+		return sent, err, time.Since(started)
+	}
+	var wg sync.WaitGroup
+	type result struct {
+		sent bool
+		err  error
+		took time.Duration
+	}
+	results := make([]result, 3)
+	for i := range results {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sent, err, took := call(300 * time.Millisecond)
+			results[i] = result{sent, err, took}
+		}()
+	}
+	wg.Wait()
+	for i, r := range results {
+		if r.sent || r.err == nil || r.took > 2*time.Second {
+			t.Errorf("caller %d with a 300ms deadline: sent=%v err=%v took=%v", i, r.sent, r.err, r.took)
+		}
+	}
+	closed := make(chan struct{})
+	started := time.Now()
+	go func() { session.close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("close waited for a hung session login (%v)", time.Since(started))
+	}
+	// The login process does not outlive the session.
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(pid, 0) == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("session login process %d still running after close", pid)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
