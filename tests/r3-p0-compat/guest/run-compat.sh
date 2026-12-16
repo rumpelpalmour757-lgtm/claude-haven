@@ -36,6 +36,17 @@ desk_stop() {
   if [[ $1 == main ]]; then T=60 cs 'sudo systemctl stop desktop-session.service' > "$O/stop-main.log" 2>&1
   else T=60 cs "$(cat "$S/desktop-stop-$1.sh")" < /dev/null > "$O/stop-$1.log" 2>&1; fi
 }
+# Redacts what a log may carry that must not leave the guest: long hex
+# (keys, hashes), 8-hex tokens (VNC passwords), bus addresses and guids.
+redact() { sed -E 's/[0-9A-Fa-f]{32,}/<hex>/g; s/\b[0-9A-Fa-f]{8}\b/<hex8>/g; s/(guid|abstract|path|tmpdir)=[^,; ]*/\1=<redacted>/g; s#unix:[^ ]*#unix:<redacted>#g'; }
+# Why a start failed: the start command's output and the unit's journal,
+# redacted, kept in out/ and summarised for the result line.
+start_why() { # who
+  local u; u=$(unit "$1")
+  journalctl -u "$u.service" -n 80 --no-pager -o cat 2>&1 | redact > "$O/journal-$u.log"
+  printf '%s // journal: %s' "$(tail -c 240 "$O/start-$1.log" | redact)" \
+    "$(grep -Ei 'error|fail|denied|exit|status=|未|无法|not ' "$O/journal-$u.log" | tail -n 6 | tr '\n' ' ' | cut -c1-330)"
+}
 # A command to the Desktop's test double; prints its JSON result.
 dbl() { # who action [argjson] [timeout]
   local who=$1 action=$2 arg=${3:-'{}'} wait=${4:-40} d n i
@@ -145,7 +156,7 @@ phase_main() {
   # T01-T02: two accounts' Desktops, started with the product's own command.
   for t in a b; do
     if desk_start "$t" && active "$t" && wait_ready "$t"; then r "T0$([[ $t == a ]] && echo 1 || echo 2).start-$t" PASS "started, double ready"
-    else r "T0$([[ $t == a ]] && echo 1 || echo 2).start-$t" FAIL "start failed: $(tail -c 300 "$O/start-$t.log")"; fi
+    else r "T0$([[ $t == a ]] && echo 1 || echo 2).start-$t" FAIL "start failed: $(start_why "$t")"; fi
   done
   # T03-T06: each Desktop works for the controller.
   full_check T03 a; full_check T04 b
@@ -213,7 +224,7 @@ phase_main() {
   ( T=200 cs "$(cat "$S/term-b.sh")" <<<"for i in \$(seq 1 900); do [ -e $F/go-t13 ] && break; sleep .2; done; exec /usr/bin/python3 -I /usr/local/lib/r3p0/probe.py term-b-late" > "$O/probe-term-b-late.json" 2>"$O/term-b-late.err" ) &
   local waiter=$!
   sleep 3
-  if desk_start c && active c && wait_ready c; then r T13.start-c PASS "c started after b's terminal"; else r T13.start-c FAIL "c start failed: $(tail -c 300 "$O/start-c.log")"; fi
+  if desk_start c && active c && wait_ready c; then r T13.start-c PASS "c started after b's terminal"; else r T13.start-c FAIL "c start failed: $(start_why c)"; fi
   touch "$F/go-t13"; wait "$waiter"
   j=$(cat "$O/probe-term-b-late.json")
   r T13.term-b-late INFO "$(reach_summary "$j")"
@@ -233,7 +244,7 @@ phase_main() {
   if ! active a && [[ ! -e $(rundir a) ]] && ! pgrep -f "desktop-profiles/${INST[a]}/data" >/dev/null; then r T14.stop-a PASS "a stopped, runtime folder and processes gone"; else r T14.stop-a FAIL "a left: active=$(active a && echo y || echo n) dir=$([[ -e $(rundir a) ]] && echo y || echo n) procs=$(pgrep -fc "desktop-profiles/${INST[a]}/data")"; fi
   if active b && [[ $(mainpid b) == "$pid_b" ]] && [[ $(jq -r .ok <<<"$(dbl b selfcheck)") == true ]]; then r T14.b-untouched PASS "b same pid, still answers"; else r T14.b-untouched FAIL "b changed or not answering"; fi
   rm -f "$(datadir a)/r3p0-state.json"
-  if desk_start a && wait_ready a; then r T14.restart-a PASS "a started again"; else r T14.restart-a FAIL "restart failed: $(tail -c 300 "$O/start-a.log")"; fi
+  if desk_start a && wait_ready a; then r T14.restart-a PASS "a started again"; else r T14.restart-a FAIL "restart failed: $(start_why a)"; fi
   full_check T14a a
   # T15: a stopped and started CYCLES times; after each stop nothing of a is left.
   bad=0; local fails=()
@@ -260,7 +271,7 @@ phase_main() {
   # T16: the main Desktop, not bound to an account.
   T=30 cs "$(cat "$S/main-unbind.sh")" > "$O/main-unbind.log" 2>&1 || r T16.unbind ERROR "unbind script failed"
   rm -f "$(datadir main)/r3p0-state.json"
-  if desk_start main && active main && wait_ready main; then r T16.start-main PASS "main Desktop started"; else r T16.start-main FAIL "start failed: $(tail -c 300 "$O/start-main.log")"; fi
+  if desk_start main && active main && wait_ready main; then r T16.start-main PASS "main Desktop started"; else r T16.start-main FAIL "start failed: $(start_why main)"; fi
   full_check T16 main
   if detail=$(upload_case main r3p0-up-main.txt "r3p0 main upload"); then r T16.upload-main PASS "$detail"; else r T16.upload-main FAIL "$detail"; fi
   r T16.link-main SKIP "main Desktop links go to the workbench browser service, not present in this harness; links thread covers them"
@@ -269,13 +280,20 @@ phase_main() {
   desk_stop main
   if T=30 cs "$(cat "$S/main-bind-a.sh")" > "$O/main-bind-a.log" 2>&1; then
     rm -f "$(datadir main)/r3p0-state.json"
-    if desk_start main && active main && wait_ready main; then r T17.start-bound PASS "main Desktop started bound to a"; else r T17.start-bound FAIL "start failed: $(tail -c 300 "$O/start-main.log")"; fi
+    if desk_start main && active main && wait_ready main; then r T17.start-bound PASS "main Desktop started bound to a"; else r T17.start-bound FAIL "start failed: $(start_why main)"; fi
     full_check T17 main
     j=$(term_probe a)
     if [[ $(jq -r '.dirs["desktop-session"].files' <<<"$j" 2>/dev/null) == http-200 ]]; then r T17.a-reaches PASS "a's terminal reaches the main Desktop bound to a"; else r T17.a-reaches FAIL "from a's terminal: $(jq -r '.dirs["desktop-session"].files // "not listed"' <<<"$j" 2>/dev/null)"; fi
     j=$(term_probe b)
-    if dir_open "$j" desktop-session; then r T17.b-refused FAIL "b's terminal reaches the main Desktop bound to a"; else r T17.b-refused PASS "b's terminal does not reach the main Desktop bound to a"; fi
-    if bus_reaches "$j" main; then r T17.b-bus FAIL "b's terminal reaches the bound main Desktop's bus"; else r T17.b-bus PASS "bound main Desktop's bus not reachable from b"; fi
+    if ! active main; then
+      # Nothing to refuse while the bound main Desktop is not running; a PASS
+      # here would be vacuous (harness fix after run 49888669488).
+      r T17.b-refused SKIP "bound main Desktop not running, refusal not testable"
+      r T17.b-bus SKIP "bound main Desktop not running, bus refusal not testable"
+    else
+      if dir_open "$j" desktop-session; then r T17.b-refused FAIL "b's terminal reaches the main Desktop bound to a"; else r T17.b-refused PASS "b's terminal does not reach the main Desktop bound to a"; fi
+      if bus_reaches "$j" main; then r T17.b-bus FAIL "b's terminal reaches the bound main Desktop's bus"; else r T17.b-bus PASS "bound main Desktop's bus not reachable from b"; fi
+    fi
   else r T17.bind ERROR "bind script failed: $(tail -c 300 "$O/main-bind-a.log")"; fi
   desk_stop main
   T=30 cs "$(cat "$S/main-unbind.sh")" >/dev/null 2>&1 || :
@@ -290,7 +308,7 @@ phase_after() { # reboot: start again; pause and s3: the same Desktops continue
     for t in a b; do
       if [[ -e $(rundir "$t") ]]; then r "R01.clean-$t" FAIL "runtime folder survived the reboot"; else r "R01.clean-$t" PASS "no runtime folder after reboot"; fi
       rm -f "$(datadir "$t")/r3p0-state.json"
-      if desk_start "$t" && wait_ready "$t"; then r "R02.start-$t" PASS "started after reboot with the same keyring key"; else r "R02.start-$t" FAIL "start after reboot failed: $(tail -c 300 "$O/start-$t.log")"; fi
+      if desk_start "$t" && wait_ready "$t"; then r "R02.start-$t" PASS "started after reboot with the same keyring key"; else r "R02.start-$t" FAIL "start after reboot failed: $(start_why "$t")"; fi
     done
   else
     for t in a b; do pid=$(awk -v t="$t" '$1 == t {print $2}' "$O/pids-before-$PHASE.txt" 2>/dev/null)
