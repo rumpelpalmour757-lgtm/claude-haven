@@ -1,0 +1,90 @@
+# Round 3 independent tests (test branch only, never merged). #7: late login
+# checks must not overwrite newer account state. Account network: the cases
+# that failed on c10beda, and faults around namespace cleanup and settings
+# writes. Deterministic reproductions, random-order property tests and a race
+# pass on the desktop platforms, against a simulated guest. Business code is
+# not changed on this branch.
+name: R3 #7 and account network tests (test only)
+on:
+  push:
+    branches: ['test/r3-pr7-*']
+permissions:
+  contents: read
+concurrency:
+  group: r3-pr7-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  login-checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      HAVEN_R3_PR7_VERSION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Record the commit and platform under test
+        run: |
+          LOGS="$RUNNER_TEMP/r3-pr7"
+          { echo "LOGS=$LOGS"; echo "HAVEN_R3_PR7_FAILURE_DIR=$LOGS/samples"; } >> "$GITHUB_ENV"
+          mkdir -p "$LOGS/samples"
+          { echo "commit=$(git rev-parse HEAD)"; echo "runner=${{ matrix.os }}"; uname -a; go version; } | tee "$LOGS/platform.txt"
+      # The embedded web UI is not needed for these tests; a placeholder
+      # avoids installing the UI's npm packages.
+      - name: Placeholder for the embedded web UI
+        run: |
+          mkdir -p internal/workbench/web
+          [ -e internal/workbench/web/index.html ] || printf '<!doctype html><title>test stub</title>\n' > internal/workbench/web/index.html
+      - name: Deterministic reproduction and real-conflict control group
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3(Late|Real)' -count=1 -v 2>&1 | tee "$LOGS/deterministic.log"
+      - name: Account network, the 11 cases that failed on c10beda
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^(TestAccountRelayForwardAdmitsOnlyTheRelay|TestLoginDraftExitClearedDropsNamespaceAndStartsAgain|TestLoginDraftExitChangedStopsOldRelay|TestLoginDraftExitClearRefusedWhileNamespaceStays|TestDeletingAccountDropsItsNamespace|TestDeletingAccountRefusedWhileNamespaceStays|TestCancellingAccountDraftDropsItsNamespace|TestAccountExitChangeStopsOldRelayAndClearDropsNamespace|TestDeletingBrowserProfileDropsItsNamespace|TestDeletingBrowserProfileRefusedWhileNamespaceStays|TestBrowserProfileExitChangeStopsOldRelayAndClearDropsNamespace)$' -count=1 -v 2>&1 | tee "$LOGS/net-c10beda-cases.log"
+      - name: Account network faults (refused cleanup, failed settings write)
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3Net(Cleanup|Save)' -count=1 -v 2>&1 | tee "$LOGS/net-faults.log"
+      - name: Random-order property tests (#7 500 seeds per profile kind, account network 200)
+        if: ${{ !cancelled() }}
+        env:
+          HAVEN_R3_PR7_RUNS: '500'
+          HAVEN_R3_NET_RUNS: '200'
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3(Property|NetProperty)' -count=1 -v -timeout 30m 2>&1 | tee "$LOGS/property.log"
+      - name: Race detector, three rounds
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        env:
+          HAVEN_R3_PR7_RUNS: '100'
+          HAVEN_R3_NET_RUNS: '20'
+          HAVEN_R3_PR7_FAILURE_DIR: ''
+        run: |
+          set -o pipefail
+          go test -race ./internal/workbench/ -run '^TestR3' -count=3 -timeout 30m 2>&1 | tee "$LOGS/race.log"
+          ! grep -q 'WARNING: DATA RACE' "$LOGS/race.log"
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          grep -hE '^(--- |    --- FAIL)|sequences violated|WARNING: DATA RACE' "$LOGS"/*.log 2>/dev/null | sed 's/.*_test.go:[0-9]*: //' | tee "$LOGS/summary.txt" || true
+          echo "failure samples: $(ls "$LOGS/samples" 2>/dev/null | wc -l)" | tee -a "$LOGS/summary.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: r3-pr7-net-${{ matrix.os }}
+          path: ${{ runner.temp }}/r3-pr7
+          if-no-files-found: warn
