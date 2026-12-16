@@ -88,6 +88,12 @@ const server = await vite.createServer({
 const React = await import(pathToFileURL(uiRequire.resolve("react")).href);
 const { createRoot } = await import(pathToFileURL(uiRequire.resolve("react-dom/client")).href);
 const account = await server.ssrLoadModule("/src/account.jsx");
+// R3_DESKTOP=1: the page acts as the local desktop gateway, where
+// AccountGate may try a Remember me resume on its own (acceptance report L1).
+if (process.env.R3_DESKTOP === "1") {
+  const context = await server.ssrLoadModule("/src/client-context.mjs");
+  context.setClientContext({ mode: "local", desktop_gateway: true, connection_id: "r3-test", client_platform: "linux" });
+}
 const h = React.createElement;
 
 // The workspace stand-in: like main.jsx, the account menu's onStatus goes to
@@ -120,7 +126,7 @@ const snapshot = (label) => ({
   unsavedWarning: /未能?保存|未保存/.test(text()) && /重启/.test(text()),
 });
 
-const result = { fixture: fixture.Scenario || fixture.scenario, polls: POLLS, steps: [], requests, problems: [] };
+const result = { fixture: fixture.Scenario || fixture.scenario, desktop: process.env.R3_DESKTOP === "1", polls: POLLS, steps: [], requests, problems: [] };
 try {
   if (!(await waitFor(() => document.querySelector(".account-trigger")))) throw new Error(`workspace never opened; page: ${text().slice(0, 200)}`);
   result.steps.push(snapshot("open"));
