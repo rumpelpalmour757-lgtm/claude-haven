@@ -1,6 +1,6 @@
 import net from "node:net";
 import { join } from "node:path";
-import { mkdir, rm } from "node:fs/promises";
+import { access, mkdir, rm } from "node:fs/promises";
 import { formatCDPDiagnostic } from "./browser-login.mjs";
 
 const idPattern = /^[a-f0-9]{24}$/;
@@ -52,8 +52,14 @@ async function profileRouteProxy(route) {
   };
 }
 
+// Partitioned (CHIPS) cookies whose partition key is opaque cannot be
+// re-created through Storage.setCookies, so they are dropped on save and
+// counted; embedded third-party login state therefore does not survive a
+// profile restart. The count is surfaced in list()/open() results instead
+// of being silently discarded.
 function serializeCookies(cookies) {
-  return cookies
+  const droppedPartitioned = cookies.filter((cookie) => cookie.partitionKeyOpaque).length;
+  const serialized = cookies
     .filter((cookie) => !cookie.partitionKeyOpaque)
     .map((cookie) => {
       const { size, session, partitionKeyOpaque, ...params } = cookie;
@@ -64,6 +70,34 @@ function serializeCookies(cookies) {
       }
       return params;
     });
+  return { cookies: serialized, droppedPartitioned };
+}
+
+function validViewport(raw) {
+  const width = Number(raw?.width);
+  const height = Number(raw?.height);
+  const scale = Number(raw?.scale);
+  if (!Number.isInteger(width) || width < 200 || width > 7680) return null;
+  if (!Number.isInteger(height) || height < 200 || height > 4320) return null;
+  return { width, height, scale: scale >= 0.5 && scale <= 4 ? scale : 1 };
+}
+
+// Host locale arrives as a POSIX locale (en_US.UTF-8); CDP wants BCP 47.
+function validLocale(raw) {
+  if (typeof raw !== "string") return "";
+  const candidate = raw.trim().replace(/\.UTF-8$/i, "").replace(/_/g, "-");
+  return langPattern.test(candidate) ? candidate : "";
+}
+
+async function removeAndVerify(path, options) {
+  await rm(path, options);
+  try {
+    await access(path);
+  } catch (error) {
+    if (error?.code === "ENOENT") return;
+    throw error;
+  }
+  throw new Error("浏览器档案数据删除失败，旧数据仍在");
 }
 
 // Manages AdsPower-style isolated Chromium BrowserContexts inside the VM.
@@ -81,6 +115,24 @@ export class ProfileBrowser {
     this.profiles = new Map();
     this.contexts = new Map();
     this.targets = new Map();
+    this.queues = new Map();
+    this.cookieSaveErrors = new Map();
+  }
+
+  // Serialize open/close/rotate/remove per profile so concurrent calls
+  // cannot create duplicate contexts/proxies or race cookie persistence.
+  enqueue(id, operation) {
+    const previous = this.queues.get(id) || Promise.resolve();
+    const run = previous.then(operation, operation);
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    this.queues.set(id, tail);
+    void tail.then(() => {
+      if (this.queues.get(id) === tail) this.queues.delete(id);
+    });
+    return run;
   }
 
   tab(raw, previous) {
@@ -119,9 +171,30 @@ export class ProfileBrowser {
     if (entry.timezone) {
       await this.cdp("Emulation.setTimezoneOverride", { timezoneId: entry.timezone }, sessionId, this.commandTimeout).catch(() => {});
     }
-    if (entry.language) {
-      await this.cdp("Emulation.setLocaleOverride", { locale: entry.language }, sessionId, this.commandTimeout).catch(() => {});
+    const locale = entry.language || entry.locale;
+    if (locale) {
+      await this.cdp("Emulation.setLocaleOverride", { locale }, sessionId, this.commandTimeout).catch(() => {});
     }
+    if (entry.viewport) {
+      await this.cdp(
+        "Emulation.setDeviceMetricsOverride",
+        {
+          width: entry.viewport.width,
+          height: entry.viewport.height,
+          deviceScaleFactor: entry.viewport.scale,
+          mobile: false,
+        },
+        sessionId,
+        this.commandTimeout,
+      ).catch(() => {});
+    }
+    // WebRTC is not per-profile: Chromium is launched with the global
+    // --force-webrtc-ip-handling-policy=disable_non_proxied_udp flag, so a
+    // profile's webrtc_policy (including "disabled") is recorded and
+    // reported but does not change behavior. Display size/scale, graphics
+    // backend, WebGL, Canvas, audio model, hostname hint and extension
+    // suffix likewise have no guest application path yet and are not
+    // claimed as applied.
   }
 
   list(allTargets, activeId) {
@@ -141,6 +214,10 @@ export class ProfileBrowser {
         timezone: entry.timezone || "",
         language: entry.language || "",
         cookie_count: entry.cookieCount || 0,
+        cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
+        dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
+        downloads_isolated: entry.downloadsIsolated,
+        webrtc_policy: entry.webrtcPolicy || "",
         opened_at: entry.openedAt,
       });
     }
@@ -148,6 +225,12 @@ export class ProfileBrowser {
   }
 
   async open(spec, activateTab) {
+    const id = typeof spec?.id === "string" ? spec.id : "";
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    return this.enqueue(id, () => this.openLocked(spec, activateTab));
+  }
+
+  async openLocked(spec, activateTab) {
     const id = typeof spec?.id === "string" ? spec.id : "";
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const route = typeof spec?.route === "string" && spec.route ? spec.route : "";
@@ -158,6 +241,12 @@ export class ProfileBrowser {
     const timezone = typeof spec?.timezone === "string" && spec.timezone.length <= 128 ? spec.timezone.trim() : "";
     const rawLanguage = typeof spec?.browser_language === "string" ? spec.browser_language.trim() : "";
     const language = langPattern.test(rawLanguage) ? rawLanguage : "";
+    const locale = validLocale(spec?.locale);
+    const viewport = validViewport(spec?.viewport);
+    const webrtcPolicy =
+      spec?.webrtc_policy === "disabled" || spec?.webrtc_policy === "disable_non_proxied_udp"
+        ? spec.webrtc_policy
+        : "";
     const urls = Array.isArray(spec?.startup_urls)
       ? spec.startup_urls.map(validProfileURL).filter(Boolean).slice(0, 8)
       : [];
@@ -170,18 +259,27 @@ export class ProfileBrowser {
         existing.number = number;
         existing.timezone = timezone;
         existing.language = language;
-        const firstTab = [...existing.targets][existing.targets.length - 1];
-        await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true });
+        existing.locale = locale;
+        existing.viewport = viewport;
+        existing.webrtcPolicy = webrtcPolicy;
+        const firstTab = [...existing.targets].at(-1);
+        const sessionId = await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true });
+        // Replay region/viewport overrides so updated settings take effect
+        // on the already-running profile instead of only being recorded.
+        await this.applySession(firstTab, sessionId);
         return {
           id,
           running: true,
           tab_id: firstTab,
           tab_count: existing.targets.size,
           route_id: existing.route,
+          cookie_save_error: existing.cookieSaveError || "",
+          dropped_partitioned_cookies: existing.droppedPartitionedCookies || 0,
+          downloads_isolated: existing.downloadsIsolated,
           reused: true,
         };
       }
-      await this.close(id);
+      await this.closeLocked(id);
     }
 
     let stage = "init";
@@ -201,15 +299,23 @@ export class ProfileBrowser {
       );
       browserContextId = created.browserContextId;
 
+      let downloadsIsolated = false;
       if (this.downloadBase) {
         const profileDownloads = join(this.downloadBase, "profile-" + id);
-        await mkdir(profileDownloads, { recursive: true, mode: 0o700 }).catch(() => {});
-        await this.cdp(
-          "Browser.setDownloadBehavior",
-          { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
-          undefined,
-          this.commandTimeout,
-        ).catch(() => {});
+        try {
+          await mkdir(profileDownloads, { recursive: true, mode: 0o700 });
+          await this.cdp(
+            "Browser.setDownloadBehavior",
+            { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
+            undefined,
+            this.commandTimeout,
+          );
+          downloadsIsolated = true;
+        } catch (error) {
+          // Downloads may fall back to the shared default directory; mark
+          // the profile instead of pretending isolation succeeded.
+          console.error(`Profile download isolation failed: ${formatCDPDiagnostic(error)}`);
+        }
       }
 
       stage = "load-cookies";
@@ -225,9 +331,15 @@ export class ProfileBrowser {
         route,
         timezone,
         language,
+        locale,
+        viewport,
+        webrtcPolicy,
         browserContextId,
         proxy,
         cookieCount: restored.length,
+        cookieSaveError: "",
+        droppedPartitionedCookies: 0,
+        downloadsIsolated,
         openedAt: new Date().toISOString(),
         targets: new Set(),
       };
@@ -267,11 +379,12 @@ export class ProfileBrowser {
         tab_count: entry.targets.size,
         route_id: route,
         cookie_count: entry.cookieCount,
+        downloads_isolated: downloadsIsolated,
       };
     } catch (error) {
       console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
       if (this.profiles.has(id)) {
-        await this.close(id, { persistCookies: false }).catch(() => {});
+        await this.closeLocked(id, { persistCookies: false }).catch(() => {});
       } else {
         if (browserContextId) {
           await this.cdp("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
@@ -308,15 +421,25 @@ export class ProfileBrowser {
   }
 
   async persistCookies(entry) {
-    const { cookies } = await this.cdp(
-      "Storage.getCookies",
-      { browserContextId: entry.browserContextId },
-      undefined,
-      this.commandTimeout,
-    );
-    const serialized = serializeCookies(cookies || []);
-    entry.cookieCount = serialized.length;
-    await this.cookies.save(entry.id, serialized);
+    try {
+      const { cookies } = await this.cdp(
+        "Storage.getCookies",
+        { browserContextId: entry.browserContextId },
+        undefined,
+        this.commandTimeout,
+      );
+      const { cookies: serialized, droppedPartitioned } = serializeCookies(cookies || []);
+      entry.cookieCount = serialized.length;
+      entry.droppedPartitionedCookies = droppedPartitioned;
+      await this.cookies.save(entry.id, serialized);
+      entry.cookieSaveError = "";
+      this.cookieSaveErrors.delete(entry.id);
+    } catch (error) {
+      entry.cookieSaveError = "Cookie 保存失败，登录状态可能未保留";
+      this.cookieSaveErrors.set(entry.id, entry.cookieSaveError);
+      console.error(`Profile cookie save failed: ${formatCDPDiagnostic(error)}`);
+      throw error;
+    }
   }
 
   async targetClosed(targetId) {
@@ -327,11 +450,18 @@ export class ProfileBrowser {
     if (entry.targets.size === 0) {
       await this.close(entry.id, { persistCookies: true });
     } else {
+      // Failure is recorded on the entry and surfaced via list(); the tab
+      // is already gone, so there is no caller left to report to.
       await this.persistCookies(entry).catch(() => {});
     }
   }
 
-  async close(id, { persistCookies = true } = {}) {
+  async close(id, options = {}) {
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    return this.enqueue(id, () => this.closeLocked(id, options));
+  }
+
+  async closeLocked(id, { persistCookies = true } = {}) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
     if (!entry) return;
@@ -340,9 +470,12 @@ export class ProfileBrowser {
     for (const targetId of entry.targets) {
       this.targets.delete(targetId);
     }
+    let saveError = null;
     try {
       if (persistCookies) {
-        await this.persistCookies(entry).catch(() => {});
+        await this.persistCookies(entry).catch((error) => {
+          saveError = error;
+        });
       }
     } finally {
       try {
@@ -355,32 +488,45 @@ export class ProfileBrowser {
         entry.proxy?.close();
       }
     }
+    if (saveError) {
+      throw new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
+    }
   }
 
   async wipeCookieFile(id) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const file = join(this.cookies.directory, id);
-    await rm(file, { force: true }).catch(() => {});
+    await removeAndVerify(file, { force: true });
   }
 
   async rotate(id) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
-    await this.close(id, { persistCookies: false });
-    await this.wipeCookieFile(id);
+    return this.enqueue(id, async () => {
+      await this.closeLocked(id, { persistCookies: false });
+      await this.wipeCookieFile(id);
+    });
   }
 
   async remove(id) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
-    await this.close(id, { persistCookies: false });
-    await this.wipeCookieFile(id);
-    if (this.downloadBase) {
-      await rm(join(this.downloadBase, "profile-" + id), { recursive: true, force: true }).catch(() => {});
-    }
+    return this.enqueue(id, async () => {
+      await this.closeLocked(id, { persistCookies: false });
+      await this.wipeCookieFile(id);
+      this.cookieSaveErrors.delete(id);
+      if (this.downloadBase) {
+        await removeAndVerify(join(this.downloadBase, "profile-" + id), { recursive: true, force: true });
+      }
+    });
   }
 
   async shutdown() {
-    for (const id of [...this.profiles.keys()]) {
-      await this.close(id, { persistCookies: true }).catch(() => {});
+    const results = await Promise.allSettled(
+      [...this.profiles.keys()].map((id) => this.close(id, { persistCookies: true })),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") {
+        console.error(`Profile shutdown close failed: ${formatCDPDiagnostic(result.reason)}`);
+      }
     }
   }
 }

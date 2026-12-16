@@ -73,6 +73,9 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			view.ActiveTabID = rt.ActiveTabID
 			view.ActiveURL = rt.ActiveURL
 			view.CookieCount = rt.CookieCount
+			view.CookieSaveError = rt.CookieSaveError
+			view.DroppedPartitionedCookies = rt.DroppedPartitionedCookies
+			view.DownloadsIsolated = rt.DownloadsIsolated
 		}
 		if p.ProxyNodeID != "" {
 			if summary, ok := nodeByID[p.ProxyNodeID]; ok {
@@ -435,6 +438,15 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	p := store.Profiles[idx]
 
 	routeID := ""
+	// Remember whether this profile was already running (or already had a
+	// network link) before this open attempt: a failed re-open must not
+	// tear down the dedicated egress of a profile that is still running.
+	wasRunning := false
+	hadNetworkLink := false
+	if p.ProxyNodeID != "" {
+		wasRunning = s.queryGuestProfiles(r.Context())[id].Running
+		hadNetworkLink = s.accountNetworkLinkActive(id)
+	}
 	if p.ProxyNodeID != "" {
 		if !s.accountDesktopsSupported() {
 			http.Error(w, "当前环境版本不支持多环境独立出口，请先更新客机组件", http.StatusNotImplemented)
@@ -478,7 +490,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	defer releaseTabOpen()
 	rawRuntime, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-open", reqBody)
 	if err != nil {
-		if routeID != "" {
+		if routeID != "" && !wasRunning && !hadNetworkLink {
 			s.stopAccountNetworkLink(p.ID)
 		}
 		requestError(w, err)
@@ -526,25 +538,54 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, map[string]any{"ok": true, "id": id})
 }
 
+// accountNetworkLinkActive reports whether a dedicated egress link for id
+// exists and has not finished shutting down.
+func (s *Server) accountNetworkLinkActive(id string) bool {
+	m := &s.accountNetworks
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	link := m.links[id]
+	if link == nil {
+		return false
+	}
+	select {
+	case <-link.done:
+		return false
+	default:
+		return true
+	}
+}
+
+// guestProfileReady returns the guest token, or writes a conflict response
+// and returns "" when the guest is not ready. Destructive profile
+// operations must not proceed while the guest is down: clearing only the
+// host record would orphan the encrypted cookies and downloads in the
+// guest (and a rotation would resurrect the old identity on next open).
+func (s *Server) guestProfileReady(w http.ResponseWriter, action string) string {
+	s.mu.Lock()
+	ready, token := s.ready, s.credentials.Token
+	s.mu.Unlock()
+	if !ready || token == "" {
+		http.Error(w, "环境尚未就绪，请先启动隔离环境后再"+action+"，以免客机数据残留", http.StatusConflict)
+		return ""
+	}
+	return token
+}
+
 func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !validClaudeID(id) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-
-	s.mu.Lock()
-	ready, token := s.ready, s.credentials.Token
-	s.mu.Unlock()
-	if ready && token != "" {
-		payload, _ := json.Marshal(map[string]string{"id": id})
-		if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-rotate", payload); err != nil {
-			requestError(w, err)
-			return
-		}
+	token := s.guestProfileReady(w, "轮换浏览器档案")
+	if token == "" {
+		return
 	}
-	s.stopAccountNetworkLink(id)
 
+	// Validate the host record before touching the guest, and hold the
+	// profile lock across the whole operation so the record cannot change
+	// underneath the guest-side wipe.
 	s.browserProfiles.mu.Lock()
 	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
@@ -570,12 +611,19 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	nextFP.WebRTCPolicy = p.Fingerprint.WebRTCPolicy
 	nextFP.DisplayScale = p.Fingerprint.DisplayScale
 
+	payload, _ := json.Marshal(map[string]string{"id": id})
+	if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-rotate", payload); err != nil {
+		requestError(w, err)
+		return
+	}
+	s.stopAccountNetworkLink(id)
+
 	p.Fingerprint = nextFP
 	p.RotationCount++
 	p.UpdatedAt = time.Now().UTC()
 	store.Profiles[idx] = p
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, err)
+		requestError(w, errors.New("客机 Cookie 已清除，但宿主档案保存失败，请重试轮换"))
 		return
 	}
 	jsonReply(w, p)
@@ -587,18 +635,10 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-
-	s.mu.Lock()
-	ready, token := s.ready, s.credentials.Token
-	s.mu.Unlock()
-	if ready && token != "" {
-		payload, _ := json.Marshal(map[string]string{"id": id})
-		if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-delete", payload); err != nil {
-			requestError(w, err)
-			return
-		}
+	token := s.guestProfileReady(w, "删除浏览器档案")
+	if token == "" {
+		return
 	}
-	s.stopAccountNetworkLink(id)
 
 	s.browserProfiles.mu.Lock()
 	defer s.browserProfiles.mu.Unlock()
@@ -612,9 +652,17 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "未找到指定的浏览器环境", http.StatusNotFound)
 		return
 	}
+
+	payload, _ := json.Marshal(map[string]string{"id": id})
+	if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-delete", payload); err != nil {
+		requestError(w, err)
+		return
+	}
+	s.stopAccountNetworkLink(id)
+
 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, err)
+		requestError(w, errors.New("客机数据已清除，但宿主档案保存失败，请重试删除"))
 		return
 	}
 	jsonReply(w, map[string]any{"ok": true, "id": id})

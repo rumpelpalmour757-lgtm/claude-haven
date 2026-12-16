@@ -59,8 +59,17 @@ type browserProfileManager struct {
 }
 
 // BrowserProfileFingerprint holds per-profile browser fingerprint and hardware
-// presentation parameters. NativeCage never fabricates spoofed GPU strings;
-// every setting maps to honest guest Chromium/CDP/display behavior.
+// presentation parameters. NativeCage never fabricates spoofed GPU strings.
+//
+// Only BrowserWidth/BrowserHeight/DisplayScale are applied in the guest
+// today (CDP Emulation.setDeviceMetricsOverride), alongside timezone and
+// locale. WebRTCPolicy is recorded but not per-profile: Chromium runs with
+// the global --force-webrtc-ip-handling-policy=disable_non_proxied_udp flag,
+// so "disabled" does not change behavior. DisplayWidth/DisplayHeight,
+// GraphicsBackend, WebGL, Canvas, AudioModel, HostnameHint and
+// ExtensionSuffix likewise have no guest application path yet; they are
+// stored preferences, not applied settings, and must not be presented as
+// effective.
 type BrowserProfileFingerprint struct {
 	DisplayWidth     int     `json:"display_width"`
 	DisplayHeight    int     `json:"display_height"`
@@ -135,7 +144,14 @@ type guestProfileRuntime struct {
 	Timezone    string   `json:"timezone,omitempty"`
 	Language    string   `json:"language,omitempty"`
 	CookieCount int      `json:"cookie_count,omitempty"`
-	OpenedAt    string   `json:"opened_at,omitempty"`
+	// CookieSaveError is set when persisting cookies failed in the guest;
+	// DroppedPartitionedCookies counts opaque-partition cookies that cannot
+	// be restored after restart; DownloadsIsolated is false when the
+	// per-profile download directory could not be applied.
+	CookieSaveError           string `json:"cookie_save_error,omitempty"`
+	DroppedPartitionedCookies int    `json:"dropped_partitioned_cookies,omitempty"`
+	DownloadsIsolated         *bool  `json:"downloads_isolated,omitempty"`
+	OpenedAt                  string `json:"opened_at,omitempty"`
 }
 
 type browserProfileProxySummary struct {
@@ -153,13 +169,17 @@ type browserProfileProxySummary struct {
 
 type browserProfileView struct {
 	BrowserProfile
-	Running     bool                        `json:"running"`
-	TabCount    int                         `json:"tab_count"`
-	TabIDs      []string                    `json:"tab_ids,omitempty"`
-	ActiveTabID string                      `json:"active_tab_id,omitempty"`
-	ActiveURL   string                      `json:"active_url,omitempty"`
-	CookieCount int                         `json:"cookie_count,omitempty"`
-	Proxy       *browserProfileProxySummary `json:"proxy,omitempty"`
+	Running     bool     `json:"running"`
+	TabCount    int      `json:"tab_count"`
+	TabIDs      []string `json:"tab_ids,omitempty"`
+	ActiveTabID string   `json:"active_tab_id,omitempty"`
+	ActiveURL   string   `json:"active_url,omitempty"`
+	CookieCount int      `json:"cookie_count,omitempty"`
+	// See guestProfileRuntime for the meaning of these three fields.
+	CookieSaveError           string                      `json:"cookie_save_error,omitempty"`
+	DroppedPartitionedCookies int                         `json:"dropped_partitioned_cookies,omitempty"`
+	DownloadsIsolated         *bool                       `json:"downloads_isolated,omitempty"`
+	Proxy                     *browserProfileProxySummary `json:"proxy,omitempty"`
 }
 
 func profileChoose(n int) (int, error) {
@@ -201,11 +221,57 @@ func (s *Server) loadBrowserProfiles() (browserProfileStore, error) {
 	if store.Version == 0 {
 		store.Version = browserProfilesVersion
 	}
+	if store.Version < 0 || store.Version > browserProfilesVersion {
+		return store, errors.New("浏览器档案文件版本不受支持，请更新程序或恢复备份")
+	}
 	if store.Profiles == nil {
 		store.Profiles = []BrowserProfile{}
 	}
+	if len(store.Profiles) > maxBrowserProfiles {
+		return store, errors.New("浏览器档案文件含过多记录，请从备份恢复")
+	}
+	ids := make(map[string]bool, len(store.Profiles))
+	numbers := make(map[int]bool, len(store.Profiles))
 	maxNum := 0
-	for _, p := range store.Profiles {
+	for i := range store.Profiles {
+		p := &store.Profiles[i]
+		if !validClaudeID(p.ID) || ids[p.ID] || p.Number <= 0 || numbers[p.Number] || p.RotationCount < 0 {
+			return store, errors.New("浏览器档案文件含无效或重复的记录，请从备份恢复")
+		}
+		if p.ProxyNodeID != "" && !validClaudeID(p.ProxyNodeID) {
+			return store, errors.New("浏览器档案文件含无效的代理节点，请从备份恢复")
+		}
+		if p.ExitPolicy != nil {
+			if err := p.ExitPolicy.Validate(); err != nil {
+				return store, errors.New("浏览器档案文件含无效的出口策略，请从备份恢复")
+			}
+		}
+		if _, err := normalizeProfileName(p.Name, p.Number); err != nil {
+			return store, errors.New("浏览器档案文件含无效的环境名称，请从备份恢复")
+		}
+		if _, err := normalizeProfileGroup(p.Group); err != nil {
+			return store, errors.New("浏览器档案文件含无效的分组名称，请从备份恢复")
+		}
+		if _, err := normalizeProfileTags(p.Tags); err != nil {
+			return store, errors.New("浏览器档案文件含无效的标签，请从备份恢复")
+		}
+		if _, err := normalizeProfileNotes(p.Notes); err != nil {
+			return store, errors.New("浏览器档案文件含无效的备注，请从备份恢复")
+		}
+		if _, err := normalizeStartupURLs(p.StartupURLs); err != nil {
+			return store, errors.New("浏览器档案文件含无效的启动页，请从备份恢复")
+		}
+		if _, _, _, err := normalizeProfileRegion(p.AutoTimezone, p.AutoLanguage, p.Timezone, p.Locale, p.BrowserLanguage); err != nil {
+			return store, errors.New("浏览器档案文件含无效的时区或语言设置，请从备份恢复")
+		}
+		// Validate fingerprint ranges/enums without assigning the
+		// normalized copy, so loading never invents values (such as a
+		// random extension suffix) that were not in the file.
+		if _, err := normalizeFingerprint(&p.Fingerprint, p.Fingerprint); err != nil {
+			return store, errors.New("浏览器档案文件含无效的指纹设置，请从备份恢复")
+		}
+		ids[p.ID] = true
+		numbers[p.Number] = true
 		if p.Number > maxNum {
 			maxNum = p.Number
 		}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AccountLoginCookies } from "./browser-cookies.mjs";
@@ -110,6 +110,100 @@ test("ProfileBrowser opens isolated context, applies TZ/locale without Runtime.e
       /浏览器档案无效/,
     );
     assert.deepEqual(await cookieStore.load(PROFILE_B), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ProfileBrowser serializes concurrent opens and replays settings on reuse", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const spec = {
+      id: PROFILE_A,
+      number: 1,
+      timezone: "Asia/Tokyo",
+      browser_language: "ja-JP",
+      locale: "ja_JP.UTF-8",
+      viewport: { width: 1366, height: 768, scale: 1.5 },
+      webrtc_policy: "disabled",
+      startup_urls: ["https://example.com/"],
+    };
+    const [first, second] = await Promise.all([
+      browser.open(spec, async (tab) => `sid-${tab.targetId}`),
+      browser.open(spec, async (tab) => `sid-${tab.targetId}`),
+    ]);
+    // One context only; the second open reuses it instead of leaking one.
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1);
+    assert.equal(second.reused, true);
+    assert.equal(second.tab_id, first.tab_id);
+    assert.equal(
+      calls.some(
+        (c) =>
+          c.method === "Emulation.setDeviceMetricsOverride" &&
+          c.params.width === 1366 &&
+          c.params.height === 768 &&
+          c.params.deviceScaleFactor === 1.5,
+      ),
+      true,
+    );
+    // Reuse replays timezone/locale/viewport for updated settings.
+    const before = calls.length;
+    await browser.open({ ...spec, timezone: "Europe/London" }, async (tab) => `sid-${tab.targetId}`);
+    const replayed = calls.slice(before);
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === "Europe/London"),
+      true,
+    );
+    assert.equal(replayed.some((c) => c.method === "Emulation.setDeviceMetricsOverride"), true);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ProfileBrowser surfaces cookie save and wipe failures and unisolated downloads", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const { cdp, contextCookies } = createMockCDP();
+    const failingStore = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => {
+        throw new Error("disk full");
+      },
+    };
+    const browser = new ProfileBrowser(cdp, failingStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [
+      { name: "sid", value: "x", domain: "example.com", path: "/", secure: true },
+      { name: "embed", value: "y", domain: "example.com", path: "/", secure: true, partitionKeyOpaque: true },
+    ]);
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    assert.equal(browser.cookieSaveErrors.has(PROFILE_A), true);
+    assert.equal(entry.droppedPartitionedCookies, 1);
+
+    // Wipe failure must throw instead of reporting a successful rotation.
+    writeFileSync(join(dir, "blocker"), "x");
+    const blocked = new ProfileBrowser(cdp, { directory: join(dir, "blocker", "nested"), load: async () => [], save: async () => {} });
+    await assert.rejects(() => blocked.rotate(PROFILE_A));
+
+    // Download isolation failure is marked, not hidden.
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies2"));
+    const downloads = new ProfileBrowser(cdp, cookieStore, {
+      downloadBase: join(dir, "blocker", "downloads"),
+      navigateWait: 5,
+    });
+    const opened = await downloads.open(
+      { id: PROFILE_B, startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(downloads.list(null, "")[0].downloads_isolated, false);
+    await downloads.close(PROFILE_B);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
