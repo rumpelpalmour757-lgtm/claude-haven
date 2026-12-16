@@ -182,7 +182,7 @@ function New-TestUser([string]$Label) {
     $plain = 'Aa1!' + -join ([Security.Cryptography.RandomNumberGenerator]::GetBytes(24) | ForEach-Object { $alphabet[$_ % $alphabet.Length] })
     $computer = [DirectoryServices.DirectoryEntry]::new("WinNT://$env:COMPUTERNAME,computer")
     $entry = $computer.Children.Add($name, 'user')
-    $entry.Invoke('SetPassword', @($plain))
+    [void]$entry.Invoke('SetPassword', @($plain))
     $entry.Properties['Description'].Value = 'Temporary R3 two-account update test account'
     $entry.CommitChanges()
     $entry.RefreshCache(@('UserFlags'))
@@ -194,7 +194,7 @@ function New-TestUser([string]$Label) {
     $sid = [Security.Principal.NTAccount]::new($env:COMPUTERNAME, $name).Translate([Security.Principal.SecurityIdentifier]).Value
     $usersGroup = ([Security.Principal.SecurityIdentifier]::new('S-1-5-32-545').Translate([Security.Principal.NTAccount]).Value -split '\\')[-1]
     $group = [DirectoryServices.DirectoryEntry]::new("WinNT://$env:COMPUTERNAME/$usersGroup,group")
-    try { $group.Invoke('Add', @("WinNT://$env:COMPUTERNAME/$name,user")) }
+    try { [void]$group.Invoke('Add', @("WinNT://$env:COMPUTERNAME/$name,user")) }
     catch { if ("$($_.Exception)" -notmatch '1378|already a member|0x80070562') { throw } }
     $password = ConvertTo-SecureString $plain -AsPlainText -Force
     $password.MakeReadOnly()
