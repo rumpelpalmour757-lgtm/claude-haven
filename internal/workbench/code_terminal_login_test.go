@@ -279,8 +279,13 @@ func TestObservedLoginRejectsDifferentEnvironmentOwner(t *testing.T) {
 		t.Fatalf("cross-owner login changed session binding: %+v %v", got, err)
 	}
 	list, err := s.loadClaudeAccounts()
-	if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].subject() != owner.subject() || list.Accounts[0].Status != "ready" {
+	if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].subject() != owner.subject() {
 		t.Fatalf("cross-owner login changed the environment owner: %+v %v", list, err)
+	}
+	// The foreign login replaced the owner's credentials: the owner must no
+	// longer be reported ready or take part in allocation.
+	if list.Accounts[0].Status != "changed" {
+		t.Fatalf("owner still %q after a foreign login in its environment", list.Accounts[0].Status)
 	}
 }
 

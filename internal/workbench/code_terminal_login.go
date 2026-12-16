@@ -3,7 +3,10 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 )
 
 // A Code terminal can start with the official login flow. Each invocation
@@ -177,6 +180,31 @@ func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecor
 	return true
 }
 
+// A foreign login replaced the owner's credentials in this environment's
+// login directory. Take the owner out of allocation, so the list no longer
+// reports it ready; a later reading of the original identity marks it ready
+// again.
+func (s *Server) markEnvironmentLoginChanged(accountID string) {
+	if accountID == "" {
+		return
+	}
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return
+	}
+	a := list.find(accountID)
+	if a == nil || a.Status == "changed" {
+		return
+	}
+	a.Status, a.CheckedAt = "changed", time.Now().Unix()
+	if err = s.saveClaudeAccounts(list); err != nil {
+		diagnostics.Log("warn", "accounts", fmt.Sprintf("mark changed login failed err=%v", err))
+	}
+}
+
 // Ordinary monitor ticks compare a file version alongside the existing CLI
 // view. Only a different OAuth identity starts an official auth status check.
 func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state *codeLoginObservation) bool {
@@ -231,6 +259,7 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 			if s.markChangedLoginClosed(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。") {
 				terminal.close()
 			}
+			s.markEnvironmentLoginChanged(record.Account.ID)
 			return true
 		}
 	} else {
