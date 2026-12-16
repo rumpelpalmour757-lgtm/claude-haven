@@ -8,7 +8,7 @@ import (
 
 // Exercise real selection, including the URL check, across the supported builds.
 func TestPrivateUpdateNamesAndOrigins(t *testing.T) {
-	const repo = "rumpelpalmour757-lgtm/nativecage"
+	const repo = "rumpelpalmour757-lgtm/claude-haven"
 	if ReleasesURL != "https://api.github.com/repos/"+repo+"/releases?per_page=100" {
 		t.Fatal(ReleasesURL)
 	}
