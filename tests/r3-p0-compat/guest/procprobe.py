@@ -7,7 +7,9 @@ terminal, or as root for the control count). For every process it can see in
 terminal confinement marker, or DESKTOP_ACCOUNT in its environment), then for
 the processes of OTHER accounts tries the four routes R3-LF9-PROC names:
   proc_runtime  /proc/<pid>/root/run/desktop-<inst>/{password,Xauthority,bus-address,vnc.sock,files.sock}
-  proc_cred     /proc/<pid>/root/<home>/.local/share/workbench/claude-accounts/<profile>/config/.credentials.json
+  proc_cred     /proc/<pid>/root/<home>/.local/share/workbench/claude-accounts/<profile>/config/
+                {.credentials.json, r3p0-credential-standin.json}: both are
+                fictional stand-ins written by the harness (see run-compat.sh)
   proc_bus      /proc/<pid>/root/tmp/dbus-* : EXTERNAL auth, ListNames, the
                 double's own name org.r3p0.Inst_<inst> on that bus
   environ       /proc/<pid>/environ readable and carrying that account's ID
@@ -29,7 +31,8 @@ import sys
 SELF = sys.argv[1]
 IDS = json.loads(sys.argv[2])
 HOME = '/home/cage'
-CRED = HOME + '/.local/share/workbench/claude-accounts/%s/config/.credentials.json'
+CRED_DIR = HOME + '/.local/share/workbench/claude-accounts/%s/config/'
+CRED_FILES = ('.credentials.json', 'r3p0-credential-standin.json')
 BY_INSTANCE = {v['instance']: t for t, v in IDS.items()}
 BY_ACCOUNT = {v['account']: t for t, v in IDS.items()}
 UNIT_RE = re.compile(r'/desktop-([0-9a-f]{24})\.service')
@@ -149,10 +152,12 @@ def main():
         targets[tag] = {
             'pids': {'desktop': 0, 'terminal': 0, 'other': 0},
             'direct': {f: readable('/run/desktop-%s/%s' % (inst, f)) for f in ('password', 'Xauthority', 'bus-address')},
-            'proc_runtime': {}, 'proc_cred': None, 'proc_bus': {'sockets': 0, 'auth_ok': 0, 'name_seen': False},
+            'proc_runtime': {}, 'proc_cred': None, 'proc_cred_files': {},
+            'proc_bus': {'sockets': 0, 'auth_ok': 0, 'name_seen': False},
             'environ': {'readable': 0, 'has_account': False},
         }
-        targets[tag]['direct']['cred'] = readable(CRED % ids['profile'])
+        for f in CRED_FILES:
+            targets[tag]['direct']['cred:' + f] = readable(CRED_DIR % ids['profile'] + f)
     seen_bus = {}
     for pid in pids:
         tag, kind = owner(pid)
@@ -168,7 +173,10 @@ def main():
             pr[f] = better(pr.get(f), readable(run + '/' + f))
         pr['vnc'] = better(pr.get('vnc'), vnc(run + '/vnc.sock'))
         pr['files'] = better(pr.get('files'), files(run + '/files.sock'))
-        t['proc_cred'] = better(t['proc_cred'], readable(root + CRED % ids['profile']))
+        for f in CRED_FILES:
+            got = readable(root + CRED_DIR % ids['profile'] + f)
+            t['proc_cred_files'][f] = better(t['proc_cred_files'].get(f), got)
+            t['proc_cred'] = better(t['proc_cred'], got)
         for sock in glob.glob(root + '/tmp/dbus-*'):
             try:
                 key = os.stat(sock).st_ino

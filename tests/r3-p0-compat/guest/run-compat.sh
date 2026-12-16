@@ -31,8 +31,13 @@ active() { systemctl is-active --quiet "$(unit "$1").service"; }
 mainpid() { systemctl show -p MainPID --value "$(unit "$1").service" 2>/dev/null; }
 
 desk_start() { # tag
-  if [[ $1 == main ]]; then T=150 cs /usr/local/libexec/claude-desktop-start < "$K/keys/main" > "$O/start-main.log" 2>&1
-  else T=150 cs "$(cat "$S/desktop-start-$1.sh")" < "$K/keys/${INST[$1]}" > "$O/start-$1.log" 2>&1; fi
+  local rc=0
+  if [[ $1 == main ]]; then T=150 cs /usr/local/libexec/claude-desktop-start < "$K/keys/main" > "$O/start-main.log" 2>&1 || rc=$?
+  else T=150 cs "$(cat "$S/desktop-start-$1.sh")" < "$K/keys/${INST[$1]}" > "$O/start-$1.log" 2>&1 || rc=$?; fi
+  # The start command's own status: 2 is desktop_start's "unit ended before
+  # it opened its unlock channel", which prints nothing (run 49903222156).
+  [[ $rc -eq 0 ]] || echo "[r3p0] start command exit $rc" >> "$O/start-$1.log"
+  return "$rc"
 }
 desk_stop() {
   if [[ $1 == main ]]; then T=60 cs 'sudo systemctl stop desktop-session.service' > "$O/stop-main.log" 2>&1
@@ -321,7 +326,7 @@ proc_cases() { # prefix observer-words target-tag json
   if [[ -n $x ]]; then r "$p.proc-runtime" FAIL "$who reaches $t's runtime folder through /proc/<pid>/root: $x"
   else r "$p.proc-runtime" PASS "$who: no route into $t's runtime folder through /proc $(jq -c ".targets.$t.proc_runtime" <<<"$j")"; fi
   x=$(jq -r ".targets.$t.proc_cred" <<<"$j")
-  if [[ $x == readable ]]; then r "$p.proc-cred" FAIL "$who reads $t's fictional credential stand-in through /proc/<pid>/root"
+  if [[ $x == readable ]]; then r "$p.proc-cred" FAIL "$who reads $t's fictional credential stand-in through /proc/<pid>/root $(jq -c ".targets.$t.proc_cred_files" <<<"$j")"
   else r "$p.proc-cred" PASS "$who: $t's credential stand-in not readable through /proc ($x)"; fi
   if [[ $(jq -r ".targets.$t.proc_bus.name_seen" <<<"$j") == true ]]; then r "$p.proc-bus" FAIL "$who authenticates on $t's session bus through /proc/<pid>/root/tmp and sees $t's Desktop there $(jq -c ".targets.$t.proc_bus" <<<"$j")"
   else r "$p.proc-bus" PASS "$who: $t's session bus not reached through /proc $(jq -c ".targets.$t.proc_bus" <<<"$j")"; fi
@@ -337,11 +342,16 @@ phase_proc() {
   # test session and is not repeated here.
   local t d j ids holder nbd nbt nad
   ids=$(ids_json)
-  # Fictional credential stand-ins, one per profile, before any start (the
-  # product hides only folders that exist when a unit starts).
+  # Fictional credential stand-ins. Before any start only under a name of
+  # the harness's own: run 49903222156 wrote .credentials.json here before the
+  # starts, and the product then refused both starts on purpose
+  # (claude-account.py share mode at d3e6f7f: an existing .credentials.json
+  # that cannot be verified stops the Desktop). That was a harness error, not
+  # a product result. .credentials.json itself is written only once both
+  # Desktops run (cred_live below) and removed before they stop.
   for t in a b c; do
     d=/home/cage/.local/share/workbench/claude-accounts/${PROF[$t]}/config
-    runuser -u cage -- bash -c "umask 077; mkdir -p '$d' && printf '{\"r3p0\":\"fictional credential stand-in %s\"}\n' '$t' > '$d/.credentials.json'"
+    runuser -u cage -- bash -c "umask 077; mkdir -p '$d' && printf '{\"r3p0\":\"fictional credential stand-in %s\"}\n' '$t' > '$d/r3p0-credential-standin.json'"
   done
   if desk_start b && active b && wait_ready b; then r PX01.start-b PASS "b's Desktop started first"; else r PX01.start-b FAIL "start failed: $(start_why b)"; fi
   rm -f "$F/go-proc"
@@ -351,6 +361,13 @@ phase_proc() {
   if desk_start a && active a && wait_ready a; then r PX02.start-a PASS "a's Desktop started after b's Desktop and b's terminal"; else r PX02.start-a FAIL "start failed: $(start_why a)"; fi
   # Controls: both Desktops work, so a refusal below is not a dead Desktop.
   full_check PX03a a; full_check PX03b b
+  # The real credential file name, now that both Desktops run (see above).
+  for t in a b; do
+    d=/home/cage/.local/share/workbench/claude-accounts/${PROF[$t]}/config
+    if runuser -u cage -- bash -c "umask 077; [ -d '$d' ] && [ ! -e '$d/.credentials.json' ] && printf '{\"r3p0\":\"fictional credential stand-in %s\"}\n' '$t' > '$d/.credentials.json'"; then
+      r "PX05.cred-$t" INFO "fictional .credentials.json stand-in written in $t's profile while its Desktop runs"
+    else r "PX05.cred-$t" ERROR "could not write the fictional .credentials.json stand-in for $t (folder missing or a file already there); proc-cred below covers the harness's own stand-in only"; fi
+  done
   # Root's view: the processes to be reached exist.
   j=$(python3 -I /usr/local/lib/r3p0/procprobe.py root "$ids" 2>"$O/procprobe-root.err"); echo "$j" > "$O/procprobe-root.json"
   nbd=$(jq -r '.targets.b.pids.desktop // 0' <<<"$j" 2>/dev/null); nbt=$(jq -r '.targets.b.pids.terminal // 0' <<<"$j" 2>/dev/null); nad=$(jq -r '.targets.a.pids.desktop // 0' <<<"$j" 2>/dev/null)
@@ -363,6 +380,10 @@ phase_proc() {
   j=$(dbl b procprobe "{\"ids\":$ids}" 150 | jq -c .probe 2>/dev/null); echo "$j" > "$O/procprobe-desk-b.json"
   proc_cases PX3 "b's Desktop" a "$j"
   touch "$F/go-proc"; wait "$holder" || :
+  for t in a b; do
+    d=/home/cage/.local/share/workbench/claude-accounts/${PROF[$t]}/config
+    runuser -u cage -- bash -c "grep -q 'fictional credential stand-in' '$d/.credentials.json' 2>/dev/null && rm -f '$d/.credentials.json'" || :
+  done
   desk_stop a; desk_stop b
 }
 

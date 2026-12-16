@@ -45,3 +45,13 @@ found in emulation (runtime folder, fictional credential stand-in, session
 bus, environment). Controls: both Desktops pass the normal checks, and root
 sees the target processes (otherwise ERROR, never PASS). The cross-account
 lifecycle matrix is the links test session's and is not repeated here.
+
+Harness fix after run 49903222156 (test d75cb39): that run wrote the fictional
+stand-in as `.credentials.json` before the Desktops started. At d3e6f7f the
+product's `claude-account share` refuses to start a Desktop whose profile holds
+a `.credentials.json` it cannot verify, so both starts failed (desktop_start
+exit 2, no output) and PX04 reported ERROR. That was a harness error, not a
+product result. From the next commit the harness writes its own
+`r3p0-credential-standin.json` before the starts, writes `.credentials.json`
+only once both Desktops run (PX05), removes it before they stop, and records the
+start command's exit status in the start log.
