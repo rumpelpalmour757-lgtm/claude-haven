@@ -64,9 +64,12 @@ type guestSessionOpen struct {
 }
 
 type guestSessionConn struct {
-	cancel  context.CancelFunc
-	stdin   io.WriteCloser
-	writing sync.Mutex
+	cancel context.CancelFunc
+	stdin  io.WriteCloser
+	// writing admits one writer at a time. A channel rather than a mutex:
+	// a transport that stops reading blocks the write, and a request queued
+	// behind it must still be able to give up at its own deadline.
+	writing chan struct{}
 	mu      sync.Mutex
 	waiting map[uint64]chan guestSessionReply
 	next    uint64
@@ -140,7 +143,7 @@ func openGuestSession(parent context.Context, abort <-chan struct{}, command fun
 		cancel()
 		return nil, err
 	}
-	conn := &guestSessionConn{cancel: cancel, stdin: stdin, waiting: map[uint64]chan guestSessionReply{}, ended: make(chan struct{})}
+	conn := &guestSessionConn{cancel: cancel, stdin: stdin, writing: make(chan struct{}, 1), waiting: map[uint64]chan guestSessionReply{}, ended: make(chan struct{})}
 	output := bufio.NewReaderSize(stdout, 64<<10)
 	ready := make(chan error, 1)
 	go func() {
@@ -237,9 +240,34 @@ func (g *guestSession) runInput(ctx context.Context, lifetime context.Context, c
 	g.mu.Unlock()
 	defer g.release(conn)
 	forget := func() { conn.mu.Lock(); delete(conn.waiting, id); conn.mu.Unlock() }
-	conn.writing.Lock()
-	_, err = io.WriteString(conn.stdin, fmt.Sprintf("R %d %d%s\n%s%s", id, len(script), header, script, input))
-	conn.writing.Unlock()
+	select {
+	case conn.writing <- struct{}{}:
+	case <-ctx.Done():
+		// Nothing of this request was written.
+		forget()
+		return reply, false, ctx.Err()
+	case <-conn.ended:
+		forget()
+		return reply, false, errGuestSessionEnded
+	}
+	written := make(chan error, 1)
+	go func() {
+		_, err := io.WriteString(conn.stdin, fmt.Sprintf("R %d %d%s\n%s%s", id, len(script), header, script, input))
+		<-conn.writing
+		written <- err
+	}()
+	select {
+	case err = <-written:
+	case <-ctx.Done():
+		// The transport stopped reading. A partly written request leaves the
+		// stream unusable, so drop the connection; closing it ends the write.
+		forget()
+		g.abandon(conn)
+		if <-written == nil {
+			return reply, true, ctx.Err()
+		}
+		return reply, false, ctx.Err()
+	}
 	if err != nil {
 		// A partial request never runs: the server needs its full length.
 		forget()
@@ -260,8 +288,12 @@ func (g *guestSession) runInput(ctx context.Context, lifetime context.Context, c
 		// The cancel write must not hold up the caller when the transport
 		// stops reading; closing the connection ends a blocked write.
 		go func() {
-			conn.writing.Lock()
-			defer conn.writing.Unlock()
+			select {
+			case conn.writing <- struct{}{}:
+			case <-conn.ended:
+				return
+			}
+			defer func() { <-conn.writing }()
 			_, _ = io.WriteString(conn.stdin, fmt.Sprintf("C %d\n", id))
 		}()
 		return reply, true, ctx.Err()
