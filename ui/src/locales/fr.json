@@ -994,7 +994,7 @@
   "插件": "Plugins",
   "插件不会运行。点此前往设置开启。": "Le plugin ne fonctionnera pas. Cliquez ici pour accéder aux paramètres et l'activer.",
   "插件不会运行，Claude 也看不到它提供的工具。打开上方开关即可恢复。": "Le plugin ne fonctionnera pas et Claude ne verra pas les outils qu'il fournit. Activez l'interrupteur ci-dessus pour le rétablir.",
-  "插件以你的系统账户权限运行。只安装你信任的插件。": "Les plugins s'exécutent avec les droits de votre compte système. N'installez que des plugins de confiance.",
+  "插件以你的系统账户权限运行，联网时走所在电脑的网络，不经过账号的专属出口。只安装你信任的插件。": "Les plugins s'exécutent avec les droits de votre compte système et utilisent le réseau de l'ordinateur où ils tournent, pas la sortie dédiée d'un compte. N'installez que des plugins de confiance.",
   "插件会停止运行。它的文件夹不会被删除，而是移到数据目录的 plugins-removed 中保留。": "Le plugin cessera de fonctionner. Son dossier ne sera pas supprimé mais déplacé dans plugins-removed du répertoire de données.",
   "插件信息": "Informations sur le plugin",
   "插件可能已停用或无法运行。可以在插件页查看它的状态。": "Le plugin est peut-être désactivé ou ne peut pas s'exécuter. Vous pouvez consulter son état sur la page des plugins.",
