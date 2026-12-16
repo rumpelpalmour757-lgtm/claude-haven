@@ -564,3 +564,111 @@ func TestStaleLoginCheckDoesNotOverwriteNewerConfirmation(t *testing.T) {
 		})
 	}
 }
+
+// Issue #7 control group: only a reading that positively verified the owner
+// in its own environment makes a pending conflict stale. A failed usage
+// refresh, a reading of another login directory, or a confirmation of some
+// other account must not keep a foreign login running in this environment.
+func TestStaleLoginCheckRequiresVerifiedOwnerReading(t *testing.T) {
+	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
+	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
+	const otherGuest = "cccccccccccccccccccccccc"
+	for _, tc := range []struct {
+		name    string
+		unbound bool
+		// Runs while the old auth status check waits for its answer.
+		during func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount)
+	}{
+		{name: "usage refresh of the owner fails", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
+			s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
+				return claudeGuestSnapshot{}, errors.New("simulated usage failure")
+			}
+			if err := s.checkClaudeUsage(ctx, claudeUsageTarget{owner.ID, owner.guestID(), owner.subject()}, false); err != nil {
+				t.Fatal(err)
+			}
+			list, _ := s.loadClaudeAccounts()
+			if list.Accounts[0].UsageStatus != "error" {
+				t.Fatalf("usage failure was not recorded: %+v", list.Accounts[0])
+			}
+		}},
+		{name: "account refresh read another login directory", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
+			// A refresh scheduled from an older list snapshot reads a
+			// directory that is not the owner's environment.
+			call := s.claudeAccounts.claim(owner.ID)
+			s.runClaudeRefresh(ctx, owner.ID, otherGuest, call, false)
+			if call.err != nil {
+				t.Fatal(call.err)
+			}
+		}},
+		{name: "unbound session, another account confirmed", unbound: true, during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
+			if _, err := s.verifiedCodeAccount(ctx, owner.guestID(), owner.ID); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, id, _ := metadataFixture(t)
+			s.ready = true
+			owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
+			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
+				t.Fatal(err)
+			}
+			record, err := s.mobileCLI.record(s.profile, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
+			if !tc.unbound {
+				record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
+			}
+			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
+				t.Fatal(err)
+			}
+			tab := s.terminals.get(record.TerminalID)
+			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, record.Account.ID
+			sessionGuest := record.Account.GuestID
+			if sessionGuest == "" {
+				sessionGuest = "default"
+			}
+			calls := 0
+			s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
+				if guest != sessionGuest {
+					// Another environment's directory, or the owner's own
+					// one for an unbound session: it holds alice-test.
+					return alice, nil
+				}
+				calls++
+				if calls > 1 {
+					t.Fatal("unexpected second check of the session environment")
+				}
+				tc.during(t, ctx, s, owner)
+				// The real foreign login answers the old check.
+				return bob, nil
+			}
+			hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
+			state := codeLoginObservation{current: hint, connection: record.Connection}
+			s.observeCodeLogin(t.Context(), record.snapshot(), &state)
+
+			list, err := s.loadClaudeAccounts()
+			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].Email != alice.Email {
+				t.Fatalf("account list changed: %+v %v", list, err)
+			}
+			if !tc.unbound && list.Accounts[0].Status != "changed" {
+				t.Fatalf("owner status %q after a real foreign login", list.Accounts[0].Status)
+			}
+			got, err := s.mobileCLI.record(s.profile, id)
+			if err != nil || got.Account != record.Account {
+				t.Fatalf("session binding changed: %+v %v", got, err)
+			}
+			if !tab.closed {
+				t.Fatalf("wrong-owner session kept running (notice=%q)", tab.loginNotice)
+			}
+			if !strings.Contains(tab.loginNotice, "已停止") {
+				t.Fatalf("real conflict was not reported: %q", tab.loginNotice)
+			}
+			if err := tab.enqueueInput(t.Context(), "hello"); !errors.Is(err, os.ErrClosed) {
+				t.Fatalf("wrong-owner terminal still accepted input: %v", err)
+			}
+		})
+	}
+}
