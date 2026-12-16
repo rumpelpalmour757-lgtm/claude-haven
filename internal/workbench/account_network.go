@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -81,10 +80,15 @@ func (b *limitedBuffer) String() string {
 	return b.buf.String()
 }
 
-// accountNetworkBridge bridges an authenticated loopback TCP listener to a
-// local Unix domain socket on Windows, where Win32-OpenSSH cannot dial local
-// AF_UNIX sockets in -R reverse forwards. Every connection must present the
-// per-link bearer token in Proxy-Authorization before any bytes reach target.
+// accountNetworkBridge is the host end of an account's SSH reverse forward:
+// an authenticated loopback TCP listener in front of the gate's Unix socket
+// for the account's node. The forward's guest end is a socket in the guest's
+// shared /tmp, which every process of the guest user can open, other
+// accounts' terminals included. Every connection must therefore present the
+// per-link bearer token in Proxy-Authorization before any bytes reach
+// target; only the relay receives it, on its standard input. On Windows the
+// TCP listener is also what Win32-OpenSSH can reach: it cannot dial local
+// AF_UNIX sockets in -R reverse forwards.
 type accountNetworkBridge struct {
 	ln    net.Listener
 	token string
@@ -276,69 +280,57 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 	}
 	ns := "net-" + id
 	remote := "/tmp/socket-" + randomToken()[:24]
-	forwardTarget := target
-	relayFlags := ""
-	var bridge *accountNetworkBridge
-	if runtime.GOOS == "windows" {
-		bridge, err = startAccountNetworkBridge(target)
-		if err != nil {
-			diagnostics.Log("warn", "account-network", fmt.Sprintf("windows bridge listen failed err=%v", err))
-			return &accountRouteError{
-				message: "账号专属网络本地中继启动失败，已阻止回落到环境出口",
-				cause:   err,
-			}
+	// Every host OS forwards through the bridge: the guest end of the forward
+	// is open to all of the guest user's processes, and only the relay may
+	// send through this account's exit.
+	bridge, err := startAccountNetworkBridge(target)
+	if err != nil {
+		diagnostics.Log("warn", "account-network", fmt.Sprintf("bridge listen failed err=%v", err))
+		return &accountRouteError{
+			message: "账号专属网络本地中继启动失败，已阻止回落到环境出口",
+			cause:   err,
 		}
-		forwardTarget = bridge.addr()
-		relayFlags = " --stdin-auth"
 	}
-	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + relayFlags
+	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + " --stdin-auth"
 	cmdline := "set -eu; sudo /bin/bash -c " + shellescape.Quote(setupAccountNetwork) + " -- " + id +
 		"; exec sudo ip netns exec " + ns + " setpriv --reuid=\"$(id -u)\" --regid=\"$(id -g)\" --init-groups python3 -I -c " + shellescape.Quote(accountRelay) + " " + relayArgs
 	life, cancel := context.WithCancel(s.lifetimeContext())
-	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+forwardTarget, s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
+	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+bridge.addr(), s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
 	stderr := &limitedBuffer{max: 2048}
 	cmd.Stderr = stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
-		if bridge != nil {
-			bridge.close()
-		}
+		bridge.close()
 		return err
 	}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		in.Close()
 		cancel()
-		if bridge != nil {
-			bridge.close()
-		}
+		bridge.close()
 		return err
 	}
 	startedAt := time.Now()
 	if err = cmd.Start(); err != nil {
 		cancel()
 		in.Close()
-		if bridge != nil {
-			bridge.close()
-		}
+		bridge.close()
 		diagnostics.Log("warn", "account-network", fmt.Sprintf("ssh start failed err=%v", err))
 		return &accountRouteError{
 			message: "账号专属网络启动失败，已阻止回落到环境出口",
 			cause:   err,
 		}
 	}
-	if bridge != nil {
-		if _, writeErr := io.WriteString(in, bridge.token+"\n"); writeErr != nil {
-			cancel()
-			in.Close()
-			bridge.close()
-			_ = cmd.Wait()
-			diagnostics.Log("warn", "account-network", fmt.Sprintf("relay auth write failed err=%v", writeErr))
-			return &accountRouteError{
-				message: "账号专属网络启动失败，已阻止回落到环境出口",
-				cause:   writeErr,
-			}
+	if _, writeErr := io.WriteString(in, bridge.token+"\n"); writeErr != nil {
+		cancel()
+		in.Close()
+		bridge.close()
+		_ = cmd.Wait()
+		diagnostics.Log("warn", "account-network", fmt.Sprintf("relay auth write failed err=%v", writeErr))
+		return &accountRouteError{
+			message: "账号专属网络启动失败，已阻止回落到环境出口",
+			cause:   writeErr,
 		}
 	}
 	link := &accountNetworkLink{node: node, done: make(chan struct{}), cancel: cancel}
@@ -362,9 +354,7 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		waitDone <- waitErr
 		in.Close()
 		cancel()
-		if bridge != nil {
-			bridge.close()
-		}
+		bridge.close()
 		close(link.done)
 		m.mu.Lock()
 		if m.links[id] == link {
@@ -397,9 +387,7 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 	}
 	cancel()
 	in.Close()
-	if bridge != nil {
-		bridge.close()
-	}
+	bridge.close()
 	var waitErr error
 	select {
 	case waitErr = <-waitDone:
