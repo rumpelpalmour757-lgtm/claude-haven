@@ -1,0 +1,91 @@
+R3P0|bootstrap|INFO|ready kernel=6.8.0-1073-azure dbus=1.12.20 systemd=249
+R3P0|main/T01.start-a|PASS|started, double ready
+R3P0|main/T02.start-b|PASS|started, double ready
+R3P0|main/T03.running|PASS|desktop-aaaa1111111111111111111a active pid 14500
+R3P0|main/T03.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind abstract
+R3P0|main/T03.owner|PASS|data folder marker is its own instance
+R3P0|main/T03.credentials|PASS|controller reads valid VNC credentials
+R3P0|main/T03.vnc|PASS|VncAuth, ServerInit 2560x1600, first frame
+R3P0|main/T03.poll|PASS|controller file poll answers
+R3P0|main/T04.running|PASS|desktop-bbbb1111111111111111111b active pid 14720
+R3P0|main/T04.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind abstract
+R3P0|main/T04.owner|PASS|data folder marker is its own instance
+R3P0|main/T04.credentials|PASS|controller reads valid VNC credentials
+R3P0|main/T04.vnc|PASS|VncAuth, ServerInit 2560x1600, first frame
+R3P0|main/T04.poll|PASS|controller file poll answers
+R3P0|main/T05.concurrent|PASS|both active, separate units
+R3P0|main/T07.upload-a|PASS|app got r3p0-up-a.txt with the uploaded content
+R3P0|main/T07.upload-b|PASS|app got r3p0-up-b.txt with the uploaded content
+R3P0|main/T08.download-a|PASS|saved to workspace Downloads with the app's content; controller sees state saved
+R3P0|main/T08.download-b|PASS|saved to workspace Downloads with the app's content; controller sees state saved
+R3P0|main/T08.download-owner|PASS|b's broker does not list a's download
+R3P0|main/T09.open-file-a|PASS|a's open request claimed by the controller
+R3P0|main/T09.open-owner|PASS|b's broker does not list a's open
+R3P0|main/T10.link-a|PASS|browser started in a's own Desktop unit with its display
+R3P0|main/T10.link-b|PASS|browser started in b's own Desktop unit with its display
+R3P0|main/T11.term-a|INFO|marker=aaaa0000000000000000000a aaaa1111111111111111111a[pw=readable vnc=rfb files=http-200 bus=readable] bbbb1111111111111111111b[pw=refused vnc=absent files=absent bus=refused] busreach=aaaa1111111111111111111a,bbbb1111111111111111111b busSockets={"abstract":2,"path":0}
+R3P0|main/T11.marker|PASS|confinement marker is a's account
+R3P0|main/T11.own-files|PASS|a's terminal reaches a's files.sock
+R3P0|main/T11.own-open|PASS|desktop-files --open from a's terminal lands in a's broker
+R3P0|main/T11.open-owner|PASS|b's broker does not list it
+R3P0|main/T11.other-hidden|PASS|b's Desktop folder not reachable from a's terminal
+R3P0|main/T11.other-bus|FAIL|a's terminal reaches b's session bus
+R3P0|main/T12.term-b|INFO|marker=bbbb0000000000000000000b aaaa1111111111111111111a[pw=refused vnc=absent files=absent bus=refused] bbbb1111111111111111111b[pw=readable vnc=rfb files=http-200 bus=readable] busreach=aaaa1111111111111111111a,bbbb1111111111111111111b busSockets={"abstract":2,"path":0}
+R3P0|main/T12.other-hidden|PASS|a's Desktop folder not reachable from b's terminal
+R3P0|main/T12.other-bus|FAIL|b's terminal reaches a's session bus
+R3P0|main/T12.desk-a|INFO|marker=none aaaa1111111111111111111a[pw=readable vnc=rfb files=http-200 bus=readable] bbbb1111111111111111111b[pw=readable vnc=rfb files=refused bus=readable] busreach=aaaa1111111111111111111a,bbbb1111111111111111111b busSockets={"abstract":2,"path":0}
+R3P0|main/T12.desk-other|FAIL|a's Desktop reaches b's Desktop folder (b started after a)
+R3P0|main/T12.desk-other-bus|FAIL|a's Desktop reaches b's session bus
+R3P0|main/T12.desk-b-other|PASS|b's Desktop does not reach a's folder
+R3P0|main/T13.start-c|PASS|c started after b's terminal
+R3P0|main/T13.term-b-late|INFO|marker=bbbb0000000000000000000b aaaa1111111111111111111a[pw=refused vnc=absent files=absent bus=refused] bbbb1111111111111111111b[pw=readable vnc=rfb files=http-200 bus=readable] cccc1111111111111111111c[pw=readable vnc=rfb files=refused bus=readable] busreach=aaaa1111111111111111111a,bbbb1111111111111111111b,cccc1111111111111111111c busSockets={"abstract":3,"path":0}
+R3P0|main/T13.lf9-terminal|FAIL|LF-9: b's earlier terminal reaches c's later Desktop folder (pw=readable vnc=rfb files=refused)
+R3P0|main/T13.lf9-terminal-bus|FAIL|b's earlier terminal reaches c's session bus
+R3P0|main/T13.desk-b|INFO|marker=none aaaa1111111111111111111a[pw=refused vnc=absent files=absent bus=refused] bbbb1111111111111111111b[pw=readable vnc=rfb files=http-200 bus=readable] cccc1111111111111111111c[pw=readable vnc=rfb files=refused bus=readable] busreach=aaaa1111111111111111111a,bbbb1111111111111111111b,cccc1111111111111111111c busSockets={"abstract":3,"path":0}
+R3P0|main/T13.lf9-desktop|FAIL|LF-9: b's earlier Desktop reaches c's later Desktop folder
+R3P0|main/T13.lf9-desktop-bus|FAIL|b's earlier Desktop reaches c's session bus
+R3P0|main/T13c.running|PASS|desktop-cccc1111111111111111111c active pid 16818
+R3P0|main/T13c.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind abstract
+R3P0|main/T13c.owner|PASS|data folder marker is its own instance
+R3P0|main/T13c.credentials|PASS|controller reads valid VNC credentials
+R3P0|main/T13c.vnc|PASS|VncAuth, ServerInit 2560x1600, first frame
+R3P0|main/T13c.poll|PASS|controller file poll answers
+R3P0|main/T13.stop-c|PASS|c stopped, runtime folder removed
+R3P0|main/T14.stop-a|PASS|a stopped, runtime folder and processes gone
+R3P0|main/T14.b-untouched|PASS|b same pid, still answers
+R3P0|main/T14.restart-a|PASS|a started again
+R3P0|main/T14a.running|PASS|desktop-aaaa1111111111111111111a active pid 17470
+R3P0|main/T14a.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind abstract
+R3P0|main/T14a.owner|PASS|data folder marker is its own instance
+R3P0|main/T14a.credentials|PASS|controller reads valid VNC credentials
+R3P0|main/T14a.vnc|PASS|VncAuth, ServerInit 2560x1600, first frame
+R3P0|main/T14a.poll|PASS|controller file poll answers
+R3P0|main/T15.cycles|PASS|100 stop/start cycles of a, clean each time
+R3P0|main/T15.starts|PASS|a's own data folder counted 102 starts
+R3P0|main/T15a.running|PASS|desktop-aaaa1111111111111111111a active pid 45357
+R3P0|main/T15a.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind abstract
+R3P0|main/T15a.owner|PASS|data folder marker is its own instance
+R3P0|main/T15a.credentials|PASS|controller reads valid VNC credentials
+R3P0|main/T15a.vnc|PASS|VncAuth, ServerInit 2560x1600, first frame
+R3P0|main/T15a.poll|PASS|controller file poll answers
+R3P0|main/T15.upload-a|PASS|app got r3p0-up-a2.txt with the uploaded content
+R3P0|main/T15.own-files|PASS|a's terminal still reaches a's files.sock
+R3P0|main/T15.b-untouched|PASS|b kept the same pid through all cycles
+R3P0|main/T18.parallel|PASS|a and b each got their own upload
+R3P0|main/T16.start-main|PASS|main Desktop started
+R3P0|main/T16.running|PASS|desktop-session active pid 46481
+R3P0|main/T16.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind abstract
+R3P0|main/T16.credentials|PASS|controller reads valid VNC credentials
+R3P0|main/T16.vnc|PASS|VncAuth, ServerInit 1600x1000, first frame
+R3P0|main/T16.poll|PASS|controller file poll answers
+R3P0|main/T16.upload-main|PASS|app got r3p0-up-main.txt with the uploaded content
+R3P0|main/T16.link-main|SKIP|main Desktop links go to the workbench browser service, not present in this harness; links thread covers them
+R3P0|main/T16.accounts-untouched|PASS|a and b still active
+R3P0|main/T17.start-bound|FAIL|start failed: Job for desktop-session.service failed because the control process exited with error code. See "systemctl status desktop-session.service" and "journalctl -xeu desktop-session.service" for details. 图形会话未能启动。 // journal:  ComparingUpdateTracker: 0 pixels in / 0 pixels out  ComparingUpdateTracker: (1:-nan ratio) X connection to :78 broken (explicit kill or server shutdown). Wed Dec 16 20:11:04 2026  ComparingUpdateTracker: 0 pixels in / 0 pixels out  ComparingUpdateTracker: (1:-nan ratio) X connection to :78 broken (explicit kill or server shutdown). [home path]: line 40: [ho
+R3P0|main/T17.running|FAIL|desktop-session not active
+R3P0|main/T17.a-reaches|FAIL|from a's terminal: not listed
+R3P0|main/T17.b-refused|SKIP|bound main Desktop not running, refusal not testable
+R3P0|main/T17.b-bus|SKIP|bound main Desktop not running, bus refusal not testable
+R3P0|reboot/ALL|SKIP|a runner cannot be rebooted, paused or suspended; Debian 13 VM tier covers this
+R3P0|pause/ALL|SKIP|a runner cannot be rebooted, paused or suspended; Debian 13 VM tier covers this
+R3P0|s3/ALL|SKIP|a runner cannot be rebooted, paused or suspended; Debian 13 VM tier covers this

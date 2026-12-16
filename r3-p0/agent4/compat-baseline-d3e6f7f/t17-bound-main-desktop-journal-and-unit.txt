@@ -1,0 +1,48 @@
+[home path]: line 40: [home path]: [redacted] file system
+== unit as started (comments dropped)
+[Unit]
+Description=Claude Desktop session
+[Service]
+Type=notify
+NotifyAccess=all
+User=cage
+SupplementaryGroups=workbench-open
+WorkingDirectory=/home/cage
+Environment=HOME=/home/cage
+EnvironmentFile=/etc/workbench/environment
+RuntimeDirectory=desktop-session
+RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
+ExecStart=/usr/local/libexec/service-log /usr/local/libexec/claude-desktop-session
+ExecStop=/bin/bash /usr/local/lib/desktop-finish.sh /run/desktop-session desktop-session.service
+LogNamespace=services
+KillMode=control-group
+TimeoutStartSec=180
+TimeoutStopSec=20
+
+[Service]
+BindReadOnlyPaths=/run/systemd/system/desktop-session.service.d/account-scope:/run/desktop-session/account-scope
+InaccessiblePaths=-/run/user/1000/bus -/run/user/1000/systemd/private -/run/user/1000/docker.sock -/run/user/1000/podman/podman.sock -/run/docker.sock -/var/run/docker.sock -/run/podman/podman.sock
+TemporaryFileSystem=/run/account-routes:ro
+InaccessiblePaths=-/tmp/.workbench-accounts
+TemporaryFileSystem=/home/cage/.local/share/workbench/claude-accounts:ro
+BindPaths=/home/cage/.local/share/workbench/claude-accounts/aaaa2222222222222222222a
+TemporaryFileSystem=/home/cage/.local/share/workbench/claude-accounts-removed:ro
+TemporaryFileSystem=/home/cage/.local/share/workbench/desktop-archives:ro
+TemporaryFileSystem=/home/cage/.local/share/workbench/claude-shared/backups:ro
+BindPaths=/home/cage/.local/share/workbench/claude-shared/backups/common
+BindPaths=/home/cage/.local/share/workbench/claude-shared/backups/runtime-memory
+BindPaths=/home/cage/.local/share/workbench/claude-shared/backups/aaaa2222222222222222222a
+TemporaryFileSystem=/home/cage/.local/share/desktop-profiles:ro
+InaccessiblePaths=-/home/cage/.claude/.credentials.json
+InaccessiblePaths=-/home/cage/.config/workbench/code-server.yaml -/home/cage/.config/workbench/browser-password -/home/cage/.config/workbench/desktop-password
+InaccessiblePaths=-/run/desktop-aaaa1111111111111111111a
+InaccessiblePaths=-/run/desktop-bbbb1111111111111111111b
+Environment=DESKTOP_ACCOUNT=aaaa0000000000000000000a
+with:
+  name: r3p0-debian13-kvm-d3e6f7f5f0eb4d7831a836f415ed587068993f33
