@@ -158,6 +158,31 @@ case "${1:-}" in
         exit $?
       fi
     fi
+    # A routed account's command line, terminal and desktop run inside its own
+    # network namespace, net-<account>. Programs there may call xdg-open by
+    # full path or with a reset PATH and environment, so the namespace, not an
+    # environment variable, decides that the link uses the account's exit.
+    if [ -z "$route$account$login" ]; then
+      case "$1" in
+        http://*|https://*)
+          self_ns=$(stat -L -c %d:%i /proc/self/ns/net 2>/dev/null) || self_ns=
+          if [ -n "$self_ns" ]; then
+            for ns_path in /run/netns/net-*; do
+              [ -e "$ns_path" ] || continue
+              [ "$(stat -c %d:%i "$ns_path" 2>/dev/null)" = "$self_ns" ] || continue
+              owner=${ns_path##*/net-}
+              case "$owner" in ''|*[!a-f0-9]*) exit 2 ;; esac
+              [ "${#owner}" = 24 ] || exit 2
+              # The account's opener takes only https and is the only way out.
+              case "$1" in https://*) ;; *) exit 2 ;; esac
+              [ -x "/usr/local/lib/account-routes/$owner/open" ] || exit 2
+              printf '%s' "$1" | "/usr/local/lib/account-routes/$owner/open" --account-id "$owner" --stdin
+              exit $?
+            done
+          fi
+          ;;
+      esac
+    fi
     if [ -n "$login" ]; then
       set -- /login-open "$1" "$login"
     else
