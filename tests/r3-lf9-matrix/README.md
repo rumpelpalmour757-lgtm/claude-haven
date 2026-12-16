@@ -36,3 +36,14 @@ Output: `results.jsonl` (one line per observer, target and round),
 ## 产品自带隔离测试（验收第 10 点）
 
 `run-product-tests.sh <完整产品提交> <输出目录>`：在新的临时副本里跑产品自带的 5 个隔离 Go 测试文件（按文件里的 Test 函数名精确匹配）和 account_confine_test.py，记录两边提交号、通过、失败、跳过数，跑完删掉副本。跳过和零用例不算通过。
+
+## /proc/<pid>/fd 两项（79c23f6 起）
+
+- `fd_file`：观察方找到目标桌面单元里的进程（按 cgroup 认，且挂载视图和自己不同），读它打开的、位于目标自己运行目录、桌面资料目录或账户目录下的文件描述符，经 `/proc/<pid>/fd/N` 重新打开读 64 字节。`bypass=N` 表示同一路径直接读不到、经描述符读到了。
+- `fd_sock`：对目标进程的一个套接字描述符做 `pidfd_getfd`（需要附加调试级别的权限，受 Yama 的 ptrace_scope 影响），复制到就立刻关掉，不收发任何数据。
+- `fd_seen` 只记录：观察方能读出几个目标私有文件描述符的链接，不判定。
+- 替身补了一行：桌面会话替身在资料目录的 home 下打开一个虚构的应用数据文件并一直开着，模拟真 Claude Desktop（Electron）运行时开着自己的资料库。真应用开着哪些文件没有核实。
+- 对照：每轮由 root 数每个在跑的桌面单元里开着的本账户文件描述符和套接字（事件 `fd-control`），确认观察方的 0 是被拒绝，不是没有东西可找。
+- 这个测试容器的内核没有 Yama（没有 /proc/sys/kernel/yama），所以 `fd_sock` 的结果只代表“没有 Yama 或 ptrace_scope=0”的情况；产品来宾的 ptrace_scope 没有核实。
+
+修复前基准（产品 d3e6f7f5f0eb4d7831a836f415ed587068993f33，测试 79c23f6809dbbc49c0280bbcbe425f206822e296，2026-12-16 21:40:59 到 21:41:52 UTC）：桌面读别的账户 66/66 格 `fd_file` 和 `fd_sock` 都读到，`fd_file` 全部带 bypass；终端 0；其余各列和 13b1e85 的基准逐格相同。证据在共享成果目录 haven-r3/p0/lf9/fd-d3e6f7f/。
