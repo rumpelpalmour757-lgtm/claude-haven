@@ -18,6 +18,25 @@ on:
         description: Also test the development package on Windows Server 2022
         type: boolean
         default: false
+  # A direct run of the same jobs, to verify one commit on GitHub runners.
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Exact 40-character commit SHA to build
+        required: true
+        type: string
+      release:
+        description: Require trusted signing and reviewed corresponding sources
+        type: boolean
+        default: false
+      artifact_name:
+        description: Release artifact name, or development artifact prefix
+        required: true
+        type: string
+      all_windows_versions:
+        description: Also test the development package on Windows Server 2022
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
