@@ -1,4 +1,85 @@
 {
   "note": "Test packages the kit accepts without --expect-sha256. Each sha256 was computed in GitHub Actions from the CI run's own artifact and checked against that artifact's SHA256SUMS (job 'hashes' of the r3-real-device-kit-smoke workflow). Windows packages are built per runner, so the 2022 and 2025 builds differ. Matching is by sha256 only: file names are the same across commits.",
-  "packages": []
+  "packages": [
+    {
+      "commit": "d3e6f7f5f0eb4d7831a836f415ed587068993f33",
+      "run": 49860462078,
+      "platform": "macos-amd64",
+      "artifact": "cage-macos-amd64-test",
+      "file": "Cage-0.2.6-macos-amd64-test.tar.gz",
+      "bytes": 330625063,
+      "sha256": "550b161ef5c88be698b3c4af070ee45f820528a37736043c261e6c13acd15ab5",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    },
+    {
+      "commit": "d3e6f7f5f0eb4d7831a836f415ed587068993f33",
+      "run": 49860462078,
+      "platform": "macos-arm64",
+      "artifact": "cage-macos-arm64-test",
+      "file": "Cage-0.2.6-macos-arm64-test.tar.gz",
+      "bytes": 135260464,
+      "sha256": "dfa65795a5de02bd473aa1fa670fb5d6ec7578aadd7fdf0fb98a68713a257851",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    },
+    {
+      "commit": "d3e6f7f5f0eb4d7831a836f415ed587068993f33",
+      "run": 49860462078,
+      "platform": "windows-amd64 (built on windows-2022)",
+      "artifact": "cage-windows-amd64-test-windows-2022",
+      "file": "NativeCage-0.2.6-windows-amd64-setup-unsigned.exe",
+      "bytes": 427684189,
+      "sha256": "777279baee6c1df635b43e0536202658521c27acaf6309ddd6959c833fab87c1",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    },
+    {
+      "commit": "d3e6f7f5f0eb4d7831a836f415ed587068993f33",
+      "run": 49860462078,
+      "platform": "windows-amd64 (built on windows-2025)",
+      "artifact": "cage-windows-amd64-test-windows-2025",
+      "file": "NativeCage-0.2.6-windows-amd64-setup-unsigned.exe",
+      "bytes": 427683815,
+      "sha256": "b0d5a1eb9a5d501a3181c2c3411e9d58c8548e3cfd85476b063d2d8d797a6e33",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    },
+    {
+      "commit": "5e531deb10578b24c197db1633a593fdfacdf45e",
+      "run": 49803459678,
+      "platform": "macos-amd64",
+      "artifact": "cage-macos-amd64-test",
+      "file": "Cage-0.2.6-macos-amd64-test.tar.gz",
+      "bytes": 330595152,
+      "sha256": "deef0371cfd3faff9739c25a5c6795b140bfa70498cdd2ee49d645b6a2169e07",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    },
+    {
+      "commit": "5e531deb10578b24c197db1633a593fdfacdf45e",
+      "run": 49803459678,
+      "platform": "macos-arm64",
+      "artifact": "cage-macos-arm64-test",
+      "file": "Cage-0.2.6-macos-arm64-test.tar.gz",
+      "bytes": 135228348,
+      "sha256": "09b44d92aef96691f3b575e4caac3c1d337451b680574a50449b0b6d90e690f6",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    },
+    {
+      "commit": "5e531deb10578b24c197db1633a593fdfacdf45e",
+      "run": 49803459678,
+      "platform": "windows-amd64 (built on windows-2022)",
+      "artifact": "cage-windows-amd64-test-windows-2022",
+      "file": "NativeCage-0.2.6-windows-amd64-setup-unsigned.exe",
+      "bytes": 427656320,
+      "sha256": "ab60bbf41cb68e86598e7f77d1694d8160f0649c6b9c685646b41fcb84c46280",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    },
+    {
+      "commit": "5e531deb10578b24c197db1633a593fdfacdf45e",
+      "run": 49803459678,
+      "platform": "windows-amd64 (built on windows-2025)",
+      "artifact": "cage-windows-amd64-test-windows-2025",
+      "file": "NativeCage-0.2.6-windows-amd64-setup-unsigned.exe",
+      "bytes": 427654584,
+      "sha256": "e890ea4833309c2c1c10ecb7f92d81d6f0b01b33ffb5f877dc3d2602052083de",
+      "source": "GitHub Actions run 49892733225 job hashes (153757759843): computed from the CI artifact and equal to its SHA256SUMS"
+    }
+  ]
 }

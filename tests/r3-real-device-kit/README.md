@@ -40,7 +40,23 @@
    结果要和下面的清单（也在 `manifest.json`）一致。不在清单里的新修复构建，用那次构建 Artifacts 里 `SHA256SUMS` 的值，运行时加 `--expect-sha256 <值> --commit <完整提交号>`。
 
 <!-- MANIFEST-TABLE -->
-（清单在 `manifest.json` 里，由云端构建核对后填写。）
+| 提交 | 用途 | 平台 | 构建作业 | 文件 | SHA-256 |
+|---|---|---|---|---|---|
+| `d3e6f7f5f0eb4d7831a836f415ed587068993f33` | P0 修复前基准（主测） | Mac（Intel） | 运行 49860462078 的 `cage-macos-amd64-test` | `Cage-0.2.6-macos-amd64-test.tar.gz` | `550b161ef5c88be698b3c4af070ee45f820528a37736043c261e6c13acd15ab5` |
+| `d3e6f7f5f0eb4d7831a836f415ed587068993f33` | P0 修复前基准（主测） | Mac（Apple 芯片） | 运行 49860462078 的 `cage-macos-arm64-test` | `Cage-0.2.6-macos-arm64-test.tar.gz` | `dfa65795a5de02bd473aa1fa670fb5d6ec7578aadd7fdf0fb98a68713a257851` |
+| `d3e6f7f5f0eb4d7831a836f415ed587068993f33` | P0 修复前基准（主测） | Windows（在 Server 2022 上构建） | 运行 49860462078 的 `cage-windows-amd64-test-windows-2022` | `NativeCage-0.2.6-windows-amd64-setup-unsigned.exe` | `777279baee6c1df635b43e0536202658521c27acaf6309ddd6959c833fab87c1` |
+| `d3e6f7f5f0eb4d7831a836f415ed587068993f33` | P0 修复前基准（主测） | Windows（在 Server 2025 上构建） | 运行 49860462078 的 `cage-windows-amd64-test-windows-2025` | `NativeCage-0.2.6-windows-amd64-setup-unsigned.exe` | `b0d5a1eb9a5d501a3181c2c3411e9d58c8548e3cfd85476b063d2d8d797a6e33` |
+| `5e531deb10578b24c197db1633a593fdfacdf45e` | 旧版本，只用于 `--older-package` 升级和回滚 | Mac（Intel） | 运行 49803459678 的 `cage-macos-amd64-test` | `Cage-0.2.6-macos-amd64-test.tar.gz` | `deef0371cfd3faff9739c25a5c6795b140bfa70498cdd2ee49d645b6a2169e07` |
+| `5e531deb10578b24c197db1633a593fdfacdf45e` | 旧版本，只用于 `--older-package` 升级和回滚 | Mac（Apple 芯片） | 运行 49803459678 的 `cage-macos-arm64-test` | `Cage-0.2.6-macos-arm64-test.tar.gz` | `09b44d92aef96691f3b575e4caac3c1d337451b680574a50449b0b6d90e690f6` |
+| `5e531deb10578b24c197db1633a593fdfacdf45e` | 旧版本，只用于 `--older-package` 升级和回滚 | Windows（在 Server 2022 上构建） | 运行 49803459678 的 `cage-windows-amd64-test-windows-2022` | `NativeCage-0.2.6-windows-amd64-setup-unsigned.exe` | `ab60bbf41cb68e86598e7f77d1694d8160f0649c6b9c685646b41fcb84c46280` |
+| `5e531deb10578b24c197db1633a593fdfacdf45e` | 旧版本，只用于 `--older-package` 升级和回滚 | Windows（在 Server 2025 上构建） | 运行 49803459678 的 `cage-windows-amd64-test-windows-2025` | `NativeCage-0.2.6-windows-amd64-setup-unsigned.exe` | `e890ea4833309c2c1c10ecb7f92d81d6f0b01b33ffb5f877dc3d2602052083de` |
+
+说明：
+- 以上 SHA-256 由云端作业（运行 49892733225 的 hashes 作业）对构建产物逐个计算，并与产物自带的 `SHA256SUMS` 一致。
+- 当前还没有 P0 修复构建。修复提交出来后，用那次构建产物里的 `SHA256SUMS` 值，加 `--expect-sha256 <值> --commit <完整提交号>` 运行。
+- d3e6f7f 不含启动修复 8bf07d9，日志占用两项在它上面预计失败（云端冒烟已复现），这是产品结果，不是测试包问题。
+- Windows 两个构建分别在 Server 2022 和 Server 2025 构建机上打包，源码提交相同但安装包文件不同；任选一个，测 Windows 11 时报告写明用的是哪个。
+- Windows 产物 2026-12-19 过期，macOS 产物 2026-12-30 过期，过期前请下载保存。
 <!-- /MANIFEST-TABLE -->
 
 4. **测试包本身**：把整个 `r3-real-device-kit` 文件夹复制到测试设备，并核对没被改动：

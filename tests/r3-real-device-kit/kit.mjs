@@ -337,21 +337,36 @@ async function identifyPackage(which, path, expectSha, expectCommit, manifest) {
 async function installWindows(pkg, target, tag) {
   // An upgrade or rollback runs the installer over the existing install, as a user would.
   installedPrefixes.add(target);
-  const diag = join(work, `install-${tag}.json`);
-  const line = ['/S', `/DIAGNOSTICS="${diag}"`, `/D=${target}`].join(' ');
-  const r = await exec(`"${pkg.path}"`, [line], { shell: true, timeout: 600000 });
+  const attempts = [];
+  let r;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const diag = join(work, `install-${tag}-${attempt}.json`);
+    const line = ['/S', `/DIAGNOSTICS="${diag}"`, `/D=${target}`].join(' ');
+    r = await exec(`"${pkg.path}"`, [line], { shell: true, timeout: 600000 });
+    let diagnostic = null;
+    try { diagnostic = JSON.parse(await readFile(diag, 'utf8')); } catch { /* none written */ }
+    attempts.push({ attempt, code: r.code, ms: r.ms, diagnostic });
+    await log(`install ${tag} attempt ${attempt}: exit ${r.code} in ${r.ms} ms`, diagnostic ?? {});
+    if (diagnostic) await writeFile(join(out, `installer-${tag}-${attempt}.json`), JSON.stringify(cleanDeep(diagnostic), null, 2) + '\n').catch(() => {});
+    // Exit 2 right after the kit's own uninstall can be the installation lock
+    // the uninstaller still holds; wait once and try again, and report both.
+    if (r.code !== 2 || attempt === 2) break;
+    await sleep(20000);
+  }
   const ok = r.code === 0 && (await exists(join(target, 'resources', 'ncage.exe'))) && (await exists(join(target, 'NativeCage.exe')));
-  await log(`install ${tag}: exit ${r.code} in ${r.ms} ms`);
-  return { ok, code: r.code, ms: r.ms, backend: join(target, 'resources', 'ncage.exe'), app: target, prefix: target, exe: join(target, 'NativeCage.exe') };
+  return { ok, code: r.code, ms: r.ms, attempts, backend: join(target, 'resources', 'ncage.exe'), app: target, prefix: target, exe: join(target, 'NativeCage.exe') };
 }
 async function uninstallWindows(target, tag) {
   const un = join(target, 'Uninstall.exe');
   if (!(await exists(un))) return { code: null, skipped: true };
   const r = await exec(`"${un}"`, ['/S'], { shell: true, timeout: 300000 });
   const t = performance.now();
-  while ((await exists(un)) && performance.now() - t < 120000) await sleep(250);
+  // The uninstaller copies itself to a temporary folder and returns at once;
+  // it is finished when it has removed the install folder (as tests/r3-perf/suite.mjs waits).
+  while ((await exists(target)) && performance.now() - t < 120000) await sleep(250);
+  await sleep(3000);
   const key = await exec('reg.exe', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\NativeCage'], { timeout: 15000 });
-  const res = { code: r.code, ms: r.ms, uninstallerGone: !(await exists(un)), registrationGone: key.code !== 0 };
+  const res = { code: r.code, ms: r.ms, uninstallerGone: !(await exists(un)), folderGone: !(await exists(target)), registrationGone: key.code !== 0 };
   await log(`uninstall ${tag}`, res);
   return res;
 }
@@ -769,7 +784,7 @@ async function logCase(inst, kind) {
     let started = false, startError = '';
     // A fresh start is locked, and a locked account refuses diagnostics records (423); unlock as the window would.
     let unlockHeld = '';
-    try { await M.start(); started = true; } catch (e) { startError = e.message; }
+    try { await M.start(); started = true; } catch (e) { startError = e.message + (await startReason(M)); }
     if (started) { try { await M.ensureAccount(); } catch (e) { unlockHeld = e.message; } }
     const statuses = [];
     if (started) { for (let i = 0; i < 5; i++) statuses.push((await postMarker(M, `${tag}-held-${i}`)).status); await M.stop().catch(() => {}); }
@@ -820,7 +835,7 @@ async function stageUpgrade(newPkg, oldPkg, mainInst) {
   const target = join(work, family === 'windows' ? 'app-upgrade' : 'app-upgrade-old');
   const h = join(work, 'h-upgrade');
   const old = await install(oldPkg, target, 'older');
-  if (!old.ok) { await check('data-retention', 'upgrade-install-older', 'ERROR', `旧版本安装失败 (exit ${old.code})`); return; }
+  if (!old.ok) { await check('data-retention', 'upgrade-install-older', 'ERROR', `旧版本安装失败 (exit ${old.code}，尝试 ${old.attempts?.length ?? 1} 次；安装程序的诊断在 installer-older-*.json)`); return; }
   const oc = await reportedCommit(old.backend);
   summary.olderPackage.reportedCommit = oc.commit; summary.olderPackage.commitSource = oc.source;
   if (oldPkg.expectedCommit && oc.commit && oc.commit !== oldPkg.expectedCommit) { await check('data-retention', 'upgrade-older-commit', 'ERROR', `旧版本报告提交 ${oc.commit}，与期望的 ${oldPkg.expectedCommit} 不符，升级回滚没有测`); return; }
@@ -906,6 +921,16 @@ async function cleanup() {
   }
   summary.defaultLocationsCreatedDuringRun = cleanDeep(appeared);
   if (appeared.length) await log('default per-user locations created during the run (removed when made by the kit)', appeared);
+}
+
+// When a start fails, ask the backend once more and keep what it says (status and message only).
+async function startReason(p) {
+  const r = await exec(p.backend, ['desktop', '--json'], { env: p.env(), timeout: 180000 });
+  try {
+    const j = JSON.parse(r.out);
+    if (j.status === 'ready') { await p.stop().catch(() => {}); return '（第二次启动成功）'; }
+    return `（第二次启动: status ${j.status ?? '?'}${j.error || j.message ? '，' + clean(String(j.error ?? j.message)).slice(0, 300) : ''}）`;
+  } catch { return `（第二次启动 exit ${r.code}: ${clean(r.err || r.out).slice(-300)}）`; }
 }
 
 // Kit developers only: run the stages against a bare backend binary, no install.
