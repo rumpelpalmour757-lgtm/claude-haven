@@ -48,13 +48,28 @@ if ($Operation -eq 'lock-key') {
 $manifestName = 'NativeCage.install-files.json'
 $identityName = 'NativeCage.install-id'
 
+# Get-Acl and Set-Acl come from Microsoft.PowerShell.Security, which Windows
+# PowerShell loads through PSModulePath. Started under PowerShell 7 (from a
+# pwsh terminal, an updater launched there, or CI), that variable lists
+# PowerShell 7's own copy of the module first, Windows PowerShell cannot load
+# it, and the cmdlets fail. The .NET calls below need no module.
+function Get-DirectoryAcl([string]$Path) {
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { return [IO.Directory]::GetAccessControl($Path) }
+    return [IO.FileSystemAclExtensions]::GetAccessControl([IO.DirectoryInfo]::new($Path))
+}
+
+function Set-DirectoryAcl([string]$Path, [Security.AccessControl.DirectorySecurity]$Acl) {
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { [IO.Directory]::SetAccessControl($Path, $Acl) }
+    else { [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($Path), $Acl) }
+}
+
 # Installation is per user. Never take ownership of another user's app or
 # accept a link in place of an application, staging or rollback directory.
 function Assert-InstallOwner([string]$Path) {
     if ($env:OS -ne 'Windows_NT') { return }
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '请选择实际的本地程序目录。' }
-    $owner = (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier])
+    $owner = (Get-DirectoryAcl $Path).GetOwner([Security.Principal.SecurityIdentifier])
     if ($owner.Value -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { throw '该目录属于其他 Windows 用户。请使用原账号升级或为当前用户选择其他空目录。' }
 }
 
@@ -77,7 +92,7 @@ function New-PrivateInstallDirectory([string]$Path) {
     if ($PSVersionTable.PSEdition -eq 'Desktop') { [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null }
     else { [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Path), $acl) | Out-Null }
     Assert-InstallOwner $Path
-    $actual = Get-Acl -LiteralPath $Path
+    $actual = Get-DirectoryAcl $Path
     $expected = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')
     $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
     if (!$actual.AreAccessRulesProtected -or $rules.Count -ne $expected.Count -or
@@ -286,7 +301,7 @@ function Move-TopLevel([string]$From, [string]$To, [string[]]$Keep, [switch]$Rem
         # A user-selected empty folder can be held open, preventing the
         # installer's rename. Do not change ACLs on an existing data tree.
         if (!@(Get-ChildItem -LiteralPath $To -Force).Count) {
-            Set-Acl -LiteralPath $To -AclObject (New-InstallAcl)
+            Set-DirectoryAcl $To (New-InstallAcl)
         }
     }
     $moved = [Collections.Generic.List[string]]::new()
