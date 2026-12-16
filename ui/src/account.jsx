@@ -31,6 +31,7 @@ import {
   createAccountController,
   staleRecoveryNotice,
   staleResetNotice,
+  visibleLockNotice,
   visibleMissedRecovery,
   visibleRecovery,
 } from "./account-lock.mjs";
@@ -54,12 +55,14 @@ export function AccountProvider({ children }) {
   const [deviceNotice, setDeviceNotice] = useState("");
   const [recovery, setRecovery] = useState(null);
   const [logoutNotice, setLogoutNotice] = useState("");
+  // A lock or logout of one account that may not have been saved.
+  const [lockNotice, setLockNotice] = useState(null);
   // Which account a key result went stale for, without the key.
   const [missedRecovery, setMissedRecovery] = useState(null);
   const controller = useRef(null);
   if (!controller.current) {
     controller.current = createAccountController({
-      api, setAccount, setError, setRecovery, setMissedRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
+      api, setAccount, setError, setRecovery, setMissedRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice, setLockNotice,
     });
   }
   const { state: statusState, refresh, act } = controller.current;
@@ -123,7 +126,7 @@ export function AccountProvider({ children }) {
     };
   }, []);
   return (
-    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: visibleRecovery(statusState, recovery, account), missedRecovery: visibleMissedRecovery(missedRecovery, account), dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
+    <AccountContext.Provider value={{ account, error, logoutNotice, lockNotice: visibleLockNotice(lockNotice, account), refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: visibleRecovery(statusState, recovery, account), missedRecovery: visibleMissedRecovery(missedRecovery, account), dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
       {children}
     </AccountContext.Provider>
   );
@@ -180,7 +183,7 @@ function PasswordField({
 
 export function AccountGate({ children }) {
   const tr = useTranslation();
-  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery, missedRecovery } = useAccount();
+  const { account, error: connectionError, logoutNotice, lockNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery, missedRecovery } = useAccount();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -292,6 +295,7 @@ export function AccountGate({ children }) {
               ? account.trusted_local ? tr("本机工作区") : tr("输入密码，继续你的工作。")
               : isRemoteClient() ? tr("正在读取云端账户…") : tr("正在读取本机账户…")}
         </p>
+        {lockNotice && <p className="account-error" role="alert">{localizeBackendMessage(lockNotice, tr)}</p>}
         {logoutNotice && <p className="account-error" role="alert">{logoutNotice}</p>}
         {missedRecovery && <p className="account-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</p>}
         {account?.background_running && (

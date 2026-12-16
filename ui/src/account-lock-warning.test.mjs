@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as accountState from "./account-lock.mjs";
 
@@ -205,4 +206,14 @@ test("lock success, network drop, reconnect: no notice and no old workspace", as
   await view.read(locked(alice()));
   assert.equal(view.account.unlocked, false);
   assert.equal(view.warning, null);
+});
+
+test("the lock and logout save notices are translated in every catalog", () => {
+  const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+  for (const { id } of read("../../internal/uilocale/languages.json").slice(1)) {
+    const catalog = read(`./locales/${id}.json`);
+    for (const source of [accountState.lockSaveNotice, accountState.logoutSaveNotice]) {
+      assert.ok(source && catalog[source]?.trim(), `${id} is missing "${source}"`);
+    }
+  }
 });

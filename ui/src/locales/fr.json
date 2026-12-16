@@ -3842,5 +3842,7 @@
   "多环境工作台": "Profiles Workbench",
   "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
   "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "L'état du compte a changé pendant la génération de la clé de récupération et le résultat n'a pas été affiché ; l'ancienne clé n'est peut-être plus valide. Vérifiez le mot de passe du compte puis régénérez la clé de récupération.",
-  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "L'état du compte a changé pendant la réinitialisation du mot de passe et le résultat n'a pas été affiché ; le mot de passe est peut-être déjà celui que vous venez de définir. Connectez-vous avec le nouveau mot de passe puis régénérez la clé de récupération."
+  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "L'état du compte a changé pendant la réinitialisation du mot de passe et le résultat n'a pas été affiché ; le mot de passe est peut-être déjà celui que vous venez de définir. Connectez-vous avec le nouveau mot de passe puis régénérez la clé de récupération.",
+  "本次锁定未能确认保存。重启 Cage 后请检查账户是否仍为锁定状态，必要时再锁定一次。": "Impossible de confirmer que ce verrouillage a été enregistré. Après le redémarrage de Cage, vérifiez que le compte est toujours verrouillé et, si nécessaire, verrouillez-le à nouveau.",
+  "本次退出未能确认保存。重启 Cage 后快捷登录可能仍有效，请检查账户状态，必要时重新登录并退出。": "Impossible de confirmer que cette déconnexion a été enregistrée. Après le redémarrage de Cage, la connexion rapide peut rester active : vérifiez l'état du compte et, si nécessaire, reconnectez-vous puis déconnectez-vous."
 }

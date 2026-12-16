@@ -3842,5 +3842,7 @@
   "多环境工作台": "Profiles Workbench",
   "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
   "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "Xaaladda akoonka ayaa isbeddeshay intii furaha soo kabashada la samaynayay, natiijadana lama muujin; furihii hore waxaa laga yaabaa inuu shaqayn waayay. Fadlan xaqiiji erayga sirta ah ee akoonka, kadibna dib u samee furaha soo kabashada.",
-  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "Xaaladda akoonka ayaa isbeddeshay intii erayga sirta ah dib loo dejinayay, natiijadana lama muujin; erayga sirta ah waxaa laga yaabaa inuu u beddelmay kii cusbaa ee aad hadda dejisay. Fadlan ku soo gal erayga sirta ah ee cusub, kadibna dib u samee furaha soo kabashada."
+  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "Xaaladda akoonka ayaa isbeddeshay intii erayga sirta ah dib loo dejinayay, natiijadana lama muujin; erayga sirta ah waxaa laga yaabaa inuu u beddelmay kii cusbaa ee aad hadda dejisay. Fadlan ku soo gal erayga sirta ah ee cusub, kadibna dib u samee furaha soo kabashada.",
+  "本次锁定未能确认保存。重启 Cage 后请检查账户是否仍为锁定状态，必要时再锁定一次。": "Lama xaqiijin karin in quful-kan la keydiyey. Kadib marka aad dib u bilowdo Cage, hubi in akoonku weli quful yahay, haddii loo baahdana mar kale quful.",
+  "本次退出未能确认保存。重启 Cage 后快捷登录可能仍有效，请检查账户状态，必要时重新登录并退出。": "Lama xaqiijin karin in ka-bixitaankan la keydiyey. Kadib marka aad dib u bilowdo Cage, gelitaanka degdegga ah wali wuu shaqeyn karaa; hubi xaaladda akoonka, haddii loo baahdana dib u gal oo ka bax."
 }

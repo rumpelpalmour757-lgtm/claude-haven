@@ -74,6 +74,10 @@ type localAccount struct {
 	epoch          context.Context
 	cancel         context.CancelFunc
 	nextAttempt    time.Time
+	// Set when a lock or logout took effect in this process but its saved
+	// state could not be written. Reported by every status read until the
+	// account is opened again or a later lock is saved.
+	lockSaveWarning string
 }
 
 type accountView struct {
@@ -91,6 +95,7 @@ type accountView struct {
 	LegacyKeyMigrationRequired bool              `json:"legacy_key_migration_required,omitempty"`
 	LegacyKeyMigrationPending  bool              `json:"legacy_key_migration_pending,omitempty"`
 	LegacyKeyWarning           string            `json:"legacy_key_warning,omitempty"`
+	LockSaveWarning            string            `json:"lock_save_warning,omitempty"`
 }
 
 func loadLocalAccount(profile string) (*localAccount, error) {
@@ -209,6 +214,9 @@ func (a *localAccount) viewFor(desktop bool) accountView {
 		v.TrustedLocal = a.record.TrustedDevice != ""
 		v.TrustedLogin = a.record.TrustedUnlock != nil
 		v.RequireAuthentication = a.record.RequireAuthentication
+		if !v.Unlocked {
+			v.LockSaveWarning = a.lockSaveWarning
+		}
 		v.Devices = make(map[string]string)
 		for kind, device := range a.record.Devices {
 			v.Devices[kind] = device.ID
@@ -302,6 +310,7 @@ func (a *localAccount) setKey(key []byte) {
 	}
 	clear(a.key)
 	a.key = key
+	a.lockSaveWarning = ""
 	a.trustedSession = false
 	a.vaultLease = randomToken()
 	a.epoch, a.cancel = context.WithCancel(context.Background())

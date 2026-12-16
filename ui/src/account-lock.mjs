@@ -90,6 +90,20 @@ const logoutFailedNotice = "退出未完成，请核对账户和后台任务状�
 // Shown, and translated, by account.jsx; they never contain the key.
 export const staleRecoveryNotice = "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。";
 export const staleResetNotice = "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。";
+// A lock or logout that took effect may still not have been saved, so a
+// restart can bring back an open account or a working quick login. The lock
+// screen keeps saying so for the account it was started for until that
+// account is open again. The controller's own warning, which survives a page
+// reload, takes precedence.
+export const lockSaveNotice = "本次锁定未能确认保存。重启 Cage 后请检查账户是否仍为锁定状态，必要时再锁定一次。";
+export const logoutSaveNotice = "本次退出未能确认保存。重启 Cage 后快捷登录可能仍有效，请检查账户状态，必要时重新登录并退出。";
+const savesLock = (action) => action === "lock" || action === "logout";
+export const visibleLockNotice = (notice, account) => {
+  if (!account || account.unlocked) return null;
+  if (account.lock_save_warning) return account.lock_save_warning;
+  if (!notice || notice.binding !== account.device_binding) return null;
+  return notice.action === "logout" ? logoutSaveNotice : lockSaveNotice;
+};
 const staleNotice = (action) => (action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice);
 
 // The account status logic of AccountProvider. The provider passes its React
@@ -104,6 +118,7 @@ export function createAccountController({
   setDeviceCheck,
   setDeviceNotice,
   setLogoutNotice,
+  setLockNotice = () => {},
 }) {
   const state = newStatusState();
   // A recovery key whose reply was current but which no status read begun
@@ -119,8 +134,11 @@ export function createAccountController({
     }
     setRecovery(null);
   };
+  // Only the account a notice belongs to being open again ends it.
+  const endLockNotice = (binding) => setLockNotice((notice) => (notice && notice.binding === binding ? null : notice));
   const apply = (view) => {
     if (observeStatus(state, view)) invalidate();
+    if (view?.unlocked) endLockNotice(view.device_binding ?? "");
     setAccount(view);
   };
   // Shows a pending key once a status read begun after its reply finds the
@@ -166,6 +184,19 @@ export function createAccountController({
     invalidate();
     setAccount((value) => value && { ...value, unlocked: false });
   };
+  // Wraps a lock or logout request: a failure records a warning for the
+  // account the request was started for, before any status read can run.
+  const noteSave = (action, request) => {
+    const binding = state.binding;
+    return async () => {
+      try {
+        return await request();
+      } catch (e) {
+        setLockNotice({ binding, action });
+        throw e;
+      }
+    };
+  };
   const act = async (action, input = {}) => {
     if (action === "logout") {
       // Stop can fail after the lock has committed. Drop stale state on
@@ -173,7 +204,7 @@ export function createAccountController({
       const result = await lockAccount({
         state,
         cover,
-        request: async () => {
+        request: noteSave(action, async () => {
           try {
             const value = await api("/account/logout", input);
             setLogoutNotice(value.error ? lockedNotice : "");
@@ -188,7 +219,7 @@ export function createAccountController({
             setDeviceCheck(null);
             setDeviceNotice("");
           }
-        },
+        }),
         reconcile: () => refresh(),
       });
       await refresh().catch(() => {});
@@ -197,14 +228,15 @@ export function createAccountController({
     if (coversWorkspace(action)) {
       // A status read started before or during the lock must not show the
       // old workspace again; a read started after it decides.
+      const request = async () => {
+        const value = await api(`/account/${action}`, input);
+        apply(value);
+        return value;
+      };
       return lockAccount({
         state,
         cover,
-        request: async () => {
-          const value = await api(`/account/${action}`, input);
-          apply(value);
-          return value;
-        },
+        request: savesLock(action) ? noteSave(action, request) : request,
         reconcile: () => refresh(),
       });
     }
