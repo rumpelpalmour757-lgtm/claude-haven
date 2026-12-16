@@ -18,20 +18,34 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 )
 
-// r3RecordingSSH installs a stand-in ssh that appends each invocation's
-// arguments, base64-encoded, to a log, and exits 0 without output.
+// r3RecordingSSH installs a stand-in ssh that records each invocation's
+// arguments, base64-encoded, and exits 0 without output. It returns the
+// directory of the records.
+//
+// Each invocation writes its own record to a new temporary file and renames
+// it to "*.call" when complete, so a reader sees only whole records. The
+// terminal's ssh and the server's own background ssh calls (the conversation
+// channel's "view" checks) run at the same time; one shared log appended in
+// several writes let their lines interleave (seen on macOS runners as
+// "recorded argument: illegal base64 data" and as a missing launch record).
 func r3RecordingSSH(t *testing.T) string {
 	t.Helper()
 	h := newFakeSSHHost(t)
 	h.dir(t, "usr/bin")
-	log := filepath.Join(t.TempDir(), "ssh-calls.log")
+	dir := filepath.Join(t.TempDir(), "ssh-calls")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	script := "#!" + h.bash + "\n" +
-		"{ printf CALL; for a in \"$@\"; do printf ' %s' \"$(printf '%s' \"$a\" | base64 | tr -d '\\n')\"; done; printf '\\n'; } >> '" + log + "'\n" +
+		"tmp=$(mktemp '" + dir + "/.record.XXXXXX') || exit 1\n" +
+		"{ printf CALL; for a in \"$@\"; do printf ' %s' \"$(printf '%s' \"$a\" | base64 | tr -d '\\n')\"; done; printf '\\n'; } > \"$tmp\" || exit 1\n" +
+		"mv \"$tmp\" \"$tmp.call\" || exit 1\n" +
 		"exit 0\n"
 	path := h.path("usr/bin/ssh")
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
@@ -40,21 +54,54 @@ func r3RecordingSSH(t *testing.T) string {
 	if err := os.Chmod(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	return log
+	return dir
 }
 
-// The remote commands, the argument after "--", of every recorded call.
-func r3RemoteCommands(t *testing.T, log string) []string {
+// r3SSHCall is one complete recorded invocation: its record name and the
+// remote command, the argument after "--" ("" when there is none).
+type r3SSHCall struct {
+	name   string
+	remote string
+}
+
+// The complete recorded invocations, oldest first (by the record's time,
+// then its name).
+func r3RecordedCalls(t *testing.T, dir string) []r3SSHCall {
 	t.Helper()
-	data, err := os.ReadFile(log)
+	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	var remote []string
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 0 || fields[0] != "CALL" {
+	type record struct {
+		name string
+		mod  time.Time
+	}
+	var records []record
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".call") {
 			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		records = append(records, record{entry.Name(), info.ModTime()})
+	}
+	sort.Slice(records, func(i, j int) bool {
+		if !records[i].mod.Equal(records[j].mod) {
+			return records[i].mod.Before(records[j].mod)
+		}
+		return records[i].name < records[j].name
+	})
+	var calls []r3SSHCall
+	for _, r := range records {
+		data, err := os.ReadFile(filepath.Join(dir, r.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := strings.Fields(string(data))
+		if len(fields) == 0 || fields[0] != "CALL" {
+			t.Fatalf("recorded call %s: not a complete record", r.name)
 		}
 		var args []string
 		for _, field := range fields[1:] {
@@ -64,14 +111,37 @@ func r3RemoteCommands(t *testing.T, log string) []string {
 			}
 			args = append(args, string(b))
 		}
+		call := r3SSHCall{name: r.name}
 		for i, arg := range args {
 			if arg == "--" && i+1 < len(args) {
-				remote = append(remote, args[i+1])
+				call.remote = args[i+1]
 				break
 			}
 		}
+		calls = append(calls, call)
+	}
+	return calls
+}
+
+// The remote commands, the argument after "--", of every recorded call.
+func r3RemoteCommands(t *testing.T, dir string) []string {
+	t.Helper()
+	var remote []string
+	for _, call := range r3RecordedCalls(t, dir) {
+		if call.remote != "" {
+			remote = append(remote, call.remote)
+		}
 	}
 	return remote
+}
+
+// r3StopServerFirst stops the server's own goroutines (the conversation
+// channel's checks run ssh through the stand-in host) before the stand-in
+// host's cleanup restores the ssh search globals those goroutines read.
+// Register it after r3RecordingSSH: cleanups run last-registered first.
+func r3StopServerFirst(t *testing.T, s *Server) {
+	t.Helper()
+	t.Cleanup(func() { s.beginClose(); s.terminals.close(); s.activities.Wait() })
 }
 
 var r3PrefixPattern = regexp.MustCompile(`"prefix":\[[^\]]*\]`)
@@ -136,6 +206,7 @@ func TestR3NoIdentityTerminalAfterDelete(t *testing.T) {
 
 			// A running environment whose project is the environment directory.
 			log := r3RecordingSSH(t)
+			r3StopServerFirst(t, s)
 			workspace := s.environmentDir()
 			if err := os.MkdirAll(workspace, 0o700); err != nil {
 				t.Fatal(err)
