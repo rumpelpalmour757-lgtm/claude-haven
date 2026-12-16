@@ -36,3 +36,11 @@ func TestAccountNamespaceMasksServicesOutsideTheNamespace(t *testing.T) {
 		}
 	}
 }
+
+// sudo inside an account's namespace could enter another namespace again.
+func TestAccountNamespaceDropsPrivilegesForGood(t *testing.T) {
+	wrapped := wrapAccountNamespace("ip netns exec net-a unshare -m", "", "true")
+	if !strings.Contains(wrapped, `--init-groups --no-new-privs /bin/bash`) {
+		t.Fatalf("setpriv keeps the ability to gain privileges:\n%s", wrapped)
+	}
+}
