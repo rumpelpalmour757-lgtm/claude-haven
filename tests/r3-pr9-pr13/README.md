@@ -16,6 +16,9 @@
 | `tests/r3-pr9-pr13/run-go-full-disk.sh` | 脚本 | 在私有挂载命名空间里挂 2 MiB tmpfs 跑上面的测试，并把真实 HTTP 往返存成样例 |
 | `ui/src/r3-lock-save-failure.test.mjs` | 前端账户状态逻辑 | A 组：锁屏是否告诉用户“未保存、重启后需核实”，刷新后是否还在，是否不显示给另一账户；B 组：断网、重连、切换账户、挂起、重启（423）后旧工作台和旧恢复密钥是否不再出现；C 组：固定种子的随机顺序（仅限锁定相关操作） |
 | `tests/r3-pr9-pr13/render-lock-screen.mjs` | 页面渲染（jsdom 模拟） | 用真实的 AccountProvider、AccountGate、AccountMenu，回放 Go 后端录下的样例，像用户一样点菜单，记录页面上出现的文字 |
+| `ui/src/r3-lock-failure-kinds.test.mjs` | 前端账户状态逻辑 | K 组：区分“后台已确认保存失败”（400 加保存失败原文）和“断线后状态未知”（请求没有回复）。前者要说未保存并提醒重启后核实，后者不能写成保存失败；两者提示不能相同；警告只给对应账户；正常轮询保留，被成功的锁定取代后消失 |
+| `ui/src/r3-terminal-reconnect-end.test.mjs` | 终端流 | 重连等待期间会话结束，不应再连一次。只对含自动重连的版本有意义（`claude/r3-resume-recovery`）；5e531de 没有自动重连，T1 对照组会失败，T2 因此通过不算数 |
+| `tests/r3-pr9-pr13/render-forms.mjs` | 页面渲染（jsdom 模拟） | 用真实 AccountProvider、AccountGate 和 DiagnosticBoundary：锁屏密码框和恢复表单在状态换成另一账户后是否还留着输入；恢复页上状态读取返回 401（含续期后仍 401）是否崩成“工作台显示遇到异常”；单次 423 的对照 |
 | `tests/r3-pr9-pr13/fixtures/<提交>/` | 样例 | 由 Go 测试在对应提交上录下的真实请求和回复 |
 
 ## 命令
@@ -36,6 +39,12 @@ R3_FAILURES_OUT=/tmp/r3-failures node --test src/r3-lock-save-failure.test.mjs
 
 # 页面渲染模拟（需 npm ci；jsdom 不在仓库依赖里，用 R3_JSDOM 指向装有 jsdom 的目录）
 R3_JSDOM=/dir/that/has/node_modules/jsdom tests/r3-pr9-pr13/run-render.sh ui tests/r3-pr9-pr13/fixtures/5e531de /tmp/r3-render
+# 两类失败的区分（在 ui 目录）
+node --test src/r3-lock-failure-kinds.test.mjs
+# 终端重连等待期间会话结束（在含自动重连的版本的 ui 目录）
+node --test src/r3-terminal-reconnect-end.test.mjs
+# 表单与 401/423 页面模拟；场景：switch-login switch-recovery renew-401 plain-401 single-423 lock-401
+R3_JSDOM=/dir/that/has/node_modules/jsdom node tests/r3-pr9-pr13/render-forms.mjs ui switch-login /tmp/r3-forms.json
 ```
 
 ## 局限
