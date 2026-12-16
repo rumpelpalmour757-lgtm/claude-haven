@@ -1,0 +1,9 @@
+#!/bin/bash
+# Stand-in sudo on the PATH of the product's Desktop script (test container
+# only): systemd-run and systemctl go to the unit emulator, everything else
+# (install, mkdir, groupadd ...) runs as root with the real sudo.
+case "${1:-}" in
+  systemd-run) shift; exec /usr/bin/sudo -n /usr/bin/python3 -I /opt/r3lf9/unit-emu.py run "$@" ;;
+  systemctl) shift; exec /usr/bin/sudo -n /opt/r3lf9/bin/systemctl "$@" ;;
+  *) exec /usr/bin/sudo -n "$@" ;;
+esac

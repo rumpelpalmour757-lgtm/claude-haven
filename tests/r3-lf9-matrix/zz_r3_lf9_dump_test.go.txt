@@ -1,0 +1,73 @@
+package workbench
+
+// R3 P0-2 (R3-LF-9) independent test helper (test branch only, not business
+// code). Copied into a throwaway copy of the product, it prints the exact
+// commands the product builds for three fictional accounts:
+//   - each account's confined terminal command (routeAccountCommand's two
+//     paths: routeSelected for an account with its own exit, and
+//     confinedAccountCommand for one on the shared network), with the
+//     account's Desktop instance, so the command keeps its own Desktop;
+//   - each account's Desktop start, stop and delete command
+//     (accountDesktopCommand, with accountDesktopIdentity's prefix and the
+//     scope changeAccountDesktop picks).
+// Run: R3_LF9_OUT=<dir> go test -run TestR3LF9Dump -count=1 ./internal/workbench/
+// Account list (fixed, fictional): R3_LF9_ACCOUNTS="A:<id>:<instance>:routed B:... S:...:shared"
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestR3LF9Dump(t *testing.T) {
+	out, list := os.Getenv("R3_LF9_OUT"), os.Getenv("R3_LF9_ACCOUNTS")
+	if out == "" || list == "" {
+		t.Skip("R3_LF9_* not set")
+	}
+	const sentinel = "R3SENTINEL"
+	for _, entry := range strings.Fields(list) {
+		parts := strings.Split(entry, ":")
+		if len(parts) != 4 {
+			t.Fatalf("bad entry %q", entry)
+		}
+		label, id, instance, network := parts[0], parts[1], parts[2], parts[3]
+		account := claudeAccount{ID: id, DesktopInstanceID: instance}
+		if network == "routed" {
+			account.ProxyNodeID = "r3node" + label
+		}
+		var terminal string
+		if account.ProxyNodeID != "" {
+			// routeSelected without ensureAccountNetwork (the harness makes the
+			// namespace) and without the optional region setup.
+			scope, err := account.confinement()
+			if err != nil {
+				t.Fatal(err)
+			}
+			opener := "/usr/local/lib/account-routes/" + account.ID + "/open"
+			terminal = wrapAccountNamespace("ip netns exec net-"+account.ID+" unshare -m", "", "export ACCOUNT_BROWSER="+opener+" BROWSER="+opener+"; "+sentinel, scope)
+		} else {
+			var err error
+			terminal, err = confinedAccountCommand(account, sentinel)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		code := account.guestID()
+		scope := "shared"
+		if account.ProxyNodeID != "" {
+			scope = "node-" + account.ID
+		}
+		files := map[string]string{
+			"terminal-" + label:       terminal,
+			"desktop-start-" + label:  accountDesktopCommand(accountDesktopIdentity(account, true), instance, code, scope, "legacy", "start", account.subject()),
+			"desktop-stop-" + label:   accountDesktopCommand(accountDesktopIdentity(account, false), instance, code, "stop", "legacy", "stop", account.subject()),
+			"desktop-delete-" + label: accountDesktopCommand(accountDesktopIdentity(account, false), instance, code, "delete", "legacy", "delete", account.subject()),
+		}
+		for name, text := range files {
+			if err := os.WriteFile(filepath.Join(out, name), []byte(text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

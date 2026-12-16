@@ -1,0 +1,21 @@
+#!/bin/bash
+# Stand-in systemctl for the unit emulator (test container only). Supports the
+# calls linux-account-desktop.sh and desktop-start.sh make; anything else
+# fails loudly.
+emu() { /usr/bin/python3 -I /opt/r3lf9/unit-emu.py "$@"; }
+quiet=
+args=()
+for a in "$@"; do case "$a" in --quiet) quiet=1 ;; *) args+=("$a") ;; esac; done
+set -- "${args[@]}"
+case "${1:-}" in
+  is-active) st=$(emu state "$2"); [ -z "$quiet" ] && echo "$st"; [ "$st" = active ] ;;
+  show)
+    unit=${!#}; st=$(emu state "$unit")
+    case "$st" in active|activating|failed) echo "$st" ;; *) echo inactive ;; esac ;;
+  stop)
+    [ "$(id -u)" = 0 ] || { echo "Access denied" >&2; exit 1; }
+    emu stop "$2" ;;
+  reset-failed) exit 0 ;;
+  cat) exit 1 ;;
+  *) echo "r3lf9 systemctl stand-in: unsupported: $*" >&2; exit 1 ;;
+esac
