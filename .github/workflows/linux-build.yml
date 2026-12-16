@@ -273,6 +273,9 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$(realpath "$package")"
           echo "AppArmor profiles for Cage:"
           sudo grep -i cage /sys/kernel/security/apparmor/profiles || echo none
+          # postinst must have installed and loaded the window's userns profile.
+          test -f /etc/apparmor.d/claude-cage
+          sudo grep -q '^claude-cage (unconfined)$' /sys/kernel/security/apparmor/profiles
       - name: Open the native window repeatedly as an ordinary user
         run: |
           # Each run starts the installed backend, signs in a fictional
@@ -283,3 +286,17 @@ jobs:
             xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- \
               node desktop/linux/test-smoke.mjs /usr/lib/claude-cage/cage-desktop "$RUNNER_TEMP/ubuntu-24.04-window/run-$run.json"
           done
+      - name: Purge the package and its AppArmor profile
+        run: |
+          # The smoke runs stop their controllers; wait for the installer's own
+          # running-process guard before removal, as the container test does.
+          for _ in $(seq 1 200); do
+            if sudo sh /var/lib/dpkg/info/claude-cage.preinst install > /dev/null 2>&1; then break; fi
+            sleep 0.1
+          done
+          sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y claude-cage
+          test ! -e /etc/apparmor.d/claude-cage
+          if sudo grep -q '^claude-cage ' /sys/kernel/security/apparmor/profiles; then
+            echo 'Purge left the claude-cage AppArmor profile loaded.' >&2
+            exit 1
+          fi

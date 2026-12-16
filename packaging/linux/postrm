@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+# postinst installed this profile outside dpkg's file list. Without the
+# window it names, it has no purpose: unload and delete it on removal and
+# purge, never on upgrade. Local overrides in /etc/apparmor.d/local stay.
+profile=/etc/apparmor.d/claude-cage
+case "${1:-}" in
+  remove|purge)
+    if [ -f "$profile" ]; then
+      if command -v apparmor_parser >/dev/null 2>&1 &&
+        [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || true)" = Y ]; then
+        apparmor_parser --remove "$profile" >/dev/null 2>&1 || true
+      fi
+      rm -f "$profile"
+    fi
+    rm -f /var/cache/apparmor/*/claude-cage /etc/apparmor.d/cache/claude-cage
+    ;;
+esac
+exit 0

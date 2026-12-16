@@ -1,0 +1,39 @@
+#!/bin/sh
+set -eu
+# Ubuntu 24.04 and later allow unprivileged user namespaces, which WebKit's
+# bubblewrap sandbox needs, only to programs whose AppArmor profile grants
+# them. Install the window's profile where the system's AppArmor accepts it.
+# It keeps the name the Linux guide used for a hand-made profile: two profiles
+# attaching to the same program would conflict and leave it unconfined.
+# Older releases (Ubuntu 22.04, Debian 12) cannot parse AppArmor 4 profiles
+# and do not restrict namespaces, so a file in /etc/apparmor.d would only
+# break their policy load at boot: leave those systems unchanged.
+source_profile=/usr/share/claude-cage/apparmor/claude-cage
+profile=/etc/apparmor.d/claude-cage
+
+apparmor_running() {
+  if command -v aa-enabled >/dev/null 2>&1; then
+    aa-enabled --quiet 2>/dev/null
+  else
+    [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || true)" = Y ]
+  fi
+}
+
+if [ "${1:-}" = configure ] && [ -f "$source_profile" ] && [ -d /etc/apparmor.d ] &&
+  command -v apparmor_parser >/dev/null 2>&1; then
+  if apparmor_parser --skip-kernel-load --skip-cache --quiet "$source_profile" >/dev/null 2>&1; then
+    if ! cmp -s "$source_profile" "$profile"; then
+      cp "$source_profile" "$profile.dpkg-new"
+      chmod 644 "$profile.dpkg-new"
+      mv -f "$profile.dpkg-new" "$profile"
+    fi
+    # Containers, chroots and WSL may have the tools without a kernel policy
+    # this installer can change. The window then reports the blocked sandbox.
+    if apparmor_running && ! { command -v ischroot >/dev/null 2>&1 && ischroot; }; then
+      apparmor_parser --replace --skip-read-cache --write-cache "$profile" >/dev/null 2>&1 ||
+        apparmor_parser --replace --skip-read-cache "$profile" >/dev/null 2>&1 ||
+        echo "Cage: could not load the AppArmor profile $profile; the desktop window may not start until it is loaded." >&2
+    fi
+  fi
+fi
+exit 0

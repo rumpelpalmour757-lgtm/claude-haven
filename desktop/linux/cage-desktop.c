@@ -1922,6 +1922,26 @@ static int self_test(void) {
     g_print("Linux desktop origin and display scale policy: 19 checks passed.\n");
     return 0;
 }
+/* WebKit starts its web and D-Bus proxy processes through bubblewrap and
+ * aborts the whole window with SIGTRAP when bubblewrap cannot set up its
+ * user namespace (for example Ubuntu 24.04 without Cage's AppArmor profile).
+ * Run the same launcher once first so the user gets a readable reason. The
+ * WebKit sandbox stays enabled; this only decides whether to report early. */
+static char *web_sandbox_failure(void) {
+    if (g_getenv("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS") || g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS)) return NULL;
+    char *bwrap = g_file_test("/usr/bin/bwrap", G_FILE_TEST_IS_EXECUTABLE) ? g_strdup("/usr/bin/bwrap") : g_find_program_in_path("bwrap");
+    if (!bwrap) return NULL;
+    char *probe[] = {bwrap, "--unshare-uts", "--ro-bind", "/", "/", "--", "true", NULL};
+    char *errors = NULL, *failure = NULL;
+    int status = 0;
+    if (g_spawn_sync(NULL, probe, NULL, G_SPAWN_STDOUT_TO_DEV_NULL, NULL, NULL, NULL, &errors, &status, NULL)
+            && !g_spawn_check_wait_status(status, NULL)) {
+        g_strstrip(errors);
+        failure = *errors ? g_strdup_printf("%.300s", errors) : g_strdup_printf("bwrap exit status %d", status);
+    }
+    g_free(errors); g_free(bwrap);
+    return failure;
+}
 int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--self-test")) return self_test();
     if (argc == 2 && !strcmp(argv[1], "--version")) { g_print("Cage %s\n", CAGE_VERSION); return 0; }
@@ -1951,6 +1971,19 @@ int main(int argc, char **argv) {
     g_log_set_default_handler(diagnostic_glib, NULL);
     if (!prepare_web_storage()) {
         g_printerr("无法创建 Cage 私有界面数据目录，请检查配置目录的所有者、权限或符号链接。\n");
+        return 1;
+    }
+    char *sandbox_failure = web_sandbox_failure();
+    if (sandbox_failure) {
+        char *message = ui_format("Cage 无法启动网页沙箱，因为系统不允许它创建用户命名空间。请重新安装 Cage 以加载其 AppArmor 配置文件；如仍失败，请联系系统管理员。详情：{0}", sandbox_failure);
+        g_printerr("%s\n", message);
+        if (!app.smoke_output && gtk_init_check(NULL, NULL)) {
+            GtkWidget *dialog = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_ERROR, GTK_BUTTONS_CLOSE, "%s", message);
+            gtk_window_set_title(GTK_WINDOW(dialog), product_name);
+            gtk_dialog_run(GTK_DIALOG(dialog));
+            gtk_widget_destroy(dialog);
+        }
+        g_free(message); g_free(sandbox_failure);
         return 1;
     }
     app.media_plugins_isolated = media_plugins_isolate(app.web_cache, media_plugins_system_dirs);

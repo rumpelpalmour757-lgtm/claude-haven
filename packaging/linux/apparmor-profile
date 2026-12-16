@@ -1,0 +1,21 @@
+# Ubuntu 24.04 and later stop unconfined programs from creating unprivileged
+# user namespaces. WebKit starts its web and D-Bus proxy processes inside
+# bubblewrap, which needs one. Like the profiles Ubuntu ships for its own
+# WebKitGTK applications (epiphany, devhelp, geary), this allows everything
+# and only gives Cage's desktop window a name with the userns permission.
+# bubblewrap inherits this label because it has no profile of its own.
+# The WebKit sandbox itself stays enabled.
+#
+# Installed by the claude-cage package, replacing a profile of the same name
+# created by hand from the Linux guide. Put local changes in
+# /etc/apparmor.d/local/claude-cage; this file is replaced on upgrade.
+
+abi <abi/4.0>,
+include <tunables/global>
+
+profile claude-cage /usr/lib/claude-cage/cage-desktop flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/claude-cage>
+}
