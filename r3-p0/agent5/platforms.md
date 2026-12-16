@@ -1,8 +1,9 @@
 # Haven VM 第三轮双 P0：跨平台结果核对（Agent 5）
 
 - 维护：Duet 性能稳定性线程（Agent 4、Agent 5）。版本账本见同目录 [ledger.md](ledger.md)（链接测试会话维护）；两边互相引用，平台细节以本文件为准，各提交的结论以 ledger.md 为准。
+- 第 4 版：2026-12-16 21:02 UTC（台北 12-17 05:02）：加入真机验证包在云端 macOS 15 Apple 芯片的试跑结果（job 153765628645，23 过 4 败 9 未测）；P0-1 macOS Intel 复现作业改为已结束。
 - 第 3 版：2026-12-16 20:50 UTC（台北 12-17 04:50）：按 Agent 7 复核把 Windows 新开终端入口改为“Windows 不适用（有意排除）”；加入 P0-2 本账户和主账户兼容性基准（Debian 13 KVM 虚拟机）；真机验证包已交付；刷新 macOS 作业状态。第 2 版：2026-12-16 19:45 UTC（台北 12-17 03:45），19:50 UTC 补记 Windows Server 2025 性能重跑结果。第 1 版 19:40 UTC。本版刷新了所有引用作业的状态（19:40 到 19:45 UTC 用 GitHub 接口查），加入新的 P0 运行，新增“Windows 11 和 macOS 真机七项”一节（用户 12-17 03:33 补充任务第 4 项）。
-- 当前状态：19:43 UTC 用 `git ls-remote` 查过，claude/r3-noid-identity、claude/r3-lf9-runtime、claude/r3-isolation-cont 都还不在远端。下表全部是**修复前基准**；每收到一个修复提交就加一节，旧提交的结果不沿用。
+- 当前状态：21:00 UTC 再查，claude/r3-noid-identity、claude/r3-lf9-runtime、claude/r3-isolation-cont 仍不在远端。19:43 UTC 用 `git ls-remote` 查过，claude/r3-noid-identity、claude/r3-lf9-runtime、claude/r3-isolation-cont 都还不在远端。下表全部是**修复前基准**；每收到一个修复提交就加一节，旧提交的结果不沿用。
 - 结论档位：🟢 已通过独立复测 · 🟡 模拟通过，等待真机 · 🟠 部分修复，仍有失败 · 🔴 修复验证失败 · ⚪ 尚无有效测试条件。
 - 证据类型：静态（读代码）· 单元（产品自带测试）· 模拟（测试替身、真实内核或真实进程，但不是产品的虚拟机）· 云端（GitHub 托管机器上跑）· 真虚拟机 · 物理设备。云端跑的单元或模拟测试仍然是单元或模拟，不算真机。
 - 规则：Windows Server 不等于 Windows 11；macOS 编译通过不等于运行通过；跳过、零用例、排队中、运行中都不算通过。
@@ -12,7 +13,7 @@
 
 | 问题 | 修复提交 | 结论 | 原因 |
 |---|---|---|---|
-| P0-1 R3-7-NOID | 还没有 | ⚪ 尚无有效测试条件 | 等 Code 的修复提交；修复前基准在 Linux、Windows Server 2025 云端都复现，macOS Intel 还没有结果 |
+| P0-1 R3-7-NOID | 还没有 | ⚪ 尚无有效测试条件 | 等 Code 的修复提交；修复前基准在 Linux、Windows Server 2025、macOS Intel 云端都复现（macOS 新开终端入口的结果因夹具误判无效） |
 | P0-2 R3-LF-9 | 还没有 | ⚪ 尚无有效测试条件 | 等 Code 的修复提交。修复前基准在 d3e6f7f 上复现：会话容器模拟（链接测试会话 247 格矩阵），以及 GitHub 云主机上的 Debian 13 KVM 虚拟机（本账户和主账户兼容性，141 项 135 过 6 败）。另发现修复前就有的正常功能缺陷：主桌面绑定账户后起不来（见下文 P0-2 兼容性一节） |
 
 ## P0-1 R3-7-NOID 修复前基准
@@ -24,7 +25,7 @@
 | 运行 | 产品 | 测试 | 谁的 | 作业和状态 |
 |---|---|---|---|---|
 | [49878426559](https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49878426559) | d3e6f7f5f0eb4d7831a836f415ed587068993f33 | test/r3-pr7-xmod-on-isolation 2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df | #7 测试会话（Agent 1） | windows-2025 153707187161 复现；ubuntu-24.04 153707187618 复现；macos-15-intel 153707187675 失败（19:55 起跑）：新任务入口复现 A、C 两种情形；新开终端入口连对照组也失败，是 Agent 1 已认定并修正的 macOS 临时目录链接夹具误判（见 ledger.md Agent 1 一节），这一入口的 macOS 结果无效 |
-| [49878420915](https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49878420915) | 5e531deb10578b24c197db1633a593fdfacdf45e | test/r3-pr7-stale-login-check bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb | Agent 1 | windows-2025 153707168109 复现（新任务入口）；ubuntu-24.04 153707168190 复现（新任务、新终端两个入口）；macos-15-intel 153707167674 排队 |
+| [49878420915](https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49878420915) | 5e531deb10578b24c197db1633a593fdfacdf45e | test/r3-pr7-stale-login-check bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb | Agent 1 | windows-2025 153707168109 复现（新任务入口）；ubuntu-24.04 153707168190 复现（新任务、新终端两个入口）；macos-15-intel 153707167674 失败（新任务入口复现；新开终端对照组因 Agent 1 已认定的 macOS 临时目录夹具误判，结果无效，见下方 macOS Intel 行） |
 | [49874806615](https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49874806615) | d3e6f7f（1000 种子属性测试） | test/r3-pr7-xmod-on-isolation 9c181ff | Agent 1 | windows-2025 153694423364、ubuntu-24.04 153694423791：同样 20 个种子出现无身份启动；macos-15-intel 153694422877 19:32 开始运行，未完成 |
 | [49874812629](https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49874812629) | 5e531de（1000 种子） | test/r3-pr7-stale-login-check 57e6a78 | Agent 1 | windows-2025 153694442902、ubuntu-24.04 153694443650：同上；macos-15-intel 153694443875 19:33 开始运行，未完成 |
 | [49884973590](https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49884973590) | 5e531de | test/r3-p0-legit-launch cbaf8ed37b6cc54ee79636041e4f17e0e12e7f71 | #5/#14 测试会话（Agent 2） | 3 个作业都失败。按 ledger.md Agent 2 一节：ubuntu-24.04 通过 32、失败 6、跳过 0，6 个失败都是 R3-7-NOID；windows-2022、windows-2025 无效（测试脚本误判临时目录短名），跳过不算通过 |
@@ -100,7 +101,7 @@
 
 ### macOS Apple Silicon
 
-最接近的是 GitHub 云端 macOS 15（Apple 芯片）虚拟机。今天我们排在 Apple 芯片上的性能作业和网络恢复作业一直排队，只有日志占用测试跑完。
+最接近的是 GitHub 云端 macOS 15（Apple 芯片）虚拟机。今天排在 Apple 芯片上的性能作业没跑就被取消；网络恢复、日志占用和真机验证包试跑三项跑完。
 
 | 项目 | 真机 | 最接近的证据 | 那份证据的实际结果 |
 |---|---|---|---|
@@ -109,10 +110,10 @@
 | 文件归属 | 缺真机证据 | 单元 · 同上 job 153644476952 的“Patched networking and shared files”步骤 | 通过；是否覆盖按账户的文件归属没有核对 |
 | 链接归属 | 缺真机证据 | 单元 · browser-login.test.mjs 只在两个 macOS 构建工作流里跑（见 links-files/00-README） | 单账户的登录浏览器测试，没有双账户链接归属 |
 | 休眠唤醒 | 缺真机证据 | 无 | 网络恢复测试 dd174c1（测 56265a5）的 macos-15 job 153613584603 20:10 UTC 跑完：失败，TestR3RelayDroppedDuringRestoreComesBack 和 Linux 上一样漏恢复，随机种子 1 到 4 通过。这是模拟来宾（假 ssh）的断网恢复，不是睡眠 |
-| 后台任务 | 缺真机证据 | 无（性能作业 153635388028 排队） | — |
+| 后台任务 | 缺真机证据 | 模拟 · 云端 macOS 15 Apple 芯片 · d3e6f7f · 真机验证包 22fd6c1 · job 153765628645 | 用替身写入后台进度：另一账户切换、重启、强杀期间常驻账户写入 14 次，失败 0 次。不是真实后台任务，睡眠期间未测 |
 | 日志占用 | 缺真机证据 | 单元 · 云端 macOS 15 Apple 芯片 · 8bf07d9 · 1340e08 · job 153597103169 | 失败：跨日、满额、同日三种活动日志被锁时新日志都丢；控制器能启动，但启动记录没写。占用方式是 chflags uchg（Finder“已锁定”），因为 macOS 上别的进程打开文件不会挡住改名，这是比真实情况更严的模拟 |
-| 数据保留 | 缺真机证据 | 无 | 性能作业 153635388028 没跑就被取消（run 49858106719 20:07 UTC 结束）；安装、升级、回滚测试只在 Windows 上做过。产品 CI 的“Native application updater”步骤通过，是单元测试 |
-| 七项合并（真机验证包云端试跑） | 缺真机证据 | 云端 macOS 15 Apple 芯片 · d3e6f7f · 22fd6c1 · job 153765628645 | 20:42 UTC 仍在排队，无结果 |
+| 数据保留 | 缺真机证据 | 模拟 · 云端 macOS 15 Apple 芯片 · d3e6f7f（升级前 5e531de）· 真机验证包 22fd6c1 · job 153765628645 | 正常重启、强杀、升级（5e531de→d3e6f7f）、回滚后两个账户的值都保留，6/6；睡眠后未测。解压到临时目录，不是真实安装。产品 CI 的“Native application updater”步骤通过，是单元测试 |
+| 七项合并（真机验证包云端试跑） | 缺真机证据 | 云端 macOS 15 Apple 芯片 · d3e6f7f · 22fd6c1 · job 153765628645（run 49894964430） | 23 过 4 败 9 未测。双账户 3/3、文件归属 5/5、后台 3/3、数据保留 6/6 通过；4 项失败全在日志占用：跨日和满额日志被锁时启动失败、占用期间记录写不进，解除后恢复，旧记录保留。d3e6f7f 不含 8bf07d9，是预期的产品问题。窗口归属、链接、虚拟机内上传下载、睡眠 9 项云端未测 |
 
 ### macOS Intel
 
