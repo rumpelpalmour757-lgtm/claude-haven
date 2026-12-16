@@ -115,6 +115,22 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// validateProfileExitPolicy rejects an invalid exit policy before it is
+// persisted: loadBrowserProfiles refuses the whole store when any stored
+// policy is invalid, so accepting one here would lock out every profile,
+// including repairing the offending one through the API.
+func validateProfileExitPolicy(in *browserProfileInput) error {
+	if in.ExitPolicy == nil {
+		return nil
+	}
+	if err := in.ExitPolicy.Validate(); err != nil {
+		return err
+	}
+	normalized := in.ExitPolicy.Normalized()
+	in.ExitPolicy = &normalized
+	return nil
+}
+
 func (s *Server) createBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	var in browserProfileInput
 	if !readJSON(w, r, &in) {
@@ -125,6 +141,10 @@ func (s *Server) createBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			requestError(w, err)
 			return
 		}
+	}
+	if err := validateProfileExitPolicy(&in); err != nil {
+		requestError(w, err)
+		return
 	}
 
 	s.browserProfiles.mu.Lock()
@@ -244,6 +264,10 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			requestError(w, err)
 			return
 		}
+	}
+	if err := validateProfileExitPolicy(&in); err != nil {
+		requestError(w, err)
+		return
 	}
 
 	s.browserProfiles.mu.Lock()

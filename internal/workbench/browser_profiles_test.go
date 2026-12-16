@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -174,5 +175,56 @@ func TestSaveBrowserProfilesFailure(t *testing.T) {
 	s := &Server{profile: filepath.Join(blocker, "nested")}
 	if err := s.saveBrowserProfiles(browserProfileStore{Profiles: []BrowserProfile{validTestProfile(testProfileID, 1)}}); err == nil {
 		t.Fatal("expected save error when profile directory is under a regular file")
+	}
+}
+
+// An invalid exit_policy must be rejected on create/update before it is
+// persisted: once stored, loadBrowserProfiles refuses the whole store and
+// every profile (including repairing this one) becomes inaccessible.
+func TestCreateUpdateBrowserProfileRejectsInvalidExitPolicy(t *testing.T) {
+	dir := t.TempDir()
+	writeProfileStore(t, dir, browserProfileStore{
+		Version:    browserProfilesVersion,
+		NextNumber: 2,
+		Profiles:   []BrowserProfile{validTestProfile(testProfileID, 1)},
+	})
+	s := &Server{profile: dir}
+	invalid := []byte(`{"name":"环境 #1","exit_policy":{"mode":"invalid"}}`)
+
+	rec := httptest.NewRecorder()
+	createReq := httptest.NewRequest(http.MethodPost, "/api/browser-profiles", bytes.NewReader(invalid))
+	createReq.Header.Set("Content-Type", "application/json")
+	s.createBrowserProfile(rec, createReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("create status = %d, want %d; body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/browser-profiles/"+testProfileID, bytes.NewReader(invalid))
+	req.SetPathValue("id", testProfileID)
+	req.Header.Set("Content-Type", "application/json")
+	s.updateBrowserProfile(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("update status = %d, want %d; body=%s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+
+	store, err := s.loadBrowserProfiles()
+	if err != nil || len(store.Profiles) != 1 || store.Profiles[0].ExitPolicy != nil {
+		t.Fatalf("store changed by rejected requests: %+v err=%v", store, err)
+	}
+
+	// A valid policy is accepted and stored normalized.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/browser-profiles/"+testProfileID,
+		bytes.NewReader([]byte(`{"name":"环境 #1","exit_policy":{"mode":"dynamic","scope":"country","country_code":"us"}}`)))
+	req.SetPathValue("id", testProfileID)
+	req.Header.Set("Content-Type", "application/json")
+	s.updateBrowserProfile(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid update status = %d, want %d; body=%s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	store, err = s.loadBrowserProfiles()
+	if err != nil || store.Profiles[0].ExitPolicy == nil || store.Profiles[0].ExitPolicy.CountryCode != "US" {
+		t.Fatalf("valid policy not stored normalized: %+v err=%v", store.Profiles[0].ExitPolicy, err)
 	}
 }

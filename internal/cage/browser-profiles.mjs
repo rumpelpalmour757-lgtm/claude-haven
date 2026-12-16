@@ -222,6 +222,32 @@ export class ProfileBrowser {
         opened_at: entry.openedAt,
       });
     }
+    // A cookie save can fail while closing a profile's last tab, after the
+    // entry has left this.profiles and with no caller left to report to
+    // (the targetDestroyed handler discards the rejection). Surface those
+    // failures as error-only records so lost login state is visible
+    // without reopening the profile.
+    for (const [id, error] of this.cookieSaveErrors) {
+      if (this.profiles.has(id)) continue;
+      items.push({
+        id,
+        running: false,
+        tab_count: 0,
+        tab_ids: [],
+        active_tab_id: "",
+        active_url: "",
+        route_id: "",
+        timezone: "",
+        language: "",
+        cookie_count: 0,
+        cookie_save_error: error,
+        dropped_partitioned_cookies: 0,
+        downloads_isolated: undefined,
+        downloads_denied: false,
+        webrtc_policy: "",
+        opened_at: "",
+      });
+    }
     return items;
   }
 

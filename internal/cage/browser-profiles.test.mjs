@@ -211,6 +211,13 @@ test("ProfileBrowser surfaces cookie save and wipe failures and unisolated downl
     ]);
     await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
     assert.equal(browser.cookieSaveErrors.has(PROFILE_A), true);
+    // The profile is closed and untracked, but list() must still surface
+    // the save failure (e.g. last tab closed by the user, rejection
+    // discarded by the targetDestroyed handler) without reopening it.
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    const errorOnly = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.equal(errorOnly?.running, false);
+    assert.match(errorOnly?.cookie_save_error || "", /Cookie 保存失败/);
     assert.equal(entry.droppedPartitionedCookies, 1);
 
     // Wipe failure must throw instead of reporting a successful rotation.
