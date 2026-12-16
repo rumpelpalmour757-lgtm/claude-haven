@@ -21,7 +21,7 @@ async function linuxSnapshot() {
       const stat = await readFile(`/proc/${name}/stat`, 'utf8');
       const r = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
       // Fields after "pid (comm) ": state=0 ppid=1 ... utime=11 stime=12 ... starttime=19 vsize=20 rss=21
-      const p = { pid: Number(name), ppid: Number(r[1]), cpuMs: ((Number(r[11]) + Number(r[12])) * 1000) / clockTicks, rssKB: Number(r[21]) * pageKB, start: r[19], exited: false };
+      const p = { pid: Number(name), ppid: Number(r[1]), cpuMs: ((Number(r[11]) + Number(r[12])) * 1000) / clockTicks, rssKB: Number(r[21]) * pageKB, start: r[19], created: Number(r[19]) || 0, exited: false };
       p.key = `${p.pid}:${p.start}`;
       p.name = stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')'));
       try { p.path = await readlink(`/proc/${name}/exe`); } catch { p.path = ''; }
@@ -58,7 +58,7 @@ function macSnapshot() {
         const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\d+\s+\S+\s+\d+)\s+(.*)$/);
         if (!m) continue;
         const path = m[6];
-        out.push({ pid: Number(m[1]), ppid: Number(m[2]), rssKB: Number(m[3]), cpuMs: macCPU(m[4]), key: `${m[1]}:${m[5]}`, path, name: basename(path), exited: false });
+        out.push({ pid: Number(m[1]), ppid: Number(m[2]), rssKB: Number(m[3]), cpuMs: macCPU(m[4]), key: `${m[1]}:${m[5]}`, created: Date.parse(m[5]) || 0, path, name: basename(path), exited: false });
       }
       resolve(out);
     });
@@ -77,7 +77,7 @@ class WindowsHelper {
   async snapshot() {
     const line = await new Promise((r) => { this.queue.push(r); this.child.stdin.write('s\n'); });
     const rows = JSON.parse(line);
-    return rows.map(([pid, ppid, name, path, created, cpuMs, rssKB, peakKB, privKB, handles, threads, exited]) => ({ key: `${pid}:${created}`, pid, ppid, name, path, cpuMs: cpuMs < 0 ? null : cpuMs, rssKB, peakKB, privKB, handles, threads, exited: exited === 1 }));
+    return rows.map(([pid, ppid, name, path, created, cpuMs, rssKB, peakKB, privKB, handles, threads, exited]) => ({ key: `${pid}:${created}`, created: Number(created) || 0, pid, ppid, name, path, cpuMs: cpuMs < 0 ? null : cpuMs, rssKB, peakKB, privKB, handles, threads, exited: exited === 1 }));
   }
   async command(text) {
     const line = await new Promise((r) => { this.queue.push(r); this.child.stdin.write(text + '\n'); });
@@ -113,6 +113,11 @@ const lower = (s) => (process.platform === 'win32' || process.platform === 'darw
 // of `prefixes`, every descendant of `roots` (pids the harness spawned), and
 // every descendant of a tracked process. Processes listed in `exclude` (keys)
 // are ignored, so a long-running peer (A in an A/B test) can be left out.
+// True when parent was created no later than child (both times known).
+function bornBefore(parent, child) {
+  return parent.created > 0 && child.created > 0 && parent.created <= child.created;
+}
+
 export class Tracker {
   constructor(sampler, { prefixes = [], roots = [], intervalMs = 200, detail = true } = {}) {
     this.sampler = sampler;
@@ -137,10 +142,14 @@ export class Tracker {
     // Descendants: walk parents until a tracked ancestor is found.
     for (const p of list) {
       if (tracked.has(p.key) || this.exclude.has(p.key)) continue;
-      let q = byPid.get(p.ppid), hops = 0;
+      // A process id can be reused: on Windows csrss.exe and wininit.exe keep
+      // the id of a parent that exited at boot, and a later process of ours can
+      // get that id. Only follow a parent created no later than its child.
+      let child = p, q = byPid.get(p.ppid), hops = 0;
       while (q && hops++ < 32) {
+        if (!bornBefore(q, child)) break;
         if (tracked.has(q.key) || this.roots.has(q.pid)) { tracked.add(p.key); break; }
-        q = byPid.get(q.ppid);
+        child = q; q = byPid.get(q.ppid);
       }
     }
     let concurrent = 0;

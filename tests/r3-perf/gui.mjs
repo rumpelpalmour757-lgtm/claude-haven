@@ -126,7 +126,7 @@ async function winGuiAb(sampler) {
     const steadyKeys = await keysOf(sampler, [window.pid, steadyPids.gateway, steadyPids.workload].filter(Boolean));
     let stop = false; let chain = Promise.resolve();
     const exclusive = (fn) => { const r = chain.then(fn, fn); chain = r.catch(() => {}); return r; };
-    const writer = (async () => { let n = 0; while (!stop) { await exclusive(async () => { const w = await steady.writeProgress(`bg-${++n}`).catch((e) => ({ ok: false, status: e.message })); writes++; if (w.ok) last = w.value; else { writeFails++; await violate('steady-progress-write', `${steady.label} ${w.status}`); } }); await sleep(1500); } })();
+    const writer = (async () => { let n = 0; while (!stop) { await exclusive(async () => { const w = await steady.writeProgress(`bg-${++n}`).catch((e) => ({ ok: false, status: e.message })); writes++; if (w.ok) last = w.value; else { writeFails++; await violate('steady-progress-write', `${steady.label} ${w.status}${w.reason ? ' ' + w.reason : ''}`); } }); await sleep(1500); } })();
     const check = (context) => exclusive(async () => {
       const w = await sampler.window(window.pid);
       if (!w?.alive || !w.window || !w.responding) await violate('steady-window', `${steady.label} window after ${context}: alive=${w?.alive} window=${w?.window} responding=${w?.responding}`);

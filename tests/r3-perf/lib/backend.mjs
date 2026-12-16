@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { now, sleep, digest, fail } from './util.mjs';
+import { now, sleep, digest, fail, sanitize } from './util.mjs';
 
 export function newPassword() { return 'Fx-' + randomBytes(18).toString('base64url'); }
 
@@ -206,7 +206,10 @@ export class Profile {
   async writeProgress(n) {
     const value = `https://example.org/${encodeURIComponent(this.label)}/progress/${n}`;
     const r = await this.request('agent/settings', { patch: { browser_home_url: value } }, { raw: true });
-    return { status: r.status, ok: r.status === 200 && r.data?.browser_home_url === value, value, ms: r.ms };
+    const ok = r.status === 200 && r.data?.browser_home_url === value;
+    // Why a write was refused, so a failure can be told apart from a conflict.
+    const reason = ok ? undefined : sanitize(String(r.data?.error ?? r.data?.message ?? (r.status === 200 ? 'value not stored' : ''))).slice(0, 200);
+    return { status: r.status, ok, value, ms: r.ms, reason };
   }
 
   async readProgress() {

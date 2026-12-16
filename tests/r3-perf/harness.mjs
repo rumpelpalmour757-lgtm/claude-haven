@@ -110,7 +110,7 @@ async function ab(sampler) {
         await exclusive(async () => {
           const w = await steady.writeProgress(`bg-${n}`).catch((e) => ({ ok: false, status: e.message }));
           writes++;
-          if (!w.ok) { writeFails++; await violate('steady-progress-write', `${steady.label} write ${n} -> ${w.status} during ${ops.at(-1)?.op ?? 'setup'}`); }
+          if (!w.ok) { writeFails++; await violate('steady-progress-write', `${steady.label} write ${n} -> ${w.status}${w.reason ? ' ' + w.reason : ''} during ${ops.at(-1)?.op ?? 'setup'}`); }
           else last.set(steady, w.value);
         });
         await sleep(1500);
@@ -157,7 +157,7 @@ async function ab(sampler) {
       opIndex++; ops.push({ s, op });
       try {
         if (op === 'crossCookie') await crossCookies(`switch ${s}`);
-        if (op === 'activeWrite') { const w = await active.writeProgress(`fg-${s}-${e}`); if (w.ok) last.set(active, w.value); else await violate('active-write', `${active.label} ${w.status}`); }
+        if (op === 'activeWrite') { const w = await active.writeProgress(`fg-${s}-${e}`); if (w.ok) last.set(active, w.value); else await violate('active-write', `${active.label} ${w.status}${w.reason ? ' ' + w.reason : ''}`); }
         if (op === 'wrongUnlock') {
           await active.lock(); const t = now(); const res = await active.unlock('wrong-' + s); timings.wrongUnlock.push(now() - t);
           if (res.status === 200) await violate('wrong-password-accepted', `${active.label}`);
