@@ -68,6 +68,18 @@ export const visibleRecovery = (state, recovery, account) =>
     ? recovery
     : null;
 
+// Identifies the account/session that currently owns the lock or recovery form.
+// Routine refreshes for the same locked account (including a 423 re-check that
+// returns the same binding) keep the same scope so active typing survives.
+// Switching accounts, toggling between setup and unlock, or losing the session
+// (401/logout/unlock) changes the scope so form inputs and recovery mode clear.
+export const accountFormScope = (state, account) => {
+  if (!account || account.unlocked) return null;
+  const binding = typeof account.device_binding === "string" ? account.device_binding : "";
+  const mode = account.trusted_local ? "trusted" : account.exists ? "existing" : "new";
+  return `${state.epoch}:${binding}:${mode}`;
+};
+
 // A notice that a key result went stale is shown only to the account it
 // belongs to. It never holds the key.
 export const visibleMissedRecovery = (missed, account) =>
@@ -180,11 +192,19 @@ export function createAccountController({
       return value;
     } catch (e) {
       if (applicable()) {
-        if (e.status === 401 || e.status === 423) {
+        if (e.status === 401) {
           if (observeStatus(state, null)) invalidate();
           setAccount(null);
           setRecovery(null);
           setDeviceCheck(null);
+        } else if (e.status === 423) {
+          if (state.unlocked) {
+            state.unlocked = false;
+            state.epoch += 1;
+            invalidate();
+          }
+          setDeviceCheck(null);
+          setAccount(lockedView);
         }
         setError(e.message);
       }

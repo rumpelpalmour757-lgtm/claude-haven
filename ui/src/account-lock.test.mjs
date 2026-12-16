@@ -343,3 +343,62 @@ test("the lock and logout notices are translated in every catalog", () => {
     }
   }
 });
+
+test("accountFormScope stays stable across same-account refreshes and changes on account switch or session end", async () => {
+  const view = provider(null);
+  const lockedA = { exists: true, unlocked: false, device_binding: "binding-a", recovery_ready: true, username: "" };
+  const lockedB = { exists: true, unlocked: false, device_binding: "binding-b", recovery_ready: true, username: "" };
+
+  const first = view.refresh();
+  view.next("/account").resolve(lockedA);
+  await first;
+  const scopeA = accountState.accountFormScope(view.state, view.account);
+  assert.ok(scopeA);
+
+  // Routine refresh of the same locked account preserves the form scope.
+  const same = view.refresh();
+  view.next("/account").resolve({ ...lockedA });
+  await same;
+  assert.equal(accountState.accountFormScope(view.state, view.account), scopeA);
+
+  // Switching to account B changes the form scope immediately.
+  const switched = view.refresh();
+  view.next("/account").resolve(lockedB);
+  await switched;
+  const scopeB = accountState.accountFormScope(view.state, view.account);
+  assert.ok(scopeB);
+  assert.notEqual(scopeB, scopeA);
+
+  // Switching back to A starts a new epoch, so stale A state can never be resurrected.
+  const backToA = view.refresh();
+  view.next("/account").resolve(lockedA);
+  await backToA;
+  const scopeA2 = accountState.accountFormScope(view.state, view.account);
+  assert.ok(scopeA2);
+  assert.notEqual(scopeA2, scopeA);
+  assert.notEqual(scopeA2, scopeB);
+});
+
+test("refresh treats 401 as session end and 423 as locked account without conflating them", async () => {
+  const lockedA = { exists: true, unlocked: false, device_binding: "binding-a", recovery_ready: true, username: "" };
+  const view = provider(null);
+  const init = view.refresh();
+  view.next("/account").resolve(lockedA);
+  await init;
+  const scopeBefore = accountState.accountFormScope(view.state, view.account);
+
+  // A 423 on an already-locked account keeps its locked view and form scope.
+  const lockedRead = view.refresh();
+  view.next("/account").reject(Object.assign(new Error("账户已锁定"), { status: 423 }));
+  await assert.rejects(lockedRead, /账户已锁定/);
+  assert.equal(view.account?.device_binding, "binding-a");
+  assert.equal(view.account?.unlocked, false);
+  assert.equal(accountState.accountFormScope(view.state, view.account), scopeBefore);
+
+  // A 401 ends the session, clears account to null, and invalidates the form scope.
+  const expiredRead = view.refresh();
+  view.next("/account").reject(Object.assign(new Error("会话已失效"), { status: 401 }));
+  await assert.rejects(expiredRead, /会话已失效/);
+  assert.equal(view.account, null);
+  assert.equal(accountState.accountFormScope(view.state, view.account), null);
+});
