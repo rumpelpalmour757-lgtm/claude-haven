@@ -43,10 +43,14 @@ redact() { sed -E 's/[0-9A-Fa-f]{32,}/<hex>/g; s/\b[0-9A-Fa-f]{8}\b/<hex8>/g; s/
 # redacted, kept in out/ and summarised for the result line.
 start_why() { # who
   local u; u=$(unit "$1")
-  { journalctl -u "$u.service" -n 80 --no-pager -o cat 2>&1
+  # The units log to the "services" journal namespace (LogNamespace=), so
+  # the script's own messages are only seen with --namespace. Runs 49888669488
+  # and 49890367627 showed systemd's own lines only for T17.
+  { journalctl -u "$u.service" -n 30 --no-pager -o cat 2>&1
+    echo "== namespace services"; journalctl --namespace=services -u "$u.service" -n 80 --no-pager -o cat 2>&1
     echo "== unit as started (comments dropped)"; systemctl cat "$u.service" 2>&1 | grep -v '^#'; } | redact > "$O/journal-$u.log"
   printf '%s // journal: %s' "$(tail -c 240 "$O/start-$1.log" | redact)" \
-    "$(grep -Ei 'error|fail|denied|exit|status=|未|无法|not ' "$O/journal-$u.log" | tail -n 6 | tr '\n' ' ' | cut -c1-330)"
+    "$(sed -n '/^== namespace services/,/^== unit as started/p' "$O/journal-$u.log" | grep -v '^==' | tail -n 8 | tr '\n' ' ' | cut -c1-360)"
 }
 # A command to the Desktop's test double; prints its JSON result.
 dbl() { # who action [argjson] [timeout]
