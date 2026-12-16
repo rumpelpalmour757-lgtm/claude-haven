@@ -64,6 +64,10 @@ class SubscriptionStatusTimeout(SubscriptionStatusError):
     pass
 
 
+class SubscriptionStatusOtherLogin(SubscriptionStatusError):
+    """A clear status reply naming a login that is not a claude.ai subscription."""
+
+
 class ClaudeCLINotInstalled(ValueError):
     pass
 
@@ -132,6 +136,8 @@ def identity(binary, env, cwd, settings=(), timeout=10, pass_fds=(), *, desktop=
     if not ok:
         # A different provider or an ambiguous reply is not a clean logout.
         if desktop and not (result.returncode == 1 and data.get("loggedIn") is False):
+            if result.returncode == 0 and data.get("loggedIn") is True:
+                raise SubscriptionStatusOtherLogin("Desktop login is not a subscription")
             raise SubscriptionStatusError("Unverified desktop login")
         return {"logged_in": False}
     return {"logged_in": True, "email": data.get("email"), "organization": data.get("orgId") or data.get("orgName"),
@@ -161,21 +167,37 @@ def requests_login(args):
     return "auth" in words and "login" in words[words.index("auth") + 1:]
 
 
-def login_belongs_to(binary, env, expected):
-    """Whether the profile's stored login is the expected one or none at all.
+LOGIN_OWNER, LOGIN_OTHER, LOGIN_TIMEOUT, LOGIN_UNREADABLE = "owner", "other", "timeout", "unreadable"
+
+
+def login_holder(binary, env, expected):
+    """Who holds the profile's stored login after `auth login`.
 
     Read from the home folder without project settings, as snapshot mode does:
     a project may override authentication and hide the profile's own login.
-    An answer that stays unclear after a second try counts as a foreign login.
+
+    LOGIN_OWNER: the expected identity, or no login at all.
+    LOGIN_OTHER: a clear reply naming a different login.
+    LOGIN_TIMEOUT / LOGIN_UNREADABLE: still unclear after a second try. This
+    is not proof of another person: a slow or broken status command must not
+    sign the owner out, so the caller keeps the login and stops instead.
     """
     for attempt in range(2):
         try:
             found = identity(binary, env, Path.home(), desktop=True)
             break
-        except SubscriptionStatusError:
+        except SubscriptionStatusOtherLogin:
+            return LOGIN_OTHER
+        except SubscriptionStatusError as error:
+            unclear = LOGIN_TIMEOUT if isinstance(error, SubscriptionStatusTimeout) else LOGIN_UNREADABLE
             if attempt:
-                return False
-    return not found.get("logged_in") or subject(found) == expected
+                return unclear
+    if not found.get("logged_in"):
+        return LOGIN_OWNER
+    if not found.get("email"):
+        # Logged in, but with nothing to compare against the owner.
+        return LOGIN_UNREADABLE
+    return LOGIN_OWNER if subject(found) == expected else LOGIN_OTHER
 
 
 def recover_login(binary, target, source_id, expected, *, archive=False):
@@ -2913,8 +2935,14 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
                 code = subprocess.call([_runtime["path"](binary), *rest], env=env, pass_fds=pass_fds)
             except KeyboardInterrupt:
                 code = 130
-            if login_belongs_to(binary, env, expected):
+            holder = login_holder(binary, env, expected)
+            if holder == LOGIN_OWNER:
                 return code
+            if holder in (LOGIN_TIMEOUT, LOGIN_UNREADABLE):
+                reason = "读取登录状态超时" if holder == LOGIN_TIMEOUT else "登录状态无法读取"
+                print(f"{reason}，暂时无法确认刚才登录的账号是否属于此环境。现有登录信息已保留，没有自动退出；确认之前此环境不能继续使用。"
+                      "请稍后重新打开此环境再试；如果登录的不是此环境原来的账号，请运行 claude auth logout 后用原来的账号登录。", file=sys.stderr)
+                return 1
             try:
                 subprocess.run([_runtime["path"](binary), "auth", "logout"], env=env, timeout=60, cwd=Path.home(),
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

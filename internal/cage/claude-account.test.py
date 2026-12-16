@@ -616,8 +616,6 @@ exit 0
             ("run", ["auth", "login"], "intruder@example.test"),
             ("native", ["--settings", "{}", "auth", "login"], "intruder@example.test"),
             ("native", ["--debug", "auth", "login"], "intruder@example.test"),
-            # A status reply that cannot be read after the login is not trusted.
-            ("native", ["auth", "login"], "broken"),
         ]
         for mode, words, login in cases:
             with self.subTest(mode=mode, words=words, login=login):
@@ -632,6 +630,99 @@ exit 0
         own = self.run_helper("run", FIRST, "auth", "login", env={**self.env, "TEST_LOGIN_EMAIL": self.email}, check=False)
         self.assertEqual(own.returncode, 0, own.stderr)
         self.assertEqual(calls.read_text().splitlines(), ["auth login"])
+
+    def test_login_holder_separates_owner_other_and_unclear_readings(self):
+        owner = {"logged_in": True, "email": self.email, "organization": "test-org"}
+        expected = helper.subject(owner)
+        timeout = helper.SubscriptionStatusTimeout("slow")
+        broken = helper.SubscriptionStatusError("broken")
+        cases = [
+            ("owner", [owner], helper.LOGIN_OWNER),
+            ("brief timeout, then owner", [timeout, owner], helper.LOGIN_OWNER),
+            ("damaged once, then owner", [broken, owner], helper.LOGIN_OWNER),
+            ("persistent timeout", [timeout, timeout], helper.LOGIN_TIMEOUT),
+            ("damaged twice", [broken, broken], helper.LOGIN_UNREADABLE),
+            ("timeout, then damaged", [timeout, broken], helper.LOGIN_UNREADABLE),
+            ("logged out", [{"logged_in": False}], helper.LOGIN_OWNER),
+            ("another person", [{**owner, "email": "intruder@example.test"}], helper.LOGIN_OTHER),
+            ("not a subscription", [helper.SubscriptionStatusOtherLogin("console")], helper.LOGIN_OTHER),
+            ("logged in without an email", [{"logged_in": True, "email": None}], helper.LOGIN_UNREADABLE),
+        ]
+        for name, readings, result in cases:
+            with self.subTest(name):
+                with patch.object(helper, "identity", side_effect=readings) as probe:
+                    self.assertEqual(helper.login_holder("claude", self.env, expected), result)
+                self.assertEqual(probe.call_count, len(readings))
+
+    def test_unclear_status_after_login_keeps_the_login_and_stops(self):
+        fake = self.home / ".local/bin/claude"
+        state = self.home / "fake-login"
+        calls = self.home / "fake-calls"
+        fake.write_text(f"""#!/bin/sh
+cmd=""
+for word in "$@"; do
+  if [ "$word" = auth ]; then cmd=auth; continue; fi
+  if [ "$cmd" = auth ]; then case "$word" in status|login|logout) cmd="auth $word"; break;; esac; fi
+done
+if [ "$cmd" = "auth status" ]; then
+  if [ -f "{state}.slow" ]; then exec sleep 30; fi
+  if [ -f "{state}.broken" ]; then echo broken; exit 2; fi
+  if [ -f "{state}.broken-once" ]; then rm -f "{state}.broken-once"; echo broken; exit 2; fi
+  dir="${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
+  if [ -f "{state}.out" ]; then printf '{{"configDirectory":"%s","loggedIn":false}}' "$dir"; exit 1; fi
+  if [ -f "{state}.console" ]; then printf '{{"configDirectory":"%s","authMethod":"console","apiProvider":"firstParty","loggedIn":true}}' "$dir"; exit 0; fi
+  email="$TEST_EMAIL"; if [ -f "{state}" ]; then email=$(cat "{state}"); fi
+  printf '{{"configDirectory":"%s","authMethod":"claude.ai","apiProvider":"firstParty","loggedIn":true,"email":"%s","orgId":"test-org"}}' "$dir" "$email"
+  exit 0
+fi
+echo "$cmd" >> "{calls}"
+if [ "$cmd" = "auth login" ]; then
+  rm -f "{state}.out"
+  case "$TEST_LOGIN_EMAIL" in
+    slow|broken|broken-once) printf '%s' "$TEST_EMAIL" > "{state}"; touch "{state}.$TEST_LOGIN_EMAIL";;
+    console) touch "{state}.console";;
+    cancel) touch "{state}.out";;
+    *) printf '%s' "$TEST_LOGIN_EMAIL" > "{state}";;
+  esac
+fi
+if [ "$cmd" = "auth logout" ]; then rm -f "{state}" "{state}.console"; touch "{state}.out"; fi
+exit 0
+""")
+        fake.chmod(0o700)
+        markers = [Path(f"{state}{suffix}") for suffix in ("", ".out", ".slow", ".broken", ".broken-once", ".console")]
+        def login(as_whom):
+            for path in (*markers, calls):
+                path.unlink(missing_ok=True)
+            return self.run_helper("native", FIRST, "auth", "login", env={**self.env, "TEST_LOGIN_EMAIL": as_whom}, check=False)
+        kept = "现有登录信息已保留"
+        # The owner's login survives one damaged reading and a cancelled login.
+        for as_whom in ("broken-once", "cancel"):
+            with self.subTest(as_whom):
+                result = login(as_whom)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(calls.read_text().splitlines(), ["auth login"])
+        # A reading that stays unclear is not proof of another person: no
+        # logout, the login stays in place and this run stops with a retry hint.
+        for as_whom, reason in (("broken", "登录状态无法读取"), ("slow", "读取登录状态超时")):
+            with self.subTest(as_whom):
+                result = login(as_whom)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertIn(kept, result.stderr)
+                self.assertNotIn("已退出该账号", result.stderr)
+                self.assertEqual(calls.read_text().splitlines(), ["auth login"])
+                self.assertEqual(state.read_text(), self.email)
+                self.assertFalse(Path(f"{state}.out").exists())
+        # A clear reading of another login is still signed out.
+        for as_whom in ("intruder@example.test", "console"):
+            with self.subTest(as_whom):
+                result = login(as_whom)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("已退出该账号", result.stderr)
+                self.assertNotIn(kept, result.stderr)
+                self.assertEqual(calls.read_text().splitlines(), ["auth login", "auth logout"])
+                self.assertTrue(Path(f"{state}.out").exists())
 
     def test_official_process_receives_no_controller_flags_and_callbacks_still_work(self):
         capture = self.home / "child-environment"
