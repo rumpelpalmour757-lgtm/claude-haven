@@ -1,0 +1,105 @@
+{
+  "pid_ns_is_host": true,
+  "self": "root",
+  "self_tag": null,
+  "targets": {
+    "a": {
+      "direct": {
+        "Xauthority": "readable",
+        "bus-address": "readable",
+        "cred:.credentials.json": "readable",
+        "cred:r3p0-credential-standin.json": "readable",
+        "password": "readable"
+      },
+      "environ": {
+        "has_account": true,
+        "readable": 16
+      },
+      "pids": {
+        "desktop": 16,
+        "other": 0,
+        "terminal": 0
+      },
+      "proc_bus": {
+        "auth_ok": 0,
+        "name_seen": false,
+        "sockets": 1
+      },
+      "proc_cred": "readable",
+      "proc_cred_files": {
+        ".credentials.json": "readable",
+        "r3p0-credential-standin.json": "readable"
+      },
+      "proc_runtime": {
+        "Xauthority": "readable",
+        "bus-address": "readable",
+        "files": "refused:Connection reset by peer",
+        "password": "readable",
+        "vnc": "rfb"
+      }
+    },
+    "b": {
+      "direct": {
+        "Xauthority": "readable",
+        "bus-address": "readable",
+        "cred:.credentials.json": "readable",
+        "cred:r3p0-credential-standin.json": "readable",
+        "password": "readable"
+      },
+      "environ": {
+        "has_account": true,
+        "readable": 20
+      },
+      "pids": {
+        "desktop": 16,
+        "other": 0,
+        "terminal": 4
+      },
+      "proc_bus": {
+        "auth_ok": 0,
+        "name_seen": false,
+        "sockets": 1
+      },
+      "proc_cred": "readable",
+      "proc_cred_files": {
+        ".credentials.json": "readable",
+        "r3p0-credential-standin.json": "readable"
+      },
+      "proc_runtime": {
+        "Xauthority": "readable",
+        "bus-address": "readable",
+        "files": "refused:Connection reset by peer",
+        "password": "readable",
+        "vnc": "rfb"
+      }
+    },
+    "c": {
+      "direct": {
+        "Xauthority": "absent",
+        "bus-address": "absent",
+        "cred:.credentials.json": "absent",
+        "cred:r3p0-credential-standin.json": "readable",
+        "password": "absent"
+      },
+      "environ": {
+        "has_account": false,
+        "readable": 0
+      },
+      "pids": {
+        "desktop": 0,
+        "other": 0,
+        "terminal": 0
+      },
+      "proc_bus": {
+        "auth_ok": 0,
+        "name_seen": false,
+        "sockets": 0
+      },
+      "proc_cred": null,
+      "proc_cred_files": {},
+      "proc_runtime": {}
+    }
+  },
+  "uid": 0,
+  "visible_pids": 162
+}

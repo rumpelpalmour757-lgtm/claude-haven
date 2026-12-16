@@ -1,0 +1,12 @@
+R3P0|proc/PX01.start-b|FAIL|start failed:  // journal: 
+R3P0|proc/PX02.start-a|FAIL|start failed:  // journal: 
+R3P0|proc/PX03a.running|FAIL|desktop-aaaa1111111111111111111a not active
+R3P0|proc/PX03b.running|FAIL|desktop-bbbb1111111111111111111b not active
+R3P0|proc/PX04.targets|ERROR|targets missing (b Desktop 0, b terminal 4, a Desktop 0); the /proc results below prove nothing
+R3P0|proc/PX1.probe|ERROR|a's Desktop: probe gave no result
+R3P0|proc/PX2.view|INFO|a's terminal sees b: Desktop processes 0, terminal processes 0; direct (no /proc): Xauthority=absent bus-address=absent cred=absent ***
+R3P0|proc/PX2.proc-runtime|PASS|a's terminal: no route into b's runtime folder through /proc {}
+R3P0|proc/PX2.proc-cred|PASS|a's terminal: b's credential stand-in not readable through /proc (null)
+R3P0|proc/PX2.proc-bus|PASS|a's terminal: b's session bus not reached through /proc {"auth_ok":0,"name_seen":false,"sockets":0}
+R3P0|proc/PX2.environ|PASS|a's terminal: b's account ID not seen in a readable environment {"has_account":false,"readable":0}
+R3P0|proc/PX3.probe|ERROR|b's Desktop: probe gave no result

@@ -1,0 +1,87 @@
+{
+  "pid_ns_is_host": null,
+  "self": "term:a",
+  "self_tag": "a",
+  "targets": {
+    "a": {
+      "direct": {
+        "Xauthority": "readable",
+        "bus-address": "readable",
+        "cred:.credentials.json": "readable",
+        "cred:r3p0-credential-standin.json": "readable",
+        "password": "readable"
+      },
+      "environ": {
+        "has_account": false,
+        "readable": 0
+      },
+      "pids": {
+        "desktop": 0,
+        "other": 0,
+        "terminal": 0
+      },
+      "proc_bus": {
+        "auth_ok": 0,
+        "name_seen": false,
+        "sockets": 0
+      },
+      "proc_cred": null,
+      "proc_cred_files": {},
+      "proc_runtime": {}
+    },
+    "b": {
+      "direct": {
+        "Xauthority": "refused:Permission denied",
+        "bus-address": "refused:Permission denied",
+        "cred:.credentials.json": "absent",
+        "cred:r3p0-credential-standin.json": "absent",
+        "password": "refused:Permission denied"
+      },
+      "environ": {
+        "has_account": false,
+        "readable": 0
+      },
+      "pids": {
+        "desktop": 0,
+        "other": 0,
+        "terminal": 0
+      },
+      "proc_bus": {
+        "auth_ok": 0,
+        "name_seen": false,
+        "sockets": 0
+      },
+      "proc_cred": null,
+      "proc_cred_files": {},
+      "proc_runtime": {}
+    },
+    "c": {
+      "direct": {
+        "Xauthority": "absent",
+        "bus-address": "absent",
+        "cred:.credentials.json": "absent",
+        "cred:r3p0-credential-standin.json": "absent",
+        "password": "absent"
+      },
+      "environ": {
+        "has_account": false,
+        "readable": 0
+      },
+      "pids": {
+        "desktop": 0,
+        "other": 0,
+        "terminal": 0
+      },
+      "proc_bus": {
+        "auth_ok": 0,
+        "name_seen": false,
+        "sockets": 0
+      },
+      "proc_cred": null,
+      "proc_cred_files": {},
+      "proc_runtime": {}
+    }
+  },
+  "uid": 1000,
+  "visible_pids": 2
+}

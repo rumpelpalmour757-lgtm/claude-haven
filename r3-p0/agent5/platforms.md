@@ -1,9 +1,10 @@
 # Haven VM 第三轮双 P0：跨平台结果核对（Agent 5）
 
 - 维护：Duet 性能稳定性线程（Agent 4、Agent 5）。版本账本见同目录 [ledger.md](ledger.md)（链接测试会话维护）；两边互相引用，平台细节以本文件为准，各提交的结论以 ledger.md 为准。
+- 第 5 版：2026-12-16 21:20 UTC（台北 12-17 05:20）：加入 R3-LF9-PROC 在真 systemd（Debian 13 KVM 虚拟机）上的确认结果（d3e6f7f，运行 49905177560：成立，8 项失败）；记一次测试脚本错误及修正前后对照。
 - 第 4 版：2026-12-16 21:02 UTC（台北 12-17 05:02）：加入真机验证包在云端 macOS 15 Apple 芯片的试跑结果（job 153765628645，23 过 4 败 9 未测）；P0-1 macOS Intel 复现作业改为已结束。
 - 第 3 版：2026-12-16 20:50 UTC（台北 12-17 04:50）：按 Agent 7 复核把 Windows 新开终端入口改为“Windows 不适用（有意排除）”；加入 P0-2 本账户和主账户兼容性基准（Debian 13 KVM 虚拟机）；真机验证包已交付；刷新 macOS 作业状态。第 2 版：2026-12-16 19:45 UTC（台北 12-17 03:45），19:50 UTC 补记 Windows Server 2025 性能重跑结果。第 1 版 19:40 UTC。本版刷新了所有引用作业的状态（19:40 到 19:45 UTC 用 GitHub 接口查），加入新的 P0 运行，新增“Windows 11 和 macOS 真机七项”一节（用户 12-17 03:33 补充任务第 4 项）。
-- 当前状态：21:00 UTC 再查，claude/r3-noid-identity、claude/r3-lf9-runtime、claude/r3-isolation-cont 仍不在远端。19:43 UTC 用 `git ls-remote` 查过，claude/r3-noid-identity、claude/r3-lf9-runtime、claude/r3-isolation-cont 都还不在远端。下表全部是**修复前基准**；每收到一个修复提交就加一节，旧提交的结果不沿用。
+- 当前状态：21:08 UTC 再查，Code 的修复分支仍不在远端。21:00 UTC 再查，claude/r3-noid-identity、claude/r3-lf9-runtime、claude/r3-isolation-cont 仍不在远端。19:43 UTC 用 `git ls-remote` 查过，claude/r3-noid-identity、claude/r3-lf9-runtime、claude/r3-isolation-cont 都还不在远端。下表全部是**修复前基准**；每收到一个修复提交就加一节，旧提交的结果不沿用。
 - 结论档位：🟢 已通过独立复测 · 🟡 模拟通过，等待真机 · 🟠 部分修复，仍有失败 · 🔴 修复验证失败 · ⚪ 尚无有效测试条件。
 - 证据类型：静态（读代码）· 单元（产品自带测试）· 模拟（测试替身、真实内核或真实进程，但不是产品的虚拟机）· 云端（GitHub 托管机器上跑）· 真虚拟机 · 物理设备。云端跑的单元或模拟测试仍然是单元或模拟，不算真机。
 - 规则：Windows Server 不等于 Windows 11；macOS 编译通过不等于运行通过；跳过、零用例、排队中、运行中都不算通过。
@@ -59,6 +60,8 @@
 | Windows Server 2022 / 2025 | 客体端问题，与主机系统无关；主机经虚拟机运行同一客体端 | 产品 CI windows 作业通过（不涉及客体端隔离） | 未测 | 未测 | 未测：GitHub Windows 机器上没有起来宾虚拟机 | 无设备 |
 | Windows 11 | 同上 | — | 未测 | 云端没有 Windows 11 | 未测 | 无设备，缺 Windows 11 真机 |
 | macOS Apple Silicon / Intel | 同上 | 产品 CI macos、macos-intel checks 通过（不涉及客体端隔离） | 未测 | 未测 | 未测 | 无设备 |
+
+**R3-LF9-PROC 真 systemd 确认（Debian 虚拟机行“真虚拟机”一格的补充）**：产品 d3e6f7f5f0eb4d7831a836f415ed587068993f33，测试 test/r3-p0-proc @ ae7453819c7c3666b7f1eff7ac4f832c0798f4b3，运行 [49905177560](https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49905177560)（job 153802875471），Debian 13.8、systemd 257，真虚拟机（KVM）跑在 GitHub 云主机上。**成立**：a、b 两个桌面互相经 /proc/&lt;pid&gt;/root 读到对方运行资料和凭据替身、通过对方会话总线验证、从 environ 读到对方账户 ID（8 项失败）；账户终端四项都通过（有自己的进程命名空间）；两个桌面正常功能 12/12 通过。32 行：19 通过、8 失败、5 记录、0 错误、0 跳过。只跑一种顺序（统筹 20:53 UTC 的一次性例外）。修正前那次运行 49903222156 是测试脚本错误（启动前写了 .credentials.json 替身，产品按设计拒绝启动），结果无效。证据和对照：[compat/proc-d3e6f7f/README.md](compat/proc-d3e6f7f/README.md)。
 
 ## P0-2 本账户和主账户兼容性（Agent 4，修复前基准，d3e6f7f）
 

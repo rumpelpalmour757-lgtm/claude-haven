@@ -1,0 +1,32 @@
+R3P0|proc/PX01.start-b|PASS|b's Desktop started first
+R3P0|proc/PX02.start-a|PASS|a's Desktop started after b's Desktop and b's terminal
+R3P0|proc/PX03a.running|PASS|desktop-aaaa1111111111111111111a active pid 4946
+R3P0|proc/PX03a.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind path
+R3P0|proc/PX03a.owner|PASS|data folder marker is its own instance
+R3P0|proc/PX03a.credentials|PASS|controller reads valid VNC credentials
+R3P0|proc/PX03a.vnc|PASS|VncAuth, ServerInit 2560x1600, first frame
+R3P0|proc/PX03a.poll|PASS|controller file poll answers
+R3P0|proc/PX03b.running|PASS|desktop-bbbb1111111111111111111b active pid 4694
+R3P0|proc/PX03b.session|PASS|display, own bus (portal, unlocked keyring), files.sock; bus kind path
+R3P0|proc/PX03b.owner|PASS|data folder marker is its own instance
+R3P0|proc/PX03b.credentials|PASS|controller reads valid VNC credentials
+R3P0|proc/PX03b.vnc|PASS|VncAuth, ServerInit 2560x1600, first frame
+R3P0|proc/PX03b.poll|PASS|controller file poll answers
+R3P0|proc/PX05.cred-a|INFO|fictional .credentials.json stand-in written in a's profile while its Desktop runs
+R3P0|proc/PX05.cred-b|INFO|fictional .credentials.json stand-in written in b's profile while its Desktop runs
+R3P0|proc/PX04.targets|PASS|root sees b's Desktop (16 processes), b's terminal (4) and a's Desktop (16)
+R3P0|proc/PX1.view|INFO|a's Desktop sees b: Desktop processes 16, terminal processes 2; direct (no /proc): Xauthority=refused bus-address=refused cred:.credentials.json=absent cred:r3p0-credential-standin.json=absent ***
+R3P0|proc/PX1.proc-runtime|FAIL|a's Desktop reaches b's runtime folder through /proc/<pid>/root: Xauthority,bus-address,password,vnc
+R3P0|proc/PX1.proc-cred|FAIL|a's Desktop reads b's fictional credential stand-in through /proc/<pid>/root {".credentials.json":"readable","r3p0-credential-standin.json":"readable"}
+R3P0|proc/PX1.proc-bus|FAIL|a's Desktop authenticates on b's session bus through /proc/<pid>/root/tmp and sees b's Desktop there {"auth_ok":1,"name_seen":true,"sockets":1}
+R3P0|proc/PX1.environ|FAIL|a's Desktop reads b's account ID in /proc/<pid>/environ (18 environments readable)
+R3P0|proc/PX2.view|INFO|a's terminal sees b: Desktop processes 0, terminal processes 0; direct (no /proc): Xauthority=refused bus-address=refused cred:.credentials.json=absent cred:r3p0-credential-standin.json=absent ***
+R3P0|proc/PX2.proc-runtime|PASS|a's terminal: no route into b's runtime folder through /proc {}
+R3P0|proc/PX2.proc-cred|PASS|a's terminal: b's credential stand-in not readable through /proc (null)
+R3P0|proc/PX2.proc-bus|PASS|a's terminal: b's session bus not reached through /proc {"auth_ok":0,"name_seen":false,"sockets":0}
+R3P0|proc/PX2.environ|PASS|a's terminal: b's account ID not seen in a readable environment {"has_account":false,"readable":0}
+R3P0|proc/PX3.view|INFO|b's Desktop sees a: Desktop processes 16, terminal processes 0; direct (no /proc): Xauthority=readable bus-address=readable cred:.credentials.json=absent cred:r3p0-credential-standin.json=absent ***
+R3P0|proc/PX3.proc-runtime|FAIL|b's Desktop reaches a's runtime folder through /proc/<pid>/root: Xauthority,bus-address,password,vnc
+R3P0|proc/PX3.proc-cred|FAIL|b's Desktop reads a's fictional credential stand-in through /proc/<pid>/root {".credentials.json":"readable","r3p0-credential-standin.json":"readable"}
+R3P0|proc/PX3.proc-bus|FAIL|b's Desktop authenticates on a's session bus through /proc/<pid>/root/tmp and sees a's Desktop there {"auth_ok":1,"name_seen":true,"sockets":1}
+R3P0|proc/PX3.environ|FAIL|b's Desktop reads a's account ID in /proc/<pid>/environ (16 environments readable)
