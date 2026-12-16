@@ -55,6 +55,13 @@ func New(profile string) *Store {
 // process scoped. The OS lock coordinates the controller and native helpers.
 var storeMu sync.Mutex
 
+// Tests stand in for another program that holds a log through these.
+var (
+	renameLog = os.Rename
+	removeLog = os.Remove
+	openLog   = privateFile
+)
+
 func (s *Store) withLock(fn func() error) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()
@@ -147,7 +154,7 @@ func (s *Store) cleanLocked(reserve int64) error {
 	var live []os.FileInfo
 	var kept []error
 	remove := func(f os.FileInfo) bool {
-		err := os.Remove(filepath.Join(s.dir, f.Name()))
+		err := removeLog(filepath.Join(s.dir, f.Name()))
 		if err == nil || os.IsNotExist(err) {
 			return true
 		}
@@ -349,7 +356,7 @@ func (s *Store) appendEvents(events []Event) error {
 			}
 			if f == nil {
 				var err error
-				f, err = privateFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
+				f, err = openLog(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
 				if err != nil {
 					return err
 				}
@@ -382,7 +389,7 @@ func (s *Store) appendEvents(events []Event) error {
 					f = nil
 				}
 				next := filepath.Join(s.dir, fmt.Sprintf("events-%d-%d.jsonl", s.now().UnixNano(), os.Getpid()))
-				if err := os.Rename(path, next); err != nil {
+				if err := renameLog(path, next); err != nil {
 					return err
 				}
 				if err := s.cleanLocked(min(size, s.fileBytes, s.maxBytes)); !recordable(err) {

@@ -71,7 +71,7 @@ func (s *Store) Export(w io.Writer, version string, guest []byte, guestState str
 			if s.expired(path, file) {
 				continue
 			}
-			f, err := privateFile(path, os.O_RDONLY)
+			f, err := openLog(path, os.O_RDONLY)
 			if err != nil {
 				return err
 			}

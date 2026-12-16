@@ -105,7 +105,11 @@ func TestUndeletableLogStillBoundsTheStore(t *testing.T) {
 			t.Fatal("recorded past the log budget")
 		}
 	}
-	if info, err := s.Info(); err == nil && info.Bytes > s.maxBytes {
+	info, err := s.Info()
+	if err != nil {
+		t.Fatalf("the diagnostics summary failed while held logs fill the budget: %v", err)
+	}
+	if info.Bytes > s.maxBytes {
 		t.Fatalf("logs grew past their budget to %d bytes", info.Bytes)
 	}
 }
