@@ -147,8 +147,10 @@ test("repeated lock clicks: no status read shows the workspace until every reque
   assert.equal(view.state.locks, 0);
 });
 
-test("only lock and suspend cover the workspace", () => {
+test("only lock, suspend and logout cover the workspace", () => {
   assert.ok(coversWorkspace("lock"));
   assert.ok(coversWorkspace("suspend"));
-  for (const action of ["logout", "unlock", "recovery-reset", "rename"]) assert.ok(!coversWorkspace(action));
+  // Logout covers too, so a reply begun before it cannot show the old account.
+  assert.ok(coversWorkspace("logout"));
+  for (const action of ["unlock", "recovery-reset", "recovery-generate", "create", "rename"]) assert.ok(!coversWorkspace(action));
 });

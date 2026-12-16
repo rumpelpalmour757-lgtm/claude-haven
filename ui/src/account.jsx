@@ -27,7 +27,13 @@ import { TokenUsagePanel } from "./token-usage.jsx";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { LanguageSettings } from "./language-settings";
-import { createAccountController } from "./account-lock.mjs";
+import {
+  createAccountController,
+  staleRecoveryNotice,
+  staleResetNotice,
+  visibleMissedRecovery,
+  visibleRecovery,
+} from "./account-lock.mjs";
 
 const AccountContext = createContext(null);
 export const useAccount = () => useContext(AccountContext);
@@ -48,10 +54,12 @@ export function AccountProvider({ children }) {
   const [deviceNotice, setDeviceNotice] = useState("");
   const [recovery, setRecovery] = useState(null);
   const [logoutNotice, setLogoutNotice] = useState("");
+  // Which account a key result went stale for, without the key.
+  const [missedRecovery, setMissedRecovery] = useState(null);
   const controller = useRef(null);
   if (!controller.current) {
     controller.current = createAccountController({
-      api, setAccount, setError, setRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
+      api, setAccount, setError, setRecovery, setMissedRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
     });
   }
   const { state: statusState, refresh, act } = controller.current;
@@ -115,7 +123,7 @@ export function AccountProvider({ children }) {
     };
   }, []);
   return (
-    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: recovery?.binding === account?.device_binding ? recovery : null, dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
+    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: visibleRecovery(statusState, recovery, account), missedRecovery: visibleMissedRecovery(missedRecovery, account), dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
       {children}
     </AccountContext.Provider>
   );
@@ -172,7 +180,7 @@ function PasswordField({
 
 export function AccountGate({ children }) {
   const tr = useTranslation();
-  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery } = useAccount();
+  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery, missedRecovery } = useAccount();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -285,6 +293,7 @@ export function AccountGate({ children }) {
               : isRemoteClient() ? tr("正在读取云端账户…") : tr("正在读取本机账户…")}
         </p>
         {logoutNotice && <p className="account-error" role="alert">{logoutNotice}</p>}
+        {missedRecovery && <p className="account-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</p>}
         {account?.background_running && (
           <div className="account-background">
             <i />
@@ -477,7 +486,7 @@ function AccountRecovery({ onBack, onReset }) {
 
 function AccountRecoveryRow({ disabled, onDirty }) {
   const tr = useTranslation();
-  const { account, act } = useAccount();
+  const { account, act, missedRecovery } = useAccount();
   const [password, setPassword] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -501,6 +510,7 @@ function AccountRecoveryRow({ disabled, onDirty }) {
       <div className="settings-row-copy">
         <strong>{tr("恢复密钥")}</strong>
         {error && <small className="account-inline-error" role="alert">{tr(error)}</small>}
+        {missedRecovery && !error && <small className="account-inline-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</small>}
       </div>
       {showForm ? (
         <form className="account-inline-form" onSubmit={submit}>
