@@ -43,7 +43,7 @@
 
 ## 二、全系统 16 目录 / 全功能 100% 复刻清单
 
-复刻工作区路径：`C:\Users\21698\.gemini\antigravity\scratch\claude-cage-replica`（独立 Git 仓库，保留 MIT `LICENSE` / `NOTICE` / `THIRD_PARTY_LICENSES`，**3,389 / 3,389 文件逐字节 SHA-256 一致**）。
+工作区为本仓库根目录（独立 Git 仓库，保留 MIT `LICENSE` / `NOTICE` / `THIRD_PARTY_LICENSES`，**3,389 / 3,389 文件逐字节 SHA-256 一致**）。
 
 ```mermaid
 flowchart LR

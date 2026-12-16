@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { checkDocPrivacy } from "./check-doc-privacy.mjs";
 
 const localFiles = new Set([
   "AGENTS.md", "CONTRIBUTING.md", "RELEASING.md", "CHANGELOG.md",
@@ -25,6 +26,12 @@ const rejected = tracked.filter(file =>
 );
 if (rejected.length) {
   throw new Error(`Local development material must be ignored, not tracked:\n${rejected.join("\n")}`);
+}
+const privacyFindings = checkDocPrivacy(tracked);
+if (privacyFindings.length) {
+  console.error("Replace local home paths with relative paths or placeholders:");
+  console.error(privacyFindings.join("\n"));
+  process.exit(1);
 }
 if (process.argv.includes("--untracked")) {
   const pending = execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { encoding: "utf8" }).trim();
