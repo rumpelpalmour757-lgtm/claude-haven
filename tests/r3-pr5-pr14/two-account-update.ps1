@@ -79,6 +79,30 @@ function Check([bool]$Value, [string]$Text, [switch]$Hard) {
 }
 function Note([string]$Key, $Value) { $script:Current.evidence[$Key] = $Value }
 
+$script:ReportErrors = [Collections.Generic.List[string]]::new()
+$script:ReportPath = Join-Path $reportBase ('hvr3-pr5-pr14-' + $(if ($env:ImageOS) { $env:ImageOS } else { 'local' }) + '-' +
+    $(if ($env:HVR3_BASE_COMMIT) { $env:HVR3_BASE_COMMIT.Substring(0, 7) } else { 'unknown' }) + '.json')
+# Saved after every scenario, before cleanup and at the end, so a crash or a cleanup
+# error still leaves every finished scenario's result. A failed save is recorded, never ignored.
+function Save-Report([string]$Stage) {
+    try {
+        $report = [ordered]@{
+            test = 'R3 #5/#14 two-account update isolation (independent)'; stage = $Stage; environment = $script:Environment
+            runError = $script:RunError; majorProblems = @($script:Major); scenarios = @($script:Scenarios); cleanup = $cleanup
+            reportErrors = @($script:ReportErrors); startedUtc = $startedUtc.ToString('o'); savedUtc = [DateTime]::UtcNow.ToString('o')
+        }
+        $json = Protect-Text ($report | ConvertTo-Json -Depth 12)
+        $temporary = $script:ReportPath + '.part'
+        [IO.File]::WriteAllText($temporary, $json)
+        [IO.File]::Move($temporary, $script:ReportPath, $true)
+        return $true
+    } catch {
+        $script:ReportErrors.Add("${Stage}: $($_.Exception.Message)")
+        Log "  REPORT NOT SAVED ($Stage): $($_.Exception.Message)"
+        return $false
+    }
+}
+
 function Invoke-Scenario([string]$Id, [string]$Issue, [string]$Title, [string]$Expect, [scriptblock]$Body, [switch]$IgnoreRegistration, [switch]$SkipOtherAccountCheck) {
     $scenario = [ordered]@{
         id = $Id; issue = $Issue; title = $Title; expected = $Expect; status = 'pass'
@@ -87,7 +111,7 @@ function Invoke-Scenario([string]$Id, [string]$Issue, [string]$Title, [string]$E
     if ($script:Halted) {
         $scenario.status = 'skipped'
         $scenario.evidence.reason = 'Stopped after a change to the other account (major problem).'
-        $script:Scenarios.Add($scenario); Log "=== $Id skipped (halted)"; return
+        $script:Scenarios.Add($scenario); Log "=== $Id skipped (halted)"; [void](Save-Report "after $Id"); return
     }
     $script:Current = $scenario
     $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -108,6 +132,7 @@ function Invoke-Scenario([string]$Id, [string]$Issue, [string]$Title, [string]$E
     if ($scenario.status -eq 'pass' -and $scenario.evidence.Contains('coverage') -and $scenario.evidence.coverage -eq 'not-covered') { $scenario.status = 'not-covered' }
     $script:Scenarios.Add($scenario)
     Log ("=== {0}: {1} ({2}s)" -f $Id, $scenario.status, $scenario.seconds)
+    [void](Save-Report "after $Id")
 }
 
 # --- Files ---------------------------------------------------------------
@@ -1064,83 +1089,131 @@ try {
     # --- Cleanup: only what this run created ---------------------------------------
     Write-Host 'Cleaning up this run''s accounts, processes, folders and trust.'
     $cleanup.errors = [Collections.Generic.List[string]]::new()
-    try {
-    try { if ($script:B -and $script:B.Release) { Write-Text $script:B.Release '{}' } } catch { $cleanup.releaseError = $_.Exception.Message }
+    [void](Save-Report 'before cleanup')
+    # Each step runs on its own: one failing step is recorded and the others still run.
+    function Invoke-CleanupStep([string]$Name, [scriptblock]$Body) {
+        try { & $Body }
+        catch { $cleanup.errors.Add("${Name}: $($_.Exception.Message)"); Log "  Cleanup step '$Name' failed: $($_.Exception.Message)" }
+    }
+    Invoke-CleanupStep 'release B' { if ($script:B -and $script:B.Release) { Write-Text $script:B.Release '{}' } }
     foreach ($label in @('A', 'B')) {
-        try {
+        Invoke-CleanupStep "release $label's Apps" {
             $user = $script:Users[$label]
-            if (!$user -or !$user.Area -or ![IO.Directory]::Exists($user.Area)) { continue }
-            foreach ($area in [IO.Directory]::GetDirectories($user.Area)) {
-                $profileFolder = Join-Path $area 'profile'
-                if ([IO.Directory]::Exists($profileFolder)) { Write-Text (Join-Path $profileFolder 'release.json') '{}' }
+            if ($user -and $user.Area -and [IO.Directory]::Exists($user.Area)) {
+                foreach ($area in [IO.Directory]::GetDirectories($user.Area)) {
+                    $profileFolder = Join-Path $area 'profile'
+                    if ([IO.Directory]::Exists($profileFolder)) { Write-Text (Join-Path $profileFolder 'release.json') '{}' }
+                }
             }
-        } catch { $cleanup["releaseError$label"] = $_.Exception.Message }
-    }
-    $deadline = [DateTime]::UtcNow.AddSeconds(20)
-    while (@($script:Started | Where-Object { !$_.Process.HasExited }).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
-    $cleanup.stillRunningAfterRelease = @($script:Started | Where-Object { !$_.Process.HasExited } | ForEach-Object { "$($_.User):$($_.Label)" })
-    foreach ($entry in $script:Started) { try { Stop-Started $entry } catch { } }
-    $sids = @($script:Users.Values | ForEach-Object { $_.Sid })
-    if ($sids.Count) {
-        $owned = Get-OwnedProcesses $sids
-        $cleanup.terminatedByOwner = @($owned | ForEach-Object { $_.Name })
-        foreach ($process in $owned) { try { [void](Invoke-CimMethod -InputObject $process.Instance -MethodName Terminate) } catch { } }
-        Start-Sleep -Seconds 2
-        $cleanup.processesLeft = @((Get-OwnedProcesses $sids) | ForEach-Object { $_.Name })
-    }
-    if ($certificate) {
-        foreach ($storeName in @('Root', 'TrustedPublisher')) { Remove-Item "Cert:\LocalMachine\$storeName\$($certificate.Thumbprint)" -Force -ErrorAction SilentlyContinue }
-        Remove-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -DeleteKey -Force -ErrorAction SilentlyContinue
-        $cleanup.certificateLeft = @('Root', 'TrustedPublisher' | Where-Object { Test-Path "Cert:\LocalMachine\$_\$($certificate.Thumbprint)" })
-    }
-    $cleanup.compilerFoldersLeft = @()
-    foreach ($name in $script:SeenCompilerFolders) {
-        $path = Join-Path $systemTemp $name
-        if ([IO.Directory]::Exists($path)) {
-            try { [IO.Directory]::Delete($path, $true) } catch { }
-            if ([IO.Directory]::Exists($path)) { $cleanup.compilerFoldersLeft += $name }
         }
     }
-    $cleanup.profilesLeft = @(); $cleanup.accountsLeft = @()
-    foreach ($user in $script:Users.Values) {
-        $profileDeadline = [DateTime]::UtcNow.AddSeconds(60)
-        while ($true) {
-            $profileRecord = Get-CimInstance Win32_UserProfile -Filter "SID='$($user.Sid)'"
-            if (!$profileRecord) { break }
-            if (!$profileRecord.Loaded) { try { Remove-CimInstance -InputObject $profileRecord } catch { } }
-            if ([DateTime]::UtcNow -ge $profileDeadline) { break }
+    Invoke-CleanupStep 'stop started processes' {
+        $deadline = [DateTime]::UtcNow.AddSeconds(20)
+        while (@($script:Started | Where-Object { !$_.Process.HasExited }).Count -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+        $cleanup.stillRunningAfterRelease = @($script:Started | Where-Object { !$_.Process.HasExited } | ForEach-Object { "$($_.User):$($_.Label)" })
+        foreach ($entry in $script:Started) {
+            try { Stop-Started $entry } catch { $cleanup.errors.Add("stop $($entry.User):$($entry.Label): $($_.Exception.Message)") }
+        }
+    }
+    $sids = @($script:Users.Values | ForEach-Object { $_.Sid } | Where-Object { $_ })
+    Invoke-CleanupStep 'stop processes owned by the test accounts' {
+        if ($sids.Count) {
+            $owned = Get-OwnedProcesses $sids
+            $cleanup.terminatedByOwner = @($owned | ForEach-Object { $_.Name })
+            foreach ($process in $owned) {
+                try { [void](Invoke-CimMethod -InputObject $process.Instance -MethodName Terminate) }
+                catch { $cleanup.errors.Add("terminate $($process.Name): $($_.Exception.Message)") }
+            }
             Start-Sleep -Seconds 2
         }
-        if (Get-CimInstance Win32_UserProfile -Filter "SID='$($user.Sid)'") { $cleanup.profilesLeft += $user.Label }
-        try {
-            $current = [Security.Principal.NTAccount]::new($env:COMPUTERNAME, $user.Name).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    # Each check sets its value only when it ran, so a failed check reads as unconfirmed, never as clean.
+    $cleanup.processesLeft = @('unconfirmed')
+    Invoke-CleanupStep 'check processes left' { $cleanup.processesLeft = if ($sids.Count) { @((Get-OwnedProcesses $sids) | ForEach-Object { $_.Name }) } else { @() } }
+    $cleanup.certificateLeft = @('unconfirmed')
+    Invoke-CleanupStep 'remove the temporary signer' {
+        if ($certificate) {
+            foreach ($storeName in @('Root', 'TrustedPublisher')) { Remove-Item "Cert:\LocalMachine\$storeName\$($certificate.Thumbprint)" -Force -ErrorAction SilentlyContinue }
+            Remove-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -DeleteKey -Force -ErrorAction SilentlyContinue
+            $left = @('Root', 'TrustedPublisher' | Where-Object { Test-Path "Cert:\LocalMachine\$_\$($certificate.Thumbprint)" })
+            if (Test-Path "Cert:\CurrentUser\My\$($certificate.Thumbprint)") { $left += 'My' }
+            $cleanup.certificateLeft = $left
+        } else { $cleanup.certificateLeft = @() }
+    }
+    $cleanup.compilerFoldersLeft = @()
+    foreach ($name in @($script:SeenCompilerFolders)) {
+        $path = Join-Path $systemTemp $name
+        Invoke-CleanupStep "remove compiler folder $name" {
+            if ([IO.Directory]::Exists($path)) {
+                try { [IO.Directory]::Delete($path, $true) } catch { $cleanup.errors.Add("remove ${name}: $($_.Exception.Message)") }
+                if ([IO.Directory]::Exists($path)) { $cleanup.compilerFoldersLeft += $name }
+            }
+        }
+    }
+    # Every account ends as removed (this run removed it), already-gone (gone before this
+    # step), left (still there) or unconfirmed (the check itself failed).
+    $cleanup.profilesLeft = @(); $cleanup.accountsLeft = @(); $cleanup.accountStates = [ordered]@{}
+    foreach ($user in @($script:Users.Values)) {
+        $label = $user.Label
+        Invoke-CleanupStep "remove $label's profile" {
+            $profileDeadline = [DateTime]::UtcNow.AddSeconds(60)
+            while ($true) {
+                $profileRecord = Get-CimInstance Win32_UserProfile -Filter "SID='$($user.Sid)'"
+                if (!$profileRecord) { break }
+                if (!$profileRecord.Loaded) {
+                    try { Remove-CimInstance -InputObject $profileRecord } catch { $cleanup.errors.Add("remove $label's profile: $($_.Exception.Message)") }
+                }
+                if ([DateTime]::UtcNow -ge $profileDeadline) { break }
+                Start-Sleep -Seconds 2
+            }
+        }
+        try { if (Get-CimInstance Win32_UserProfile -Filter "SID='$($user.Sid)'") { $cleanup.profilesLeft += $label } }
+        catch { $cleanup.profilesLeft += "$label (unconfirmed: $($_.Exception.Message))" }
+        $cleanup.accountStates[$label] = 'not-removed'
+        Invoke-CleanupStep "remove account $label" {
+            $current = $null
+            try { $current = [Security.Principal.NTAccount]::new($env:COMPUTERNAME, $user.Name).Translate([Security.Principal.SecurityIdentifier]).Value }
+            catch [Security.Principal.IdentityNotMappedException] { $current = $null }
             if ($current -eq $user.Sid) {
                 $computer = [DirectoryServices.DirectoryEntry]::new("WinNT://$env:COMPUTERNAME,computer")
                 $computer.Children.Remove($computer.Children.Find($user.Name, 'user'))
+                $cleanup.accountStates[$label] = 'removed'
+            } elseif ($current) {
+                # The name now belongs to an account this run did not create: leave it alone.
+                throw "the name now maps to another account ($current); not touched"
             }
-        } catch { }
+        }
+        $removed = $cleanup.accountStates[$label] -eq 'removed'
+        $state = $null
         try {
-            if ([DirectoryServices.DirectoryEntry]::Exists("WinNT://$env:COMPUTERNAME/$($user.Name),user")) { $cleanup.accountsLeft += $user.Label }
+            $state = if ([DirectoryServices.DirectoryEntry]::Exists("WinNT://$env:COMPUTERNAME/$($user.Name),user")) { 'left' } elseif ($removed) { 'removed' } else { 'already-gone' }
         } catch {
-            # Exists throws NERR_UserNotFound (0x800708AD) once the account is gone; anything else is unknown.
+            # Exists throws NERR_UserNotFound (0x800708AD) once the account is gone; any other error is unconfirmed.
             $inner = if ($_.Exception.InnerException) { $_.Exception.InnerException } else { $_.Exception }
-            if ($inner.HResult -ne -2147022675) { $cleanup.accountsLeft += "$($user.Label) (check failed: $($inner.Message))" }
+            $state = if ($inner.HResult -eq -2147022675) { if ($removed) { 'removed' } else { 'already-gone' } } else { "unconfirmed: $($inner.Message)" }
+        }
+        $cleanup.accountStates[$label] = $state
+        if ($state -notin @('removed', 'already-gone')) { $cleanup.accountsLeft += "${label}: $state" }
+    }
+    Invoke-CleanupStep 'restore the secondary logon service' {
+        if ($cleanup.seclogonChanged) {
+            Set-Service seclogon -StartupType Disabled
+            $cleanup.seclogonRestored = ((Get-Service seclogon).StartType -eq 'Disabled')
+            if (!$cleanup.seclogonRestored) { throw 'its start type is not Disabled again' }
         }
     }
-    if ($cleanup.seclogonChanged) { try { Set-Service seclogon -StartupType Disabled } catch { } }
-    if ([IO.Directory]::Exists($script:Root)) {
-        & cmd.exe /d /c "rmdir /s /q `"$($script:Root)`"" 2>&1 | Out-Null
+    $cleanup.testRootLeft = $true
+    Invoke-CleanupStep 'remove the test root' {
         if ([IO.Directory]::Exists($script:Root)) {
-            # Folders the deleted accounts made private: take them back first.
-            & takeown.exe /f $script:Root /r /d y 2>&1 | Out-Null
-            & icacls.exe $script:Root /grant '*S-1-5-32-544:(OI)(CI)F' /t /c /q 2>&1 | Out-Null
             & cmd.exe /d /c "rmdir /s /q `"$($script:Root)`"" 2>&1 | Out-Null
+            if ([IO.Directory]::Exists($script:Root)) {
+                # Folders the deleted accounts made private: take them back first.
+                & takeown.exe /f $script:Root /r /d y 2>&1 | Out-Null
+                & icacls.exe $script:Root /grant '*S-1-5-32-544:(OI)(CI)F' /t /c /q 2>&1 | Out-Null
+                & cmd.exe /d /c "rmdir /s /q `"$($script:Root)`"" 2>&1 | Out-Null
+            }
         }
-    }
-    $cleanup.testRootLeft = [IO.Directory]::Exists($script:Root)
-    } catch {
-        $cleanup.errors.Add("$($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)")
-        Log "  Cleanup error: $($_.Exception.Message)"
+        $cleanup.testRootLeft = [IO.Directory]::Exists($script:Root)
     }
     $leftCount = { param($Value) if ($null -eq $Value) { 0 } else { @($Value | Where-Object { $null -ne $_ }).Count } }
     $cleanupClean = !$cleanup.testRootLeft -and (& $leftCount $cleanup.profilesLeft) -eq 0 -and (& $leftCount $cleanup.accountsLeft) -eq 0 -and
@@ -1150,15 +1223,8 @@ try {
     if (!$cleanupClean) { $exitCode = 1 }
 
     # --- Report ---------------------------------------------------------------------------
-    $report = [ordered]@{
-        test = 'R3 #5/#14 two-account update isolation (independent)'; environment = $script:Environment
-        runError = $script:RunError; majorProblems = @($script:Major); scenarios = @($script:Scenarios); cleanup = $cleanup
-        startedUtc = $startedUtc.ToString('o'); finishedUtc = [DateTime]::UtcNow.ToString('o')
-    }
-    $name = 'hvr3-pr5-pr14-' + $(if ($env:ImageOS) { $env:ImageOS } else { 'local' }) + '-' + $(if ($env:HVR3_BASE_COMMIT) { $env:HVR3_BASE_COMMIT.Substring(0, 7) } else { 'unknown' })
-    $json = Protect-Text ($report | ConvertTo-Json -Depth 12)
-    $reportPath = Join-Path $reportBase "$name.json"
-    [IO.File]::WriteAllText($reportPath, $json)
+    if (!(Save-Report 'final')) { $exitCode = 1 }
+    if ($script:ReportErrors.Count) { $exitCode = 1 }
     $lines = [Collections.Generic.List[string]]::new()
     $lines.Add("## R3 #5/#14 two-account test: $($script:Environment.os)")
     $lines.Add('')
@@ -1174,10 +1240,15 @@ try {
         $lines.Add("| $($scenario.id) $($scenario.title) | $($scenario.issue) | $($scenario.status) | $($scenario.seconds) | $(($failedChecks -join '<br>').Replace('|', '/')) |")
     }
     $lines.Add('')
-    $lines.Add("Cleanup clean: $($cleanup.clean). Windows 11 real device: not tested.")
+    $totals = @($script:Scenarios | Group-Object { $_.status } | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Count)" }) -join ', '
+    $lines.Add("Totals: $totals (of $($script:Scenarios.Count) scenarios).")
+    $lines.Add('')
+    $lines.Add("Cleanup clean: $($cleanup.clean). Accounts: $((@($cleanup.accountStates.GetEnumerator()) | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', '). Cleanup errors: $(@($cleanup.errors).Count). Report save errors: $($script:ReportErrors.Count).")
+    $lines.Add('')
+    $lines.Add('Windows Server cloud runner, temporary standard accounts. Windows 11 real device: not tested.')
     $summary = Protect-Text ($lines -join "`n")
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $summary }
     Write-Host $summary
-    Write-Host "Report: $(Protect-Text $reportPath)"
+    Write-Host "Report: $(Protect-Text $script:ReportPath)"
 }
 exit $exitCode
