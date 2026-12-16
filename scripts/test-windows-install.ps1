@@ -63,7 +63,8 @@ function Assert-Shortcuts {
     }
 }
 # Cover the directory-picker path where the user creates an empty folder first.
-New-Item -ItemType Directory -Path $target | Out-Null
+. (Join-Path $PSScriptRoot 'windows-install-fixture.ps1')
+New-UserInstallFixture $target
 Run-Installer
 Assert-PersonalData
 Assert-Shortcuts $true $true

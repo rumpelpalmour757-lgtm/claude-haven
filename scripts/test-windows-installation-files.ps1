@@ -1,6 +1,7 @@
 ﻿#requires -Version 5.1
 param([string]$HelperShell = (Get-Process -Id $PID).Path, [switch]$InstallerSmoke)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-install-fixture.ps1')
 $helper = Join-Path $PSScriptRoot '../packaging/windows/installation-files.ps1'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('cage-install-files-' + [guid]::NewGuid().ToString('N'))
 $checks = 0
@@ -43,6 +44,7 @@ function Remove-TestTree([string]$Path) {
     }
 }
 function App([string]$Path, [string]$Version) {
+    if (!(Test-Path -LiteralPath $Path)) { New-UserInstallFixture $Path }
     Write-File (Join-Path $Path 'NativeCage.install-id') 'io.github.rumpelpalmour757.nativecage'
     Write-File (Join-Path $Path 'program.txt') $Version
     Write-File (Join-Path $Path 'resources/customizable.txt') ('default-' + $Version)
@@ -141,7 +143,7 @@ function Test-InstallerTransaction {
             Check ($lockedExit -eq 2 -and $diagnostic.phase -eq 'checking_powershell_language' -and $diagnostic.status -eq 'failed') ("NSIS did not report the PowerShell language policy before its helpers: exit $lockedExit, " + ($diagnostic | ConvertTo-Json -Compress))
             Check (!(Test-Path -LiteralPath $locked) -and !(Test-Path $key)) 'The locked-down installer changed the destination or registration.'
         } else { Write-Output 'SKIP: the ConstrainedLanguage installer check needs an elevated runner.' }
-        [IO.Directory]::CreateDirectory($target) | Out-Null
+        New-UserInstallFixture $target
         # Hold the pre-created empty target as another process's working directory
         # so RMDir leaves it in place and NSIS must attach into it (#652).
         $savedDirectory = [Environment]::CurrentDirectory
@@ -187,6 +189,18 @@ function Test-InstallerTransaction {
 try {
     if ($InstallerSmoke) { Test-InstallerTransaction }
     if ($windows) {
+        # A group-owned directory must still be rejected, even on a runner
+        # that can write to it. Never change this negative fixture's owner.
+        $probe = Join-Path $root 'default-owner'
+        [IO.Directory]::CreateDirectory($probe) | Out-Null
+        $defaultOwner = (Get-Acl -LiteralPath $probe).GetOwner([Security.Principal.SecurityIdentifier])
+        if ($defaultOwner.Value -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+            $report = Join-Path $root 'owner-rejection.json'
+            Invoke-Helper @('-Operation','create-stage','-Target',$probe,'-Diagnostics',$report) 1
+            $failure = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+            Check ($failure.phase -eq 'checking_target_owner') 'Wrong-owner fixture failed in the wrong phase.'
+            Check ((Get-Acl -LiteralPath $probe).GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $defaultOwner.Value) 'Installer changed a foreign owner.'
+        }
         $scenario = Join-Path $root 'private-directory'
         [IO.Directory]::CreateDirectory($scenario) | Out-Null
         $install = Join-Path $scenario 'application'
@@ -205,7 +219,7 @@ function global:Get-Acl { throw 'Get-Acl is unavailable in this helper fixture.'
 function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.' }
 & $Helper -Operation $Operation -Target $Target -Source $Source
 '@
-        [IO.Directory]::CreateDirectory($install) | Out-Null
+        New-UserInstallFixture $install
         $leaf = & $HelperShell -NoProfile -File $entry $helper create-stage $install
         Check ($LASTEXITCODE -eq 0 -and $leaf -is [string] -and $leaf -cmatch '^[a-f0-9]{32}$') 'NSIS expects only a stage name on stdout.'
         $stage = Join-Path $scenario $leaf
@@ -218,7 +232,7 @@ function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.'
     # A new install has no backup path or existing ownership manifest.
     $scenario = Join-Path $root 'first-install'
     $old = Join-Path $scenario 'empty-destination'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
-    [IO.Directory]::CreateDirectory($old) | Out-Null
+    New-UserInstallFixture $old
     App $stage 'fresh'
     Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt)
     $transfer = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
@@ -231,7 +245,7 @@ function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.'
     # attaches staged entries directly into it without renaming over the folder.
     $scenario = Join-Path $root 'first-install-kept-empty-dir'
     $old = Join-Path $scenario 'empty-destination'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
-    [IO.Directory]::CreateDirectory($old) | Out-Null
+    New-UserInstallFixture $old
     App $stage 'fresh-attached'
     Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt)
     Invoke-Helper @('-Operation','attach','-Source',$stage,'-Target',$old)
@@ -250,7 +264,7 @@ function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.'
     Check (!(Test-Path -LiteralPath $receipt)) 'Abandon left a receipt when the target did not exist.'
 
     $emptyTarget = Join-Path $scenario 'empty-dir'; $stage = Join-Path $scenario 'staged-empty'; $receipt = Join-Path $scenario 'empty.json'
-    [IO.Directory]::CreateDirectory($emptyTarget) | Out-Null
+    New-UserInstallFixture $emptyTarget
     App $stage 'fresh'
     Invoke-Helper @('-Operation','prepare','-Source',$emptyTarget,'-Target',$stage,'-Receipt',$receipt)
     Invoke-Helper @('-Operation','abandon','-Target',$emptyTarget,'-Receipt',$receipt) -WithoutFileHash
@@ -258,7 +272,7 @@ function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.'
     Check (Test-Path -LiteralPath $emptyTarget -PathType Container) 'Abandon deleted the pre-created empty directory.'
 
     $nonEmpty = Join-Path $scenario 'non-empty'; $stage = Join-Path $scenario 'staged-nonempty'; $receipt = Join-Path $scenario 'nonempty.json'
-    [IO.Directory]::CreateDirectory($nonEmpty) | Out-Null
+    New-UserInstallFixture $nonEmpty
     App $stage 'fresh'
     Invoke-Helper @('-Operation','prepare','-Source',$nonEmpty,'-Target',$stage,'-Receipt',$receipt)
     Write-File (Join-Path $nonEmpty '.keep') 'user data'
@@ -275,8 +289,8 @@ function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.'
     Check ((Get-Content $fileTarget -Raw) -eq 'existing regular file') 'Abandon modified an existing regular file.'
 
     $otherInstall = Join-Path $scenario 'other-install'; $otherEmpty = Join-Path $scenario 'other-empty'; $stage = Join-Path $scenario 'staged-other'; $receipt = Join-Path $scenario 'other.json'
-    [IO.Directory]::CreateDirectory($otherInstall) | Out-Null
-    [IO.Directory]::CreateDirectory($otherEmpty) | Out-Null
+    New-UserInstallFixture $otherInstall
+    New-UserInstallFixture $otherEmpty
     App $stage 'fresh'
     Invoke-Helper @('-Operation','prepare','-Source',$otherInstall,'-Target',$stage,'-Receipt',$receipt)
     Write-File (Join-Path $otherInstall 'note.txt') 'user note'
