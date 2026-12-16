@@ -35,9 +35,7 @@ func r3NoidTerminalEntry(t *testing.T, s *Server) func(r3NoidLogin) r3NoidOutcom
 		t.Fatal(err)
 	}
 	running := filepath.Join(s.instanceDir(), "cage-running.json")
-	s.mu.Lock()
-	s.preferences.Workspace = workspace
-	s.mu.Unlock()
+	r3AcceptedWorkspace(t, s, workspace)
 	seen := 0
 	return func(login r3NoidLogin) r3NoidOutcome {
 		if err := writePrivate(running, map[string]int{"pid": os.Getpid()}); err != nil {
@@ -69,6 +67,9 @@ func r3NoidTerminalEntry(t *testing.T, s *Server) func(r3NoidLogin) r3NoidOutcom
 		fresh := remote[seen:]
 		seen = len(remote)
 		prefix, _ := r3TerminalLaunch(fresh)
+		if r3FixtureRefusal(err) {
+			t.Fatalf("fixture: terminal stopped for a reason unrelated to identity: %v", err)
+		}
 		o := r3NoidOutcome{refused: err != nil}
 		if err != nil {
 			o.prompt = err.Error()
