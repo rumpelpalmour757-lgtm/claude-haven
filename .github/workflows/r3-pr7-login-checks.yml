@@ -12,6 +12,11 @@
 # with [cross-module] runs only the cross-module random-order property test
 # (1000 seeds), its detector self-check and the R3-7d reconnect check, on
 # Linux, Windows and Intel macOS; the [full suite] marker runs them too.
+# A commit message that starts with [no-identity] runs only the checks that
+# a new task or a new terminal in an account environment whose own account
+# was deleted does not start on another identity, on the same three
+# runners (the terminal entry needs a Unix stand-in ssh and is not built on
+# Windows); the [full suite] marker runs them too.
 # Each commit has its own concurrency group: a push never cancels the
 # jobs of an earlier commit that are still queued.
 name: R3 #7 login check tests (test only)
@@ -28,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(startsWith(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[macos]') && '["macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[cross-module]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]'))) }}
+        os: ${{ fromJSON(startsWith(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[macos]') && '["macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[cross-module]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[no-identity]') && '["ubuntu-24.04","windows-2025","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]')))) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -38,6 +43,7 @@ jobs:
       HAVEN_R3_PR7_VERSION: ${{ github.sha }}
       FULL: ${{ startsWith(github.event.head_commit.message, '[full suite]') }}
       XMOD: ${{ startsWith(github.event.head_commit.message, '[cross-module]') }}
+      NOID: ${{ startsWith(github.event.head_commit.message, '[no-identity]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,19 +64,19 @@ jobs:
           mkdir -p internal/workbench/web
           [ -e internal/workbench/web/index.html ] || printf '<!doctype html><title>test stub</title>\n' > internal/workbench/web/index.html
       - name: Fixed-order replays of seeds 20261662, 20261217, 20261300 and their real-conflict controls
-        if: ${{ env.XMOD != 'true' }}
+        if: ${{ env.XMOD != 'true' && env.NOID != 'true' }}
         run: |
           set -o pipefail
           go test ./internal/workbench/ -run '^TestR3Seed' -count=1 -v 2>&1 | tee "$LOGS/seeds.log"
       - name: Same replays, 20 rounds
-        if: ${{ !cancelled() && env.XMOD != 'true' }}
+        if: ${{ !cancelled() && env.XMOD != 'true' && env.NOID != 'true' }}
         env:
           HAVEN_R3_PR7_FAILURE_DIR: ''
         run: |
           set -o pipefail
           go test ./internal/workbench/ -run '^TestR3Seed(Replay|ReplayControl)$' -count=20 2>&1 | tee "$LOGS/seeds-repeat.log"
       - name: Same replays under the race detector, three rounds
-        if: ${{ !cancelled() && env.XMOD != 'true' && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && env.XMOD != 'true' && env.NOID != 'true' && runner.os != 'Windows' }}
         env:
           HAVEN_R3_PR7_FAILURE_DIR: ''
         run: |
@@ -78,7 +84,7 @@ jobs:
           go test -race ./internal/workbench/ -run '^TestR3Seed(Replay|ReplayControl)$' -count=3 2>&1 | tee "$LOGS/seeds-race.log"
           ! grep -q 'WARNING: DATA RACE' "$LOGS/seeds-race.log"
       - name: Guest launcher with a hand-over to A while the login holds B (seed 20261217)
-        if: ${{ !cancelled() && env.XMOD != 'true' && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && env.XMOD != 'true' && env.NOID != 'true' && runner.os == 'Linux' }}
         run: |
           set -o pipefail
           python3 -I internal/cage/r3-stale-login-launch.test.py -v 2>&1 | tee "$LOGS/launcher.log"
@@ -118,8 +124,29 @@ jobs:
           HAVEN_R3_X_RUNS: '300'
         run: |
           set -o pipefail
-          go test -race ./internal/workbench/ -run '^(TestR3CrossModuleDetectors|TestR3CrossModuleProperty)$' -count=1 -timeout 30m 2>&1 | tee "$LOGS/xmod-race.log"
-          ! grep -q 'WARNING: DATA RACE' "$LOGS/xmod-race.log"
+          # The data-race check runs even when the tests report findings.
+          failed=0
+          go test -race ./internal/workbench/ -run '^(TestR3CrossModuleDetectors|TestR3CrossModuleProperty)$' -count=1 -timeout 30m 2>&1 | tee "$LOGS/xmod-race.log" || failed=1
+          if grep -q 'WARNING: DATA RACE' "$LOGS/xmod-race.log"; then echo 'data race found'; exit 1; fi
+          exit "$failed"
+      - name: New task and new terminal after the environment's own account is deleted (mobile and terminal entries, with controls)
+        if: ${{ !cancelled() && (env.NOID == 'true' || env.FULL == 'true') }}
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3NoIdentity(Launch|Terminal)AfterDelete$' -count=1 -v 2>&1 | tee "$LOGS/no-identity.log"
+      - name: Same checks, 20 rounds
+        if: ${{ !cancelled() && env.NOID == 'true' }}
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3NoIdentity(Launch|Terminal)AfterDelete$' -count=20 2>&1 | tee "$LOGS/no-identity-repeat.log"
+      - name: Same checks under the race detector, five rounds
+        if: ${{ !cancelled() && env.NOID == 'true' && runner.os != 'Windows' }}
+        run: |
+          set -o pipefail
+          failed=0
+          go test -race ./internal/workbench/ -run '^TestR3NoIdentity(Launch|Terminal)AfterDelete$' -count=5 2>&1 | tee "$LOGS/no-identity-race.log" || failed=1
+          if grep -q 'WARNING: DATA RACE' "$LOGS/no-identity-race.log"; then echo 'data race found'; exit 1; fi
+          exit "$failed"
       - name: Summary
         if: ${{ always() }}
         run: |
