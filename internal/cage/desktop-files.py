@@ -386,6 +386,10 @@ class Handler(BaseHTTPRequestHandler):
 # its SSH session, outside both, and stays accepted. This does not stop a
 # same-user process that can debug (ptrace) one of this Desktop's processes;
 # that needs a ptrace restriction or a separate user per Desktop.
+# An account's terminal also runs in an SSH session scope, so outside this
+# Desktop's unit the peer must not have no_new_privs set either. Account
+# terminals and Desktops always have it, and the kernel never clears it; the
+# host controller reaches the socket through sudo, which cannot run with it.
 # The second name is the default Desktop's unit on guests set up before
 # guest profiles; it must be refused as well.
 _OTHER_DESKTOP = re.compile(r'(?:^|/)(?:desktop-(?!operation\.service(?:/|$))[^/]+|cage-claude-desktop)\.service(?:/|$)')
@@ -411,11 +415,27 @@ def read_cgroup(pid, proc_root='/proc'):
     return unified or legacy
 
 
+def read_no_new_privs(pid, proc_root='/proc'):
+    """Return whether a process has no_new_privs set, or None when unknown."""
+    try:
+        text = (Path(proc_root) / str(pid) / 'status').read_text()
+    except (OSError, ValueError):
+        return None
+    for line in text.splitlines():
+        if line.startswith('NoNewPrivs:'):
+            return {'0': False, '1': True}.get(line.split(':', 1)[1].strip())
+    return None
+
+
+def _in_own_unit(peer, own):
+    root = own.rstrip('/') if own else ''
+    return bool(root) and (peer == own or peer.startswith(root + '/'))
+
+
 def peer_cgroup_allowed(peer, own):
     if peer is None:
         return False
-    root = own.rstrip('/') if own else ''
-    if root and (peer == own or peer.startswith(root + '/')):
+    if _in_own_unit(peer, own):
         return True
     return not (_OTHER_DESKTOP.search(peer) or _USER_MANAGER.search(peer))
 
@@ -452,8 +472,12 @@ class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             if own is None:
                 if self.require_cgroup:
                     return False
-            elif not peer_cgroup_allowed(read_cgroup(pid, self.proc_root), own):
-                return False
+            else:
+                peer = read_cgroup(pid, self.proc_root)
+                if not peer_cgroup_allowed(peer, own):
+                    return False
+                if not _in_own_unit(peer, own) and read_no_new_privs(pid, self.proc_root) is not False:
+                    return False
         return super().verify_request(request, client_address)
 
 
