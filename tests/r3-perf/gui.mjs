@@ -161,9 +161,10 @@ async function winGuiAb(sampler) {
         const steadySide = new Set();
         for (let changed = true; changed;) { changed = false; for (const d of left) { if (steadySide.has(d.pid)) continue; const par = known(d.ppid); if ((par && par.startsWith(steady.label)) || steadySide.has(d.ppid)) { steadySide.add(d.pid); changed = true; } } }
         for (const d of left) d.side = steadySide.has(d.pid) ? 'steady' : 'closed-window';
-        const tw = now(); const pending = new Set(left.map((d) => d.pid));
+        const tw = now(); const pending = new Set(left.filter((d) => d.side === 'closed-window').map((d) => d.pid));
+        for (const d of left) if (d.side === 'steady' && !(await sampler.window(d.pid))?.alive) d.goneAfterMs = 1000;
         while (pending.size && now() - tw < 30000) { for (const pid of [...pending]) { const w = await sampler.window(pid); if (!w?.alive) { pending.delete(pid); const d = left.find((x) => x.pid === pid); d.goneAfterMs = Math.round(now() - tw) + 1000; } } if (pending.size) await sleep(500); }
-        whose = ' whose=' + left.map((d) => `${d.name}[${d.args.join(' ')}]:${d.side}<-${d.parent}:${d.goneAfterMs ? `gone ${d.goneAfterMs}ms` : 'alive 31s'}`).join('|');
+        whose = ' whose=' + left.map((d) => `${d.name}[${d.args.join(' ')}]:${d.side}<-${d.parent}:${d.goneAfterMs ? `gone ${d.goneAfterMs}ms` : d.side === 'steady' ? 'alive' : 'alive 31s'}`).join('|');
         closedLeft = left.filter((d) => d.side === 'closed-window').length;
         steadyChildren.push({ steady: steady.label, s, alive: left.filter((d) => d.side === 'steady' && !d.goneAfterMs).length, args: left.filter((d) => d.side === 'steady').map((d) => `${d.name}[${d.args.join(' ')}]`) });
         await rec.log({ scenario, leftovers: left.map(({ pid, ppid, ...d }) => d) });
