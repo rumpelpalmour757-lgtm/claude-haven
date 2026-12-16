@@ -150,9 +150,11 @@ func recordable(err error) bool {
 }
 
 // cleanLocked removes expired logs, then the oldest others until reserve more
-// bytes fit the budget. It never removes the active log or the newest
-// fallback log, the files new records go to; when removing every other log
-// would not make room it removes none of them and reports errOverBudget.
+// bytes fit the budget. The active log and the newest fallback log, the
+// files new records go to, are removed only when the others are not enough.
+// When removing every log would still not make room, for example because
+// another program holds expired ones, it removes none of them and reports
+// errOverBudget.
 func (s *Store) cleanLocked(reserve int64) error {
 	files, err := s.files()
 	if err != nil {
@@ -187,18 +189,25 @@ func (s *Store) cleanLocked(reserve int64) error {
 		}
 	}
 	current := func(f os.FileInfo) bool { return f.Name() == "events.jsonl" || f.Name() == newestFallback }
+	var currentSize int64
 	for _, f := range live {
-		if !current(f) {
+		if current(f) {
+			currentSize += f.Size()
+		} else {
 			removable += f.Size()
 		}
 	}
-	if size+reserve > s.maxBytes && size-removable+reserve <= s.maxBytes {
-		for _, f := range live {
-			if size+reserve <= s.maxBytes {
-				break
-			}
-			if !current(f) && remove(f) {
-				size -= f.Size()
+	// Only remove logs when that makes room, older ones first; the files
+	// new records go to only when the others are not enough.
+	if size+reserve > s.maxBytes && size-removable-currentSize+reserve <= s.maxBytes {
+		for _, last := range []bool{false, true} {
+			for _, f := range live {
+				if size+reserve <= s.maxBytes {
+					break
+				}
+				if current(f) == last && remove(f) {
+					size -= f.Size()
+				}
 			}
 		}
 	}
