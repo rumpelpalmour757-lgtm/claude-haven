@@ -102,6 +102,8 @@ export class Sampler {
   }
   // Windows only: { alive, window, responding, titled }.
   async window(pid, close = false) { return this.win ? this.win.command(`${close ? 'c' : 'w'} ${pid}`) : null; }
+  // Windows only: the plain words of a process's command line, nothing else.
+  async args(pid) { return this.win ? ((await this.win.command(`a ${pid}`))?.args ?? []) : []; }
   stop() { this.win?.stop(); }
 }
 

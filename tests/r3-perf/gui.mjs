@@ -106,7 +106,7 @@ async function winGuiAb(sampler) {
   const main = await new Profile({ home: root, backend, label: 'Main', kind: 'main', inheritEnv: true }).prepare();
   const env = await new Profile({ home: envHome, backend, label: 'Env', kind: 'env', inheritEnv: true }).prepare();
   cleanup.push(env.dir);
-  const violations = []; const steps = [];
+  const violations = []; const steps = []; const steadyChildren = [];
   const violate = async (inv, detail) => { const v = { step: steps.length, inv, detail: sanitize(detail) }; violations.push(v); await rec.log({ scenario, violation: v }); console.log(`VIOLATION ${inv}: ${v.detail}`); };
   let writes = 0, writeFails = 0;
   const half = Math.ceil(switches / 2);
@@ -145,26 +145,41 @@ async function winGuiAb(sampler) {
       const r = await winSmoke({ app, config: active.config, report: join(root, `ab-${active.label}.json`), tracker });
       await sleep(1000);
       const res = await tracker.end();
-      const ok = r.code === 0 && r.success && !res.aliveAtEnd.length;
-      steps.push({ steady: steady.label, active: active.label, s, ok, wallMs: r.wallMs });
-      let whose = '';
+      let whose = ''; let closedLeft = res.aliveAtEnd.length;
       if (res.aliveAtEnd.length) {
         // Say whose each leftover is and whether it leaves later, so a slow
         // exit and a process that never goes can be told apart. The check
-        // itself stays at one second after the window closed.
+        // itself stays at one second after the window closed. A process the
+        // open (steady) window's backend started during this run is not the
+        // closed window's; it is counted separately, and its growth over the
+        // switches is a violation of its own.
         const ap = await active.pids(); const sp = await steady.pids();
-        const owner = (pid) => pid === ap.gateway ? `${active.label}-gateway` : pid === ap.workload ? `${active.label}-workload` : pid === sp.gateway ? `${steady.label}-gateway` : pid === sp.workload ? `${steady.label}-workload` : pid === window.pid ? `${steady.label}-window` : 'other';
-        const left = res.aliveDetail.map((d) => ({ ...d, owner: owner(d.pid), parent: owner(d.ppid) }));
+        const known = (pid) => pid === ap.gateway ? `${active.label}-gateway` : pid === ap.workload ? `${active.label}-workload` : pid === sp.gateway ? `${steady.label}-gateway` : pid === sp.workload ? `${steady.label}-workload` : pid === window.pid ? `${steady.label}-window` : null;
+        const left = [];
+        for (const d of res.aliveDetail) left.push({ ...d, owner: known(d.pid) ?? 'other', parent: known(d.ppid) ?? 'other', args: await sampler.args(d.pid) });
+        // Steady-side: started by the steady backend or window, directly or via another such leftover.
+        const steadySide = new Set();
+        for (let changed = true; changed;) { changed = false; for (const d of left) { if (steadySide.has(d.pid)) continue; const par = known(d.ppid); if ((par && par.startsWith(steady.label)) || steadySide.has(d.ppid)) { steadySide.add(d.pid); changed = true; } } }
+        for (const d of left) d.side = steadySide.has(d.pid) ? 'steady' : 'closed-window';
         const tw = now(); const pending = new Set(left.map((d) => d.pid));
         while (pending.size && now() - tw < 30000) { for (const pid of [...pending]) { const w = await sampler.window(pid); if (!w?.alive) { pending.delete(pid); const d = left.find((x) => x.pid === pid); d.goneAfterMs = Math.round(now() - tw) + 1000; } } if (pending.size) await sleep(500); }
-        whose = ' whose=' + left.map((d) => `${d.name}:${d.owner}<-${d.parent}:${d.goneAfterMs ? `gone ${d.goneAfterMs}ms` : 'alive 31s'}`).join('|');
+        whose = ' whose=' + left.map((d) => `${d.name}[${d.args.join(' ')}]:${d.side}<-${d.parent}:${d.goneAfterMs ? `gone ${d.goneAfterMs}ms` : 'alive 31s'}`).join('|');
+        closedLeft = left.filter((d) => d.side === 'closed-window').length;
+        steadyChildren.push({ steady: steady.label, s, alive: left.filter((d) => d.side === 'steady' && !d.goneAfterMs).length, args: left.filter((d) => d.side === 'steady').map((d) => `${d.name}[${d.args.join(' ')}]`) });
         await rec.log({ scenario, leftovers: left.map(({ pid, ppid, ...d }) => d) });
-      }
+        if (closedLeft === 0) console.log(`[${label}] ${active.label} window run ${s}: closed window left nothing; steady side started${whose}`);
+      } else steadyChildren.push({ steady: steady.label, s, alive: 0, args: [] });
+      const ok = r.code === 0 && r.success && closedLeft === 0;
+      steps.push({ steady: steady.label, active: active.label, s, ok, wallMs: r.wallMs });
       if (!ok) await violate('active-window', `${active.label} window run ${s}: exit=${r.code} phase=${r.phase} left=${res.aliveAtEnd.join('|')}${whose} errors=${r.errors.join(';')}`);
       await check(`${active.label} window ${s}`);
       await rec.log({ scenario, steady: steady.label, active: active.label, s, ok, wallMs: r.wallMs, code: r.code, phase: r.phase });
       if (s % 10 === 0) console.log(`[${label}] ${steady.label} steady, ${active.label} window ${s}/${phase.count} violations=${violations.length}`);
     }
+    // Processes the steady backend started while the other window came and
+    // went must not pile up over the switches.
+    const series = steadyChildren.filter((x) => x.steady === steady.label).map((x) => x.alive);
+    if (series.length >= 5 && series.at(-1) > series[0]) await violate('steady-process-growth', `${steady.label} backend kept ${series[0]} then ${series.at(-1)} extra processes over ${series.length} switches`);
     stop = true; await writer;
     // Close the steady window like the close button, then stop its backend.
     const closed = await sampler.window(window.pid, true);
@@ -179,7 +194,7 @@ async function winGuiAb(sampler) {
   const left = await leftovers(sampler, [app], { graceMs: 8000 });
   const byInv = {}; for (const v of violations) byInv[v.inv] = (byInv[v.inv] ?? 0) + 1;
   const runs = steps.filter((x) => x.s);
-  return { planned: switches, completed: runs.length, passed: runs.filter((x) => x.ok).length, failed: runs.filter((x) => !x.ok).length, violations: violations.length, violationsByInvariant: byInv, firstViolations: violations.slice(0, 15), backgroundWrites: writes, backgroundWriteFailures: writeFails, activeWindowMs: stats(runs.filter((x) => x.ok).map((x) => x.wallMs)), closeBehaviour: steps.filter((x) => 'closeSent' in x), leftovers: left };
+  return { planned: switches, completed: runs.length, passed: runs.filter((x) => x.ok).length, failed: runs.filter((x) => !x.ok).length, violations: violations.length, violationsByInvariant: byInv, firstViolations: violations.slice(0, 15), backgroundWrites: writes, backgroundWriteFailures: writeFails, activeWindowMs: stats(runs.filter((x) => x.ok).map((x) => x.wallMs)), closeBehaviour: steps.filter((x) => 'closeSent' in x), leftovers: left, steadyStarted: { maxAlive: Math.max(0, ...steadyChildren.map((x) => x.alive)), kinds: [...new Set(steadyChildren.flatMap((x) => x.args))] } };
 }
 
 // Hard-kill the window at random points of its start, then open it again.
@@ -231,6 +246,12 @@ async function linuxSmokeLoop(sampler) {
     // The window stores a marker in one run and must find it in the next.
     const phase = i % 2 === 1 ? 'seed' : 'verify';
     if (phase === 'seed') marker = randomBytes(24).toString('hex');
+    // A window may stop the backend when it closes; the next window would then
+    // find a fresh backend with the account locked. Bring it back signed in
+    // first and count how often that was needed, so it is reported, not hidden.
+    const before = await p.whoami().catch(() => ({ status: 0 }));
+    let restartedBefore = false;
+    if (before.status !== 200 || before.unlocked !== true) { restartedBefore = true; await p.start(); await p.ensureAccount(); }
     // Processes alive before this window (the harness-owned backend) are not
     // the window's; anything new that stays after it closes is reported.
     tracker.exclude = new Set((await sampler.snapshot()).filter((x) => !x.exited).map((x) => x.key));
@@ -247,7 +268,7 @@ async function linuxSmokeLoop(sampler) {
     let rep = null; try { rep = JSON.parse(await readFile(report, 'utf8')); } catch { /* none */ }
     await sleep(1000);
     const res = await tracker.end();
-    const row = { i, phase, code, signal, wallMs, success: rep?.success === true, storage: rep?.storageMarkerMatched === true, cpuMs: res.cpuMs, peakKB: res.peakConcurrentKB, processes: res.processes, newStaying: res.aliveAtEnd, appProcs: await appProcs(), byName: Object.fromEntries(Object.entries(res.byName).map(([k, v]) => [k, { n: v.count, cpuMs: v.cpuMs, peakKB: v.peakKB }])) };
+    const row = { i, phase, restartedBefore, backendBefore: before.status === 200 ? (before.unlocked ? 'unlocked' : 'locked') : 'down', code, signal, wallMs, success: rep?.success === true, storage: rep?.storageMarkerMatched === true, cpuMs: res.cpuMs, peakKB: res.peakConcurrentKB, processes: res.processes, newStaying: res.aliveAtEnd, appProcs: await appProcs(), byName: Object.fromEntries(Object.entries(res.byName).map(([k, v]) => [k, { n: v.count, cpuMs: v.cpuMs, peakKB: v.peakKB }])) };
     row.ok = code === 0 && row.success && row.storage;
     if (!row.ok) {
       row.stderr = sanitize(stderr.split('\n').filter((l) => l && !/a11y|AT-SPI|RealtimeKit|DRI3|accelerated rendering/.test(l)).slice(-6).join(' | '));
@@ -258,7 +279,7 @@ async function linuxSmokeLoop(sampler) {
     }
     if (i === 1 || i % 10 === 0 || i === count) row.disk = await dirUsage(join(root, 'profile'));
     rows.push(row); await rec.log({ scenario, ...row });
-    console.log(`[${label}] window ${i}/${count} ${phase} ${row.ok ? 'ok' : 'FAIL'} exit=${code}${signal ? ' signal=' + signal : ''} wall=${wallMs}ms cpu=${row.cpuMs}ms peak=${kib(row.peakKB)}MiB newStaying=${row.newStaying.join('|')} appProcs=${row.appProcs}${row.ok ? '' : ' ' + row.stderr + ' after=' + JSON.stringify(row.after)}`);
+    console.log(`[${label}] window ${i}/${count} ${phase} ${row.ok ? 'ok' : 'FAIL'} backendBefore=${row.backendBefore} exit=${code}${signal ? ' signal=' + signal : ''} wall=${wallMs}ms cpu=${row.cpuMs}ms peak=${kib(row.peakKB)}MiB newStaying=${row.newStaying.join('|')} appProcs=${row.appProcs}${row.ok ? '' : ' ' + row.stderr + ' after=' + JSON.stringify(row.after)}`);
     if (!row.ok && row.events?.length) console.log('  events: ' + row.events.map((e) => `${e.level}/${e.source}: ${e.message}`).join(' || ').slice(0, 1500));
   }
   await p.stop();
@@ -271,6 +292,7 @@ async function linuxSmokeLoop(sampler) {
     warm: { wallMs: stats(good.slice(1).map((r) => r.wallMs)), cpuMs: stats(good.slice(1).map((r) => r.cpuMs)), peakKB: stats(good.slice(1).map((r) => r.peakKB)) },
     trend: { wallMsPerCycle: slope(good.map((r) => [r.i, r.wallMs])), peakKBPerCycle: slope(good.map((r) => [r.i, r.peakKB])), appProcsPerCycle: slope(rows.map((r) => [r.i, r.appProcs])) },
     windowsLeavingProcesses: rows.filter((r) => r.newStaying.length).map((r) => ({ i: r.i, names: r.newStaying })),
+    backendNeededRestartBefore: rows.filter((r) => r.restartedBefore).map((r) => ({ i: r.i, phase: r.phase, found: r.backendBefore })),
     disk: rows.filter((r) => r.disk).map((r) => ({ i: r.i, ...r.disk })), leftoversAfterStop: left,
   };
 }

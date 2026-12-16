@@ -108,6 +108,11 @@ export class Profile {
   // failed local connection. Fills timing.reconnect.
   async select(timing = {}) {
     let ctx = await this.api('client/context');
+    // A window opened just before may still be choosing "this computer"
+    // itself; the gateway then answers 409 to a second candidate. Wait for
+    // the window's choice to settle instead of competing with it.
+    const settle = now() + 60000;
+    while (ctx.candidate && ctx.candidate.connection?.state !== 'failed' && now() < settle) { await sleep(250); ctx = await this.api('client/context'); }
     // A workbench that ended unexpectedly leaves the gateway in local mode with
     // a failed connection; the window then offers "reconnect", which is a new
     // local candidate. Do the same and record that it was needed.

@@ -102,5 +102,19 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))
         continue
     }
+    if ($line.StartsWith('a ')) {
+        # What a process was started to do: only plain words and flags from
+        # its command line (no paths, addresses, tokens or values).
+        $o = @{ args = @() }
+        try {
+            $c = (Get-CimInstance Win32_Process -Filter ("ProcessId = " + [int]$line.Substring(2)) -ErrorAction Stop).CommandLine
+            if ($c) {
+                $rest = if ($c.StartsWith('"')) { $c.Substring($c.IndexOf('"', 1) + 1) } else { $i = $c.IndexOf(' '); if ($i -lt 0) { '' } else { $c.Substring($i) } }
+                $o.args = @(($rest -split '\s+') | Where-Object { $_ -cmatch '^(--?)?[a-z][a-z0-9-]{0,30}$' } | Select-Object -First 4)
+            }
+        } catch { }
+        [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))
+        continue
+    }
     [Console]::Out.WriteLine([HavenSampler]::Snapshot())
 }

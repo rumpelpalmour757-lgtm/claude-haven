@@ -75,6 +75,8 @@ async function openWebView2(p) {
   const t0 = now();
   while (now() - t0 < 120000 && !state.exited) { if (await exists(join(p.dir, 'desktop-entry', 'control.json'))) break; await sleep(200); }
   if (state.exited) throw new Error(`the window exited before its backend started (code ${state.exited.code})`);
+  // Give the window the same head start as the A/B check before signing in.
+  await sleep(3000);
   return { child, state, port, t0 };
 }
 
