@@ -76,6 +76,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			view.CookieSaveError = rt.CookieSaveError
 			view.DroppedPartitionedCookies = rt.DroppedPartitionedCookies
 			view.DownloadsIsolated = rt.DownloadsIsolated
+			view.DownloadsDenied = rt.DownloadsDenied
 		}
 		if p.ProxyNodeID != "" {
 			if summary, ok := nodeByID[p.ProxyNodeID]; ok {

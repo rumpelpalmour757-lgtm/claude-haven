@@ -13,6 +13,9 @@ function createMockCDP() {
   let seq = 0;
   const calls = [];
   const contextCookies = new Map();
+  const liveTargets = new Map(); // targetId -> browserContextId
+  // Mutable fault switches for failure-simulation tests.
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false };
   const cdp = async (method, params = {}, sessionId) => {
     calls.push({ method, params, sessionId });
     if (method === "Target.createBrowserContext") {
@@ -21,7 +24,27 @@ function createMockCDP() {
       return { browserContextId };
     }
     if (method === "Target.createTarget") {
-      return { targetId: `target-${++seq}` };
+      const targetId = `target-${++seq}`;
+      liveTargets.set(targetId, params.browserContextId);
+      return { targetId };
+    }
+    if (method === "Target.closeTarget") {
+      if (faults.closeTarget) throw new Error("closeTarget failed (simulated)");
+      liveTargets.delete(params.targetId);
+      return {};
+    }
+    if (method === "Target.getTargets") {
+      if (faults.getTargets) throw new Error("getTargets failed (simulated)");
+      return {
+        targetInfos: [...liveTargets].map(([targetId, browserContextId]) => ({
+          targetId,
+          browserContextId,
+          type: "page",
+        })),
+      };
+    }
+    if (method === "Browser.setDownloadBehavior" && params.behavior === "deny" && faults.denyDownloads) {
+      throw new Error("setDownloadBehavior deny failed (simulated)");
     }
     if (method === "Storage.setCookies") {
       contextCookies.set(params.browserContextId, [...(params.cookies || [])]);
@@ -31,12 +54,16 @@ function createMockCDP() {
       return { cookies: contextCookies.get(params.browserContextId) || [] };
     }
     if (method === "Target.disposeBrowserContext") {
+      if (faults.dispose) throw new Error("disposeBrowserContext failed (simulated)");
       contextCookies.delete(params.browserContextId);
+      for (const [targetId, ctx] of liveTargets) {
+        if (ctx === params.browserContextId) liveTargets.delete(targetId);
+      }
       return {};
     }
     return {};
   };
-  return { cdp, calls, contextCookies };
+  return { cdp, calls, contextCookies, liveTargets, faults };
 }
 
 test("ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate", async () => {
@@ -202,8 +229,114 @@ test("ProfileBrowser surfaces cookie save and wipe failures and unisolated downl
       async (tab) => `sid-${tab.targetId}`,
     );
     assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
     assert.equal(downloads.list(null, "")[0].downloads_isolated, false);
+    assert.equal(downloads.list(null, "")[0].downloads_denied, true);
     await downloads.close(PROFILE_B);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rotate/remove fail closed when context dispose and tab close both fail, then retry succeeds", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const downloadBase = join(dir, "downloads");
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase, navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    writeFileSync(join(dir, "cookies", PROFILE_A), "old-identity");
+
+    // Both the context dispose and every tab close fail: the old window may
+    // still be running, so rotate must refuse, keep tracking it, and leave
+    // the old cookie jar and the other profile untouched.
+    faults.dispose = true;
+    faults.closeTarget = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(browser.contexts.has(browser.profiles.get(PROFILE_A).browserContextId), true);
+    assert.equal(browser.profiles.get(PROFILE_A).targets.size, 1);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
+    assert.equal(browser.profiles.has(PROFILE_B), true);
+    assert.equal(browser.list(null, "").find((i) => i.id === PROFILE_B).tab_count, 1);
+
+    // Remove is held to the same bar while the window cannot be confirmed gone.
+    await assert.rejects(() => browser.remove(PROFILE_A), /关闭失败/);
+    assert.equal(existsSync(join(downloadBase, "profile-" + PROFILE_A)), true);
+
+    // Fault cleared: retrying rotate now confirms closure and wipes identity.
+    faults.dispose = false;
+    faults.closeTarget = false;
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), false);
+    assert.equal(browser.profiles.has(PROFILE_B), true);
+
+    // Dispose failing alone is fine when tab close succeeds and getTargets
+    // confirms no target of the profile remains.
+    faults.dispose = true;
+    await browser.close(PROFILE_B);
+    assert.equal(browser.profiles.has(PROFILE_B), false);
+    assert.equal(liveTargets.size, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("download isolation failure denies downloads, and aborting startup when deny also fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    writeFileSync(join(dir, "blocker"), "x");
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, {
+      downloadBase: join(dir, "blocker", "downloads"),
+      navigateWait: 5,
+    });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+
+    // Isolation fails (mkdir under a file) but deny succeeds: profile opens
+    // with downloads denied for its context, never the shared directory.
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    const entry = browser.profiles.get(PROFILE_A);
+    assert.equal(
+      calls.some(
+        (c) =>
+          c.method === "Browser.setDownloadBehavior" &&
+          c.params.behavior === "deny" &&
+          c.params.browserContextId === entry.browserContextId,
+      ),
+      true,
+    );
+    await browser.close(PROFILE_A);
+
+    // Isolation and deny both fail: startup must abort before any tab is
+    // created, the context is disposed, and nothing stays registered.
+    faults.denyDownloads = true;
+    const targetsBefore = calls.filter((c) => c.method === "Target.createTarget").length;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(calls.filter((c) => c.method === "Target.createTarget").length, targetsBefore);
+    assert.equal(calls.some((c) => c.method === "Target.disposeBrowserContext"), true);
+
+    // Another profile with a working download directory is unaffected.
+    faults.denyDownloads = false;
+    const healthy = new ProfileBrowser(cdp, cookieStore, {
+      downloadBase: join(dir, "downloads"),
+      navigateWait: 5,
+    });
+    const openedB = await healthy.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(openedB.downloads_isolated, true);
+    assert.equal(openedB.downloads_denied, false);
+    await healthy.close(PROFILE_B);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

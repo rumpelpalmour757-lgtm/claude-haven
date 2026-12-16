@@ -217,6 +217,7 @@ export class ProfileBrowser {
         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
         dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
         downloads_isolated: entry.downloadsIsolated,
+        downloads_denied: Boolean(entry.downloadsDenied),
         webrtc_policy: entry.webrtcPolicy || "",
         opened_at: entry.openedAt,
       });
@@ -276,6 +277,7 @@ export class ProfileBrowser {
           cookie_save_error: existing.cookieSaveError || "",
           dropped_partitioned_cookies: existing.droppedPartitionedCookies || 0,
           downloads_isolated: existing.downloadsIsolated,
+          downloads_denied: Boolean(existing.downloadsDenied),
           reused: true,
         };
       }
@@ -300,6 +302,7 @@ export class ProfileBrowser {
       browserContextId = created.browserContextId;
 
       let downloadsIsolated = false;
+      let downloadsDenied = false;
       if (this.downloadBase) {
         const profileDownloads = join(this.downloadBase, "profile-" + id);
         try {
@@ -312,10 +315,21 @@ export class ProfileBrowser {
           );
           downloadsIsolated = true;
         } catch (error) {
-          // Downloads may fall back to the shared default directory; mark
-          // the profile instead of pretending isolation succeeded.
           console.error(`Profile download isolation failed: ${formatCDPDiagnostic(error)}`);
         }
+      }
+      if (!downloadsIsolated) {
+        // Never fall back to the shared default download directory: deny
+        // downloads for this context, and if even that cannot be enforced,
+        // abort startup instead of running unisolated.
+        stage = "deny-downloads";
+        await this.cdp(
+          "Browser.setDownloadBehavior",
+          { behavior: "deny", browserContextId, eventsEnabled: true },
+          undefined,
+          this.commandTimeout,
+        );
+        downloadsDenied = true;
       }
 
       stage = "load-cookies";
@@ -340,6 +354,7 @@ export class ProfileBrowser {
         cookieSaveError: "",
         droppedPartitionedCookies: 0,
         downloadsIsolated,
+        downloadsDenied,
         openedAt: new Date().toISOString(),
         targets: new Set(),
       };
@@ -380,6 +395,7 @@ export class ProfileBrowser {
         route_id: route,
         cookie_count: entry.cookieCount,
         downloads_isolated: downloadsIsolated,
+        downloads_denied: downloadsDenied,
       };
     } catch (error) {
       console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
@@ -465,29 +481,43 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
     if (!entry) return;
+    let saveError = null;
+    if (persistCookies) {
+      await this.persistCookies(entry).catch((error) => {
+        saveError = error;
+      });
+    }
+    // The old window must be confirmed gone before tracking records are
+    // dropped; otherwise rotate/remove could report success while the old
+    // identity is still running. On failure the entry (and its proxy) stay
+    // registered so the caller can retry.
+    let confirmedClosed = false;
+    try {
+      await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout);
+      confirmedClosed = true;
+    } catch (disposeError) {
+      console.error(`Profile context dispose failed: ${formatCDPDiagnostic(disposeError)}`);
+      await Promise.allSettled(
+        [...entry.targets].map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
+      );
+      try {
+        const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
+        confirmedClosed = !(targetInfos || []).some(
+          (target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId),
+        );
+      } catch (verifyError) {
+        console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+      }
+    }
+    if (!confirmedClosed) {
+      throw new Error("浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试");
+    }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
     for (const targetId of entry.targets) {
       this.targets.delete(targetId);
     }
-    let saveError = null;
-    try {
-      if (persistCookies) {
-        await this.persistCookies(entry).catch((error) => {
-          saveError = error;
-        });
-      }
-    } finally {
-      try {
-        await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout);
-      } catch {
-        await Promise.all(
-          [...entry.targets].map((targetId) => this.cdp("Target.closeTarget", { targetId }).catch(() => {})),
-        );
-      } finally {
-        entry.proxy?.close();
-      }
-    }
+    entry.proxy?.close();
     if (saveError) {
       throw new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
     }

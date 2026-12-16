@@ -147,10 +147,14 @@ type guestProfileRuntime struct {
 	// CookieSaveError is set when persisting cookies failed in the guest;
 	// DroppedPartitionedCookies counts opaque-partition cookies that cannot
 	// be restored after restart; DownloadsIsolated is false when the
-	// per-profile download directory could not be applied.
+	// per-profile download directory could not be applied, in which case
+	// DownloadsDenied is true (downloads are denied for the context rather
+	// than falling back to the shared directory; startup aborts if the
+	// deny cannot be enforced).
 	CookieSaveError           string `json:"cookie_save_error,omitempty"`
 	DroppedPartitionedCookies int    `json:"dropped_partitioned_cookies,omitempty"`
 	DownloadsIsolated         *bool  `json:"downloads_isolated,omitempty"`
+	DownloadsDenied           *bool  `json:"downloads_denied,omitempty"`
 	OpenedAt                  string `json:"opened_at,omitempty"`
 }
 
@@ -179,6 +183,7 @@ type browserProfileView struct {
 	CookieSaveError           string                      `json:"cookie_save_error,omitempty"`
 	DroppedPartitionedCookies int                         `json:"dropped_partitioned_cookies,omitempty"`
 	DownloadsIsolated         *bool                       `json:"downloads_isolated,omitempty"`
+	DownloadsDenied           *bool                       `json:"downloads_denied,omitempty"`
 	Proxy                     *browserProfileProxySummary `json:"proxy,omitempty"`
 }
 
