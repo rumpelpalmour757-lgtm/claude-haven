@@ -12,6 +12,13 @@
 # profiles, its processes, its folders, its temporary certificate trust and
 # compiler folders it saw being made.
 #
+# -Suite compat runs the P2 compatibility paths instead: one installation of
+# A's is installed, updated by the App, refused uninstall while running or
+# mid-update, uninstalled, installed again into the folder that kept its data,
+# rolled back, refused a manual upgrade while running, upgraded by hand and
+# uninstalled again, with A's files, settings and backups and B's whole state
+# checked after every step.
+#
 # It needs an elevated, disposable Windows runner (GitHub Actions) or
 # -DisposableMachine on an isolated test machine. Never run it on a computer
 # that anyone uses.
@@ -19,6 +26,7 @@
 param(
     [switch]$DisposableMachine,
     [ValidateRange(1, 50)][int]$StressRounds = 5,
+    [ValidateSet('update', 'compat')][string]$Suite = 'update',
     [string]$ReportDirectory
 )
 $ErrorActionPreference = 'Stop'
@@ -80,14 +88,14 @@ function Check([bool]$Value, [string]$Text, [switch]$Hard) {
 function Note([string]$Key, $Value) { $script:Current.evidence[$Key] = $Value }
 
 $script:ReportErrors = [Collections.Generic.List[string]]::new()
-$script:ReportPath = Join-Path $reportBase ('hvr3-pr5-pr14-' + $(if ($env:ImageOS) { $env:ImageOS } else { 'local' }) + '-' +
+$script:ReportPath = Join-Path $reportBase ('hvr3-pr5-pr14-' + $(if ($Suite -eq 'compat') { 'compat-' } else { '' }) + $(if ($env:ImageOS) { $env:ImageOS } else { 'local' }) + '-' +
     $(if ($env:HVR3_BASE_COMMIT) { $env:HVR3_BASE_COMMIT.Substring(0, 7) } else { 'unknown' }) + '.json')
 # Saved after every scenario, before cleanup and at the end, so a crash or a cleanup
 # error still leaves every finished scenario's result. A failed save is recorded, never ignored.
 function Save-Report([string]$Stage) {
     try {
         $report = [ordered]@{
-            test = 'R3 #5/#14 two-account update isolation (independent)'; stage = $Stage; environment = $script:Environment
+            test = $(if ($Suite -eq 'compat') { 'R3 P2 two-account install, upgrade, uninstall and rollback (independent)' } else { 'R3 #5/#14 two-account update isolation (independent)' }); suite = $Suite; stage = $Stage; environment = $script:Environment
             runError = $script:RunError; majorProblems = @($script:Major); scenarios = @($script:Scenarios); cleanup = $cleanup
             reportErrors = @($script:ReportErrors); startedUtc = $startedUtc.ToString('o'); savedUtc = [DateTime]::UtcNow.ToString('o')
         }
@@ -682,6 +690,246 @@ function Invoke-AppUpdate($Workspace, [string]$Mode) {
     Check ($left.Count -eq 0) "A's processes from this scenario exited after release ($($left.Count) left)"
 }
 
+# --- P2 compatibility (-Suite compat): install, upgrade, uninstall and rollback -------------
+# One installation of A's goes through a whole life while B keeps working. After
+# every step the test checks A's personal files, settings file, projects, data and
+# earlier backup, A's registration, shortcuts and PATH, and B's settings and state.
+
+$script:RecordNames = @('helper.json', 'helper-finished.json', 'update-installer.json', 'parent-failed.json', 'reopened.json',
+    'candidate.json', 'active.json', 'handoff-0.1.7.json', 'handoff-0.1.8.json', 'held.json', 'release.json')
+function Clear-Records($Workspace, [string]$Mode) {
+    # Records the fixture wrote in an earlier step; never the account's own files.
+    foreach ($name in $script:RecordNames) {
+        $path = Join-Path $Workspace.Profile $name
+        if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
+    }
+    $result = Join-Path $Workspace.Updates 'last-result.json'
+    if ([IO.File]::Exists($result)) { [IO.File]::Delete($result) }
+    if ($Mode) { Write-Text (Join-Path $Workspace.Profile 'fixture.json') (@{ mode = $Mode; installer = $script:New.setup } | ConvertTo-Json) }
+}
+
+$script:SettingsCommand = @'
+$ErrorActionPreference = 'Stop'
+$r = [ordered]@{}
+$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
+if (Test-Path -LiteralPath $k) {
+    $p = Get-ItemProperty -LiteralPath $k
+    foreach ($n in @('DisplayVersion', 'InstallLocation', 'QuietUninstallString', 'DesktopShortcut', 'StartMenuShortcuts')) { $r[$n] = [string]$p.$n }
+} else { $r['registration'] = 'none' }
+$e = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')
+$r['path'] = if ($e) { [string]$e.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) } else { '' }
+$o = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\NativeCage\TerminalCommand')
+$r['ownedPath'] = if ($o) { [string]$o.GetValue('OwnedPath', '') } else { '' }
+$d = [Environment]::GetFolderPath('DesktopDirectory')
+$m = [Environment]::GetFolderPath('Programs')
+$r['desktopLink'] = [IO.File]::Exists((Join-Path $d 'Claude Haven.lnk'))
+$r['startMenuLink'] = [IO.File]::Exists((Join-Path $m 'Claude Haven\Claude Haven.lnk'))
+$r['startMenuUninstallLink'] = [IO.File]::Exists((Join-Path $m 'Claude Haven\Uninstall Claude Haven.lnk'))
+'HVR3-SETTINGS ' + ($r | ConvertTo-Json -Compress)
+'@
+function Get-AccountSettings($User) {
+    # Read inside the account itself, so its own registry and shell folders answer.
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script:SettingsCommand))
+    $result = Invoke-AsUser $User $windowsPowerShell @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) -TimeoutSeconds 90 -Label 'settings query' -WorkingDirectory $User.Area
+    $line = @($result.Output -split "`r?`n" | Where-Object { $_.StartsWith('HVR3-SETTINGS ') })
+    if ($result.ExitCode -ne 0 -or $line.Count -ne 1) { throw "Could not read the settings of test account $($User.Label) (exit $($result.ExitCode))." }
+    return ($line[0].Substring(14) | ConvertFrom-Json -AsHashtable)
+}
+function Compare-Maps($Before, $After, [string[]]$Keys) {
+    if (!$Keys) { $Keys = @(@($Before.Keys) + @($After.Keys) | Select-Object -Unique) }
+    $changes = @()
+    foreach ($key in $Keys) {
+        $old = if ($Before.Contains($key)) { [string]$Before[$key] } else { '(absent)' }
+        $new = if ($After.Contains($key)) { [string]$After[$key] } else { '(absent)' }
+        if ($old -ne $new) { $changes += "$key : $old -> $new" }
+    }
+    return , $changes
+}
+function Get-InstalledVersion($Workspace) {
+    $exe = Join-Path $Workspace.Target 'NativeCage.exe'
+    if (![IO.File]::Exists($exe)) { return 'none' }
+    return [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion
+}
+
+function Assert-AccountDataKept($Workspace, [string]$Project, [string]$Step) {
+    # A's own files. Losing any of them stops the run like a change to B does.
+    $lost = [Collections.Generic.List[string]]::new()
+    foreach ($item in $Workspace.Personal.GetEnumerator()) {
+        $path = Join-Path $Workspace.Profile $item.Key
+        $ok = [IO.File]::Exists($path) -and (Read-Shared $path) -eq $item.Value
+        Check $ok "A's personal file $($item.Key) kept after $Step"
+        if (!$ok) { $lost.Add("profile/$($item.Key): $(Get-Hash $path)") }
+    }
+    $kept = Test-WorkspaceKept $Workspace
+    Check $kept "A's earlier update backup kept, unchanged, after $Step"
+    if (!$kept) { $lost.Add("earlier backup: $(@(Get-Backups $Workspace) -join ', ')") }
+    if ($Project) {
+        $work = Join-Path $Workspace.Target 'my-project/work.txt'
+        $ok = [IO.File]::Exists($work) -and (Read-Shared $work) -eq $Project
+        Check $ok "A's project in the installation folder kept after $Step"
+        if (!$ok) { $lost.Add("my-project/work.txt: $(Get-Hash $work)") }
+        $disk = Join-Path $Workspace.Target 'NativeCageData/state/persistent.img'
+        $ok = [IO.File]::Exists($disk) -and (Read-Shared $disk) -eq "existing-disk-$($Workspace.User.Label)"
+        Check $ok "A's persistent data in the installation folder kept after $Step"
+        if (!$ok) { $lost.Add("NativeCageData/state/persistent.img: $(Get-Hash $disk)") }
+    }
+    Note "dataLost after $Step" @($lost)
+    if ($lost.Count) {
+        $script:Halted = $true
+        $script:Major.Add("$($script:Current.id): A's data lost after $Step ($($lost -join '; '))")
+    }
+}
+
+function Assert-SettingsKept($Workspace, [string]$Version, [string]$Step) {
+    $now = Get-AccountSettings $Workspace.User
+    Note "settings after $Step" $now
+    Check ($now['DisplayVersion'] -eq $Version) "A's registration names the installed version $Version after $Step ($($now['DisplayVersion']))"
+    $keys = @('InstallLocation', 'QuietUninstallString', 'DesktopShortcut', 'StartMenuShortcuts', 'desktopLink', 'startMenuLink', 'startMenuUninstallLink', 'path', 'ownedPath')
+    $changes = Compare-Maps $script:CSettings $now $keys
+    Check ($changes.Count -eq 0) "A's shortcuts, shortcut choice, PATH and registration kept after $Step$(if ($changes.Count) { ' -- ' + ($changes -join '; ') })"
+    $script:CSettings = $now
+}
+
+function Assert-OtherSettingsUnchanged {
+    $now = Get-AccountSettings $script:Users.B
+    $changes = Compare-Maps $script:BSettings $now
+    Note 'otherAccountSettings' ([ordered]@{ changes = @($changes) })
+    Check ($changes.Count -eq 0) "Other account B's registration, shortcuts and PATH unchanged$(if ($changes.Count) { ' -- ' + ($changes -join '; ') })"
+    if ($changes.Count) {
+        $script:Halted = $true
+        $script:Major.Add("$($script:Current.id): other account B's settings changed ($($changes -join '; '))")
+    }
+}
+
+function Invoke-Installer($Workspace, $Package, [string]$Options, [string]$Label) {
+    $diagnostic = Join-Path $Workspace.Profile (($Label -replace '[^A-Za-z0-9.]+', '-') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $result = Invoke-AsUser $Workspace.User $Package.setup -RawArguments ('/S ' + $Options + ' /DIAGNOSTICS="' + $diagnostic + '" /D=' + $Workspace.Target) `
+        -Environment $Workspace.Environment -TimeoutSeconds 300 -Label $Label -WorkingDirectory $Workspace.Base
+    $value = Read-Json $diagnostic
+    $outcome = [ordered]@{ exit = $result.ExitCode; status = $value.status; phase = $value.phase; helperExit = $value.helperExit; seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1) }
+    Note $Label $outcome
+    return $outcome
+}
+
+function Invoke-Uninstaller($Workspace, [string]$Label, [int[]]$Keep = @()) {
+    # Run the uninstaller the way Windows' Apps list does ("Uninstall.exe" /S), as A.
+    # NSIS copies it to TEMP and runs the copy, so wait for every process of A's
+    # that this step started, not only the one that was launched.
+    $diagnostic = Join-Path $Workspace.Profile (($Label -replace '[^A-Za-z0-9.]+', '-') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
+    # Processes of A's already running (an App and its console host) are not the uninstaller's.
+    $Keep = @($Keep) + @((Get-OwnedProcesses @($Workspace.User.Sid)) | ForEach-Object { $_.Id })
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $launcher = Start-AsUser $Workspace.User (Join-Path $Workspace.Target 'Uninstall.exe') -RawArguments ('/S /DIAGNOSTICS="' + $diagnostic + '"') `
+        -Environment $Workspace.Environment -Label $Label -WorkingDirectory $Workspace.Base
+    if (!$launcher.Process.WaitForExit(120000)) { Stop-Started $launcher; throw "$Label did not return within 120 s." }
+    $deadline = [DateTime]::UtcNow.AddSeconds(240)
+    do {
+        $left = @((Get-OwnedProcesses @($Workspace.User.Sid)) | Where-Object { $Keep -notcontains $_.Id })
+        if ($left.Count -eq 0) { break }
+        Start-Sleep -Seconds 1
+    } while ([DateTime]::UtcNow -lt $deadline)
+    $value = Read-Json $diagnostic
+    $outcome = [ordered]@{
+        launcherExit = $launcher.Process.ExitCode; status = $value.status; phase = $value.phase; helperExit = $value.helperExit
+        workersLeft = @($left | ForEach-Object { $_.Name }); seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1)
+    }
+    Note $Label $outcome
+    return $outcome
+}
+
+function Assert-Uninstalled($Workspace, $Outcome, [string]$Step) {
+    Check ($Outcome.status -eq 'success') "The uninstaller finished ($($Outcome.status), $($Outcome.phase), $($Outcome.helperExit))"
+    Check ($Outcome.workersLeft.Count -eq 0) "The uninstaller exited ($($Outcome.workersLeft -join ', '))"
+    foreach ($relative in @('NativeCage.exe', 'Uninstall.exe', 'resources/ncage.exe', 'NativeCage.install-files.json', 'version.txt')) {
+        Check (![IO.File]::Exists((Join-Path $Workspace.Target $relative))) "Program file $relative removed by $Step"
+    }
+    Check ([IO.File]::Exists((Join-Path $Workspace.Target 'NativeCage.install-id'))) "The folder keeps its identity file after $Step because it still holds A's data"
+    Note "leftInFolder after $Step" @([IO.Directory]::GetFileSystemEntries($Workspace.Target) | ForEach-Object { Split-Path $_ -Leaf } | Sort-Object)
+    $settings = Get-AccountSettings $Workspace.User
+    Note "settings after $Step" $settings
+    Check ($settings['registration'] -eq 'none') "A's registration removed by $Step"
+    Check (!$settings['desktopLink'] -and !$settings['startMenuLink'] -and !$settings['startMenuUninstallLink']) "A's shortcuts removed by $Step"
+    $resources = Join-Path $Workspace.Target 'resources'
+    Check (!$settings['ownedPath'] -and (@($settings['path'] -split ';') -notcontains $resources)) "A's terminal command removed from A's PATH by $Step"
+    $script:CSettings = $settings
+}
+
+function Test-Starts($Workspace, [string]$Version, [string]$Step) {
+    # A cold start, as a person opens the App after the step ('success': an ordinary start).
+    Clear-Records $Workspace 'success'
+    $app = Start-AsUser $Workspace.User (Join-Path $Workspace.Target 'NativeCage.exe') -Environment $Workspace.Environment -Label "A App after $Step" -WorkingDirectory $Workspace.Base
+    try {
+        if ($Version -eq '0.1.7') {
+            $record = Wait-Json (Join-Path $Workspace.Profile 'reopened.json') 120
+            Check ($record.version -eq '0.1.7' -and $record.pid -eq $app.Id -and $record.profile -eq $Workspace.Profile) "Version 0.1.7 starts normally after $Step, with A's own profile"
+        } else {
+            $record = Wait-Json (Join-Path $Workspace.Profile 'candidate.json') 120
+            $active = Wait-Json (Join-Path $Workspace.Profile 'active.json') 60
+            Check ($record.version -eq $Version -and $record.pid -eq $app.Id -and $record.profile -eq $Workspace.Profile -and $active.version -eq $Version) "Version $Version starts normally after $Step, with A's own profile"
+        }
+        Check (!$app.Process.HasExited) "The App keeps running after it started ($Step)"
+    } finally {
+        Release-Workspace $Workspace
+        $exited = $app.Process.WaitForExit(30000)
+        Check ($exited -and $app.Process.ExitCode -eq 0) "The App closed normally when asked ($Step)"
+        if (!$exited) { Stop-Started $app }
+        Reset-Release $Workspace
+    }
+    $left = Wait-NoOwnedProcesses $Workspace.User 30
+    Check ($left.Count -eq 0) "No process of A's left after closing the App ($Step, $($left.Count) left)"
+}
+
+function Invoke-AppUpgrade($Workspace) {
+    # As Invoke-AppUpdate, for an update that succeeds.
+    Clear-Records $Workspace 'success'
+    $parent = Start-AsUser $Workspace.User (Join-Path $Workspace.Target 'NativeCage.exe') @('--start-update') `
+        -Environment $Workspace.Environment -Label 'App --start-update (success)' -WorkingDirectory $Workspace.Base
+    try {
+        $helperInfo = Wait-Json (Join-Path $Workspace.Profile 'helper.json') 180 (Join-Path $Workspace.Profile 'parent-failed.json')
+        Check ($helperInfo.directory.TrimEnd('\') -eq $Workspace.Updates.TrimEnd('\')) 'The App started its helper in the profile, not in the installation' -Hard
+        Check ($parent.Process.WaitForExit(180000)) 'The App handed the installation to its helper' -Hard
+        Check ($parent.Process.ExitCode -eq 0) "The App's updater committed the installation (exit $($parent.Process.ExitCode))"
+        $finished = Wait-Json (Join-Path $Workspace.Profile 'helper-finished.json') 300
+        $result = Wait-Json (Join-Path $Workspace.Updates 'last-result.json') 60
+        Note 'lastResult' ([ordered]@{ success = [bool]$result.success; message = [string]$result.message })
+        Note 'helperExit' $finished.exit
+        Check ([bool]$result.success) "The update reported success"
+        Check ($finished.exit -eq 0) "The helper returned success ($($finished.exit))"
+        $status = (Read-Json (Join-Path $Workspace.Profile 'update-installer.json')).status
+        Note 'updateInstallerStatus' $status
+        Check ($status -eq 'success') "The update installer recorded success ($status)"
+        $active = Wait-Json (Join-Path $Workspace.Profile 'active.json') 180
+        Check ($active.version -eq '0.1.8') 'The new version started after the update'
+        Check ((Get-InstalledVersion $Workspace) -eq '0.1.8') 'Version 0.1.8 is installed'
+        # The update's own backup goes once the new version is confirmed; earlier ones stay.
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        while (@(Get-Backups $Workspace).Count -gt 1 -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
+        $backups = @(Get-Backups $Workspace)
+        Note 'backupsAfterUpdate' $backups
+        Check ($backups.Count -eq 1 -and $backups[0] -eq ('previous-' + $Workspace.KeptGuid)) "Only the earlier backup is left in A's updates folder ($($backups.Count) found)"
+        Check (![IO.File]::Exists($Workspace.Target + '.cage-installation.json')) 'No recovery receipt was left behind'
+        Check (@([IO.Directory]::GetDirectories($Workspace.Base, '*.restore-*')).Count -eq 0) 'No rollback tree was left beside the installation'
+    } finally {
+        Release-Workspace $Workspace
+        [void]$parent.Process.WaitForExit(15000); Stop-Started $parent
+    }
+    $left = Wait-NoOwnedProcesses $Workspace.User 30
+    Check ($left.Count -eq 0) "A's processes from the update exited after release ($($left.Count) left)"
+    Reset-Release $Workspace
+}
+
+function Use-CompatWorkspace([string]$Step) {
+    # Later steps need 0.1.7 installed. If an earlier step failed to leave it,
+    # carry on in a fresh folder and say so, rather than skipping the path.
+    if ((Get-InstalledVersion $script:C) -eq '0.1.7') { return }
+    Note 'workspace' "fresh folder: the earlier step left $(Get-InstalledVersion $script:C) installed, not 0.1.7"
+    $script:C = New-Workspace $script:Users.A ('compat-' + $Step) 'success'
+    Install-Old $script:C
+    $script:CProject = 'original project'
+    $script:CSettings = Get-AccountSettings $script:Users.A
+}
+
 # ================================================================================
 
 $exitCode = 1
@@ -698,11 +946,12 @@ try {
         runner = $env:ImageOS; image = $env:ImageVersion; os = "$($os.Caption) $($os.Version) build $($os.BuildNumber)"
         pwsh = $PSVersionTable.PSVersion.ToString(); runnerSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
         jobUrl = if ($env:GITHUB_RUN_ID) { "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)" } else { $null }
-        businessFiles = $versionFiles; stressRounds = $StressRounds; runId = $runId
+        businessFiles = $versionFiles; stressRounds = $StressRounds; runId = $runId; suite = $Suite
         realDevices = 'Windows 11 real device: not tested (cloud runner with temporary test accounts only)'
     }
 
     # H1: the shipped update test reads helper output without a limit.
+    if ($Suite -eq 'update') {
     Invoke-Scenario 'H1' '#5' 'Shipped update test: every read of helper output has a time limit (static check)' `
         'No synchronous ReadToEnd/ReadLine on a helper StandardOutput' {
         $path = Join-Path $repository 'scripts/test-windows-update-flow.ps1'
@@ -720,6 +969,7 @@ try {
         # A version whose test never talks to the helper directly has nothing to bound: say so, not pass.
         if (!$direct -and $calls.Count -eq 0) { Note 'coverage' 'not-covered' }
     } -SkipOtherAccountCheck
+    }
 
     Write-Host 'Preparing the isolated test root, temporary signer and fixture packages.'
     New-PrivateFolder $script:Root @() @('S-1-5-32-545')
@@ -821,6 +1071,171 @@ try {
     } -SkipOtherAccountCheck
     if ($script:Scenarios[-1].status -ne 'pass') { throw "The other account's activity could not be started; the cross-account checks cannot run." }
 
+    if ($Suite -eq 'compat') {
+    # --- P2 compatibility: one installation of A's through its whole life while B works ---
+    $script:C = $null
+    Invoke-Scenario 'C0' 'P2' "Both accounts' settings before A's installation" "B's registration, shortcuts and PATH recorded; A has no installation yet" {
+        $script:BSettings = Get-AccountSettings $userB
+        Note 'otherAccountSettingsBefore' $script:BSettings
+        Check ($script:BSettings['InstallLocation'] -eq $script:B.Main.Target) "B's registration points at B's installation"
+        $script:C = New-Workspace $userA 'compat' 'success'
+        $before = Get-AccountSettings $userA
+        Note 'settingsBefore' $before
+        Check ($before['registration'] -eq 'none' -and !$before['ownedPath']) 'A starts with no installation registered'
+    }
+    Invoke-Scenario 'C1' 'P2' 'Install: A installs 0.1.7 into a new folder with both shortcuts' "Installed and registered for A only; A's files and B unchanged; 0.1.7 starts" {
+        if (!$script:C) { throw 'C0 did not prepare the folder.' }
+        $outcome = Invoke-Installer $script:C $script:Old '/DESKTOPSHORTCUT=1 /STARTMENUSHORTCUT=1' 'install 0.1.7'
+        Check ($outcome.exit -eq 0 -and $outcome.status -eq 'success') "The installer finished (exit $($outcome.exit), $($outcome.status), $($outcome.phase))" -Hard
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.7') 'Version 0.1.7 is installed'
+        Write-Text (Join-Path $script:C.Target 'my-project/work.txt') 'original project'
+        Write-Text (Join-Path $script:C.Target 'NativeCageData/state/persistent.img') "existing-disk-$($userA.Label)"
+        Set-OwnerTree (Join-Path $script:C.Target 'my-project') $userA
+        Set-OwnerTree (Join-Path $script:C.Target 'NativeCageData') $userA
+        $script:C.OriginalHash = Get-Hash (Join-Path $script:C.Target 'NativeCage.exe')
+        $script:CProject = 'original project'
+        $settings = Get-AccountSettings $userA
+        Note 'settings after the install' $settings
+        $resources = Join-Path $script:C.Target 'resources'
+        Check ($settings['DisplayVersion'] -eq '0.1.7' -and $settings['InstallLocation'] -eq $script:C.Target) "A's registration names 0.1.7 in A's folder"
+        Check ($settings['DesktopShortcut'] -eq '1' -and $settings['StartMenuShortcuts'] -eq '1' -and $settings['desktopLink'] -and $settings['startMenuLink'] -and $settings['startMenuUninstallLink']) "A's shortcuts exist and the choice is recorded"
+        Check ($settings['ownedPath'] -eq $resources -and @($settings['path'] -split ';') -contains $resources) "A's terminal command is on A's PATH"
+        $script:CSettings = $settings
+        Assert-AccountDataKept $script:C $null 'the install'
+        Test-Starts $script:C '0.1.7' 'the install'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C2' 'P2' 'Upgrade: the App updates itself from 0.1.7 to 0.1.8' "Updated; A's settings, files and earlier backup kept; 0.1.8 starts; B unchanged" {
+        if ((Get-InstalledVersion $script:C) -ne '0.1.7') { throw "C1 did not leave 0.1.7 installed ($(Get-InstalledVersion $script:C))." }
+        Invoke-AppUpgrade $script:C
+        Assert-SettingsKept $script:C '0.1.8' 'the App update'
+        Assert-AccountDataKept $script:C $script:CProject 'the App update'
+        Test-Starts $script:C '0.1.8' 'the App update'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C3' 'P2' "Uninstall refused: A uninstalls while A's App is running" "Refused; nothing of A's changed; the App keeps running; B unchanged" {
+        $version = Get-InstalledVersion $script:C
+        if ($version -eq 'none') { throw 'Nothing is installed in the folder.' }
+        Clear-Records $script:C 'success'
+        $app = Start-AsUser $userA (Join-Path $script:C.Target 'NativeCage.exe') -Environment $script:C.Environment -Label 'A App during uninstall' -WorkingDirectory $script:C.Base
+        try {
+            $record = if ($version -eq '0.1.7') { Wait-Json (Join-Path $script:C.Profile 'reopened.json') 120 } else { Wait-Json (Join-Path $script:C.Profile 'candidate.json') 120 }
+            Check ($record.pid -eq $app.Id) "A's App is running"
+            $before = Get-TreeHashes $script:C.Target 'install'
+            $outcome = Invoke-Uninstaller $script:C 'uninstall while running' @($app.Id)
+            Check ($outcome.status -ne 'success') "The uninstaller refused while A's App runs ($($outcome.status), $($outcome.phase), $($outcome.helperExit))"
+            $changes = Compare-Maps $before (Get-TreeHashes $script:C.Target 'install')
+            Check ($changes.Count -eq 0) "Nothing in A's installation changed$(if ($changes.Count) { ' -- ' + ($changes -join '; ') })"
+            Check (!$app.Process.HasExited) "A's App kept running"
+        } finally {
+            Release-Workspace $script:C
+            if (!$app.Process.WaitForExit(30000)) { Stop-Started $app }
+            Reset-Release $script:C
+        }
+        $left = Wait-NoOwnedProcesses $userA 30
+        Check ($left.Count -eq 0) "No process of A's left ($($left.Count))"
+        Assert-SettingsKept $script:C $version 'the refused uninstall'
+        Assert-AccountDataKept $script:C $script:CProject 'the refused uninstall'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C4' 'P2' 'Uninstall refused: an unfinished update receipt is present' "Refused; the receipt and everything of A's kept; B unchanged" {
+        $version = Get-InstalledVersion $script:C
+        if ($version -eq 'none') { throw 'Nothing is installed in the folder.' }
+        $receipt = $script:C.Target + '.cage-installation.json'
+        Write-Text $receipt '{"test":"R3 placeholder for an unfinished update"}'
+        Set-OwnerTree $receipt $userA
+        try {
+            $before = Get-TreeHashes $script:C.Target 'install'
+            $outcome = Invoke-Uninstaller $script:C 'uninstall with an unfinished update'
+            Check ($outcome.status -ne 'success') "The uninstaller refused ($($outcome.status), $($outcome.phase), $($outcome.helperExit))"
+            Check ($outcome.helperExit -eq 'pending_install_transaction') "The uninstaller named the unfinished update as the reason ($($outcome.helperExit))"
+            $changes = Compare-Maps $before (Get-TreeHashes $script:C.Target 'install')
+            Check ($changes.Count -eq 0) "Nothing in A's installation changed$(if ($changes.Count) { ' -- ' + ($changes -join '; ') })"
+            Check ([IO.File]::Exists($receipt)) 'The receipt was left for recovery'
+        } finally { if ([IO.File]::Exists($receipt)) { [IO.File]::Delete($receipt) } }
+        Assert-SettingsKept $script:C $version 'the refused uninstall'
+        Assert-AccountDataKept $script:C $script:CProject 'the refused uninstall'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C5' 'P2' 'Uninstall: A uninstalls the App' "Program, registration, shortcuts and PATH entry removed; A's projects, data, personal files, settings file and backups kept; B unchanged" {
+        if ((Get-InstalledVersion $script:C) -eq 'none') { throw 'Nothing is installed in the folder.' }
+        $outcome = Invoke-Uninstaller $script:C 'uninstall'
+        Assert-Uninstalled $script:C $outcome 'the uninstall'
+        Assert-AccountDataKept $script:C $script:CProject 'the uninstall'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C6' 'P2' "Install again: A installs 0.1.7 into the same folder, which still holds A's data" "Installed over the kept data; data kept; 0.1.7 starts; B unchanged" {
+        $outcome = Invoke-Installer $script:C $script:Old '' 'reinstall 0.1.7'
+        Check ($outcome.exit -eq 0 -and $outcome.status -eq 'success') "The installer finished (exit $($outcome.exit), $($outcome.status), $($outcome.phase), $($outcome.helperExit))" -Hard
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.7') 'Version 0.1.7 is installed'
+        $script:C.OriginalHash = Get-Hash (Join-Path $script:C.Target 'NativeCage.exe')
+        $settings = Get-AccountSettings $userA
+        Note 'settings after the reinstall' $settings
+        Check ($settings['DisplayVersion'] -eq '0.1.7' -and $settings['InstallLocation'] -eq $script:C.Target) "A's registration names 0.1.7 in A's folder"
+        $resources = Join-Path $script:C.Target 'resources'
+        Check ($settings['ownedPath'] -eq $resources -and @($settings['path'] -split ';') -contains $resources) "A's terminal command is on A's PATH again"
+        # The uninstall removed the recorded shortcut choice, so a fresh install's defaults apply.
+        Note 'shortcutChoiceAfterReinstall' "$($settings['DesktopShortcut'])/$($settings['StartMenuShortcuts'])"
+        $script:CSettings = $settings
+        Assert-AccountDataKept $script:C $script:CProject 'the reinstall'
+        Test-Starts $script:C '0.1.7' 'the reinstall'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C7' 'P2' 'Rollback: the App updates to 0.1.8, which fails to start, and goes back to 0.1.7' "Back on 0.1.7; A's settings, files and earlier backup kept; 0.1.7 starts again; B unchanged" {
+        Use-CompatWorkspace 'c7'
+        Clear-Records $script:C 'startup-failure'
+        Invoke-AppUpdate $script:C 'startup-failure'
+        $script:CProject = 'saved by new version'
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.7') 'Version 0.1.7 is installed after the rollback'
+        Assert-SettingsKept $script:C '0.1.7' 'the rollback'
+        Assert-AccountDataKept $script:C $script:CProject 'the rollback'
+        Test-Starts $script:C '0.1.7' 'the rollback'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C8' 'P2' "Upgrade refused: A runs the 0.1.8 installer while A's App is running" "Refused; nothing of A's changed; the App keeps running; B unchanged" {
+        Use-CompatWorkspace 'c8'
+        Clear-Records $script:C 'success'
+        $app = Start-AsUser $userA (Join-Path $script:C.Target 'NativeCage.exe') -Environment $script:C.Environment -Label 'A App during manual upgrade' -WorkingDirectory $script:C.Base
+        try {
+            $record = Wait-Json (Join-Path $script:C.Profile 'reopened.json') 120
+            Check ($record.pid -eq $app.Id) "A's App is running"
+            $before = Get-TreeHashes $script:C.Target 'install'
+            $outcome = Invoke-Installer $script:C $script:New '' 'install 0.1.8 while running'
+            Check ($outcome.exit -ne 0 -and $outcome.status -ne 'success') "The installer refused while A's App runs (exit $($outcome.exit), $($outcome.status), $($outcome.helperExit))"
+            $changes = Compare-Maps $before (Get-TreeHashes $script:C.Target 'install')
+            Check ($changes.Count -eq 0) "Nothing in A's installation changed$(if ($changes.Count) { ' -- ' + ($changes -join '; ') })"
+            Check (!$app.Process.HasExited) "A's App kept running"
+        } finally {
+            Release-Workspace $script:C
+            if (!$app.Process.WaitForExit(30000)) { Stop-Started $app }
+            Reset-Release $script:C
+        }
+        $left = Wait-NoOwnedProcesses $userA 30
+        Check ($left.Count -eq 0) "No process of A's left ($($left.Count))"
+        Assert-SettingsKept $script:C '0.1.7' 'the refused upgrade'
+        Assert-AccountDataKept $script:C $script:CProject 'the refused upgrade'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C9' 'P2' 'Upgrade: A runs the 0.1.8 installer by hand over 0.1.7, with no options' "Upgraded; shortcut choice, settings, files and earlier backup kept; 0.1.8 starts; B unchanged" {
+        Use-CompatWorkspace 'c9'
+        $outcome = Invoke-Installer $script:C $script:New '' 'install 0.1.8 by hand'
+        Check ($outcome.exit -eq 0 -and $outcome.status -eq 'success') "The installer finished (exit $($outcome.exit), $($outcome.status), $($outcome.phase), $($outcome.helperExit))" -Hard
+        Check ((Get-InstalledVersion $script:C) -eq '0.1.8') 'Version 0.1.8 is installed'
+        Assert-SettingsKept $script:C '0.1.8' 'the manual upgrade'
+        Assert-AccountDataKept $script:C $script:CProject 'the manual upgrade'
+        $backups = @(Get-Backups $script:C)
+        Check ($backups.Count -eq 1) "The manual upgrade added no backup to A's updates folder ($($backups.Count))"
+        Test-Starts $script:C '0.1.8' 'the manual upgrade'
+        Assert-OtherSettingsUnchanged
+    }
+    Invoke-Scenario 'C10' 'P2' 'Uninstall again: A uninstalls 0.1.8' "Program, registration, shortcuts and PATH entry removed; A's projects, data, personal files, settings file and backups kept; B unchanged" {
+        if ((Get-InstalledVersion $script:C) -eq 'none') { throw 'Nothing is installed in the folder.' }
+        $outcome = Invoke-Uninstaller $script:C 'uninstall again'
+        Assert-Uninstalled $script:C $outcome 'the second uninstall'
+        Assert-AccountDataKept $script:C $script:CProject 'the second uninstall'
+        Assert-OtherSettingsUnchanged
+    }
+    } else {
     # --- A's updates go wrong while B works ----------------------------------------
     Invoke-Scenario 'S1' '#5' 'A: the installer fails during an update (App-driven, standard user)' 'Original kept and reopened; B unchanged' {
         $workspace = New-Workspace $userA 's1' 'installer-failure'
@@ -1074,6 +1489,7 @@ try {
             Assert-CompilerFolders (Measure-CompilerFolders $watcher $already $userA.Sid)
         }
     } finally { if ($watcher) { $watcher.Dispose() } }
+    }
 
     Invoke-Scenario 'Z1' '#5 #14' "Whole run: B's window, App and task never stopped" 'Window shown throughout; task beats contiguous; App alive' {
         $task = Read-Heartbeat (Join-Path $script:B.Agent 'task-heartbeat.log')
