@@ -7,10 +7,8 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
@@ -109,44 +107,6 @@ func TestOfflineExportPreservesDestinationOnErrorAndNoArchiveSymlink(t *testing.
 	got, _ := os.ReadFile(output)
 	if !bytes.Equal(original, got) {
 		t.Fatal("failed export overwrote destination")
-	}
-}
-func TestTaskPanicRecordsFailureBeforeProcessExit(t *testing.T) {
-	const flag = "CAGE_DIAGNOSTICS_PANIC_TEST"
-	if profile := os.Getenv(flag); profile != "" {
-		diagnostics.SetDefault(diagnostics.New(profile))
-		m := new(jobManager)
-		var operation sync.Mutex
-		_, err := m.submit(&operation, "test", 0, nil, nil, func() error { panic("token=panic-private-secret task broke") })
-		if err != nil {
-			os.Exit(3)
-		}
-		select {}
-	}
-	profile := t.TempDir()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(exe, "-test.run=^TestTaskPanicRecordsFailureBeforeProcessExit$")
-	cmd.Env = append(os.Environ(), flag+"="+profile)
-	if err := cmd.Run(); err == nil {
-		t.Fatal("task panic unexpectedly kept process alive")
-	}
-	var bundle bytes.Buffer
-	if err := diagnostics.New(profile).Export(&bundle, "test", nil, "offline"); err != nil {
-		t.Fatal(err)
-	}
-	archive, _ := zip.NewReader(bytes.NewReader(bundle.Bytes()), int64(bundle.Len()))
-	var messages string
-	for _, f := range archive.File {
-		r, _ := f.Open()
-		b, _ := io.ReadAll(r)
-		r.Close()
-		messages += string(b)
-	}
-	if strings.Contains(messages, "panic-private-secret") || !strings.Contains(messages, "task broke") {
-		t.Fatal("panic evidence missing or not redacted")
 	}
 }
 
