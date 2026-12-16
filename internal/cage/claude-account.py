@@ -2870,6 +2870,25 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
         # The private profile is ready. Claude and its tools must create files
         # in the shared project using the user's usual umask.
         os.umask(original_umask)
+        if expected and rest[:2] == ["auth", "login"]:
+            # A login is the one auth subcommand that can bring in another
+            # identity. Run it as a child, then make sure the profile still
+            # belongs to its account: another person's login must not stay in
+            # a fixed environment.
+            code = subprocess.call([_runtime["path"](binary), *rest], env=env)
+            found = subject(identity(binary, env, Path.cwd(), options, pass_fds=pass_fds))
+            if found is None or found == expected:
+                return code
+            try:
+                subprocess.run([_runtime["path"](binary), "auth", "logout"], env=env, timeout=60,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                pass
+            if subject(identity(binary, env, Path.cwd(), options, pass_fds=pass_fds)) is None:
+                print("登录的账号与此环境不符，已退出该账号。请用此环境原来的账号重新登录，或在「独立账号环境」打开对应环境。", file=sys.stderr)
+            else:
+                print("登录的账号与此环境不符，且未能自动退出。请运行 claude auth logout，再用此环境原来的账号登录。", file=sys.stderr)
+            return 1
         if os.name == "nt":
             return subprocess.call([_runtime["path"](binary), *rest], env=env)
         os.execve(binary, [binary, *rest], env)
