@@ -1,0 +1,75 @@
+name: R3 independent tests (#5 #14)
+# Independent round 3 tests of update failure isolation between two Windows
+# standard accounts. Runs only on test/r3-pr5-pr14-* branches, which add test
+# files on top of an unchanged business commit; nothing else triggers it.
+on:
+  push:
+    branches: ['test/r3-pr5-pr14-**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: r3-pr5-pr14-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  two-account-update:
+    name: Two standard accounts (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 30
+          persist-credentials: false
+      - name: Find the business commit under test and confirm the test adds no business change
+        run: |
+          $testPaths = @('tests/r3-pr5-pr14/', '.github/workflows/r3-pr5-pr14-tests.yml')
+          function Test-Only([string[]]$Files) { @($Files | Where-Object { $path = $_; !($testPaths | Where-Object { $path.StartsWith($_) }) }).Count -eq 0 }
+          $commit = (git rev-parse HEAD).Trim()
+          while ($true) {
+            $files = @(git diff --name-only "$commit^1" $commit)
+            if ($LASTEXITCODE -ne 0) { throw 'Could not read the branch history.' }
+            if (!(Test-Only $files)) { break }
+            $commit = (git rev-parse "$commit^1").Trim()
+          }
+          $changed = @(git diff --name-only $commit HEAD)
+          if (!(Test-Only $changed)) { throw "The test branch changes business files: $($changed -join ', ')" }
+          Write-Host "Business commit under test: $commit"
+          Write-Host "Files the test branch adds: $($changed -join ', ')"
+          "HVR3_BASE_COMMIT=$commit" >> $env:GITHUB_ENV
+      - name: Check the test scripts parse
+        run: |
+          foreach ($path in @('tests/r3-pr5-pr14/two-account-update.ps1', 'tests/r3-pr5-pr14/user-agent.ps1')) {
+            $tokens = $null; $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path).Path, [ref]$tokens, [ref]$errors)
+            if ($errors.Count) { throw "$path does not parse: $($errors[0].Message)" }
+          }
+          # user-agent.ps1 runs in Windows PowerShell as the test accounts.
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command '$t = $null; $e = $null; [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path tests/r3-pr5-pr14/user-agent.ps1).Path, [ref]$t, [ref]$e); if ($e.Count) { throw $e[0].Message }'
+          if ($LASTEXITCODE -ne 0) { throw 'user-agent.ps1 does not parse in Windows PowerShell.' }
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/nsis-*.zip
+          key: windows-nsis-${{ hashFiles('scripts/install-nsis.ps1') }}
+      - name: Install the verified NSIS compiler
+        run: ./scripts/install-nsis.ps1
+      - name: Install the verified WebView2 prerequisite
+        run: ./scripts/install-webview2.ps1
+      - name: Two standard accounts - update failure, cancel, rollback and silent helper
+        run: ./tests/r3-pr5-pr14/two-account-update.ps1 -StressRounds 5 -ReportDirectory "$env:RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r3-pr5-pr14-${{ matrix.os }}-report
+          path: ${{ runner.temp }}/hvr3-pr5-pr14-*.json
+          if-no-files-found: warn
