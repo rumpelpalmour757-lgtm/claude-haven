@@ -32,6 +32,8 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 )
 
 // One launch through one entry.
@@ -51,6 +53,21 @@ var r3LegitTerminal func(t *testing.T, s *Server) r3LegitOutcome
 
 var r3LegitSubjectPattern = regexp.MustCompile(`ACCOUNT_SUBJECT=([0-9a-f]{64})`)
 
+// A test home in the spelling the product itself uses for paths. Windows
+// runners hand out TEMP as a short 8.3 name (RUNNER~1) while the product
+// compares projects after paths.Resolve, which returns the long name; a
+// fixture left in the short spelling would make every launch look refused
+// ("请先通过打开项目添加该文件夹") for a reason no user meets. The product's own
+// tests resolve their temp directories the same way.
+func r3LegitHome(t *testing.T) string {
+	t.Helper()
+	home, err := paths.Resolve(t.TempDir())
+	if err != nil {
+		t.Fatalf("fixture: resolve temp home: %v", err)
+	}
+	return home
+}
+
 // A running environment whose project is the environment directory, so no
 // project share or guest command is needed to accept a launch.
 func r3LegitRunning(t *testing.T, s *Server) string {
@@ -58,6 +75,12 @@ func r3LegitRunning(t *testing.T, s *Server) string {
 	workspace := s.environmentDir()
 	if err := os.MkdirAll(workspace, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	// Fixture self-check: the project must already be in the form the
+	// product validates to, or a refusal would be the fixture's, not the
+	// product's.
+	if valid, err := validateWorkspace(workspace, s.profile); err != nil || valid != workspace {
+		t.Fatalf("fixture: project %q is not in the product's validated form (%q, %v)", workspace, valid, err)
 	}
 	if err := os.MkdirAll(s.instanceDir(), 0o700); err != nil {
 		t.Fatal(err)
@@ -680,7 +703,7 @@ func TestR3P0LegitLaunch(t *testing.T) {
 					t.Logf("R3LEGIT entry=terminal case=%s outcome=not-covered platform=%s", label, runtime.GOOS)
 					t.Skip("new-terminal entry needs the Unix stand-in ssh and PTY; not covered on " + runtime.GOOS)
 				}
-				home := t.TempDir()
+				home := r3LegitHome(t)
 				t.Setenv("HOME", home)
 				t.Setenv("USERPROFILE", home)
 				s := tc.setup(t, home, p)
@@ -718,7 +741,7 @@ func TestR3P0LegitDailyUse(t *testing.T) {
 				t.Logf("R3LEGIT entry=terminal case=item3/daily use outcome=not-covered platform=%s", runtime.GOOS)
 				t.Skip("new-terminal entry needs the Unix stand-in ssh and PTY; not covered on " + runtime.GOOS)
 			}
-			home := t.TempDir()
+			home := r3LegitHome(t)
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
 			s := r3LegitAccountEnvironment(t, home)
