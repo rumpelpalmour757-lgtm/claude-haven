@@ -129,6 +129,10 @@ test('rejects unsigned development installers including unlisted leftovers', asy
   await assert.rejects(prepareReleaseAssets({ inputs: [f.windows], output: f.output }), /Unsigned Windows development/);
   await platform(f.windows, windowsAssets());
   await assert.rejects(prepareReleaseAssets({ inputs: [f.windows], output: f.output }), /Unsigned Windows development/);
+  const nativeWin = join(f.root, 'native-windows');
+  await platform(nativeWin, windowsAssets());
+  await writeFile(join(nativeWin, `NativeCage-${version}-windows-amd64-setup-unsigned.exe`), 'unsigned native build');
+  await assert.rejects(prepareReleaseAssets({ inputs: [nativeWin], output: f.output }), /Unsigned Windows development/);
 });
 
 test('requires Windows complete QEMU source in the same verified manifest', async t => {
