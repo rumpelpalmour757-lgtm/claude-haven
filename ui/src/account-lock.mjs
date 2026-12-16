@@ -5,7 +5,9 @@
 // stale: a lock, suspend or logout starting, the account becoming locked, the
 // session ending, or the status showing another account. binding and unlocked
 // are the last status the provider applied, never what a write reply claims.
-export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding: undefined, unlocked: false });
+// covered says a lock, suspend or logout has covered the workspace and no
+// status has been applied since.
+export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding: undefined, unlocked: false, covered: false });
 
 // Lock, suspend and logout hide the workspace and any recovery key page until
 // the controller answers.
@@ -85,8 +87,16 @@ export async function lockAccount({ state, request, cover, reconcile }) {
   return value;
 }
 
-const lockedNotice = "账户已锁定，但环境未停止。请检查存储和后台任务。";
-const logoutFailedNotice = "退出未完成，请核对账户和后台任务状态。";
+// A lock, suspend or logout covers the account menu that asked for it, so
+// that menu can no longer show how the request ended. These fixed notices
+// tell the user instead, never the reply's own text: the first three on the
+// lock screen, the last two in the workspace's status line when the account
+// is still open. account.jsx shows and translates them.
+export const lockedNotice = "账户已锁定，但环境未停止。请检查存储和后台任务。";
+export const logoutFailedNotice = "退出未完成，请核对账户和后台任务状态。";
+export const lockFailedNotice = "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。";
+export const lockNotDoneNotice = "锁定没有完成，账户仍未锁定。请重试。";
+export const logoutNotDoneNotice = "退出没有完成，账户仍未退出。请重试。";
 // Shown, and translated, by account.jsx; they never contain the key.
 export const staleRecoveryNotice = "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。";
 export const staleResetNotice = "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。";
@@ -121,6 +131,7 @@ export function createAccountController({
   };
   const apply = (view) => {
     if (observeStatus(state, view)) invalidate();
+    state.covered = false;
     setAccount(view);
   };
   // Shows a pending key once a status read begun after its reply finds the
@@ -164,9 +175,11 @@ export function createAccountController({
   // Covers the workspace and the key page in the same step.
   const cover = () => {
     invalidate();
+    state.covered = true;
     setAccount((value) => value && { ...value, unlocked: false });
   };
-  const act = async (action, input = {}) => {
+  // Lock, suspend and logout.
+  const covering = async (action, input) => {
     if (action === "logout") {
       // Stop can fail after the lock has committed. Drop stale state on
       // either outcome, then ask the controller for the actual lock state.
@@ -194,19 +207,41 @@ export function createAccountController({
       await refresh().catch(() => {});
       return result;
     }
+    // A status read started before or during the lock must not show the
+    // old workspace again; a read started after it decides.
+    return lockAccount({
+      state,
+      cover,
+      request: async () => {
+        const value = await api(`/account/${action}`, input);
+        setLogoutNotice("");
+        apply(value);
+        return value;
+      },
+      reconcile: () => refresh(),
+    });
+  };
+  // Runs once a lock, suspend or logout request has failed and its check
+  // read is done. While the controller's status shows the account open the
+  // workspace is back, and the account menu shows the notice in its status
+  // line once it is mounted again; otherwise the lock screen shows it, where
+  // logout has set its own.
+  const failed = (action) => {
+    if (state.unlocked && !state.covered) {
+      setLogoutNotice("");
+      setDeviceNotice(action === "logout" ? logoutNotDoneNotice : lockNotDoneNotice);
+    } else if (action !== "logout") {
+      setLogoutNotice(lockFailedNotice);
+    }
+  };
+  const act = async (action, input = {}) => {
     if (coversWorkspace(action)) {
-      // A status read started before or during the lock must not show the
-      // old workspace again; a read started after it decides.
-      return lockAccount({
-        state,
-        cover,
-        request: async () => {
-          const value = await api(`/account/${action}`, input);
-          apply(value);
-          return value;
-        },
-        reconcile: () => refresh(),
-      });
+      try {
+        return await covering(action, input);
+      } catch (error) {
+        failed(action);
+        throw error;
+      }
     }
     const operation = beginOperation(state, action);
     const current = ++state.sequence;

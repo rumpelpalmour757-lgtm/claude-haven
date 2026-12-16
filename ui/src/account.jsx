@@ -53,6 +53,8 @@ export function AccountProvider({ children }) {
   const deviceSupport = deviceCheck?.key === deviceKey ? deviceCheck.value : null;
   const [deviceNotice, setDeviceNotice] = useState("");
   const [recovery, setRecovery] = useState(null);
+  // How the last lock, suspend or logout ended, for the lock screen. A source
+  // text from account-lock.mjs, translated where it is shown.
   const [logoutNotice, setLogoutNotice] = useState("");
   // Which account a key result went stale for, without the key.
   const [missedRecovery, setMissedRecovery] = useState(null);
@@ -292,7 +294,7 @@ export function AccountGate({ children }) {
               ? account.trusted_local ? tr("本机工作区") : tr("输入密码，继续你的工作。")
               : isRemoteClient() ? tr("正在读取云端账户…") : tr("正在读取本机账户…")}
         </p>
-        {logoutNotice && <p className="account-error" role="alert">{logoutNotice}</p>}
+        {logoutNotice && <p className="account-error" role="alert">{tr(logoutNotice)}</p>}
         {missedRecovery && <p className="account-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</p>}
         {account?.background_running && (
           <div className="account-background">
@@ -546,6 +548,9 @@ function AccountRecoveryRow({ disabled, onDirty }) {
 export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
   const tr = useTranslation();
   const { account, act, deviceNotice, setDeviceNotice } = useAccount();
+  // Also how a lock or logout ended when the account stayed open: the menu
+  // that asked for it was covered, and this one is mounted afresh. The
+  // status line translates catalog texts (localizeBackendMessage).
   useEffect(() => {
     if (deviceNotice) { onStatus(deviceNotice); setDeviceNotice(""); }
   }, [deviceNotice]);
@@ -581,11 +586,10 @@ export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
       }))
     )
       return;
-    try {
-      await act(action);
-    } catch (e) {
-      onStatus(e.message);
-    }
+    // Lock and logout cover this menu before the controller answers, so it
+    // cannot show a failure: the provider shows a notice on the lock screen,
+    // or through deviceNotice when the account stays open.
+    await act(action).catch(() => {});
   };
   return (
     <div className="account-menu-root" ref={root}>
