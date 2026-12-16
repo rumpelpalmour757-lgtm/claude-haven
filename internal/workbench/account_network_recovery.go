@@ -19,17 +19,32 @@ import (
 // does. A namespace that nothing uses, or that no account, sign-in or
 // browser environment owns any more, is left alone.
 type accountNetworkRestore struct {
-	mu      sync.Mutex
-	wanted  bool
-	running bool
-	delay   time.Duration // the pause after the latest attempt
-	next    time.Time     // no attempt starts earlier
+	mu       sync.Mutex
+	wanted   bool
+	requests uint64 // requests so far; a round answers those made before it
+	running  bool
+	failures int           // rounds in a row that failed
+	delay    time.Duration // the pause after the latest round
+	next     time.Time     // no round starts earlier
+	wake     *time.Timer   // starts a round for a request that had to wait
 }
 
+// A relay restored now waits accountNetworkRestoreDelay before it can be
+// restored again, so one that ends right after it starts is not restarted in
+// a tight loop. Only rounds that fail in a row wait longer, up to
+// accountNetworkRestoreMaxDelay.
 const (
 	accountNetworkRestoreDelay    = 2 * time.Second
-	accountNetworkRestoreMaxDelay = time.Minute
+	accountNetworkRestoreMaxDelay = 30 * time.Second
 )
+
+func accountNetworkRestoreBackoff(failures int) time.Duration {
+	d := accountNetworkRestoreDelay
+	for i := 1; i < failures && d < accountNetworkRestoreMaxDelay; i++ {
+		d *= 2
+	}
+	return min(d, accountNetworkRestoreMaxDelay)
+}
 
 // accountNamespacesInUse prints each account namespace that holds processes
 // as its ID followed by their PIDs.
@@ -42,12 +57,37 @@ exit 0`
 
 // requestAccountNetworkRestore asks for the relays of namespaces in use: after
 // attaching to the environment, and when a relay ended without being stopped.
+// Each request is answered by a round that starts after it, once the pause
+// after the latest round has passed, whether or not the environment monitor
+// calls again.
 func (s *Server) requestAccountNetworkRestore() {
 	r := &s.accountNetworks.restore
 	r.mu.Lock()
 	r.wanted = true
+	r.requests++
 	r.mu.Unlock()
 	s.continueAccountNetworkRestore()
+	r.mu.Lock()
+	// A round that is running answers it when it ends.
+	if r.wanted && !r.running && time.Now().Before(r.next) {
+		s.wakeAccountNetworkRestoreLocked()
+	}
+	r.mu.Unlock()
+}
+
+// wakeAccountNetworkRestoreLocked continues the restore once its pause has
+// passed. The caller holds the restore's lock.
+func (s *Server) wakeAccountNetworkRestoreLocked() {
+	r := &s.accountNetworks.restore
+	if r.wake != nil {
+		return
+	}
+	r.wake = time.AfterFunc(time.Until(r.next), func() {
+		r.mu.Lock()
+		r.wake = nil
+		r.mu.Unlock()
+		s.continueAccountNetworkRestore()
+	})
 }
 
 // continueAccountNetworkRestore starts a pending restore once its pause has
@@ -59,14 +99,9 @@ func (s *Server) continueAccountNetworkRestore() {
 	}
 	r := &s.accountNetworks.restore
 	r.mu.Lock()
-	now := time.Now()
-	if !r.wanted || r.running || now.Before(r.next) {
+	if !r.wanted || r.running || time.Now().Before(r.next) {
 		r.mu.Unlock()
 		return
-	}
-	// Only attempts in quick succession wait longer and longer.
-	if now.Sub(r.next) > accountNetworkRestoreMaxDelay {
-		r.delay = 0
 	}
 	ctx, done, err := s.beginActivity(context.Background())
 	if err != nil {
@@ -74,6 +109,7 @@ func (s *Server) continueAccountNetworkRestore() {
 		return
 	}
 	r.running = true
+	answering := r.requests
 	r.mu.Unlock()
 	go func() {
 		defer done()
@@ -81,15 +117,25 @@ func (s *Server) continueAccountNetworkRestore() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.running = false
-		if needed == 0 && failed == 0 {
-			r.wanted, r.delay, r.next = false, 0, time.Time{}
-			return
+		// A relay can end after this round looked at its namespace; its
+		// request needs another round.
+		requested := r.requests != answering
+		switch {
+		case failed > 0:
+			r.failures++
+			r.delay = accountNetworkRestoreBackoff(r.failures)
+			r.wanted = true
+		case needed > 0:
+			r.failures, r.delay = 0, accountNetworkRestoreDelay
+			r.wanted = requested
+		default:
+			r.failures, r.delay = 0, 0
+			r.wanted = requested
 		}
-		// A relay that keeps ending right after it starts must not be
-		// restarted in a tight loop.
-		r.wanted = failed > 0
-		r.delay = min(max(2*r.delay, accountNetworkRestoreDelay), accountNetworkRestoreMaxDelay)
 		r.next = time.Now().Add(r.delay)
+		if requested {
+			s.wakeAccountNetworkRestoreLocked()
+		}
 	}()
 }
 
