@@ -203,9 +203,10 @@ func nativeInputScript() string {
 func fileInputScript() string {
 	return "\nsudo tee /usr/local/libexec/desktop-files >/dev/null <<'CAGE_DESKTOP_FILES'\n" + desktopFiles + "\nCAGE_DESKTOP_FILES\nsudo chmod 0755 /usr/local/libexec/desktop-files\n" +
 		"sudo tee /usr/local/lib/desktop-downloads.py >/dev/null <<'CAGE_DESKTOP_DOWNLOADS'\n" + desktopDownloads + "\nCAGE_DESKTOP_DOWNLOADS\n" +
-		// Retire both generations of the root rule before replacing the helper.
+		// Replace the rule before the helper. The former root rule under the
+		// product name is retired by guest-legacy-cleanup.sh in every setup.
 		// Caller-controlled names cross stdin, never the sudo command line.
-		"sudo rm -f /etc/sudoers.d/cage-download /etc/sudoers.d/save-download\n" +
+		"sudo rm -f /etc/sudoers.d/save-download\n" +
 		"printf '%s\\n' 'cage-browser ALL=(cage) NOPASSWD: /usr/local/libexec/save-download --publish' | sudo install -m 0440 /dev/stdin /etc/sudoers.d/save-download\n" +
 		"sudo tee /usr/local/libexec/save-download >/dev/null <<'CAGE_DESKTOP_DOWNLOAD_COPY'\n" + saveDownload + "\nCAGE_DESKTOP_DOWNLOAD_COPY\nsudo chmod 0755 /usr/local/libexec/save-download\n"
 }
