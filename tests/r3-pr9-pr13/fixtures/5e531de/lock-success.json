@@ -1,0 +1,27 @@
+{
+  "scenario": "lock-success",
+  "note": "lock with free disk space",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":true,\"username\":\"测试账户甲\",\"background_running\":false,\"device_binding\":\"0a2847c6c7ca9029fff5951a433757fe9eb2d25363e325b1fcca4d6af15ec0ad\",\"require_authentication\":false}\n"
+    },
+    {
+      "method": "POST",
+      "path": "/account/lock",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":false,\"username\":\"\",\"background_running\":false,\"device_binding\":\"0a2847c6c7ca9029fff5951a433757fe9eb2d25363e325b1fcca4d6af15ec0ad\",\"require_authentication\":true}\n"
+    },
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":false,\"username\":\"\",\"background_running\":false,\"device_binding\":\"0a2847c6c7ca9029fff5951a433757fe9eb2d25363e325b1fcca4d6af15ec0ad\",\"require_authentication\":true}\n"
+    }
+  ]
+}

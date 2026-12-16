@@ -1,0 +1,27 @@
+{
+  "scenario": "logout-success",
+  "note": "logout with free disk space",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":true,\"username\":\"测试账户甲\",\"background_running\":false,\"device_binding\":\"9535f4c5994c9462c58d6ee1f78e337c8306bb7499a0473e8a67f37c1511efb1\",\"require_authentication\":false}\n"
+    },
+    {
+      "method": "POST",
+      "path": "/account/logout",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"id\":\"a4367c769504\",\"kind\":\"stop\",\"initiator\":\"desktop\",\"running\":true,\"message\":\"正在准备…\"}\n"
+    },
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"exists\":true,\"unlocked\":false,\"username\":\"\",\"background_running\":false,\"device_binding\":\"9535f4c5994c9462c58d6ee1f78e337c8306bb7499a0473e8a67f37c1511efb1\",\"require_authentication\":true}\n"
+    }
+  ]
+}

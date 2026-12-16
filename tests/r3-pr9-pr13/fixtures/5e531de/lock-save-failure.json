@@ -1,0 +1,27 @@
+{
+  "scenario": "lock-save-failure",
+  "note": "manual lock while the profile disk is full",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":true,\"username\":\"测试账户甲\",\"background_running\":false,\"device_binding\":\"ef18a1e218a39c24909149753940b0315f1e709ad6a31c7df73e9418c2f43d40\",\"require_authentication\":false}\n"
+    },
+    {
+      "method": "POST",
+      "path": "/account/lock",
+      "status": 400,
+      "content_type": "text/plain; charset=utf-8",
+      "body": "当前账户已锁定，但未能保存锁定状态。重启 Cage 后可能需要再锁定一次\n"
+    },
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":false,\"username\":\"\",\"background_running\":false,\"device_binding\":\"ef18a1e218a39c24909149753940b0315f1e709ad6a31c7df73e9418c2f43d40\",\"require_authentication\":true}\n"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "scenario": "logout-save-failure",
+  "note": "logout while the profile disk is full",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":true,\"username\":\"测试账户甲\",\"background_running\":false,\"device_binding\":\"73c942b81a57f5f7b5d22f6ae72784a5d85b530b5df7dacdb165e29644815f64\",\"require_authentication\":false}\n"
+    },
+    {
+      "method": "POST",
+      "path": "/account/logout",
+      "status": 400,
+      "content_type": "text/plain; charset=utf-8",
+      "body": "当前账户已锁定，但未能保存退出状态。重启后快捷登录可能仍有效，请检查存储后重新登录并退出\n"
+    },
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"exists\":true,\"unlocked\":false,\"username\":\"\",\"background_running\":false,\"device_binding\":\"73c942b81a57f5f7b5d22f6ae72784a5d85b530b5df7dacdb165e29644815f64\",\"require_authentication\":true}\n"
+    }
+  ]
+}

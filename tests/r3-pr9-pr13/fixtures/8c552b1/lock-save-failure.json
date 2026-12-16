@@ -1,0 +1,27 @@
+{
+  "scenario": "lock-save-failure",
+  "note": "manual lock while the profile disk is full",
+  "exchanges": [
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":true,\"username\":\"测试账户甲\",\"background_running\":false,\"device_binding\":\"63e5b96c1df6d21d68cf75ec77ae5ef579ad2ae12fd35801df28ec907948def4\",\"require_authentication\":false}\n"
+    },
+    {
+      "method": "POST",
+      "path": "/account/lock",
+      "status": 400,
+      "content_type": "text/plain; charset=utf-8",
+      "body": "无法保存账户锁定状态，请重试\n"
+    },
+    {
+      "method": "GET",
+      "path": "/account",
+      "status": 200,
+      "content_type": "application/json; charset=utf-8",
+      "body": "{\"recovery_ready\":true,\"trusted_login\":true,\"exists\":true,\"unlocked\":true,\"username\":\"测试账户甲\",\"background_running\":false,\"device_binding\":\"63e5b96c1df6d21d68cf75ec77ae5ef579ad2ae12fd35801df28ec907948def4\",\"require_authentication\":false}\n"
+    }
+  ]
+}
