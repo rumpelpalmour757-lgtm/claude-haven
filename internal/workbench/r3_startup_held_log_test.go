@@ -29,6 +29,8 @@ type r3Start struct {
 	Stopped  bool   `json:"stopped"`
 	Problem  string `json:"problem,omitempty"`
 	Duration string `json:"duration"`
+	// Output is the controller's own standard output and error.
+	Output string `json:"-"`
 }
 
 func r3RunController(t *testing.T, profile string) (result r3Start) {
@@ -53,6 +55,7 @@ func r3RunController(t *testing.T, profile string) (result r3Start) {
 		cancel()
 		<-done
 		result.Duration = time.Since(started).Round(time.Millisecond).String()
+		result.Output = output.String()
 	}()
 	for {
 		c, err := connectController(profile)
