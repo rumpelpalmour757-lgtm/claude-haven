@@ -1,37 +1,54 @@
 # Claude Haven
 
-**在同一台 Windows 电脑上，给每个 Claude 账号留一张自己的桌面。**
+**想直接用电脑上已有的应用，选 Haven Local 本机版。需要单独的 Linux 工作环境，选 Haven VM 虚拟机版。**
 
-上午用工作账号改代码，晚上用个人账号整理笔记。在 Haven 里，你可以把两个环境分别叫作「客户项目」和「个人笔记」。下次打开电脑，从左栏点名字，就能回到对应的桌面。
+| 对比 | Haven Local · 本机版 | Haven VM · 虚拟机版 |
+| --- | --- | --- |
+| 运行方式 | 在 Windows 或 macOS 的独立用户账户里 | 在电脑上启动一台 Linux 虚拟机 |
+| 隔离范围 | 日常账户和工作账户各有自己的用户目录，共用同一个操作系统 | 虚拟机有自己的操作系统，按需授权访问电脑上的文件 |
+| 资源与操作 | 不用启动虚拟机，需要切换系统用户 | 需要开启硬件虚拟化，额外占用内存和磁盘 |
+| 当前进度 | Windows 和 macOS 内部测试中 | 本仓库保留基础版和 Windows x64 桌面测试版 |
 
-[查看 Windows 私测版源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/tree/private/desktop-integration) · [账号隔离自检](https://github.com/rumpelpalmour757-lgtm/claude-haven/tree/private/desktop-integration/cmd/accountcheck)
+**本仓库提供 [Haven VM 虚拟机版](#haven-vm-虚拟机版) 源码。** [Haven Local 本机版](#haven-local-本机版) 单独开发，暂未在本仓库提供下载。
 
-## 第一次使用
+## Haven Local 本机版
 
-在本机主窗口打开 **Claude Desktop · 主桌面**。如果要用第二个账号，选择 **独立账号环境**，为它单独设置桌面。每个环境只绑定一个账号。即使移除了账号，这个环境也不能直接换绑到另一个账号。
+例如，你可以把微信和日常浏览器留在主账户，另建一个标准用户运行 Claude 桌面端、命令行和工作用的浏览器。两个用户各自登录，仍共用系统服务。
 
-一次只能打开一个独立环境。换到另一个环境前，先保存工作，停止并退出当前环境，再从左栏选下一个。
+**Haven Local 0.5.0 修订 2 尚未完成双账户真机验收。** 工作账户能否完全断网、主账户的 VPN 和应用能否照常使用，都有待验证。请勿在日常电脑上试用网络限制。
 
-## 文件怎么放
+- **Windows** 已编译 x64 和 ARM64 测试程序，尚未签名。网络限制由管理员单独确认，退出程序不会自动撤回已启用的规则。
+- **macOS** 已编译适用于 Apple 芯片和 Intel 的主程序。网络过滤扩展目前只提供源码，尚未签名和部署，单独运行主程序无法让工作账户断网。
 
-把工作资料和个人笔记放在两个不同的文件夹里，分别授权给对应的环境。两个环境如果都能访问同一个文件夹，改动的就是同一份原件。想分别保留修改，先复制一份再打开。
+## Haven VM 虚拟机版
 
-## 试用前请留意
+[Windows x64 桌面测试版源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/tree/private/desktop-integration) · [安装与首次启动](https://github.com/rumpelpalmour757-lgtm/claude-haven/blob/private/desktop-integration/packaging/windows/README.txt) · [账号隔离自检源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/tree/private/desktop-integration/cmd/accountcheck)
 
-- **版本**　Haven 的 Windows x64 私测代码在 `private/desktop-integration` 分支，`main` 保留基础版本。为兼容旧安装，程序文件名仍是 `NativeCage.exe`。
-- **旧资料**　请先备份。遇到旧版密钥时，相关桌面和应用会暂停，Haven 不会自动迁移密钥。请保留原目录，另建独立环境试用。
-- **自检**　安装后可运行 `双击自检.exe`。它用两个临时账号检查交叉登录、锁定和重启，不需要登录真实 Claude 账号。当前私测包未签名，Windows 真机安装和升级仍待验证。
+`main` 保留虚拟机基础版。上面的三个链接指向 `private/desktop-integration` 分支。桌面测试版需要开启硬件虚拟化和 Windows 虚拟机监控程序平台，首次启动会下载 Linux 镜像。
+
+### 在窗口里选哪个入口
+
+- **「Claude Desktop · 主桌面」** 打开电脑上安装的 Claude Desktop。这是 Haven VM 的一个快捷入口，点击它不会启动 Haven Local。
+- **「独立账号环境」** 用来创建或打开虚拟机里的工作环境。每个环境只绑定一个账号，移除账号后仍保留原绑定。一次只能打开一个独立环境。切换前请先保存工作，停止并退出当前环境。
+
+### 共享文件、升级与自检
+
+只给每个环境授权它需要的文件夹。比如把「客户项目」和「个人笔记」分开存放。**如果两个环境都能访问同一个共享文件，改动的就是电脑上的同一份原件。**
+
+升级前请备份并保留原目录。遇到旧版密钥或混用账号的旧环境，相关桌面可能暂停启动。Haven 不会自动迁移旧资料，请另建独立环境试用。为兼容旧安装，程序文件名仍是 `NativeCage.exe`。
+
+Windows 桌面测试包尚未签名，真机安装和升级仍待验证。安装目录中的 `双击自检.exe` 使用临时本地账号检查交叉登录、锁定和重启。它不会启动虚拟机或登录 Claude，也无法验证整机休眠唤醒。
 
 ## 来源与许可
 
-Claude Haven 基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 改造，沿用了 [agent-vm](https://github.com/sylvinus/agent-vm) 的虚拟机工作环境。感谢原作者和贡献者。Haven 与 Anthropic 无隶属关系。
+Haven VM 虚拟机版基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 改造，沿用了 [agent-vm](https://github.com/sylvinus/agent-vm) 的虚拟机工作环境。感谢原作者和贡献者。Haven 与 Anthropic 无隶属关系。
 
 本项目采用 [MIT 许可](LICENSE)。各组件沿用各自的许可，详见 [版权声明](NOTICE) 和 [第三方许可](THIRD_PARTY_LICENSES)。
 
 <details>
 <summary>桌面界面支持的语言与参考文档</summary>
 
-简体中文链接指向本页。其他语言的文档来自上游 Claude Cage，里面的安装包和版本信息只适用于上游项目。安装 Haven 请按本页说明操作。
+简体中文链接指向本页。其他语言的文档来自上游 Claude Cage，里面的安装包和版本信息只适用于上游项目。试用 Haven VM 请以本页链接的 Windows 安装说明为准。
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [Русский](README.ru.md) · [العربية](README.ar.md) · [فارسی](README.fa.md) · [한국어](README.ko.md) · [Español](README.es.md) · [မြန်မာဘာသာ](README.my.md) · [Беларуская](README.be.md) · [پښتو](README.ps.md) · [دری](README.prs.md) · [አማርኛ](README.am.md) · [Soomaali](README.so.md) · [ትግርኛ](README.ti.md) · [Français](README.fr.md)
 
