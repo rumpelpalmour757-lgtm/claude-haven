@@ -65,8 +65,14 @@ jobs:
         run: ./scripts/install-nsis.ps1
       - name: Install the verified WebView2 prerequisite
         run: ./scripts/install-webview2.ps1
-      - name: Two standard accounts - update failure, cancel, rollback and silent helper
-        run: ./tests/r3-pr5-pr14/two-account-update.ps1 -StressRounds 5 -ReportDirectory "$env:RUNNER_TEMP"
+      - name: Two standard accounts - update suite, or the compat suite on a -compat- branch
+        env:
+          HVR3_REF: ${{ github.ref_name }}
+        run: |
+          # test/r3-pr5-pr14-compat-* runs the P2 install, upgrade, uninstall and rollback paths; every other branch the update suite.
+          $suite = if ($env:HVR3_REF -like '*-compat-*') { 'compat' } else { 'update' }
+          Write-Host "Suite: $suite"
+          ./tests/r3-pr5-pr14/two-account-update.ps1 -StressRounds 5 -Suite $suite -ReportDirectory "$env:RUNNER_TEMP"
       - name: Print the report into the log
         # The report is already redacted. Printing it keeps the evidence readable where artifacts are not.
         if: always()
