@@ -64,7 +64,9 @@ if "${G[@]}" 'grep -qw mem /sys/power/state && grep -q deep /sys/power/mem_sleep
   if [[ $state == suspended ]]; then
     sleep 15; qmp system_wakeup >/dev/null
     wait_ssh 40 || :
-    "${G[@]}" 'journalctl -b --no-pager -g "PM: suspend (entry|exit)" | tail -n 4' | sed 's/^/R3P0|vm|INFO|guest /' || :
+    # As root: the work user cannot read the kernel's messages, so without
+    # sudo this printed "-- No entries --" (run 49888669488, job 153743400131).
+    "${G[@]}" 'sudo journalctl -b -k --no-pager -g "PM: suspend (entry|exit)" | tail -n 4; printf "suspend_stats success=%s fail=%s\n" "$(cat /sys/power/suspend_stats/success 2>/dev/null)" "$(cat /sys/power/suspend_stats/fail 2>/dev/null)"' | sed 's/^/R3P0|vm|INFO|guest /' || :
     guest s3 || :
   else
     echo 'R3P0|s3/S3|ERROR|the guest did not reach the suspended state'

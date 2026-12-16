@@ -61,6 +61,8 @@ jobs:
           cd "$RUNNER_TEMP/r3p0-out" 2>/dev/null || { echo 'no results'; exit 1; }
           cat results-*.txt 2>/dev/null | grep '^R3P0|' || :
           for s in summary-*.json; do [ -f "$s" ] && cat "$s"; done
+          # Redacted journals of Desktop starts that failed (see start_why).
+          for j in journal-*.log; do [ -f "$j" ] && { echo "== $j"; cat "$j"; }; done
           ! cat results-*.txt 2>/dev/null | grep -q '|FAIL|\||ERROR|'
       - uses: actions/upload-artifact@v4
         if: always()

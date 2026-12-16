@@ -43,7 +43,8 @@ redact() { sed -E 's/[0-9A-Fa-f]{32,}/<hex>/g; s/\b[0-9A-Fa-f]{8}\b/<hex8>/g; s/
 # redacted, kept in out/ and summarised for the result line.
 start_why() { # who
   local u; u=$(unit "$1")
-  journalctl -u "$u.service" -n 80 --no-pager -o cat 2>&1 | redact > "$O/journal-$u.log"
+  { journalctl -u "$u.service" -n 80 --no-pager -o cat 2>&1
+    echo "== unit as started (comments dropped)"; systemctl cat "$u.service" 2>&1 | grep -v '^#'; } | redact > "$O/journal-$u.log"
   printf '%s // journal: %s' "$(tail -c 240 "$O/start-$1.log" | redact)" \
     "$(grep -Ei 'error|fail|denied|exit|status=|未|无法|not ' "$O/journal-$u.log" | tail -n 6 | tr '\n' ' ' | cut -c1-330)"
 }
