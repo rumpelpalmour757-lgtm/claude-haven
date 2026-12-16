@@ -406,3 +406,47 @@ func TestGuestSessionStartupHonorsCallerDeadlineAndClose(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A transport that stops reading its input (a half-dead SSH connection whose
+// window is full) blocks writes. A request must still end at its deadline,
+// and a request queued behind the blocked write must not wait for it either.
+func TestGuestSessionBlockedWriteHonorsDeadline(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash is unavailable")
+	}
+	session := &guestSession{}
+	t.Cleanup(session.close)
+	deaf := func(ctx context.Context) *exec.Cmd {
+		// Starts like the server, then never reads its input.
+		return exec.CommandContext(ctx, "bash", "-c", "echo '"+guestSessionReady+"'; exec sleep 600")
+	}
+	type result struct {
+		sent bool
+		err  error
+		took time.Duration
+	}
+	call := func(input []byte) <-chan result {
+		done := make(chan result, 1)
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			started := time.Now()
+			_, sent, err := session.runInput(ctx, context.Background(), deaf, "cat >/dev/null", input, 0)
+			done <- result{sent, err, time.Since(started)}
+		}()
+		return done
+	}
+	large := call(make([]byte, 1<<20))
+	time.Sleep(50 * time.Millisecond)
+	small := call([]byte{})
+	for name, done := range map[string]<-chan result{"large input": large, "queued request": small} {
+		select {
+		case r := <-done:
+			if r.err == nil {
+				t.Errorf("%s on a deaf transport succeeded", name)
+			}
+		case <-time.After(3 * time.Second):
+			t.Errorf("%s ignored its 300ms deadline while the transport blocked writes", name)
+		}
+	}
+}
