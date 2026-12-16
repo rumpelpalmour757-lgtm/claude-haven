@@ -340,6 +340,10 @@ export class ProfileBrowser {
           for (const targetId of trackedBefore) {
             if (!liveIds.includes(targetId)) {
               existing.targets.delete(targetId);
+              // Its destroy notice never arrived, so targetClosed() never
+              // cleared this tab's override error; drop it with the tab or
+              // the stale warning sticks even after a successful replay.
+              existing.overrideErrors.delete(targetId);
               if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
             }
           }

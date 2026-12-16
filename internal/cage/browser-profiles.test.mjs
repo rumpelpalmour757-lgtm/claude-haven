@@ -610,3 +610,38 @@ test("region override failure is surfaced instead of silently claiming the confi
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("reuse pruning a silently dead tab also clears its stale region override error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = {
+      id: PROFILE_A,
+      timezone: "America/New_York",
+      startup_urls: ["https://example.com/", "https://example.org/"],
+    };
+    // Both tabs fail the timezone override at open, so both carry an error.
+    faults.timezoneOverride = true;
+    const opened = await browser.open(spec, activate);
+    assert.match(opened.session_override_error || "", /时区/);
+    const [liveTab, deadTab] = [...browser.profiles.get(PROFILE_A).targets];
+    // The last tab dies without its destroy notice reaching us, so
+    // targetClosed() never clears its override error.
+    liveTargets.delete(deadTab);
+    faults.timezoneOverride = false;
+    // Reuse prunes the dead tab and replays overrides successfully on the
+    // live one: no tab is left with a failed override, so the warning
+    // must not stick forever from the dead tab's record.
+    const reused = await browser.open(spec, activate);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.tab_id, liveTab);
+    assert.equal(reused.session_override_error, "");
+    assert.equal(browser.list(null, "").find((item) => item.id === PROFILE_A).session_override_error, "");
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
