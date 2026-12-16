@@ -117,6 +117,7 @@ export class ProfileBrowser {
     this.targets = new Map();
     this.queues = new Map();
     this.cookieSaveErrors = new Map();
+    this.shuttingDown = false;
   }
 
   // Serialize open/close/rotate/remove per profile so concurrent calls
@@ -254,6 +255,11 @@ export class ProfileBrowser {
   async open(spec, activateTab) {
     const id = typeof spec?.id === "string" ? spec.id : "";
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    // Shutdown is terminal: a request queued elsewhere (e.g. an HTTP
+    // mutation pending when SIGTERM arrived) must not resurrect a profile
+    // after shutdown has snapshotted what to close and persist. Work
+    // already enqueued before shutdown began is awaited and then closed.
+    if (this.shuttingDown) throw new Error("浏览器正在退出，无法打开档案");
     return this.enqueue(id, () => this.openLocked(spec, activateTab));
   }
 
@@ -641,6 +647,7 @@ export class ProfileBrowser {
 
   async rotate(id) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (this.shuttingDown) throw new Error("浏览器正在退出，无法轮换档案");
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
       await this.wipeCookieFile(id);
@@ -650,6 +657,7 @@ export class ProfileBrowser {
 
   async remove(id) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (this.shuttingDown) throw new Error("浏览器正在退出，无法删除档案");
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
       await this.wipeCookieFile(id);
@@ -661,6 +669,7 @@ export class ProfileBrowser {
   }
 
   async shutdown() {
+    this.shuttingDown = true;
     await Promise.allSettled([...this.queues.values()]);
     const results = await Promise.allSettled(
       [...this.profiles.keys()].map((id) => this.close(id, { persistCookies: true })),

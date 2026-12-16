@@ -542,3 +542,35 @@ test("shutdown waits for in-flight cookie persist before closing", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("shutdown is terminal: opens and rotates started after it begins cannot resurrect a profile", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let releaseSave; let saves = 0;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => { saves++; if (saves === 1) await new Promise((r) => { releaseSave = r; }); },
+    };
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    // Shutdown begins and blocks persisting A's cookies on close.
+    const shutting = browser.shutdown();
+    await new Promise((r) => setTimeout(r, 20));
+    // A request that was queued behind other work (e.g. an HTTP mutation
+    // still pending when SIGTERM arrived) must not reopen a profile that
+    // shutdown will never close or persist.
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`),
+      /退出/,
+    );
+    await assert.rejects(() => browser.rotate(PROFILE_A), /退出/);
+    releaseSave();
+    await shutting;
+    assert.equal(browser.profiles.size, 0, "no profile left running after shutdown");
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1, "no new context after shutdown began");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
