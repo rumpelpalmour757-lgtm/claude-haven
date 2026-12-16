@@ -569,7 +569,7 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 			continue
 		}
 		m.mu.Lock()
-		list, err := s.loadClaudeAccounts()
+		list, err = s.loadClaudeAccounts()
 		if err != nil {
 			m.mu.Unlock()
 			return err
@@ -601,12 +601,25 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 			continue
 		}
 		if restart {
+			// Release m.mu across SSH so concurrent status/account requests are
+			// never blocked for up to 100s while stopping the desktop unit.
+			m.mu.Unlock()
 			if err := s.stopDesktopInstance(ctx, id); err != nil {
-				m.mu.Unlock()
 				return err
 			}
 			v.Running = false
 			observed[id] = v
+			m.mu.Lock()
+			list, err = s.loadClaudeAccounts()
+			if err != nil {
+				m.mu.Unlock()
+				return err
+			}
+			changed, dest, _ = list.bindDesktop(id, *v.Identity)
+			if !changed {
+				m.mu.Unlock()
+				continue
+			}
 		}
 		err = s.saveClaudeAccounts(list)
 		var target claudeAccount

@@ -74,7 +74,9 @@ func (s *Store) withLock(fn func() error) error {
 	return fn()
 }
 func privateFile(path string, flags int) (*os.File, error) {
+	existed := false
 	if st, err := os.Lstat(path); err == nil {
+		existed = true
 		if !st.Mode().IsRegular() {
 			return nil, errors.New("diagnostic file is not regular")
 		}
@@ -85,7 +87,7 @@ func privateFile(path string, flags int) (*os.File, error) {
 		return nil, err
 	}
 	f, err := os.OpenFile(path, flags, 0600)
-	if err == nil {
+	if err == nil && !existed {
 		err = host.ProtectFile(path)
 		if err != nil {
 			f.Close()

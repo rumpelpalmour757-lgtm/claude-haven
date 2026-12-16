@@ -47,7 +47,7 @@ Function ParseCageInstallOptions
       ${Do}
         StrCpy $3 $0 1 $1
         ${If} $3 == ""
-          Return
+          ${ExitDo}
         ${EndIf}
         ${If} $3 == "/"
         ${OrIf} $3 == '"'
@@ -56,6 +56,22 @@ Function ParseCageInstallOptions
         ${EndIf}
         IntOp $1 $1 + 1
       ${Loop}
+      ; Strip trailing backslashes beyond drive root (e.g. C:\App\ -> C:\App)
+      ; so -Target "$INSTDIR" never turns into a Win32 escaped quote \" and
+      ; $INSTDIR.cage-installation.json always resolves as a sibling file.
+      ${Do}
+        StrLen $8 $CageInstallDirectory
+        ${If} $8 <= 3
+          ${ExitDo}
+        ${EndIf}
+        StrCpy $7 $CageInstallDirectory 1 -1
+        ${If} $7 != "\"
+          ${ExitDo}
+        ${EndIf}
+        IntOp $8 $8 - 1
+        StrCpy $CageInstallDirectory $CageInstallDirectory $8
+      ${Loop}
+      Return
     ${EndIf}
     StrCpy $4 0 ; inside quotes
     StrCpy $5 "" ; current token

@@ -29,6 +29,14 @@ int main(void) {
     assert(!clipboard_is_rich_text_target("Biff12"));
     assert(!clipboard_is_rich_text_target(NULL));
 
+    /* 1b. Sensitive clipboard MIME targets (password managers & Haven recovery key). */
+    assert(clipboard_is_sensitive_target("x-kde-passwordManagerHint"));
+    assert(clipboard_is_sensitive_target("application/x-claude-haven-private-clipboard"));
+    assert(!clipboard_is_sensitive_target("text/plain"));
+    assert(!clipboard_is_sensitive_target("UTF8_STRING"));
+    assert(!clipboard_is_sensitive_target(""));
+    assert(!clipboard_is_sensitive_target(NULL));
+
     /* 2. Line-ending normalization comparison. */
     assert(clipboard_texts_equal_normalized("A\tB\r\n1\t2\r\n", "A\tB\n1\t2\n"));
     assert(clipboard_texts_equal_normalized("A\tB\r1\t2\r", "A\tB\n1\t2\n"));

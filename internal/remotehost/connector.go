@@ -341,6 +341,23 @@ func rotatesControllerSession(r *http.Request) bool {
 	return false
 }
 
+type trustedViewContextKey struct{}
+
+// WithTrustedView controls whether sessionTransport forwards desktop
+// trusted-view proof cookies (*-desktop, *-remote-desktop) from its jar.
+// Gateway-proxied requests pass the caller's own trusted-view state so an
+// untrusted browser tab cannot inherit the desktop launcher's proof cookie.
+func WithTrustedView(ctx context.Context, trusted bool) context.Context {
+	return context.WithValue(ctx, trustedViewContextKey{}, trusted)
+}
+
+func trustedViewAllowed(ctx context.Context) bool {
+	if allowed, ok := ctx.Value(trustedViewContextKey{}).(bool); ok {
+		return allowed
+	}
+	return true
+}
+
 func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.URL.Scheme+"://"+request.URL.Host != t.origin || request.URL.User != nil {
 		return nil, failure("origin_refused", "拒绝访问云端声明之外的服务")
@@ -367,7 +384,11 @@ func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, err
 	if rotating {
 		t.rotations++
 	}
+	allowTrusted := trustedViewAllowed(request.Context())
 	for _, cookie := range t.jar.Cookies(req.URL) {
+		if !allowTrusted && (strings.HasSuffix(cookie.Name, "-desktop") || strings.HasSuffix(cookie.Name, "-remote-desktop")) {
+			continue
+		}
 		req.AddCookie(cookie)
 	}
 	t.cookieMu.Unlock()

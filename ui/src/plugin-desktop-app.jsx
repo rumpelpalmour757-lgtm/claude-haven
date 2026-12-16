@@ -18,7 +18,7 @@ export const desktopAppPath = (plugin, app) =>
 // environment: installed from the vendor's source at its latest release,
 // updated from here, and shown in a display of its own.
 export function PluginDesktopApp({ plugin, app, titleId, autoStart = true, refreshSignal = 0, onRunningChange, onInstanceChange, status, uploads = [], visible = true, keyboard, systemClipboard = true,
-  onStatus, onFallback, onConfirm, onDetails, onProjectOpened }) {
+  onStatus, onFallback, onControl, onConfirm, onDetails, onProjectOpened }) {
   const tr = useTranslation();
   const path = desktopAppPath(plugin, app.id);
   const windowVisible = useWindowVisibility();
@@ -220,7 +220,7 @@ export function PluginDesktopApp({ plugin, app, titleId, autoStart = true, refre
               systemClipboard={systemClipboard}
               onStatus={onStatus}
               onFallback={onFallback}
-              onControl={() => {}}
+              onControl={onControl || (() => {})}
               busy={sessionBusy}
               close={() => run("stop")}
             />

@@ -199,6 +199,7 @@ export class AudioInput {
 
     this._publish("starting", "");
     let stream = null;
+    let context = null;
     try {
       stream = await mediaDevices.getUserMedia({
         audio: {
@@ -222,14 +223,17 @@ export class AudioInput {
         };
       }
 
-      const context = new this.deps.AudioContext({ latencyHint: "interactive" });
+      context = new this.deps.AudioContext({ latencyHint: "interactive" });
       this.context = context;
       if (typeof context.resume === "function") {
         await context.resume().catch(() => {});
       }
       await context.audioWorklet.addModule(this.deps.workletURL);
       if (!live()) {
-        this.stopCapture();
+        // Only tear down resources created by this superseded attempt so a
+        // newer active capture is never interrupted.
+        for (const track of stream.getTracks()) track.stop();
+        context.close().catch(() => {});
         return;
       }
 
@@ -267,8 +271,11 @@ export class AudioInput {
       if (stream) {
         for (const track of stream.getTracks()) track.stop();
       }
+      if (!stillLive) {
+        context?.close?.().catch(() => {});
+        return;
+      }
       this.stopCapture();
-      if (!stillLive) return;
       const classified = classifyMicrophoneError(error);
       this._publish(classified.state, classified.message);
     }

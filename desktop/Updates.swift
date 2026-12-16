@@ -209,7 +209,7 @@ enum CageUpdateVersion {
 
 enum CageUpdateFiles {
     static func cachedArchive(in root: URL) -> URL {
-        root.resolvingSymlinksInPath().appendingPathComponent("download-resume/Cage.dmg")
+        root.resolvingSymlinksInPath().appendingPathComponent("download-resume/NativeCage.dmg")
     }
     static func discardCachedArchive(in root: URL) {
         let archive = cachedArchive(in: root)
@@ -834,7 +834,7 @@ final class CageAppUpdater {
         let archive = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         let downloadDirectory = archive.deletingLastPathComponent()
         guard downloadDirectory.deletingLastPathComponent().path == root.resolvingSymlinksInPath().path,
-              downloadDirectory.lastPathComponent.hasPrefix("download-"), archive.lastPathComponent == "Cage.dmg" else { failure("安装包路径不属于本次私有下载"); return }
+              downloadDirectory.lastPathComponent.hasPrefix("download-"), archive.lastPathComponent == "NativeCage.dmg" else { failure("安装包路径不属于本次私有下载"); return }
         let keepForRetry = headless && archive.path == CageUpdateFiles.cachedArchive(in: root).path
         let discardDownload = {
             if keepForRetry { CageUpdateFiles.discardCachedArchive(in: self.root) }

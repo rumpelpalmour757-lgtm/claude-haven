@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/google/uuid"
 )
 
@@ -37,14 +39,18 @@ type mobileDesktopUploadRequest struct {
 	Data     string `json:"data,omitempty"`
 }
 
-func (s *Server) desktopUploadGuestFiles(ctx context.Context, method, path string, body io.Reader, name string) (map[string]any, error) {
+func (s *Server) desktopUploadGuestFilesForDesktop(ctx context.Context, desktopID, method, path string, body io.Reader, name string) (map[string]any, error) {
 	if s.mobileDesktopGuestFiles != nil {
-		if err := s.allowEnvironmentDesktop("default"); err != nil {
+		if err := s.allowEnvironmentDesktop(desktopID); err != nil {
 			return nil, err
 		}
 		return s.mobileDesktopGuestFiles(ctx, method, path, body, name)
 	}
-	return s.guestFiles(ctx, "desktop", method, path, body, name)
+	return s.guestFilesForDesktop(ctx, desktopID, "desktop", method, path, body, name)
+}
+
+func (s *Server) desktopUploadGuestFiles(ctx context.Context, method, path string, body io.Reader, name string) (map[string]any, error) {
+	return s.desktopUploadGuestFilesForDesktop(ctx, "default", method, path, body, name)
 }
 
 func (s *Server) cancelDesktopUploadTransfer(transfer string) {
@@ -163,13 +169,25 @@ func (s *Server) serveMobileDesktopUpload(w http.ResponseWriter, r *http.Request
 			http.Error(w, "图片接收位置尚未聚焦，请先点击对话输入框后再添加图片", http.StatusConflict)
 			return
 		}
-		tmp, err := os.CreateTemp("", "cage-mobile-img-*")
+		stageDir := filepath.Join(s.profile, "mobile-uploads")
+		if err := host.EnsurePrivateDir(stageDir); err != nil {
+			s.cancelDesktopUploadTransfer(transfer)
+			http.Error(w, "无法准备图片临时缓冲，请稍后重试", http.StatusInternalServerError)
+			return
+		}
+		tmp, err := os.CreateTemp(stageDir, "cage-mobile-img-*")
 		if err != nil {
 			s.cancelDesktopUploadTransfer(transfer)
 			http.Error(w, "无法准备图片临时缓冲，请稍后重试", http.StatusInternalServerError)
 			return
 		}
-		_ = tmp.Chmod(0o600)
+		if err := host.ProtectFile(tmp.Name()); err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+			s.cancelDesktopUploadTransfer(transfer)
+			http.Error(w, "无法准备图片临时缓冲，请稍后重试", http.StatusInternalServerError)
+			return
+		}
 		uploadID := uuid.NewString()
 		b.uploads[uploadID] = &mobileDesktopUpload{
 			id:           uploadID,

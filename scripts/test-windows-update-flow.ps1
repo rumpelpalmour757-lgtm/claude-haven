@@ -273,6 +273,7 @@ try {
                 if ($owned) {
                     try {
                         if ($owned.MainModule.FileName -eq (Join-Path $target 'NativeCage.exe') -and !$owned.WaitForExit(10000)) { $owned.Kill(); $owned.WaitForExit() }
+                    } catch [InvalidOperationException], [System.ComponentModel.Win32Exception] {
                     } finally { $owned.Dispose() }
                 }
             }

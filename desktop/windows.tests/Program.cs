@@ -40,6 +40,7 @@ if (args is ["--updater-tests"]) return;
 if (args is ["--app-updater-only"]) return;
 
 #if WINDOWS
+AuthenticodeTests.Run();
 WebMessageReplyTests.Run();
 NativeInputTests.Run();
 TrayMenuTests.Run();

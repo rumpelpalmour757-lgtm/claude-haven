@@ -37,6 +37,8 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     private var clipboardReleasing = Set<String>()
     private var clipboardCacheLoaded = false
     private var clipboardCacheTimer: Timer?
+    private var sensitiveClipboardChangeCount: Int?
+    private var sensitiveClipboardTimer: Timer?
     private var loading: NSTextField!
     private var retry: NSButton!
     private var backdrop: NSVisualEffectView!
@@ -407,6 +409,15 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         guard UUID(uuidString: id) != nil else { reply(nil,"下载标识无效"); return }
         fileCommand(["browser-file", "--json", "--connection", connection, operation, id] + (path.map { [$0] } ?? []), reply: reply)
     }
+    private func expireSensitiveClipboard(exiting: Bool = false) {
+        sensitiveClipboardTimer?.invalidate()
+        sensitiveClipboardTimer = nil
+        if let changeCount = sensitiveClipboardChangeCount {
+            _ = CageSharedClipboard.expireSensitive(changeCount: changeCount, on: NSPasteboard.general)
+            sensitiveClipboardChangeCount = nil
+        }
+        _ = exiting
+    }
     private func clipboardText(_ board: NSPasteboard) -> String? {
         CageSharedClipboard.text(board)
     }
@@ -628,7 +639,9 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             UserDefaults.standard.set(value, forKey: "cage.windowAppearance")
             applyAppearance(value)
             replyHandler(true,nil)
-        case "clipboardRead": replyHandler(NSPasteboard.general.string(forType:.string) ?? "",nil)
+        case "clipboardRead":
+            let board = NSPasteboard.general
+            replyHandler(CageSharedClipboard.isSensitive(board) ? "" : (board.string(forType:.string) ?? ""), nil)
         case "clipboardRevision": watchClipboardCaches(); replyHandler(NSPasteboard.general.changeCount,nil)
         case "clipboardSyncCancel":
             clipboardGeneration += 1
@@ -641,6 +654,9 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             watchClipboardCaches()
             let board = NSPasteboard.general
             let revision = board.changeCount
+            if CageSharedClipboard.isSensitive(board) {
+                replyHandler(["revision": revision, "sensitive": true], nil); return
+            }
             if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly:true]) as? [URL], !urls.isEmpty {
                 if body["defer_files"] as? Bool == true { replyHandler(["revision":revision,"files_pending":true,"count":urls.count],nil); return }
                 let reader = UUID(), generation = clipboardGeneration
@@ -702,6 +718,9 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             } else { write(nil, "") }
         case "clipboardReadContent":
             let board = NSPasteboard.general
+            if CageSharedClipboard.isSensitive(board) {
+                replyHandler(["revision": board.changeCount, "sensitive": true], nil); return
+            }
             if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
                 do { replyHandler(try rememberFiles(urls), nil) }
                 catch { replyHandler(nil, error.localizedDescription) }
@@ -739,7 +758,23 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             fileCommand(["upload-files", "--json", "--connection", body["connection_id"] as? String ?? "local", target, id] + files.paths, reply: replyHandler)
         case "clipboardWrite":
             guard let text = body["text"] as? String else { replyHandler(nil,"缺少文本"); return }
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType:.string); replyHandler(true,nil)
+            if body["sensitive"] as? Bool == true {
+                sensitiveClipboardTimer?.invalidate()
+                sensitiveClipboardTimer = nil
+                guard let changeCount = CageSharedClipboard.writeSensitive(text, to: NSPasteboard.general) else {
+                    replyHandler(nil, "无法写入本机剪贴板"); return
+                }
+                sensitiveClipboardChangeCount = changeCount
+                sensitiveClipboardTimer = Timer.scheduledTimer(withTimeInterval: CageSharedClipboard.sensitiveLifetimeSeconds, repeats: false) { [weak self] _ in
+                    self?.expireSensitiveClipboard()
+                }
+                replyHandler(true, nil)
+            } else {
+                sensitiveClipboardTimer?.invalidate()
+                sensitiveClipboardTimer = nil
+                sensitiveClipboardChangeCount = nil
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType:.string); replyHandler(true,nil)
+            }
         case "saveBrowserDownload":
             guard !nativeFilePanelOpen, let id = body["id"] as? String, UUID(uuidString:id) != nil else { replyHandler(nil,"请先完成当前文件窗口"); return }
             let panel = NSSavePanel(); panel.canCreateDirectories = true
@@ -758,6 +793,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             guard let id = body["id"] as? String, let operation = body["operation"] as? String, ["open","reveal"].contains(operation) else { replyHandler(nil,"下载操作无效"); return }
             browserFile(operation,id:id,connection:body["connection_id"] as? String ?? "local",reply:replyHandler)
         case "importTheme":
+            guard !nativeFilePanelOpen else { replyHandler(nil, "请先完成当前文件窗口"); return }
             let panel = NSOpenPanel()
             panel.allowedContentTypes = [.json]; panel.allowsMultipleSelection = false
             panel.canChooseDirectories = false; panel.canChooseFiles = true; panel.prompt = CageLanguage.text("导入主题")
@@ -787,9 +823,13 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                     try data.write(to: url, options: .atomic)
                     try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
                     replyHandler(true, nil)
-                } catch { replyHandler(nil, "恢复密钥未能保存，请检查保存位置的权限") }
+                } catch {
+                    try? FileManager.default.removeItem(at: url)
+                    replyHandler(nil, "恢复密钥未能保存，请检查保存位置的权限")
+                }
             }
         case "exportTheme":
+            guard !nativeFilePanelOpen else { replyHandler(nil, "请先完成当前文件窗口"); return }
             guard let text = body["text"] as? String, let data = text.data(using: .utf8), data.count <= 256 * 1024,
                   let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any], document["format"] as? String == "cage-theme", document["version"] as? Int == 1 else { replyHandler(nil, "主题文件格式无效"); return }
             let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.canCreateDirectories = true
@@ -818,6 +858,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                 self.fileCommand(["share-project", "--json", "--connection", connection, mode, url.path], reply: replyHandler)
             }
         case "chooseFolder":
+            guard !nativeFilePanelOpen else { replyHandler(nil, "请先完成当前文件窗口"); return }
             let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true; panel.allowsMultipleSelection = false
             let storage = (body["purpose"] as? String) == "environmentStorage"
             panel.prompt = CageLanguage.text(storage ? "选择文件夹" : "共享此项目")
@@ -1015,7 +1056,10 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     func applicationDidUnhide(_ notification: Notification) { publishWindowVisibility() }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { window.makeKeyAndOrderFront(nil); publishWindowVisibility(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ notification: Notification) { appUpdater?.cancelForTermination() }
+    func applicationWillTerminate(_ notification: Notification) {
+        expireSensitiveClipboard(exiting: true)
+        appUpdater?.cancelForTermination()
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if allowQuit || webView == nil || webView.isHidden || appUpdater?.awaitingInitialWorkbench == true {
             if appUpdater?.prepareForTermination({ NSApp.reply(toApplicationShouldTerminate: true) }) == true { return .terminateLater }

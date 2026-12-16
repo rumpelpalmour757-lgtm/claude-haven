@@ -134,9 +134,11 @@ export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible =
           // Re-read for each request: the view may change while a chooser is open.
           if (!nativeChooserMatches(request, viewDesktops.current)) continue;
           const body = { target: "desktop", id: request.id, ...(request.desktop ? { desktop: request.desktop } : {}) };
+          handled.add(request.id);
           try {
             assertConnection(connection);
             const selection = await native("chooseUploadFiles", { multiple: request.multiple });
+            if (disposed) break;
             assertConnection(connection);
             if (selection.canceled) {
               await api("/input/files/cancel", body);
@@ -148,10 +150,9 @@ export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible =
             }
           } catch (error) {
             assertConnection(connection);
-            await api("/input/files/cancel", body);
+            await api("/input/files/cancel", body).catch(() => {});
             status.current?.(error.message);
           }
-          handled.add(request.id);
         }
         for (const request of value.opens || []) {
           if (disposed || handled.has(request.id)) continue;

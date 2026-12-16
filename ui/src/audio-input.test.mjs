@@ -239,3 +239,66 @@ test("AudioInput reconnects promptly after a working connection drops", async ()
     h.input.close();
   }
 });
+
+test("stale startCapture completion or rejection never tears down a newer active capture", async () => {
+  let resolveFirstAddModule;
+  const stoppedTracks = [];
+  const closedContexts = [];
+  let ctxCount = 0;
+  class FakeAudioContext {
+    constructor() {
+      this.id = ++ctxCount;
+      this.destination = {};
+      this.audioWorklet = {
+        addModule: () => this.id === 1
+          ? new Promise((resolve) => { resolveFirstAddModule = resolve; })
+          : Promise.resolve(),
+      };
+    }
+    resume() { return Promise.resolve(); }
+    createMediaStreamSource(stream) { return { stream, connect() {}, disconnect() {} }; }
+    createGain() { return { gain: { value: 1 }, connect() {}, disconnect() {} }; }
+    close() { closedContexts.push(this.id); return Promise.resolve(); }
+  }
+  class FakeWorkletNode {
+    constructor() { this.port = { onmessage: null }; }
+    connect() {}
+    disconnect() {}
+  }
+  let streamCount = 0;
+  const input = new AudioInput(() => {}, () => {}, {
+    getMediaDevices: () => ({
+      getUserMedia: async () => {
+        const id = ++streamCount;
+        return { id, getTracks: () => [{ id, stop() { stoppedTracks.push(id); } }] };
+      },
+    }),
+    AudioContext: FakeAudioContext,
+    AudioWorkletNode: FakeWorkletNode,
+    workletURL: "mock://worklet.js",
+  });
+  try {
+    input.active = true;
+    input.demand = true;
+    const first = input.startCapture();
+    await flush();
+    // Retry starts a second capture while the first is awaiting addModule.
+    input.retry();
+    await flush();
+    await flush();
+    assert.equal(input.state, "capturing");
+    assert.equal(input.context?.id, 2);
+    assert.equal(input.stream?.id, 2);
+
+    // First capture finishes addModule late — must leave #2 active and intact.
+    resolveFirstAddModule();
+    await first;
+    assert.equal(input.state, "capturing");
+    assert.equal(input.context?.id, 2);
+    assert.equal(input.stream?.id, 2);
+    assert.equal(closedContexts.includes(2), false);
+    assert.equal(stoppedTracks.includes(2), false);
+  } finally {
+    input.close();
+  }
+});

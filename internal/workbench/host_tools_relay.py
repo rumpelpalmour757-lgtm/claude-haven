@@ -16,6 +16,9 @@ class Relay:
         self.lock = threading.Lock()
         self.session = None
         self.version = None
+        # Loopback MCP traffic must never traverse HTTP_PROXY/ALL_PROXY or
+        # system proxies, which could leak Authorization headers or hang.
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def write(self, message):
         with self.lock:
@@ -33,7 +36,7 @@ class Relay:
         request = urllib.request.Request(self.url, json.dumps(message).encode(), headers, method="POST")
         try:
             # A tool call may run for a long time; the server ends it.
-            with urllib.request.urlopen(request, timeout=None) as response:
+            with self.opener.open(request, timeout=None) as response:
                 self.session = response.headers.get("Mcp-Session-Id") or self.session
                 kind = (response.headers.get("Content-Type") or "").split(";")[0].strip()
                 if kind == "text/event-stream":
@@ -87,6 +90,7 @@ def serve(endpoint, lines, output):
             # Later messages need the session this one opens.
             relay.send(message)
             continue
+        workers = [w for w in workers if w.is_alive()]
         worker = threading.Thread(target=relay.send, args=(message,), daemon=True)
         worker.start()
         workers.append(worker)

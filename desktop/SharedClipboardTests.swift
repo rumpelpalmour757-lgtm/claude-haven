@@ -114,8 +114,31 @@ enum SharedClipboardTests {
             board.setString("plain hello", forType: .string)
             try check(CageSharedClipboard.text(board) == "plain hello", "plain text reads normally")
             try check(!CageSharedClipboard.shouldPreserveHostRichText(board, incomingText: "plain hello"), "plain text is not rich text")
+            try check(!CageSharedClipboard.isSensitive(board), "plain text is not marked sensitive")
         }
 
-        print("PASS: macOS shared clipboard Excel/spreadsheet, lazy-provider isolation, web image priority, and host preservation tests")
+        // 6. Sensitive clipboard writes concealed/transient markers and only expires its own revision.
+        do {
+            let board = makeBoard()
+            defer { board.releaseGlobally() }
+            try check(CageSharedClipboard.writeSensitive("", to: board) == nil, "empty sensitive write rejected")
+            guard let rev = CageSharedClipboard.writeSensitive("SECRET-KEY-1234", to: board) else {
+                throw SharedClipboardTestFailure(description: "sensitive write failed")
+            }
+            try check(CageSharedClipboard.isSensitive(board), "sensitive copy sets concealed markers")
+            try check(board.string(forType: .string) == "SECRET-KEY-1234", "sensitive copy stores text")
+            _ = CageSharedClipboard.expireSensitive(changeCount: rev, on: board)
+            try check(board.string(forType: .string) == nil, "matching revision clears sensitive pasteboard")
+
+            guard let rev2 = CageSharedClipboard.writeSensitive("SECRET-KEY-5678", to: board) else {
+                throw SharedClipboardTestFailure(description: "second sensitive write failed")
+            }
+            board.clearContents()
+            board.setString("user copy", forType: .string)
+            _ = CageSharedClipboard.expireSensitive(changeCount: rev2, on: board)
+            try check(board.string(forType: .string) == "user copy", "newer user copy is preserved on expiry")
+        }
+
+        print("PASS: macOS shared clipboard Excel/spreadsheet, lazy-provider isolation, web image priority, host preservation, and sensitive clipboard tests")
     }
 }

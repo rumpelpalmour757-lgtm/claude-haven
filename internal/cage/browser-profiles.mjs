@@ -170,7 +170,8 @@ export class ProfileBrowser {
         existing.number = number;
         existing.timezone = timezone;
         existing.language = language;
-        const firstTab = [...existing.targets][existing.targets.length - 1];
+        const tabs = [...existing.targets];
+        const firstTab = tabs[tabs.length - 1];
         await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true });
         return {
           id,
@@ -202,11 +203,12 @@ export class ProfileBrowser {
       browserContextId = created.browserContextId;
 
       if (this.downloadBase) {
-        const profileDownloads = join(this.downloadBase, "profile-" + id);
-        await mkdir(profileDownloads, { recursive: true, mode: 0o700 }).catch(() => {});
+        // Stage GUID-named downloads in the shared Downloads base so
+        // DownloadManager and save-download.py can publish them cleanly.
+        await mkdir(this.downloadBase, { recursive: true, mode: 0o700 }).catch(() => {});
         await this.cdp(
           "Browser.setDownloadBehavior",
-          { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
+          { behavior: "allowAndName", browserContextId, downloadPath: this.downloadBase, eventsEnabled: true },
           undefined,
           this.commandTimeout,
         ).catch(() => {});

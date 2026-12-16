@@ -309,7 +309,7 @@ internal sealed class MainWindow : Form
     // Closes this window for a launch on another Win32 desktop, where this one
     // cannot be shown. The control service and the environment keep running;
     // an installation in progress keeps its window.
-    public void HandOver() { if (bootstrapping) return; allowQuit = true; Close(); }
+    public void HandOver() { if (bootstrapping || initializing || pickerOpen || updater.Installing) return; allowQuit = true; Close(); }
     private async Task ReloadWorkbench()
     {
         RestoreWindow();
@@ -400,7 +400,7 @@ internal sealed class MainWindow : Form
 
     private async Task Initialize(bool recreate = false, params string[] bootstrapOptions)
     {
-        if (initializing) return;
+        if (initializing || bootstrapping) return;
         initializing = true;
         smokePhase = "initializing_webview";
         retry.Enabled = false;
@@ -743,11 +743,16 @@ internal sealed class MainWindow : Form
                     if (ShowPickerDialog(picker) != DialogResult.OK) { result = false; break; }
                     try
                     {
-                        File.WriteAllText(picker.FileName, key + "\n", new System.Text.UTF8Encoding(false));
+                        using (new FileStream(picker.FileName, FileMode.Create, FileAccess.Write, FileShare.None)) { }
                         RestrictFileToCurrentUser(picker.FileName);
+                        File.WriteAllText(picker.FileName, key + "\n", new System.Text.UTF8Encoding(false));
                         result = true;
                     }
-                    catch { throw new IOException("恢复密钥未能保存，请检查保存位置的权限"); }
+                    catch
+                    {
+                        try { File.Delete(picker.FileName); } catch { }
+                        throw new IOException("恢复密钥未能保存，请检查保存位置的权限");
+                    }
                     break;
                 }
                 case "exportTheme":

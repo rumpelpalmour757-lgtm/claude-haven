@@ -16,6 +16,8 @@ internal static class AccountEnvironmentTests
             throw new Exception("unexpected account workspace fallback");
         }
         var home = Directory.CreateTempSubdirectory("nativecage-account-test-").FullName;
+        var prevLogical = Environment.GetEnvironmentVariable("CAGE_LOGICAL_LIMA_HOME");
+        var prevLegacy = Environment.GetEnvironmentVariable("CLAUDE_CAGE_CONFIG");
         try
         {
             var catalog = new AccountEnvironments(home);
@@ -23,10 +25,16 @@ internal static class AccountEnvironmentTests
             Directory.CreateDirectory(legacy);
             File.WriteAllText(Path.Combine(legacy, "config.json"), "ordinary");
             var current = Environment.GetEnvironmentVariable("NATIVECAGE_CONFIG");
+            Environment.SetEnvironmentVariable("CAGE_LOGICAL_LIMA_HOME", @"C:\stale\lima");
+            Environment.SetEnvironmentVariable("CLAUDE_CAGE_CONFIG", @"C:\stale\config.json");
             var a = catalog.Create("工作");
             var first = catalog.Launch(a, Environment.ProcessPath!);
             var pathA = first.Environment["NATIVECAGE_CONFIG"]!;
             Require(!first.Environment.ContainsKey("WEBVIEW2_USER_DATA_FOLDER"), "inherited browser storage override");
+            Require(!first.Environment.ContainsKey("CAGE_LOGICAL_LIMA_HOME"), "inherited CAGE_LOGICAL_LIMA_HOME");
+            Require(!first.Environment.ContainsKey("CLAUDE_CAGE_CONFIG"), "inherited CLAUDE_CAGE_CONFIG");
+            Environment.SetEnvironmentVariable("CAGE_LOGICAL_LIMA_HOME", prevLogical);
+            Environment.SetEnvironmentVariable("CLAUDE_CAGE_CONFIG", prevLegacy);
             var relative = Path.GetRelativePath(home, Path.GetDirectoryName(pathA)!);
             var socket = Path.Combine(@"C:\Users\12345678901234567890", relative, "state", "lima", "base-building", "ssh.sock.1234567890123456");
             Require(System.Text.Encoding.UTF8.GetByteCount(socket) < 108, "profile leaves too little space for Lima sockets");
@@ -104,6 +112,11 @@ internal static class AccountEnvironmentTests
             Console.WriteLine("PASS account shortcuts: local unlock, single-use handles, stale selection, changed connection and manifest");
             Console.WriteLine("PASS account environments: independent launches, reopen, labels and damaged metadata");
         }
-        finally { Directory.Delete(home, true); }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CAGE_LOGICAL_LIMA_HOME", prevLogical);
+            Environment.SetEnvironmentVariable("CLAUDE_CAGE_CONFIG", prevLegacy);
+            Directory.Delete(home, true);
+        }
     }
 }

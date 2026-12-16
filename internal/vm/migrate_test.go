@@ -5,9 +5,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 )
 
@@ -37,7 +39,20 @@ func TestMoveOld(t *testing.T) {
 		t.Fatalf("FindOld: %+v %v", found, err)
 	}
 
-	now := filepath.Join(t.TempDir(), "lima")
+	// Testing's name-based TempDir can exceed Lima's socket budget.
+	base := ""
+	if runtime.GOOS == "darwin" {
+		base = "/tmp"
+	}
+	now, err := os.MkdirTemp(base, "lima-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := host.RemoveAllWritable(now); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := MoveOld(ctx, old, now, "agent-vm-p-12345678", "p-12345678"); err != nil {
 		t.Fatal(err)
 	}

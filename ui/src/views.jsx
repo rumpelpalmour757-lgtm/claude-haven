@@ -312,6 +312,10 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
   hostInput.current = Boolean(session.host_input);
   const paused = useRef(false);
   paused.current = Boolean(session.paused);
+  const onLoginTabRef = useRef(onLoginTab);
+  onLoginTabRef.current = onLoginTab;
+  const codeFontSizeRef = useRef(appearance.codeFontSize);
+  codeFontSizeRef.current = appearance.codeFontSize;
   const replayingHistory = useRef(false);
   const discardInput = useRef(null);
   useEffect(() => {
@@ -348,7 +352,7 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
       if (disposed || !visibleRef.current || !focusedRef.current || !isClaudeLoginLink(uri)) return;
       try {
         const tab = await api(`/terminals/${session.id}/login-link`, { url: uri });
-        if (!disposed && visibleRef.current && focusedRef.current) await onLoginTab?.({ ...tab, url: uri });
+        if (!disposed && visibleRef.current && focusedRef.current) await onLoginTabRef.current?.({ ...tab, url: uri });
       } catch (error) { if (!disposed) onStatus(error.message); }
     };
     const terminal = new Terminal({
@@ -664,7 +668,7 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
       if (zoom) {
         event.preventDefault();
         terminal.options.fontSize = zoom === "reset"
-          ? appearance.codeFontSize
+          ? codeFontSizeRef.current
           : Math.max(10, Math.min(26, terminal.options.fontSize + (zoom === "out" ? -1 : 1)));
         resize();
         return false;

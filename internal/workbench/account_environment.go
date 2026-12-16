@@ -32,7 +32,7 @@ func environmentManifest(profile string) error {
 	}
 	for _, name := range []string{profile, filepath.Dir(profile)} {
 		info, err := os.Lstat(name)
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		if err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return errEnvironmentDamaged
 		}
 	}
@@ -47,7 +47,7 @@ func environmentManifest(profile string) error {
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+		if err != nil || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
 			return errEnvironmentDamaged
 		}
 	}

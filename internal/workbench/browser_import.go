@@ -77,7 +77,7 @@ func readBrowserJSON(path string, value any) bool {
 }
 func browserDirectory(path string) bool {
 	info, err := os.Lstat(path)
-	return err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0
+	return err == nil && info.IsDir() && info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0
 }
 
 func scanLocalBrowserProfiles(roots []localBrowserRoot) []localBrowserProfile {
@@ -272,6 +272,9 @@ func packageLocalExtension(extension localBrowserExtension) ([]byte, error) {
 		if relative == "." {
 			return nil
 		}
+		if entry.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return errors.New("扩展包含无法导入的特殊文件")
+		}
 		if entry.IsDir() {
 			if entry.Name() == "_metadata" || entry.Name() == ".git" {
 				return filepath.SkipDir
@@ -282,7 +285,7 @@ func packageLocalExtension(extension localBrowserExtension) ([]byte, error) {
 		if e != nil {
 			return e
 		}
-		if !info.Mode().IsRegular() || entry.Type()&os.ModeSymlink != 0 {
+		if !info.Mode().IsRegular() {
 			return errors.New("扩展包含无法导入的特殊文件")
 		}
 		count++

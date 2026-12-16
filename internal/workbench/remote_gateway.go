@@ -130,6 +130,10 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		defer g.drainClosedClientShares()
 		defer g.drainClosedRemotePluginServices()
 	}
+	if path == "trusted-login" && !s.hasTrustedView(r) {
+		http.Error(w, "请在本机 Cage 窗口完成本机信任登录", http.StatusForbidden)
+		return
+	}
 	if g.desktop != nil && g.desktop.handle(path, w, r) {
 		return
 	}
@@ -309,7 +313,9 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		http.NotFound(w, r)
 		return true
 	}
-	if remote && r.Method == http.MethodPost && (r.URL.Path == "/api/host-tools" || r.URL.Path == "/api/host-tools/sync" || r.URL.Path == "/api/host-tools/drafts/install" || r.URL.Path == "/api/host-tools/drafts/discard") && !s.hasTrustedView(r) {
+	if remote && (r.URL.Path == "/api/host-tools/drafts" || r.URL.Path == "/api/host-tools/drafts/file" ||
+		(r.Method == http.MethodPost && (r.URL.Path == "/api/host-tools" || r.URL.Path == "/api/host-tools/sync" || r.URL.Path == "/api/host-tools/drafts/install" || r.URL.Path == "/api/host-tools/drafts/discard")) ||
+		(r.Method == http.MethodGet && r.URL.Path == "/api/host-tools/sync")) && !s.hasTrustedView(r) {
 		http.Error(w, "请在本机 Cage 窗口管理远程插件", http.StatusForbidden)
 		return true
 	}
@@ -363,7 +369,7 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "远程入口无效", 502)
 		return true
 	}
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := context.WithCancel(remotehost.WithTrustedView(r.Context(), s.hasTrustedView(r)))
 	stop := context.AfterFunc(session.Context, cancel)
 	defer func() { stop(); cancel() }()
 	proxy := &httputil.ReverseProxy{

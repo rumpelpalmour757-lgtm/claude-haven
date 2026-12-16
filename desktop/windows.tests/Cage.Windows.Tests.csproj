@@ -39,6 +39,7 @@
     <ItemGroup><Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" /></ItemGroup>
   </Target>
   <ItemGroup Condition="'$(WindowsNativeInputTests)' != 'true'">
+    <Compile Remove="AuthenticodeTests.cs" />
     <Compile Remove="NativeInputTests.cs" />
     <Compile Remove="TrayMenuTests.cs" />
     <Compile Remove="SingleInstanceTests.cs" />

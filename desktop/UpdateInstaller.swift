@@ -215,10 +215,12 @@ final class CageUpdateInstaller: NSObject, NSApplicationDelegate {
                 self.installLocks.removeAll()
                 let configuration = NSWorkspace.OpenConfiguration(); configuration.activates = true; configuration.createsNewApplicationInstance = true; configuration.environment = CageProfile.relaunchEnvironment()
                 NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: self.plan.target), configuration: configuration) { app, _ in
-                    if app == nil {
-                        let alert = NSAlert(); alert.messageText = "Cage 更新未完成"; alert.informativeText = message; alert.runModal()
+                    DispatchQueue.main.async {
+                        if app == nil {
+                            let alert = NSAlert(); alert.messageText = "Cage 更新未完成"; alert.informativeText = message; alert.runModal()
+                        }
+                        self.exitHelper()
                     }
-                    self.exitHelper()
                 }
             }
         }
