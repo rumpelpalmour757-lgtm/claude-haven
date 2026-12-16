@@ -67,6 +67,17 @@ jobs:
         run: ./scripts/install-webview2.ps1
       - name: Two standard accounts - update failure, cancel, rollback and silent helper
         run: ./tests/r3-pr5-pr14/two-account-update.ps1 -StressRounds 5 -ReportDirectory "$env:RUNNER_TEMP"
+      - name: Print the report into the log
+        # The report is already redacted. Printing it keeps the evidence readable where artifacts are not.
+        if: always()
+        run: |
+          $reports = @(Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Filter 'hvr3-pr5-pr14-*.json' -File)
+          if (!$reports.Count) { Write-Host 'No report file was written.'; exit 1 }
+          foreach ($report in $reports) {
+            Write-Host "----- BEGIN $($report.Name) sha256 $((Get-FileHash -LiteralPath $report.FullName).Hash)"
+            Get-Content -LiteralPath $report.FullName -Raw | Write-Host
+            Write-Host "----- END $($report.Name)"
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
