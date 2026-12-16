@@ -28,6 +28,7 @@ public static class HavenSampler {
   [DllImport("psapi.dll", SetLastError = true)] static extern bool GetProcessMemoryInfo(IntPtr h, out PMC pmc, uint cb);
   class Held { public IntPtr h; public long created; public string path; public uint ppid; public string name; public long peakWs; public long ws; public long priv; public long handles; public uint threads; }
   static readonly Dictionary<uint, Held> held = new Dictionary<uint, Held>();
+  static readonly HashSet<string> dead = new HashSet<string>();
   static string Esc(string s) { return s == null ? "" : s.Replace("\\", "\\\\").Replace("\"", "\\\""); }
   static void Emit(StringBuilder o, uint pid, Held x, bool exited) {
     long c, e, k, u; long cpu = -1;
@@ -47,17 +48,20 @@ public static class HavenSampler {
       for (bool ok = Process32FirstW(snap, ref e); ok; ok = Process32NextW(snap, ref e)) {
         uint pid = e.pid; if (pid == 0) continue;
         Held x;
-        IntPtr h = IntPtr.Zero; long created = 0;
+        IntPtr h = IntPtr.Zero;
         if (held.TryGetValue(pid, out x)) {
-          long c, ex, k, u;
-          if (x.h != IntPtr.Zero && WaitForSingleObject(x.h, 0) == 0) { Emit(o, pid, x, true); CloseHandle(x.h); held.Remove(pid); x = null; }
-          else if (x.h != IntPtr.Zero && GetProcessTimes(x.h, out c, out ex, out k, out u) && c != x.created) { Emit(o, pid, x, true); CloseHandle(x.h); held.Remove(pid); x = null; }
+          // A held handle keeps the PID from being reused; without one, a
+          // different image name means a new process under the same PID.
+          if (x.h != IntPtr.Zero && WaitForSingleObject(x.h, 0) == 0) { Emit(o, pid, x, true); dead.Add(pid + ":" + x.created); CloseHandle(x.h); held.Remove(pid); x = null; }
+          else if (x.h == IntPtr.Zero && x.name != e.exe) { Emit(o, pid, x, true); held.Remove(pid); x = null; }
         }
         if (x == null) {
           h = OpenProcess(0x1000 | 0x00100000, false, pid);
           x = new Held { h = h, ppid = e.ppid, name = e.exe };
           if (h != IntPtr.Zero) {
             long c, ex, k, u; if (GetProcessTimes(h, out c, out ex, out k, out u)) x.created = c / 10000 - 11644473600000;
+            // An exited process can stay listed while others hold it open.
+            if (dead.Contains(pid + ":" + x.created) || WaitForSingleObject(h, 0) == 0) { CloseHandle(h); continue; }
             var sb = new StringBuilder(1024); uint size = 1024;
             if (QueryFullProcessImageNameW(h, 0, sb, ref size)) x.path = sb.ToString();
           }
@@ -80,7 +84,7 @@ public static class HavenSampler {
   }
 }
 '@
-Add-Type -TypeDefinition $source -Language CSharp
+Add-Type -TypeDefinition $source -Language CSharp -IgnoreWarnings
 [Console]::Out.WriteLine('ready')
 while ($null -ne ($line = [Console]::In.ReadLine())) {
     if ($line -eq 'q') { break }

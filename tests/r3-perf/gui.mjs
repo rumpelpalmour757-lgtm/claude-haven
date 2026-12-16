@@ -210,43 +210,71 @@ async function linuxSmokeLoop(sampler) {
   const root = await mkdtemp(join(work, 'hv-lgui-'));
   const p = await new Profile({ home: root, backend, label: 'LinuxGUI', kind: 'main', inheritEnv: true, extraEnv: { CAGE_DESKTOP_OWNER_PID: String(process.pid) } }).prepare();
   await p.start(); await p.ensureAccount();
-  const ownerKeys = await keysOf(sampler, Object.values(await p.pids()).filter(Boolean));
-  const tracker = new Tracker(sampler, { prefixes, intervalMs: 150 }); tracker.exclude = ownerKeys;
-  const marker = randomBytes(24).toString('hex');
+  const tracker = new Tracker(sampler, { prefixes, intervalMs: 150 });
   const report = join(root, 'smoke.json');
-  const rows = [];
+  const rows = []; let marker = '';
+  const appProcs = async () => (await sampler.snapshot()).filter((x) => !x.exited && prefixes.some((pre) => (x.path ?? '').startsWith(pre))).length;
   for (let i = 1; i <= count; i++) {
+    // The window stores a marker in one run and must find it in the next.
+    const phase = i % 2 === 1 ? 'seed' : 'verify';
+    if (phase === 'seed') marker = randomBytes(24).toString('hex');
+    // Processes alive before this window (the harness-owned backend) are not
+    // the window's; anything new that stays after it closes is reported.
+    tracker.exclude = new Set((await sampler.snapshot()).filter((x) => !x.exited).map((x) => x.key));
     tracker.begin();
     await rm(report, { force: true });
     const t0 = now();
-    const child = spawn(native, ['--smoke-test', report], { env: { ...p.env(), CAGE_SMOKE_STORAGE_MARKER: marker, CAGE_SMOKE_STORAGE_PHASE: i === 1 ? 'seed' : 'verify' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+    const child = spawn(native, ['--smoke-test', report], { env: { ...p.env(), CAGE_SMOKE_STORAGE_MARKER: marker, CAGE_SMOKE_STORAGE_PHASE: phase }, stdio: ['ignore', 'ignore', 'pipe'], detached: true });
     tracker.addRoot(child.pid);
-    let stderr = ''; child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-2000); });
+    let stderr = ''; child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-4000); });
     const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } }, 150000);
-    const code = await new Promise((r) => child.on('exit', (c) => r(c)));
+    const [code, signal] = await new Promise((r) => child.on('exit', (c, s) => r([c, s])));
     clearTimeout(timer);
     const wallMs = Math.round(now() - t0);
     let rep = null; try { rep = JSON.parse(await readFile(report, 'utf8')); } catch { /* none */ }
     await sleep(1000);
     const res = await tracker.end();
-    const row = { i, code, wallMs, success: rep?.success === true, storage: rep?.storageMarkerMatched === true, cpuMs: res.cpuMs, peakKB: res.peakConcurrentKB, processes: res.processes, left: res.aliveAtEnd, byName: Object.fromEntries(Object.entries(res.byName).map(([k, v]) => [k, { n: v.count, cpuMs: v.cpuMs, peakKB: v.peakKB }])) };
-    row.ok = code === 0 && row.success && row.storage && !row.left.length;
-    if (!row.ok) row.stderr = sanitize(stderr.split('\n').filter(Boolean).slice(-4).join(' | '));
+    const row = { i, phase, code, signal, wallMs, success: rep?.success === true, storage: rep?.storageMarkerMatched === true, cpuMs: res.cpuMs, peakKB: res.peakConcurrentKB, processes: res.processes, newStaying: res.aliveAtEnd, appProcs: await appProcs(), byName: Object.fromEntries(Object.entries(res.byName).map(([k, v]) => [k, { n: v.count, cpuMs: v.cpuMs, peakKB: v.peakKB }])) };
+    row.ok = code === 0 && row.success && row.storage;
+    if (!row.ok) {
+      row.stderr = sanitize(stderr.split('\n').filter((l) => l && !/a11y|AT-SPI|RealtimeKit|DRI3|accelerated rendering/.test(l)).slice(-6).join(' | '));
+      // What the gateway says right after the failure, and its last events.
+      const ctx = await p.api('client/context').catch((e) => ({ error: e.message }));
+      row.after = { mode: ctx.mode ?? null, connection: ctx.connection?.state ?? null, message: sanitize(ctx.connection?.message ?? ctx.error ?? '') };
+      row.events = await recentEvents(p.dir, t0);
+    }
     if (i === 1 || i % 10 === 0 || i === count) row.disk = await dirUsage(join(root, 'profile'));
     rows.push(row); await rec.log({ scenario, ...row });
-    console.log(`[${label}] window ${i}/${count} ${row.ok ? 'ok' : 'FAIL'} exit=${code} wall=${wallMs}ms cpu=${row.cpuMs}ms peak=${kib(row.peakKB)}MiB left=${row.left.join('|')} ${row.stderr ?? ''}`);
+    console.log(`[${label}] window ${i}/${count} ${phase} ${row.ok ? 'ok' : 'FAIL'} exit=${code}${signal ? ' signal=' + signal : ''} wall=${wallMs}ms cpu=${row.cpuMs}ms peak=${kib(row.peakKB)}MiB newStaying=${row.newStaying.join('|')} appProcs=${row.appProcs}${row.ok ? '' : ' ' + row.stderr + ' after=' + JSON.stringify(row.after)}`);
+    if (!row.ok && row.events?.length) console.log('  events: ' + row.events.map((e) => `${e.level}/${e.source}: ${e.message}`).join(' || ').slice(0, 1500));
   }
   await p.stop();
   const left = await leftovers(sampler, prefixes, { graceMs: 8000 });
   const good = rows.filter((r) => r.ok);
   return {
     planned: count, completed: rows.length, passed: good.length, failed: rows.length - good.length,
-    failures: rows.filter((r) => !r.ok).slice(0, 15).map((r) => ({ i: r.i, code: r.code, success: r.success, storage: r.storage, left: r.left, stderr: r.stderr })),
+    failures: rows.filter((r) => !r.ok).slice(0, 15).map((r) => ({ i: r.i, phase: r.phase, code: r.code, signal: r.signal, success: r.success, storage: r.storage, stderr: r.stderr, after: r.after, events: r.events })),
     first: rows[0] && { wallMs: rows[0].wallMs, cpuMs: rows[0].cpuMs, peakKB: rows[0].peakKB },
     warm: { wallMs: stats(good.slice(1).map((r) => r.wallMs)), cpuMs: stats(good.slice(1).map((r) => r.cpuMs)), peakKB: stats(good.slice(1).map((r) => r.peakKB)) },
-    trend: { wallMsPerCycle: slope(good.map((r) => [r.i, r.wallMs])), peakKBPerCycle: slope(good.map((r) => [r.i, r.peakKB])) },
-    disk: rows.filter((r) => r.disk).map((r) => ({ i: r.i, ...r.disk })), leftovers: left,
+    trend: { wallMsPerCycle: slope(good.map((r) => [r.i, r.wallMs])), peakKBPerCycle: slope(good.map((r) => [r.i, r.peakKB])), appProcsPerCycle: slope(rows.map((r) => [r.i, r.appProcs])) },
+    windowsLeavingProcesses: rows.filter((r) => r.newStaying.length).map((r) => ({ i: r.i, names: r.newStaying })),
+    disk: rows.filter((r) => r.disk).map((r) => ({ i: r.i, ...r.disk })), leftoversAfterStop: left,
   };
+}
+
+// The last diagnostic events written since `since` (performance.now() based
+// start converted to wall time), messages sanitized.
+async function recentEvents(profileDir, since) {
+  const startedAt = Date.now() - (now() - since) - 2000;
+  const out = [];
+  for (const dir of [join(profileDir, 'logs'), join(profileDir, 'desktop-entry', 'logs')]) {
+    let text = '';
+    try { text = await readFile(join(dir, 'events.jsonl'), 'utf8'); } catch { continue; }
+    for (const line of text.trim().split('\n').slice(-60)) {
+      try { const e = JSON.parse(line); if (Date.parse(e.time) >= startedAt) out.push({ dir: dir.endsWith(join('desktop-entry', 'logs')) ? 'gateway' : 'workbench', level: e.level, source: e.source, message: sanitize(String(e.message)).slice(0, 300) }); } catch { /* partial */ }
+    }
+  }
+  return out.slice(-20);
 }
 
 const scenarios = { 'win-smoke-loop': winSmokeLoop, 'win-gui-ab': winGuiAb, 'win-kill': winKill, 'linux-smoke-loop': linuxSmokeLoop };

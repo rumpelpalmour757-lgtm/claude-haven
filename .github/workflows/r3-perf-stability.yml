@@ -59,6 +59,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb dbus dbus-x11
           first=$(jq -r '.versions[0].package.path' "$RUNNER_TEMP/pkgs/packages.json")
           sudo apt-get install -y "$first"
+      - name: Install Chromium for the click-latency check
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts playwright-core@1.65.0
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium
+          echo "R3_PW=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
       - name: Run the suite
         env:
           ONLY: ${{ needs.plan.outputs.only }}
@@ -151,6 +156,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tests/r3-perf/fetch-packages.mjs --platform ${{ matrix.os }} --out "$env:RUNNER_TEMP/pkgs"
+      - name: Install the CDP client for the click-latency check
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP/pw" --no-save --ignore-scripts playwright-core@1.65.0
+          "R3_PW=$env:RUNNER_TEMP/pw" >> $env:GITHUB_ENV
+      - name: Check the process sampler compiles and answers
+        run: |
+          $out = "s`nq`n" | pwsh -NoProfile -File tests/r3-perf/lib/win-sampler.ps1
+          if (-not ($out -match '^ready')) { throw 'sampler did not start' }
+          if (-not ($out | Select-String -SimpleMatch '[[')) { throw 'sampler returned no snapshot' }
       - name: Run the suite
         env:
           ONLY: ${{ needs.plan.outputs.only }}
@@ -189,6 +203,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node tests/r3-perf/fetch-packages.mjs --platform ${{ matrix.platform }} --out "$RUNNER_TEMP/pkgs"
+      - name: Install Chromium for the click-latency check
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts playwright-core@1.65.0
+          node "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install chromium
+          echo "R3_PW=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
       - name: Run the suite
         env:
           ONLY: ${{ needs.plan.outputs.only }}

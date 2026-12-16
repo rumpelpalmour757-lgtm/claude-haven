@@ -19,10 +19,11 @@ const scale = args.scale && args.scale !== 'plan' ? String(args.scale) : String(
 const only = args.only ? String(args.only).split(',').filter(Boolean) : null;
 const temp = process.env.RUNNER_TEMP ?? '/tmp';
 const counts = {
-  small: { lifecycle: 6, ab: 6, kill: 6, soak: 2, 'win-smoke-loop': 6, 'win-gui-ab': 4, 'win-kill': 4, 'linux-smoke-loop': 6 },
-  full: { lifecycle: 100, ab: 100, kill: 30, soak: 30, 'win-smoke-loop': 100, 'win-gui-ab': 100, 'win-kill': 20, 'linux-smoke-loop': 100 },
+  small: { lifecycle: 6, ab: 6, kill: 6, soak: 2, 'win-smoke-loop': 6, 'win-gui-ab': 4, 'win-kill': 4, 'linux-smoke-loop': 6, 'ui-chromium': 30, 'ui-webview2': 30 },
+  full: { lifecycle: 100, ab: 100, kill: 30, soak: 30, 'win-smoke-loop': 100, 'win-gui-ab': 100, 'win-kill': 20, 'linux-smoke-loop': 100, 'ui-chromium': 300, 'ui-webview2': 300 },
 }[scale];
-const scenarios = { linux: ['lifecycle', 'ab', 'kill', 'linux-smoke-loop', 'soak'], windows: ['lifecycle', 'ab', 'kill', 'win-smoke-loop', 'win-gui-ab', 'win-kill', 'soak'], macos: ['lifecycle', 'ab', 'kill', 'soak'] }[family].filter((s) => !only || only.includes(s));
+const pw = process.env.R3_PW ? resolve(process.env.R3_PW) : null;
+const scenarios = { linux: ['lifecycle', 'ab', 'kill', 'linux-smoke-loop', 'ui-chromium', 'soak'], windows: ['lifecycle', 'ab', 'kill', 'win-smoke-loop', 'win-gui-ab', 'win-kill', 'ui-webview2', 'soak'], macos: ['lifecycle', 'ab', 'kill', 'ui-chromium', 'soak'] }[family].filter((s) => pw || !s.startsWith('ui-')).filter((s) => !only || only.includes(s));
 const versions = packages.versions.filter((v) => v.package && !v.error);
 const order = versions.length === 1 ? [[versions[0], 1], [versions[0], 2]] : versions.length === 2 ? [[versions[0], 1], [versions[1], 1], [versions[1], 2], [versions[0], 2]] : versions.flatMap((v) => [[v, 1]]);
 const chunks = versions.length <= 2 ? 2 : 1;
@@ -86,6 +87,8 @@ function invocation(scenario, where, label) {
     case 'win-smoke-loop': return ['gui.mjs', 'win-smoke-loop', '--app', where.app, '--count', String(per), ...common];
     case 'win-gui-ab': return ['gui.mjs', 'win-gui-ab', '--app', where.app, '--switches', String(per), ...common];
     case 'win-kill': return ['gui.mjs', 'win-kill', '--app', where.app, '--count', String(per), '--seed', seed, ...common];
+    case 'ui-chromium': return ['ui-latency.mjs', 'chromium', '--backend', where.backend, '--prefix', where.prefix, '--rounds', String(per), '--seed', seed, '--pw', pw, ...common];
+    case 'ui-webview2': return ['ui-latency.mjs', 'webview2', '--app', where.app, '--rounds', String(per), '--seed', seed, '--pw', pw, ...common];
     case 'linux-smoke-loop': return ['gui.mjs', 'linux-smoke-loop', '--native', where.native, '--backend', where.backend, '--prefix', where.prefix, '--count', String(per), ...common];
   }
 }
