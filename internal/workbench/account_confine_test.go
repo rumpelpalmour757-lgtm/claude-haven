@@ -59,12 +59,10 @@ func confinedOrder(t *testing.T, wrapped string, args ...string) {
 // sockets and processes in reach. It now gets the same masks as an account
 // with its own exit, plus the confinement helper.
 func TestSharedNetworkAccountCommandIsConfined(t *testing.T) {
+	// An environment holds one account at a time: each case has its own.
 	s := testServer(t)
 	id, desktop := strings.Repeat("a", 24), strings.Repeat("c", 24)
-	accounts := []claudeAccount{
-		{ID: id, Source: "managed", BrowserProfile: true, DesktopInstanceID: desktop, Label: "工作"},
-		{ID: strings.Repeat("d", 24), Source: "default", Label: "默认"},
-	}
+	accounts := []claudeAccount{{ID: id, Source: "managed", BrowserProfile: true, DesktopInstanceID: desktop, Label: "工作"}}
 	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: accounts, DefaultDesktopRemoved: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -76,11 +74,17 @@ func TestSharedNetworkAccountCommandIsConfined(t *testing.T) {
 		t.Fatalf("the shared-network command does not enter a private mount namespace:\n%.300s", command)
 	}
 	confinedOrder(t, command, "--account", id, "--profile", id, "--desktop", desktop)
-	if !strings.Contains(command, "LOGIN_OWNER="+id) || !strings.Contains(command, "claude --version") {
+	// An account signed in through its browser owns sign-ins by its Desktop.
+	if !strings.Contains(command, "LOGIN_OWNER="+desktop) || !strings.Contains(command, "claude --version") {
 		t.Fatal("the account's own command was lost")
 	}
 	// The account kept on the default login keeps ~/.claude, still confined.
+	s = testServer(t)
 	defaultAccount := strings.Repeat("d", 24)
+	accounts = []claudeAccount{{ID: defaultAccount, Source: "default", Email: "default@example.invalid", Label: "默认"}}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: accounts}); err != nil {
+		t.Fatal(err)
+	}
 	command, err = s.routeAccountCommand(context.Background(), defaultAccount, "true")
 	if err != nil {
 		t.Fatal(err)
