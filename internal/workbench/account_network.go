@@ -590,6 +590,23 @@ func (s *Server) setLoginDraftNode(id, node string) error {
 	if s.claudeLoginActive(id) {
 		return errors.New("已有授权正在进行，请先完成或取消")
 	}
+	if list.PendingProxyNode != "" {
+		if node == "" && s.accountDesktopsSupported() && s.vmRunning() {
+			// As for a bound account: back on the shared network, the
+			// sign-in's namespace would keep its links on the old exit.
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.checkAccountNetworkIdle(ctx, id, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
+				return err
+			}
+			if err := s.dropAccountNetwork(ctx, id); err != nil {
+				return errors.New("无法移除该账号的专属网络，暂未更改出口")
+			}
+		}
+		// Nothing more leaves through the previous exit. The next sign-in
+		// step starts a relay on the new one.
+		s.stopAccountNetworkLink(id)
+	}
 	list.PendingProxyNode = node
 	return s.saveClaudeAccounts(list)
 }
@@ -651,13 +668,16 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput) 
 				// account still having its own exit and keeps sending its
 				// sign-in there. Without a node the account is back on the
 				// shared network, so the old relay and namespace must go.
-				s.stopAccountNetworkLink(a.ID)
-				ns := "net-" + a.ID
-				if _, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi"); err != nil {
+				if err := s.dropAccountNetwork(ctx, a.ID); err != nil {
 					return errors.New("无法移除该账号的专属网络，暂未更改出口")
 				}
 			}
 		}
+	}
+	if a.ProxyNodeID != "" && node != a.ProxyNodeID {
+		// Nothing more leaves through the previous exit. The namespace stays
+		// for the new one, whose relay starts when the account next needs it.
+		s.stopAccountNetworkLink(a.ID)
 	}
 	a.ProxyNodeID = node
 	a.DesktopDedicatedNetwork = false
@@ -712,6 +732,31 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
 		}
 	}
 	return nil
+}
+
+// dropAccountNetwork stops the relay of id and removes its namespace from
+// the guest. The guest's link opener and desktops take an existing net-<id>
+// as an exit of the account's own, so one left behind keeps its sign-ins
+// and links on an exit it no longer has. ensureAccountNetwork sets the
+// namespace up again when an exit is chosen later: with the link gone it
+// no longer returns early. The networks' lock is held throughout, so a
+// relay being started for id cannot slip in between.
+func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
+	if !validClaudeID(id) {
+		return errUnsupportedAccountNetwork
+	}
+	m := &s.accountNetworks
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if link := m.links[id]; link != nil {
+		delete(m.links, id)
+		if link.cancel != nil {
+			link.cancel()
+		}
+	}
+	ns := "net-" + id
+	_, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
+	return err
 }
 
 func (s *Server) stopAccountNetworkLink(id string) {

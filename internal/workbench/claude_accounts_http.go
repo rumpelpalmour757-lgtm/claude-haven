@@ -222,6 +222,18 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
 			}
 			return list, errors.New("请先关闭该账号的 Desktop，再撤销添加")
 		}
+		netCtx, cancelNet := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancelNet()
+		if a.ProxyNodeID != "" {
+			if err := s.checkAccountNetworkIdle(netCtx, id, "无法确认账号进程状态，暂未撤销添加", "该账号仍有后台进程，请结束后再撤销添加"); err != nil {
+				return list, err
+			}
+		}
+		// The guest takes an existing namespace as an exit of the account's
+		// own; none may outlive the account. A stopped environment has none.
+		if err := s.dropAccountNetwork(netCtx, id); err != nil {
+			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再撤销添加")
+		}
 	}
 	if a.DesktopInstanceID != "" {
 		delete(list.DesktopLabels, a.DesktopInstanceID)
@@ -338,6 +350,15 @@ func (s *Server) deleteClaudeAccount(ctx context.Context, id string) (claudeAcco
 			if err := s.checkAccountNetworkIdle(checkCtx, a.ID, "无法确认账号进程状态，暂未删除账号", "该账号仍有后台进程，请结束后再删除账号"); err != nil {
 				return list, err
 			}
+		}
+		// The guest takes an existing namespace as an exit of the account's
+		// own; none may outlive the account, including one an earlier exit
+		// change left behind. Deletion is never stuck on it: a stopped
+		// environment has no namespaces and needs no guest.
+		dropCtx, cancelDrop := context.WithTimeout(ctx, 5*time.Second)
+		defer cancelDrop()
+		if err := s.dropAccountNetwork(dropCtx, a.ID); err != nil {
+			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再删除账号")
 		}
 	}
 	removed := *a

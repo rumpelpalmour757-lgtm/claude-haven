@@ -298,6 +298,21 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
+	if p.ProxyNodeID != "" && in.ProxyNodeID != p.ProxyNodeID {
+		if in.ProxyNodeID == "" && s.accountDesktopsSupported() && s.vmRunning() {
+			// The guest takes an existing namespace as an exit of the
+			// environment's own; back on the shared network it must go.
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			if err := s.dropAccountNetwork(ctx, id); err != nil {
+				http.Error(w, "无法移除该浏览器环境的专属网络，暂未更改出口", http.StatusConflict)
+				return
+			}
+		}
+		// Nothing more leaves through the previous exit; the next open
+		// starts a relay on the new one.
+		s.stopAccountNetworkLink(id)
+	}
 
 	p.Name = name
 	p.Group = group
@@ -611,6 +626,17 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	if idx < 0 {
 		http.Error(w, "未找到指定的浏览器环境", http.StatusNotFound)
 		return
+	}
+	// Only a listed environment's namespace goes: accounts' namespaces share
+	// the guest's net-<id> names. A stopped environment has none, so
+	// deletion is never stuck on an unreachable guest.
+	if s.accountDesktopsSupported() && s.vmRunning() {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := s.dropAccountNetwork(ctx, id); err != nil {
+			http.Error(w, "无法移除该浏览器环境的专属网络，请重新连接环境或先停止环境，再删除", http.StatusConflict)
+			return
+		}
 	}
 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
 	if err := s.saveBrowserProfiles(store); err != nil {
