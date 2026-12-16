@@ -672,3 +672,77 @@ func TestStaleLoginCheckRequiresVerifiedOwnerReading(t *testing.T) {
 		})
 	}
 }
+
+// The other side of the control group: a usage refresh or an account refresh
+// that read the owner's own directory and returned its identity is a newer
+// confirmation, so the old check's late conflict changes nothing.
+func TestStaleLoginCheckHonoursOwnerReadings(t *testing.T) {
+	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
+	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
+	for _, tc := range []struct {
+		name   string
+		during func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount)
+	}{
+		{name: "usage refresh reads the owner", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
+			s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
+				r := alice
+				r.UsageStatus = "unavailable"
+				return r, nil
+			}
+			if err := s.checkClaudeUsage(ctx, claudeUsageTarget{owner.ID, owner.guestID(), owner.subject()}, false); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "account refresh reads the owner's directory", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
+			call := s.claudeAccounts.claim(owner.ID)
+			s.runClaudeRefresh(ctx, owner.ID, owner.guestID(), call, false)
+			if call.err != nil {
+				t.Fatal(call.err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, id, _ := metadataFixture(t)
+			s.ready = true
+			owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
+			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
+				t.Fatal(err)
+			}
+			record, err := s.mobileCLI.record(s.profile, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
+			record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
+			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
+				t.Fatal(err)
+			}
+			tab := s.terminals.get(record.TerminalID)
+			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, owner.ID
+			old := true
+			s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
+				if !old {
+					// The newer reading of the owner's directory.
+					return alice, nil
+				}
+				old = false
+				tc.during(t, ctx, s, owner)
+				return bob, nil
+			}
+			hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
+			state := codeLoginObservation{current: hint, connection: record.Connection}
+			s.observeCodeLogin(t.Context(), record.snapshot(), &state)
+
+			list, err := s.loadClaudeAccounts()
+			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].Status != "ready" {
+				t.Fatalf("stale conflict overwrote the confirmation: %+v %v", list, err)
+			}
+			if tab.closed || tab.loginNotice != "" {
+				t.Fatalf("confirmed session stopped: closed=%v notice=%q", tab.closed, tab.loginNotice)
+			}
+			if err := tab.enqueueInput(t.Context(), "hello"); err != nil {
+				t.Fatalf("confirmed session cannot accept input: %v", err)
+			}
+		})
+	}
+}

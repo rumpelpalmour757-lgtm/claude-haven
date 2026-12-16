@@ -697,8 +697,13 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 		}
 		err = s.saveClaudeAccounts(list)
 		if err == nil && reading.subject() != "" {
-			for _, a := range []*claudeAccount{list.find(id), list.bySubject(reading.subject())} {
-				if a != nil && a.Status == "ready" && a.subject() == reading.subject() {
+			// Confirm only the account whose own directory was read: the
+			// probed guest, or the original directory that recovery
+			// verified. A pending profile or a directory from an older list
+			// snapshot says nothing about another account's environment.
+			for _, a := range list.Accounts {
+				read := a.guestID() == guestID || recoveredOwner != "" && a.ID == recoveredOwner
+				if read && a.Status == "ready" && a.subject() == reading.subject() {
 					m.confirmIdentity(a.ID)
 				}
 			}

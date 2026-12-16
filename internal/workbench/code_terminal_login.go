@@ -161,6 +161,11 @@ func (s *Server) acceptLoginHint(ctx context.Context, record *mobileRecord, subj
 func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecord, terminal *terminalSession, notice string) bool {
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
+	return s.markChangedLoginClosedLocked(ctx, record, terminal, notice)
+}
+
+// Caller holds conversationMu.
+func (s *Server) markChangedLoginClosedLocked(ctx context.Context, record *mobileRecord, terminal *terminalSession, notice string) bool {
 	s.mobileCLI.mu.Lock()
 	defer s.mobileCLI.mu.Unlock()
 	current, err := s.mobileCLI.record(s.profile, record.ID)
@@ -183,37 +188,56 @@ func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecor
 // A foreign login replaced the owner's credentials in this environment's
 // login directory. Take the owner out of allocation, so the list no longer
 // reports it ready; a later reading of the original identity marks it ready
-// again. A reading confirmed after the check started (since) is newer
-// evidence: the stale conflict must not overwrite it.
-func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) {
+// again. Caller holds conversationMu.
+//
+// A reading that confirmed the same account after the check started (since)
+// is newer evidence: the stale conflict must not overwrite it. The check and
+// the status change run under one hold of claudeAccounts.mu, the lock every
+// confirmation is recorded under, so no confirmation can land between them.
+// It reports whether the conflict still applies. An unbound session
+// (accountID "") has no account to mark and is never treated as stale.
+func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) bool {
 	if accountID == "" {
-		return
+		return true
 	}
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.confirmedSince(accountID, since) {
-		return
+		return false
 	}
 	list, err := s.loadClaudeAccounts()
 	if err != nil {
-		return
+		return true
 	}
 	a := list.find(accountID)
 	if a == nil || a.Status == "changed" {
-		return
+		return true
 	}
 	a.Status, a.CheckedAt = "changed", time.Now().Unix()
 	if err = s.saveClaudeAccounts(list); err != nil {
 		diagnostics.Log("warn", "accounts", fmt.Sprintf("mark changed login failed err=%v", err))
 	}
+	return true
 }
 
-func (s *Server) loginConfirmedSince(accountID string, since uint64) bool {
-	m := &s.claudeAccounts
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.confirmedSince(accountID, since)
+// Apply an identity conflict found by the auth status check that started at
+// since. The decision is made once, under conversationMu and then
+// claudeAccounts.mu (the existing order, as in accountForRoute): if the
+// owner was confirmed after since, nothing changes and the caller leaves the
+// hint pending. Otherwise the owner is marked changed in the same critical
+// section and the session is sealed before conversationMu is released. A
+// confirmation that arrives after that decision is a later event: it may
+// mark the owner ready again, but the session it read for already stopped,
+// which errs on the side of not running a foreign login. It reports whether
+// the session was sealed; the caller drains its PTY without locks.
+func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64) bool {
+	s.conversationMu.Lock()
+	defer s.conversationMu.Unlock()
+	if !s.markEnvironmentLoginChanged(record.Account.ID, since) {
+		return false
+	}
+	return s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
 }
 
 // Ordinary monitor ticks compare a file version alongside the existing CLI
@@ -269,14 +293,11 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
 		if errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared) {
 			// A check that started later may already have confirmed the
-			// owner. Leave the hint pending; the next check reads again.
-			if s.loginConfirmedSince(record.Account.ID, since) {
-				return true
-			}
-			if s.markChangedLoginClosed(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。") {
+			// owner; then nothing changes, the hint stays pending and the
+			// next check reads again.
+			if s.stopEnvironmentLoginConflict(ctx, record, terminal, since) {
 				terminal.close()
 			}
-			s.markEnvironmentLoginChanged(record.Account.ID, since)
 			return true
 		}
 	} else {

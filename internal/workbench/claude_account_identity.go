@@ -70,6 +70,9 @@ func (s *Server) probeCodeLogin(ctx context.Context, guest, routeID string) (cla
 // and the login directory that the official CLI verified for future launches.
 func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList, guest string, reading claudeGuestSnapshot) (claudeSelection, error) {
 	var empty claudeSelection
+	// Whether this reading (or a verified recovery) came from dest's own
+	// login directory. Only then does it confirm dest's environment.
+	recoveredOwn := false
 	now := time.Now()
 	subject := reading.subject()
 	if subject == "" {
@@ -137,6 +140,7 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 			if err != nil || recovered.subject() != subject {
 				return empty, errors.New("请从原账号卡片重新授权 Code，以保留会话目录")
 			}
+			recoveredOwn = true
 		}
 		if err := list.observe(dest.ID, reading, now); err != nil {
 			return empty, err
@@ -155,7 +159,7 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 	if err := s.saveClaudeAccounts(*list); err != nil {
 		return empty, err
 	}
-	if dest.Status == "ready" {
+	if dest.Status == "ready" && dest.subject() == subject && (dest.guestID() == guest || recoveredOwn) {
 		s.claudeAccounts.confirmIdentity(dest.ID)
 	}
 	return claudeSelection{ID: dest.ID, GuestID: dest.guestID(), Subject: subject}, nil

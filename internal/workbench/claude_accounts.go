@@ -143,7 +143,9 @@ type claudeAccountManager struct {
 	identityLatest map[string]uint64
 }
 
-// Caller holds mu. Record that a verified reading confirmed this account.
+// Caller holds mu. Record that a reading of this account's own login
+// directory positively returned its identity. Callers must not report a
+// failed probe, a different identity, or a reading of another directory.
 func (m *claudeAccountManager) confirmIdentity(id string) {
 	if id == "" {
 		return
@@ -153,12 +155,13 @@ func (m *claudeAccountManager) confirmIdentity(id string) {
 		m.identityLatest = make(map[string]uint64)
 	}
 	m.identityLatest[id] = m.identitySeq
-	m.identityLatest[""] = m.identitySeq
 }
 
-// Caller holds mu. An empty ID matches a confirmation of any account.
+// Caller holds mu. Only a confirmation of this exact account counts. A
+// session without an account binding is never suppressed: confirming some
+// other account says nothing about the login in its environment.
 func (m *claudeAccountManager) confirmedSince(id string, since uint64) bool {
-	return m.identityLatest[id] > since
+	return id != "" && m.identityLatest[id] > since
 }
 
 func (m *claudeAccountManager) identitySequence() uint64 {
