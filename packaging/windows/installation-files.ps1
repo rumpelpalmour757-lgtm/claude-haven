@@ -64,7 +64,9 @@ function Assert-InstallOwner([string]$Path) {
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '请选择实际的本地程序目录。' }
     $owner = (Get-InstallDirectoryAcl $item.FullName).GetOwner([Security.Principal.SecurityIdentifier])
-    if ($owner.Value -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { throw '该目录属于其他 Windows 用户。请使用原账号升级或为当前用户选择其他空目录。' }
+    # DEMONSTRATION ONLY, never merge: the check from withdrawn commit 8478c3e.
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($owner.Value -notin @($me.User.Value, $me.Owner.Value)) { throw '该目录属于其他 Windows 用户。请使用原账号升级或为当前用户选择其他空目录。' }
 }
 
 function New-InstallAcl {
