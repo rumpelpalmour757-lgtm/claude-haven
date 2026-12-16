@@ -96,6 +96,14 @@ export function openerRequestRoute(path, input, hasRoute) {
       throw new Error("opener URL not allowed on an account exit");
     }
   }
+  // The window that opens has to belong to the account the request names.
+  // A route opens a window on that account's exit, so the exit must exist.
+  // Without a route the link would open in the shared browser, which never
+  // shows a link of an account that has an exit of its own.
+  if (path === "/new" || path === "/login-open") {
+    if (route && !hasRoute(route)) throw new Error("opener route has no account exit");
+    if (account && !route && hasRoute(account)) throw new Error("opener account link outside its own exit");
+  }
   return { route, account };
 }
 

@@ -268,8 +268,8 @@ test("opener requests: an account's cookies never leave its own exit", async () 
   assert.deepEqual(openerRequestRoute("/login-open", { url: signIn, account: routed, login: "d".repeat(24) }, hasRoute), { route: routed, account: routed });
   // An account without an exit keeps the shared exit.
   assert.deepEqual(openerRequestRoute("/new", { url: signIn, account: shared }, hasRoute), { route: undefined, account: shared });
-  // A link that does not use the account is not changed (the handler ignores the account there).
-  assert.deepEqual(openerRequestRoute("/new", { url: "http://localhost:3000/", account: routed }, hasRoute), { route: undefined, account: routed });
+  // A link of an account with its own exit never falls back to the shared browser.
+  assert.throws(() => openerRequestRoute("/new", { url: "http://localhost:3000/", account: routed }, hasRoute), /outside its own exit/);
   // The claimed route and account must agree.
   assert.throws(() => openerRequestRoute("/new", { url: signIn, route: routed, account: other }, hasRoute), /does not match/);
   // On an account exit only public https links open.
@@ -286,4 +286,42 @@ test("opener requests: an account's cookies never leave its own exit", async () 
   assert.throws(() => openerRequestRoute("/new", { url: "https://0.0.0.0/", route: routed }, hasRoute), /account exit/);
   assert.deepEqual(openerRequestRoute("/new", { url: "about:blank" }, hasRoute), { route: undefined, account: undefined });
   assert.deepEqual(openerRequestRoute("/login-finish", { login: "d".repeat(24) }, hasRoute), { route: undefined, account: undefined });
+});
+
+test("opener requests: the window that opens belongs to the account the request names", async () => {
+  const { openerRequestRoute } = await import("./browser-login.mjs");
+  const work = "b".repeat(24), plain = "c".repeat(24), gone = "d".repeat(24), login = "e".repeat(24);
+  const hasRoute = id => id === work;
+  const link = "https://example.invalid/work?q=fictional";
+  // A work link that arrives without its account's route, as from an opener
+  // that followed a stale marker, opens nowhere instead of in the shared browser.
+  for (const path of ["/new"]) {
+    assert.throws(() => openerRequestRoute(path, { url: link, account: work }, hasRoute), /outside its own exit/);
+    assert.throws(() => openerRequestRoute(path, { url: "about:blank", account: work }, hasRoute), /outside its own exit/);
+  }
+  // A route opens a window on that exit only while the exit exists.
+  for (const path of ["/new", "/login-open"]) {
+    assert.throws(() => openerRequestRoute(path, { url: link, route: gone, login }, hasRoute), /no account exit/);
+    assert.throws(() => openerRequestRoute(path, { url: link, route: gone, account: gone, login }, hasRoute), /no account exit/);
+  }
+  // The existing check stays: a route and an account that disagree.
+  assert.throws(() => openerRequestRoute("/new", { url: link, route: work, account: plain }, hasRoute), /does not match/);
+  assert.throws(() => openerRequestRoute("/login-open", { url: link, route: work, account: gone, login }, hasRoute), /does not match/);
+  // The work desktop's own handoff.
+  assert.deepEqual(openerRequestRoute("/new", { url: link, route: work, account: work }, hasRoute), { route: work, account: work });
+  // Its sign-in, with or without the route, stays on its exit.
+  const signIn = "https://claude.ai/oauth/authorize?state=fictional";
+  assert.deepEqual(openerRequestRoute("/login-open", { url: signIn, route: work, account: work, login }, hasRoute), { route: work, account: work });
+  assert.deepEqual(openerRequestRoute("/login-open", { url: signIn, account: work, login }, hasRoute), { route: work, account: work });
+  // Finishing a login closes its window; an exit removed meanwhile does not block that.
+  assert.deepEqual(openerRequestRoute("/login-finish", { route: gone, account: gone, login }, hasRoute), { route: gone, account: gone });
+  // The ordinary desktop, an account without its own exit, a blank page and
+  // documentation keep opening in the shared browser.
+  assert.deepEqual(openerRequestRoute("/new", { url: link }, hasRoute), { route: undefined, account: undefined });
+  assert.deepEqual(openerRequestRoute("/new", { url: link, account: plain }, hasRoute), { route: undefined, account: plain });
+  assert.deepEqual(openerRequestRoute("/login-open", { url: signIn, login }, hasRoute), { route: undefined, account: undefined });
+  assert.deepEqual(openerRequestRoute("/new", { url: "about:blank" }, hasRoute), { route: undefined, account: undefined });
+  const docs = "https://code.claude.com/docs/en/overview";
+  assert.deepEqual(openerRequestRoute("/new", { url: docs }, hasRoute), { route: undefined, account: undefined });
+  assert.deepEqual(openerRequestRoute("/new", { url: docs, route: work, account: work }, hasRoute), { route: work, account: work });
 });

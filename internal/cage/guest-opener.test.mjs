@@ -58,6 +58,26 @@ test("the local opener accepts desktop links and denies control commands", async
   // the caller left the route out.
   assert.equal(await request("/new", { url: "https://claude.ai/login", account: routed }), 200);
   assert.deepEqual(logins, [{ address: "https://claude.ai/login", route: routed, account: routed }]);
+  // The window has to belong to the account named. A work link that lost its
+  // route on the way, or a route whose exit is gone, opens nowhere: not in
+  // the shared browser and not on another exit.
+  logins.length = 0;
+  const work = "https://example.invalid/work?q=fictional";
+  assert.equal(await request("/new", { url: work, account: routed }), 400);
+  assert.equal(await request("/new", { url: work, route: "d".repeat(24) }), 400);
+  assert.equal(await request("/login-open", { url: work, route: "d".repeat(24), login: "e".repeat(24) }), 400);
+  assert.deepEqual(logins, []);
+  // The work desktop's own handoff opens once, on its exit, and its sign-in
+  // stays there with or without the route.
+  assert.equal(await request("/new", { url: work, route: routed, account: routed }), 200);
+  assert.equal(await request("/login-open", { url: "https://claude.ai/oauth/authorize", account: routed, login: "e".repeat(24) }), 200);
+  // A sign-in from the ordinary desktop uses the shared sign-in window.
+  assert.equal(await request("/login-open", { url: "https://claude.ai/oauth/authorize", login: "e".repeat(24) }), 200);
+  assert.deepEqual(logins, [
+    { address: work, route: routed, account: routed },
+    { address: "https://claude.ai/oauth/authorize", route: routed, account: routed },
+    { address: "https://claude.ai/oauth/authorize", route: undefined, account: undefined },
+  ]);
   state.ready = false;
   assert.equal(await request("/new"), 503);
   assert.deepEqual(opened, [url, "about:blank"]);
