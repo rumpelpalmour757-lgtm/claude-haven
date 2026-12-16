@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beginRead, coversWorkspace, lockAccount, newStatusState } from "./account-lock.mjs";
+import { coversWorkspace, createAccountController } from "./account-lock.mjs";
 
 const deferred = () => {
   let resolve, reject;
@@ -9,10 +9,9 @@ const deferred = () => {
 };
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// Mirrors the status refresh and lock path in account.jsx with a controlled
+// Runs the account status logic that AccountProvider uses, with a controlled
 // mock API: every call waits until the test answers it.
 const provider = () => {
-  const state = newStatusState();
   const calls = [];
   const views = [];
   let account = { unlocked: true };
@@ -25,31 +24,21 @@ const provider = () => {
     calls.push(call);
     return call.promise;
   };
-  const refresh = async () => {
-    const applicable = beginRead(state);
-    const value = await api("/account");
-    if (applicable()) setAccount(value);
-    return value;
-  };
+  const ignore = () => {};
+  const controller = createAccountController({
+    api, setAccount, setError: ignore, setRecovery: ignore, setDeviceCheck: ignore,
+    setDeviceNotice: ignore, setLogoutNotice: ignore, setMissedRecovery: ignore,
+  });
   const act = (action) => {
     assert.ok(coversWorkspace(action));
-    return lockAccount({
-      state,
-      cover: () => setAccount((value) => value && { ...value, unlocked: false }),
-      request: async () => {
-        const value = await api(`/account/${action}`);
-        setAccount(value);
-        return value;
-      },
-      reconcile: () => refresh(),
-    });
+    return controller.act(action);
   };
   const next = (path) => {
     const index = calls.findIndex((call) => call.path === path);
     assert.notEqual(index, -1, `no pending ${path}`);
     return calls.splice(index, 1)[0];
   };
-  return { act, refresh, next, views, get account() { return account; }, state };
+  return { act, refresh: controller.refresh, next, views, get account() { return account; }, state: controller.state };
 };
 
 for (const action of ["lock", "suspend"]) {

@@ -27,7 +27,7 @@ import { TokenUsagePanel } from "./token-usage.jsx";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { LanguageSettings } from "./language-settings";
-import { beginRead, coversWorkspace, lockAccount, newStatusState } from "./account-lock.mjs";
+import { createAccountController } from "./account-lock.mjs";
 
 const AccountContext = createContext(null);
 export const useAccount = () => useContext(AccountContext);
@@ -48,74 +48,13 @@ export function AccountProvider({ children }) {
   const [deviceNotice, setDeviceNotice] = useState("");
   const [recovery, setRecovery] = useState(null);
   const [logoutNotice, setLogoutNotice] = useState("");
-  const statusState = useRef(newStatusState()).current;
-  const refresh = async () => {
-    const applicable = beginRead(statusState);
-    try {
-      const value = await api("/account");
-      if (applicable()) {
-        setAccount(value);
-        setError("");
-      }
-      return value;
-    } catch (e) {
-      if (applicable()) {
-        if (e.status === 401 || e.status === 423) {
-          setAccount(null);
-          setRecovery(null);
-          setDeviceCheck(null);
-        }
-        setError(e.message);
-      }
-      throw e;
-    }
-  };
-  const act = async (action, input = {}) => {
-    if (action === "logout") {
-      // Stop can fail after the lock has committed. Drop stale state on
-      // either outcome, then ask the controller for the actual lock state.
-      let result;
-      try {
-        result = await api("/account/logout", input);
-        setLogoutNotice(result.error ? "账户已锁定，但环境未停止。请检查存储和后台任务。" : "");
-        return result;
-      } catch (e) {
-        setLogoutNotice("退出未完成，请核对账户和后台任务状态。");
-        throw e;
-      } finally {
-        setAccount(null);
-        setRecovery(null);
-        setDeviceCheck(null);
-        setDeviceNotice("");
-        await refresh().catch(() => {});
-      }
-    }
-    if (coversWorkspace(action)) {
-      // A status read started before or during the lock must not show the
-      // old workspace again; a read started after it decides.
-      return lockAccount({
-        state: statusState,
-        cover: () => setAccount((value) => value && { ...value, unlocked: false }),
-        request: async () => {
-          const value = await api(`/account/${action}`, input);
-          setAccount(value);
-          return value;
-        },
-        reconcile: () => refresh(),
-      });
-    }
-    const current = ++statusState.sequence;
-    const value = await api(`/account/${action}`, input);
-    const { recovery_key: recoveryKey, ...view } = value;
-    if (recoveryKey) {
-      // A status read started during this write must not replace its result or
-      // discard the only response containing the newly generated secret.
-      ++statusState.sequence;
-      setRecovery({ key: recoveryKey, binding: view.device_binding, username: view.username, reset: action === "recovery-reset" });
-      setAccount(view);
-    } else if (statusState.sequence === current) setAccount(view);
-    return value;
-  };
+  const controller = useRef(null);
+  if (!controller.current) {
+    controller.current = createAccountController({
+      api, setAccount, setError, setRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
+    });
+  }
+  const { state: statusState, refresh, act } = controller.current;
   useEffect(() => {
     if (account?.unlocked) setLogoutNotice("");
   }, [account?.unlocked]);
@@ -165,15 +104,7 @@ export function AccountProvider({ children }) {
         if (live) setError(e.message);
       }
     };
-    const locked = () => {
-      // A 423 can follow a controller restart or directory change. Do not
-      // auto-unlock using the previous account's cached Keychain status.
-      setDeviceCheck(null);
-      setAccount((previous) =>
-        previous ? { ...previous, unlocked: false } : previous,
-      );
-      refresh().catch(() => {});
-    };
+    const { locked } = controller.current;
     start();
     window.addEventListener("cage-account-locked", locked);
     return () => {
