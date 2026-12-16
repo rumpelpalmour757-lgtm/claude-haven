@@ -61,8 +61,9 @@ jobs:
           # needs Homebrew's own Python, which works from its keg unlinked,
           # but brew reports the refused link as a failure. Install it first,
           # accept it only when its keg is present, and leave the image's
-          # files alone instead of overwriting them.
-          python_deps=$(brew deps --formula glib | grep -E '^python@[0-9.]+$' || true)
+          # files alone instead of overwriting them. glib needs Python only
+          # to build, and brew deps lists build dependencies only when asked.
+          python_deps=$(brew deps --formula --union --include-build glib meson | grep -E '^python@[0-9.]+$' || true)
           for formula in $python_deps; do
             brew install "$formula" || brew list --versions "$formula"
           done
@@ -237,8 +238,9 @@ jobs:
           # needs Homebrew's own Python, which works from its keg unlinked,
           # but brew reports the refused link as a failure. Install it first,
           # accept it only when its keg is present, and leave the image's
-          # files alone instead of overwriting them.
-          python_deps=$(brew deps --formula glib | grep -E '^python@[0-9.]+$' || true)
+          # files alone instead of overwriting them. glib needs Python only
+          # to build, and brew deps lists build dependencies only when asked.
+          python_deps=$(brew deps --formula --union --include-build glib meson | grep -E '^python@[0-9.]+$' || true)
           for formula in $python_deps; do
             brew install "$formula" || brew list --versions "$formula"
           done
