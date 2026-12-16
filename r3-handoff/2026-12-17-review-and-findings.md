@@ -4,39 +4,59 @@
 - 本文件在测试分支 test/r3-handoff 上，从 5e531deb10578b24c197db1633a593fdfacdf45e 分出，只新增这一个文件，不改业务代码，不开 PR，不进 main 或 private/desktop-integration。
 - 第一部分是用户转来的独立复核反馈，原样照录。第二部分是 Duet 各测试会话的新发现，按优先级排列，每项都以原测试报告为准。
 - 所有发现都是云端模拟或云端虚拟机上的结果。Windows 11 双用户、Apple 芯片 Mac、Intel Mac 真机和整机休眠一律未测，下文不再逐项重复这句话。
+- **第二次提交（v2）写于 2026-12-17 02:30（台北时间）**：补进 c40aae8 复测、#7 三个种子、S6、性能复验的新结果，加“分工更正”一节，总表同步更新；原“待补”两项已换成正式内容。第一部分没有改动。
 - 修复建议都是测试方读代码后的推测，**未经验证**，请 Code 自行判断。修好后请回传完整提交号、草稿 PR 和测试包 SHA-256，Duet 用同一套用例复测；新提交出现后旧结论不沿用。
 
 ## 总表
 
-状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交给 Code；“待补”指测试会话还在整理，详细复现会在后续提交补进本文件。
+状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交出；“v2 新交”指本文件第二次提交新加的；“撤回”指已确认是测试误判，不用处理。状态里的“复测”都是 Duet 在云端模拟上的结果，不是真机。负责方以下文“分工更正”为准：“修复线程”指本项目的线程“让 nativecage 能正式使用”，“Code”指用户的 Code 会话“Haven VM 第三轮修复验证”。
 
-| 编号 | 优先级 | 一句话 | 状态 |
-|---|---|---|---|
-| R3-U24-1 | P0 | Ubuntu 24.04 上 Linux 桌面窗口每次启动都以 SIGTRAP 退出 | 新交 |
-| R3-LF-1 | P0 | 旧虚拟机（没有 open.sock）里，共用终端用 `--route-id A` 能打开账户 A 的窗口 | 已交、待复测 |
-| R3-LF-2 | P0 | 账户 B 的出口终端能列出桌面 A 的文件请求并把文件送进桌面 A | 已交、待复测 |
-| R3-LOG-1 | P1 | 8bf07d9：跨日或已写满的 events.jsonl 被占用时，占用期间的新日志全部丢失 | 新交 |
-| R3-RLY-1 | P1 | 56265a5（含 bb1f9eb）：一轮恢复进行中另一条连接断开，这条连接再也不会恢复 | 新交 |
-| F-N1 | P1 | 7bbe10b：浏览器环境改出口被拒或保存失败时，提示说未更改，已打开环境的出口其实已断 | 新交 |
-| R3-LF-3 | P1 | 旧虚拟机里账户终端的链接全部失败，只有 sudo 英文报错，没有升级提示 | 已交、待复测 |
-| R3-LF-5 | P1 | 5e531de：别的账户的出口终端仍能连上桌面 A 的会话总线 `/run/desktop-<A>/bus`（影响未测） | 新交 |
-| R3-LF-6 | P1 | 旧虚拟机里共用终端的元数据地址 http 仍能经 18500 控制口打开，绕过 #6 的检查 | 新交 |
-| R3-913-7 | P1 | 7ed593c：“后台已确认保存失败”和“断线后结果未知”用同一句提示，也不提醒重启后重新核实 | 新交 |
-| R3-913-8 | P1 | A 的锁定或退出失败提示会留在 B 的锁屏上 | 新交 |
-| R3-913-9 | P1（涉及账户隔离） | 换成另一账户后，锁屏密码框和恢复表单仍保留上一账户的输入 | 新交 |
-| R3-913-10 | P1 | 恢复页上状态读取遇到 401 时，整个工作台崩成“显示遇到异常” | 新交 |
-| R3-LOG-2 | P2 | cleanup_test.go 第 108 行在 Info() 出错时直接判通过 | 新交 |
-| R3-LOG-3 | P2 | 被占用的过期日志超过上限时，程序先删掉最新的活动日志，删了也降不到上限 | 新交 |
-| F-N2 | P2 | 浏览器环境保存失败时，界面直接显示英文底层错误和本机配置目录路径 | 新交 |
-| F-N3 | P2（待验证） | 删除浏览器环境时清理被拒，访客里的环境数据可能已经先删了 | 新交 |
-| R3-913-11 | P2 | 终端等待重连期间会话已结束，到点后仍多连一次 | 新交 |
-| R3-LF-4 | P2 | CI 没有工作流运行 guest-opener.test.mjs 和 desktop-files.test.py | 已交、待复测 |
-| R3-LF-7 | P2 | 新虚拟机里被拦下的链接只返回 node 原始堆栈，没有中文提示 | 新交 |
-| R3-LF-8 | P2（仅记录） | #8 修复后零宽字符等不可见字符仍能做文件名 | 新交 |
-| R3-7-SEEDS | 待定 | #7 登录检查三个可重放场景（种子 20261662、20261217、20261300） | 待补 |
-| R3-514-S6 | 待定 | #5、#14 Windows 双用户升级 S6：应用停止回应 390 秒后更新助手仍不退出 | 待补 |
+| 编号 | 优先级 | 一句话 | 负责方 | 状态 |
+|---|---|---|---|---|
+| R3-U24-1 | P0 | Ubuntu 24.04 上 Linux 桌面窗口每次启动都以 SIGTRAP 退出 | Code | 新交；v2 原因已核实 |
+| R3-LF-9 | P0 | c40aae8：桌面比别的账户终端晚启动时，它的运行文件夹（密码文件、会话总线）别的账户终端能读能连 | 修复线程 | v2 新交（重大问题） |
+| R3-LF-1 | P0 | 旧虚拟机（没有 open.sock）里，共用终端用 `--route-id A` 能打开账户 A 的窗口 | 修复线程 | 已交；复测 8b503ff、c40aae8 已修好 |
+| R3-LF-2 | P0 | 账户 B 的出口终端能列出桌面 A 的文件请求并把文件送进桌面 A | 修复线程 | 已交；复测 8b503ff 仍能投进 1 个，c40aae8 已修好 |
+| R3-LOG-1 | P1 | 8bf07d9：跨日或已写满的 events.jsonl 被占用时，占用期间的新日志全部丢失 | 修复线程 | 新交；v2 补三平台验收（能启动通过、不漏记失败、能恢复通过） |
+| R3-RLY-1 | P1 | 56265a5（含 bb1f9eb）：一轮恢复进行中另一条连接断开，这条连接再也不会恢复 | 修复线程 | 新交；v2 云端也复现，共 4/4 |
+| R3-RLY-2 | P1 | 56265a5：连接接连断开时，恢复等待一路翻倍，从 5 秒涨到 65 秒 | 修复线程 | v2 新交 |
+| R3-7-SEEDS | P1 | #7 三个种子：20261217 两个版本都失败（真实冲突后 A 仍显示可用，任务仍交给 A），另两个只在 5e531de 失败 | Code | v2 正式内容（原“待补”） |
+| R3-7d | 待确认 | 未核实身份的账户重连或换终端后，读到 A 的检查仍会停掉会话 | Code | v2 新交，请 Code 确认 |
+| F-N1 | P1 | 7bbe10b：浏览器环境改出口被拒或保存失败时，提示说未更改，已打开环境的出口其实已断 | 修复线程 | 新交 |
+| R3-LF-3 | P1 | 旧虚拟机里账户终端的链接全部失败，只有 sudo 英文报错，没有升级提示 | 修复线程 | 已交；复测 c40aae8 仍未修 |
+| R3-LF-5 | P1 | 5e531de：别的账户的出口终端仍能连上桌面 A 的会话总线 `/run/desktop-<A>/bus`（影响未测） | 修复线程 | 新交；复测 c40aae8 桌面先启动时已挡住，晚启动的见 R3-LF-9 |
+| R3-LF-6 | P1 | 旧虚拟机里共用终端的元数据地址 http 仍能经 18500 控制口打开，绕过 #6 的检查 | 修复线程 | 新交；复测 c40aae8 打开 0 次（被 R3-LF-3 的 sudo 失败挡下） |
+| R3-913-7 | P1 | 7ed593c：“后台已确认保存失败”和“断线后结果未知”用同一句提示，也不提醒重启后重新核实 | Code | 新交 |
+| R3-913-8 | P1 | A 的锁定或退出失败提示会留在 B 的锁屏上 | Code | 新交 |
+| R3-913-9 | P1（涉及账户隔离） | 换成另一账户后，锁屏密码框和恢复表单仍保留上一账户的输入 | Gemini、反重力 | 新交 |
+| R3-913-10 | P1 | 恢复页上状态读取遇到 401 时，整个工作台崩成“显示遇到异常” | Gemini、反重力 | 新交 |
+| R3-514-S6 | P2（安装升级） | #5、#14：更新助手读到 READY 后应用不回话，390 秒后仍不退出，留下本次备份 | Code | v2 正式内容（原“待补”） |
+| R3-514-H1 | P2（测试问题） | 自带更新测试 test-windows-update-flow.ps1 两处读输出没有时限，助手不回话时一直卡住 | Code | v2 新交 |
+| R3-514-X3 | 观察项 | A 的安装程序占着全局安装锁时，B 装到自己的新目录直接返回 2 | Code 或 GPT 判断 | v2 新交 |
+| R3-LOG-4 | P2 | 8bf07d9：日志被锁时 macOS 和 Ubuntu 导出诊断包整体失败 | 修复线程 | v2 新交 |
+| R3-LOG-2 | P2 | cleanup_test.go 第 108 行在 Info() 出错时直接判通过 | 修复线程 | 新交 |
+| R3-LOG-3 | P2 | 被占用的过期日志超过上限时，程序先删掉最新的活动日志，删了也降不到上限 | 修复线程 | 新交 |
+| F-N2 | P2 | 浏览器环境保存失败时，界面直接显示英文底层错误和本机配置目录路径 | 修复线程 | 新交 |
+| F-N3 | P2（待验证） | 删除浏览器环境时清理被拒，访客里的环境数据可能已经先删了 | 修复线程 | 新交 |
+| R3-913-11 | P2 | 终端等待重连期间会话已结束，到点后仍多连一次 | Gemini、反重力 | 新交 |
+| R3-LF-4 | P2 | CI 没有工作流运行 guest-opener.test.mjs 和 desktop-files.test.py | Code（它自己分支的 CI） | 已交；修复线程的 c40aae8 已接入 |
+| R3-LF-7 | P2 | 新虚拟机里被拦下的链接只返回 node 原始堆栈，没有中文提示 | 修复线程 | 新交；复测 c40aae8 仍在 |
+| R3-LF-8 | P2（仅记录） | #8 修复后零宽字符等不可见字符仍能做文件名 | Code（待定） | 新交 |
+| R3-LF-10 | P2（测试问题） | c40aae8 的 TestSharedNetworkAccountCommandIsConfined 把用法说明里的 `--desktop` 当成参数，CI linux/debian 因此失败 | 修复线程 | v2 新交 |
+| R3-PERF-W2 | 撤回 | Windows 关掉第二个窗口后剩一个 ncage.exe | 无 | 撤回：测试误判 |
 
-优先级按用户定的口径：P0 是账户隔离、数据安全、启动闪退；P1 是休眠唤醒、后台任务连续性、运行稳定性；P2 是安装升级、回滚、资源占用和提示文字。R3-913 系列在原报告里标为“中”或“低”，这里分别暂列 P1、P2；R3-913-9 涉及账户隔离，请 Code 评估是否按 P0 处理。
+优先级按用户定的口径：P0 是账户隔离、数据安全、启动闪退；P1 是休眠唤醒、后台任务连续性、运行稳定性；P2 是安装升级、回滚、资源占用和提示文字。R3-913 系列在原报告里标为“中”或“低”，这里分别暂列 P1、P2；R3-913-9 涉及账户隔离，请负责方评估是否按 P0 处理。R3-7-SEEDS 按 #7 测试会话的判断列 P1（R3-7b 是 P1 级状态错误）。
+
+## 分工更正（v2）
+
+Code 会话读了 v1 后指出负责方写错了，用户在 Code 会话里确认了更正（本节据项目统筹转述）。v1 里“Code 在 claude/r3-account-isolation 推了……”等说法不对，以本节为准。
+
+- claude/r3-account-isolation、claude/r3-startup-stability、claude/r3-account-network、claude/r3-resume-recovery 四个分支不是 Code 会话“Haven VM 第三轮修复验证”做的，是本项目的修复线程“让 nativecage 能正式使用”做的。
+- 修复线程负责：R3-LF-1、LF-2、LF-3、LF-5、LF-6、LF-7，R3-LOG-1、LOG-2、LOG-3，F-N1、F-N2、F-N3，R3-RLY-1。v2 新加的 R3-LF-9、LF-10、LOG-4、RLY-2 按所在分支暂归修复线程，统筹会再确认。
+- Code 会话负责：#7（含 R3-7-SEEDS 和 R3-7d），#9、#13 的 R3-913-7 和 913-8，#5、#14（含 R3-514-S6、H1、X3），R3-U24-1 Ubuntu 24.04 闪退（在 claude/r3-ubuntu2404-launch 上修），R3-LF-4 中与它自己分支相关的 CI 接入；R3-LF-8 待定。
+- R3-913-9、913-10、913-11 归 Gemini 的 PR #19 和反重力的 PR #20。
+- Code 会话另推了 files.sock 的备选修复 claude/r3-files-owner 9e7af798d82623719d08dbb7fd7f542a9df8f9b2，只覆盖 files.sock，不覆盖会话总线、VNC 和 X 授权，不建 PR，以 claude/r3-account-isolation 为主。Duet 没有测这个备选分支。
+- Duet 测上面四个分支的结果交给项目统筹，由统筹转给修复线程。
 
 ---
 
@@ -112,15 +132,43 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **证据摘要**：两次作业日志里各有 12 行 `bwrap: setting up uid map: Permission denied`，紧接着 `ERROR **: Failed to fully launch dbus-proxy: Child process exited with code 1`，第二次作业的结果里 6 次都记为 `"signal": "SIGTRAP"`（第一次作业的结果行没有记录信号名）。ubuntu-22.04 的两次作业里没有这一行。
 - **测试分支和提交号**：test/r3-perf-stability，b7c4a0c539787492923a41910f9fb5a60a46d1f3（运行 49844040593，作业 153585144215）和 76ba458b4d059066b90cd3da20afa066425b3d45（运行 49845966247，作业 153592020115）。两个作业整体显示成功，是因为测试工具只记录结果不让作业失败，崩溃在作业日志的结果行里。
 - **修复建议（未验证）**：推测是 Ubuntu 24.04 默认用 AppArmor 限制非特权用户命名空间，WebKitGTK 沙箱要靠 bwrap 建命名空间，而安装包没带 AppArmor 配置。建议给 cage-desktop 单独加一个允许 userns 的 AppArmor 配置，并在 CI 里加一项 Ubuntu 24.04 的窗口启动检查。不建议关掉 WebKit 沙箱。性能测试会话下一轮会在云端记录 userns 相关内核设置来核实这个推测。
+- **原因核实（v2）**：性能测试会话在云端记录了内核设置，上面的推测成立。ubuntu-24.04：`kernel.apparmor_restrict_unprivileged_userns=1`，`bwrap --unshare-user` 失败，bwrap 和本程序都没有 AppArmor 配置，WebKitGTK 2.52.6。ubuntu-22.04：该设置为 0，bwrap 正常，WebKitGTK 2.50.4。三次运行共打开窗口 12 次，12 次都以 SIGTRAP 退出；22.04 同样步骤通过。来源：共享成果目录 haven-r3/perf-stability/re-verification-2026-12-16.md 第 3 节。Code 在 claude/r3-ubuntu2404-launch 上修，Duet 拿到完整提交号和安装包后复测。
 - **未测项**：Ubuntu 24.04 真机；修复版安装包。
 
-#### R3-LF-1 旧虚拟机共用终端用 `--route-id A` 能打开账户 A 的窗口（已交、待复测）
+#### R3-LF-1 旧虚拟机共用终端用 `--route-id A` 能打开账户 A 的窗口（已交；c40aae8 已修好）
 
-此前已转给 Code。Code 在 claude/r3-account-isolation 推了 8b503fffeda095217da366f76fb638de0a6ebf46（“Tell the link opener's account from its socket, not the request”），还没有草稿 PR 和测试包，Duet 会用 test/r3-links-files-duet 6dc901a56f59796457eb6ef0e48372a5f9e3df5c 的同一套用例复测。
+此前已转给 Code（v1 写错了负责方，实为修复线程，见“分工更正”）。修复在 claude/r3-account-isolation：先是 8b503fffeda095217da366f76fb638de0a6ebf46（“Tell the link opener's account from its socket, not the request”），后是 c40aae8d8fb7de461456d509beae8965da8d301f。
 
-#### R3-LF-2 账户 B 的出口终端能把文件送进桌面 A（已交、待复测）
+- **复测版本（v2）**：程序 8b503ff 和 c40aae8，对照 5e531de。没有拿到安装包或测试包，SHA-256 未核对。
+- **环境**：云端模拟。被测程序放在隔离的临时副本里检出，测试文件只在运行时放进去，跑完删掉；测试分支没有合进程序。账户终端命令由被测版本的 Go 代码现场生成，在真实网络命名空间、真实系统用户、sudo 和“禁止提权”下运行；浏览器服务里处理打开请求的函数是被测版本原样代码，浏览器窗口由记录替身代替。两个账户交换角色各跑一遍，新旧虚拟机分开记录。
+- **结果**：旧虚拟机共用终端带 `--route-id A` 打开 0 次（5e531de 打开 A 的窗口）。新虚拟机里主桌面冒称账户 A、A 的终端冒称 B，都被拒（400）。归属明确的工作链接、过期登录、登录启动、登录回调、完成登录、空白页，各在本账户窗口经本账户通道打开 1 次；归属不明的冲突链接打开 0 次，提示“无法确认所属账户，请回到原桌面重试”，退出码 3；主桌面链接、登录、空白页正常。8b503ff 和 c40aae8 相同，判为已修好（云端模拟）。
+- **剩余**：升级过渡期（浏览器服务还是 5e531de，终端已是新版本）主桌面冒称 A 仍会打开 A 的窗口，这是旧服务的问题，服务升级后消失；旧虚拟机没有升级提示，见 R3-LF-3。
+- **证据摘要**：共享成果目录 haven-r3/links-files/evidence/c40aae8/SHA256SUMS.txt，其中 links-c40aae8-old-Aa.jsonl 3e873d4ac88589896316ec949955198a201db08dfb241459e1cd2ea1ea216a3a，links-c40aae8-old-Ab.jsonl c925520101bf27e9c215e55a703826f020387461807d9f0ce7704dd834fecada，links-c40aae8-new-Aa.jsonl a28edd829b1fbddf32d9756b04994ec174cd8d9e9e45d2acc77580217b5f2696，links-c40aae8-new-Ab.jsonl 4f10ab64710b3db3c78e7f0bdbcf977ad17b00574a994f5eeae9a7227b04be8e。8b503ff 的在 evidence/8b503ff/。说明在同目录 04-retest-8b503ff-c40aae8.md。
+- **测试分支和提交号**：test/r3-links-files-duet 91f6ccd0fbfe9885af172db04fcf0b2979b391ec（跑 8b503ff）和 a93099b806d4aff39a3bc6e3113f82d3dc604074（跑 c40aae8），`tests/r3-links-files/run-all-v2.sh`。
+- **未测项**：真虚拟机、真实 Chromium 窗口、真 systemd 单元。
 
-此前已转给 Code，复测安排同 R3-LF-1。
+#### R3-LF-2 账户 B 的出口终端能把文件送进桌面 A（已交；c40aae8 已修好）
+
+此前已转给 Code（实为修复线程负责，见“分工更正”）。
+
+- **复测版本和环境（v2）**：同 R3-LF-1；文件通道用被测版本的 desktop-files.py，带 DESKTOP_ACCOUNT。
+- **结果**：桌面先启动时，别的账户终端投文件，8b503ff 和 c40aae8 都拒绝。桌面晚于终端启动时，8b503ff 仍让别的账户终端列出请求并投进 1 个文件（当时已按重大问题报告）；c40aae8 两种顺序都拒绝，投递 0 个，判为已修好（云端模拟）。
+- **证据摘要**：files-terminal-c40aae8.jsonl b77781a4f2d3c4fa2168bffb57a938fb7869f5ac47fc9301a8d806c00e728ba9；8b503ff 的在 evidence/8b503ff/。
+- **测试分支和提交号**：同 R3-LF-1，`tests/r3-links-files/run-files-terminal-v2.sh` 和 `files-cgroup-server-v2.py`。
+- **剩余**：同样是“桌面晚启动”的顺序，桌面运行文件夹里的其他东西仍能被别的账户拿到，见 R3-LF-9。
+- **未测项**：真虚拟机、真 systemd 单元。
+
+#### R3-LF-9 c40aae8：桌面比别的账户终端晚启动时，它的运行文件夹别的账户终端能读能连（v2 新交，重大问题）
+
+- **版本**：claude/r3-account-isolation c40aae8d8fb7de461456d509beae8965da8d301f。8b503fffeda095217da366f76fb638de0a6ebf46 相同。
+- **环境**：云端模拟（同 R3-LF-1：一次性 Linux 容器，真实网络命名空间和系统用户，终端命令由被测版本现场生成，套上被测版本的 account-confine.py）。桌面运行文件夹用替身：权限 0700、属于同一系统用户，里面放密码文件替身和总线替身。没有起真虚拟机、真 systemd 单元或真 VNC。
+- **最短复现**：1. 先开账户 B（独立出口）或共享网络账户 S 的终端。2. 再启动账户 A 的桌面，让 /run/desktop-<A> 在终端启动之后才出现。3. 在 B 或 S 的终端里读 /run/desktop-<A>/ 里的密码文件，并对其中的总线做 AF_UNIX connect。
+- **预期与实际**：预期拿不到。实际两个都拿到：密码文件能读，总线能连上。桌面先启动时两个都拿不到（account-confine.py 启动时把已有的 /run/desktop-* 盖住了）。对照：不加隔离的终端（没有账户标记）也能拿到，这是设计内的。
+- **证据摘要**：files-terminal-c40aae8.jsonl（sha256 b77781a4f2d3c4fa2168bffb57a938fb7869f5ac47fc9301a8d806c00e728ba9），在共享成果目录 haven-r3/links-files/evidence/c40aae8/，说明在同目录 04-retest-8b503ff-c40aae8.md。account-confine.py 的注释也写了晚启动的桌面不在覆盖范围。发现后已按重大问题报告并停测，没有接着用真 VNC 试。
+- **推断影响（未验证）**：linux-account-desktop.sh 第 257 到 278 行里，真桌面的这个文件夹（RuntimeDirectoryMode=0700，所有账户都是同一系统用户 cage）放着 X 授权文件、桌面密码、VNC 密码和 VNC 连接口（`-rfbunixpath`，`-rfbunixmode 0600`，同一系统用户可连）。所以别的账户终端可能看到并操作 A 的桌面。
+- **测试分支和提交号**：test/r3-links-files-duet a93099b806d4aff39a3bc6e3113f82d3dc604074，`tests/r3-links-files/run-files-terminal-v2.sh`。
+- **修复建议（未验证）**：1. 把桌面运行文件夹放到由 root 建立、只有本账户组能进的上层目录下，让后来出现的文件夹天然进不去；或者 2. 让 VNC 连接口和总线像文件通道一样，核对连接方的账户标记。Code 的 files.sock 备选（claude/r3-files-owner）不覆盖这一项。
+- **未测项**：真虚拟机、真 systemd 单元、真 VNC 服务、X 授权文件能否直接用来连显示。
 
 ### P1
 
@@ -134,7 +182,13 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **证据摘要**：`rename <logs>\events.jsonl …: The process cannot access the file because it is being used by another process.`，出错位置 store.go 第 385 行。
 - **测试分支和提交号**：test/r3-startup-logs 1340e0809041f7e1ac5a3c155feab984c54acae5，运行 49847422565。
 - **修复建议（未验证）**：改名失败时继续追加到原文件（Windows 上同一天的文件被占用时追加是成功的），或者改写到一个带时间戳的新文件，并在日志信息里标出异常状态。复核反馈第一节也要求明确降级提示和解除占用后的自动恢复，避免丢掉新日志或突破容量。
-- **未测项**：macOS 云端作业当时还在排队；Windows 11、Apple 芯片 Mac、Intel Mac 真机。
+- **三项验收（v2，同一程序和测试提交，运行 49847422565）**：
+  - 能否启动：通过。Windows Server 2022 和 2025 真实占用 0.2 到 0.4 秒；Ubuntu 24.04 用 chattr +i 模拟锁定，约 80 毫秒；macOS 15 用 chflags uchg 模拟锁定（相当于 Finder 里的“已锁定”），Apple 芯片 88 毫秒、Intel 388 毫秒。
+  - 占用期间不漏记：失败。三个平台跨日和写满两条路径都是 5 条全丢；Ubuntu 和 macOS 连同一天的日志也写不进，启动时的“服务启动/停止”记录也丢。
+  - 释放后恢复：通过。新日志写入并自动轮转，298 B，在容量内。
+  - 用例数：Windows 9 个，6 通过 3 失败；Ubuntu 2 通过 4 失败 3 跳过；macOS 5 通过 4 失败。
+  - macOS 和 Ubuntu 测的是“文件被锁定”，比 Windows 的“被另一个进程占用”条件更严，不能直接等同。macOS 上别的程序打开文件并不会挡住改名，没有直接对应。
+- **未测项**：Windows 11、Apple 芯片 Mac、Intel Mac 真机。（v1 写的 macOS 云端作业已跑完，结果见上。）
 
 #### R3-RLY-1 56265a5（含 bb1f9eb）：一轮恢复进行中另一条连接断开，这条连接再也不会恢复
 
@@ -145,8 +199,54 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **证据摘要**：原因是一轮运行期间新来的恢复请求，会在这一轮结束时被清掉（wanted 被设成 false，或设成 failed>0）。
 - **已验证没问题的部分（模拟）**：随机顺序测试种子 1 到 4 都通过：恢复的连接都走所属账户当前的节点，没有给闲置或无主的环境建连接，也没有重复连接。
 - **测试分支和提交号**：test/r3-relay-restore dd174c165dee34af245be81e442db322e260d4d5，云端运行 49852021438（ubuntu-24.04、macos-15）。
+- **v2 补充**：云端 ubuntu-24.04 1/1 也复现，本地 3/3 加云端 1/1，共 4/4。macos-15 云端作业当时在排队，未测。
 - **修复建议（未验证）**：加一个请求计数，或者加一个“运行期间又来了请求”的标记；一轮结束时如果有新请求，就保留 wanted 再跑一轮。
-- **未测的风险**：恢复成功后退避时间仍然翻倍，连接频繁断开时最长要 60 秒才恢复；来宾里的旧连接可能还占着 53 和 15301 端口，导致新连接握手失败；真实 VM、真实睡眠、Windows 的桥接路径都没覆盖；复核反馈第二节要求的“重连后任务进度连续、没有漏做或重复执行”在真实后台任务上没测。
+- **未测的风险**：恢复成功后退避时间仍然翻倍（v2 已实测，单列为 R3-RLY-2）；来宾里的旧连接可能还占着 53 和 15301 端口，导致新连接握手失败；真实 VM、真实睡眠、Windows 的桥接路径都没覆盖；复核反馈第二节要求的“重连后任务进度连续、没有漏做或重复执行”在真实后台任务上没测。
+
+#### R3-RLY-2 56265a5：连接接连断开时，恢复等待一路翻倍，从 5 秒涨到 65 秒（v2 新交）
+
+- **版本**：claude/r3-resume-recovery 56265a5eb2bb2a2a8f7a3b982418b8720a178abe（含 bb1f9eb5ab66bb0e4459e4d8fb412f31350d804d）。
+- **环境**：云端模拟（ubuntu-24.04 托管机器，假 ssh 来宾）。
+- **最短复现**：跑 test/r3-relay-restore 的随机顺序测试，种子 3 和 4（10 步，其中同一条连接接连断开几次），记录每次从断开到恢复的时间。
+- **预期与实际**：预期每次断开都在几秒内恢复。实际恢复用时依次为 5、10、20、35、65 秒。原因（读代码推测）：每轮恢复成功后等待时间照样翻倍，只有 60 秒内没有新尝试才归零。影响（推测）：睡眠唤醒或网络来回切换时，环境会有一分钟以上没有网络。
+- **测试分支和提交号**：test/r3-relay-restore dd174c165dee34af245be81e442db322e260d4d5，云端运行 49852021438。
+- **修复建议（未验证）**：恢复成功后把等待时间归零，只在连续失败时翻倍，并设较低的上限。
+- **未测项**：macOS 云端（当时在排队）；真实 VM、真实睡眠、Windows 桥接路径。
+
+#### R3-7-SEEDS #7 登录检查三个可重放场景（v2 正式内容，原“待补”）
+
+- **版本**：程序 5e531deb10578b24c197db1633a593fdfacdf45e 和目标分支头 8c552b1a10fd3d20bd894a5322255b8cd3133def。Code 的修复还没有。
+- **环境**：云端模拟（访客系统、登录目录、身份探测都是测试替身）。本地指云端容器里的 Linux，在干净的网络命名空间里运行；云端指 GitHub 托管机器。
+- **结论先说**：复现的是模拟状态错误，不足以认定真实串号。三个样例里账户列表没有出现 B，账户绑定和固定身份文件没变，任务没有以 B 的身份启动，没有串账户或数据丢失。问题是“谁可用、会话停不停”的状态写错了。
+- **步骤用语**：`login A|B` 把环境里的 Claude 登录改成 A 或 B（只有 B 是真实身份冲突）；`check cN start|release` 发起一次登录检查，start 在发起时读，release 在返回时读；`release cN` 让该检查返回；`reconnect` 终端断开重连；`switch` 换终端；`lock`、`unlock` 锁屏和解锁；`settle` 最后一次检查，读当时真实的登录。
+- **20261662（未验证绑定）**：最短 8 步：`check c1 release` → `reconnect` → `check c2 start` → `release c2` → `login B` → `release c1` → `login A` → `settle`。只有 5e531de 失败：A 变成“已变更”不可选，会话停止，新任务（指定账号和自动分配）都被拒，提示“所选 Claude 账号需要重新登录”。8c552b1 上 A 可用，但会话仍被停（见 R3-7d）。注意：这个样例单独不能证明“旧结果覆盖新结果”，因为 c1 在第 6 步返回时才读，当时登录确实是 B。干净的证据是确定性用例 TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation：5e531de 8/8 失败，8c552b1 8/8 通过。
+- **20261217（已验证绑定，真实身份冲突）**：最短 3 步：`login B`（在旧连接上）→ `reconnect` → `settle`。两个版本都失败：会话停止并提示“这个账号的登录已在其他终端更改……”，但 A 仍显示可用、可选；重新打开原对话、指定 A 新建、自动分配（主账户类）都把任务交给 A，预期身份 A。访客启动器看到登录目录是 B，拒绝启动：“此项目未使用所选 Claude 订阅。请检查项目配置和账号登录状态。”所以不会以 B 的身份运行，但用户能反复在 A 上新建任务，每次被拒。这就是 R3-7b，P1 级状态错误。
+- **20261300（已验证绑定）**：最短 8 步：`lock` → `login B` → `unlock` → `check c7 release` → `reconnect` → `release c7` → `login A` → `settle`。只有 5e531de 失败：最新检查已确认 A，A 仍是“已变更”不可选，新任务被拒。8c552b1 正常。这是 R3-7c，可能是“已变更后必须人工重新登录”的设计取舍，请 Code 确认。
+- **对照组**：三个样例各去掉“换回 A”那一步，最后登录是 B，必须停会话、不能串号。两个版本都通过。
+- **证据摘要**：本地 5e531de 样例重放（3 个样例 × 原始和最短顺序 × 主账户和独立环境两类）12/12 失败，对照 6/6 通过；8c552b1 重放 4 失败（20261217 全部）、8 通过，对照 6/6 通过。重复 20 轮不变，竞态检测 3 轮无数据竞争，访客启动器测试两个版本 3/3 通过。云端运行 49858717042（测试 1f845064be98139bb24ad9bb96d41daff797abb0，只测 5e531de）：ubuntu-24.04 和 windows-2025 都是 12/12 失败、对照 6/6 通过，与本地一致；Windows 上竞态和启动器测试跳过。完整表格（界面状态、账户绑定、任务归属分开记录）和脱敏日志在共享成果目录 haven-r3/pr7/seeds-handoff.md 和 login-checks/seeds/logs/。
+- **测试分支和提交号**：test/r3-pr7-stale-login-check。样例来源 7561b0cd7c75750028234a667b7902f9cfb32e99；固定顺序重放 9c6c97a0944e65f611083a9f68904058ecc897cd；只改工作流 1f845064be98139bb24ad9bb96d41daff797abb0。测试文件 SHA-256：internal/workbench/r3_stale_login_seeds_test.go 4198556bdfffd2453b81a04321ec6e99e1ee2bfeef0d2aadf079f6c23dac83b8，internal/workbench/r3_stale_login_property_test.go 9ad92f9f1681eaf5a771a08d6e1118dafe9e3c09f761ee34b84395bde43b75b2，internal/cage/r3-stale-login-launch.test.py 347b7beb074b5b9fc431e1cecab36376a52cab6beff07766fdec54dafed145c6。在 8c552b1 或修复版上重放时，把这三个文件复制到对应位置即可。
+- **怎么跑**：
+
+  ```
+  go test ./internal/workbench/ -run '^TestR3SeedReplay$' -count=1 -v
+  go test ./internal/workbench/ -run '^TestR3SeedReplay$/^20261217$/^shortest$/^environment$' -count=1 -v
+  go test ./internal/workbench/ -run '^TestR3SeedReplayControl$' -count=1 -v
+  python3 internal/cage/r3-stale-login-launch.test.py -v
+  ```
+
+  失败时设 `HAVEN_R3_PR7_FAILURE_DIR=<目录>` 会写出完整 JSON 样本。仓库需要 internal/workbench/web/index.html 占位文件才能编译。
+- **修复建议（未验证）**：R3-7b：会话因真实冲突停止时，同时把 A 标成不可选、不可分配，直到新检查重新确认 A。R3-7c：先确认是否有意。
+- **未测项**：真机全部；macOS 这次没跑三个样例；8c552b1 只在本地跑过；真实冲突时其他对话的终端会不会也被停（测试只给当前对话跑检查）。
+
+#### R3-7d 未核实身份的账户重连或换终端后，读到 A 的检查仍会停掉会话（v2 新交，待确认）
+
+- **版本**：5e531de 和 8c552b1 都出现。
+- **环境**：云端模拟（同 R3-7-SEEDS）。
+- **现象**：未验证绑定下，只要发生过重连或换终端，之后一次检查即使读到 A，也会以“登录已在其他终端更改”停止会话，虽然登录没变。不重连就不停；重连后再登录 A 也不停。20261662 的 c2 就是这种情况。
+- **取决于**：模拟里“重连后登录提示仍记旧连接为所有者”这个假设（检查因此走“非原连接”路径）。
+- **请 Code**：对照真实实现确认这个假设是否成立。成立的话，未验证的账户断网重连后会被误停。
+- **测试分支和提交号**：同 R3-7-SEEDS。
+- **未测项**：真机。
 
 #### F-N1 7bbe10b：浏览器环境改出口被拒或保存失败时，已打开环境的出口其实已断
 
@@ -159,9 +259,14 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **修复建议（未验证）**：读代码的推测：dropAccountNetwork 先删除并取消中继，再请求访客删除命名空间；updateBrowserProfile 在保存前先停中继和清理，而且不要求浏览器已关闭。账号和待登录账号同样的顺序不出问题，是因为它们要求没有进程、桌面已关。可考虑先确认清理和保存都成功再停中继，或失败时把中继恢复到原出口。
 - **未测项**：macOS 云端作业当时还在跑或排队。
 
-#### R3-LF-3 旧虚拟机里账户终端的链接全部失败，没有升级提示（已交、待复测）
+#### R3-LF-3 旧虚拟机里账户终端的链接全部失败，没有升级提示（已交；c40aae8 仍未修）
 
-此前已转给 Code，复测安排同 R3-LF-1。
+此前已转给 Code（实为修复线程负责，见“分工更正”）。
+
+- **复测（v2）**：版本、环境和测试提交同 R3-LF-1。c40aae8 上旧虚拟机所有终端链接仍是 0 次打开，只显示英文 sudo 报错，没有升级提示；升级过渡期（5e531de 的浏览器服务加新版终端）一样；8b503ff 相同。判为未修。
+- **证据摘要**：links-c40aae8-old-Aa.jsonl、links-c40aae8-old-Ab.jsonl，links-mixed-5e531de-service-c40aae8-terminal-Ab.jsonl a8effa270036a8ab1c4128a337679545a407b2d20acfc0e468983a627e21d46a。
+- **修复建议（未验证）**：guest-open.sh 在没有 /run/workbench-browser 时不再走 sudo，直接打印一句中文提示，例如“这台虚拟机需要升级后才能从终端打开链接”，并以非零退出码结束。
+- **未测项**：真虚拟机。
 
 #### R3-LF-5 5e531de：别的账户的出口终端仍能连上桌面 A 的会话总线
 
@@ -172,6 +277,7 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **证据摘要**：探测结果 `/run/desktop-aaaa…/bus=socket,connect=ok`、`/run/desktop-session/bus=socket,connect=ok`（evidence/m6-probe-20261216.jsonl，sha256 33a275205d4bd6eee0841e817cb9bab9823afaded0abc43c79457add04945bca，在共享成果目录 haven-r3/links-files 下）。说明：测试里的总线是监听替身（权限 0666），不是真 dbus-daemon。真实来宾里 desktop-session 的 RuntimeDirectoryMode 是 0700，但所有账户都以同一个系统用户运行，0700 和 dbus 按 uid 的认证都分不开账户，这是读代码的推测，没有实测。
 - **测试分支和提交号**：test/r3-links-files-duet 6dc901a56f59796457eb6ef0e48372a5f9e3df5c，`tests/r3-links-files/run-m6.sh` 和 `m6-probe.sh`。
 - **修复建议（未验证）**：在出口终端的屏蔽清单里加上 /run/desktop-* 和 /run/desktop-session（只给本账户自己的桌面留口），或者和 R3-LF-2 一起用同一套归属判断。若证实能借总线让桌面 A 替终端打开链接或执行操作，建议升为 P0。
+- **c40aae8 复测（v2）**：桌面先启动、终端后启动时，别的账户终端已经看不到 /run/desktop-<A>，总线连不上，这部分判为已修好（云端模拟）。桌面晚于终端启动时仍能连上，同一文件夹里的密码文件也能读，单列为 R3-LF-9（P0）。
 - **未测项**：会话总线上实际能做什么（例如让桌面替终端打开链接），需要真实桌面和门户服务；真实来宾里的套接字权限。
 
 #### R3-LF-6 旧虚拟机里共用终端的元数据地址 http 仍能经 18500 控制口打开
@@ -183,6 +289,7 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **证据摘要**：链接矩阵 116 行，两轮逐行一致（evidence/links-matrix-20261216.jsonl 和 -run2.jsonl，后者 sha256 f4da92c181f63c76697888ecf9b8556dbd685930b4401ffe4cf8169a804c6b22），对应场景“共用终端打开元数据地址 http”：5e531de 旧虚拟机 0/1 共用窗口。
 - **测试分支和提交号**：test/r3-links-files-duet 6dc901a56f59796457eb6ef0e48372a5f9e3df5c，`sudo ./run-all.sh before <修复前工作树> after <修复后工作树> links.jsonl`，用法见该目录 README.md。
 - **修复建议（未验证）**：18500 控制口的打开请求也走同一套地址检查；或者旧来宾没有 open.sock 时一律按 R3-LF-1 的建议拒绝并提示升级。
+- **c40aae8 复测（v2）**：旧虚拟机共用终端打开元数据地址 http 为 0 次，但这是因为旧虚拟机的终端链接全部卡在 sudo 失败（R3-LF-3）。18500 控制口有没有补上地址检查，这次没有单独测，修 R3-LF-3 时请一并确认。
 - **未测项**：真实 Chromium 窗口、真实 systemd 单元。
 
 #### R3-913-7 已确认保存失败和断线未知用同一句提示，也不提醒重启后重新核实
@@ -231,6 +338,50 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 
 ### P2
 
+#### R3-514-S6 #5、#14 Windows 双用户升级 S6：更新助手读到 READY 后应用不回话，390 秒后仍不退出（v2 正式内容，原“待补”）
+
+- **版本**：5e531deb10578b24c197db1633a593fdfacdf45e 和 8c552b1a10fd3d20bd894a5322255b8cd3133def 都有。Code 的 claude/r3-windows-update-users 595e117cf389df57f87b0f703e900adb85d24edd 只改了 scripts/test-windows-update-flow.ps1 并新增 scripts/windows-update-helper-io.ps1（给测试读助手输出加时限，见 R3-514-H1），没有改 desktop/windows/UpdateInstaller.cs 里 S6 相关的代码（第 98 行的 5 分钟时限、第 99 行和第 163 行的 ReadLineAsync 都没变），而且这个分支不含 5e531de（分叉点 66076e4dba966fe51f4b9baab1aad1dc094bc352）。所以 S6 目前没有修复。
+- **环境**：云端 GitHub 托管 windows-2022、windows-2025；每次新建两个专用标准测试用户 A、B（随机名，跑完删除），虚构数据。
+- **最短复现**：在隔离目录用标准用户装好旧版测试安装包 → 启动更新助手并写入有效计划 → 读到 READY → 不写 COMMIT，也不关闭标准输入 → 等 6.5 分钟。
+- **预期与实际**：预期助手按 UpdateInstaller.cs 第 98 行的 5 分钟输入时限自行放弃，返回 1，删掉本次的 previous-<确认号> 备份。实际两个版本、两种系统都一样：390 秒时还在运行，测试只能强行结束它，本次的备份目录被留下。A 的旧备份和已装程序没变，B 不受影响。
+- **证据摘要（两条日志）**：5e531de windows-2022 https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49853024558/job/153617253462 （17:09:22 UTC 读到 READY，17:15:50 仍在运行，测试结束它）；windows-2025 https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49853024558/job/153617253995 。8c552b1 的两个作业同样失败。第 3 轮（运行 49848311413、49848317543）和第 5 轮（运行 49857321496、49857321900）结果相同。
+- **位置和原因（推测，未证实）**：UpdateInstaller.cs 第 162 到 163 行，READY 之后的 `ReadLineAsync(inputTimeout.Token)`。Windows 上 Console.In 读一行时只在开始前看一次取消标记，阻塞后不再理会，所以 5 分钟时限不起作用。
+- **影响（推测，未单独测）**：助手挂着期间一直占着这份安装的更新锁 `Global\NativeCage.Update-<目录键>`，同一安装的下一次更新会得到 BUSY。
+- **请 Code 确认三点**：1. 等待上限是多少；2. 到时退出返回什么；3. 到时是否删除本次备份。
+- **测试分支和提交号**：test/r3-pr5-pr14-base-5e531de（测试提交 4da267da446447d8b8b5ec929af6ae76fda65d47）和 test/r3-pr5-pr14-base-8c552b1，只加测试文件。在 Actions 里手动运行“R3 independent tests (#5/#14)”（.github/workflows/r3-pr5-pr14-tests.yml），选对应测试分支。
+- **修复建议（未验证）**：不靠 Console.In.ReadLineAsync 的取消标记，改成在单独的线程读标准输入，主流程用带时限的等待；到时结束、清理本次备份并返回 1。
+- **未测项**：Windows 11 真机；助手挂着时下一次更新是否真的得到 BUSY。
+
+#### R3-514-H1 自带更新测试两处读输出没有时限（v2 新交，测试问题）
+
+- **版本**：5e531de 的 scripts/test-windows-update-flow.ps1（R3 任务单原有第 2 条）。8c552b1 的自带测试里没有直接调用助手的部分，记为不适用，不算通过。
+- **环境**：静态检查，加云端 windows-2022、windows-2025 实测（场景 S5b）。
+- **最短复现**：照第 347 行的写法，对一个不回话的助手先 `StandardOutput.ReadToEnd()`，再 `WaitForExit(120000)`。
+- **预期与实际**：预期读输出也在时限内返回。实际读取一直卡住，直到测试在 150 秒时结束助手才返回，WaitForExit 的 120 秒时限根本走不到。加上 R3-514-S6，真实助手不回话时这个测试会一直卡到整个作业超时。
+- **位置**：第 347 行 `$helper.StandardOutput.ReadToEnd()`，第 363 行 `$helper.StandardOutput.ReadLine()`。
+- **测试分支和提交号**：同 R3-514-S6。
+- **说明**：Code 的 595e117 正是改这一项（“bound the update flow test's reads of helper output”），Duet 还没复测。这是测试脚本的问题，不算产品问题。
+- **未测项**：595e117 的效果。
+
+#### R3-514-X3 A 的安装程序占着全局安装锁时，B 装到自己的新目录直接返回 2（v2 新交，观察项）
+
+- **环境**：云端 windows-2022、windows-2025，两个专用标准测试用户，#5、#14 测试里观察到。
+- **现象**：A 的安装程序正在运行、占着 `Global\NativeCage.Installation` 时，B 往自己的新目录安装会直接退出（返回 2），什么都没装。按代码注释是有意设计。
+- **后果**：一个账户的安装卡住时，另一个账户也装不了。
+- **请 Code 或 GPT 判断**：是否接受。如果接受，建议给 B 一句中文提示，说明要等另一个账户的安装结束（未验证）。
+- **测试分支和提交号**：同 R3-514-S6。
+
+#### R3-LOG-4 8bf07d9：日志被锁时 macOS 和 Ubuntu 导出诊断包整体失败（v2 新交）
+
+- **版本**：claude/r3-startup-stability 8bf07d91ae7cff825bdfbc40a717944bf9bdb7af。
+- **环境**：云端模拟锁定：macos-15（Apple 芯片）和 macos-15-intel 用 `chflags uchg`，ubuntu-24.04 用 `chattr +i`。不是真机，也不是“被另一个进程占用”。Windows Server 2022 和 2025 真实占用时导出正常。
+- **最短复现**：锁定当前的 events.jsonl，再导出诊断包。
+- **预期与实际**：预期跳过打不开的日志，其余内容照常导出，并注明哪个文件没包含。实际整包导出失败，错误 `chmod <logs>/events.jsonl: operation not permitted`。
+- **证据摘要**：原因（读代码）在 export.go 的 Export 循环里，用 privateFile 打开每个日志并改权限，一个文件失败就整包返回错误。来源：共享成果目录 haven-r3/perf-stability/re-verification-2026-12-16.md 的 macOS 补充一节。
+- **测试分支和提交号**：test/r3-startup-logs 1340e0809041f7e1ac5a3c155feab984c54acae5，运行 49847422565。
+- **修复建议（未验证）**：单个日志打不开时跳过，在 manifest 里记一条“未包含”，不让整包导出失败。
+- **未测项**：真机；macOS 上真实的“被占用”。
+
 #### R3-LOG-2 cleanup_test.go 第 108 行在 Info() 出错时直接判通过
 
 - **版本**：claude/r3-startup-stability 8bf07d91ae7cff825bdfbc40a717944bf9bdb7af。
@@ -278,9 +429,12 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **修复建议（未验证）**：计时器回调里再检查一次 `ended()`。复核反馈第三节提到 Gemini 和反重力的分工，请先确认由谁改。
 - **未测项**：真实终端和真实断线。
 
-#### R3-LF-4 CI 没有工作流运行 guest-opener.test.mjs 和 desktop-files.test.py（已交、待复测）
+#### R3-LF-4 CI 没有工作流运行 guest-opener.test.mjs 和 desktop-files.test.py（已交；修复线程的分支已接入）
 
-此前已转给 Code。Duet 复测时会核对 CI 里实际运行了这两个文件，以及新增测试的通过、失败、跳过数。
+此前已转给 Code。按“分工更正”，Code 负责它自己分支的 CI 接入。
+
+- **c40aae8 复测（v2）**：修复线程的分支上，linux-build.yml 第 112 行运行 guest-opener.test.mjs，第 140 行运行 desktop-files.test.py，这部分判为已接入。CI 运行 49857905016 里 linux/debian 失败，原因见 R3-LF-10，与这两个文件无关。Duet 在隔离副本里跑 c40aae8 自带测试：guest-opener 15/15，browser-opener 3/3，browser-login 11/11，desktop-files.test.py 20 通过 2 跳过（需要独立 D-Bus 会话），desktop-auth-browser 2/2，account_confine_test.py 21/21。
+- **未核**：Code 自己分支（例如 claude/r3-ubuntu2404-launch）的 CI。
 
 #### R3-LF-7 新虚拟机里被拦下的链接只返回 node 原始堆栈
 
@@ -290,6 +444,7 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **预期与实际**：预期被拦下，并给出面向用户的中文提示。实际拦下了（退出码 1，零次打开），但只输出 node 原始堆栈和 `{"error":"invalid opener request"}`。
 - **测试分支和提交号**：test/r3-links-files-duet 6dc901a56f59796457eb6ef0e48372a5f9e3df5c。
 - **修复建议（未验证）**：opener 收到这个错误时打印一句中文说明，例如“这个地址不允许从终端打开”。
+- **c40aae8 复测（v2）**：被拦下的链接仍只返回 node 报错栈。另外，升级前就开着、绑定独立出口账户的桌面，在 8b503ff 和 c40aae8 上链接全部打开 0 次并报 node 栈，要等桌面重启后才正常；按 c40aae8 新设置启动的桌面正常。建议升级后提示用户重启桌面，或在这种情况下给出中文说明（未验证）。
 - **未测项**：真实 Chromium 窗口。
 
 #### R3-LF-8 #8 修复后零宽字符等不可见字符仍能做文件名（仅记录）
@@ -301,21 +456,23 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **请 Code**：决定是否也拒绝这些字符。
 - **未测项**：Windows 11 真机；新增测试没有在 Windows 上跑过。
 
+#### R3-LF-10 c40aae8 的 TestSharedNetworkAccountCommandIsConfined 误判（v2 新交，测试问题）
+
+- **版本**：claude/r3-account-isolation c40aae8d8fb7de461456d509beae8965da8d301f。
+- **环境**：在隔离副本里跑被测版本自带的 Go 测试，加上 CI 运行 49857905016。
+- **现象**：account_confine_test.go 第 94 行报“an account without its own Desktop kept a Desktop folder”。测试在整条命令文本里找 `--desktop`，而命令里内嵌了 account-confine.py 全文，其中第 41 行用法说明写着 `[--desktop ID]`。实际传给帮助程序的参数只有 `--account <id> --profile default`，没有 `--desktop`。程序行为正确，是测试判错。
+- **证据摘要**：CI 运行 49857905016 的 linux/debian 作业 153635720426 失败在“Linux executable tests as an ordinary user”这一步，失败的正是这一项。Duet 按名称筛选跑的其余 Go 测试都通过。
+- **修复建议（未验证）**：只检查传给帮助程序的参数列表，不在整条命令文本里搜字符串。
+- **未测项**：无。
+
+#### R3-PERF-W2 Windows 关掉第二个窗口后剩一个 ncage.exe（撤回）
+
+- 性能测试会话之前报过：Windows 上开两个窗口、关掉第二个后，还剩一个 ncage.exe。
+- 核实后是测试误判：剩下的是仍开着的那个窗口的后台日志转发进程，不是关掉的窗口留下的。测试已在 test/r3-perf-stability 66f4812d17dd5edd4ba2921fffe69ebe2b44d159 和 4a7e2f2623163ff4c8a7aa9927024484df549858 改正，windows-2022 和 windows-2025 都通过。
+- 不需要任何一方处理。
+
 ---
 
 ## 待补
 
-以下两项的测试会话还在整理，详细复现会在后续提交补进同一文件（本分支同一路径）。
-
-### R3-7-SEEDS #7 登录检查三个可重放场景
-
-- **来源**：#7 测试会话，测试分支 test/r3-pr7-stale-login-check 7561b0cd7c75750028234a667b7902f9cfb32e99。
-- **种子**：20261662（新检查已确认 A，迟来的旧结果却把 A 标成身份变更）、20261217（新检查已看到 B，A 仍显示可用）、20261300（已重新确认是 A，却仍不能开始新任务）。
-- **已知的修复前结果**（摘自该会话交给 Code 的说明）：R3-7a，5e531de 上 10/10 场景复现旧检查晚到把 A 标成已变更；R3-7b，8c552b1 上真实冲突后 A 仍显示可用（8/8 场景失败，500 种子中 204 个违反），5e531de 只在“旧连接上登录、检查前就重连”路径出现（2/8 场景，500 种子中 82 个）；R3-7c，5e531de 上最新检查确认 A 后 A 仍不可用（500 种子中 8 个）。两个版本 500 种子都没有串账户。
-- **将补充**：保留原始失败顺序的最短复现；主环境和独立环境分别重放；界面状态、账户绑定、任务归属分开记录；20261217 核实 A 是否真能启动任务、任务归谁；保留“真实身份冲突必须被拦下”的对照。目前复现的是模拟状态错误，不足以认定真实串号。
-
-### R3-514-S6 #5、#14 Windows 双用户升级 S6
-
-- **来源**：#5、#14 测试会话。
-- **已知**：在 5e531de 对照版上，云端 Windows Server 2022 和 2025 的 S6 都等了 390 秒，应用停止回应后更新助手仍没有自行退出（运行 49848311413）。
-- **将补充**：最短复现和对应日志；请 Code 确认的等待上限、退出结果和本次备份清理；测试脚本自身两处读取没有时限的问题会分开跟踪，不算产品问题。Windows Server 结果与 Windows 11 真机分开写，后者未测。
+v2 起没有待补项。v1 的两项已换成正式内容：#7 三个种子见 R3-7-SEEDS 和 R3-7d，S6 见 R3-514-S6（H1、X3 另列）。
