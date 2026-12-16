@@ -249,6 +249,19 @@ class FileBrokerTests(unittest.TestCase):
         fresh = files.FileServer.__new__(files.FileServer)
         fresh.proc_root = server.proc_root
         self.assertTrue(fresh.verify_request(peer, None))
+        # The guest broker requires its own unit: while it cannot read it,
+        # every peer is refused, even one from the same unit.
+        guest = files.FileServer.__new__(files.FileServer)
+        guest.require_cgroup = True
+        guest.proc_root = server.proc_root
+        for pid in (200, 201, 202):
+            peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
+            self.assertFalse(guest.verify_request(peer, None), pid)
+        # Once its unit can be read, the normal check applies.
+        guest.proc_root = str(Path(self.temp.name) / 'proc')
+        for pid, expected in [(200, True), (201, False)]:
+            peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
+            self.assertIs(guest.verify_request(peer, None), expected, pid)
 
     @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
                          'requires Linux SO_PEERCRED')
