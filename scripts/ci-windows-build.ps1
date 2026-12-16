@@ -108,7 +108,11 @@ try {
         Invoke-BuildTool (Join-Path $repository '_output/windows-amd64/app/双击自检.exe') @('--batch')
         Invoke-BuildTool 'node' @('--test', 'ui/src/account-desktop-state.test.mjs', 'ui/src/desktop-file-routing.test.mjs', 'ui/src/desktop-input-channel.test.mjs')
     }
-    Invoke-BuildTool 'dotnet' @('run', '--project', 'desktop/windows.tests/Cage.Windows.Tests.csproj')
+    # Hosted runners are elevated. The two-account update test must run
+    # here; fail instead of skipping if the job ever loses elevation.
+    $env:CAGE_REQUIRE_ACCOUNT_ISOLATION_TEST = '1'
+    try { Invoke-BuildTool 'dotnet' @('run', '--project', 'desktop/windows.tests/Cage.Windows.Tests.csproj') }
+    finally { Remove-Item Env:CAGE_REQUIRE_ACCOUNT_ISOLATION_TEST -ErrorAction SilentlyContinue }
     # RUNNER_TEMP and the checkout share D: on hosted runners. Use a
     # unique system-drive directory, outside user data, for the other side.
     if (-not $env:CAGE_TEST_STORAGE_VOLUME) {

@@ -13,6 +13,8 @@ finally { $identity.Dispose() }
 if (!$administrator) { throw 'Use an elevated disposable Windows runner for temporary test certificate trust.' }
 $repository = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'windows-install-fixture.ps1')
+# Bounded helper reads, checked on this Windows host before they guard the flow.
+& (Join-Path $PSScriptRoot 'test-windows-update-helper-io.ps1')
 $registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
 if (Test-Path $registration) { throw 'Use a test account without an installed Cage application.' }
 $root = Join-Path ([IO.Path]::GetTempPath()) ('cage-update-flow-' + [guid]::NewGuid().ToString('N'))

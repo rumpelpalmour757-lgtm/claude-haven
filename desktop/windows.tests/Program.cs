@@ -7,6 +7,13 @@ if (args is ["smoke-wait", var smokeRelease])
     return;
 }
 
+// A temporary standard account runs this copy in OtherAccountUpdateTests.
+if (OperatingSystem.IsWindows() && args is ["account-wait", var accountHome])
+{
+    await OtherAccountUpdateTests.Wait(accountHome);
+    return;
+}
+
 if (args is ["app-update", "check" or "download"])
 {
     if (AppUpdaterTests.BackendFixture(args[1])) return;
@@ -286,7 +293,8 @@ try
         try
         {
             // Rollback stops only this Windows account's processes in this
-            // session. A system service stands in for another account here.
+            // session. A system service is one other account; two standard
+            // test accounts follow in OtherAccountUpdateTests.
             Check(UpdateRecovery.OwnedByCurrentUser(runningApp), "rollback did not recognise this account's own App");
             foreach (var service in System.Diagnostics.Process.GetProcessesByName("services"))
                 using (service) Check(!UpdateRecovery.OwnedByCurrentUser(service), "rollback treated another account's process as its own");
@@ -308,6 +316,10 @@ try
             foreach (var process in new[] { runningApp, runningChild })
                 if (!process.WaitForExit(5000)) { process.Kill(); process.WaitForExit(); }
         }
+
+        // Failure, cancel and rollback with two real standard accounts that
+        // run the same program folder and keep files, a backup and a task.
+        await OtherAccountUpdateTests.Run();
 
         // A candidate started after that check runs from the failed folder
         // once detach has moved its program folders.
