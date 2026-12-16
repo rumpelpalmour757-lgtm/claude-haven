@@ -4,11 +4,13 @@ package workbench
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -347,5 +349,350 @@ func TestAccountRelayForwardAdmitsOnlyTheRelay(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(exit.lastHeader()), "proxy-authorization") {
 		t.Fatalf("the relay's token was passed on to the exit: %q", exit.lastHeader())
+	}
+}
+
+func markEnvironmentRunning(t *testing.T, s *Server) {
+	t.Helper()
+	if err := writePrivate(filepath.Join(s.instanceDir(), "cage-running.json"), map[string]int{"pid": os.Getpid()}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// watchAccountLink stands in for a running relay of id. The returned channel
+// closes when the controller stops it.
+func watchAccountLink(s *Server, id, node string) <-chan struct{} {
+	done := make(chan struct{})
+	var once sync.Once
+	m := &s.accountNetworks
+	m.mu.Lock()
+	if m.links == nil {
+		m.links = map[string]*accountNetworkLink{}
+	}
+	m.links[id] = &accountNetworkLink{pid: 4242, node: node, done: done, cancel: func() { once.Do(func() { close(done) }) }}
+	m.mu.Unlock()
+	return done
+}
+
+func relayStopped(link <-chan struct{}) bool {
+	select {
+	case <-link:
+		return true
+	default:
+		return false
+	}
+}
+
+func accountLink(s *Server, id string) *accountNetworkLink {
+	s.accountNetworks.mu.Lock()
+	defer s.accountNetworks.mu.Unlock()
+	return s.accountNetworks.links[id]
+}
+
+// A sign-in whose exit is cleared goes back to the shared network. Its relay
+// and namespace go, and choosing an exit again starts a relay whose setup
+// creates the namespace again.
+func TestLoginDraftExitClearedDropsNamespaceAndStartsAgain(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	stopAccountLinksAtEnd(t, s)
+	markEnvironmentRunning(t, s)
+	node := testAccountNode(t, s, 0)
+	startFakeAccountGate(t, s, node)
+	draft := "6a7b8c9d0e1f2a3b4c5d6e7f"
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, PendingLogin: draft, PendingProxyNode: node}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ensureAccountNetwork(t.Context(), draft, node); err != nil {
+		t.Fatal(err)
+	}
+	if !g.hasNamespace(draft) {
+		t.Fatal("the relay's setup did not create the namespace")
+	}
+	if err := s.setLoginDraftNode(draft, ""); err != nil {
+		t.Fatal(err)
+	}
+	if g.hasNamespace(draft) {
+		t.Fatal("clearing the sign-in's exit left its namespace, which the guest's link opener takes as an exit of its own")
+	}
+	if accountLink(s, draft) != nil {
+		t.Fatal("clearing the sign-in's exit left its relay running")
+	}
+	if list, err := s.loadClaudeAccounts(); err != nil || list.PendingProxyNode != "" {
+		t.Fatalf("the sign-in kept its exit: %q %v", list.PendingProxyNode, err)
+	}
+	if err := s.setLoginDraftNode(draft, node); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ensureAccountNetwork(t.Context(), draft, node); err != nil {
+		t.Fatal(err)
+	}
+	if starts := g.relayStarts(t); len(starts) != 2 || !g.hasNamespace(draft) {
+		t.Fatalf("the exit chosen again did not start a relay that sets up the namespace (starts %d, namespace %t)", len(starts), g.hasNamespace(draft))
+	}
+}
+
+// A sign-in moved to another exit sends nothing more through the old one.
+// Its namespace stays: the sign-in still has an exit of its own.
+func TestLoginDraftExitChangedStopsOldRelay(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	draft, old := "6a7b8c9d0e1f2a3b4c5d6e7f", strings.Repeat("b", 24)
+	node := testAccountNode(t, s, 1)
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, PendingLogin: draft, PendingProxyNode: old}); err != nil {
+		t.Fatal(err)
+	}
+	g.addNamespace(t, draft)
+	relay := watchAccountLink(s, draft, old)
+	if err := s.setLoginDraftNode(draft, node); err != nil {
+		t.Fatal(err)
+	}
+	if !relayStopped(relay) {
+		t.Fatal("the relay on the sign-in's previous exit kept running")
+	}
+	if !g.hasNamespace(draft) {
+		t.Fatal("the sign-in's namespace was removed although it still has an exit")
+	}
+	if list, err := s.loadClaudeAccounts(); err != nil || list.PendingProxyNode != node {
+		t.Fatalf("the sign-in did not move to the new exit: %q %v", list.PendingProxyNode, err)
+	}
+}
+
+// As for an account's exit, a namespace that cannot be removed keeps the
+// sign-in's exit, so the guest and the controller do not disagree.
+func TestLoginDraftExitClearRefusedWhileNamespaceStays(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	draft, old := "6a7b8c9d0e1f2a3b4c5d6e7f", strings.Repeat("b", 24)
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, PendingLogin: draft, PendingProxyNode: old}); err != nil {
+		t.Fatal(err)
+	}
+	g.addNamespace(t, draft)
+	g.refuseDeletes(t)
+	if err := s.setLoginDraftNode(draft, ""); err == nil || !strings.Contains(err.Error(), "专属网络") {
+		t.Fatalf("clearing the exit with the namespace still in the guest: %v", err)
+	}
+	if list, err := s.loadClaudeAccounts(); err != nil || list.PendingProxyNode != old {
+		t.Fatalf("the sign-in lost its exit although its namespace stayed: %q %v", list.PendingProxyNode, err)
+	}
+}
+
+func boundNetworkAccount(id, node string) claudeAccount {
+	return claudeAccount{ID: id, Source: "managed", Label: "工作", Status: "ready", Enabled: true, Email: "work@example.org", Organization: "org-example", ProxyNodeID: node}
+}
+
+// A deleted account has no exit; its namespace must not stay behind.
+func TestDeletingAccountDropsItsNamespace(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	id, node := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, node)}}); err != nil {
+		t.Fatal(err)
+	}
+	g.addNamespace(t, id)
+	relay := watchAccountLink(s, id, node)
+	list, err := s.deleteClaudeAccount(t.Context(), id)
+	if err != nil || list.find(id) != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if g.hasNamespace(id) {
+		t.Fatal("deleting the account left its namespace in the guest")
+	}
+	if !relayStopped(relay) {
+		t.Fatal("deleting the account left its relay running")
+	}
+}
+
+// The account stays, with its exit, when its namespace cannot be removed.
+// The message says how to delete it anyway: a stopped environment has no
+// namespaces left.
+func TestDeletingAccountRefusedWhileNamespaceStays(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	id, node := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, node)}}); err != nil {
+		t.Fatal(err)
+	}
+	g.addNamespace(t, id)
+	g.refuseDeletes(t)
+	if _, err := s.deleteClaudeAccount(t.Context(), id); err == nil || !strings.Contains(err.Error(), "停止环境") {
+		t.Fatalf("delete with the namespace still in the guest: %v", err)
+	}
+	if list, err := s.loadClaudeAccounts(); err != nil || list.find(id) == nil || list.find(id).ProxyNodeID != node {
+		t.Fatalf("the account or its exit was removed although its namespace stayed: %v", err)
+	}
+}
+
+// With the environment stopped, the guest has no namespaces and deletion
+// does not wait for it.
+func TestDeletingAccountInStoppedEnvironmentNeedsNoGuest(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	id, node := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, node)}}); err != nil {
+		t.Fatal(err)
+	}
+	g.refuseDeletes(t)
+	list, err := s.deleteClaudeAccount(t.Context(), id)
+	if err != nil || list.find(id) != nil {
+		t.Fatalf("delete with the environment stopped: %v", err)
+	}
+	if calls := g.calls(); calls != 0 {
+		t.Fatalf("deletion with the environment stopped ran %d guest commands", calls)
+	}
+}
+
+// Undoing an unbound account with an exit removes its namespace as well.
+func TestCancellingAccountDraftDropsItsNamespace(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	s.claudeAccounts.discardProfile = func(context.Context, string) error { return nil }
+	draft, node := "8d9e0f1a2b3c4d5e6f7a8b9c", strings.Repeat("b", 24)
+	list := claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{{ID: draft, BrowserProfile: true, DesktopInstanceID: draft, Label: "新账号", Status: "pending", Enabled: true, ProxyNodeID: node}}}
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	g.addNamespace(t, draft)
+	relay := watchAccountLink(s, draft, node)
+	if _, err := s.cancelClaudeDraft(draft); err != nil {
+		t.Fatal(err)
+	}
+	if g.hasNamespace(draft) {
+		t.Fatal("undoing the account left its namespace in the guest")
+	}
+	if !relayStopped(relay) {
+		t.Fatal("undoing the account left its relay running")
+	}
+}
+
+// Moving an account to another exit stops the relay on the old one; clearing
+// it removes the namespace, as before.
+func TestAccountExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	id, old := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+	node := testAccountNode(t, s, 1)
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, old)}}); err != nil {
+		t.Fatal(err)
+	}
+	g.addNamespace(t, id)
+	relay := watchAccountLink(s, id, old)
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setAccountNode(&list, claudeAccountInput{ID: id, Action: "update", ProxyNodeID: &node}); err != nil {
+		t.Fatal(err)
+	}
+	if !relayStopped(relay) {
+		t.Fatal("the relay on the account's previous exit kept running")
+	}
+	if !g.hasNamespace(id) || list.find(id).ProxyNodeID != node {
+		t.Fatal("moving the account to another exit removed its namespace or kept the old exit")
+	}
+	relay = watchAccountLink(s, id, node)
+	empty := ""
+	if err := s.setAccountNode(&list, claudeAccountInput{ID: id, Action: "update", ProxyNodeID: &empty}); err != nil {
+		t.Fatal(err)
+	}
+	if g.hasNamespace(id) || !relayStopped(relay) || list.find(id).ProxyNodeID != "" {
+		t.Fatal("clearing the account's exit left its namespace or relay")
+	}
+}
+
+func saveNetworkBrowserProfile(t *testing.T, s *Server, id, node string) {
+	t.Helper()
+	store := browserProfileStore{NextNumber: 2, Profiles: []BrowserProfile{{ID: id, Number: 1, Name: "环境 #1", Group: defaultProfileGroup, ProxyNodeID: node}}}
+	if err := s.saveBrowserProfiles(store); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func browserProfileRequest(s *Server, handler func(http.ResponseWriter, *http.Request), method, id, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "/api/browser-profiles/"+id, strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
+	r.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	handler(w, r)
+	return w
+}
+
+// A deleted browser environment's namespace goes with it.
+func TestDeletingBrowserProfileDropsItsNamespace(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	id, node := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+	saveNetworkBrowserProfile(t, s, id, node)
+	g.addNamespace(t, id)
+	relay := watchAccountLink(s, id, node)
+	if w := browserProfileRequest(s, s.deleteBrowserProfile, http.MethodDelete, id, ""); w.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if g.hasNamespace(id) || !relayStopped(relay) {
+		t.Fatal("deleting the browser environment left its namespace or relay")
+	}
+}
+
+// The profile stays when its namespace cannot be removed.
+func TestDeletingBrowserProfileRefusedWhileNamespaceStays(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	id, node := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+	saveNetworkBrowserProfile(t, s, id, node)
+	g.addNamespace(t, id)
+	g.refuseDeletes(t)
+	if w := browserProfileRequest(s, s.deleteBrowserProfile, http.MethodDelete, id, ""); w.Code == http.StatusOK {
+		t.Fatal("deleted the browser environment with its namespace still in the guest")
+	}
+	store, err := s.loadBrowserProfiles()
+	if err != nil || store.findIndex(id) < 0 {
+		t.Fatalf("the browser environment was removed although its namespace stayed: %v", err)
+	}
+}
+
+// A browser environment moved to another exit stops using the old one at
+// once; one whose exit is cleared loses its namespace.
+func TestBrowserProfileExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	id, old := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+	node := testAccountNode(t, s, 1)
+	saveNetworkBrowserProfile(t, s, id, old)
+	g.addNamespace(t, id)
+	relay := watchAccountLink(s, id, old)
+	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":"","proxy_node_id":"`+node+`"}`); w.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", w.Code, w.Body)
+	}
+	if !relayStopped(relay) || !g.hasNamespace(id) {
+		t.Fatal("moving the browser environment to another exit kept the old relay or removed its namespace")
+	}
+	relay = watchAccountLink(s, id, node)
+	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":""}`); w.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", w.Code, w.Body)
+	}
+	if g.hasNamespace(id) || !relayStopped(relay) {
+		t.Fatal("clearing the browser environment's exit left its namespace or relay")
+	}
+	store, err := s.loadBrowserProfiles()
+	if err != nil || store.findIndex(id) < 0 || store.Profiles[store.findIndex(id)].ProxyNodeID != "" {
+		t.Fatalf("the browser environment kept its exit: %v", err)
+	}
+	g.addNamespace(t, id)
+	g.refuseDeletes(t)
+	saveNetworkBrowserProfile(t, s, id, node)
+	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":""}`); w.Code == http.StatusOK {
+		t.Fatal("cleared the browser environment's exit with its namespace still in the guest")
+	}
+	if store, err := s.loadBrowserProfiles(); err != nil || store.findIndex(id) < 0 || store.Profiles[store.findIndex(id)].ProxyNodeID != node {
+		t.Fatalf("the browser environment lost its exit although its namespace stayed: %v", err)
 	}
 }
