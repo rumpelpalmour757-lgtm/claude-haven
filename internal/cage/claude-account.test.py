@@ -552,6 +552,87 @@ printf '%s\\n' "$@"
         self.assertEqual(denied.stdout, "")
         self.assertEqual(self.run_helper("native", FIRST, "auth", "logout", env=changed).stdout, "auth\0logout\0")
 
+    def test_native_auth_login_as_another_identity_is_signed_out(self):
+        fake = self.home / ".local/bin/claude"
+        state = self.home / "fake-login"
+        calls = self.home / "fake-calls"
+        fake.write_text(f"""#!/bin/sh
+if [ "$1" = --settings ]; then shift 2; fi
+if [ "$1" = auth ] && [ "$2" = status ]; then
+  dir="${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
+  if [ -f "{state}.out" ]; then printf '{{"configDirectory":"%s","loggedIn":false}}' "$dir"; exit 1; fi
+  email="$TEST_EMAIL"; if [ -f "{state}" ]; then email=$(cat "{state}"); fi
+  printf '{{"configDirectory":"%s","authMethod":"claude.ai","apiProvider":"firstParty","loggedIn":true,"email":"%s","orgId":"test-org"}}' "$dir" "$email"
+  exit 0
+fi
+echo "$*" >> "{calls}"
+if [ "$1" = auth ] && [ "$2" = login ]; then rm -f "{state}.out"; printf '%s' "$TEST_LOGIN_EMAIL" > "{state}"; fi
+if [ "$1" = auth ] && [ "$2" = logout ]; then rm -f "{state}"; touch "{state}.out"; fi
+exit 0
+""")
+        fake.chmod(0o700)
+        same = self.run_helper("native", FIRST, "auth", "login", env={**self.env, "TEST_LOGIN_EMAIL": self.email}, check=False)
+        self.assertEqual(same.returncode, 0, same.stderr)
+        self.assertEqual(calls.read_text().splitlines(), ["auth login"])
+        other = self.run_helper("native", FIRST, "auth", "login", env={**self.env, "TEST_LOGIN_EMAIL": "intruder@example.test"}, check=False)
+        self.assertNotEqual(other.returncode, 0)
+        self.assertIn("已退出该账号", other.stderr)
+        self.assertEqual(calls.read_text().splitlines(), ["auth login", "auth login", "auth logout"])
+        self.assertTrue(Path(f"{state}.out").exists())
+        # Status and logout keep working for a profile whose login expired.
+        self.assertEqual(self.run_helper("native", FIRST, "auth", "logout").returncode, 0)
+
+    def test_auth_login_behind_options_or_in_run_mode_is_checked(self):
+        fake = self.home / ".local/bin/claude"
+        state = self.home / "fake-login"
+        calls = self.home / "fake-calls"
+        fake.write_text(f"""#!/bin/sh
+cmd=""
+for word in "$@"; do
+  if [ "$word" = auth ]; then cmd=auth; continue; fi
+  if [ "$cmd" = auth ]; then case "$word" in status|login|logout) cmd="auth $word"; break;; esac; fi
+done
+if [ "$cmd" = "auth status" ]; then
+  if [ -f "{state}.broken" ]; then echo broken; exit 2; fi
+  dir="${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}"
+  if [ -f "{state}.out" ]; then printf '{{"configDirectory":"%s","loggedIn":false}}' "$dir"; exit 1; fi
+  email="$TEST_EMAIL"; if [ -f "{state}" ]; then email=$(cat "{state}"); fi
+  printf '{{"configDirectory":"%s","authMethod":"claude.ai","apiProvider":"firstParty","loggedIn":true,"email":"%s","orgId":"test-org"}}' "$dir" "$email"
+  exit 0
+fi
+echo "$cmd" >> "{calls}"
+if [ "$cmd" = "auth login" ]; then
+  rm -f "{state}.out"
+  if [ "$TEST_LOGIN_EMAIL" = broken ]; then touch "{state}.broken"; else printf '%s' "$TEST_LOGIN_EMAIL" > "{state}"; fi
+fi
+if [ "$cmd" = "auth logout" ]; then rm -f "{state}" "{state}.broken"; touch "{state}.out"; fi
+exit 0
+""")
+        fake.chmod(0o700)
+        def reset():
+            for path in (state, Path(f"{state}.out"), Path(f"{state}.broken"), calls):
+                path.unlink(missing_ok=True)
+        cases = [
+            ("run", ["auth", "login"], "intruder@example.test"),
+            ("native", ["--settings", "{}", "auth", "login"], "intruder@example.test"),
+            ("native", ["--debug", "auth", "login"], "intruder@example.test"),
+            # A status reply that cannot be read after the login is not trusted.
+            ("native", ["auth", "login"], "broken"),
+        ]
+        for mode, words, login in cases:
+            with self.subTest(mode=mode, words=words, login=login):
+                reset()
+                result = self.run_helper(mode, FIRST, *words, env={**self.env, "TEST_LOGIN_EMAIL": login}, check=False)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("已退出该账号", result.stderr)
+                self.assertEqual(calls.read_text().splitlines(), ["auth login", "auth logout"])
+                self.assertTrue(Path(f"{state}.out").exists())
+        # The owner signing in again from run mode keeps the login.
+        reset()
+        own = self.run_helper("run", FIRST, "auth", "login", env={**self.env, "TEST_LOGIN_EMAIL": self.email}, check=False)
+        self.assertEqual(own.returncode, 0, own.stderr)
+        self.assertEqual(calls.read_text().splitlines(), ["auth login"])
+
     def test_official_process_receives_no_controller_flags_and_callbacks_still_work(self):
         capture = self.home / "child-environment"
         env = {**self.env, "BROWSER_LANG": "en-US", "WORKBENCH_TERMINAL": "1", "TEST_CAPTURE_ENV": str(capture)}

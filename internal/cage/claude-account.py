@@ -146,6 +146,38 @@ def subject(summary):
     return hashlib.sha256(f"{email}\n{organization}".encode()).hexdigest()
 
 
+def requests_login(args):
+    """Whether a command line may run `claude auth login`.
+
+    Options can come before the subcommand and some take a value, so the
+    words cannot be read by position. Any `auth` word followed later by
+    `login` counts; a false match only runs the command as a checked child.
+    """
+    words = []
+    for token in args:
+        if token == "--":
+            break
+        words.append(token)
+    return "auth" in words and "login" in words[words.index("auth") + 1:]
+
+
+def login_belongs_to(binary, env, expected):
+    """Whether the profile's stored login is the expected one or none at all.
+
+    Read from the home folder without project settings, as snapshot mode does:
+    a project may override authentication and hide the profile's own login.
+    An answer that stays unclear after a second try counts as a foreign login.
+    """
+    for attempt in range(2):
+        try:
+            found = identity(binary, env, Path.home(), desktop=True)
+            break
+        except SubscriptionStatusError:
+            if attempt:
+                return False
+    return not found.get("logged_in") or subject(found) == expected
+
+
 def recover_login(binary, target, source_id, expected, *, archive=False):
     """Recover a missing file-backed login without moving an account's history."""
     if target.name == DEFAULT or (source_id == DEFAULT and not archive) or source_id == target.name:
@@ -2840,6 +2872,8 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
                 subprocess.run(finish, env=os.environ, timeout=8, check=False,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if mode in ("run", "native"):
+        # Decide before run mode puts its own options in front of the words.
+        login_request = bool(expected) and requests_login(rest)
         if os.name != "nt" and (owner_args or scoped or sys.platform == "darwin"):
             env["BROWSER"] = _runtime["launcher"](scoped or OPEN, executable=True, arguments=owner_args, login_config=config_directory(base))
         # Like Desktop, the native CLI must see the account's shared defaults
@@ -2870,6 +2904,31 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
         # The private profile is ready. Claude and its tools must create files
         # in the shared project using the user's usual umask.
         os.umask(original_umask)
+        if login_request:
+            # A login is the one auth subcommand that can bring in another
+            # identity. Run it as a child, then make sure the profile still
+            # belongs to its account: another person's login must not stay in
+            # a fixed environment.
+            try:
+                code = subprocess.call([_runtime["path"](binary), *rest], env=env, pass_fds=pass_fds)
+            except KeyboardInterrupt:
+                code = 130
+            if login_belongs_to(binary, env, expected):
+                return code
+            try:
+                subprocess.run([_runtime["path"](binary), "auth", "logout"], env=env, timeout=60, cwd=Path.home(),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+            try:
+                cleared = not identity(binary, env, Path.home(), desktop=True).get("logged_in")
+            except SubscriptionStatusError:
+                cleared = False
+            if cleared:
+                print("登录的账号与此环境不符，已退出该账号。请用此环境原来的账号重新登录，或在「独立账号环境」打开对应环境。", file=sys.stderr)
+            else:
+                print("登录的账号与此环境不符，且未能自动退出。请运行 claude auth logout，再用此环境原来的账号登录。", file=sys.stderr)
+            return 1
         if os.name == "nt":
             return subprocess.call([_runtime["path"](binary), *rest], env=env)
         os.execve(binary, [binary, *rest], env)
