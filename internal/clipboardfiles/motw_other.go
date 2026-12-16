@@ -2,5 +2,7 @@
 
 package clipboardfiles
 
+import "os"
+
 // Only Windows records where a file came from in an alternate data stream.
-func markFromGuest(string) error { return nil }
+func markFromGuest(*os.File) error { return nil }
