@@ -217,3 +217,103 @@ test("the lock and logout save notices are translated in every catalog", () => {
     }
   }
 });
+
+// A controller that tracks lock saves reports lock_save_state on every status
+// of an account: "ok", "lock_unsaved" or "logout_unsaved". An older controller
+// sends no such field, and then only the account being open again ends the
+// notice this UI recorded.
+const lockText = "当前账户已锁定，但未能保存锁定状态。重启 Cage 后可能需要再锁定一次";
+const logoutText = "当前账户已锁定，但未能保存退出状态。重启后快捷登录可能仍有效，请检查存储后重新登录并退出";
+const frCatalog = JSON.parse(readFileSync(new URL("./locales/fr.json", import.meta.url), "utf8"));
+
+test("tracking controller: a fresh locked status reporting the lock as saved ends the notice", async () => {
+  const view = harness();
+  await view.read(alice({ lock_save_state: "ok" }));
+  const run = view.controller.act("lock");
+  view.next("/account/lock").reject(saveFailed());
+  await settled();
+  view.next("/account").resolve(locked(alice({ lock_save_state: "lock_unsaved", lock_save_warning: lockText })));
+  await assert.rejects(run);
+  assert.ok(view.warning);
+  // Another tab locks the account again and that lock is saved.
+  await view.read(locked(alice({ lock_save_state: "ok" })));
+  assert.equal(view.account.unlocked, false);
+  assert.equal(view.warning, null);
+  // It does not come back on later reads.
+  await view.read(locked(alice({ lock_save_state: "ok" })));
+  assert.equal(view.warning, null);
+});
+
+test("tracking controller: a rejected lock that never locked shows nothing once a fresh status says the lock is saved", async () => {
+  const view = harness();
+  await view.read(alice({ lock_save_state: "ok" }));
+  const run = view.controller.act("lock");
+  view.next("/account/lock").reject(Object.assign(new Error("请求过于频繁"), { status: 429 }));
+  await settled();
+  // Locked meanwhile from another tab, and saved.
+  view.next("/account").resolve(locked(alice({ lock_save_state: "ok" })));
+  await assert.rejects(run);
+  assert.equal(view.account.unlocked, false);
+  assert.equal(view.warning, null);
+});
+
+test("tracking controller: a status read begun before the lock that reports ok does not end the notice", async () => {
+  const view = harness();
+  await view.read(alice({ lock_save_state: "ok" }));
+  const stale = view.controller.refresh().catch(() => {});
+  const run = view.controller.act("lock");
+  view.next("/account/lock").reject(new Error("Failed to fetch"));
+  await settled();
+  const old = view.next("/account");
+  view.next("/account").reject(new Error("offline"));
+  await assert.rejects(run);
+  old.resolve(locked(alice({ lock_save_state: "ok" })));
+  await stale;
+  assert.equal(view.account.unlocked, false);
+  assert.equal(view.warning, accountState.lockSaveNotice);
+});
+
+test("a lock or logout request that may not have reached the controller is reported as not confirmed, never as a save failure", async () => {
+  for (const action of ["lock", "logout"]) {
+    const view = harness();
+    await view.read(alice());
+    const run = view.controller.act(action);
+    view.next(`/account/${action}`).reject(new Error("Failed to fetch"));
+    await settled();
+    view.next("/account").reject(new Error("offline"));
+    await assert.rejects(run);
+    if (action === "logout") await settled();
+    while (true) {
+      try { view.next("/account").reject(new Error("offline")); } catch { break; }
+      await settled();
+    }
+    // Nothing on the lock screen claims that saving failed.
+    assert.doesNotMatch(view.screen, /未能保存/, action);
+    // A logout clears the account status until a read succeeds; the lock
+    // screen of a lock that was not confirmed says so.
+    if (action === "lock") {
+      assert.equal(view.warning, accountState.lockSaveNotice);
+      assert.match(view.warning, /未能确认/);
+    }
+    // Once a status can be read again, an older controller that sends no
+    // lock_save_state leaves the not-confirmed notice in place.
+    await view.read(locked(alice()));
+    const expected = action === "logout" ? accountState.logoutSaveNotice : accountState.lockSaveNotice;
+    assert.equal(view.warning, expected, action);
+    assert.match(view.warning, /未能确认/);
+    assert.doesNotMatch(view.screen, /未能保存/, action);
+  }
+});
+
+test("the controller's save failure is shown by its code as a translated notice", async () => {
+  for (const [state, text, notice] of [
+    ["lock_unsaved", lockText, accountState.lockSaveNotice],
+    ["logout_unsaved", logoutText, accountState.logoutSaveNotice],
+  ]) {
+    // A reloaded page: no notice recorded here, only the controller's code.
+    const view = harness();
+    await view.read(locked(alice({ lock_save_state: state, lock_save_warning: text })));
+    assert.equal(view.warning, notice, state);
+    assert.ok(frCatalog[view.warning] && frCatalog[view.warning] !== view.warning, `${state} is not translated`);
+  }
+});

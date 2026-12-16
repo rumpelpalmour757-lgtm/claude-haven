@@ -112,3 +112,40 @@ func TestLockSaveFailureWarningIsScopedToItsAccount(t *testing.T) {
 		t.Fatalf("bob-test status carries another account's warning: %v", v)
 	}
 }
+
+// Every status of an account reports whether its last lock was saved as a
+// stable code, so the UI can tell a backend that tracks lock saves from one
+// that does not and show its own translated notice. "ok" means no unsaved
+// lock or logout is pending for this account.
+func TestLockSaveFailureStateIsReportedAsCode(t *testing.T) {
+	for action, want := range map[string]string{"lock": "lock_unsaved", "logout": "logout_unsaved"} {
+		t.Run(action, func(t *testing.T) {
+			s := testServer(t)
+			s.account = lockWarningAccount(t, "alice-test")
+			if view := readAccountView(t, s); view["lock_save_state"] != "ok" {
+				t.Fatalf("open account does not report its lock save state: %v", view)
+			}
+			saved := s.account.path
+			s.account.path = t.TempDir()
+			if w := request(s, "POST", "/api/account/"+action, s.origin, "{}", true); w.Code < 400 {
+				t.Fatalf("save failure not reported: %d %s", w.Code, w.Body.String())
+			}
+			if view := readAccountView(t, s); view["lock_save_state"] != want || view["unlocked"] != false {
+				t.Fatalf("status read lost the save failure code: %v", view)
+			}
+			s.account.path = saved
+			if w := request(s, "POST", "/api/account/unlock", s.origin, `{"password":"lock-warning-password"}`, true); w.Code != http.StatusOK {
+				t.Fatalf("unlock: %d %s", w.Code, w.Body.String())
+			}
+			if view := readAccountView(t, s); view["lock_save_state"] != "ok" {
+				t.Fatalf("unlock left a save failure code: %v", view)
+			}
+			if w := request(s, "POST", "/api/account/lock", s.origin, "{}", true); w.Code != http.StatusOK {
+				t.Fatalf("lock: %d %s", w.Code, w.Body.String())
+			}
+			if view := readAccountView(t, s); view["lock_save_state"] != "ok" || view["unlocked"] != false {
+				t.Fatalf("saved lock does not report ok: %v", view)
+			}
+		})
+	}
+}
