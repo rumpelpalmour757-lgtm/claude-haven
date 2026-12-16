@@ -348,3 +348,113 @@ test("download isolation failure denies downloads, and aborting startup when den
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("in-flight cookie persist cannot resurrect a rotated identity", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let releaseSave;
+    let saveCalls = 0;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async (id) => {
+        saveCalls++;
+        if (saveCalls === 1) await new Promise((resolve) => { releaseSave = resolve; });
+        const { mkdirSync, writeFileSync } = await import("node:fs");
+        mkdirSync(join(dir, "cookies"), { recursive: true });
+        writeFileSync(join(dir, "cookies", id), "old-identity");
+      },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    const opened = await browser.open(
+      { id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    const entry = browser.profiles.get(PROFILE_A);
+    const [tab1] = [...entry.targets];
+    const closing = browser.targetClosed(tab1); // persist starts, save hangs
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const rotating = browser.rotate(PROFILE_A);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseSave();
+    await closing;
+    await rotating;
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), false, "rotated cookie file must not resurrect");
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(opened.tab_count, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("stale cookie save error clears on reopen and rotate; open reports it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let failSave = true;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => { if (failSave) throw new Error("disk full"); },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    assert.equal(browser.list(null, "")[0].cookie_save_error.length > 0, true);
+    failSave = false;
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(reopened.cookie_save_error, "");
+    assert.equal(browser.list(null, "").find((i) => i.id === PROFILE_A).cookie_save_error, "");
+    await browser.close(PROFILE_A);
+    // Rotate also clears a stale error record.
+    failSave = true;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    failSave = false;
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.list(null, "").some((i) => i.id === PROFILE_A), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("close confirms closure despite an untracked tab in the context", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    liveTargets.set("target-untracked", entry.browserContextId);
+    faults.dispose = true; // dispose fails; tab close + verification must still finish
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(liveTargets.size, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reuse falls back to a fresh window when the tracked tab is dead", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    let firstReuse = true;
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => {
+      if (tab.reuse && firstReuse) { firstReuse = false; throw new Error("tab gone"); }
+      return `sid-${tab.targetId}`;
+    });
+    assert.equal(reopened.running, true);
+    assert.equal(reopened.reused, undefined);
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 2);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

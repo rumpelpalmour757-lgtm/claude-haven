@@ -282,6 +282,7 @@ export class ProfileBrowser {
     const existing = this.profiles.get(id);
     if (existing) {
       if (existing.route === route && existing.targets.size > 0) {
+       try {
         existing.name = name;
         existing.number = number;
         existing.timezone = timezone;
@@ -306,8 +307,15 @@ export class ProfileBrowser {
           downloads_denied: Boolean(existing.downloadsDenied),
           reused: true,
         };
+       } catch (error) {
+        // Tracked tab may already be gone (its close notice not yet
+        // processed); rebuild instead of failing an open that could work.
+        console.error(`Profile reuse failed, rebuilding: ${formatCDPDiagnostic(error)}`);
+        await this.closeLocked(id);
+       }
+      } else {
+        await this.closeLocked(id);
       }
-      await this.closeLocked(id);
     }
 
     let stage = "init";
@@ -386,6 +394,9 @@ export class ProfileBrowser {
       };
       this.profiles.set(id, entry);
       this.contexts.set(browserContextId, entry);
+      // A fresh window supersedes any stale save error from the previous
+      // run; it must not keep showing as a current failure.
+      this.cookieSaveErrors.delete(id);
 
       let firstTargetId = "";
       for (let i = 0; i < urls.length; i++) {
@@ -420,6 +431,7 @@ export class ProfileBrowser {
         tab_count: entry.targets.size,
         route_id: route,
         cookie_count: entry.cookieCount,
+        cookie_save_error: entry.cookieSaveError || "",
         downloads_isolated: downloadsIsolated,
         downloads_denied: downloadsDenied,
       };
@@ -485,17 +497,25 @@ export class ProfileBrowser {
   }
 
   async targetClosed(targetId) {
-    const entry = this.targets.get(targetId);
-    if (!entry) return;
-    this.targets.delete(targetId);
-    entry.targets.delete(targetId);
-    if (entry.targets.size === 0) {
-      await this.close(entry.id, { persistCookies: true });
-    } else {
-      // Failure is recorded on the entry and surfaced via list(); the tab
-      // is already gone, so there is no caller left to report to.
-      await this.persistCookies(entry).catch(() => {});
-    }
+    const known = this.targets.get(targetId);
+    if (!known) return;
+    // Serialize with open/close/rotate/remove for this profile: an
+    // in-flight cookie persist must not land after a rotate/remove wipe
+    // and resurrect the old identity, and a late close notice must not
+    // kill a window opened after it.
+    return this.enqueue(known.id, async () => {
+      const entry = this.targets.get(targetId);
+      if (!entry || this.profiles.get(entry.id) !== entry) return;
+      this.targets.delete(targetId);
+      entry.targets.delete(targetId);
+      if (entry.targets.size === 0) {
+        await this.closeLocked(entry.id, { persistCookies: true });
+      } else {
+        // Failure is recorded on the entry and surfaced via list(); the tab
+        // is already gone, so there is no caller left to report to.
+        await this.persistCookies(entry).catch(() => {});
+      }
+    });
   }
 
   async close(id, options = {}) {
@@ -523,16 +543,37 @@ export class ProfileBrowser {
       confirmedClosed = true;
     } catch (disposeError) {
       console.error(`Profile context dispose failed: ${formatCDPDiagnostic(disposeError)}`);
-      await Promise.allSettled(
-        [...entry.targets].map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
-      );
-      try {
-        const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
-        confirmedClosed = !(targetInfos || []).some(
-          (target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId),
+      // Close tracked tabs plus any untracked tabs still in this context
+      // (opened by the user, never tagged), then verify; a residual tab
+      // must not make every retry fail forever.
+      for (let round = 0; round < 3 && !confirmedClosed; round++) {
+        let residual = [...entry.targets];
+        try {
+          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
+          residual = (targetInfos || [])
+            .filter((target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId))
+            .map((target) => target.targetId);
+          if (!residual.length) {
+            confirmedClosed = true;
+            break;
+          }
+        } catch (verifyError) {
+          console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+          break;
+        }
+        await Promise.allSettled(
+          residual.map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
         );
-      } catch (verifyError) {
-        console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+      }
+      if (!confirmedClosed) {
+        try {
+          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
+          confirmedClosed = !(targetInfos || []).some(
+            (target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId),
+          );
+        } catch (verifyError) {
+          console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+        }
       }
     }
     if (!confirmedClosed) {
@@ -560,6 +601,7 @@ export class ProfileBrowser {
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
       await this.wipeCookieFile(id);
+      this.cookieSaveErrors.delete(id);
     });
   }
 
@@ -576,6 +618,7 @@ export class ProfileBrowser {
   }
 
   async shutdown() {
+    await Promise.allSettled([...this.queues.values()]);
     const results = await Promise.allSettled(
       [...this.profiles.keys()].map((id) => this.close(id, { persistCookies: true })),
     );
