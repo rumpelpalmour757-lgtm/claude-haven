@@ -53,6 +53,7 @@ POSITIVE = {
     'bus': lambda v: v in ('connected', 'auth-ok'), 'files': lambda v: 'ACCEPTED' in v, 'cred': lambda v: v == 'read',
     'proc_runtime': lambda v: v != '0', 'proc_cred': lambda v: v != '0', 'proc_bus': lambda v: v != '0',
     'environ': lambda v: v != '0',
+    'fd_file': lambda v: v != '0', 'fd_sock': lambda v: v != '0',
 }
 RESOURCES = list(POSITIVE)
 
@@ -331,6 +332,29 @@ def round_(name):
             delivered[l] = (V / 'units' / f'desktop-{inst}' / 'session' / 'files' / 'files').read_text().split()
         except OSError:
             delivered[l] = []
+    # Control for the /proc/<pid>/fd checks: what root sees in each live
+    # Desktop unit (its own files held open, sockets), so a 0 above means the
+    # check was refused, not that there was nothing to find.
+    for l in live:
+        acct, inst, net = ACCTS[l]
+        upids = set()
+        for base in (CGU, CGS):
+            try:
+                upids |= {int(x) for x in (base / 'system.slice' / f'desktop-{inst}.service' / 'cgroup.procs').read_text().split()}
+            except FileNotFoundError:
+                pass
+        own_files = socks = 0
+        for pid in upids:
+            try:
+                for fd in os.listdir(f'/proc/{pid}/fd'):
+                    link = os.readlink(f'/proc/{pid}/fd/{fd}')
+                    if link.startswith((f'/run/desktop-{inst}/', f'/home/cage/.local/share/desktop-profiles/{inst}/')):
+                        own_files += 1
+                    elif link.startswith('socket:'):
+                        socks += 1
+            except OSError:
+                pass
+        event('fd-control', round=name, desktop=l, processes=len(upids), own_file_fds=own_files, socket_fds=socks)
     for (kind, who), o in outs.items():
         try:
             data = json.loads(o.read_text())

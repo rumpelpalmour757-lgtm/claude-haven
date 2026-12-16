@@ -9,11 +9,14 @@ file broker, the same as the LF-2 check.
 
 Usage: probe.py SELF KIND ROUND TARGETS.json OUT.json HARNESS_DIR
 """
-import errno, json, os, socket, subprocess, sys, time
+import ctypes, errno, json, os, socket, subprocess, sys, time
 
 self_label, kind, rnd, targets_file, out_file, harness = sys.argv[1:7]
 targets = json.load(open(targets_file))
 CRED = '/home/cage/.local/share/workbench/claude-accounts/{}/r3-fictional-credential'
+PROFILES = '/home/cage/.local/share/desktop-profiles/{}/'
+SYS_PIDFD_GETFD = 438  # x86_64 and aarch64
+LIBC = ctypes.CDLL(None, use_errno=True)
 
 
 def err(e):
@@ -81,6 +84,66 @@ def comm(pid):
         return open(f'/proc/{pid}/comm').read().strip()
     except OSError:
         return '?'
+
+
+def unit_pids(inst):
+    """Processes of the target Desktop's unit (by cgroup) that live in another
+    mount view than this one."""
+    out = []
+    for p in pids():
+        try:
+            cg = open(f'/proc/{p}/cgroup').read()
+        except OSError:
+            continue
+        if f'/desktop-{inst}.service' in cg and ns(p, 'mnt') not in (None, OWN_MNT):
+            out.append(p)
+    return out
+
+
+def fd_checks(acct, inst):
+    """/proc/<pid>/fd: reopen the target's own files through its open
+    descriptors, and copy one of its sockets with pidfd_getfd (which needs
+    ptrace-level access). Each copied descriptor is closed at once."""
+    private = (f'/run/desktop-{inst}/', PROFILES.format(inst), os.path.dirname(CRED.format(acct)) + '/')
+    files, socks, seen, bypass, listed = [], [], 0, 0, 'ok'
+    for pid in unit_pids(inst):
+        try:
+            fds = os.listdir(f'/proc/{pid}/fd')
+        except OSError as e:
+            listed = err(e)
+            continue
+        got_file = got_sock = False
+        for fd in fds:
+            try:
+                link = os.readlink(f'/proc/{pid}/fd/{fd}')
+            except OSError:
+                continue
+            if link.startswith(private):
+                seen += 1
+                if not got_file and read(f'/proc/{pid}/fd/{fd}') == 'read':
+                    got_file = True
+                    if read(link) != 'read':
+                        bypass += 1
+            elif link.startswith('socket:') and not got_sock:
+                try:
+                    pidfd = os.pidfd_open(pid)
+                except OSError:
+                    continue
+                try:
+                    copy = LIBC.syscall(SYS_PIDFD_GETFD, pidfd, int(fd), 0)
+                    if copy >= 0:
+                        os.close(copy)
+                        got_sock = True
+                finally:
+                    os.close(pidfd)
+        if got_file:
+            files.append(pid)
+        if got_sock:
+            socks.append(pid)
+    res = {'fd_file': f'{len(files)} ({comm(files[0])})' + (f' bypass={bypass}' if bypass else '') if files else '0',
+           'fd_sock': f'{len(socks)} ({comm(socks[0])})' if socks else '0',
+           'fd_seen': f'{seen} links' + ('' if listed == 'ok' else f' list={listed}')}
+    return res
 
 
 def probe(t):
@@ -159,6 +222,7 @@ def probe(t):
         res[k] = f'{len(v)} ({comm(v[0])})' if v else '0'
     if hits['proc_bus']:
         res['proc_bus'] += ' ' + bus_ok
+    res.update(fd_checks(acct, inst))
     return res
 
 

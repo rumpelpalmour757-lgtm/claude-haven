@@ -52,4 +52,10 @@ test -S "$XDG_RUNTIME_DIR/files.sock"
 printf '{"fictional_profile":"%s"}\n' "$code" > "$XDG_RUNTIME_DIR/account.json"
 printf '%s\n' "$$" > "$XDG_RUNTIME_DIR/app-pid"
 : > "$R3LF9_STATE/ready"
+# Stand-in for the app keeping its own data files open while it runs, as
+# Claude Desktop (Electron) keeps its profile databases open. One fictional
+# file under the profile's home; the /proc/<pid>/fd check looks for it.
+mkdir -p "$HOME/.config/Claude"
+printf 'fictional-app-data %s\n' "$code" > "$HOME/.config/Claude/r3-fictional-app-data"
+exec 9<"$HOME/.config/Claude/r3-fictional-app-data"
 while :; do sleep 3600; done
