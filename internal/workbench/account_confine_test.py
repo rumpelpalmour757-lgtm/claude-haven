@@ -38,11 +38,11 @@ os.execv(sys.executable, [sys.executable, "-I", *sys.argv[3:]])
 """ % (CLONE_NEWUSER | CLONE_NEWNS, MS_REC | MS_PRIVATE)
 
 
-def confined(args, command, wait=True):
+def confined(args, command, wait=True, script=HELPER):
     ready_r, ready_w = os.pipe()
     go_r, go_w = os.pipe()
     process = subprocess.Popen(
-        [sys.executable, "-I", "-c", NAMESPACE, str(ready_w), str(go_r), HELPER, *args, "--", *command],
+        [sys.executable, "-I", "-c", NAMESPACE, str(ready_w), str(go_r), script, *args, "--", *command],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, pass_fds=(ready_w, go_r))
     os.close(ready_w)
     os.close(go_r)
@@ -59,6 +59,46 @@ def confined(args, command, wait=True):
         return process
     out, err = process.communicate(timeout=30)
     return process.returncode, out, err
+
+
+# Runs in the test namespace, outside the confinement: a Desktop's file
+# channel, then the helper with a client of it, then the same client
+# unconfined. Prints what each client got.
+FILE_CHANNEL = """
+import importlib.util, os, subprocess, sys, tempfile
+files_path, folder, account, mark, uid, helper, *rest = sys.argv[1:]
+cut = rest.index("--")
+helper_args, client = rest[:cut], rest[cut + 1:]
+spec = importlib.util.spec_from_file_location("desktop_files", files_path)
+files = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(files)
+path = os.path.join(folder, "files.sock")
+server = files.FileServer(path, files.Handler)
+server.expected_uid = int(uid)
+server.require_cgroup = True
+server.own_cgroup = files.read_cgroup("self")
+server.account = account
+server.account_mark = mark
+server.broker = files.Broker(tempfile.mkdtemp())
+os.chmod(path, 0o666)
+# The channel runs as the work user, as in its Desktop: it may read only
+# what that user may of the connecting process.
+serving = os.fork()
+if serving == 0:
+    os.setgroups([])
+    os.setresgid(int(uid), int(uid), int(uid))
+    os.setresuid(int(uid), int(uid), int(uid))
+    server.serve_forever()
+    os._exit(0)
+# As the terminal wrapper starts it: in a mount namespace of its own.
+inside = subprocess.run(["unshare", "-m", sys.executable, "-I", helper, *helper_args, "--", *client], capture_output=True, text=True)
+outside = subprocess.run(client, capture_output=True, text=True)
+os.kill(serving, 9)
+os.waitpid(serving, 0)
+print("confined", inside.stdout.strip() or "refused", "outside", outside.stdout.strip() or "refused")
+sys.stderr.write(inside.stderr + outside.stderr)
+"""
+FILES = str(Path(__file__).resolve().parents[1] / "cage" / "desktop-files.py")
 
 
 # CI sets ACCOUNT_CONFINE_REQUIRED=1 so that a runner that cannot run these
@@ -283,6 +323,31 @@ class AccountConfineTest(unittest.TestCase):
         os.chown(own, USER, GROUP)
         code, out, err = confined(self.args(), self.as_user("echo ran"))
         self.assertEqual((code, out), (1, ""), err)
+
+    def test_a_desktop_file_channel_refuses_another_accounts_command(self):
+        # The real helper and the real /proc: the channel reads the mark from
+        # the connecting process's own mount view.
+        folder = self.root / "channel"
+        folder.mkdir()
+        driver = self.root / "file-channel.py"
+        driver.write_text(FILE_CHANNEL)
+        mark = str((self.run_dir / "account-confine/account").relative_to("/"))
+        client = self.as_user(
+            f'exec python3 -I -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(5); '
+            f's.connect(\'{folder}/files.sock\'); s.sendall(b\'GET /requests HTTP/1.0\\r\\n\\r\\n\'); '
+            f'print(s.recv(64).split()[1].decode())" 2>/dev/null')
+        results = {}
+        for account in (OWN, OTHER, ""):
+            code, out, err = confined([FILES, str(folder), account, mark, str(USER), HELPER, *self.args()], client, script=str(driver))
+            self.assertEqual(code, 0, err)
+            results[account or "none"] = out.split()
+            (folder / "files.sock").unlink()
+        # The account's own command and the host controller's (outside every
+        # account) reach the account's Desktop; another account's does not,
+        # and a Desktop of no account admits no account's command.
+        self.assertEqual(results, {OWN: ["confined", "200", "outside", "200"],
+                                   OTHER: ["confined", "refused", "outside", "200"],
+                                   "none": ["confined", "refused", "outside", "200"]})
 
     def test_marker_names_the_account_and_is_read_only(self):
         out = self.run_user(f'cat "{self.run_dir}/account-confine/account"; '

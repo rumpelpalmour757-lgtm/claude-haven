@@ -15,6 +15,7 @@ import select
 import shutil
 import socket
 import socketserver
+import stat
 import struct
 import subprocess
 import sys
@@ -411,6 +412,63 @@ def read_cgroup(pid, proc_root='/proc'):
     return unified or legacy
 
 
+# An account's terminals run in SSH session scopes, as the host controller's
+# commands do, so the cgroup cannot tell them apart. Each account's commands
+# run confined (account-confine.py), with a read-only mark naming the account
+# in their own mount view; the controller has none. A peer of another
+# account, or of any account when this Desktop has none, is refused. A peer
+# in a user namespace of its own could mount a mark of its choosing there, so
+# it is refused too, as is one whose mount view cannot be read.
+ACCOUNT_MARK = 'run/account-confine/account'
+_ACCOUNT = re.compile(r'[0-9a-f]{24}')
+
+
+def desktop_account(environ=os.environ):
+    """The account this Desktop's unit runs for, or '' for none."""
+    value = environ.get('DESKTOP_ACCOUNT', '')
+    return value if _ACCOUNT.fullmatch(value) else ''
+
+
+def peer_account(pid, proc_root='/proc', mark=ACCOUNT_MARK):
+    """The account whose confined command the peer is, '' for a process
+    outside every account, or None when that cannot be told."""
+    base = Path(proc_root) / str(pid)
+    try:
+        if os.readlink(base / 'ns' / 'user') != os.readlink(Path(proc_root) / 'self' / 'ns' / 'user'):
+            return None
+        # The peer's own root, in its own mount namespace: later lookups go
+        # through its mounts, even if the process ends meanwhile.
+        root = os.open(base / 'root', os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except (OSError, ValueError):
+        return None
+    try:
+        try:
+            fd = os.open(mark, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=root)
+        except FileNotFoundError:
+            try:
+                os.stat(mark.split('/')[0], dir_fd=root, follow_symlinks=False)
+            except OSError:
+                return None
+            return ''
+        except OSError:
+            return None
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            word = os.read(fd, 64).decode('ascii', 'replace').strip()
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+    finally:
+        os.close(root)
+    return word if _ACCOUNT.fullmatch(word) else None
+
+
+def peer_account_allowed(peer, own):
+    return peer is not None and (peer == '' or peer == own)
+
+
 def peer_cgroup_allowed(peer, own):
     if peer is None:
         return False
@@ -423,6 +481,7 @@ def peer_cgroup_allowed(peer, own):
 class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     proc_root = '/proc'
+    account_mark = ACCOUNT_MARK
     # The guest broker always runs in a systemd unit with /proc mounted. There
     # an unreadable own cgroup is a fault, not a platform without cgroups.
     require_cgroup = False
@@ -454,7 +513,22 @@ class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                     return False
             elif not peer_cgroup_allowed(read_cgroup(pid, self.proc_root), own):
                 return False
+            elif not peer_account_allowed(peer_account(pid, self.proc_root, self.account_mark), getattr(self, 'account', '')):
+                return False
         return super().verify_request(request, client_address)
+
+
+def peer_checker(proc_root='/proc', account=None, mark=ACCOUNT_MARK):
+    """This file channel's check of who connects, for the Desktop's other
+    sockets: the same user, neither another Desktop nor the user's own
+    service manager, and not another account's confined command."""
+    checker = FileServer.__new__(FileServer)
+    checker.proc_root = proc_root
+    checker.account_mark = mark
+    checker.require_cgroup = True
+    checker.own_cgroup = read_cgroup('self', proc_root)
+    checker.account = desktop_account() if account is None else account
+    return lambda connection: checker.verify_request(connection, None)
 
 
 def bind(lib, name, result, *args):
@@ -885,6 +959,7 @@ def main():
     server = FileServer(str(socket), Handler)
     server.require_cgroup = True
     server.own_cgroup = read_cgroup('self')
+    server.account = desktop_account()
     os.chmod(socket, 0o600)
     server.broker = broker
     server.portal = portal

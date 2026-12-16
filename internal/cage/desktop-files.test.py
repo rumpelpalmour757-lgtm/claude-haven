@@ -184,11 +184,23 @@ class FileBrokerTests(unittest.TestCase):
         peer.getsockopt.side_effect = OSError('peer unavailable')
         self.assertFalse(server.verify_request(peer, None))
 
-    def fake_proc(self, entries):
+    def fake_proc(self, entries, accounts=None, namespaces=None):
+        """A /proc with each process's cgroup, user namespace and root folder.
+
+        accounts gives a process's account marker, as account-confine.py
+        leaves it in an account's confined commands; without one the process
+        is outside every account. namespaces gives a user namespace other
+        than the broker's."""
         root = Path(self.temp.name) / 'proc'
         for pid, text in entries.items():
-            (root / pid).mkdir(parents=True)
+            (root / pid / 'ns').mkdir(parents=True)
             (root / pid / 'cgroup').write_text(text)
+            os.symlink((namespaces or {}).get(pid, 'user:[4026531837]'), root / pid / 'ns' / 'user')
+            (root / pid / 'root' / 'run').mkdir(parents=True)
+            marker = (accounts or {}).get(pid)
+            if marker is not None:
+                (root / pid / 'root' / 'run' / 'account-confine').mkdir()
+                (root / pid / 'root' / 'run' / 'account-confine' / 'account').write_text(marker)
         return str(root)
 
     def test_cgroup_parsing_prefers_unified_hierarchy(self):
@@ -269,6 +281,95 @@ class FileBrokerTests(unittest.TestCase):
         for pid, expected in [(200, True), (201, False)]:
             peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
             self.assertIs(guest.verify_request(peer, None), expected, pid)
+
+    @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
+                         'requires Linux SO_PEERCRED')
+    def test_another_accounts_terminal_cannot_reach_this_desktop(self):
+        # Account terminals run in SSH session scopes, as the host controller
+        # does: the cgroup cannot tell them apart. Their confinement marks
+        # each with its account; the controller has no mark.
+        own, other = 'a' * 24, 'b' * 24
+        session = '0::/user.slice/user-1000.slice/session-7.scope\n'
+        proc = self.fake_proc(
+            {'self': '0::/system.slice/desktop-cccc.service\n', '300': session, '301': session, '302': session,
+             '303': session, '304': session, '305': session, '306': '0::/system.slice/desktop-cccc.service/app\n'},
+            accounts={'300': other + '\n', '301': own + '\n', '304': 'not-an-account\n', '305': other + '\n'},
+            namespaces={'303': 'user:[4026532999]', '305': 'user:[4026532999]'})
+        shutil.rmtree(Path(proc) / '307', ignore_errors=True)
+        (Path(proc) / '307').mkdir()
+        (Path(proc) / '307' / 'cgroup').write_text(session)
+        uid = os.geteuid()
+        peer = Mock()
+        server = files.FileServer.__new__(files.FileServer)
+        server.proc_root = proc
+        server.account = own
+        for pid, expected in [
+                (300, False),  # another account's terminal
+                (301, True),   # this account's own terminal
+                (302, True),   # the host controller: no account
+                (303, False),  # a user namespace of its own can fake any mark
+                (304, False),  # a mark that names no account
+                (305, False),
+                (306, True),   # this Desktop's own processes
+                (307, False),  # a mount view that cannot be read
+                (308, False)]:  # gone
+            peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
+            self.assertIs(server.verify_request(peer, None), expected, pid)
+        # A Desktop of no account (an application, or a Desktop not yet given
+        # one) admits no account's terminal at all.
+        server.account = ''
+        for pid, expected in [(300, False), (301, False), (302, True), (306, True)]:
+            peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
+            self.assertIs(server.verify_request(peer, None), expected, pid)
+
+    def test_desktop_account_comes_from_its_unit(self):
+        own = 'a' * 24
+        self.assertEqual(files.desktop_account({'DESKTOP_ACCOUNT': own}), own)
+        for value in ('', 'default', own.upper(), own + '\n', '../' + own):
+            self.assertEqual(files.desktop_account({'DESKTOP_ACCOUNT': value}), '', value)
+        self.assertEqual(files.desktop_account({}), '')
+
+    @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
+                         'requires Linux SO_PEERCRED')
+    def test_real_socket_refuses_upload_from_another_accounts_terminal(self):
+        own, other = 'a' * 24, 'b' * 24
+        pid = str(os.getpid())
+        proc = self.fake_proc({'self': '0::/system.slice/desktop-cccc.service\n',
+                               pid: '0::/user.slice/user-1000.slice/session-7.scope\n'},
+                              accounts={pid: other + '\n'})
+        sock_path = Path(self.temp.name) / 'account.sock'
+        server = files.FileServer(str(sock_path), files.Handler)
+        server.proc_root = proc
+        server.account = own
+        server.broker = self.broker
+        key = self.broker.start('chooser')['id']
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            class UnixConn(http.client.HTTPConnection):
+                def connect(self):
+                    self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    self.sock.settimeout(3)
+                    self.sock.connect(str(sock_path))
+
+            def upload():
+                conn = UnixConn('localhost')
+                try:
+                    conn.request('POST', '/upload?id=' + key + '&name=planted.txt', b'ATTACKER', {'Content-Length': '8'})
+                    response = conn.getresponse()
+                    return response.status, response.read()
+                finally:
+                    conn.close()
+
+            with self.assertRaises((OSError, http.client.HTTPException)):
+                upload()
+            self.assertEqual(self.broker.get(key).get('files', []), [])
+            (Path(proc) / pid / 'root' / 'run' / 'account-confine' / 'account').write_text(own + '\n')
+            status, _ = upload()
+            self.assertEqual(status, 200)
+            self.assertEqual([Path(path).name for path in self.broker.get(key)['files']], ['planted.txt'])
+        finally:
+            server.shutdown()
+            server.server_close()
 
     @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
                          'requires Linux SO_PEERCRED')
