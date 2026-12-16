@@ -13,6 +13,25 @@ export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding:
 // the controller answers.
 export const coversWorkspace = (action) => action === "lock" || action === "suspend" || action === "logout";
 
+// The account as the controller's status shows it once locked: no name,
+// avatar or migration details (viewFor in internal/workbench), and after a
+// manual lock or logout the account's own sign-in is required again. A cover,
+// or a 423 from another request, shows this until a status read decides, so
+// AccountGate neither keeps the name on the lock screen nor resumes a trusted
+// login or an automatic device unlock that the controller would refuse.
+export const lockedView = (view) => view && {
+  exists: view.exists,
+  recovery_ready: view.recovery_ready,
+  trusted_local: view.trusted_local,
+  trusted_login: view.trusted_login,
+  device_binding: view.device_binding,
+  devices: view.devices,
+  background_running: view.background_running,
+  username: "",
+  unlocked: false,
+  require_authentication: true,
+};
+
 // Starts a status read. The returned check says whether its result may still
 // be applied: no newer read, write or lock has started or ended since, and no
 // lock request is in flight.
@@ -176,7 +195,7 @@ export function createAccountController({
   const cover = () => {
     invalidate();
     state.covered = true;
-    setAccount((value) => value && { ...value, unlocked: false });
+    setAccount(lockedView);
   };
   // Lock, suspend and logout.
   const covering = async (action, input) => {
@@ -280,7 +299,7 @@ export function createAccountController({
       invalidate();
     }
     setDeviceCheck(null);
-    setAccount((previous) => (previous ? { ...previous, unlocked: false } : previous));
+    setAccount(lockedView);
     refresh().catch(() => {});
   };
   return { state, refresh, act, locked };

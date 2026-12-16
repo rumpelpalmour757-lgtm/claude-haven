@@ -17,10 +17,10 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 // the lock screen shows (setLogoutNotice); statusNotice is what the account
 // menu passes to the workspace's status line once it is shown
 // (setDeviceNotice).
-const provider = () => {
+const provider = (initial = { unlocked: true }) => {
   const calls = [];
   const views = [];
-  let account = { unlocked: true };
+  let account = initial;
   let lockNotice = "";
   let statusNotice = "";
   const update = (current, next) => (typeof next === "function" ? next(current) : next);
@@ -50,11 +50,37 @@ const provider = () => {
     return calls.splice(index, 1)[0];
   };
   return {
-    act, refresh: controller.refresh, next, views, state: controller.state,
+    act, refresh: controller.refresh, locked: controller.locked, next, views, state: controller.state,
     get account() { return account; },
     get lockNotice() { return lockNotice; },
     get statusNotice() { return statusNotice; },
   };
+};
+
+// A fictional open account with everything the controller's status sends
+// while it is unlocked.
+const openAccount = () => ({
+  exists: true, unlocked: true, device_binding: "binding-test", username: "test-user",
+  avatar: "data:image/png;base64,AAAA", recovery_ready: true, trusted_login: true,
+  devices: { automatic: "device-test" }, require_authentication: false, background_running: true,
+  legacy_key_migration_required: true, legacy_key_warning: "fictional legacy warning",
+});
+
+// What internal/workbench's viewFor sends for the same account once it is
+// locked: no name, avatar or migration details, and after a manual lock the
+// account's own sign-in is required again.
+const assertLockedView = (account) => {
+  assert.equal(account.unlocked, false);
+  assert.equal(account.require_authentication, true, "a covered account still allows a trusted-login resume");
+  assert.equal(account.username, "", "the lock screen shows the name a locked status hides");
+  for (const hidden of ["avatar", "legacy_key_migration_pending", "legacy_key_migration_required", "legacy_key_warning"]) {
+    assert.equal(account[hidden], undefined, `the lock screen keeps ${hidden}`);
+  }
+  assert.equal(account.device_binding, "binding-test");
+  assert.equal(account.exists, true);
+  assert.equal(account.recovery_ready, true);
+  assert.equal(account.trusted_login, true);
+  assert.deepEqual(account.devices, { automatic: "device-test" });
 };
 
 // A failure whose text must never reach the lock screen or the status line.
@@ -224,6 +250,24 @@ for (const action of ["lock", "suspend"]) {
     assert.equal(view.statusNotice, accountState.lockNotDoneNotice);
     assert.equal(view.lockNotice, "");
   });
+
+  test(`${action}: the cover asks for the account's own sign-in and shows only what a locked status shows`, async () => {
+    const view = provider(openAccount());
+    const run = view.act(action);
+    // AccountGate resumes a trusted login, and starts an automatic device
+    // unlock, only while require_authentication is false. A manual lock makes
+    // the controller refuse both, so the cover must not invite them before a
+    // status read has decided.
+    assertLockedView(view.account);
+    await settled();
+    assertLockedView(view.account);
+    const reply = { ...openAccount(), unlocked: false, username: "", avatar: undefined,
+      legacy_key_migration_required: undefined, legacy_key_warning: undefined, require_authentication: action === "lock" };
+    view.next(`/account/${action}`).resolve(reply);
+    await run;
+    // The controller's own reply decides afterwards.
+    assert.deepEqual(view.account, reply);
+  });
 }
 
 test("a lock that succeeds after an earlier one failed clears the failure notice", async () => {
@@ -272,6 +316,19 @@ test("logout: a failed request keeps its notice on the lock screen while the acc
   // lock and suspend handling does not replace logout's own notice.
   assert.equal(view.statusNotice, "");
   assert.equal(view.lockNotice, accountState.logoutFailedNotice);
+});
+
+test("a 423 shows only what a locked status shows until a status read decides", async () => {
+  const view = provider(openAccount());
+  view.locked();
+  assertLockedView(view.account);
+  const status = { ...openAccount(), unlocked: false, username: "", avatar: undefined,
+    legacy_key_migration_required: undefined, legacy_key_warning: undefined };
+  view.next("/account").resolve(status);
+  await settled();
+  // A restart or another window's suspend leaves require_authentication
+  // false; the status read, not the guess, then allows the resume.
+  assert.deepEqual(view.account, status);
 });
 
 test("the lock and logout notices are translated in every catalog", () => {
