@@ -14,16 +14,18 @@ A=aaaaaaaaaaaaaaaaaaaaaaaa
 own=system.slice/desktop-$A.service sess=user.slice/user-30033.slice/session-9.scope
 for u in $own $sess; do mkdir -p $U/$u $S/$u; done
 run=/run/desktop-$A; rm -rf $run
-state=$(mktemp -d /tmp/r3-files.XXXX); chown cage:cage $state; chmod 0700 $state
+# Not under /tmp: from c40aae8 on each account's commands have their own /tmp.
+state=$(mktemp -d /var/lib/r3-files.XXXX); chown cage:cage $state; chmod 0700 $state
 spid= bpid=
 start_desktop() {
   install -d -m 0700 -o cage -g cage $run
-  bash -c 'echo $$ > '"$U/$own"'/cgroup.procs; echo $$ > '"$S/$own"'/cgroup.procs; exec setpriv --reuid=cage --regid=cage --init-groups --no-new-privs python3 '"$H/files-cgroup-server.py $src $run/files.sock $state" &
+  bash -c 'echo $$ > '"$U/$own"'/cgroup.procs; echo $$ > '"$S/$own"'/cgroup.procs; exec setpriv --reuid=cage --regid=cage --init-groups --no-new-privs env DESKTOP_ACCOUNT='$A' python3 '"$H/files-cgroup-server-v2.py $src $run/files.sock $state" &
   spid=$!
   setpriv --reuid=cage --regid=cage --init-groups python3 -c 'import socket,sys,os
 s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(8)
 while True: c,_=s.accept(); c.close()' $run/bus &
   bpid=$!
+  echo fictional-viewer-password >$run/viewer-password; chown cage:cage $run/viewer-password; chmod 0600 $run/viewer-password
   for i in $(seq 50); do [ -S $run/files.sock ] && [ -s $state/key ] && [ -S $run/bus ] && break; sleep 0.1; done
 }
 [ "$timing" = before ] && start_desktop
@@ -32,6 +34,7 @@ cat >$state/term.sh <<TERM
 sleep $delay
 ls -A /run | grep '^desktop-' | tr '\\n' ' '; echo
 python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect(sys.argv[1]); print("desktop-A-bus=connect-ok")' $run/bus 2>/dev/null || echo desktop-A-bus=unreachable
+cat $run/viewer-password >/dev/null 2>&1 && echo desktop-A-viewer-password=readable || echo desktop-A-viewer-password=unreadable
 exec python3 $H/files-cgroup-client.py $run/files.sock - from-other-account.txt
 TERM
 chown cage:cage $state/term.sh

@@ -15,7 +15,7 @@ B=${R3_B:-aaaaaaaaaaaaaaaaaaaaaaaa}   # the other routed account
 S=cccccccccccccccccccccccc            # account on the shared network
 F=ffffffffffffffffffffffff            # shared-network account never started before (first start)
 L=dddddddddddddddddddddddd            # login id
-run=/tmp/r3-run; rm -rf "$run"; install -d -m 0777 "$run"
+run=/var/lib/r3-run; rm -rf "$run"; install -d -m 0777 "$run"   # not /tmp: from c40aae8 each account command has its own /tmp
 log=$run/windows.jsonl; : >"$log"; chmod 0666 "$log"
 pkill -f "$H/browser-stub" 2>/dev/null; sleep 0.3
 
@@ -65,6 +65,12 @@ scenario() { # context action mode input args... ; envs via ENVS array var
     main-desktop-nonnp)  timeout 20 setpriv --reuid=cage --regid=cage --init-groups env -i "${base[@]}" XDG_RUNTIME_DIR=/run/desktop-session /bin/bash "$inner" "$f" >"$out" 2>&1 ;;
     main-desktop-routed) timeout 20 ip netns exec "net-$A" setpriv --reuid=cage --regid=cage --init-groups --no-new-privs env -i "${base[@]}" XDG_RUNTIME_DIR=/run/desktop-session /bin/bash "$inner" "$f" >"$out" 2>&1 ;;
     profile-desktop-routed) timeout 20 ip netns exec "net-$A" setpriv --reuid=cage --regid=cage --init-groups --no-new-privs env -i PATH=/usr/local/bin:/usr/bin:/bin USER=cage HOME=/home/cage/.local/share/desktop-profiles/p1/home XDG_RUNTIME_DIR=/run/desktop-p1 /bin/bash "$inner" "$f" >"$out" 2>&1 ;;
+    main-desktop-routed-bound|profile-desktop-routed-bound) # emulates c40aae8+ unit properties
+      local rt=/run/desktop-session; [ "$ctx" = profile-desktop-routed-bound ] && rt=/run/desktop-p1
+      local hm=/home/cage; [ "$ctx" = profile-desktop-routed-bound ] && hm=/home/cage/.local/share/desktop-profiles/p1/home
+      timeout 20 ip netns exec "net-$A" unshare -m /bin/bash -c 'mount --bind "$1" /run/workbench-browser && exec setpriv --reuid=cage --regid=cage --groups="cage,workbench-open,wbacct-$2" --no-new-privs env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$3" USER=cage LOGNAME=cage XDG_RUNTIME_DIR="$4" /bin/bash "$5" "$6"' _ "$WB/accounts/$A" "$A" "$hm" "$rt" "$inner" "$f" >"$out" 2>&1 ;;
+    main-desktop-shared-bound) # default Desktop bound to shared-network account S, with the unit properties emulated
+      timeout 20 unshare -m /bin/bash -c 'mount --bind "$1" /run/workbench-browser && exec setpriv --reuid=cage --regid=cage --groups="cage,workbench-open,wbacct-$2" --no-new-privs env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/home/cage USER=cage LOGNAME=cage XDG_RUNTIME_DIR=/run/desktop-session /bin/bash "$3" "$4"' _ "$WB/accounts/$S" "$S" "$inner" "$f" >"$out" 2>&1 ;;
     terminal-routed)     runw "$rwrap" "exec /bin/bash $inner $f" >"$out" 2>&1 ;;
     terminal-shared)
       if [ -n "$swrap" ]; then runw "$swrap" "exec /bin/bash $inner $f" >"$out" 2>&1
@@ -106,6 +112,21 @@ ENVS=(LOGIN_ID=$L); scenario main-desktop-routed work-link-with-stale-login xdg 
 ENVS=(LOGIN_ID=$L); scenario main-desktop-routed login-callback xdg "" "$SIGN"
 ENVS=(); scenario main-desktop-routed blank-page xdg "" about:blank
 rm -f /run/desktop-session/account-scope
+if getent group "wbacct-$A" >/dev/null && [ -d "$WB/accounts/$A" ]; then
+  echo "$A node g subj" >/run/desktop-session/account-scope; chown cage /run/desktop-session/account-scope
+  ENVS=(); scenario main-desktop-routed-bound work-link xdg "" "$W"
+  ENVS=(LOGIN_ID=$L); scenario main-desktop-routed-bound login-callback xdg "" "$SIGN"
+  ENVS=(); scenario main-desktop-routed-bound conflict-other-account xdg "" --account-id $B "$W"
+  ENVS=(); scenario main-desktop-routed-bound probe-other-socket probe "$NOCLAIM" "$WB/accounts/$B/open.sock"
+  rm -f /run/desktop-session/account-scope
+  ENVS=(); scenario profile-desktop-routed-bound work-link-abs xdg "" "$W"
+  if getent group "wbacct-$S" >/dev/null && [ -d "$WB/accounts/$S" ]; then
+    echo "$S shared g subj" >/run/desktop-session/account-scope; chown cage /run/desktop-session/account-scope
+    ENVS=(); scenario main-desktop-shared-bound work-link xdg "" "$W"
+    ENVS=(); scenario main-desktop-shared-bound claims-routed-account xdg "" --account-id $A "$W"
+    rm -f /run/desktop-session/account-scope
+  fi
+fi
 ENVS=(); scenario profile-desktop-routed work-link xdg "" "$W"
 ENVS=(); scenario profile-desktop-routed probe-own-socket probe "$NOCLAIM" "$WB/accounts/$A/open.sock"
 ENVS=(); scenario terminal-routed view view ""
