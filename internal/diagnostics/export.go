@@ -27,6 +27,14 @@ type bundleManifest struct {
 	GuestMax         int64  `json:"guest_max_bytes"`
 	GuestCollection  string `json:"guest_collection"`
 	SafetyCollection string `json:"safety_collection"`
+	// LogsNotIncluded names host logs that could not be read, such as one
+	// another program has locked, and why. The rest are still exported.
+	LogsNotIncluded []skippedLog `json:"logs_not_included,omitempty"`
+}
+
+type skippedLog struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
 }
 
 // Export accepts only an explicit metadata map and fixed-name supplements. It
@@ -45,10 +53,42 @@ func (s *Store) Export(w io.Writer, version string, guest []byte, guestState str
 			_, err = f.Write(b)
 			return err
 		}
+		files, err := s.files()
+		if err != nil {
+			return err
+		}
+		type openLogFile struct {
+			name string
+			f    *os.File
+		}
+		var logs []openLogFile
+		defer func() {
+			for _, l := range logs {
+				l.f.Close()
+			}
+		}()
+		var skipped []skippedLog
+		for _, file := range files {
+			path := filepath.Join(s.dir, file.Name())
+			// A log that cleanup could not remove is past its retention.
+			if s.expired(path, file) {
+				continue
+			}
+			f, err := openLog(path, os.O_RDONLY)
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				skipped = append(skipped, skippedLog{Name: file.Name(), Reason: Redact(s.describe(err))})
+				continue
+			}
+			logs = append(logs, openLogFile{file.Name(), f})
+		}
 		safety, safetyState := s.safetySnapshot()
 		meta, _ := json.MarshalIndent(bundleManifest{
 			Format: 1, CreatedAt: s.now().UTC().Format(time.RFC3339), AppVersion: version, OS: runtime.GOOS, Arch: runtime.GOARCH, GoVersion: runtime.Version(),
 			Retention: RetentionDays, HostMax: MaxBytes, GuestMax: 10 << 20, GuestCollection: Redact(guestState), SafetyCollection: safetyState,
+			LogsNotIncluded: skipped,
 		}, "", "  ")
 		if err := add("manifest.json", meta); err != nil {
 			return err
@@ -61,29 +101,13 @@ func (s *Store) Export(w io.Writer, version string, guest []byte, guestState str
 				return err
 			}
 		}
-		files, err := s.files()
-		if err != nil {
-			return err
-		}
-		for _, file := range files {
-			path := filepath.Join(s.dir, file.Name())
-			// A log that cleanup could not remove is past its retention.
-			if s.expired(path, file) {
-				continue
-			}
-			f, err := openLog(path, os.O_RDONLY)
+		for _, l := range logs {
+			target, err := archive.Create("logs/" + l.name)
 			if err != nil {
 				return err
 			}
-			target, err := archive.Create("logs/" + file.Name())
-			if err != nil {
-				f.Close()
+			if err := writeRedactedEvents(target, io.LimitReader(l.f, s.fileBytes+MaxMessage*8)); err != nil {
 				return err
-			}
-			scanErr := writeRedactedEvents(target, io.LimitReader(f, s.fileBytes+MaxMessage*8))
-			f.Close()
-			if scanErr != nil {
-				return scanErr
 			}
 		}
 		if len(guest) > 0 {
@@ -147,6 +171,10 @@ func ReexportWorkloadEntry(w io.Writer, name string, input io.Reader) error {
 		}
 		for _, field := range []*string{&meta.CreatedAt, &meta.AppVersion, &meta.OS, &meta.Arch, &meta.GoVersion, &meta.GuestCollection, &meta.SafetyCollection} {
 			*field = Redact(*field)
+		}
+		for i := range meta.LogsNotIncluded {
+			meta.LogsNotIncluded[i].Name = Redact(meta.LogsNotIncluded[i].Name)
+			meta.LogsNotIncluded[i].Reason = Redact(meta.LogsNotIncluded[i].Reason)
 		}
 		err = json.NewEncoder(w).Encode(meta)
 	case "safety/latest-report.json":
