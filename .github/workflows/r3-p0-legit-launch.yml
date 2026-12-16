@@ -1,0 +1,77 @@
+# Round 3, P0-1 R3-7-NOID (test branches only, never merged): the paths that
+# must stay open while the fix closes the bad one. A fix that passes the
+# no-identity reproduction by refusing every launch must fail these tests.
+#
+# Business code is not changed on these branches. Each branch is one product
+# commit with this test commit on top: test/r3-p0-legit-launch (5e531de),
+# test/r3-p0-legit-launch-<short sha> for every other product commit.
+#
+# New-task entry: ubuntu-24.04, windows-2022, windows-2025. New-terminal
+# entry: ubuntu-24.04 only (it needs a Unix stand-in ssh and PTY); on Windows
+# its subtests are reported as skipped, never as passed.
+# Each commit has its own concurrency group.
+name: R3 P0-1 legitimate launch tests (test only)
+on:
+  push:
+    branches: ['test/r3-p0-legit-launch*']
+permissions:
+  contents: read
+concurrency:
+  group: r3-p0-legit-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+jobs:
+  legit-launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Record the commits and platform under test
+        run: |
+          LOGS="$RUNNER_TEMP/r3-p0-legit"
+          echo "LOGS=$LOGS" >> "$GITHUB_ENV"
+          mkdir -p "$LOGS"
+          { echo "test commit=$(git rev-parse HEAD)"; echo "product commit (parent)=$(git rev-parse HEAD~1)"
+            git log --format='  %H %s' -3; echo "runner=${{ matrix.os }}"; uname -a; go version; } | tee "$LOGS/platform.txt"
+      # The embedded web UI is not needed for these tests.
+      - name: Placeholder for the embedded web UI
+        run: |
+          mkdir -p internal/workbench/web
+          [ -e internal/workbench/web/index.html ] || printf '<!doctype html><title>test stub</title>\n' > internal/workbench/web/index.html
+      - name: Legitimate launch paths (new task; new terminal on Linux)
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3P0Legit' -count=1 -v -timeout 15m 2>&1 | tee "$LOGS/legit.log"
+      - name: Same tests, 5 rounds (stability)
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3P0Legit' -count=5 -timeout 20m 2>&1 | tee "$LOGS/legit-repeat.log"
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          cat "$LOGS/platform.txt"
+          log="$LOGS/legit.log"
+          [ -f "$log" ] || { echo "no test log: the tests did not run"; exit 1; }
+          echo "--- per-case lines"
+          grep -E 'R3LEGIT|hint \(original text\)|message \(original text\)' "$log" | sed -E 's/^ +r3_p0_legit_launch_test.go:[0-9]+: //' || true
+          echo "--- subtests"
+          pass=$(grep -cE '^ +--- PASS: TestR3P0Legit[^ ]*/' "$log" || true)
+          fail=$(grep -cE '^ +--- FAIL: TestR3P0Legit[^ ]*/' "$log" || true)
+          skip=$(grep -cE '^ +--- SKIP: TestR3P0Legit[^ ]*/' "$log" || true)
+          echo "pass=$pass fail=$fail skip=$skip (skipped = not covered on this platform, not passed)"
+          grep -E '^ +--- (FAIL|SKIP): TestR3P0Legit' "$log" || true
+          if [ -f "$LOGS/legit-repeat.log" ]; then echo "--- 5 rounds"; grep -E '^(ok|FAIL|---)' "$LOGS/legit-repeat.log" | sort | uniq -c || true; fi
+          [ $((pass + fail)) -gt 0 ] || { echo "zero subtests ran"; exit 1; }
