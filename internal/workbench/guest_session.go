@@ -48,6 +48,19 @@ type guestSession struct {
 	conn    *guestSessionConn
 	retryAt time.Time
 	idle    *time.Timer
+	// opening is the connection being started. It is started outside mu:
+	// a login can take up to guestSessionStartup, and neither other callers
+	// nor close may wait for it while holding the lock.
+	opening *guestSessionOpen
+}
+
+// guestSessionOpen is one connection start shared by every caller that
+// arrives while it runs. done closes once conn and err are set.
+type guestSessionOpen struct {
+	done  chan struct{}
+	abort chan struct{}
+	conn  *guestSessionConn
+	err   error
 }
 
 type guestSessionConn struct {
@@ -110,7 +123,7 @@ func (c *guestSessionConn) receive(output *bufio.Reader, done func()) {
 
 // openGuestSession starts the server on the guest. The command's stdin and
 // stdout belong to the returned connection.
-func openGuestSession(parent context.Context, command func(context.Context) *exec.Cmd) (*guestSessionConn, error) {
+func openGuestSession(parent context.Context, abort <-chan struct{}, command func(context.Context) *exec.Cmd) (*guestSessionConn, error) {
 	ctx, cancel := context.WithCancel(parent)
 	cmd := command(ctx)
 	stdin, err := cmd.StdinPipe()
@@ -151,6 +164,8 @@ func openGuestSession(parent context.Context, command func(context.Context) *exe
 		err = errors.New("guest control session start timed out")
 	case <-ctx.Done():
 		err = ctx.Err()
+	case <-abort:
+		err = errGuestSessionEnded
 	}
 	if err != nil {
 		conn.close()
@@ -188,12 +203,28 @@ func (g *guestSession) runInput(ctx context.Context, lifetime context.Context, c
 			g.mu.Unlock()
 			return reply, false, errGuestSessionEnded
 		}
-		if conn, err = openGuestSession(lifetime, command); err != nil {
-			g.retryAt = time.Now().Add(guestSessionRetry)
-			g.mu.Unlock()
-			return reply, false, err
+		op := g.opening
+		if op == nil {
+			op = &guestSessionOpen{done: make(chan struct{}), abort: make(chan struct{})}
+			g.opening = op
+			go g.open(op, lifetime, command)
 		}
-		g.conn = conn
+		g.mu.Unlock()
+		select {
+		case <-op.done:
+		case <-ctx.Done():
+			// Nothing was sent; the start goes on for later callers.
+			return reply, false, ctx.Err()
+		}
+		if op.err != nil {
+			return reply, false, op.err
+		}
+		g.mu.Lock()
+		if conn = op.conn; g.conn != conn {
+			// Closed while this caller was waiting.
+			g.mu.Unlock()
+			return reply, false, errGuestSessionEnded
+		}
 	}
 	if g.idle != nil {
 		g.idle.Stop()
@@ -238,6 +269,26 @@ func (g *guestSession) runInput(ctx context.Context, lifetime context.Context, c
 		forget()
 		return reply, true, errGuestSessionEnded
 	}
+}
+
+// open starts op's connection and publishes it unless close ran meanwhile.
+func (g *guestSession) open(op *guestSessionOpen, lifetime context.Context, command func(context.Context) *exec.Cmd) {
+	conn, err := openGuestSession(lifetime, op.abort, command)
+	g.mu.Lock()
+	if g.opening == op {
+		g.opening = nil
+		if err != nil {
+			g.retryAt = time.Now().Add(guestSessionRetry)
+		} else {
+			g.conn = conn
+		}
+	} else if err == nil {
+		conn.close()
+		conn, err = nil, errGuestSessionEnded
+	}
+	op.conn, op.err = conn, err
+	g.mu.Unlock()
+	close(op.done)
 }
 
 // abandon closes a stalled connection and holds off reopening it, so the
@@ -287,6 +338,10 @@ func (g *guestSession) close() {
 	if g.conn != nil {
 		g.conn.close()
 		g.conn = nil
+	}
+	if g.opening != nil {
+		close(g.opening.abort)
+		g.opening = nil
 	}
 	g.retryAt = time.Time{}
 }
