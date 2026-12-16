@@ -423,6 +423,9 @@ def peer_cgroup_allowed(peer, own):
 class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     proc_root = '/proc'
+    # The guest broker always runs in a systemd unit with /proc mounted. There
+    # an unreadable own cgroup is a fault, not a platform without cgroups.
+    require_cgroup = False
 
     def verify_request(self, request, client_address):
         if hasattr(socket, 'SO_PEERCRED') and hasattr(os, 'geteuid'):
@@ -437,14 +440,19 @@ class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             if uid != expected:
                 return False
             # Without a readable cgroup for this broker (no /proc, or not
-            # Linux) only the UID check applies. Once the broker knows its own
-            # unit, a peer whose cgroup cannot be read is refused.
-            # The first readable answer is kept, so a later failed read (for
-            # example out of file descriptors) cannot drop the check.
+            # Linux) only the UID check applies, except in the guest broker,
+            # which then refuses every peer until its own unit can be read.
+            # Once the broker knows its own unit, a peer whose cgroup cannot be
+            # read is refused. The first readable answer is kept, so a later
+            # failed read (for example out of file descriptors) cannot drop
+            # the check.
             own = getattr(self, 'own_cgroup', None)
             if own is None:
                 own = self.own_cgroup = read_cgroup('self', self.proc_root)
-            if own is not None and not peer_cgroup_allowed(read_cgroup(pid, self.proc_root), own):
+            if own is None:
+                if self.require_cgroup:
+                    return False
+            elif not peer_cgroup_allowed(read_cgroup(pid, self.proc_root), own):
                 return False
         return super().verify_request(request, client_address)
 
@@ -875,6 +883,7 @@ def main():
     socket = runtime / 'files.sock'
     socket.unlink(missing_ok=True)
     server = FileServer(str(socket), Handler)
+    server.require_cgroup = True
     server.own_cgroup = read_cgroup('self')
     os.chmod(socket, 0o600)
     server.broker = broker
