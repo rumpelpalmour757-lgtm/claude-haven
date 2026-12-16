@@ -762,6 +762,8 @@ try {
             $user.Environment = $environment
             $user.Profile = $environment['USERPROFILE']
             Add-Redaction $user.Profile "<profile-$label>"
+            # TEMP can come back in the 8.3 short form (C:\Users\NAME-~1\...), which the long profile path does not cover.
+            if ($environment['TEMP'] -match '^(.+\\Users\\[^\\]+)') { Add-Redaction $Matches[1] "<profile-$label>" }
             Check ($user.Profile -and $user.Profile -ne $env:USERPROFILE) "Test account $label has its own profile folder"
             $groups = Invoke-AsUser $user (Join-Path $env:SystemRoot 'System32\whoami.exe') @('/user', '/groups', '/fo', 'csv', '/nh') -TimeoutSeconds 60 -Label 'whoami'
             Check ($groups.Output -match [regex]::Escape($user.Sid)) "Processes started for $label run as $label"
@@ -1129,7 +1131,11 @@ try {
     }
     # Each check sets its value only when it ran, so a failed check reads as unconfirmed, never as clean.
     $cleanup.processesLeft = @('unconfirmed')
-    Invoke-CleanupStep 'check processes left' { $cleanup.processesLeft = if ($sids.Count) { @((Get-OwnedProcesses $sids) | ForEach-Object { $_.Name }) } else { @() } }
+    Invoke-CleanupStep 'check processes left' {
+        # Assigned from a variable so an empty result stays an empty list and is not read as missing.
+        $found = if ($sids.Count) { @((Get-OwnedProcesses $sids) | ForEach-Object { $_.Name }) } else { @() }
+        $cleanup.processesLeft = @($found)
+    }
     $cleanup.certificateLeft = @('unconfirmed')
     Invoke-CleanupStep 'remove the temporary signer' {
         if ($certificate) {
