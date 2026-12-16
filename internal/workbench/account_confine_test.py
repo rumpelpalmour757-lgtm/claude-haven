@@ -5,10 +5,12 @@ starts the helper in a new user and mount namespace that maps the first 65536
 IDs to themselves, so file owners are real and nothing outside changes.
 """
 import ctypes
+import hashlib
 import os
 from pathlib import Path
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -150,6 +152,23 @@ class AccountConfineTest(unittest.TestCase):
         (opener / "open.sock").write_text("shared")
         os.chown(opener, SERVICE, OPEN_GROUP)
         os.chmod(opener, 0o2750)
+        # /tmp belongs to root and is open to all, as on the guest: the
+        # default Desktop's session bus, another account exit's upstream
+        # socket and client_runtime's folder with a launcher and another
+        # account's sign-in marker.
+        self.tmp = self.root / "tmp"
+        self.tmp.mkdir()
+        os.chmod(self.tmp, 0o1777)
+        (self.tmp / "dbus-Xq3wZ0aa").write_text("default desktop bus")
+        (self.tmp / ("socket-" + "f" * 24)).write_text("other exit")
+        self.runtime = self.tmp / ("runtime-" + hashlib.sha256(str(self.home).encode()).hexdigest()[:16])
+        self.runtime.mkdir()
+        os.chmod(self.runtime, 0o700)
+        (self.runtime / "launcher.py").write_text("shared launcher")
+        (self.runtime / self.marker(OTHER)).write_text("other sign-in")
+        self.chown_tree(self.runtime)
+        for name in ("dbus-Xq3wZ0aa", "socket-" + "f" * 24):
+            os.chown(self.tmp / name, USER, GROUP)
 
     def tearDown(self):
         subprocess.run(["chmod", "-R", "u+rwX", str(self.root)], check=False)
@@ -167,9 +186,14 @@ class AccountConfineTest(unittest.TestCase):
         for path in [top, *top.rglob("*")]:
             os.chown(path, USER, GROUP, follow_symlinks=False)
 
+    def marker(self, profile):
+        """client_runtime's sign-in marker of a profile's configuration."""
+        config = self.home / ".claude" if profile == "default" else self.accounts / profile / "config"
+        return "auth-" + hashlib.sha256(os.path.realpath(config).encode()).hexdigest()
+
     def args(self, profile=OWN, desktop=OWN_DESKTOP, account=OWN, group=ACCOUNT_GROUP):
         args = ["--uid", str(USER), "--gid", str(GROUP), "--group", str(group), "--account", account, "--profile", profile,
-                "--home", str(self.home), "--run", str(self.run_dir)]
+                "--home", str(self.home), "--run", str(self.run_dir), "--tmp", str(self.tmp)]
         return args + (["--desktop", desktop] if desktop else [])
 
     def as_user(self, script):
@@ -384,6 +408,83 @@ class AccountConfineTest(unittest.TestCase):
         # The namespace ended with the command; nothing of it keeps running.
         found = subprocess.run(["pgrep", "-f", f"touch {marker}"], capture_output=True, text=True).stdout
         self.assertEqual(found.strip(), "")
+
+    def test_the_shared_temporary_folder_is_hidden(self):
+        runtime = f"{self.tmp}/{self.runtime.name}"
+        out = self.run_user(
+            f'ls -A "{self.tmp}"; echo note > "{self.tmp}/own-note" && echo written; '
+            f'cat "{runtime}/launcher.py" 2>/dev/null || echo launcher-hidden; '
+            f'cat "{self.tmp}/dbus-Xq3wZ0aa" "{self.tmp}/socket-{"f" * 24}" 2>/dev/null || echo sockets-hidden')
+        self.assertEqual(out.split(), [self.runtime.name, "written", "launcher-hidden", "sockets-hidden"])
+        accounts = self.tmp / ".workbench-accounts"
+        self.assertEqual((accounts / OWN / "own-note").read_text(), "note\n")
+        self.assertFalse((self.tmp / "own-note").exists())
+        self.assertEqual((accounts.stat().st_uid, stat.S_IMODE(accounts.stat().st_mode)), (0, 0o711))
+        own = (accounts / OWN).stat()
+        self.assertEqual((own.st_uid, stat.S_IMODE(own.st_mode)), (USER, 0o700))
+        self.assertEqual((self.runtime / "launcher.py").read_text(), "shared launcher")
+
+    def test_the_controller_still_reads_the_accounts_sign_in_marker(self):
+        own, other = self.marker(OWN), self.marker(OTHER)
+        runtime = f"{self.tmp}/{self.runtime.name}"
+        out = self.run_user(
+            f'ls -A "{runtime}"; echo started > "{runtime}/{own}" && echo recorded; '
+            f'cat "{runtime}/{other}" 2>/dev/null || echo other-hidden')
+        self.assertEqual(out.split(), [own, "recorded", "other-hidden"])
+        # The controller reads the shared /tmp.
+        self.assertEqual((self.runtime / own).read_text(), "started\n")
+        self.assertEqual((self.runtime / other).read_text(), "other sign-in")
+        self.assertEqual((self.runtime / own).stat().st_uid, USER)
+
+    def test_the_default_login_keeps_its_own_sign_in_marker(self):
+        own = self.marker("default")
+        out = self.run_user(f'echo started > "{self.tmp}/{self.runtime.name}/{own}" && echo recorded', profile="default")
+        self.assertEqual(out.split(), ["recorded"])
+        self.assertEqual((self.runtime / own).read_text(), "started\n")
+
+    def test_an_accounts_commands_share_their_temporary_folder(self):
+        self.run_user(f'echo kept > "{self.tmp}/shared-note"')
+        self.assertEqual(self.run_user(f'cat "{self.tmp}/shared-note"').strip(), "kept")
+        out = self.run_user(f'ls -A "{self.tmp}"; cat "{self.tmp}/shared-note" 2>/dev/null || echo hidden',
+                            profile=OTHER, account=OTHER, desktop=OTHER_DESKTOP)
+        self.assertEqual(out.split(), [self.runtime.name, "hidden"])
+
+    def test_what_the_user_could_have_planted_in_tmp_is_refused(self):
+        # Each case starts again from a fresh setUp, so names are taken then.
+        def taken_folder():
+            accounts = self.tmp / ".workbench-accounts"
+            accounts.mkdir()
+            os.chown(accounts, USER, GROUP)
+
+        def linked_folder():
+            target = self.root / "elsewhere"
+            target.mkdir()
+            os.symlink(target, self.tmp / ".workbench-accounts")
+
+        def linked_marker():
+            marker = self.runtime / self.marker(OWN)
+            os.symlink(self.accounts / OTHER / "config/.credentials.json", marker)
+            os.chown(marker, USER, GROUP, follow_symlinks=False)
+
+        def hard_linked_marker():
+            (self.runtime / "copy").write_text("x")
+            os.chown(self.runtime / "copy", USER, GROUP)
+            os.link(self.runtime / "copy", self.runtime / self.marker(OWN))
+
+        def open_runtime():
+            os.chmod(self.runtime, 0o755)
+
+        def open_tmp():
+            os.chmod(self.tmp, 0o777)
+
+        for plant in (taken_folder, linked_folder, linked_marker, hard_linked_marker, open_runtime, open_tmp):
+            with self.subTest(plant.__name__):
+                plant()
+                code, out, err = confined(self.args(), self.as_user("echo ran"))
+                self.assertEqual((code, out), (1, ""), err)
+                self.assertIn("账号隔离未能建立", err)
+            self.tearDown()
+            self.setUp()
 
     def test_a_link_never_chooses_what_stays_visible(self):
         own = self.accounts / OWN

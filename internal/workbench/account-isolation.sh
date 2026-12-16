@@ -37,14 +37,17 @@ account_isolation_data_roots() {
 }
 
 # account_isolation_root_prepare ACCOUNT [RUN]
-# As root: the folder the exits' sockets live in, so that it can be covered,
-# and, for an account, its group and its own opener folder, as the
-# confinement of the account's commands makes them. Nothing for the opener
-# where this guest's browser service has no opener folder.
+# As root: the folders the exits' sockets and the account commands' own /tmp
+# folders live in, so that they can be covered, and, for an account, its
+# group and its own opener folder, as the confinement of the account's
+# commands makes them. Nothing for the opener where this guest's browser
+# service has no opener folder.
 account_isolation_root_prepare() {
   local account=$1 run=${2:-/run} owner group
   [[ -z $account || $account =~ ^[0-9a-f]{24}$ ]] || return 1
   sudo install -d -m 0755 "$run/account-routes"
+  # mkdir follows no link; whatever is found there is covered all the same.
+  sudo mkdir -m 0711 /tmp/.workbench-accounts 2>/dev/null || :
   [[ -n $account && -d $run/workbench-browser && ! -L $run/workbench-browser ]] || return 0
   owner=$(stat -c %u "$run/workbench-browser")
   group=$(stat -c %g "$run/workbench-browser")
@@ -81,6 +84,9 @@ account_isolation_properties() {
   # Each account's exit is a socket here; a Desktop on its own exit runs in
   # that exit's network namespace and needs none of them.
   echo "TemporaryFileSystem=$run/account-routes:ro"
+  # Each account's commands keep their temporary files, launchers and path
+  # aliases there. An account's own Desktop has a private /tmp anyway.
+  echo "InaccessiblePaths=-/tmp/.workbench-accounts"
 
   # Claude account data: only this Desktop's own profile stays.
   for data in $(account_isolation_data_roots); do

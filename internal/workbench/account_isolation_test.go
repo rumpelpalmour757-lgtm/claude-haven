@@ -124,7 +124,7 @@ func equalLines(t *testing.T, got, want []string) {
 func TestAccountDesktopKeepsOnlyItsOwnAccount(t *testing.T) {
 	g := newIsolationGuest(t)
 	head, secrets := g.common()
-	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro"}
+	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro", "InaccessiblePaths=-/tmp/.workbench-accounts"}
 	want = append(want, g.accountData(isolationOwn)...)
 	want = append(want,
 		"TemporaryFileSystem="+g.data+"/claude-shared/backups:ro",
@@ -155,7 +155,7 @@ func TestAccountDesktopPreparationMakesWhatItCovers(t *testing.T) {
 		}
 	}
 	head, secrets := g.common()
-	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro"}
+	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro", "InaccessiblePaths=-/tmp/.workbench-accounts"}
 	want = append(want, g.accountData(isolationOwn)...)
 	want = append(want,
 		"TemporaryFileSystem="+g.data+"/claude-accounts-removed:ro",
@@ -185,7 +185,7 @@ func TestDefaultDesktopKeepsTheAccountItIsBoundTo(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, secrets := g.common()
-	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro"}
+	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro", "InaccessiblePaths=-/tmp/.workbench-accounts"}
 	want = append(want, g.accountData("default")...)
 	want = append(want,
 		"TemporaryFileSystem="+g.data+"/claude-shared/backups:ro",
@@ -226,7 +226,7 @@ func TestApplicationDesktopKeepsNoAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, secrets := g.common()
-	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro"}
+	want := []string{head, "TemporaryFileSystem=" + g.run + "/account-routes:ro", "InaccessiblePaths=-/tmp/.workbench-accounts"}
 	want = append(want, g.accountData()...)
 	want = append(want,
 		"TemporaryFileSystem="+g.data+"/claude-shared/backups:ro",
@@ -305,20 +305,22 @@ func TestAccountOpenerFolderIsMadeForTheAccountsGroup(t *testing.T) {
 	}
 	group := "wbacct-" + isolationOwn
 	want := "install -d -m 0755 " + g.run + "/account-routes\n" +
+		"mkdir -m 0711 /tmp/.workbench-accounts\n" +
 		`sh -c getent group "$1" >/dev/null || groupadd --system "$1" >/dev/null 2>&1 || getent group "$1" >/dev/null sh ` + group + "\n" +
 		"install -d -m 2750 -o 1001 -g 1002 " + g.run + "/workbench-browser/accounts\n" +
 		"install -d -m 2750 -o 1001 -g " + group + " " + g.run + "/workbench-browser/accounts/" + isolationOwn + "\n"
 	if string(log) != want {
 		t.Fatalf("root steps\n got:\n%s\nwant:\n%s", log, want)
 	}
-	// Without an account only the exits' folder is made.
+	// Without an account only the folders of the exits and of the account
+	// commands' /tmp are made.
 	if err := os.Remove(g.sudoLog); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.bash(t, `account_isolation_root_prepare "$@"`, "", g.run); err != nil {
 		t.Fatal(err)
 	}
-	if log, _ := os.ReadFile(g.sudoLog); string(log) != "install -d -m 0755 "+g.run+"/account-routes\n" {
+	if log, _ := os.ReadFile(g.sudoLog); string(log) != "install -d -m 0755 "+g.run+"/account-routes\nmkdir -m 0711 /tmp/.workbench-accounts\n" {
 		t.Fatalf("without an account: %s", log)
 	}
 	if _, err := g.bash(t, `account_isolation_root_prepare "$@"`, "x;id", g.run); err == nil {
@@ -387,6 +389,7 @@ func TestAccountDesktopLauncherAppliesTheIsolation(t *testing.T) {
 	}
 	for _, want := range []string{
 		"--property=TemporaryFileSystem=/run/account-routes:ro",
+		"--property=InaccessiblePaths=-/tmp/.workbench-accounts",
 		"--property=TemporaryFileSystem=" + g.data + "/claude-accounts:ro",
 		"--property=BindPaths=" + g.data + "/claude-accounts/" + isolationOwn,
 		"--property=BindPaths=" + g.home + "/.local/share/desktop-profiles/" + isolationOwnDesktop,
@@ -449,6 +452,7 @@ func TestDefaultDesktopDropInCarriesTheIsolation(t *testing.T) {
 	got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 	for _, want := range []string{
 		"TemporaryFileSystem=/run/account-routes:ro",
+		"InaccessiblePaths=-/tmp/.workbench-accounts",
 		"TemporaryFileSystem=" + g.data + "/claude-accounts:ro",
 		"BindPaths=" + g.data + "/claude-accounts/default",
 		"TemporaryFileSystem=" + g.home + "/.local/share/desktop-profiles:ro",

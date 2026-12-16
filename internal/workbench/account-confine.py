@@ -21,6 +21,12 @@ an account's terminal, Claude CLI and jobs away from the others:
   takes.
 - A read-only marker, /run/account-confine/account, names the account for
   services that check who connects to them.
+- The account's own /tmp. The shared one holds the session buses of the
+  default and application Desktops (with their unlocked keyrings), each
+  account exit's upstream socket and every account's temporary files,
+  launchers and path aliases. Of it only the sign-in markers of the account's
+  own Claude configuration stay, which the controller reads to learn which
+  terminal started a sign-in.
 - A private PID namespace with its own /proc, so no process of another account
   (nor its environment, nor its mount view through /proc/<pid>/root) is
   visible. A small init forwards signals and reaps orphans; the namespace ends
@@ -32,13 +38,14 @@ through its descriptor. Anything unexpected stops the command; it never runs
 without the confinement.
 
 Usage: account-confine.py --uid N --gid N --group N --account ID --profile ID
-       [--desktop ID] [--home DIR] [--run DIR] -- command...
+       [--desktop ID] [--home DIR] [--run DIR] [--tmp DIR] -- command...
 
 --group is the account's own group (wbacct-<account>); the command starts
 with it among its supplementary groups.
 """
 import ctypes
 import errno
+import hashlib
 import os
 import pwd
 import re
@@ -240,6 +247,107 @@ def hide_home(confine, home, profile, desktop):
     # The editor's password opens a shell outside every account.
     for name in ("code-server.yaml", "browser-password", "desktop-password"):
         at_parent(confine, os.path.join(home, ".config/workbench", name), confine.mask_file)
+
+
+# The account folders in the shared /tmp, under a folder only root may change.
+TMP_ACCOUNTS = ".workbench-accounts"
+
+
+def config_paths(home, profile):
+    """Where the account's Claude configuration really is, as client_runtime
+    names its sign-in marker after it."""
+    if profile == "default":
+        return [os.path.realpath(os.path.join(home, ".claude"))]
+    share = os.path.join(home, ".local/share")
+    roots = [real for real in (resolved(os.path.join(share, name)) for name in ("workbench", "cage")) if real is not None]
+    found = []
+    for data in roots or [os.path.join(share, "workbench")]:
+        path = os.path.realpath(os.path.join(data, "claude-accounts", profile, "config"))
+        if path not in found:
+            found.append(path)
+    return found
+
+
+def root_folder(parent, name):
+    """parent/name, a folder of root that no one else may change."""
+    try:
+        os.mkdir(name, 0o711, dir_fd=parent)
+    except FileExistsError:
+        pass
+    fd = os.open(name, O_PATH | os.O_NOFOLLOW | os.O_DIRECTORY | os.O_CLOEXEC, dir_fd=parent)
+    info = os.fstat(fd)
+    if info.st_uid != 0 or info.st_mode & 0o022:
+        os.close(fd)
+        raise Refused(f"{name} does not belong to root alone")
+    return fd
+
+
+def user_file(confine, parent, name):
+    """parent/name, an empty file of the work user when it is missing."""
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+    except FileExistsError:
+        pass
+    else:
+        try:
+            os.fchown(fd, confine.uid, confine.gid)
+        finally:
+            os.close(fd)
+    fd = os.open(name, O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != confine.uid or info.st_nlink != 1:
+        os.close(fd)
+        raise Refused(f"{name} is not a file of the work user")
+    return fd
+
+
+def private_tmp(confine, tmp, home, account, configs):
+    """Give the command its account's own /tmp, shared by the account's
+    commands: tmp/.workbench-accounts/<account>."""
+    tmp_fd = open_owned(tmp, 0)
+    opened = []
+    try:
+        mode = os.fstat(tmp_fd).st_mode
+        if mode & 0o022 and not mode & stat.S_ISVTX:
+            raise Refused("the temporary folder is open to everyone but not sticky")
+        base = root_folder(tmp_fd, TMP_ACCOUNTS)
+        try:
+            confine.ensure(base, account)
+            own = open_dir(account, base, confine.uid)
+        finally:
+            os.close(base)
+        opened.append(own)
+        # client_runtime's folder, by the home folder it is named after. The
+        # account's commands get their own; only the sign-in markers of the
+        # account's own configuration are the shared ones.
+        runtime = "runtime-" + hashlib.sha256(home.encode()).hexdigest()[:16]
+        confine.ensure(tmp_fd, runtime)
+        shared = open_dir(runtime, tmp_fd, confine.uid)
+        opened.append(shared)
+        if os.fstat(shared).st_mode & 0o077:
+            raise Refused(f"{runtime} is open to others")
+        confine.ensure(own, runtime)
+        private = open_dir(runtime, own, confine.uid)
+        opened.append(private)
+        for config in configs:
+            name = "auth-" + hashlib.sha256(config.encode()).hexdigest()
+            source = user_file(confine, shared, name)
+            opened.append(source)
+            point = user_file(confine, private, name)
+            opened.append(point)
+            mount(f"/proc/self/fd/{source}", point, None, MS_BIND)
+        mount(f"/proc/self/fd/{own}", tmp_fd, None, MS_BIND | MS_REC)
+        # The new /tmp is reached by walking into the mount point again.
+        now = open_owned(tmp)
+        try:
+            if (os.fstat(now).st_dev, os.fstat(now).st_ino) != (os.fstat(own).st_dev, os.fstat(own).st_ino):
+                raise Refused("the temporary folder was replaced while it was hidden")
+        finally:
+            os.close(now)
+    finally:
+        os.close(tmp_fd)
+        for fd in opened:
+            os.close(fd)
 
 
 def bound_default_desktop(run_fd):
@@ -445,7 +553,7 @@ def parse(argv):
         if word == "--":
             command = argv
             break
-        if word not in ("--uid", "--gid", "--group", "--account", "--profile", "--desktop", "--home", "--run") or not argv:
+        if word not in ("--uid", "--gid", "--group", "--account", "--profile", "--desktop", "--home", "--run", "--tmp") or not argv:
             raise Refused(f"unknown option {word}")
         options[word[2:]] = argv.pop(0)
     if not command:
@@ -458,17 +566,19 @@ def parse(argv):
     if not ID.fullmatch(account) or not (profile == "default" or ID.fullmatch(profile)) or desktop and not ID.fullmatch(desktop):
         raise Refused("invalid account")
     home = options.get("home") or pwd.getpwuid(uid).pw_dir
-    run = options.get("run", "/run")
-    if not os.path.isabs(home) or not os.path.isabs(run):
+    run, tmp = options.get("run", "/run"), options.get("tmp", "/tmp")
+    if not all(os.path.isabs(path) for path in (home, run, tmp)):
         raise Refused("paths must be absolute")
-    return uid, gid, group, account, profile, desktop, home, run, command
+    return uid, gid, group, account, profile, desktop, home, run, tmp, command
 
 
 def main(argv):
     try:
-        uid, gid, group, account, profile, desktop, home, run, command = parse(list(argv))
+        uid, gid, group, account, profile, desktop, home, run, tmp, command = parse(list(argv))
         confine = Confinement(uid, gid)
+        configs = config_paths(home, profile)
         hide_home(confine, home, profile, desktop)
+        private_tmp(confine, tmp, home, account, configs)
         hide_run(confine, run, account, desktop, group)
     except (OSError, ValueError, KeyError, Refused) as error:
         print(f"账号隔离未能建立：{error}", file=sys.stderr)
