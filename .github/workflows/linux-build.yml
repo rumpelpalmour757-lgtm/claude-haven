@@ -237,3 +237,49 @@ jobs:
           package=$(find _output/compatibility -name 'Cage-*-linux-amd64.deb' -print -quit)
           test -n "$package"
           bash scripts/test-linux-install.sh "$package"
+
+  # The container checks above run with AppArmor relaxed on an Ubuntu 22.04
+  # host, so they cannot see Ubuntu 24.04's host policy: unconfined programs
+  # may not use unprivileged user namespaces, which WebKit's bubblewrap
+  # sandbox needs. Launch the same package's window on a real 24.04 runner.
+  ubuntu-24-04-window:
+    needs: debian
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: _output/ubuntu-24.04
+      - name: Install the Ubuntu 22.04-built package unchanged
+        run: |
+          # This check is only meaningful while the host restricts namespaces.
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          package=$(find _output/ubuntu-24.04 -name 'Cage-*-linux-amd64.deb' -print -quit)
+          test -n "$package"
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries > /dev/null
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xvfb xauth dbus dbus-x11
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y "$(realpath "$package")"
+          echo "AppArmor profiles for Cage:"
+          sudo grep -i cage /sys/kernel/security/apparmor/profiles || echo none
+      - name: Open the native window repeatedly as an ordinary user
+        run: |
+          # Each run starts the installed backend, signs in a fictional
+          # account and opens the WebKit window twice (seed, then verify).
+          # Three runs give six launches; any crash or signal fails the job.
+          for run in 1 2 3; do
+            echo "Window run $run"
+            xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- \
+              node desktop/linux/test-smoke.mjs /usr/lib/claude-cage/cage-desktop "$RUNNER_TEMP/ubuntu-24.04-window/run-$run.json"
+          done
