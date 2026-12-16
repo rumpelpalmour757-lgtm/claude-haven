@@ -232,6 +232,16 @@ def act(n, action, arg):
             write_json(out, {'ok': proc.returncode == 0, 'probe': json.loads(proc.stdout or b'{}')})
         except (OSError, ValueError, subprocess.TimeoutExpired) as error:
             write_json(out, {'ok': False, 'error': str(error)[:200]})
+    elif action == 'procprobe':
+        # R3-LF9-PROC: what this Desktop reaches of other accounts through /proc.
+        try:
+            proc = subprocess.run(['/usr/bin/python3', '-I', '/usr/local/lib/r3p0/procprobe.py', INSTANCE,
+                                   json.dumps(arg.get('ids', {}))],
+                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+            write_json(out, {'ok': proc.returncode == 0, 'probe': json.loads(proc.stdout or b'{}'),
+                             'stderr': proc.stderr.decode('utf-8', 'replace')[-300:]})
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            write_json(out, {'ok': False, 'error': str(error)[:200]})
     elif action == 'probe-others':
         report = {}
         for d in glob.glob('/run/desktop-*'):

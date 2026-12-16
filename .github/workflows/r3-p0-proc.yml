@@ -1,0 +1,68 @@
+name: R3-LF9-PROC /proc probe on real systemd (test only)
+on:
+  push:
+    branches: ['test/r3-p0-proc*']
+    paths:
+      - '.github/workflows/r3-p0-proc.yml'
+      - 'tests/r3-p0-compat/**'
+permissions:
+  contents: read
+concurrency:
+  group: r3-p0-proc-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  proc:
+    name: ${{ matrix.tier }} @ ${{ matrix.product }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Product commits under test. d3e6f7f is the pre-fix baseline.
+        product: [d3e6f7f5f0eb4d7831a836f415ed587068993f33]
+        # Real systemd only (coordinator 20:53 UTC): the emulation already showed it.
+        tier: [debian13-kvm]
+    runs-on: ${{ matrix.tier == 'debian13-kvm' && 'ubuntu-24.04' || 'ubuntu-22.04' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: test
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.product }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: product/go.mod
+          cache: false
+      - name: Dump the product's guest scripts and controller commands
+        run: |
+          test "$(git -C product rev-parse HEAD)" = "${{ matrix.product }}"
+          bash test/tests/r3-p0-compat/prepare.sh "$GITHUB_WORKSPACE/product" "$RUNNER_TEMP/r3p0/scripts"
+          git -C test rev-parse HEAD > "$RUNNER_TEMP/r3p0/scripts/test-commit.txt"
+          cp -r test/tests/r3-p0-compat/guest test/tests/r3-p0-compat/host test/tests/r3-p0-compat/ids.env "$RUNNER_TEMP/r3p0/"
+      - name: Debian 13 virtual machine (KVM)
+        if: matrix.tier == 'debian13-kvm'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
+          R3P0_ONLY=proc bash "$RUNNER_TEMP/r3p0/host/vm.sh" "$RUNNER_TEMP/r3p0" "$RUNNER_TEMP/r3p0/scripts" "$RUNNER_TEMP/r3p0-out"
+      - name: Results
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/r3p0-out" 2>/dev/null || { echo 'no results'; exit 1; }
+          cat results-*.txt 2>/dev/null | grep '^R3P0|' || :
+          for s in summary-*.json; do [ -f "$s" ] && cat "$s"; done
+          # Redacted journals of Desktop starts that failed (see start_why).
+          for j in journal-*.log; do [ -f "$j" ] && { echo "== $j"; cat "$j"; }; done
+          # Probe results: states and counts only, no secrets (procprobe.py).
+          for j in procprobe-*.json; do [ -f "$j" ] && { echo "== $j"; cat "$j"; echo; }; done
+          ! cat results-*.txt 2>/dev/null | grep -q '|FAIL|\||ERROR|'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r3p0-proc-${{ matrix.tier }}-${{ matrix.product }}
+          path: ${{ runner.temp }}/r3p0-out
+          if-no-files-found: warn

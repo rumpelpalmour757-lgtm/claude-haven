@@ -34,3 +34,14 @@ Persistent-profile Desktops (account browser, CDP); terminal links to the workbe
 
 ## Run
 Push to `test/r3-p0-compat*`; `.github/workflows/r3-p0-compat.yml` runs both tiers for each product commit in its matrix. Results: job log lines `R3P0|phase/case|status|detail`, `summary-<phase>.json`, artifact `r3p0-<tier>-<commit>`.
+
+## R3-LF9-PROC probe (proc phase, workflow r3-p0-proc.yml)
+
+One-off confirmation on real systemd (Debian 13 KVM VM), asked by the project
+coordinator on 2026-12-16 20:53 UTC. Only one ordering: b's Desktop and b's
+terminal first, then a's Desktop. `guest/procprobe.py` tries, from a's Desktop,
+a's terminal and b's Desktop, the four /proc routes the links test session
+found in emulation (runtime folder, fictional credential stand-in, session
+bus, environment). Controls: both Desktops pass the normal checks, and root
+sees the target processes (otherwise ERROR, never PASS). The cross-account
+lifecycle matrix is the links test session's and is not repeated here.

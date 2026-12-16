@@ -50,6 +50,7 @@ rm -rf "$deb"
 install -m 0755 "$K/guest/chromium-double.py" /usr/bin/chromium
 install -d -m 0755 /usr/local/lib/r3p0
 install -m 0644 "$K/guest/probe.py" /usr/local/lib/r3p0/probe.py
+install -m 0644 "$K/guest/procprobe.py" /usr/local/lib/r3p0/procprobe.py
 install -d -m 1777 /usr/local/lib/r3p0/flags
 # Fictional keyring keys, one per Desktop, as the controller keeps one per
 # instance. They go to the start command's stdin only.

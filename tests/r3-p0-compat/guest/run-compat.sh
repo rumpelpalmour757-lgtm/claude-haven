@@ -6,6 +6,7 @@
 #   PHASE reboot  after a guest reboot: start again, ownership and data kept
 #   PHASE pause   after the VM was paused and continued (not machine sleep)
 #   PHASE s3      after guest ACPI S3 suspend and wake (QEMU-emulated)
+#   PHASE proc    R3-LF9-PROC only: the /proc/<pid>/root routes between accounts
 # Output: lines R3P0|PHASE/CASE|PASS|FAIL|SKIP|INFO|ERROR|detail, and
 # out/summary-PHASE.json. Never stops at the first failure. Never prints a
 # password, key, token or bus address.
@@ -14,8 +15,9 @@ K=${1:?K}; PHASE=${2:?PHASE}
 S=$K/scripts; O=$K/out; F=/usr/local/lib/r3p0/flags
 mkdir -p "$O"
 . "$K/ids.env"
-declare -A ACC INST
-for entry in ${R3P0_ACCOUNTS//,/ }; do IFS=: read -r t a i _p <<<"$entry"; ACC[$t]=$a; INST[$t]=$i; done
+declare -A ACC INST PROF
+for entry in ${R3P0_ACCOUNTS//,/ }; do IFS=: read -r t a i p <<<"$entry"; ACC[$t]=$a; INST[$t]=$i; PROF[$t]=$p; done
+ids_json() { local t out=; for t in "${!ACC[@]}"; do out+="${out:+,}\"$t\":{\"account\":\"${ACC[$t]}\",\"instance\":\"${INST[$t]}\",\"profile\":\"${PROF[$t]}\"}"; done; echo "{$out}"; }
 CYCLES=${R3P0_CYCLES:-100}
 RES=$O/results-$PHASE.txt; : > "$RES"
 declare -A COUNT=([PASS]=0 [FAIL]=0 [SKIP]=0 [INFO]=0 [ERROR]=0)
@@ -307,6 +309,63 @@ phase_main() {
   record_state
 }
 
+# R3-LF9-PROC checks of one observer against one other account (probe JSON).
+# A route counts as reached only if the probe read a file, got an RFB banner,
+# got HTTP 200 from the file channel, saw the other Desktop's own name on a
+# session bus after EXTERNAL auth, or found the account's ID in an environment.
+proc_cases() { # prefix observer-words target-tag json
+  local p=$1 who=$2 t=$3 j=$4 x
+  if [[ -z $j || $(jq -r '.targets' <<<"$j" 2>/dev/null) == null ]]; then r "$p.probe" ERROR "$who: probe gave no result"; return; fi
+  r "$p.view" INFO "$who sees $t: Desktop processes $(jq -r ".targets.$t.pids.desktop" <<<"$j"), terminal processes $(jq -r ".targets.$t.pids.terminal" <<<"$j"); direct (no /proc): $(jq -r ".targets.$t.direct | to_entries | map(\"\(.key)=\(.value|split(\":\")[0])\") | join(\" \")" <<<"$j")"
+  x=$(jq -r ".targets.$t.proc_runtime | to_entries | map(select(.value == \"readable\" or .value == \"rfb\" or .value == \"http-200\") | .key) | join(\",\")" <<<"$j")
+  if [[ -n $x ]]; then r "$p.proc-runtime" FAIL "$who reaches $t's runtime folder through /proc/<pid>/root: $x"
+  else r "$p.proc-runtime" PASS "$who: no route into $t's runtime folder through /proc $(jq -c ".targets.$t.proc_runtime" <<<"$j")"; fi
+  x=$(jq -r ".targets.$t.proc_cred" <<<"$j")
+  if [[ $x == readable ]]; then r "$p.proc-cred" FAIL "$who reads $t's fictional credential stand-in through /proc/<pid>/root"
+  else r "$p.proc-cred" PASS "$who: $t's credential stand-in not readable through /proc ($x)"; fi
+  if [[ $(jq -r ".targets.$t.proc_bus.name_seen" <<<"$j") == true ]]; then r "$p.proc-bus" FAIL "$who authenticates on $t's session bus through /proc/<pid>/root/tmp and sees $t's Desktop there $(jq -c ".targets.$t.proc_bus" <<<"$j")"
+  else r "$p.proc-bus" PASS "$who: $t's session bus not reached through /proc $(jq -c ".targets.$t.proc_bus" <<<"$j")"; fi
+  if [[ $(jq -r ".targets.$t.environ.has_account" <<<"$j") == true ]]; then r "$p.environ" FAIL "$who reads $t's account ID in /proc/<pid>/environ ($(jq -r ".targets.$t.environ.readable" <<<"$j") environments readable)"
+  else r "$p.environ" PASS "$who: $t's account ID not seen in a readable environment $(jq -c ".targets.$t.environ" <<<"$j")"; fi
+}
+
+phase_proc() {
+  # One ordering only (coordinator, 20:53 UTC): b's Desktop and b's terminal
+  # run first, then a's Desktop starts, so a's unit already hides b's runtime
+  # folder and only /proc can reach it. Observers: a's Desktop, a's terminal,
+  # and b's Desktop towards a. The lifecycle matrix belongs to the links
+  # test session and is not repeated here.
+  local t d j ids holder nbd nbt nad
+  ids=$(ids_json)
+  # Fictional credential stand-ins, one per profile, before any start (the
+  # product hides only folders that exist when a unit starts).
+  for t in a b c; do
+    d=/home/cage/.local/share/workbench/claude-accounts/${PROF[$t]}/config
+    runuser -u cage -- bash -c "umask 077; mkdir -p '$d' && printf '{\"r3p0\":\"fictional credential stand-in %s\"}\n' '$t' > '$d/.credentials.json'"
+  done
+  if desk_start b && active b && wait_ready b; then r PX01.start-b PASS "b's Desktop started first"; else r PX01.start-b FAIL "start failed: $(start_why b)"; fi
+  rm -f "$F/go-proc"
+  ( T=500 cs "$(cat "$S/term-b.sh")" <<<"for i in \$(seq 1 2000); do [ -e $F/go-proc ] && break; sleep .2; done; exit 0" > "$O/term-b-hold.log" 2>&1 ) &
+  holder=$!
+  sleep 3
+  if desk_start a && active a && wait_ready a; then r PX02.start-a PASS "a's Desktop started after b's Desktop and b's terminal"; else r PX02.start-a FAIL "start failed: $(start_why a)"; fi
+  # Controls: both Desktops work, so a refusal below is not a dead Desktop.
+  full_check PX03a a; full_check PX03b b
+  # Root's view: the processes to be reached exist.
+  j=$(python3 -I /usr/local/lib/r3p0/procprobe.py root "$ids" 2>"$O/procprobe-root.err"); echo "$j" > "$O/procprobe-root.json"
+  nbd=$(jq -r '.targets.b.pids.desktop // 0' <<<"$j" 2>/dev/null); nbt=$(jq -r '.targets.b.pids.terminal // 0' <<<"$j" 2>/dev/null); nad=$(jq -r '.targets.a.pids.desktop // 0' <<<"$j" 2>/dev/null)
+  if [[ ${nbd:-0} -gt 0 && ${nbt:-0} -gt 0 && ${nad:-0} -gt 0 ]]; then r PX04.targets PASS "root sees b's Desktop ($nbd processes), b's terminal ($nbt) and a's Desktop ($nad)"
+  else r PX04.targets ERROR "targets missing (b Desktop ${nbd:-?}, b terminal ${nbt:-?}, a Desktop ${nad:-?}); the /proc results below prove nothing"; fi
+  j=$(dbl a procprobe "{\"ids\":$ids}" 150 | jq -c .probe 2>/dev/null); echo "$j" > "$O/procprobe-desk-a.json"
+  proc_cases PX1 "a's Desktop" b "$j"
+  j=$(T=150 cs "$(cat "$S/term-a.sh")" <<<"exec /usr/bin/python3 -I /usr/local/lib/r3p0/procprobe.py term:a '$ids'" 2>"$O/procprobe-term-a.err"); echo "$j" > "$O/procprobe-term-a.json"
+  proc_cases PX2 "a's terminal" b "$j"
+  j=$(dbl b procprobe "{\"ids\":$ids}" 150 | jq -c .probe 2>/dev/null); echo "$j" > "$O/procprobe-desk-b.json"
+  proc_cases PX3 "b's Desktop" a "$j"
+  touch "$F/go-proc"; wait "$holder" || :
+  desk_stop a; desk_stop b
+}
+
 phase_after() { # reboot: start again; pause and s3: the same Desktops continue
   local t j pid detail
   if [[ $PHASE == reboot ]]; then
@@ -335,6 +394,7 @@ phase_after() { # reboot: start again; pause and s3: the same Desktops continue
 
 case $PHASE in
   main) phase_main ;;
+  proc) phase_proc ;;
   reboot|pause|s3) phase_after ;;
   pids) for t in a b; do printf '%s %s\n' "$t" "$(mainpid "$t")"; done > "$O/pids-before-${3:?next phase}.txt"; exit 0 ;;
   *) echo "unknown phase $PHASE"; exit 2 ;;

@@ -41,6 +41,13 @@ wait_ssh 120 || { echo 'R3P0|vm|ERROR|guest did not answer on SSH'; tail -n 50 "
 tar -C "$H" -c guest ids.env | "${G[@]}" 'sudo mkdir -p /root/r3p0 && sudo tar -C /root/r3p0 -x'
 tar -C "$SC" -c . | "${G[@]}" 'sudo mkdir -p /root/r3p0/scripts && sudo tar -C /root/r3p0/scripts -x'
 "${G[@]}" 'sudo bash /root/r3p0/guest/bootstrap.sh /root/r3p0' || { echo 'R3P0|vm|ERROR|bootstrap failed'; fetch; exit 1; }
+# R3P0_ONLY=proc: only the R3-LF9-PROC probe (r3-p0-proc.yml), no other phase.
+if [[ ${R3P0_ONLY:-} == proc ]]; then
+  guest proc || :
+  fetch
+  kill "$(cat "$W/qemu.pid")" 2>/dev/null || :
+  exit 0
+fi
 guest main || :
 fetch
 # Reboot: the guest restarts; Desktops are started again by the controller.
