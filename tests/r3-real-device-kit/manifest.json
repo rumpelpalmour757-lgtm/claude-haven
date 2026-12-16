@@ -1,0 +1,4 @@
+{
+  "note": "Test packages the kit accepts without --expect-sha256. Each sha256 was computed in GitHub Actions from the CI run's own artifact and checked against that artifact's SHA256SUMS (job 'hashes' of the r3-real-device-kit-smoke workflow). Windows packages are built per runner, so the 2022 and 2025 builds differ. Matching is by sha256 only: file names are the same across commits.",
+  "packages": []
+}

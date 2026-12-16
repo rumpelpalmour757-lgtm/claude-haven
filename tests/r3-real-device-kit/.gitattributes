@@ -1,0 +1,2 @@
+# Keep every kit file byte-for-byte as committed, so SHA256SUMS matches on Windows checkouts too.
+* -text

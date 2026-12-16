@@ -1,0 +1,104 @@
+# Test branch only (test/r3-real-device-kit*): smoke run of the R3 real-device
+# kit itself on GitHub-hosted runners, with packages already built by the
+# project's CI runs below (commit and SHA-256 checked). It never builds, signs
+# or publishes. These are cloud machines: nothing here stands for a Windows 11
+# PC or a real Mac. Sleep is not run and every manual check is recorded as
+# "未测（云端无人值守）", never as a pass.
+name: R3 real-device kit smoke (test only)
+on:
+  push:
+    branches: ['test/r3-real-device-kit**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r3-kit-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CUR_RUN: '49860462078'
+  CUR_COMMIT: d3e6f7f5f0eb4d7831a836f415ed587068993f33
+  OLD_RUN: '49803459678'
+  OLD_COMMIT: 5e531deb10578b24c197db1633a593fdfacdf45e
+jobs:
+  hashes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: SHA-256 of every test package in both CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/h"
+          for pair in "$CUR_RUN:$CUR_COMMIT" "$OLD_RUN:$OLD_COMMIT"; do
+            run=${pair%%:*}; commit=${pair##*:}
+            for a in cage-windows-amd64-test-windows-2025 cage-windows-amd64-test-windows-2022 cage-macos-arm64-test cage-macos-amd64-test; do
+              node tests/r3-real-device-kit/ci/fetch-packages.mjs --run "$run" --commit "$commit" --artifact "$a" --out "$RUNNER_TEMP/dl" --json "$RUNNER_TEMP/h/$run-$a.json"
+              rm -rf "$RUNNER_TEMP/dl"
+            done
+          done
+          node -e '
+            const fs = require("fs"), dir = process.argv[1];
+            const platformOf = (a) => a.endsWith("windows-2025") ? "windows-amd64 (built on windows-2025)" : a.endsWith("windows-2022") ? "windows-amd64 (built on windows-2022)" : a.includes("arm64") ? "macos-arm64" : "macos-amd64";
+            const packages = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(fs.readFileSync(dir + "/" + f, "utf8"))).map((r) => ({ commit: r.commit, run: r.run, platform: platformOf(r.artifact), artifact: r.artifact, file: r.file, bytes: r.bytes, sha256: r.sha256, source: "GitHub Actions run " + process.env.GITHUB_RUN_ID + " job hashes; matches the artifact SHA256SUMS" }));
+            fs.writeFileSync(dir + "/manifest-candidate.json", JSON.stringify({ packages }, null, 2) + "\n");
+            for (const p of packages) console.log(p.commit.slice(0, 7), p.artifact, p.file, p.sha256);
+          ' "$RUNNER_TEMP/h"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r3-kit-manifest-candidate
+          path: ${{ runner.temp }}/h/*.json
+
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            artifact: cage-windows-amd64-test-windows-2025
+          - os: macos-15
+            artifact: cage-macos-arm64-test
+          - os: macos-15-intel
+            artifact: cage-macos-amd64-test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch both packages and check commit and SHA-256
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          node tests/r3-real-device-kit/ci/fetch-packages.mjs --run "$CUR_RUN" --commit "$CUR_COMMIT" --artifact "${{ matrix.artifact }}" --out "$RUNNER_TEMP/cur" --json "$RUNNER_TEMP/cur.json"
+          node tests/r3-real-device-kit/ci/fetch-packages.mjs --run "$OLD_RUN" --commit "$OLD_COMMIT" --artifact "${{ matrix.artifact }}" --out "$RUNNER_TEMP/old" --json "$RUNNER_TEMP/old.json"
+      - name: Run the kit (cloud smoke; not a real device)
+        shell: bash
+        run: |
+          set +e
+          j() { node -p "require(process.argv[1]).$2" "$1"; }
+          node tests/r3-real-device-kit/kit.mjs --cloud-smoke \
+            --package "$(j "$RUNNER_TEMP/cur.json" path)" --expect-sha256 "$(j "$RUNNER_TEMP/cur.json" sha256)" --commit "$CUR_COMMIT" \
+            --older-package "$(j "$RUNNER_TEMP/old.json" path)" --older-expect-sha256 "$(j "$RUNNER_TEMP/old.json" sha256)" --older-commit "$OLD_COMMIT" \
+            --switches 6 --gui-switches 3 --seed 20261216 --out "$RUNNER_TEMP/kit-out" --kit-commit "$GITHUB_SHA"
+          code=$?
+          echo "kit exit code $code"
+          if [ "$code" -eq 3 ]; then echo "::warning::kit finished INCOMPLETE: sleep and manual checks are not run in the cloud (expected)"; exit 0; fi
+          exit "$code"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r3-kit-smoke-${{ matrix.os }}
+          path: ${{ runner.temp }}/kit-out
+          if-no-files-found: warn
