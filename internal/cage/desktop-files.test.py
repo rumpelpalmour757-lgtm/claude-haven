@@ -184,10 +184,10 @@ class FileBrokerTests(unittest.TestCase):
             (root / pid / 'cgroup').write_text(text)
         return str(root)
 
-    def test_cgroup_parsing_prefers_systemd_hierarchy(self):
+    def test_cgroup_parsing_prefers_unified_hierarchy(self):
         root = self.fake_proc({
             '1': '0::/system.slice/desktop-a1.service\n',
-            '2': '12:pids:/system.slice\n1:name=systemd:/system.slice/desktop-b2.service\n0::/system.slice/desktop-b2.service\n',
+            '2': '12:pids:/system.slice\n1:name=systemd:/system.slice/moved.service\n0::/system.slice/desktop-b2.service\n',
             '3': '1:name=systemd:/user.slice/user-1000.slice/session-4.scope\n',
             '4': 'garbage\n',
         })
@@ -202,6 +202,9 @@ class FileBrokerTests(unittest.TestCase):
         allowed = files.peer_cgroup_allowed
         # This Desktop's own processes, including nested cgroups.
         self.assertTrue(allowed(own, own))
+        # The default Desktop under its older unit name is another Desktop.
+        self.assertFalse(allowed('/system.slice/cage-claude-desktop.service', own))
+        self.assertTrue(allowed('/system.slice/cage-claude-desktop.service/app', '/system.slice/cage-claude-desktop.service'))
         self.assertTrue(allowed(own + '/app', own))
         # The host controller's SSH session and an sshd without PAM sessions.
         self.assertTrue(allowed('/user.slice/user-1000.slice/session-7.scope', own))
@@ -238,10 +241,14 @@ class FileBrokerTests(unittest.TestCase):
         for pid, expected in [(200, True), (201, False), (202, True), (203, False), (204, False)]:
             peer.getsockopt.return_value = files.struct.pack('3i', pid, uid, 100)
             self.assertIs(server.verify_request(peer, None), expected, pid)
-        # Without a cgroup for the broker itself only the UID decides.
+        # Once the broker knows its unit, a later failed read keeps the check.
         server.proc_root = str(Path(self.temp.name) / 'no-proc')
         peer.getsockopt.return_value = files.struct.pack('3i', 201, uid, 100)
-        self.assertTrue(server.verify_request(peer, None))
+        self.assertFalse(server.verify_request(peer, None))
+        # A broker that never had a readable cgroup (not Linux) uses the UID only.
+        fresh = files.FileServer.__new__(files.FileServer)
+        fresh.proc_root = server.proc_root
+        self.assertTrue(fresh.verify_request(peer, None))
 
     @unittest.skipUnless(sys.platform == 'linux' and hasattr(socket, 'SO_PEERCRED'),
                          'requires Linux SO_PEERCRED')

@@ -379,8 +379,11 @@ class Handler(BaseHTTPRequestHandler):
 # move itself out of its root-owned unit cgroup. `systemd-run --user` from a
 # Desktop lands under the user's own manager (user@<uid>.service), which no
 # legitimate caller uses either. The host controller reaches the socket from
-# its SSH session, outside both, and stays accepted.
-_OTHER_DESKTOP = re.compile(r'(?:^|/)desktop-(?!operation\.service(?:/|$))[^/]+\.service(?:/|$)')
+# its SSH session, outside both, and stays accepted. This does not stop a
+# same-user process that can debug (ptrace) one of this Desktop's processes;
+# that needs a ptrace restriction or a separate user per Desktop.
+# cage-claude-desktop.service is the default Desktop's name on older guests.
+_OTHER_DESKTOP = re.compile(r'(?:^|/)(?:desktop-(?!operation\.service(?:/|$))[^/]+|cage-claude-desktop)\.service(?:/|$)')
 _USER_MANAGER = re.compile(r'(?:^|/)user@[0-9]+\.service(?:/|$)')
 
 
@@ -399,7 +402,8 @@ def read_cgroup(pid, proc_root='/proc'):
             unified = parts[2]
         elif parts[1] == 'name=systemd':
             legacy = parts[2]
-    return legacy or unified
+    # On a hybrid system the unified hierarchy is the stricter one to move in.
+    return unified or legacy
 
 
 def peer_cgroup_allowed(peer, own):
@@ -430,7 +434,11 @@ class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             # Without a readable cgroup for this broker (no /proc, or not
             # Linux) only the UID check applies. Once the broker knows its own
             # unit, a peer whose cgroup cannot be read is refused.
-            own = read_cgroup('self', self.proc_root)
+            # The first readable answer is kept, so a later failed read (for
+            # example out of file descriptors) cannot drop the check.
+            own = getattr(self, 'own_cgroup', None)
+            if own is None:
+                own = self.own_cgroup = read_cgroup('self', self.proc_root)
             if own is not None and not peer_cgroup_allowed(read_cgroup(pid, self.proc_root), own):
                 return False
         return super().verify_request(request, client_address)
@@ -862,6 +870,7 @@ def main():
     socket = runtime / 'files.sock'
     socket.unlink(missing_ok=True)
     server = FileServer(str(socket), Handler)
+    server.own_cgroup = read_cgroup('self')
     os.chmod(socket, 0o600)
     server.broker = broker
     server.portal = portal
