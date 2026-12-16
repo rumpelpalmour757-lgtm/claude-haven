@@ -217,11 +217,54 @@ func (l *Lima) Get(ctx context.Context, name string) (*Instance, error) {
 }
 
 func (l *Lima) inspect(ctx context.Context, name string) (*limatype.Instance, error) {
+	if home, err := dirnames.LimaDir(); err == nil {
+		unlock := rlockLimaInstanceDir(filepath.Join(home, name))
+		defer unlock()
+	}
+	return l.inspectUnlocked(ctx, name)
+}
+
+func (l *Lima) inspectUnlocked(ctx context.Context, name string) (*limatype.Instance, error) {
 	inst, err := store.Inspect(ctx, name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, name)
 	}
 	return inst, err
+}
+
+var limaInstanceLocks struct {
+	mu    sync.Mutex
+	locks map[string]*sync.RWMutex
+}
+
+func limaInstanceLock(dir string) *sync.RWMutex {
+	key := filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
+	}
+	limaInstanceLocks.mu.Lock()
+	defer limaInstanceLocks.mu.Unlock()
+	if limaInstanceLocks.locks == nil {
+		limaInstanceLocks.locks = map[string]*sync.RWMutex{}
+	}
+	mu := limaInstanceLocks.locks[key]
+	if mu == nil {
+		mu = &sync.RWMutex{}
+		limaInstanceLocks.locks[key] = mu
+	}
+	return mu
+}
+
+func lockLimaInstanceDir(dir string) func() {
+	mu := limaInstanceLock(dir)
+	mu.Lock()
+	return mu.Unlock
+}
+
+func rlockLimaInstanceDir(dir string) func() {
+	mu := limaInstanceLock(dir)
+	mu.RLock()
+	return mu.RUnlock
 }
 
 func fromLima(inst *limatype.Instance) *Instance {
@@ -604,6 +647,8 @@ func (l *Lima) SetGuestHostname(ctx context.Context, name, hostname string) erro
 }
 
 func editLimaConfig(ctx context.Context, inst *limatype.Instance, expression string) error {
+	unlock := lockLimaInstanceDir(inst.Dir)
+	defer unlock()
 	path := filepath.Join(inst.Dir, filenames.LimaYAML)
 	old, err := os.ReadFile(path)
 	if err != nil {
@@ -645,17 +690,21 @@ func editLimaConfig(ctx context.Context, inst *limatype.Instance, expression str
 	if err = f.Close(); err != nil {
 		return err
 	}
-	if err = os.Rename(tempPath, path); err != nil {
+	if err = replaceLimaFile(ctx, tempPath, path); err != nil {
 		return err
 	}
 	cleanup = false
-	return nil
+	return durable.SyncDir(inst.Dir)
 }
 
 // Edit applies s as `limactl edit` does: the same checks, and nothing is
 // written when one fails.
 func (l *Lima) Edit(ctx context.Context, name string, s Settings) error {
-	inst, err := l.inspect(ctx, name)
+	if home, err := dirnames.LimaDir(); err == nil {
+		unlock := lockLimaInstanceDir(filepath.Join(home, name))
+		defer unlock()
+	}
+	inst, err := l.inspectUnlocked(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -729,7 +778,7 @@ func (l *Lima) Edit(ctx context.Context, name string, s Settings) error {
 		err = os.Chmod(tmp, 0o644)
 	}
 	if err == nil {
-		err = os.Rename(tmp, path)
+		err = replaceLimaFile(ctx, tmp, path)
 	}
 	if err != nil {
 		os.Remove(tmp)
