@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/durable"
 )
 
 // Only the service process opens this store. Replace each record atomically before
@@ -80,12 +82,7 @@ func writeAtomic(name string, data []byte) error {
 	if err = os.Rename(f.Name(), name); err != nil {
 		return err
 	}
-	dir, err := os.Open(filepath.Dir(name))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return durable.SyncDir(filepath.Dir(name))
 }
 func (s *lessons) saveLocked(l lesson) error {
 	data, err := json.Marshal(l)

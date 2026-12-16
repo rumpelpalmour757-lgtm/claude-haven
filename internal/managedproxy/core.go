@@ -132,6 +132,7 @@ func Validate(ctx context.Context, profile string, s Store) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, core, "-t", "-d", dir, "-f", f.Name())
+	host.HideCommandWindow(cmd)
 	cmd.Env = coreEnvironment(dir)
 	output := diagnostics.New(profile).Stream("proxy-validation", "error")
 	defer output.Close()

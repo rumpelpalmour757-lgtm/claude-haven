@@ -147,5 +147,6 @@ func (a *localAccount) resetPasswordWithCleanup(code, password, trustedDevicesDi
 	clear(a.key)
 	a.key = nil
 	a.trustedSession = false
+	a.vaultLease = ""
 	return next, nil
 }

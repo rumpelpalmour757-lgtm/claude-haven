@@ -148,7 +148,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		s.clearBrowserVault(vaultLease)
 		s.cancelPendingAgentNative("账户状态已变更，请重新操作")
 	}
-	if action == "unlock" || action == "device-unlock" || action == "recovery-reset" {
+	if action == "unlock" || action == "device-unlock" {
 		s.refreshShellLoginWatch()
 		s.restartPluginsAfterUnlock()
 	}
