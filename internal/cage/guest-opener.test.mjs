@@ -164,3 +164,374 @@ test("links opened inside a routed account's network namespace use its own opene
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Which window a link reaches is decided in two places: guest-open.sh, which
+// works out the desktop the request came from, and the browser's open socket,
+// which maps a request to a window. These tests run both for real. The shell
+// script and each account's opener (taken from account-network.sh) run with
+// their fixed paths moved into a temporary directory, and the socket runs the
+// actual request handler from browser-agent.mjs, with openerRequestRoute from
+// browser-login.mjs where this version has it. Only the windows themselves
+// are recorded instead of opened.
+const workAccount = "b".repeat(24);
+const otherAccount = "a".repeat(24);
+const loginID = "c".repeat(24);
+const undetermined = "无法确认所属账户，请回到原桌面重试\n";
+
+async function openerHarness(t, { selfNamespace = true } = {}) {
+  const fs = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { spawn } = await import("node:child_process");
+  const http = await import("node:http");
+  const login = await import("./browser-login.mjs");
+  const root = fs.mkdtempSync(join(tmpdir(), "open-owner-"));
+  const socket = join(root, "open.sock");
+  const routes = join(root, "routes");
+  const netns = join(root, "netns");
+  const run = join(root, "run");
+  const selfFile = join(root, "self-ns");
+  const windows = [];
+  fs.mkdirSync(netns);
+  fs.mkdirSync(join(run, "desktop-session"), { recursive: true });
+  fs.writeFileSync(selfFile, "");
+
+  // The browser side: the real handler, recording each window it would open.
+  const agent = readFileSync(new URL("./browser-agent.mjs", import.meta.url), "utf8");
+  const start = agent.indexOf("const openServer = http.createServer(");
+  const end = agent.indexOf("if (existsSync(openSocketDir))", start);
+  assert.ok(start >= 0 && end > start);
+  let handle;
+  const state = {
+    Buffer, URL, ready: true, shuttingDown: false, openingTargets: 0,
+    http: { createServer(fn) { handle = fn; return {}; } },
+    isClaudeSignIn: login.isClaudeSignIn,
+    existsSync: path => path.startsWith("/run/netns/") && fs.existsSync(join(netns, path.slice("/run/netns/".length))),
+    randomUUID: () => "new-window",
+    mutate: fn => fn(),
+    loginBrowser: {
+      async open(id, url, _activate, options) {
+        windows.push({ window: options.external ? "account" : "login", url, login: id === "new-window" ? undefined : id,
+          route: options.route, account: options.account });
+        return { ok: true };
+      },
+      async finish(id) { windows.push({ window: "finish-login", login: id }); },
+    },
+    newTab: url => { windows.push({ window: "shared", url }); return { ok: true }; },
+    broadcastState: () => windows.push({ window: "desktop-focus" }),
+    events: new Set([{ write: () => windows.push({ window: "desktop-update" }) }]),
+  };
+  if (typeof login.openerRequestRoute === "function") state.openerRequestRoute = login.openerRequestRoute;
+  vm.runInNewContext(agent.slice(start, end), state);
+  const server = http.createServer((req, res) => handle(req, res));
+  await new Promise(resolve => server.listen(socket, resolve));
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const source = readFileSync(new URL("./guest-open.sh", import.meta.url), "utf8")
+    .replaceAll("/usr/local/lib/account-routes/", routes + "/")
+    .replaceAll("/run/workbench-browser/open.sock", socket)
+    .replaceAll("/run/netns/", netns + "/")
+    .replaceAll("/run/desktop-", run + "/desktop-")
+    .replaceAll("/usr/bin/gio", join(root, "gio"))
+    .replaceAll("/usr/bin/node", process.execPath)
+    .replaceAll("/proc/self/ns/net", selfNamespace ? selfFile : join(root, "unreadable-ns"));
+  const script = join(root, "guest-open.sh");
+  fs.writeFileSync(script, source);
+  fs.writeFileSync(join(root, "xdg-open"), `#!/bin/sh\nexec /bin/sh '${script}' "$@"\n`);
+  fs.chmodSync(join(root, "xdg-open"), 0o755);
+  fs.writeFileSync(join(root, "gio"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${join(root, "gio.log")}'\n`);
+  fs.chmodSync(join(root, "gio"), 0o755);
+
+  // Each account's opener is the one account-network.sh installs, with one
+  // line added that records how it was called.
+  const network = readFileSync(new URL("../workbench/account-network.sh", import.meta.url), "utf8");
+  const template = network.slice(network.indexOf("<<'OPEN'\n") + "<<'OPEN'\n".length, network.indexOf("\nOPEN\n") + 1)
+    .replace("set -euo pipefail\n", "set -euo pipefail\nprintf '%s\\n' \"$*\" >>\"$0.calls\"\n")
+    .replaceAll("/usr/local/bin/xdg-open", join(root, "xdg-open"))
+    .replaceAll("/run/workbench-browser/open.sock", socket);
+  assert.match(template, /^#!\/bin\/bash\n/);
+  for (const id of [workAccount, otherAccount]) {
+    fs.mkdirSync(join(routes, id), { recursive: true });
+    fs.writeFileSync(join(routes, id, "open"), template);
+    fs.chmodSync(join(routes, id, "open"), 0o755);
+  }
+
+  const read = path => fs.existsSync(path) ? fs.readFileSync(path, "utf8").split("\n").filter(Boolean) : [];
+  return {
+    windows,
+    // Put this process in an account's namespace, or leave every one.
+    inside(...ids) {
+      for (const name of fs.readdirSync(netns)) fs.rmSync(join(netns, name), { force: true });
+      for (const id of [workAccount, otherAccount]) {
+        if (ids.includes(id)) fs.linkSync(selfFile, join(netns, `net-${id}`));
+        else fs.writeFileSync(join(netns, `net-${id}`), "");
+      }
+    },
+    noNamespaces() { for (const name of fs.readdirSync(netns)) fs.rmSync(join(netns, name), { force: true }); },
+    brokenNamespace(id) { fs.rmSync(join(netns, `net-${id}`), { force: true }); fs.symlinkSync(join(root, "gone"), join(netns, `net-${id}`)); },
+    // The account marker of the ordinary desktop, as desktop_registry.go writes it.
+    scope(text) {
+      const path = join(run, "desktop-session", "account-scope");
+      fs.rmSync(path, { recursive: true, force: true });
+      if (text === "directory") fs.mkdirSync(path);
+      else if (text !== undefined) fs.writeFileSync(path, text);
+    },
+    desktopSession: join(run, "desktop-session"),
+    profile(name) {
+      fs.mkdirSync(join(run, `desktop-${name}`), { recursive: true });
+      return { HOME: join(root, ".local/share/desktop-profiles", name, "home"), XDG_RUNTIME_DIR: join(run, `desktop-${name}`) };
+    },
+    opener: id => read(join(routes, id, "open.calls")),
+    gio: () => read(join(root, "gio.log")),
+    open(args, env = {}, input = "") {
+      return new Promise((resolve, reject) => {
+        const child = spawn("/bin/sh", [script, ...args], { env, timeout: 10000 });
+        let stderr = "";
+        child.stderr.on("data", chunk => { stderr += chunk; });
+        child.on("error", reject);
+        child.on("close", status => resolve({ status, stderr }));
+        child.stdin.end(input);
+      });
+    },
+  };
+}
+
+function assertStopped(h, result, url) {
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stderr, undetermined);
+  assert.ok(!result.stderr.includes(url));
+  assert.deepEqual(h.windows, [], "nothing may open");
+  assert.deepEqual(h.opener(workAccount), []);
+  assert.deepEqual(h.opener(otherAccount), []);
+  assert.deepEqual(h.gio(), []);
+}
+
+function assertWorkWindow(h, result, url, account = workAccount) {
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "account", url, login: undefined, route: account, account }]);
+  const other = account === workAccount ? otherAccount : workAccount;
+  assert.deepEqual(h.opener(account), [`--account-id ${account} --stdin`]);
+  assert.deepEqual(h.opener(other), []);
+}
+
+test("a work desktop's link opens once in its own account window", async t => {
+  const h = await openerHarness(t);
+  h.inside(workAccount);
+  const url = "https://example.invalid/work?q=fictional";
+  assertWorkWindow(h, await h.open([url]), url);
+});
+
+test("a login left in the environment does not move a work desktop's link", async t => {
+  const h = await openerHarness(t);
+  h.inside(workAccount);
+  const url = "https://example.invalid/after-login";
+  assertWorkWindow(h, await h.open([url], { LOGIN_ID: loginID }), url);
+});
+
+test("the ordinary desktop's account marker does not move a work desktop's link", async t => {
+  for (const marker of [`${workAccount} shared x y\n`, `${otherAccount} shared x y\n`, `${otherAccount} node x y\n`, `${otherAccount} dedicated x y\n`]) {
+    const h = await openerHarness(t);
+    h.inside(workAccount);
+    h.scope(marker);
+    const url = "https://example.invalid/marker";
+    assertWorkWindow(h, await h.open([url], { XDG_RUNTIME_DIR: h.desktopSession }), url);
+  }
+});
+
+test("a login and a desktop marker left together do not move a work desktop's link", async t => {
+  const h = await openerHarness(t);
+  h.inside(workAccount);
+  h.scope(`${otherAccount} shared x y\n`);
+  const url = "https://example.invalid/both";
+  assertWorkWindow(h, await h.open([url], { LOGIN_ID: loginID, XDG_RUNTIME_DIR: h.desktopSession }), url);
+});
+
+test("a work desktop whose identity cannot be read opens nothing", async t => {
+  const url = "https://example.invalid/unknown?q=fictional";
+  // This process's own namespace cannot be read while account namespaces exist.
+  let h = await openerHarness(t, { selfNamespace: false });
+  h.inside(workAccount);
+  assertStopped(h, await h.open([url]), url);
+  h = await openerHarness(t, { selfNamespace: false });
+  h.inside(workAccount);
+  assertStopped(h, await h.open([url], { LOGIN_ID: loginID }), url);
+  // One account's namespace entry cannot be read.
+  h = await openerHarness(t);
+  h.inside();
+  h.brokenNamespace(workAccount);
+  assertStopped(h, await h.open([url]), url);
+  // The ordinary desktop's marker cannot be read or names no account.
+  for (const marker of ["directory", "not-an-account shared x y\n", `${workAccount} unknown x y\n`]) {
+    h = await openerHarness(t);
+    h.inside();
+    h.scope(marker);
+    assertStopped(h, await h.open([url], { XDG_RUNTIME_DIR: h.desktopSession }), url);
+  }
+});
+
+test("two accounts that both match open nothing, in either order", async t => {
+  const url = "https://example.invalid/both-match";
+  for (const env of [{}, { LOGIN_ID: loginID }]) {
+    const h = await openerHarness(t);
+    h.inside(workAccount, otherAccount);
+    assertStopped(h, await h.open([url], env), url);
+  }
+  // A single match decides wherever it falls in the listing.
+  for (const id of [otherAccount, workAccount]) {
+    const h = await openerHarness(t);
+    h.inside(id);
+    assertWorkWindow(h, await h.open([url]), url, id);
+  }
+});
+
+test("ownership that contradicts itself opens nothing", async t => {
+  const url = "https://example.invalid/contradiction";
+  // The kernel says one account, the caller another.
+  let h = await openerHarness(t);
+  h.inside(workAccount);
+  assertStopped(h, await h.open(["--account-id", otherAccount, url]), url);
+  // A handoff that names another account's route.
+  h = await openerHarness(t);
+  h.inside(workAccount);
+  assertStopped(h, await h.open(["--route-id", otherAccount, "--stdin"], {}, url), url);
+  // A route and an account that disagree.
+  h = await openerHarness(t);
+  h.inside(workAccount);
+  assertStopped(h, await h.open(["--route-id", workAccount, "--account-id", otherAccount, "--stdin"], {}, url), url);
+  // A route handoff from outside every account namespace while the
+  // browser socket is present, where the real handoff never runs.
+  h = await openerHarness(t);
+  h.inside();
+  assertStopped(h, await h.open(["--route-id", workAccount, "--stdin"], {}, url), url);
+  // The ordinary desktop says it runs in an account's namespace, but it does
+  // not, or says it is on the shared network for an account with its own exit.
+  for (const marker of [`${workAccount} node x y\n`, `${workAccount} shared x y\n`]) {
+    h = await openerHarness(t);
+    h.inside();
+    h.scope(marker);
+    assertStopped(h, await h.open([url], { XDG_RUNTIME_DIR: h.desktopSession }), url);
+  }
+  // A caller outside every account namespace names an account with its own exit.
+  h = await openerHarness(t);
+  h.inside();
+  assertStopped(h, await h.open(["--account-id", workAccount, url]), url);
+});
+
+test("the ordinary desktop keeps opening links in the shared browser", async t => {
+  const url = "https://example.invalid/main";
+  let h = await openerHarness(t);
+  h.inside();
+  let result = await h.open([url]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "shared", url }]);
+  assert.deepEqual([h.opener(workAccount), h.opener(otherAccount)], [[], []]);
+  // No account namespaces at all, as on a guest without routed accounts or a
+  // host without /proc: nothing to belong to, so nothing to confirm.
+  h = await openerHarness(t, { selfNamespace: false });
+  h.noNamespaces();
+  result = await h.open([url]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "shared", url }]);
+  // Assigned to an account on the shared network, which has no exit of its own.
+  h = await openerHarness(t);
+  h.noNamespaces();
+  h.scope(`${workAccount} shared x y\n`);
+  result = await h.open([url], { XDG_RUNTIME_DIR: h.desktopSession });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(h.windows.length, 1);
+  assert.equal(h.windows[0].url, url);
+  assert.equal(h.windows[0].route, undefined);
+  // A login started on the ordinary desktop before an update.
+  h = await openerHarness(t);
+  h.inside();
+  const signIn = "https://claude.ai/oauth/authorize?state=fictional";
+  result = await h.open([signIn], { LOGIN_ID: loginID });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "login", url: signIn, login: loginID, route: undefined, account: undefined }]);
+});
+
+test("independent desktops open links with their own handlers", async t => {
+  const url = "https://example.invalid/profile";
+  for (const env of [{}, { LOGIN_ID: loginID }]) {
+    const h = await openerHarness(t);
+    h.inside(workAccount);
+    const result = await h.open([url], { ...h.profile("second"), ...env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(h.gio(), [`open ${url}`]);
+    assert.deepEqual(h.windows, []);
+    assert.deepEqual([h.opener(workAccount), h.opener(otherAccount)], [[], []]);
+  }
+  // Another desktop's runtime directory cannot vouch for this one.
+  const h = await openerHarness(t);
+  h.inside();
+  const { HOME } = h.profile("second");
+  const { XDG_RUNTIME_DIR } = h.profile("first");
+  assertStopped(h, await h.open([url], { HOME, XDG_RUNTIME_DIR }), url);
+});
+
+test("sign-in links and their completion stay with the account that started them", async t => {
+  const signIn = "https://claude.ai/oauth/authorize?state=fictional";
+  // The login launcher in claude-account.py names the account and the login.
+  let h = await openerHarness(t);
+  h.inside(workAccount);
+  let result = await h.open(["--account-id", workAccount, "--login-id", loginID, signIn]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "login", url: signIn, login: loginID, route: workAccount, account: workAccount }]);
+  assert.deepEqual(h.opener(workAccount), [`--account-id ${workAccount} --login-id ${loginID} --stdin`]);
+  // Without the account, the namespace still keeps the login on its exit.
+  h = await openerHarness(t);
+  h.inside(workAccount);
+  result = await h.open(["--login-id", loginID, signIn]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "login", url: signIn, login: loginID, route: workAccount, account: workAccount }]);
+  // The account's opener finishes the login through the same route.
+  h = await openerHarness(t);
+  h.inside(workAccount);
+  result = await h.open(["--route-id", workAccount, "--account-id", workAccount, "--login-id", loginID, "--finish-login"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "finish-login", login: loginID }]);
+  // A login on the ordinary desktop uses the shared sign-in window.
+  h = await openerHarness(t);
+  h.inside();
+  result = await h.open(["--login-id", loginID, signIn]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "login", url: signIn, login: loginID, route: undefined, account: undefined }]);
+});
+
+test("a blank page opens once and never takes an account's route", async t => {
+  for (const ids of [[], [workAccount]]) {
+    const h = await openerHarness(t);
+    h.inside(...ids);
+    const result = await h.open(["about:blank"], { LOGIN_ID: loginID });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(h.windows, [{ window: "shared", url: "about:blank" }]);
+    assert.deepEqual([h.opener(workAccount), h.opener(otherAccount)], [[], []]);
+  }
+});
+
+test("documentation links follow the desktop they came from", async t => {
+  const update = "https://code.claude.com/docs/desktop-linux#update";
+  const docs = "https://code.claude.com/docs/en/overview";
+  // The update button on the ordinary desktop signals the in-app updater
+  // and never sends the link anywhere.
+  let h = await openerHarness(t);
+  h.inside();
+  let result = await h.open([update], { XDG_RUNTIME_DIR: h.desktopSession });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "desktop-update" }]);
+  // Any other documentation page opens like any other link.
+  h = await openerHarness(t);
+  h.inside();
+  result = await h.open([docs], { XDG_RUNTIME_DIR: h.desktopSession });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "shared", url: docs }]);
+  // In a work desktop both go through that account, once.
+  for (const url of [docs, update]) {
+    h = await openerHarness(t);
+    h.inside(workAccount);
+    assertWorkWindow(h, await h.open([url], { LOGIN_ID: loginID }), url);
+  }
+});
