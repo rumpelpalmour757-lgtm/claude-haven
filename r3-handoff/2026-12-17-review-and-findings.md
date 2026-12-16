@@ -5,16 +5,17 @@
 - 第一部分是用户转来的独立复核反馈，原样照录。第二部分是 Duet 各测试会话的新发现，按优先级排列，每项都以原测试报告为准。
 - 所有发现都是云端模拟或云端虚拟机上的结果。Windows 11 双用户、Apple 芯片 Mac、Intel Mac 真机和整机休眠一律未测，下文不再逐项重复这句话。
 - **第二次提交（v2）写于 2026-12-17 02:30（台北时间）**：补进 c40aae8 复测、#7 三个种子、S6、性能复验的新结果，加“分工更正”一节，总表同步更新；原“待补”两项已换成正式内容。第一部分没有改动。
+- **第三次提交（v3）写于 2026-12-17 02:44（台北时间）**：补进 #5、#14 兼容测试的 R3-514-F5、R3-514-F6（负责方 Code）；按统筹的确认更新“分工更正”；R3-LF-9、R3-LF-10 加上 d3e6f7f 的复测结果。第一部分没有改动。
 - 修复建议都是测试方读代码后的推测，**未经验证**，请 Code 自行判断。修好后请回传完整提交号、草稿 PR 和测试包 SHA-256，Duet 用同一套用例复测；新提交出现后旧结论不沿用。
 
 ## 总表
 
-状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交出；“v2 新交”指本文件第二次提交新加的；“撤回”指已确认是测试误判，不用处理。状态里的“复测”都是 Duet 在云端模拟上的结果，不是真机。负责方以下文“分工更正”为准：“修复线程”指本项目的线程“让 nativecage 能正式使用”，“Code”指用户的 Code 会话“Haven VM 第三轮修复验证”。
+状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交出；“v2 新交”指本文件第二次提交新加的；“v3 新交”指第三次提交新加的；“撤回”指已确认是测试误判，不用处理。状态里的“复测”都是 Duet 在云端模拟上的结果，不是真机。负责方以下文“分工更正”为准：“修复线程”指本项目的线程“让 nativecage 能正式使用”，“Code”指用户的 Code 会话“Haven VM 第三轮修复验证”。
 
 | 编号 | 优先级 | 一句话 | 负责方 | 状态 |
 |---|---|---|---|---|
 | R3-U24-1 | P0 | Ubuntu 24.04 上 Linux 桌面窗口每次启动都以 SIGTRAP 退出 | Code | 新交；v2 原因已核实 |
-| R3-LF-9 | P0 | c40aae8：桌面比别的账户终端晚启动时，它的运行文件夹（密码文件、会话总线）别的账户终端能读能连 | 修复线程 | v2 新交（重大问题） |
+| R3-LF-9 | P0 | c40aae8：桌面比别的账户终端晚启动时，它的运行文件夹（密码文件、会话总线）别的账户终端能读能连 | 修复线程 | v2 新交（重大问题）；v3 复测 d3e6f7f 仍在 |
 | R3-LF-1 | P0 | 旧虚拟机（没有 open.sock）里，共用终端用 `--route-id A` 能打开账户 A 的窗口 | 修复线程 | 已交；复测 8b503ff、c40aae8 已修好 |
 | R3-LF-2 | P0 | 账户 B 的出口终端能列出桌面 A 的文件请求并把文件送进桌面 A | 修复线程 | 已交；复测 8b503ff 仍能投进 1 个，c40aae8 已修好 |
 | R3-LOG-1 | P1 | 8bf07d9：跨日或已写满的 events.jsonl 被占用时，占用期间的新日志全部丢失 | 修复线程 | 新交；v2 补三平台验收（能启动通过、不漏记失败、能恢复通过） |
@@ -33,6 +34,8 @@
 | R3-514-S6 | P2（安装升级） | #5、#14：更新助手读到 READY 后应用不回话，390 秒后仍不退出，留下本次备份 | Code | v2 正式内容（原“待补”） |
 | R3-514-H1 | P2（测试问题） | 自带更新测试 test-windows-update-flow.ps1 两处读输出没有时限，助手不回话时一直卡住 | Code | v2 新交 |
 | R3-514-X3 | 观察项 | A 的安装程序占着全局安装锁时，B 装到自己的新目录直接返回 2 | Code 或 GPT 判断 | v2 新交 |
+| R3-514-F5 | P2（安装升级、回滚） | 更新到 0.1.8 后启动失败、自动回滚到 0.1.7，Windows 卸载项的 DisplayVersion 仍是 0.1.8 | Code | v3 新交 |
+| R3-514-F6 | P3（观察项） | App 运行时静默卸载被正确拒绝，但诊断文件停在 running，不写原因 | Code | v3 新交 |
 | R3-LOG-4 | P2 | 8bf07d9：日志被锁时 macOS 和 Ubuntu 导出诊断包整体失败 | 修复线程 | v2 新交 |
 | R3-LOG-2 | P2 | cleanup_test.go 第 108 行在 Info() 出错时直接判通过 | 修复线程 | 新交 |
 | R3-LOG-3 | P2 | 被占用的过期日志超过上限时，程序先删掉最新的活动日志，删了也降不到上限 | 修复线程 | 新交 |
@@ -42,7 +45,7 @@
 | R3-LF-4 | P2 | CI 没有工作流运行 guest-opener.test.mjs 和 desktop-files.test.py | Code（它自己分支的 CI） | 已交；修复线程的 c40aae8 已接入 |
 | R3-LF-7 | P2 | 新虚拟机里被拦下的链接只返回 node 原始堆栈，没有中文提示 | 修复线程 | 新交；复测 c40aae8 仍在 |
 | R3-LF-8 | P2（仅记录） | #8 修复后零宽字符等不可见字符仍能做文件名 | Code（待定） | 新交 |
-| R3-LF-10 | P2（测试问题） | c40aae8 的 TestSharedNetworkAccountCommandIsConfined 把用法说明里的 `--desktop` 当成参数，CI linux/debian 因此失败 | 修复线程 | v2 新交 |
+| R3-LF-10 | P2（测试问题） | c40aae8 的 TestSharedNetworkAccountCommandIsConfined 把用法说明里的 `--desktop` 当成参数，CI linux/debian 因此失败 | 修复线程 | v2 新交；v3 复测 d3e6f7f 已改好这项测试 |
 | R3-PERF-W2 | 撤回 | Windows 关掉第二个窗口后剩一个 ncage.exe | 无 | 撤回：测试误判 |
 
 优先级按用户定的口径：P0 是账户隔离、数据安全、启动闪退；P1 是休眠唤醒、后台任务连续性、运行稳定性；P2 是安装升级、回滚、资源占用和提示文字。R3-913 系列在原报告里标为“中”或“低”，这里分别暂列 P1、P2；R3-913-9 涉及账户隔离，请负责方评估是否按 P0 处理。R3-7-SEEDS 按 #7 测试会话的判断列 P1（R3-7b 是 P1 级状态错误）。
@@ -52,8 +55,8 @@
 Code 会话读了 v1 后指出负责方写错了，用户在 Code 会话里确认了更正（本节据项目统筹转述）。v1 里“Code 在 claude/r3-account-isolation 推了……”等说法不对，以本节为准。
 
 - claude/r3-account-isolation、claude/r3-startup-stability、claude/r3-account-network、claude/r3-resume-recovery 四个分支不是 Code 会话“Haven VM 第三轮修复验证”做的，是本项目的修复线程“让 nativecage 能正式使用”做的。
-- 修复线程负责：R3-LF-1、LF-2、LF-3、LF-5、LF-6、LF-7，R3-LOG-1、LOG-2、LOG-3，F-N1、F-N2、F-N3，R3-RLY-1。v2 新加的 R3-LF-9、LF-10、LOG-4、RLY-2 按所在分支暂归修复线程，统筹会再确认。
-- Code 会话负责：#7（含 R3-7-SEEDS 和 R3-7d），#9、#13 的 R3-913-7 和 913-8，#5、#14（含 R3-514-S6、H1、X3），R3-U24-1 Ubuntu 24.04 闪退（在 claude/r3-ubuntu2404-launch 上修），R3-LF-4 中与它自己分支相关的 CI 接入；R3-LF-8 待定。
+- 修复线程负责：R3-LF-1、LF-2、LF-3、LF-5、LF-6、LF-7，R3-LOG-1、LOG-2、LOG-3，F-N1、F-N2、F-N3，R3-RLY-1。v2 新加的 R3-LF-9、LF-10、LOG-4、RLY-2 也归修复线程，统筹已确认。
+- Code 会话负责：#7（含 R3-7-SEEDS 和 R3-7d），#9、#13 的 R3-913-7 和 913-8，#5、#14（含 R3-514-S6、H1、X3，v3 新加的 F5、F6），R3-U24-1 Ubuntu 24.04 闪退（在 claude/r3-ubuntu2404-launch 上修），R3-LF-4 中与它自己分支相关的 CI 接入；R3-LF-8 待定。
 - R3-913-9、913-10、913-11 归 Gemini 的 PR #19 和反重力的 PR #20。
 - Code 会话另推了 files.sock 的备选修复 claude/r3-files-owner 9e7af798d82623719d08dbb7fd7f542a9df8f9b2，只覆盖 files.sock，不覆盖会话总线、VNC 和 X 授权，不建 PR，以 claude/r3-account-isolation 为主。Duet 没有测这个备选分支。
 - Duet 测上面四个分支的结果交给项目统筹，由统筹转给修复线程。
@@ -168,6 +171,7 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **推断影响（未验证）**：linux-account-desktop.sh 第 257 到 278 行里，真桌面的这个文件夹（RuntimeDirectoryMode=0700，所有账户都是同一系统用户 cage）放着 X 授权文件、桌面密码、VNC 密码和 VNC 连接口（`-rfbunixpath`，`-rfbunixmode 0600`，同一系统用户可连）。所以别的账户终端可能看到并操作 A 的桌面。
 - **测试分支和提交号**：test/r3-links-files-duet a93099b806d4aff39a3bc6e3113f82d3dc604074，`tests/r3-links-files/run-files-terminal-v2.sh`。
 - **修复建议（未验证）**：1. 把桌面运行文件夹放到由 root 建立、只有本账户组能进的上层目录下，让后来出现的文件夹天然进不去；或者 2. 让 VNC 连接口和总线像文件通道一样，核对连接方的账户标记。Code 的 files.sock 备选（claude/r3-files-owner）不覆盖这一项。
+- **d3e6f7f 复测（v3）**：claude/r3-account-isolation d3e6f7f5f0eb4d7831a836f415ed587068993f33 只改了 internal/workbench/account_confine_test.go（R3-LF-10）。同一套测试（test/r3-links-files-duet a93099b806d4aff39a3bc6e3113f82d3dc604074）结果和 c40aae8 逐行相同：晚启动桌面的运行文件夹仍能读密码文件替身、连总线替身。这一项仍未修。
 - **未测项**：真虚拟机、真 systemd 单元、真 VNC 服务、X 授权文件能否直接用来连显示。
 
 ### P1
@@ -371,6 +375,32 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **请 Code 或 GPT 判断**：是否接受。如果接受，建议给 B 一句中文提示，说明要等另一个账户的安装结束（未验证）。
 - **测试分支和提交号**：同 R3-514-S6。
 
+#### R3-514-F5 回滚后 Windows 卸载项的版本号还是新版（v3 新交）
+
+- **版本**：5e531deb10578b24c197db1633a593fdfacdf45e 和对照 8c552b1a10fd3d20bd894a5322255b8cd3133def 都有。
+- **环境**：云端 GitHub 托管 windows-2022、windows-2025；每次新建两个专用标准测试用户 A、B（随机名，跑完删除），隔离测试目录，虚构数据。安装包是测试脚本现场打包、临时证书签名的测试安装包 0.1.7 和 0.1.8，不是产品安装包。
+- **最短复现**：标准用户把测试安装包 0.1.7 装到隔离目录 → App 自己更新到 0.1.8，0.1.8 启动确认失败（测试 App 的 startup-failure 模式）→ 自动回滚到 0.1.7 → 读 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage` 的 DisplayVersion。
+- **预期与实际**：预期 0.1.7，和实际装的程序一致。实际是 0.1.8。回滚本身是对的：程序文件已回到 0.1.7，0.1.7 能用 A 自己的资料正常冷启动、正常关闭、不留进程；安装位置、卸载命令、快捷方式、PATH、资料、旧备份都对，只有版本号错。场景 C8（A 的 App 运行时手动装 0.1.8）安装程序正确拒绝，返回 2（application_file_in_use），A 的安装和资料没变，失败的仍是“登记版本号应为 0.1.7”这一条，是沿袭 C7 留下的错值，C8 本身没有新问题。之后 C9 手动装 0.1.8 会重新写对。
+- **证据摘要**：兼容测试 14 个场景（安装、升级、卸载、回滚四条路径），两个版本乘两种系统共四个任务，结果完全相同：每个任务通过 12、失败 2（C7、C8）、跳过 0。B 每一步后都核对过，窗口、App、后台任务、个人文件、安装登记、快捷方式、PATH 和旧备份都没变，心跳全程连续。没有资料丢失，不涉及其他账户。四个任务的临时用户都已删除。日志：5e531de windows-2022 https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49872033321/job/153684528583 ；windows-2025 https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49872033321/job/153684528767 ；8c552b1 运行 49872038880（作业 153684551357、153684551742，同样失败）。证据在测试报告 C7 的“settings after the rollback”。
+- **位置（代码核对，推断）**：DisplayVersion 只由 packaging/windows/Cage.nsi 第 739 行在安装时写入；更新安装程序装 0.1.8 时写成 0.1.8，回滚只恢复文件，desktop/windows 下没有恢复这项登记的代码。
+- **影响**：Windows“已安装的应用”里显示的版本和实际不符；按这项登记判断版本的外部工具（企业软件清单、winget 等）会读错。产品代码里没有读这项的地方。
+- **请 Code 确认**：回滚是否应把这项登记恢复成回滚前的值。
+- **测试分支和提交号**：5e531de 用 test/r3-pr5-pr14-compat-5e531de，测试提交 42ef2cc77d7f6d7d6c2fbd08c4e76998c22e5d45；8c552b1 用 test/r3-pr5-pr14-compat-8c552b1，测试提交 8a85c0f13212e5b45d2036fc1a3793b8e9a83560。两条分支的测试文件完全相同，只加测试文件。上面两次运行用的就是这两个测试提交；两条分支后来又有新提交，结论只对这两个提交成立。第 1 轮（运行 49870274094、49870281002）被测试脚本自身挡住（读设置的命令行超长、误判 B 有变化），已只改测试代码修好，判定标准不变。
+- **修复建议（未验证）**：回滚时把 DisplayVersion 一并恢复成回滚前的值，或者回滚完成后按恢复后的程序版本重写这项登记。
+- **未测项**：Windows 11 真机；真实产品安装包；回滚后直接卸载、回滚后再更新（#5、#14 测试会话正在补测）；从 0.1.7 之前的版本升级、跨多个版本升级（测试安装包只有 0.1.7、0.1.8 两个版本）。
+
+#### R3-514-F6 App 运行时静默卸载被拒，诊断文件不写原因（v3 新交，观察项 P3）
+
+- **版本**：同 R3-514-F5，两个版本都有。
+- **环境**：同 R3-514-F5，兼容测试场景 C3。
+- **最短复现**：A 的 App 运行中 → `Uninstall.exe /S /DIAGNOSTICS=<文件>` → 等卸载进程全部退出 → 读诊断文件。
+- **预期与实际**：拒绝本身是对的：安装和资料都没变，App 继续运行，卸载进程已退出，所以 C3 判为通过。但诊断文件停在 status=running、phase=checking_stopped_processes，helperExit 为空。对照：安装程序遇到同样情况会写 status=failed、helperExit=application_file_in_use。四个任务都一样。
+- **位置（代码核对，推断）**：Cage.nsi 的 un.onInit 里，CheckStopped 设好 HelperExit 后直接 Abort，没有先调用 un.WriteInstallDiagnostic（身份不符那一支有调用）。
+- **影响**：自动化或支持人员拿到的诊断看起来像卸载卡在半路，分不清是被拒还是崩溃。卸载程序会从临时目录重新启动自己，启动器的返回码一直是 0，诊断文件是唯一能看出结果的地方。
+- **测试分支和提交号**：同 R3-514-F5。
+- **修复建议（未验证）**：Abort 之前先调用 un.WriteInstallDiagnostic，写 status=failed 和 helperExit=application_file_in_use，和安装程序一致。
+- **未测项**：Windows 11 真机；真实产品安装包。
+
 #### R3-LOG-4 8bf07d9：日志被锁时 macOS 和 Ubuntu 导出诊断包整体失败（v2 新交）
 
 - **版本**：claude/r3-startup-stability 8bf07d91ae7cff825bdfbc40a717944bf9bdb7af。
@@ -463,6 +493,7 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **现象**：account_confine_test.go 第 94 行报“an account without its own Desktop kept a Desktop folder”。测试在整条命令文本里找 `--desktop`，而命令里内嵌了 account-confine.py 全文，其中第 41 行用法说明写着 `[--desktop ID]`。实际传给帮助程序的参数只有 `--account <id> --profile default`，没有 `--desktop`。程序行为正确，是测试判错。
 - **证据摘要**：CI 运行 49857905016 的 linux/debian 作业 153635720426 失败在“Linux executable tests as an ordinary user”这一步，失败的正是这一项。Duet 按名称筛选跑的其余 Go 测试都通过。
 - **修复建议（未验证）**：只检查传给帮助程序的参数列表，不在整条命令文本里搜字符串。
+- **d3e6f7f 复测（v3）**：d3e6f7f5f0eb4d7831a836f415ed587068993f33 改成只检查 `exec python3 -I -c "$account_confine" ` 和 ` -- ` 之间的帮助程序参数。隔离副本里这项通过；CI 运行 49860462078 的 linux/debian 通过，写这段时 macos-intel/checks 还在跑。这一项判为已改好，只改了测试。
 - **未测项**：无。
 
 #### R3-PERF-W2 Windows 关掉第二个窗口后剩一个 ncage.exe（撤回）
