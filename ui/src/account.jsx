@@ -984,6 +984,7 @@ function AccountDeviceSettings({ onOpenPassword, passwordDisabled, recoveryDisab
       <div className="settings-row">
         <div className="settings-row-copy">
           <strong>{tr("账户密码")}</strong>
+          {account.trusted_local && <small>{tr("本机工作区还没有恢复密钥。换电脑、重装系统或重置系统账户后将无法打开，建议设置密码并保存恢复密钥。")}</small>}
         </div>
         <div className="settings-row-control">
           <button type="button" className="quiet-button" disabled={passwordDisabled} onClick={onOpenPassword}>
