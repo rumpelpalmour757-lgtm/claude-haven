@@ -170,7 +170,8 @@ function New-PrivateFolder([string]$Path, [string[]]$Sids, [string[]]$ReadSids =
     }
     $directory = [IO.DirectoryInfo]::new($Path)
     if ($directory.Exists) { throw "Refusing to reuse an existing folder: $Path" }
-    $directory.Create($security)
+    # DirectoryInfo.Create(DirectorySecurity) is an extension method in .NET.
+    [IO.FileSystemAclExtensions]::Create($directory, $security)
 }
 
 # --- Test accounts and their processes ----------------------------------------
@@ -184,7 +185,11 @@ function New-TestUser([string]$Label) {
     $entry.Invoke('SetPassword', @($plain))
     $entry.Properties['Description'].Value = 'Temporary R3 two-account update test account'
     $entry.CommitChanges()
-    $entry.Properties['UserFlags'].Value = [int]$entry.Properties['UserFlags'].Value -bor 0x10040
+    $entry.RefreshCache(@('UserFlags'))
+    $flags = [int]$entry.Properties['UserFlags'].Value
+    if (($flags -band 0x200) -eq 0) { $flags = $flags -bor 0x201 }
+    # Password never expires and cannot be changed by the account.
+    $entry.Properties['UserFlags'].Value = $flags -bor 0x10040
     $entry.CommitChanges()
     $sid = [Security.Principal.NTAccount]::new($env:COMPUTERNAME, $name).Translate([Security.Principal.SecurityIdentifier]).Value
     $usersGroup = ([Security.Principal.SecurityIdentifier]::new('S-1-5-32-545').Translate([Security.Principal.NTAccount]).Value -split '\\')[-1]
@@ -616,6 +621,7 @@ function Invoke-AppUpdate($Workspace, [string]$Mode) {
     Check ($parent.Process.WaitForExit(180000)) 'The App handed the installation to its helper' -Hard
     Check ($parent.Process.ExitCode -eq 0) "The App's updater committed the installation (exit $($parent.Process.ExitCode))"
     $finished = Wait-Json (Join-Path $profile 'helper-finished.json') 240
+    $null = Wait-Json (Join-Path $Workspace.Updates 'last-result.json') 60
     $result = Get-LastResult $Workspace
     Note 'lastResult' $result
     Note 'helperExit' $finished.exit
@@ -638,6 +644,8 @@ function Invoke-AppUpdate($Workspace, [string]$Mode) {
     $backups = Get-Backups $Workspace
     Check ($backups.Count -eq 1) "Only the earlier backup is left in A's updates folder ($($backups.Count) found)"
     Check (![IO.File]::Exists($Workspace.Target + '.cage-installation.json')) 'No recovery receipt was left behind'
+    $restoreTrees = @([IO.Directory]::GetDirectories($Workspace.Base, '*.restore-*'))
+    Check ($restoreTrees.Count -eq 0) "No rollback tree was left beside the installation ($($restoreTrees.Count))"
     if ($Mode -eq 'startup-failure') {
         $rollback = Wait-Json (Join-Path $profile 'handoff-0.1.7.json') 60
         Check ($rollback.stop -and $rollback.executable.StartsWith((Join-Path $Workspace.Updates 'previous-'), [StringComparison]::OrdinalIgnoreCase)) 'Rollback stopped the environment through the backed-up original backend'
@@ -1119,8 +1127,9 @@ try {
         }
     }
     $cleanup.testRootLeft = [IO.Directory]::Exists($script:Root)
-    $cleanupClean = !$cleanup.testRootLeft -and !@($cleanup.profilesLeft).Count -and !@($cleanup.accountsLeft).Count -and
-        !@($cleanup.processesLeft).Count -and !@($cleanup.compilerFoldersLeft).Count -and !@($cleanup.certificateLeft).Count
+    $leftCount = { param($Value) if ($null -eq $Value) { 0 } else { @($Value | Where-Object { $null -ne $_ }).Count } }
+    $cleanupClean = !$cleanup.testRootLeft -and (& $leftCount $cleanup.profilesLeft) -eq 0 -and (& $leftCount $cleanup.accountsLeft) -eq 0 -and
+        (& $leftCount $cleanup.processesLeft) -eq 0 -and (& $leftCount $cleanup.compilerFoldersLeft) -eq 0 -and (& $leftCount $cleanup.certificateLeft) -eq 0
     $cleanup.clean = $cleanupClean
     if (!$cleanupClean) { $exitCode = 1 }
 
