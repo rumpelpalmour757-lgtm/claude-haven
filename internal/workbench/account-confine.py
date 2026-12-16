@@ -7,7 +7,9 @@ an account's terminal, Claude CLI and jobs away from the others:
 
 - Claude account data: of claude-accounts and claude-shared/backups only this
   account's profile (and the common backups) stay; removed profiles, other
-  desktops' profiles and archived default Desktop data are hidden.
+  desktops' profiles and archived default Desktop data are hidden. These
+  folders are made first when missing, so data that moves in later is hidden
+  too.
 - The default login's credentials and the default Desktop's data under the
   home folder, and the workbench secrets of the editor and browser services.
 - Other desktops' runtime folders (sockets, passwords, display keys).
@@ -151,6 +153,19 @@ class Confinement:
             for source in kept.values():
                 os.close(source)
 
+    def ensure(self, parent, name):
+        """Make parent/name, a folder of the work user, when it is missing.
+
+        A folder made after the command starts would not be covered, so
+        those that other accounts' data may later move into are made first."""
+        if lookup(parent, name) is not None:
+            return
+        try:
+            os.mkdir(name, 0o700, dir_fd=parent)
+        except FileExistsError:
+            return
+        os.chown(name, self.uid, self.gid, dir_fd=parent, follow_symlinks=False)
+
     def mask_file(self, parent, name):
         info = lookup(parent, name)
         if info is None:
@@ -184,6 +199,19 @@ def at_parent(confine, path, action, **options):
         os.close(parent)
 
 
+def make_folders(confine, top, relative):
+    """Make each missing folder of top/relative; top must exist."""
+    fd = open_owned(top, confine.uid)
+    try:
+        for part in relative.split("/"):
+            confine.ensure(fd, part)
+            child = open_dir(part, fd, confine.uid)
+            os.close(fd)
+            fd = child
+    finally:
+        os.close(fd)
+
+
 def hide_home(confine, home, profile, desktop):
     share = os.path.join(home, ".local/share")
     # Data of earlier versions keeps its former name until an update moves it;
@@ -195,10 +223,14 @@ def hide_home(confine, home, profile, desktop):
             roots.append(real)
     own_backups = (profile, "common", "runtime-memory")
     for data in roots:
+        for relative in ("claude-accounts", "claude-accounts-removed", "desktop-archives", "claude-shared/backups"):
+            make_folders(confine, data, relative)
         at_parent(confine, os.path.join(data, "claude-accounts"), confine.blank, keep=(profile,), create=(profile,))
         at_parent(confine, os.path.join(data, "claude-accounts-removed"), confine.blank)
         at_parent(confine, os.path.join(data, "desktop-archives"), confine.blank)
         at_parent(confine, os.path.join(data, "claude-shared/backups"), confine.blank, keep=own_backups, create=own_backups)
+    if roots:
+        make_folders(confine, share, "desktop-profiles")
     at_parent(confine, os.path.join(share, "desktop-profiles"), confine.blank, keep=(desktop,) if desktop else ())
     # The default Desktop's Electron profile and keyring.
     for relative in (".local/share/Claude", ".local/share/keyrings", ".config/Claude", ".cache/Claude"):

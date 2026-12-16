@@ -193,6 +193,36 @@ class AccountConfineTest(unittest.TestCase):
         out = self.run_user(f'ls "{self.accounts}" "{former}/claude-accounts"')
         self.assertEqual(sorted(set(out.split()) - {f"{self.accounts}:", f"{former}/claude-accounts:"}), [OWN])
 
+    def test_data_folders_made_later_stay_hidden(self):
+        # Another account's removal or archive may be the first to make these
+        # folders while the command runs; they are made before it starts.
+        for name in ("claude-accounts-removed", "desktop-archives", "claude-shared"):
+            shutil.rmtree(self.data / name)
+        shutil.rmtree(self.home / ".local/share/desktop-profiles")
+        go = self.root / "go"
+        process = confined(self.args(), self.as_user(
+            f'echo ready; while [ ! -e "{go}" ]; do sleep 0.05; done; '
+            f'for f in "{self.data}/claude-accounts-removed/{OTHER}/config/.credentials.json" '
+            f'"{self.data}/desktop-archives/default-y/config.json" '
+            f'"{self.data}/claude-shared/backups/{OTHER}/claude.json" '
+            f'"{self.home}/.local/share/desktop-profiles/{OTHER_DESKTOP}/home/Cookies"; '
+            'do test -e "$f" && echo "visible $f"; done; echo checked'), wait=False)
+        try:
+            self.assertEqual(process.stdout.readline(), "ready\n")
+            self.write(f"claude-accounts-removed/{OTHER}/config/.credentials.json", "removed-token")
+            self.write("desktop-archives/default-y/config.json", "archived")
+            self.write(f"claude-shared/backups/{OTHER}/claude.json", "other-backup")
+            self.write_home(f".local/share/desktop-profiles/{OTHER_DESKTOP}/home/Cookies", "other-cookies")
+            go.write_text("")
+            out, err = process.communicate(timeout=15)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+        self.assertEqual((process.returncode, out), (0, "checked\n"), err)
+        for name in ("claude-accounts-removed", "desktop-archives", "claude-shared/backups"):
+            self.assertEqual((self.data / name).stat().st_uid, USER)
+
     def test_other_desktops_runtime_folders_are_hidden(self):
         out = self.run_user(
             f'cat "{self.run_dir}/desktop-{OTHER_DESKTOP}/password" 2>/dev/null || echo other-hidden; '
