@@ -386,7 +386,8 @@ class Handler(BaseHTTPRequestHandler):
 # its SSH session, outside both, and stays accepted. This does not stop a
 # same-user process that can debug (ptrace) one of this Desktop's processes;
 # that needs a ptrace restriction or a separate user per Desktop.
-# cage-claude-desktop.service is the default Desktop's name on older guests.
+# The second name is the default Desktop's unit on guests set up before
+# guest profiles; it must be refused as well.
 _OTHER_DESKTOP = re.compile(r'(?:^|/)(?:desktop-(?!operation\.service(?:/|$))[^/]+|cage-claude-desktop)\.service(?:/|$)')
 _USER_MANAGER = re.compile(r'(?:^|/)user@[0-9]+\.service(?:/|$)')
 
