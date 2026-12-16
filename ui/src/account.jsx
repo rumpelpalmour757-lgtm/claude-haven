@@ -27,6 +27,7 @@ import { TokenUsagePanel } from "./token-usage.jsx";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { LanguageSettings } from "./language-settings";
+import { lockAccount } from "./account-lock.mjs";
 
 const AccountContext = createContext(null);
 export const useAccount = () => useContext(AccountContext);
@@ -88,6 +89,21 @@ export function AccountProvider({ children }) {
         setDeviceNotice("");
         await refresh().catch(() => {});
       }
+    }
+    if (action === "lock" || action === "suspend") {
+      // A status read started before or during the lock must not show the
+      // old workspace again; a read started after it decides.
+      ++sequence.current;
+      return lockAccount({
+        cover: () => setAccount((value) => value && { ...value, unlocked: false }),
+        request: async () => {
+          const value = await api(`/account/${action}`, input);
+          ++sequence.current;
+          setAccount(value);
+          return value;
+        },
+        reconcile: () => refresh(),
+      });
     }
     const current = ++sequence.current;
     const value = await api(`/account/${action}`, input);
