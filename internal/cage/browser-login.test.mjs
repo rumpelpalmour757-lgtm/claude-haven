@@ -236,3 +236,49 @@ test("a signed-in Claude homepage can resume its own Code authorization in the s
   await browser.finish(id);
   await assert.rejects(browser.resumeAuthorization("tab-1", async () => "original"));
 });
+
+test("opener hosts: link-local and metadata are never opened, private ones stay off account exits", async () => {
+  const { openerHostClass } = await import("./browser-login.mjs");
+  for (const address of ["http://169.254.169.254/latest", "http://2852039166/", "http://0xa9fea9fe/",
+    "http://[fe80::1]/", "http://[::ffff:169.254.169.254]/", "http://[::]/", "http://0.0.0.0/",
+    "http://metadata.google.internal/", "http://metadata/"]) {
+    assert.equal(openerHostClass(new URL(address).hostname), "blocked", address);
+  }
+  for (const address of ["http://localhost:5173/", "http://app.localhost/", "http://127.0.0.1/", "http://10.0.2.2/",
+    "http://172.16.0.1/", "http://192.168.1.1/", "http://100.64.0.1/", "http://[::1]/", "http://[fd00::1]/",
+    "http://[::ffff:10.0.0.1]/"]) {
+    assert.equal(openerHostClass(new URL(address).hostname), "private", address);
+  }
+  for (const address of ["https://example.com/", "https://8.8.8.8/", "https://[2001:db8::1]/", "https://claude.ai/"]) {
+    assert.equal(openerHostClass(new URL(address).hostname), "public", address);
+  }
+});
+
+test("opener requests: an account's cookies never leave its own exit", async () => {
+  const { openerRequestRoute } = await import("./browser-login.mjs");
+  const routed = "a".repeat(24), shared = "b".repeat(24), other = "c".repeat(24);
+  const hasRoute = id => id === routed;
+  const signIn = "https://claude.ai/login";
+  // A routed account named alone is sent through its own exit, never the shared one.
+  assert.deepEqual(openerRequestRoute("/new", { url: signIn, account: routed }, hasRoute), { route: routed, account: routed });
+  assert.deepEqual(openerRequestRoute("/new", { url: "https://claude.ai/", account: routed }, hasRoute), { route: routed, account: routed });
+  assert.deepEqual(openerRequestRoute("/login-open", { url: signIn, account: routed, login: "d".repeat(24) }, hasRoute), { route: routed, account: routed });
+  // An account without an exit keeps the shared exit.
+  assert.deepEqual(openerRequestRoute("/new", { url: signIn, account: shared }, hasRoute), { route: undefined, account: shared });
+  // A link that does not use the account is not changed (the handler ignores the account there).
+  assert.deepEqual(openerRequestRoute("/new", { url: "http://localhost:3000/", account: routed }, hasRoute), { route: undefined, account: routed });
+  // The claimed route and account must agree.
+  assert.throws(() => openerRequestRoute("/new", { url: signIn, route: routed, account: other }, hasRoute), /does not match/);
+  // On an account exit only public https links open.
+  assert.deepEqual(openerRequestRoute("/new", { url: "https://example.com/", route: routed }, hasRoute), { route: routed, account: undefined });
+  for (const url of ["http://example.com/", "https://10.0.0.1/", "https://localhost/", "about:blank"]) {
+    assert.throws(() => openerRequestRoute("/new", { url, route: routed }, hasRoute), /account exit/, url);
+  }
+  // Link-local is refused everywhere, including the shared browser.
+  assert.throws(() => openerRequestRoute("/new", { url: "http://169.254.169.254/" }, hasRoute), /not allowed/);
+  assert.throws(() => openerRequestRoute("/new", { url: "http://[fe80::1]/" }, hasRoute), /not allowed/);
+  // The shared browser still opens local development servers and blank tabs.
+  assert.deepEqual(openerRequestRoute("/new", { url: "http://localhost:5173/" }, hasRoute), { route: undefined, account: undefined });
+  assert.deepEqual(openerRequestRoute("/new", { url: "about:blank" }, hasRoute), { route: undefined, account: undefined });
+  assert.deepEqual(openerRequestRoute("/login-finish", { login: "d".repeat(24) }, hasRoute), { route: undefined, account: undefined });
+});

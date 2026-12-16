@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import vm from "node:vm";
+import { openerRequestRoute } from "./browser-login.mjs";
 
 test("the local opener accepts desktop links and denies control commands", async () => {
   // Exercise the actual request handler in isolation, without starting Chromium,
@@ -13,10 +14,16 @@ test("the local opener accepts desktop links and denies control commands", async
   assert.ok(start >= 0 && end > start);
   let handle;
   const opened = [];
+  const logins = [];
+  const routed = "a".repeat(24);
   const state = {
-    Buffer, URL, ready: true, shuttingDown: false,
+    Buffer, URL, ready: true, shuttingDown: false, openingTargets: 0,
     http: { createServer(fn) { handle = fn; return {}; } },
-    isClaudeSignIn: () => false,
+    isClaudeSignIn: address => address.startsWith("https://claude.ai/login"),
+    openerRequestRoute,
+    existsSync: path => path === `/run/netns/net-${routed}`,
+    randomUUID: () => "e".repeat(24),
+    loginBrowser: { open: async (login, address, activate, options) => { logins.push({ address, route: options.route, account: options.account }); return { ok: true }; } },
     mutate: fn => fn(),
     newTab: url => { opened.push(url); return { ok: true }; },
   };
@@ -40,6 +47,17 @@ test("the local opener accepts desktop links and denies control commands", async
   assert.equal(await request("/new", { url: "file:///tmp/example" }), 400);
   assert.equal(await request("/new", { url, account: "unknown" }), 400);
   assert.equal(await request("/new", { url, incognito: true }), 400);
+  // The caller's route and account must agree, and link-local hosts never open.
+  assert.equal(await request("/new", { url, route: routed, account: "c".repeat(24) }), 400);
+  assert.equal(await request("/new", { url: "http://169.254.169.254/latest/meta-data/" }), 400);
+  assert.equal(await request("/new", { url: "http://[::ffff:a9fe:a9fe]/" }), 400);
+  // On an account exit only public https links open.
+  assert.equal(await request("/new", { url: "http://example.invalid/", route: routed }), 400);
+  assert.equal(await request("/new", { url: "https://10.0.0.1/", route: routed }), 400);
+  // A routed account's sign-in cookies are opened on its own exit even when
+  // the caller left the route out.
+  assert.equal(await request("/new", { url: "https://claude.ai/login", account: routed }), 200);
+  assert.deepEqual(logins, [{ address: "https://claude.ai/login", route: routed, account: routed }]);
   state.ready = false;
   assert.equal(await request("/new"), 503);
   assert.deepEqual(opened, [url, "about:blank"]);
