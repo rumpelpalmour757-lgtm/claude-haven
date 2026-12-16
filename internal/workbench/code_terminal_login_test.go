@@ -459,3 +459,108 @@ func TestObservedLoginTimeoutAndReassignmentDuringAcceptHint(t *testing.T) {
 		})
 	}
 }
+
+// Issue #7: an identity check that started before a reconnect or a newer
+// verification must not overwrite what the newer check confirmed. A genuine
+// foreign login, with no newer confirmation, must still stop the session and
+// take the owner out of allocation.
+func TestStaleLoginCheckDoesNotOverwriteNewerConfirmation(t *testing.T) {
+	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
+	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
+	for _, tc := range []struct {
+		name string
+		// What happens while the old check waits for auth status.
+		reconnect, confirm bool
+		// The newer check reads this identity (nil: no newer check).
+		newer                    *claudeGuestSnapshot
+		wantStopped, wantChanged bool
+	}{
+		{name: "reconnect then newer check confirms owner", reconnect: true, confirm: true, newer: &alice},
+		{name: "same terminal newer check confirms owner", confirm: true, newer: &alice},
+		{name: "control: real foreign login, no newer check", wantStopped: true, wantChanged: true},
+		{name: "control: newer check also sees foreign login", confirm: true, newer: &bob, wantStopped: true, wantChanged: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, id, _ := metadataFixture(t)
+			owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
+			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
+				t.Fatal(err)
+			}
+			record, err := s.mobileCLI.record(s.profile, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
+			record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
+			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
+				t.Fatal(err)
+			}
+			tab := s.terminals.get(record.TerminalID)
+			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, owner.ID
+			const newConnection = "33333333-3333-4333-8333-333333333333"
+			calls := 0
+			s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
+				calls++
+				if calls > 1 {
+					// The newer check, started after the old one.
+					return *tc.newer, nil
+				}
+				if tc.reconnect {
+					next := *record
+					next.Connection = newConnection
+					if err := writePrivate(mobileRecordPath(s.profile, id), &next); err != nil {
+						t.Fatal(err)
+					}
+					tab.mu.Lock()
+					tab.connectionID = newConnection
+					tab.mu.Unlock()
+				}
+				if tc.confirm {
+					// The newer check reaches its answer first.
+					_, _ = s.verifiedCodeAccount(ctx, guest, owner.ID)
+				}
+				// The old check returns a foreign identity last.
+				return bob, nil
+			}
+			hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
+			state := codeLoginObservation{current: hint, connection: record.Connection}
+			s.observeCodeLogin(t.Context(), record.snapshot(), &state)
+
+			list, err := s.loadClaudeAccounts()
+			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].Email != alice.Email {
+				t.Fatalf("account list changed: %+v %v", list, err)
+			}
+			if changed := list.Accounts[0].Status == "changed"; changed != tc.wantChanged {
+				t.Fatalf("owner status %q, want changed=%v", list.Accounts[0].Status, tc.wantChanged)
+			}
+			got, err := s.mobileCLI.record(s.profile, id)
+			if err != nil || got.Account != record.Account {
+				t.Fatalf("session binding changed: %+v %v", got, err)
+			}
+			if tc.reconnect && got.Connection != newConnection {
+				t.Fatal("stale check replaced the new connection")
+			}
+			if tab.claudeAccountID != owner.ID {
+				t.Fatalf("terminal task ownership changed: %q", tab.claudeAccountID)
+			}
+			if tab.closed != tc.wantStopped {
+				t.Fatalf("terminal closed=%v want %v (notice=%q)", tab.closed, tc.wantStopped, tab.loginNotice)
+			}
+			if tc.wantStopped {
+				if !strings.Contains(tab.loginNotice, "已停止") {
+					t.Fatalf("real conflict was not reported: %q", tab.loginNotice)
+				}
+				if err := tab.enqueueInput(t.Context(), "hello"); !errors.Is(err, os.ErrClosed) {
+					t.Fatalf("wrong-owner terminal still accepted input: %v", err)
+				}
+				return
+			}
+			if tab.loginNotice != "" {
+				t.Fatalf("stale conflict notice: %q", tab.loginNotice)
+			}
+			if err := tab.enqueueInput(t.Context(), "hello"); err != nil {
+				t.Fatalf("confirmed session cannot accept input: %v", err)
+			}
+		})
+	}
+}
