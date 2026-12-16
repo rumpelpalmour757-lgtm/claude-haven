@@ -1,0 +1,282 @@
+"""Real mount and PID namespace checks of account-confine.py.
+
+Run as root (also root in a container without CAP_SYS_ADMIN): each case
+starts the helper in a new user and mount namespace that maps the first 65536
+IDs to themselves, so file owners are real and nothing outside changes.
+"""
+import ctypes
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HELPER = str(Path(__file__).with_name("account-confine.py"))
+OWN, OTHER = "a" * 24, "b" * 24
+OWN_DESKTOP, OTHER_DESKTOP = "c" * 24, "d" * 24
+USER, GROUP = 1000, 1000
+SERVICE, OPEN_GROUP = 1001, 1002
+CLONE_NEWUSER, CLONE_NEWNS = 0x10000000, 0x00020000
+MS_REC, MS_PRIVATE = 16384, 1 << 18
+# Runs in the child: a new user and mount namespace, mapped by the parent.
+NAMESPACE = """
+import ctypes, os, sys
+libc = ctypes.CDLL(None, use_errno=True)
+ready, go = int(sys.argv[1]), int(sys.argv[2])
+if libc.unshare(%d) != 0:
+    sys.exit(90)
+os.write(ready, b"1")
+if os.read(go, 1) != b"1":
+    sys.exit(91)
+if libc.mount(None, b"/", None, ctypes.c_ulong(%d), None) != 0:
+    sys.exit(92)
+os.execv(sys.executable, [sys.executable, "-I", *sys.argv[3:]])
+""" % (CLONE_NEWUSER | CLONE_NEWNS, MS_REC | MS_PRIVATE)
+
+
+def confined(args, command, wait=True):
+    ready_r, ready_w = os.pipe()
+    go_r, go_w = os.pipe()
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-c", NAMESPACE, str(ready_w), str(go_r), HELPER, *args, "--", *command],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, pass_fds=(ready_w, go_r))
+    os.close(ready_w)
+    os.close(go_r)
+    try:
+        if os.read(ready_r, 1) != b"1":
+            raise RuntimeError("the test namespace could not be made")
+        for name in ("uid_map", "gid_map"):
+            Path(f"/proc/{process.pid}/{name}").write_text("0 0 65536\n")
+        os.write(go_w, b"1")
+    finally:
+        os.close(ready_r)
+        os.close(go_w)
+    if not wait:
+        return process
+    out, err = process.communicate(timeout=30)
+    return process.returncode, out, err
+
+
+# CI sets ACCOUNT_CONFINE_REQUIRED=1 so that a runner that cannot run these
+# cases fails instead of skipping them.
+RUNNABLE = sys.platform == "linux" and os.geteuid() == 0
+if os.environ.get("ACCOUNT_CONFINE_REQUIRED") == "1" and not RUNNABLE:
+    raise SystemExit("account confinement tests need Linux and root")
+
+
+@unittest.skipUnless(RUNNABLE, "maps a range of IDs into a user namespace: Linux, as root")
+class AccountConfineTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        os.chmod(self.root, 0o755)
+        self.home = self.root / "home"
+        self.run_dir = self.root / "run"
+        self.data = self.home / ".local/share/workbench"
+        self.accounts = self.data / "claude-accounts"
+        self.write(f"claude-accounts/{OWN}/config/.credentials.json", "own-token")
+        self.write(f"claude-accounts/{OTHER}/config/.credentials.json", "other-token")
+        self.write(f"claude-accounts-removed/{OTHER}/config/.credentials.json", "removed-token")
+        self.write("desktop-archives/default-x/.config/Claude/config.json", "archived")
+        self.write(f"claude-shared/backups/{OTHER}/claude.json", "other-backup")
+        self.write(f"claude-shared/backups/{OWN}/claude.json", "own-backup")
+        self.write("claude-shared/backups/common/settings.json", "common-backup")
+        self.write("claude-shared/resources.lock", "")
+        self.write_home(f".local/share/desktop-profiles/{OWN_DESKTOP}/home/.config/chromium/Cookies", "own-cookies")
+        self.write_home(f".local/share/desktop-profiles/{OTHER_DESKTOP}/home/.config/chromium/Cookies", "other-cookies")
+        self.write_home(".claude/.credentials.json", "default-token")
+        self.write_home(".claude/settings.json", "shared-settings")
+        self.write_home(".config/Claude/config.json", "desktop-token")
+        self.write_home(".local/share/keyrings/login.keyring", "keyring")
+        self.write_home(".config/workbench/code-server.yaml", "password: editor")
+        self.write_home(".config/workbench/theme-variant", "dark")
+        self.chown_tree(self.root / "home")
+        os.chown(self.root, 0, 0)
+        # The runtime folder belongs to root, as /run does.
+        (self.run_dir / f"desktop-{OTHER_DESKTOP}").mkdir(parents=True)
+        (self.run_dir / f"desktop-{OTHER_DESKTOP}" / "password").write_text("viewer")
+        (self.run_dir / f"desktop-{OWN_DESKTOP}").mkdir()
+        (self.run_dir / f"desktop-{OWN_DESKTOP}" / "account-browser.sock").write_text("")
+        (self.run_dir / "desktop-session").mkdir()
+        (self.run_dir / "desktop-session" / "password").write_text("default-viewer")
+        for name in (f"desktop-{OTHER_DESKTOP}", f"desktop-{OWN_DESKTOP}", "desktop-session"):
+            self.chown_tree(self.run_dir / name)
+            os.chmod(self.run_dir / name, 0o700)
+        opener = self.run_dir / "workbench-browser"
+        opener.mkdir()
+        (opener / "open.sock").write_text("shared")
+        os.chown(opener, SERVICE, OPEN_GROUP)
+        os.chmod(opener, 0o2750)
+
+    def tearDown(self):
+        subprocess.run(["chmod", "-R", "u+rwX", str(self.root)], check=False)
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def write(self, relative, text):
+        self.write_home(str((self.data / relative).relative_to(self.home)), text)
+
+    def write_home(self, relative, text):
+        path = self.home / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def chown_tree(self, top):
+        for path in [top, *top.rglob("*")]:
+            os.chown(path, USER, GROUP, follow_symlinks=False)
+
+    def args(self, profile=OWN, desktop=OWN_DESKTOP, account=OWN):
+        args = ["--uid", str(USER), "--gid", str(GROUP), "--account", account, "--profile", profile,
+                "--home", str(self.home), "--run", str(self.run_dir)]
+        return args + (["--desktop", desktop] if desktop else [])
+
+    def as_user(self, script):
+        return ["setpriv", f"--reuid={USER}", f"--regid={GROUP}", f"--groups={OPEN_GROUP}", "--no-new-privs", "sh", "-c", script]
+
+    def run_user(self, script, **options):
+        code, out, err = confined(self.args(**options), self.as_user(script))
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_only_the_accounts_own_profile_is_visible(self):
+        out = self.run_user(
+            f'ls "{self.accounts}"; cat "{self.accounts}/{OWN}/config/.credentials.json"; echo; '
+            f'cat "{self.accounts}/{OTHER}/config/.credentials.json" 2>/dev/null || echo other-hidden; '
+            f'echo new > "{self.accounts}/{OWN}/config/written" && echo own-writable; '
+            f'mkdir "{self.accounts}/{OTHER}" 2>/dev/null || echo root-read-only')
+        self.assertEqual(out.split(), [OWN, "own-token", "other-hidden", "own-writable", "root-read-only"])
+        self.assertEqual((self.accounts / OWN / "config/written").read_text(), "new\n")
+        self.assertEqual((self.accounts / OTHER / "config/.credentials.json").read_text(), "other-token")
+
+    def test_a_new_login_gets_its_own_profile_folder(self):
+        new = "e" * 24
+        out = self.run_user(f'ls "{self.accounts}"; mkdir -p "{self.accounts}/{new}/config" && echo made',
+                            profile=new, account=new)
+        self.assertEqual(out.split(), [new, "made"])
+        self.assertEqual((self.accounts / new).stat().st_uid, USER)
+        self.assertTrue((self.accounts / new / "config").is_dir())
+
+    def test_other_account_data_and_default_secrets_are_hidden(self):
+        home, data = self.home, self.data
+        out = self.run_user(
+            "for f in "
+            f'"{data}/claude-accounts-removed/{OTHER}/config/.credentials.json" '
+            f'"{data}/desktop-archives/default-x/.config/Claude/config.json" '
+            f'"{data}/claude-shared/backups/{OTHER}/claude.json" '
+            f'"{home}/.local/share/desktop-profiles/{OTHER_DESKTOP}/home/.config/chromium/Cookies" '
+            f'"{home}/.config/Claude/config.json" "{home}/.local/share/keyrings/login.keyring"; '
+            'do test -e "$f" && echo "visible $f"; done; '
+            f'printf "[%s]" "$(cat "{home}/.claude/.credentials.json")"; '
+            f'printf "[%s]" "$(cat "{home}/.config/workbench/code-server.yaml")"; echo; '
+            f'cat "{home}/.claude/settings.json" "{home}/.config/workbench/theme-variant"; echo; '
+            f'cat "{data}/claude-shared/backups/{OWN}/claude.json" "{data}/claude-shared/backups/common/settings.json"; echo; '
+            f'ls "{data}/claude-shared/backups"; '
+            f'cat "{home}/.local/share/desktop-profiles/{OWN_DESKTOP}/home/.config/chromium/Cookies"; echo; '
+            f'test -e "{data}/claude-shared/resources.lock" && echo lock-shared')
+        self.assertNotIn("visible", out)
+        self.assertEqual(out.split(), ["[][]", "shared-settingsdark", "own-backupcommon-backup",
+                                       OWN, "common", "runtime-memory", "own-cookies", "lock-shared"])
+
+    def test_the_default_account_keeps_its_own_login(self):
+        out = self.run_user(f'cat "{self.home}/.claude/.credentials.json"; echo; ls "{self.accounts}"; '
+                            f'test -e "{self.accounts}/{OWN}" || echo managed-hidden',
+                            profile="default", desktop="")
+        self.assertEqual(out.split(), ["default-token", "default", "managed-hidden"])
+
+    def test_former_data_name_is_hidden_through_either_name(self):
+        former = self.home / ".local/share/cage"
+        self.data.rename(former)
+        os.symlink("cage", self.data)
+        os.chown(self.data, USER, GROUP, follow_symlinks=False)
+        out = self.run_user(f'ls "{self.accounts}" "{former}/claude-accounts"')
+        self.assertEqual(sorted(set(out.split()) - {f"{self.accounts}:", f"{former}/claude-accounts:"}), [OWN])
+
+    def test_other_desktops_runtime_folders_are_hidden(self):
+        out = self.run_user(
+            f'cat "{self.run_dir}/desktop-{OTHER_DESKTOP}/password" 2>/dev/null || echo other-hidden; '
+            f'cat "{self.run_dir}/desktop-session/password" 2>/dev/null || echo session-hidden; '
+            f'ls "{self.run_dir}/desktop-{OWN_DESKTOP}"')
+        self.assertEqual(out.split(), ["other-hidden", "session-hidden", "account-browser.sock"])
+
+    def test_the_default_desktop_stays_reachable_for_its_own_account(self):
+        scope = self.run_dir / "systemd/system/desktop-session.service.d/account-scope"
+        scope.parent.mkdir(parents=True)
+        scope.write_text(f"{OWN} shared {OWN} subject\n")
+        out = self.run_user(f'cat "{self.run_dir}/desktop-session/password"')
+        self.assertEqual(out.split(), ["default-viewer"])
+        scope.write_text(f"{OTHER} shared {OTHER} subject\n")
+        out = self.run_user(f'cat "{self.run_dir}/desktop-session/password" 2>/dev/null || echo session-hidden')
+        self.assertEqual(out.split(), ["session-hidden"])
+
+    def test_the_opener_folder_is_the_accounts_own(self):
+        out = self.run_user(f'ls -A "{self.run_dir}/workbench-browser"; echo end; '
+                            f'touch "{self.run_dir}/workbench-browser/open.sock" 2>/dev/null || echo cannot-place')
+        self.assertEqual(out.split(), ["end", "cannot-place"])
+        own = self.run_dir / "workbench-browser/accounts" / OWN
+        for path in (own.parent, own):
+            info = path.stat()
+            self.assertEqual((info.st_uid, info.st_gid, info.st_mode & 0o7777), (SERVICE, OPEN_GROUP, 0o2750))
+        # A socket the browser service places there later appears inside.
+        script = f'while ! test -e "{self.run_dir}/workbench-browser/open.sock"; do sleep 0.05; done; cat "{self.run_dir}/workbench-browser/open.sock"'
+        process = confined(self.args(), self.as_user(script), wait=False)
+        time.sleep(0.5)
+        (own / "open.sock").write_text("account")
+        out, err = process.communicate(timeout=10)
+        self.assertEqual((process.returncode, out), (0, "account"), err)
+
+    def test_marker_names_the_account_and_is_read_only(self):
+        out = self.run_user(f'cat "{self.run_dir}/account-confine/account"; '
+                            f'echo x > "{self.run_dir}/account-confine/account" 2>/dev/null || echo read-only')
+        self.assertEqual(out.split(), [OWN, "read-only"])
+        self.assertEqual(list((self.run_dir / "account-confine").iterdir()), [])
+
+    def test_no_process_outside_the_account_is_visible(self):
+        outside = subprocess.Popen(["sleep", "60"])
+        try:
+            out = self.run_user(f'test -e /proc/{outside.pid} && echo outside-visible; '
+                                'ls /proc | grep -c "^[0-9]"; '
+                                'grep -E "^(Uid|NoNewPrivs):" /proc/1/status | tr -s "\\t " " "')
+        finally:
+            outside.kill()
+            outside.wait()
+        lines = out.splitlines()
+        self.assertNotIn("outside-visible", out)
+        self.assertLessEqual(int(lines[0]), 4)
+        self.assertIn(f"Uid: {USER} {USER} {USER} {USER}", lines)
+        self.assertIn("NoNewPrivs: 1", lines)
+
+    def test_status_signals_and_leftover_processes(self):
+        code, _, err = confined(self.args(), self.as_user("exit 7"))
+        self.assertEqual(code, 7, err)
+        marker = self.root / "left"
+        process = confined(self.args(), self.as_user(
+            f'(trap "" HUP; sleep 30; touch "{marker}") & trap "echo term; exit 3" TERM; echo ready; while :; do sleep 0.05; done'), wait=False)
+        self.assertEqual(process.stdout.readline(), "ready\n")
+        process.send_signal(signal.SIGTERM)
+        out, err = process.communicate(timeout=10)
+        self.assertEqual((process.returncode, out), (3, "term\n"), err)
+        time.sleep(0.2)
+        # The namespace ended with the command; nothing of it keeps running.
+        found = subprocess.run(["pgrep", "-f", f"touch {marker}"], capture_output=True, text=True).stdout
+        self.assertEqual(found.strip(), "")
+
+    def test_a_link_never_chooses_what_stays_visible(self):
+        own = self.accounts / OWN
+        shutil.rmtree(own)
+        os.symlink(self.accounts / OTHER, own)
+        os.chown(own, USER, GROUP, follow_symlinks=False)
+        code, out, err = confined(self.args(), self.as_user("echo ran"))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("账号隔离未能建立", err)
+
+    def test_invalid_accounts_are_refused(self):
+        for options in ({"account": "../" + OWN[3:]}, {"profile": "x"}, {"desktop": "g" * 24}):
+            with self.subTest(**options):
+                code, out, err = confined(self.args(**options), self.as_user("echo ran"))
+                self.assertEqual((code, out), (1, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

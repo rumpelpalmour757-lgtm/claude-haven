@@ -114,6 +114,14 @@ jobs:
           (cd "$RUNNER_TEMP" && ./media-plugins-test)
           cc -std=c11 -Wall -Wextra -Werror -o "$RUNNER_TEMP/shared-clipboard-test" desktop/linux/shared-clipboard-test.c
           (cd "$RUNNER_TEMP" && ./shared-clipboard-test)
+      # Real mount and PID namespaces of an account's confined command. As
+      # root, which maps a range of IDs into a user namespace of its own.
+      - name: Account isolation tests as root
+        env:
+          ACCOUNT_CONFINE_REQUIRED: '1'
+        run: |
+          python3 --version
+          python3 -I internal/workbench/account_confine_test.py -v
       - name: Linux executable tests as an ordinary user
         env:
           UV_CACHE_DIR: /home/cage/.cache/uv

@@ -485,12 +485,16 @@ func (s *Server) routeAccountCommand(ctx context.Context, id, command string) (s
 		command = "export LOGIN_OWNER=" + a.ID + "; " + command
 	}
 	if a.ProxyNodeID == "" {
-		return command, nil
+		return confinedAccountCommand(a, command)
 	}
 	return s.routeSelected(ctx, a, command)
 }
 
 func (s *Server) routeSelected(ctx context.Context, a claudeAccount, command string) (string, error) {
+	scope, err := a.confinement()
+	if err != nil {
+		return "", err
+	}
 	if err := s.ensureAccountNetwork(ctx, a.ID, a.ProxyNodeID); err != nil {
 		return "", err
 	}
@@ -500,7 +504,7 @@ func (s *Server) routeSelected(ctx context.Context, a claudeAccount, command str
 		regionExports = " TZ=" + shellescape.Quote(tz)
 		setup = accountTimezoneEnvironment(tz)
 	}
-	return wrapAccountNamespace("ip netns exec net-"+a.ID+" unshare -m", setup, "export ACCOUNT_BROWSER="+opener+" BROWSER="+opener+regionExports+"; "+command), nil
+	return wrapAccountNamespace("ip netns exec net-"+a.ID+" unshare -m", setup, "export ACCOUNT_BROWSER="+opener+" BROWSER="+opener+regionExports+"; "+command, scope), nil
 }
 
 // Every login shell resets TZ from the guest environment file. Inside the
@@ -525,10 +529,11 @@ unset environment account_environment`
 }
 
 // Each of these reaches a service that resolves names or starts programs
-// outside the account's network namespace: the host resolvers, the system and
-// user buses, the user's service manager and container engines. The browser
+// outside the account's namespace: the host resolvers, the system and user
+// buses, the user's service manager and container engines. The browser
 // sockets of every account's route stay out of reach as well; nothing inside a
-// namespace uses them.
+// namespace uses them. Every account command, on the shared network or its
+// own exit, starts with these masks (see account_confine.go).
 const accountNamespaceMaskSockets = `set -eu
 mount --make-rprivate /
 for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket \
@@ -546,16 +551,23 @@ if [ -d /run/account-routes ]; then mount -t tmpfs -o mode=0755,size=16k tmpfs /
 const accountNamespaceRunPayload = `script=$ROUTE_COMMAND; unset ROUTE_COMMAND SUDO_COMMAND SUDO_UID SUDO_GID SUDO_USER; exec /bin/bash -c "$script"`
 
 // No shell supplied by the caller runs before setpriv drops root privileges.
-// Used for persistent root-owned account namespaces (`ip netns exec net-<id>`)
-// which inherently require passwordless sudo / CAP_SYS_ADMIN in the guest.
-// setup runs as root inside the new namespace before privileges are dropped.
-func wrapAccountNamespace(namespace, setup, command string) string {
+// Used for an account's private mount namespace, on its own network
+// (`ip netns exec net-<id> unshare -m`) or the shared one (`unshare -m`),
+// which requires passwordless sudo in the guest. setup runs as root inside the
+// new namespace before privileges are dropped; with a scope, the confinement
+// helper then hides the other accounts and starts the privilege drop in a
+// private PID namespace.
+func wrapAccountNamespace(namespace, setup, command string, scope ...accountScope) string {
 	if setup != "" {
 		setup += "\n"
 	}
 	// no-new-privs keeps sudo and setuid programs from leaving the namespace
 	// again, as NoNewPrivileges already does for account desktops.
-	enter := accountNamespaceMaskSockets + "\n" + setup + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
+	drop := `setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
+	enter := accountNamespaceMaskSockets + "\n" + setup + "exec " + drop
+	if len(scope) > 0 {
+		enter = accountNamespaceMaskSockets + "\n" + setup + scope[0].enter() + drop
+	}
 	return "exec env ROUTE_COMMAND=" + shellescape.Quote(command) + " sudo -n --preserve-env=ROUTE_COMMAND,HOME,USER,LOGNAME,TERM " + namespace + " /bin/bash -c " + shellescape.Quote(enter)
 }
 
