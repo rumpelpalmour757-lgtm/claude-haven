@@ -22,7 +22,9 @@ jobs:
   checks:
     # The runtime is built natively; hosted runners cannot boot nested guests.
     runs-on: macos-15-intel
-    timeout-minutes: 75
+    # Without the runtime and Go caches, a slow runner needed 69 minutes for
+    # this job (run 49786621038); the release job below already allows 90.
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash

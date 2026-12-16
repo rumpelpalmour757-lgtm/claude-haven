@@ -182,3 +182,22 @@ test("the runtime cache key lists only formulae the step installs, and meson's v
   }
   assert.match(describe.run, /meson --version/);
 });
+
+function jobTimeout(job) {
+  const lines = readFileSync(workflowPath, "utf8").split("\n");
+  const start = lines.indexOf(`  ${job}:`);
+  assert.notEqual(start, -1, `the workflow has no ${job} job`);
+  for (const line of lines.slice(start + 1)) {
+    if (/^  \S/.test(line)) break;
+    const minutes = /^    timeout-minutes: (\d+)\s*$/.exec(line);
+    if (minutes) return Number(minutes[1]);
+  }
+  return undefined;
+}
+
+test("the checks job leaves room for a slow runner that restores no cache", () => {
+  // Run 49786621038: a runner about half as fast as all4's, with neither the
+  // runtime nor the Go cache restored, needed 69 of 75 minutes.
+  const minutes = jobTimeout("checks");
+  assert.ok(minutes >= 90, `the checks job stops after ${minutes} minutes; a slow runner without caches needed 69`);
+});
