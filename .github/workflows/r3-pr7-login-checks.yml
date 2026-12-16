@@ -1,7 +1,14 @@
 # Round 3, review group #7 (test branch only, never merged): late login
-# checks must not overwrite newer account state. Runs the deterministic
-# reproduction, the random-order property tests and a race pass on the
-# three desktop platforms. Business code is not changed on this branch.
+# checks must not overwrite newer account state. Business code is not
+# changed on this branch.
+#
+# Every push runs the fixed-order replays of seeds 20261662, 20261217 and
+# 20261300 with their real-conflict controls, and the guest launcher check,
+# on Linux and Windows. The full suite (deterministic reproduction, 500-seed
+# property tests and race pass on four runners) runs only when the commit
+# message contains [full suite], so a push does not start the same suite
+# again. Each commit has its own concurrency group: a push never cancels the
+# jobs of an earlier commit that are still queued.
 name: R3 #7 login check tests (test only)
 on:
   push:
@@ -9,14 +16,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: r3-pr7-${{ github.ref }}
+  group: r3-pr7-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 jobs:
   login-checks:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15, macos-15-intel]
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
@@ -24,6 +31,7 @@ jobs:
         shell: bash
     env:
       HAVEN_R3_PR7_VERSION: ${{ github.sha }}
+      FULL: ${{ contains(github.event.head_commit.message, '[full suite]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,19 +51,44 @@ jobs:
         run: |
           mkdir -p internal/workbench/web
           [ -e internal/workbench/web/index.html ] || printf '<!doctype html><title>test stub</title>\n' > internal/workbench/web/index.html
+      - name: Fixed-order replays of seeds 20261662, 20261217, 20261300 and their real-conflict controls
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3Seed' -count=1 -v 2>&1 | tee "$LOGS/seeds.log"
+      - name: Same replays, 20 rounds
+        if: ${{ !cancelled() }}
+        env:
+          HAVEN_R3_PR7_FAILURE_DIR: ''
+        run: |
+          set -o pipefail
+          go test ./internal/workbench/ -run '^TestR3Seed(Replay|ReplayControl)$' -count=20 2>&1 | tee "$LOGS/seeds-repeat.log"
+      - name: Same replays under the race detector, three rounds
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        env:
+          HAVEN_R3_PR7_FAILURE_DIR: ''
+        run: |
+          set -o pipefail
+          go test -race ./internal/workbench/ -run '^TestR3Seed(Replay|ReplayControl)$' -count=3 2>&1 | tee "$LOGS/seeds-race.log"
+          ! grep -q 'WARNING: DATA RACE' "$LOGS/seeds-race.log"
+      - name: Guest launcher with a hand-over to A while the login holds B (seed 20261217)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          set -o pipefail
+          python3 -I internal/cage/r3-stale-login-launch.test.py -v 2>&1 | tee "$LOGS/launcher.log"
       - name: Deterministic reproduction and real-conflict control group
+        if: ${{ !cancelled() && env.FULL == 'true' }}
         run: |
           set -o pipefail
           go test ./internal/workbench/ -run '^TestR3(Late|Real)' -count=1 -v 2>&1 | tee "$LOGS/deterministic.log"
       - name: Random-order property tests (500 seeds per profile kind)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.FULL == 'true' }}
         env:
           HAVEN_R3_PR7_RUNS: '500'
         run: |
           set -o pipefail
           go test ./internal/workbench/ -run '^TestR3Property' -count=1 -v -timeout 30m 2>&1 | tee "$LOGS/property.log"
       - name: Race detector, three rounds
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && env.FULL == 'true' && runner.os != 'Windows' }}
         env:
           HAVEN_R3_PR7_RUNS: '100'
           HAVEN_R3_PR7_FAILURE_DIR: ''
@@ -66,7 +99,7 @@ jobs:
       - name: Summary
         if: ${{ always() }}
         run: |
-          grep -hE '^(--- |    --- FAIL)|sequences violated|WARNING: DATA RACE' "$LOGS"/*.log 2>/dev/null | sed 's/.*_test.go:[0-9]*: //' | tee "$LOGS/summary.txt" || true
+          grep -hE '^(--- |    --- FAIL)|sequences violated|WARNING: DATA RACE|^(OK|FAILED)' "$LOGS"/*.log 2>/dev/null | sed 's/.*_test.go:[0-9]*: //' | tee "$LOGS/summary.txt" || true
           echo "failure samples: $(ls "$LOGS/samples" 2>/dev/null | wc -l)" | tee -a "$LOGS/summary.txt"
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
