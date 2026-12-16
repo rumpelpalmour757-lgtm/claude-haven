@@ -1,0 +1,30 @@
+package cage
+
+// R3 P0 desktop compatibility harness (test only). Copied into a temporary
+// checkout of the product commit under test, run once, then removed. It only
+// prints the guest scripts the product would send; it changes no product code.
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestR3P0DumpCageScripts(t *testing.T) {
+	out := os.Getenv("R3P0_OUT")
+	if out == "" {
+		t.Fatal("R3P0_OUT is not set")
+	}
+	files := map[string]string{
+		"account.sh":   "set -euo pipefail\n" + claudeAccountScript(),
+		"diag.sh":      "set -euo pipefail\n" + guestDiagnostics(),
+		"provision.sh": ClaudeDesktopProvisionScript(),
+		"support.sh":   "set -euo pipefail\n" + DesktopFileSupportScript() + AccountBrowserSupportScript(),
+		"native-input-probe.txt": NativeInputProbe(`$HOME/.local/share/desktop-profiles/@INSTANCE@/home`),
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(out, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -1,0 +1,75 @@
+package workbench
+
+// R3 P0 desktop compatibility harness (test only). Copied into a temporary
+// checkout of the product commit under test, run once, then removed. It only
+// prints the commands the controller would send over SSH, built by the
+// product's own functions, for fictional accounts. No product code changes.
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"al.essio.dev/pkg/shellescape"
+)
+
+func TestR3P0DumpWorkbenchCommands(t *testing.T) {
+	out := os.Getenv("R3P0_OUT")
+	if out == "" {
+		t.Fatal("R3P0_OUT is not set")
+	}
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(out, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// R3P0_ACCOUNTS: "tag:account:instance:profile,..." (fictional IDs).
+	for _, entry := range strings.Split(os.Getenv("R3P0_ACCOUNTS"), ",") {
+		parts := strings.Split(entry, ":")
+		if len(parts) != 4 {
+			t.Fatalf("bad R3P0_ACCOUNTS entry %q", entry)
+		}
+		tag := parts[0]
+		a := claudeAccount{ID: parts[1], DesktopInstanceID: parts[2], ProfileID: parts[3],
+			Email: "r3p0-" + tag + "@example.invalid", Organization: "r3p0-fictional-org", Enabled: true}
+		// As changeAccountDesktop builds them for a shared-network, legacy-profile Desktop.
+		write("desktop-start-"+tag+".sh", accountDesktopCommand(accountDesktopIdentity(a, true), a.DesktopInstanceID, a.guestID(), "shared", "legacy", "start", a.subject()))
+		write("desktop-stop-"+tag+".sh", accountDesktopCommand(accountDesktopIdentity(a, false), a.DesktopInstanceID, a.guestID(), "stop", "legacy", "stop", a.subject()))
+		// A terminal of the account, with and without its Desktop, running a
+		// script read from standard input.
+		term, err := confinedAccountCommand(a, "exec /bin/bash -s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("term-"+tag+".sh", term)
+		bare := a
+		bare.DesktopInstanceID = ""
+		term, err = confinedAccountCommand(bare, "exec /bin/bash -s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("term-nodesk-"+tag+".sh", term)
+		poll, err := desktopFilePollScript("sudo -H -u cage ", a.DesktopInstanceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write("poll-"+tag+".sh", poll)
+		// As defaultDesktopScope writes it for the default Desktop bound to
+		// this account on the shared network.
+		const directory = "/run/systemd/system/desktop-session.service.d"
+		const override = directory + "/40-account.conf"
+		const marker = directory + "/account-scope"
+		config := "[Service]\nBindReadOnlyPaths=" + marker + ":/run/desktop-session/account-scope\n"
+		subject := claudeIdentityHash(a.Email, a.Organization)
+		write("main-bind-"+tag+".sh", "sudo install -d -m 0755 "+directory+"\nprintf '%s\\n' "+shellescape.Quote(a.ID+" shared "+a.guestID()+" "+subject)+" | sudo tee "+marker+" >/dev/null\n"+
+			defaultDesktopIsolation(a.ID, a.guestID())+
+			"{ printf %s "+shellescape.Quote(config)+"; printf '%s\\n' \"$isolation\"; } | sudo tee "+override+" >/dev/null\n")
+	}
+	write("main-unbind.sh", "sudo rm -f -- /run/systemd/system/desktop-session.service.d/40-account.conf /run/systemd/system/desktop-session.service.d/account-scope\n")
+	poll, err := desktopFilePollScript("sudo -H -u cage ", "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("poll-main.sh", poll)
+}
