@@ -58,7 +58,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          go test ./internal/workbench/ -run '^TestR3P0Legit' -count=5 -timeout 20m 2>&1 | tee "$LOGS/legit-repeat.log"
+          go test ./internal/workbench/ -run '^TestR3P0Legit' -count=5 -v -timeout 20m 2>&1 | tee "$LOGS/legit-repeat.log"
       - name: Summary
         if: ${{ always() }}
         run: |
@@ -73,5 +73,15 @@ jobs:
           skip=$(grep -cE '^ +--- SKIP: TestR3P0Legit[^ ]*/' "$log" || true)
           echo "pass=$pass fail=$fail skip=$skip (skipped = not covered on this platform, not passed)"
           grep -E '^ +--- (FAIL|SKIP): TestR3P0Legit' "$log" || true
-          if [ -f "$LOGS/legit-repeat.log" ]; then echo "--- 5 rounds"; grep -E '^(ok|FAIL|---)' "$LOGS/legit-repeat.log" | sort | uniq -c || true; fi
+          if [ -f "$LOGS/legit-repeat.log" ]; then
+            r="$LOGS/legit-repeat.log"
+            rpass=$(grep -cE '^ +--- PASS: TestR3P0Legit[^ ]*/' "$r" || true)
+            rfail=$(grep -cE '^ +--- FAIL: TestR3P0Legit[^ ]*/' "$r" || true)
+            rskip=$(grep -cE '^ +--- SKIP: TestR3P0Legit[^ ]*/' "$r" || true)
+            echo "--- 5 rounds: pass=$rpass fail=$rfail skip=$rskip"
+            grep -E '^ +--- FAIL: TestR3P0Legit' "$r" | sed -E 's/ \([0-9.]+s\)$//' | sort | uniq -c || true
+            [ $((rpass + rfail)) -gt 0 ] || { echo "zero subtests ran in the 5 rounds"; exit 1; }
+          else
+            echo "--- 5 rounds: no log (the step did not run)"
+          fi
           [ $((pass + fail)) -gt 0 ] || { echo "zero subtests ran"; exit 1; }
