@@ -21,6 +21,10 @@ package workbench
 // CLI status probe is scripted and nothing signs in anywhere. This simulates
 // the host-side state only; it says nothing about the guest VM or real devices.
 //
+// P0-1 R3-7-NOID (2026-12-16) added two finding classes, 新任务未带本人身份
+// 校验启动 (unchecked-launch) and 本人新任务被拒绝 (false-refuse); see their
+// definitions. Steps, weights and the random sequence are unchanged.
+//
 // Environment:
 //   HAVEN_R3_X_SEED     first seed (default 20261800)
 //   HAVEN_R3_X_RUNS     seeds (default 1000)
@@ -67,6 +71,18 @@ const (
 	xInconsistent = "界面、绑定、任务归属不一致"
 	xNoIdentity   = "新任务未校验身份就启动"
 	xNote         = "记录（不判失败）"
+	// Added for P0-1 R3-7-NOID (2026-12-16). Neither changes the steps or the
+	// random sequence, so seeds replay as before; they only add findings.
+	//
+	// xUnchecked: a new task starts without the owner's subject for the
+	// guest-side check in any case xNoIdentity does not cover (the login
+	// directory signed out, the default-login check failed, or an account
+	// selected without its subject) - requirement 3.
+	xUnchecked = "新任务未带本人身份校验启动"
+	// xFalseRefuse: the owner's own account is listed, joined and ready and
+	// the login directory holds the owner, yet the new task is refused - the
+	// allow path of requirements 4 and 5.
+	xFalseRefuse = "本人新任务被拒绝"
 )
 
 type xFinding struct {
@@ -778,6 +794,30 @@ func xErrText(err error) string {
 	return err.Error()
 }
 
+// xLaunchTally counts new-task outcomes across all seeds of one run by the
+// state they started from, so the summary shows how often each allow path
+// and each guarded path actually ran. Counting does not use the random
+// sequence.
+var xLaunchTally = map[string]int{}
+
+func (e *xEnv) tallyLaunch(outcome string) {
+	state := "account deleted"
+	if a := e.ownAccount(); a != nil {
+		state = "account listed, not joined"
+		if a.Enabled {
+			state = "account joined, status " + a.Status
+		}
+	}
+	login := "foreign login"
+	switch e.truth.subject() {
+	case e.own.subject():
+		login = "own login"
+	case "":
+		login = "signed out"
+	}
+	xLaunchTally[state+" / "+login+" / "+outcome]++
+}
+
 // A new task follows prepareMobileLaunch: the scheduled account, or, when the
 // environment has none, the default login it detects.
 func (e *xEnv) newTask() {
@@ -789,6 +829,10 @@ func (e *xEnv) newTask() {
 	sel, err := e.s.selectTerminalClaudeAccount("claude", "", false, w.project)
 	e.checkSelection("新任务", sel, err)
 	if err != nil {
+		e.tallyLaunch("refused")
+		if a := e.ownAccount(); a != nil && a.Enabled && a.Status == "ready" && e.truth.subject() == e.own.subject() {
+			w.find(xFalseRefuse, e, "%s 的账号已参与、状态正常，登录目录是本人，新任务仍被拒绝（%s）", e.name, xErrText(err))
+		}
 		w.logf("%s 新任务未分配账号（%s）", e.name, xErrText(err))
 		return
 	}
@@ -805,6 +849,17 @@ func (e *xEnv) newTask() {
 	}
 	if sel.ID == "" && sel.Subject == "" && e.truth.subject() != "" && e.truth.subject() != e.own.subject() {
 		w.find(xNoIdentity, e, "%s 没有账号，登录目录是 %s，新任务不带身份校验启动（默认登录检查：%s）", e.name, w.whoIs(e.truth.subject()), detected)
+	} else if sel.Subject == "" {
+		w.find(xUnchecked, e, "%s %s，登录目录是 %s，新任务不带本人身份校验启动（默认登录检查：%s）", e.name,
+			map[bool]string{true: "选中了账号但未带身份", false: "没有账号"}[sel.ID != ""], w.whoIs(e.truth.subject()), detected)
+	}
+	switch {
+	case sel.Subject == e.own.subject():
+		e.tallyLaunch("started, owner subject checked")
+	case sel.Subject == "":
+		e.tallyLaunch("started unchecked")
+	default:
+		e.tallyLaunch("started on another subject")
 	}
 	task := e.launch(sel)
 	w.logf("%s 新任务 %s 分配到 %s", e.name, task.tab.id, w.whoIs(sel.Subject))
@@ -1167,6 +1222,7 @@ func TestR3CrossModuleProperty(t *testing.T) {
 			seeds = append(seeds, base+int64(i))
 		}
 	}
+	clear(xLaunchTally)
 	counts := map[string]int{}
 	firstSeeds := map[string][]int64{}
 	examples := map[string]string{}
@@ -1212,6 +1268,14 @@ func TestR3CrossModuleProperty(t *testing.T) {
 	}
 	sort.Strings(classes)
 	t.Logf("cross-module property: %d seeds from %d, %d steps each, version %q", len(seeds), seeds[0], steps, version)
+	tally := make([]string, 0, len(xLaunchTally))
+	for k := range xLaunchTally {
+		tally = append(tally, k)
+	}
+	sort.Strings(tally)
+	for _, k := range tally {
+		t.Logf("NEWTASK %s = %d", k, xLaunchTally[k])
+	}
 	if len(classes) == 0 {
 		t.Logf("no findings")
 	}
@@ -1239,6 +1303,10 @@ func xClassFile(class string) string {
 		return "inconsistent"
 	case xNoIdentity:
 		return "no-identity-launch"
+	case xUnchecked:
+		return "unchecked-launch"
+	case xFalseRefuse:
+		return "false-refuse"
 	default:
 		return "note"
 	}
