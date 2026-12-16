@@ -69,10 +69,18 @@ async function run(image, binary) {
     assert.ok(info.isFile() && info.size > 0, "Missing guest image");
   }
   const tmp = await mkdtemp(join(tmpdir(), "hv-"));
-  let serial, vm, failure, listener, receiveAudit;
+  let serial, vm, failure, listener, receiveAudit, rejectAudit;
   const writes = createHash("sha256");
   let written = 0;
-  const fail = error => { failure ??= error; };
+  const fail = error => {
+    failure ??= error;
+    if (rejectAudit) {
+      const reject = rejectAudit;
+      rejectAudit = null;
+      receiveAudit = null;
+      reject(failure);
+    }
+  };
   function check() {
     if (failure) throw failure;
   }
@@ -86,7 +94,10 @@ async function run(image, binary) {
       const audit = /^AUDIT ([a-f0-9]{64})$/.exec(line);
       if (audit) {
         if (!receiveAudit) return fail(new Error("Unexpected guest audit"));
-        return receiveAudit(audit[1]);
+        const resolve = receiveAudit;
+        receiveAudit = null;
+        rejectAudit = null;
+        return resolve(audit[1]);
       }
       const beat = parseBeat(line);
       if (beat) {
@@ -123,7 +134,11 @@ async function run(image, binary) {
       onBeat: callback => { listener = callback; },
     };
     const result = await exercise(guest);
-    const audit = new Promise(resolve => { receiveAudit = resolve; });
+    check();
+    const audit = new Promise((resolve, reject) => {
+      receiveAudit = resolve;
+      rejectAudit = reject;
+    });
     guest.mode("audit");
     const digest = await bounded(audit, 8000, "Reading back guest writes");
     check();
@@ -132,14 +147,19 @@ async function run(image, binary) {
     console.log("Verified guest file against", written, "writes");
     return {...result, verifiedWrites:written, verifiedGuestFile:true};
   } finally {
-    if (server.listening) server.close();
-    serial?.destroy();
-    if (vm?.pid && vm.exitCode === null && vm.signalCode === null) {
-      const stop = once(vm, "exit");
-      vm.kill("SIGKILL");
-      await bounded(stop, 5000, "QEMU shutdown");
+    try {
+      if (server.listening) server.close();
+      serial?.destroy();
+      if (vm?.pid && vm.exitCode === null && vm.signalCode === null) {
+        const stop = once(vm, "exit");
+        vm.kill("SIGKILL");
+        await bounded(stop, 5000, "QEMU shutdown").catch(err => {
+          console.error("Warning:", err.message);
+        });
+      }
+    } finally {
+      await rm(tmp, {recursive:true, force:true, maxRetries:3});
     }
-    await rm(tmp, {recursive:true, force:true, maxRetries:3});
   }
 }
 

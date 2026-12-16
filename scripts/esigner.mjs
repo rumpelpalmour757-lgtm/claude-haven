@@ -48,7 +48,8 @@ async function installTool() {
     if (hash(await readFile(archive)) !== pin.archiveSHA256) throw new Error('CodeSignTool ZIP checksum mismatch. Review a new vendor version before changing the pin.');
     const extracted = join(temp, 'tool');
     await mkdir(extracted);
-    execFileSync('tar', ['-xf', archive, '-C', extracted]);
+    const tar = process.platform === 'win32' ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+    execFileSync(tar, ['-xf', archive, '-C', extracted]);
     await verifyTool(extracted);
     // Copy only the pinned files. Vendor launchers and logs are never executed or reused.
     for (const name of [pin.jar, configPath]) {
