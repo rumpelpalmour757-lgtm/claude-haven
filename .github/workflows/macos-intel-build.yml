@@ -56,6 +56,16 @@ jobs:
           node scripts/check-version.mjs
       - name: Install Intel runtime build dependencies
         run: |
+          # Homebrew lives in /usr/local on Intel runners, where the image's
+          # python.org Python already owns links such as bin/idle3.15. glib
+          # needs Homebrew's own Python, which works from its keg unlinked,
+          # but brew reports the refused link as a failure. Install it first,
+          # accept it only when its keg is present, and leave the image's
+          # files alone instead of overwriting them.
+          python_deps=$(brew deps --formula glib | grep -E '^python@[0-9.]+$' || true)
+          for formula in $python_deps; do
+            brew install "$formula" || brew list --versions "$formula"
+          done
           brew install glib gettext pcre2 libffi pixman pkgconf meson ninja
           brew upgrade glib gettext pcre2
       # The runtime build is incremental inside _output/intel-runtime. The key
@@ -222,6 +232,16 @@ jobs:
           python-version: '3.13'
       - name: Install Intel runtime build dependencies
         run: |
+          # Homebrew lives in /usr/local on Intel runners, where the image's
+          # python.org Python already owns links such as bin/idle3.15. glib
+          # needs Homebrew's own Python, which works from its keg unlinked,
+          # but brew reports the refused link as a failure. Install it first,
+          # accept it only when its keg is present, and leave the image's
+          # files alone instead of overwriting them.
+          python_deps=$(brew deps --formula glib | grep -E '^python@[0-9.]+$' || true)
+          for formula in $python_deps; do
+            brew install "$formula" || brew list --versions "$formula"
+          done
           brew install glib gettext pcre2 libffi pixman pkgconf meson ninja
           brew upgrade glib gettext pcre2
       - name: Build, sign, notarize and verify using a temporary keychain
