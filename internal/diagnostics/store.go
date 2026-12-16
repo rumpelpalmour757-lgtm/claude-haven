@@ -299,6 +299,30 @@ func (s *Store) born(path string, f os.FileInfo) time.Time {
 	}
 	return born
 }
+
+// activeBirths caches, per active log path, when the file it names was
+// born. A rotation that failed, possibly in an earlier process, leaves a
+// file born on an earlier day but appended today; its first record decides.
+// The cache saves reading it for every record. Guarded by storeMu.
+type activeBirth struct {
+	file os.FileInfo
+	born time.Time
+}
+
+var activeBirths = map[string]activeBirth{}
+
+func (s *Store) activeBorn(path string, st os.FileInfo) time.Time {
+	if cached, ok := activeBirths[path]; ok && os.SameFile(cached.file, st) && st.Size() >= cached.file.Size() {
+		return cached.born
+	}
+	born := s.born(path, st)
+	// On Windows SameFile reads the file's identity on first use; read it
+	// now, before a rotation can put another file at this path.
+	os.SameFile(st, st)
+	activeBirths[path] = activeBirth{file: st, born: born}
+	return born
+}
+
 // Clean is the periodic maintenance. No write has a log open meanwhile, so
 // it may remove the active log as a last resort; see cleanFiles.
 func (s *Store) Clean() error {
@@ -498,8 +522,11 @@ func (s *Store) appendLocked(records [][]byte, size int64) (returned error) {
 		switch {
 		case returned != nil:
 			logProblems[s.dir] = s.describe(returned)
-		case problem != nil:
+		case problem != nil && fallback != nil:
 			logProblems[s.dir] = "诊断日志暂时写入备用文件：" + s.describe(problem)
+		case problem != nil:
+			// The held file still had room: records stayed in it.
+			logProblems[s.dir] = "诊断日志暂时无法轮换，继续写入当前日志：" + s.describe(problem)
 		default:
 			delete(logProblems, s.dir)
 		}
@@ -514,8 +541,8 @@ func (s *Store) appendLocked(records [][]byte, size int64) (returned error) {
 			// could not be rotated it may have been appended today, so its
 			// first record decides.
 			stale = st.ModTime().UTC().Format("2006-01-02") != day
-			if _, degraded := logProblems[s.dir]; degraded && !stale {
-				stale = s.born(path, st).UTC().Format("2006-01-02") != day
+			if !stale {
+				stale = s.activeBorn(path, st).UTC().Format("2006-01-02") != day
 			}
 		}
 	} else if !os.IsNotExist(err) {
