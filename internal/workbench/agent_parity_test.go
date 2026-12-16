@@ -101,7 +101,8 @@ func TestAgentParityAccountProfilePasswordAndLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.view().Username != "From Agent" {
+	// A locked account never shows its name, so read the stored record.
+	if stored.record == nil || stored.record.Username != "From Agent" {
 		t.Fatal("profile success preceded persistence")
 	}
 	before, err := os.ReadFile(s.account.path)
