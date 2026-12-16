@@ -372,6 +372,19 @@ func r3LegitAccountEnvironment(t *testing.T, home string) *Server {
 // The main (ordinary) environment under the same OS home.
 func r3LegitMainEnvironment(t *testing.T, home string) *Server {
 	t.Helper()
+	// The product helper testServer puts the profile under os.TempDir(). On
+	// Windows runners that is the 8.3 short name (RUNNER~1), which the product
+	// never compares against, so every main-environment project would be
+	// refused for the fixture's sake. Point the temp directory at the resolved
+	// home for this subtest only; the main environment is still the product's
+	// own testServer, and r3LegitRunning checks the result.
+	tmp := filepath.Join(home, "tmp")
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		t.Fatalf("fixture: temp dir: %v", err)
+	}
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	t.Setenv("TMPDIR", tmp)
 	s := testServer(t)
 	return s
 }

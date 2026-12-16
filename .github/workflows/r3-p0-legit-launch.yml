@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 20
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -43,8 +43,12 @@ jobs:
           LOGS="$RUNNER_TEMP/r3-p0-legit"
           echo "LOGS=$LOGS" >> "$GITHUB_ENV"
           mkdir -p "$LOGS"
-          { echo "test commit=$(git rev-parse HEAD)"; echo "product commit (parent)=$(git rev-parse HEAD~1)"
-            git log --format='  %H %s' -3; echo "runner=${{ matrix.os }}"; uname -a; go version; } | tee "$LOGS/platform.txt"
+          # The product commit is the newest commit that is not one of these
+          # test commits (every test commit's subject starts "test(r3 P0-1)").
+          product=$(git log --format='%H %s' -20 | awk '$2 != "test(r3" {print $1; exit}')
+          [ -n "$product" ] || { echo "cannot find the product commit under the test commits"; exit 1; }
+          { echo "test commit=$(git rev-parse HEAD)"; echo "product commit=$product"
+            git log --first-parent --format='  %H %s' "$product~1..HEAD"; echo "runner=${{ matrix.os }}"; uname -a; go version; } | tee "$LOGS/platform.txt"
       # The embedded web UI is not needed for these tests.
       - name: Placeholder for the embedded web UI
         run: |
