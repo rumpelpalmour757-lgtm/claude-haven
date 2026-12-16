@@ -9,10 +9,12 @@ export class AudioOutput {
     this.active = false;
     this.volume = 1;
     this.generation = 0;
+    this.failures = 0;
   }
   setActive(active) {
     if (this.active === active) return;
     this.active = active;
+    this.failures = 0;
     if (active) this.activate();
     else {
       this.disconnect();
@@ -73,13 +75,16 @@ export class AudioOutput {
     const generation = this.generation;
     const live = () => this.active && !this.disposed && generation === this.generation;
     this.onState("connecting");
-    const reconnect = () => {
+    const reconnect = (stop = false) => {
       if (!live()) return;
       this.opening = false;
       this.socket = null;
       this.node?.port.postMessage("reset");
       this.onState("disconnected");
-      this.retry = setTimeout(() => this.connect(), 2500);
+      if (stop) return;
+      const delay = Math.min(30000, 2500 * (2 ** Math.min(this.failures, 4)));
+      this.failures++;
+      this.retry = setTimeout(() => this.connect(), delay);
     };
     try {
       await this.prepare();
@@ -100,16 +105,17 @@ export class AudioOutput {
           } catch { confirmed = false; }
           if (!confirmed) socket.close();
         } else if (confirmed) {
+          this.failures = 0;
           this.onState("playing");
           this.node.port.postMessage(data, [data]);
         }
       };
-      socket.onclose = reconnect;
+      socket.onclose = () => reconnect(false);
       socket.onerror = () => socket.close();
       this.opening = false;
     } catch (error) {
       if (live()) this.onError(error.message || "声音连接未能建立，请重试");
-      reconnect();
+      reconnect(error?.status === 404);
     }
   }
   close() {
