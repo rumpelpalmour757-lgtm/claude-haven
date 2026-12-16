@@ -212,12 +212,18 @@ func ServeDesktop(fullConfigPath string) error {
 func serve(configPath string, clientOnly bool, fullConfigPath string) (returned error) {
 	store := diagnostics.New(filepath.Dir(configPath))
 	diagnostics.SetDefault(store)
-	if err := store.Clean(); err != nil {
-		return err
+	cleanErr := store.Clean()
+	if cleanErr != nil && !errors.Is(cleanErr, diagnostics.ErrNotRemoved) {
+		return cleanErr
 	}
 
 	diagnostics.Log("info", "controller", "service starting")
 	defer func() { diagnostics.Log("info", "controller", "service stopped") }()
+	if cleanErr != nil {
+		// An old log that another program holds open must not keep the
+		// window from opening. The hourly cleanup tries it again.
+		diagnostics.Log("warn", "diagnostics", "log cleanup skipped a file: "+cleanErr.Error())
+	}
 	profile := filepath.Dir(configPath)
 	if err := environmentManifest(profile); err != nil {
 		return err

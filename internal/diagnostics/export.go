@@ -33,7 +33,7 @@ type bundleManifest struct {
 // never traverses the profile or includes configuration, projects or credentials.
 func (s *Store) Export(w io.Writer, version string, guest []byte, guestState string) error {
 	return s.withLock(func() error {
-		if err := s.cleanLocked(0); err != nil {
+		if err := s.cleanLocked(0); !recordable(err) {
 			return err
 		}
 		archive := zip.NewWriter(w)
@@ -67,6 +67,10 @@ func (s *Store) Export(w io.Writer, version string, guest []byte, guestState str
 		}
 		for _, file := range files {
 			path := filepath.Join(s.dir, file.Name())
+			// A log that cleanup could not remove is past its retention.
+			if s.expired(path, file) {
+				continue
+			}
 			f, err := privateFile(path, os.O_RDONLY)
 			if err != nil {
 				return err

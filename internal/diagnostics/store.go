@@ -121,6 +121,23 @@ func (s *Store) files() ([]os.FileInfo, error) {
 	sort.Slice(files, func(i, j int) bool { return files[i].ModTime().Before(files[j].ModTime()) })
 	return files, nil
 }
+
+// ErrNotRemoved marks a cleanup that skipped a log it could not remove, such
+// as one another program holds open on Windows. The skipped file still counts
+// toward the budget and the next cleanup tries again; the store keeps
+// recording while the rest of its logs fit.
+var ErrNotRemoved = errors.New("诊断日志无法删除")
+
+// errOverBudget means the logs that could be removed do not make room for
+// the next records. Nothing more is written until they do.
+var errOverBudget = errors.New("诊断日志超过上限且无法清理")
+
+// recordable reports whether the store may still write after a cleanup: it
+// either succeeded or only skipped files while staying within its budget.
+func recordable(err error) bool {
+	return err == nil || errors.Is(err, ErrNotRemoved) && !errors.Is(err, errOverBudget)
+}
+
 func (s *Store) cleanLocked(reserve int64) error {
 	files, err := s.files()
 	if err != nil {
@@ -128,14 +145,22 @@ func (s *Store) cleanLocked(reserve int64) error {
 	}
 	var size int64
 	var live []os.FileInfo
+	var kept []error
+	remove := func(f os.FileInfo) bool {
+		err := os.Remove(filepath.Join(s.dir, f.Name()))
+		if err == nil || os.IsNotExist(err) {
+			return true
+		}
+		kept = append(kept, err)
+		return false
+	}
 	seen := make(map[string]bool, len(files))
 	for _, f := range files {
 		path := filepath.Join(s.dir, f.Name())
 		seen[path] = true
-		born := s.born(path, f)
-		if s.now().Sub(born) > s.retention {
-			if err := os.Remove(filepath.Join(s.dir, f.Name())); err != nil {
-				return err
+		if s.expired(path, f) {
+			if !remove(f) {
+				size += f.Size()
 			}
 		} else {
 			size += f.Size()
@@ -146,17 +171,27 @@ func (s *Store) cleanLocked(reserve int64) error {
 		if size+reserve <= s.maxBytes {
 			break
 		}
-		if err := os.Remove(filepath.Join(s.dir, f.Name())); err != nil {
-			return err
+		if remove(f) {
+			size -= f.Size()
 		}
-		size -= f.Size()
 	}
 	for path := range rotatedBirths {
 		if filepath.Dir(path) == s.dir && !seen[path] {
 			delete(rotatedBirths, path)
 		}
 	}
-	return nil
+	if len(kept) == 0 {
+		return nil
+	}
+	err = fmt.Errorf("%w: %w", ErrNotRemoved, errors.Join(kept...))
+	if size+reserve > s.maxBytes {
+		err = fmt.Errorf("%w: %w", errOverBudget, err)
+	}
+	return err
+}
+
+func (s *Store) expired(path string, f os.FileInfo) bool {
+	return s.now().Sub(s.born(path, f)) > s.retention
 }
 
 // Rotated files are never written again, so their first record's time stays
@@ -197,7 +232,7 @@ func (s *Store) Clean() error { return s.withLock(func() error { return s.cleanL
 func (s *Store) Info() (info Info, err error) {
 	info = Info{RetentionDays: RetentionDays, MaxBytes: s.maxBytes, GuestMaxBytes: 10 << 20}
 	err = s.withLock(func() error {
-		if err := s.cleanLocked(0); err != nil {
+		if err := s.cleanLocked(0); !recordable(err) {
 			return err
 		}
 		files, err := s.files()
@@ -297,7 +332,7 @@ func (s *Store) appendEvents(events []Event) error {
 	return s.withLock(func() error {
 		// Oversized batches are split by Stream; cap reserve for small test stores.
 		reserve := min(size, s.fileBytes, s.maxBytes)
-		if err := s.cleanLocked(reserve); err != nil {
+		if err := s.cleanLocked(reserve); !recordable(err) {
 			return err
 		}
 		path := filepath.Join(s.dir, "events.jsonl")
@@ -350,7 +385,7 @@ func (s *Store) appendEvents(events []Event) error {
 				if err := os.Rename(path, next); err != nil {
 					return err
 				}
-				if err := s.cleanLocked(min(size, s.fileBytes, s.maxBytes)); err != nil {
+				if err := s.cleanLocked(min(size, s.fileBytes, s.maxBytes)); !recordable(err) {
 					return err
 				}
 				activeSize = 0
