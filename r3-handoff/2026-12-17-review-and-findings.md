@@ -12,18 +12,20 @@
 - **第七次提交（v7）写于 2026-12-17 03:02（台北时间）**：R3-7-NOID 补上第二个入口“新开 Claude 终端”（同一原因，这个入口连默认登录检查都不做，两个入口要一起修）。其余内容没有改动。
 - **第八次提交（v8）写于 2026-12-17 03:13（台北时间）**：补进 Gemini #19、反重力 #20 的独立复测结果（云端模拟通过，R3-913-9、913-10、913-11 对应的问题已修），加两条给 Code 的说明 R3-1920-1（#19 和 #13 改同一组文件，#13 更新后要重新整合再测）、R3-1920-2（#19 改了 423 的处理，请 Code 和复核一并看）。其余内容没有改动。
 - **第九次提交（v9）写于 2026-12-17 03:55（台北时间）**：双 P0 专项开始后，R3-LF-9 改由 Code 在 claude/r3-lf9-runtime 上修。补进 R3-LF-9 在 d3e6f7f 上的生命周期矩阵基准（修复前，供修复后对照），并新交一项 R3-LF9-PROC：桌面进程经 /proc/<pid>/root 进入别的账户的文件视图，只靠挂载隐藏的修复挡不住。其余内容没有改动。
+- **第十次提交（v10）写于 2026-12-17 04:52（台北时间）**：新交一项 R3-LF9-BOUND（性能兼容测试会话在真 systemd 上发现）：主桌面绑定到账户后起不来，原因在 d3e6f7f 的隔离属性里，要和 R3-LF-9、R3-LF9-PROC 一起修。R3-LF-9 补上兼容测试的真 systemd 印证和会话总线跟 dbus 版本有关的说明。其余内容没有改动。
 - 修复建议都是测试方读代码后的推测，**未经验证**，请 Code 自行判断。修好后请回传完整提交号、草稿 PR 和测试包 SHA-256，Duet 用同一套用例复测；新提交出现后旧结论不沿用。
 
 ## 总表
 
-状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交出；“v2 新交”指本文件第二次提交新加的；“v3 新交”指第三次提交新加的；“v4 新交”指第四次提交新加的；“v6 新交”指第六次提交新加的；“v7 补”指第七次提交给已有条目补的内容；“v8 新交”指第八次提交新加的，“v8 复测”指第八次提交给已有条目补的复测结果；“v9 新交”指第九次提交新加的，“v9 基准”指第九次提交给已有条目补的修复前基准；“撤回”指已确认是测试误判，不用处理。状态里的“复测”都是 Duet 在云端模拟上的结果，不是真机。负责方以下文“分工更正”为准：“修复线程”指本项目的线程“让 nativecage 能正式使用”，“Code”指用户的 Code 会话“Haven VM 第三轮修复验证”。
+状态：“已交”指此前已经转给 Code；“新交”指通过本文件第一次交出；“v2 新交”指本文件第二次提交新加的；“v3 新交”指第三次提交新加的；“v4 新交”指第四次提交新加的；“v6 新交”指第六次提交新加的；“v7 补”指第七次提交给已有条目补的内容；“v8 新交”指第八次提交新加的，“v8 复测”指第八次提交给已有条目补的复测结果；“v9 新交”指第九次提交新加的，“v9 基准”指第九次提交给已有条目补的修复前基准；“v10 新交”指第十次提交新加的，“v10 补”指第十次提交给已有条目补的内容；“撤回”指已确认是测试误判，不用处理。状态里的“复测”都是 Duet 在云端模拟上的结果，不是真机。负责方以下文“分工更正”为准：“修复线程”指本项目的线程“让 nativecage 能正式使用”，“Code”指用户的 Code 会话“Haven VM 第三轮修复验证”。
 
 | 编号 | 优先级 | 一句话 | 负责方 | 状态 |
 |---|---|---|---|---|
 | R3-7-NOID | P0（账户隔离） | 环境删掉自己的账号后，新任务和新开的 Claude 终端都跳过身份校验，用登录目录里的其他账号（包括另一环境的主人账号）启动 | Code | v4 新交（重大问题）；v5 本地和云端 Linux、Windows 都复现；v7 补新开终端入口，同一原因，两个入口要一起修 |
 | R3-U24-1 | P0 | Ubuntu 24.04 上 Linux 桌面窗口每次启动都以 SIGTRAP 退出 | Code | 新交；v2 原因已核实 |
-| R3-LF-9 | P0 | c40aae8：桌面比别的账户终端晚启动时，它的运行文件夹（密码文件、会话总线）别的账户终端能读能连 | Code（v9 起，claude/r3-lf9-runtime） | v2 新交（重大问题）；v3 复测 d3e6f7f 仍在；v9 基准：d3e6f7f 生命周期矩阵，晚启动、重启、恢复三种顺序都复现 |
+| R3-LF-9 | P0 | c40aae8：桌面比别的账户终端晚启动时，它的运行文件夹（密码文件、会话总线）别的账户终端能读能连 | Code（v9 起，claude/r3-lf9-runtime） | v2 新交（重大问题）；v3 复测 d3e6f7f 仍在；v9 基准：d3e6f7f 生命周期矩阵，晚启动、重启、恢复三种顺序都复现；v10 补：真 systemd（Debian 13 虚拟机）印证，会话总线能否直连跟来宾 dbus 版本有关 |
 | R3-LF9-PROC | P0（账户隔离） | 桌面单元没有自己的进程编号空间，任何桌面进程都能经 /proc/<pid>/root 读到别的账户的运行资料和凭据、连上别人的会话总线，和启动顺序无关 | Code（同 R3-LF-9） | v9 新交（重大问题，影响范围待 Code 确认） |
+| R3-LF9-BOUND | P0（启动失败） | d3e6f7f：主桌面绑定到账户后每次都起不来（退出码 1，“图形会话未能启动”），因为隔离属性把主桌面自己要写的 desktop-password 也屏蔽了 | Code（同 R3-LF-9） | v10 新交（不跨账户，正常功能被挡住；LF-9 修复的验收要包括它） |
 | R3-LF-1 | P0 | 旧虚拟机（没有 open.sock）里，共用终端用 `--route-id A` 能打开账户 A 的窗口 | 修复线程 | 已交；复测 8b503ff、c40aae8 已修好 |
 | R3-LF-2 | P0 | 账户 B 的出口终端能列出桌面 A 的文件请求并把文件送进桌面 A | 修复线程 | 已交；复测 8b503ff 仍能投进 1 个，c40aae8 已修好 |
 | R3-LOG-1 | P1 | 8bf07d9：跨日或已写满的 events.jsonl 被占用时，占用期间的新日志全部丢失 | 修复线程 | 新交；v2 补三平台验收（能启动通过、不漏记失败、能恢复通过） |
@@ -84,6 +86,7 @@ Code 会话读了 v1 后指出负责方写错了，用户在 Code 会话里确�
 - Code 会话另推了 files.sock 的备选修复 claude/r3-files-owner 9e7af798d82623719d08dbb7fd7f542a9df8f9b2，只覆盖 files.sock，不覆盖会话总线、VNC 和 X 授权，不建 PR，以 claude/r3-account-isolation 为主。Duet 没有测这个备选分支。
 - Duet 测上面四个分支的结果交给项目统筹，由统筹转给修复线程。
 - v9：用户启动双 P0 专项（2026-12-17 03:11 台北时间）后，修复线程停下了账户隔离相关的产品改动。R3-7-NOID 由 Code 在 claude/r3-noid-identity 上修，R3-LF-9 和 v9 新加的 R3-LF9-PROC 由 Code 在 claude/r3-lf9-runtime 上修。Duet 测这两个分支的结果交给项目统筹，由统筹转给 Code。截至本次提交，这两个分支还不在远端。
+- v10：R3-LF9-BOUND 和 R3-LF-9 在同一个文件（account-isolation.sh）里，归 Code，在 claude/r3-lf9-runtime 上一起修。截至本次提交（20:50 UTC），Code 的修复分支仍不在远端。
 
 ---
 
@@ -234,6 +237,12 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
   - 没有回退：files.sock 对别的账户 183 次上传全部拒绝、无一送达（R3-LF-2）；别的账户凭据替身直接读全部拒绝。本账户对照正常：本账户终端读运行资料、X、VNC、文件上传都通过；桌面内全部通过。
   - 退出：停止加删除后，单元、运行目录、桌面资料目录、私有 /tmp、X 服务器、终端进程都不剩。隔离准备失败（打开器目录不属浏览器服务）：终端拒绝进入，提示“账号隔离未能建立：the opener folder does not belong to the browser service”（半中半英）；桌面启动退出码 1，没建单元和运行目录，但脚本没有任何提示。
   - 证据：共享成果目录 haven-r3/p0/lf9/baseline-d3e6f7f/（summary.md、leaks.md、results.jsonl、checks.json、SHA256SUMS）。
+- **真 systemd 印证（v10 补，来源：性能兼容测试会话）**：
+  - 版本：产品 d3e6f7f5f0eb4d7831a836f415ed587068993f33；测试 test/r3-p0-compat d37f2b46a81b24d0c08794fec413e1511384f93f；运行 https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49892302346（另两次 49888669488、49890367627 失败项相同）。
+  - 环境：GitHub 云端主机上用 KVM 起的 Debian 13 虚拟机（内核 6.12、systemd 257、dbus 1.16），用产品自己的来宾脚本，真 systemd 单元、真 Xtigervnc、真会话总线；应用是替身，不是 Haven 自己建的虚拟机，也不是物理设备。另有 Ubuntu 22.04 模拟（systemd 249、dbus 1.12）。
+  - 结果：T12.desk-other、T13.lf9-terminal、T13.lf9-desktop 失败，和矩阵“桌面晚启动”格一致：先启动的桌面或终端读得到后启动的桌面的运行目录，密码、VNC 密码可读，VNC 应答 RFB；files.sock 被对端检查拒绝。
+  - 会话总线：Debian 13（dbus 1.16）上是桌面单元私有 /tmp 里的路径套接字，跨账户直接连接 0 次成功，和 v9 一致。Ubuntu 22.04（dbus 1.12）模拟里是抽象套接字，按网络命名空间共享，同一网络命名空间里的别的账户终端和桌面都能直接连上（5 项）。产品来宾是 Debian 13，所以这条目前只是模拟层现象；如果来宾换成旧版 dbus，会话总线就会跨账户可连。Debian 12 未测。
+  - 修复建议补（未验证）：给桌面会话的 dbus 明确指定放在私有目录里的路径套接字，不依赖默认地址，这样换来宾版本也不会退回抽象套接字。
 
 #### R3-LF9-PROC 桌面进程经 /proc/<pid>/root 进入别的账户的文件视图，挂载隐藏挡不住（v9 新交，重大问题，影响范围待 Code 确认）
 
@@ -253,6 +262,26 @@ https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49838252990
 - **建议模块**：internal/workbench/linux-account-desktop.sh、account-isolation.sh（桌面单元属性）。
 - **修复建议（未验证）**：1. 给每个桌面单元单独的进程编号空间（systemd 257 起有 PrivatePIDs=yes；旧版本可在会话程序外层用 `unshare --pid --fork --mount-proc`），让桌面看不到别的账户和终端的进程；或者 2. 长期方案：每个账户一个系统用户，同用户放行的问题一起消失。hidepid 和 ProtectProc 对同一用户无效。
 - **等下一版复测的事项**：同一矩阵（四个账户、六轮）在 claude/r3-lf9-runtime 的新提交上重跑，proc_runtime、proc_cred、proc_bus、environ 四项对别的账户应全为 0，本账户对照不能变差。
+
+#### R3-LF9-BOUND 主桌面绑定到账户后起不来：隔离属性把主桌面自己的 desktop-password 也屏蔽了（v10 新交）
+
+- **问题编号**：R3-LF9-BOUND。不跨账户；是隔离改动带进来的正常功能缺陷。和 R3-LF-9、R3-LF9-PROC 改同一个文件，建议一起修。
+- **优先级**：P0（Duet 判定）。用户定的 P0 包括启动失败，这一项在两个测试环境里每次都起不来；而且 claude/r3-lf9-runtime 建在 d3e6f7f 上，不修它，LF-9 的修复就没法验收。
+- **平台**：Debian 13 虚拟机（GitHub 云端主机上的 KVM，内核 6.12.121，systemd 257，dbus 1.16.6，真 systemd 单元）；Ubuntu 22.04 模拟（systemd 249）。不是 Haven 自己建的虚拟机，不是物理设备，没测 Windows 和 macOS。
+- **产品提交**：d3e6f7f5f0eb4d7831a836f415ed587068993f33（修复前）。屏蔽来自 ae793f635375728f585f5be8139da4bcd20ab923（加入 account-isolation.sh）；5e531de 和 8b503ff 没有这个文件，不受影响；c40aae8 已经有这个文件，没单独测。
+- **测试提交**：test/r3-p0-compat d37f2b46a81b24d0c08794fec413e1511384f93f（tests/r3-p0-compat/，性能兼容测试会话）。
+- **最短复现**：1. 把默认（主）桌面绑定到虚构账户 a（account-isolation.sh 的 bound 类型）。2. 启动 desktop-session.service。3. 看单元结果和日志。
+- **预期**：主桌面绑定 a 以后正常启动，a 能进入，b 被拒绝。
+- **实际**：启动以退出码 1 结束，提示“图形会话未能启动”。claude-desktop-session.sh 第 40 行写 $HOME/.config/workbench/desktop-password 时报只读文件系统（产品日志过滤把“Read-only”遮成了 [redacted]）。单元的附加属性里有 `InaccessiblePaths=-…/code-server.yaml -…/browser-password -…/desktop-password`。
+- **原因（读代码已核对，修复未验证）**：d3e6f7f 的 internal/workbench/account-isolation.sh 第 115 行对所有类型（account、bound、app）都输出这一行，没有像第 105、111 行那样按 bound 区分；而 internal/cage/claude-desktop-session.sh 第 37 到 42 行要用这个文件：没有就在第 40 行生成，第 42 行再读它生成 VNC 密码。
+- **用例名和失败次数**：T17.start-bound、T17.running、T17.a-reaches 失败；T17.b-refused、T17.b-bus 因为桌面没起来记为跳过，不算通过。两个环境都是 3/3，三次运行（49888669488、49890367627、49892302346）结果相同。
+- **脱敏日志**：共享成果目录 haven-r3/p0/compat/baseline-d3e6f7f/t17-bound-main-desktop-journal-and-unit.txt（sha256 d796e7b8bbd33e277472a102f60bdbb55e3680f05d13116e5957a6b3e9b88427），同目录 README.md 有计数和证据类型。
+- **Actions 链接**：https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/49892302346（debian13-kvm 作业 153756517500）。
+- **是否影响正常功能**：影响。主桌面一旦绑定账户就用不了。它失败时安全停下，没有波及其他账户。未绑定的主桌面正常（T16 通过）。
+- **和 LF-9 修复的关系**：claude/r3-lf9-runtime 很可能带着这个问题。LF-9 的验收要包括“绑定账户的主桌面能启动、本账户能进、别的账户被拒”。LF-9 生命周期矩阵（test/r3-p0-lf9）把桌面会话换成了替身，抓不到这一项，这一项靠兼容测试的 T17 验收。
+- **建议模块**：internal/workbench/account-isolation.sh；internal/cage/claude-desktop-session.sh。
+- **修复建议（未验证）**：1. bound 类型不屏蔽 desktop-password（这是主桌面自己的密码），account 和 app 类型照旧屏蔽；或者 2. 把主桌面密码挪到单元自己的运行目录，不再放在共享的 $HOME/.config/workbench 下。两种都要保证别的账户桌面仍然拿不到它。
+- **等下一版复测的事项**：T17 五项全部重测；同时回归本账户 files.sock、VNC、会话总线、链接、100 次启停，以及 LF-9 矩阵。
 
 ### P1
 
