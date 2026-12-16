@@ -147,7 +147,20 @@ async function winGuiAb(sampler) {
       const res = await tracker.end();
       const ok = r.code === 0 && r.success && !res.aliveAtEnd.length;
       steps.push({ steady: steady.label, active: active.label, s, ok, wallMs: r.wallMs });
-      if (!ok) await violate('active-window', `${active.label} window run ${s}: exit=${r.code} phase=${r.phase} left=${res.aliveAtEnd.join('|')} errors=${r.errors.join(';')}`);
+      let whose = '';
+      if (res.aliveAtEnd.length) {
+        // Say whose each leftover is and whether it leaves later, so a slow
+        // exit and a process that never goes can be told apart. The check
+        // itself stays at one second after the window closed.
+        const ap = await active.pids(); const sp = await steady.pids();
+        const owner = (pid) => pid === ap.gateway ? `${active.label}-gateway` : pid === ap.workload ? `${active.label}-workload` : pid === sp.gateway ? `${steady.label}-gateway` : pid === sp.workload ? `${steady.label}-workload` : pid === window.pid ? `${steady.label}-window` : 'other';
+        const left = res.aliveDetail.map((d) => ({ ...d, owner: owner(d.pid), parent: owner(d.ppid) }));
+        const tw = now(); const pending = new Set(left.map((d) => d.pid));
+        while (pending.size && now() - tw < 30000) { for (const pid of [...pending]) { const w = await sampler.window(pid); if (!w?.alive) { pending.delete(pid); const d = left.find((x) => x.pid === pid); d.goneAfterMs = Math.round(now() - tw) + 1000; } } if (pending.size) await sleep(500); }
+        whose = ' whose=' + left.map((d) => `${d.name}:${d.owner}<-${d.parent}:${d.goneAfterMs ? `gone ${d.goneAfterMs}ms` : 'alive 31s'}`).join('|');
+        await rec.log({ scenario, leftovers: left.map(({ pid, ppid, ...d }) => d) });
+      }
+      if (!ok) await violate('active-window', `${active.label} window run ${s}: exit=${r.code} phase=${r.phase} left=${res.aliveAtEnd.join('|')}${whose} errors=${r.errors.join(';')}`);
       await check(`${active.label} window ${s}`);
       await rec.log({ scenario, steady: steady.label, active: active.label, s, ok, wallMs: r.wallMs, code: r.code, phase: r.phase });
       if (s % 10 === 0) console.log(`[${label}] ${steady.label} steady, ${active.label} window ${s}/${phase.count} violations=${violations.length}`);

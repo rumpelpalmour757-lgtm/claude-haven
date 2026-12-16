@@ -147,7 +147,7 @@ export class Tracker {
       if (!tracked.has(p.key)) continue;
       if (process.platform === 'linux' && !p.exited && this.detail) await linuxDetails(p);
       let rec = this.procs.get(p.key);
-      if (!rec) { rec = { name: p.name, pid: p.pid, firstMs: t, cpu0: p.cpuMs ?? 0, cpu: p.cpuMs ?? 0, rssKB: 0, peakKB: 0, privKB: 0, handles: 0, threads: 0, alive: true, firstSample: this.samples }; this.procs.set(p.key, rec); }
+      if (!rec) { rec = { name: p.name, pid: p.pid, ppid: p.ppid ?? null, firstMs: t, cpu0: p.cpuMs ?? 0, cpu: p.cpuMs ?? 0, rssKB: 0, peakKB: 0, privKB: 0, handles: 0, threads: 0, alive: true, firstSample: this.samples }; this.procs.set(p.key, rec); }
       if (p.cpuMs != null) rec.cpu = Math.max(rec.cpu, p.cpuMs);
       if (!p.exited) {
         rec.rssKB = p.rssKB; rec.lastMs = t; concurrent += p.rssKB || 0;
@@ -195,7 +195,7 @@ export class Tracker {
       b.count++; b.cpuMs += used; b.peakKB = Math.max(b.peakKB, r.peakKB); b.privKB = Math.max(b.privKB, r.privKB); b.handles = Math.max(b.handles, r.handles); b.threads = Math.max(b.threads, r.threads); if (r.alive) b.alive++;
     }
     for (const b of Object.values(byName)) b.cpuMs = Math.round(b.cpuMs);
-    return { samples: this.samples, processes: this.procs.size, cpuMs: Math.round(cpuMs), peakConcurrentKB: this.peakConcurrentKB, aliveAtEnd: [...this.procs.values()].filter((r) => r.alive).map((r) => r.name), byName };
+    return { samples: this.samples, processes: this.procs.size, cpuMs: Math.round(cpuMs), peakConcurrentKB: this.peakConcurrentKB, aliveAtEnd: [...this.procs.values()].filter((r) => r.alive).map((r) => r.name), aliveDetail: [...this.procs.values()].filter((r) => r.alive).map((r) => ({ name: r.name, pid: r.pid, ppid: r.ppid })), byName };
   }
 }
 

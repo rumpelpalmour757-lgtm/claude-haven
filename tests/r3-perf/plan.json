@@ -1,9 +1,15 @@
 {
   "comment": "Versions under test. Each entry names the CI run that built its packages; fetch-packages.mjs checks that the run was built from exactly this commit and that each package matches the SHA256SUMS of that build (and sha256.<platform> when given). Add the fixed version once Claude Code reports its full commit and installer SHA-256. scale: small (harness check) or full (100 cycles etc.). platforms: which jobs run. only: limit scenarios (empty = all).",
   "scale": "small",
-  "platforms": ["linux", "linux-vm", "windows", "macos"],
-  "only": "",
+  "platforms": [
+    "windows"
+  ],
+  "only": "win-gui-ab,ui-webview2",
   "versions": [
-    { "label": "baseline", "commit": "5e531deb10578b24c197db1633a593fdfacdf45e", "run": 49803459678 }
+    {
+      "label": "baseline",
+      "commit": "5e531deb10578b24c197db1633a593fdfacdf45e",
+      "run": 49803459678
+    }
   ]
 }

@@ -10,7 +10,7 @@
 // A background task writes progress every 1.5 s throughout (same load for
 // every version). The JS heap and DOM size are sampled to spot UI leaks.
 import { spawn } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir, platform, release, cpus, totalmem, arch } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -60,18 +60,42 @@ const OBSERVE = `(() => {
 })()`;
 const AFTER = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => { const d = window.__r3.downs.at(-1); done({ frameAfterDown: d ? performance.now() - d : null }); })))`;
 
-async function attachWebView2(p) {
+const exists = async (f) => { try { await stat(f); return true; } catch { return false; } };
+
+// Open the native window first, as a user does, so it owns its backend; the
+// harness then signs in to the same gateway. The port the window's WebView2
+// really listens on is read from its DevToolsActivePort file when present.
+async function openWebView2(p) {
   const app = resolve(String(args.app));
   const port = 9300 + Math.floor(r.next() * 300);
   const env = { ...process.env, NATIVECAGE_CONFIG: p.config, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` };
-  const window = spawn(join(app, 'NativeCage.exe'), [], { env, cwd: app, stdio: 'ignore' });
-  const t0 = now(); let browser;
-  while (now() - t0 < 90000) { try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); break; } catch { await sleep(500); } }
-  if (!browser) throw new Error('the window\'s WebView2 debugging port did not open');
+  const child = spawn(join(app, 'NativeCage.exe'), [], { env, cwd: app, stdio: 'ignore' });
+  const state = { exited: null };
+  child.on('exit', (code, signal) => { state.exited = { code, signal, afterMs: Math.round(now() - t0) }; });
+  const t0 = now();
+  while (now() - t0 < 120000 && !state.exited) { if (await exists(join(p.dir, 'desktop-entry', 'control.json'))) break; await sleep(200); }
+  if (state.exited) throw new Error(`the window exited before its backend started (code ${state.exited.code})`);
+  return { child, state, port, t0 };
+}
+
+async function attachWebView2(p, w) {
+  const { child, state, t0 } = w;
+  let port = w.port; let browser; let portFile = null;
+  while (now() - t0 < 120000 && !state.exited) {
+    try { browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); break; } catch { /* not yet */ }
+    for (const f of [join(p.dir, 'webview2', 'EBWebView', 'DevToolsActivePort'), join(p.dir, 'webview2', 'DevToolsActivePort')]) {
+      try { const n = Number((await readFile(f, 'utf8')).split(/\r?\n/)[0]); if (n > 0) { port = n; portFile = f.endsWith(join('EBWebView', 'DevToolsActivePort')) ? 'EBWebView' : 'root'; } } catch { /* absent */ }
+    }
+    await sleep(500);
+  }
+  if (!browser) {
+    const browsers = (await sampler.snapshot()).filter((x) => !x.exited && /msedgewebview2/i.test(x.name)).length;
+    throw new Error(`the window's WebView2 debugging port did not open (window ${state.exited ? `exited code ${state.exited.code} after ${state.exited.afterMs}ms` : 'still running'}, msedgewebview2 processes ${browsers}, port file ${portFile ?? 'none'})`);
+  }
   let page;
-  while (now() - t0 < 120000 && !page) { for (const c of browser.contexts()) for (const pg of c.pages()) if (pg.url().startsWith(p.origin)) page = pg; if (!page) await sleep(500); }
+  while (now() - t0 < 150000 && !page) { for (const c of browser.contexts()) for (const pg of c.pages()) if (pg.url().startsWith(p.origin)) page = pg; if (!page) await sleep(500); }
   if (!page) throw new Error('the workbench page did not load in the window');
-  return { browser, page, child: window, close: async () => { await browser.close().catch(() => {}); try { window.kill(); } catch { /* gone */ } } };
+  return { browser, page, child, close: async () => { await browser.close().catch(() => {}); try { child.kill(); } catch { /* gone */ } } };
 }
 
 async function launchChromium(p) {
@@ -92,8 +116,9 @@ const p = await new Profile({ home: root, backend, label: 'UI', kind: 'main', in
 const summary = { scenario: `ui-${mode}`, label, commit: process.env.HAVEN_COMMIT ?? null, packageSha256: process.env.HAVEN_PACKAGE_SHA256 ?? null, environmentKind: process.env.HAVEN_ENV_KIND ?? 'local', environment: { platform: platform(), arch: arch(), release: release(), cpus: cpus().length, memGB: Math.round(totalmem() / 2 ** 30) }, seed };
 let handle, stop = false, exitCode = 0;
 try {
+  const opened = mode === 'webview2' ? await openWebView2(p) : null;
   await p.start(); await p.ensureAccount(); await p.writeProgress('ui-start');
-  handle = mode === 'webview2' ? await attachWebView2(p) : await launchChromium(p);
+  handle = mode === 'webview2' ? await attachWebView2(p, opened) : await launchChromium(p);
   const { page } = handle;
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Performance.enable');
