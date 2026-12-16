@@ -272,7 +272,7 @@ func TestFullDiskIsReportedAndRecovers(t *testing.T) {
 	}
 	prev := openLog
 	openLog = func(path string, flags int) (*os.File, error) {
-		if flags&os.O_WRONLY != 0 {
+		if flags&(os.O_WRONLY|os.O_RDWR) != 0 {
 			return os.OpenFile("/dev/full", os.O_WRONLY, 0)
 		}
 		return prev(path, flags)

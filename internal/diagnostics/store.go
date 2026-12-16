@@ -497,6 +497,26 @@ func (l *logFile) flush() error {
 	return err
 }
 
+// open opens the log for appending. A process that crashed mid-write can
+// leave a partial last record; the next one then starts on its own line, so
+// it stays readable, and open reports the byte that adds.
+func (l *logFile) open() (sep int64, err error) {
+	f, err := openLog(l.path, os.O_CREATE|os.O_RDWR|os.O_APPEND)
+	if err != nil {
+		return 0, err
+	}
+	l.f = f
+	if l.size > 0 {
+		var last [1]byte
+		if n, _ := f.ReadAt(last[:], l.size-1); n == 1 && last[0] != '\n' {
+			l.buf = append(l.buf, '\n')
+			l.size++
+			sep = 1
+		}
+	}
+	return sep, nil
+}
+
 func (l *logFile) close() error {
 	if l.f == nil {
 		return nil
@@ -566,12 +586,12 @@ func (s *Store) appendLocked(records [][]byte, size int64) (returned error) {
 				active.size, stale, clean = 0, false, true
 			}
 		}
+		// sep is the line break that ends a crash's partial last record.
+		var sep int64
+		var err error
 		if usable && active.f == nil {
-			f, err := openLog(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
-			if err != nil {
-				usable, problem = false, err
-			} else {
-				active.f = f
+			if sep, err = active.open(); err != nil {
+				usable, problem, sep = false, err, 0
 			}
 		}
 		target := active
@@ -590,19 +610,24 @@ func (s *Store) appendLocked(records [][]byte, size int64) (returned error) {
 			}
 			target = fallback
 		}
+		// A fallback log that already exists is opened before the cleanup
+		// so a partial last record is counted; a new one only after it.
+		if target.f == nil && target.size > 0 {
+			if sep, err = target.open(); err != nil {
+				return err
+			}
+		}
 		if clean {
 			// Oversized batches are split by Stream; cap reserve for small test stores.
-			if err := s.cleanLocked(min(size, s.fileBytes, s.maxBytes)); !recordable(err) {
+			if err := s.cleanLocked(min(size+sep, s.fileBytes, s.maxBytes)); !recordable(err) {
 				return err
 			}
 			clean = false
 		}
 		if target.f == nil {
-			f, err := openLog(target.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND)
-			if err != nil {
+			if _, err = target.open(); err != nil {
 				return err
 			}
-			target.f = f
 		}
 		target.buf = append(target.buf, b...)
 		target.size += n
