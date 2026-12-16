@@ -84,7 +84,9 @@ internal static class OtherAccountUpdateTests
             task = @"\CageAccountTest-" + Guid.NewGuid().ToString("N");
             RegisterTask(task, bob, root);
             var bobTask = QueryTask(task);
-            Check(bobTask.Contains(bob.Name, StringComparison.OrdinalIgnoreCase), "bob-test's scheduled task was not registered for bob-test");
+            var principals = TaskPrincipals(bobTask);
+            Check(principals.Count > 0 && principals.All(principal => principal == bob.Sid),
+                $"bob-test's scheduled task was not registered for bob-test ({bob.Sid.Value}); principals [{string.Join(", ", principals.Select(principal => principal?.Value ?? "unresolved"))}]; schtasks reported:\n{bobTask.Trim()}");
 
             // alice-test runs the shared launcher itself; bob-test runs another
             // program image from inside the installation.
@@ -264,6 +266,32 @@ internal static class OtherAccountUpdateTests
     }
 
     private static string QueryTask(string name) => Tool("schtasks.exe", ["/Query", "/TN", name, "/XML"]);
+
+    // The account of every <Principal><UserId> in the task XML, as a SID:
+    // Task Scheduler may report the SID it was given or a translated
+    // COMPUTER\name. A principal without a UserId, one that does not resolve,
+    // or output that is not task XML gives null, which never equals a test
+    // account, so the caller fails and shows what schtasks reported.
+    private static List<SecurityIdentifier?> TaskPrincipals(string xml)
+    {
+        System.Xml.Linq.XDocument task;
+        try { task = System.Xml.Linq.XDocument.Parse(xml.Trim()); }
+        catch (System.Xml.XmlException) { return [null]; }
+        return task.Descendants().Where(element => element.Name.LocalName == "Principal")
+            .Select(principal => principal.Elements().FirstOrDefault(element => element.Name.LocalName == "UserId")?.Value.Trim())
+            .Select(ResolveAccount).ToList();
+    }
+
+    private static SecurityIdentifier? ResolveAccount(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return null;
+        try
+        {
+            if (value.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase)) return new SecurityIdentifier(value);
+            return (SecurityIdentifier)new NTAccount(value).Translate(typeof(SecurityIdentifier));
+        }
+        catch (SystemException) { return null; }
+    }
 
     // Every tool call is bounded; schtasks must never wait for a password prompt.
     private static string Tool(string file, string[] arguments, bool allowFailure = false)
