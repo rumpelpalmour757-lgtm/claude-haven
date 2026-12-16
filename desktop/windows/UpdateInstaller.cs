@@ -84,7 +84,13 @@ internal static class UpdateInstaller
             throw new IOException("安装包产品身份或版本不匹配");
     }
 
-    public static async Task<int> Run(string? installerDiagnostics = null)
+    // The App sends the plan at once and COMMIT once its environment has
+    // stopped; its own preparation deadline is also 5 minutes.
+    internal static readonly TimeSpan InputLimit = TimeSpan.FromMinutes(5);
+
+    public static Task<int> Run(string? installerDiagnostics = null) => Run(installerDiagnostics, Console.In, InputLimit);
+
+    internal static async Task<int> Run(string? installerDiagnostics, TextReader input, TimeSpan inputLimit)
     {
         InstallPlan? plan = null;
         string? backup = null;
@@ -95,8 +101,8 @@ internal static class UpdateInstaller
         Mutex? transaction = null;
         try
         {
-            using var inputTimeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            var line = await Console.In.ReadLineAsync(inputTimeout.Token);
+            using var inputTimeout = new CancellationTokenSource(inputLimit);
+            var line = await input.ReadLineAsync(inputTimeout.Token);
             if (line == null || line.Length > 16384) return 1;
             plan = JsonSerializer.Deserialize<InstallPlan>(line) ?? throw new IOException("安装计划无效");
             if (!Guid.TryParse(plan.Confirmation, out _) || !Path.IsPathFullyQualified(plan.Target) || plan.Target.Contains('"') ||
@@ -160,7 +166,7 @@ internal static class UpdateInstaller
                 Authenticode.SamePublisher(UpdateRecovery.BackendPath(backup), targetPublisher);
             }
             Console.WriteLine("READY"); await Console.Out.FlushAsync();
-            if (await Console.In.ReadLineAsync(inputTimeout.Token) != "COMMIT") return 1;
+            if (await input.ReadLineAsync(inputTimeout.Token) != "COMMIT") return 1;
             committed = true;
             if (plan.Clients != null)
             {

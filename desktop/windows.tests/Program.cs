@@ -7,6 +7,11 @@ if (args is ["smoke-wait", var smokeRelease])
     return;
 }
 
+if (args is ["install-update-helper", var helperInputLimit])
+{
+    Environment.Exit(UpdateInstallerInputTests.Helper(helperInputLimit));
+}
+
 if (args is ["app-update", "check" or "download"])
 {
     if (AppUpdaterTests.BackendFixture(args[1])) return;
@@ -36,6 +41,8 @@ AccountEnvironmentTests.Run();
 if (args is ["--account-environments"]) return;
 await AppUpdaterTests.Run();
 await CliUpdateTests.Run();
+await UpdateInstallerInputTests.Run();
+if (args is ["--update-helper-input"]) return;
 if (args is ["--updater-tests"]) return;
 if (args is ["--app-updater-only"]) return;
 
