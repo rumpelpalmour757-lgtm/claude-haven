@@ -442,9 +442,10 @@ test("reuse falls back to a fresh window when the tracked tab is dead", async ()
   const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
   try {
     const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
-    const { cdp, calls } = createMockCDP();
+    const { cdp, calls, liveTargets } = createMockCDP();
     const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
     await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    liveTargets.clear(); // old window confirmed gone
     let firstReuse = true;
     const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => {
       if (tab.reuse && firstReuse) { firstReuse = false; throw new Error("tab gone"); }
@@ -454,6 +455,59 @@ test("reuse falls back to a fresh window when the tracked tab is dead", async ()
     assert.equal(reopened.reused, undefined);
     assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 2);
     await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("activation timeout with live window keeps profile, never rebuilds", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => {
+        if (tab.reuse) throw new Error("activate timeout");
+        return `sid-${tab.targetId}`;
+      }),
+      /激活失败|仍在运行/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), true, "live profile must be retained");
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1, "no rebuild");
+    assert.equal(calls.filter((c) => c.method === "Target.disposeBrowserContext").length, 0, "no dispose");
+    // Retry with a working activation reuses the same window.
+    const again = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(again.reused, true);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("shutdown waits for in-flight cookie persist before closing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let releaseSave; let saves = 0;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => { saves++; if (saves === 1) await new Promise((r) => { releaseSave = r; }); },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/"] }, async (tab) => `sid-${tab.targetId}`);
+    const [tab1] = [...browser.profiles.get(PROFILE_A).targets];
+    const closing = browser.targetClosed(tab1);
+    await new Promise((r) => setTimeout(r, 20));
+    let shutdownDone = false;
+    const shutting = browser.shutdown().then(() => { shutdownDone = true; });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(shutdownDone, false, "shutdown must wait for background write");
+    releaseSave();
+    await closing; await shutting;
+    assert.equal(browser.profiles.has(PROFILE_A), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

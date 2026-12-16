@@ -308,10 +308,24 @@ export class ProfileBrowser {
           reused: true,
         };
        } catch (error) {
-        // Tracked tab may already be gone (its close notice not yet
-        // processed); rebuild instead of failing an open that could work.
-        console.error(`Profile reuse failed, rebuilding: ${formatCDPDiagnostic(error)}`);
-        await this.closeLocked(id);
+        // Activation can fail transiently (timeout) while the window is
+        // still alive with unsaved content. Only rebuild when the old
+        // window is confirmed gone; otherwise keep the profile and fail
+        // honestly so the caller can retry.
+        let confirmedGone = false;
+        try {
+          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
+          confirmedGone = !(targetInfos || []).some(
+            (target) => target.browserContextId === existing.browserContextId || existing.targets.has(target.targetId),
+          );
+        } catch (verifyError) {
+          console.error(`Profile reuse verification failed: ${formatCDPDiagnostic(verifyError)}`);
+        }
+        if (!confirmedGone) {
+          throw new Error("浏览器档案激活失败，旧窗口可能仍在运行，已保留档案，请重试");
+        }
+        console.error(`Profile reuse failed, window confirmed gone, rebuilding: ${formatCDPDiagnostic(error)}`);
+        await this.closeLocked(id, { persistCookies: false });
        }
       } else {
         await this.closeLocked(id);
