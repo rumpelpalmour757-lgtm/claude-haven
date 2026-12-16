@@ -58,6 +58,14 @@ internal static class SingleInstanceTests
         SingleInstance.Signal(key, SingleInstance.Wake);
         Check(await received.Reader.ReadAsync(lifetime.Token) == "wake" && !received.Reader.TryRead(out _), "an unknown request was acted on");
 
+        // A silent client that connects and never writes must time out without blocking subsequent wakes.
+        using (var silent = new NamedPipeClientStream(".", "NativeCage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly))
+        {
+            silent.Connect(3000);
+            SingleInstance.Signal(key, SingleInstance.Wake);
+            Check(await received.Reader.ReadAsync(lifetime.Token) == "wake", "a silent client wedged the single-instance pipe");
+        }
+
         lifetime.Cancel();
         await serving;
     }

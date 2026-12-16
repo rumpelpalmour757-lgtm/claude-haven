@@ -183,13 +183,20 @@ internal static class Backend
     {
         try
         {
-            using var process = new Process { StartInfo = StartInfo(Executable, "diagnostic-event") };
-            process.StartInfo.RedirectStandardInput = true;
+            var info = StartInfo(Executable, "diagnostic-event");
+            info.RedirectStandardInput = true;
+            info.RedirectStandardOutput = false;
+            info.RedirectStandardError = false;
+            using var process = new Process { StartInfo = info };
             if (!process.Start()) return;
-            await process.StandardInput.WriteAsync(JsonSerializer.Serialize(new { source = "native", message = message[..Math.Min(message.Length, 4096)] }));
+            await process.StandardInput.WriteAsync(JsonSerializer.Serialize(new { source = "native", message = message[..Math.Min(message.Length, 4096)] })).ConfigureAwait(false);
             process.StandardInput.Close();
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await process.WaitForExitAsync(timeout.Token);
+            try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException)
+            {
+                try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { }
+            }
         }
         catch (Exception) { /* Logging failure must not recurse or replace the original error. */ }
     }

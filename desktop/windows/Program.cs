@@ -36,9 +36,9 @@ internal static class Program
         if (UpdateInstaller.InstallationInProgress(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
                 Guid.TryParse(Environment.GetEnvironmentVariable("CAGE_UPDATE_CONFIRMATION"), out _)))
             return SmokeOutput == null ? 0 : 3;
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Backend.Report(e.ExceptionObject is Exception error ? error.ToString() : "Unhandled native exception").GetAwaiter().GetResult();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Task.Run(() => Backend.Report(e.ExceptionObject is Exception error ? error.ToString() : "Unhandled native exception")).GetAwaiter().GetResult();
         Application.ThreadException += (_, e) => {
-            Backend.Report(e.Exception.ToString()).GetAwaiter().GetResult();
+            Task.Run(() => Backend.Report(e.Exception.ToString())).GetAwaiter().GetResult();
             using var dialog = new ThreadExceptionDialog(e.Exception);
             if (dialog.ShowDialog() == DialogResult.Abort) Application.Exit();
         };

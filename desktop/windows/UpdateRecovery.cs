@@ -113,8 +113,8 @@ internal static class UpdateRecovery
 
     private static string? ImagePath(Process process)
     {
-        try { return process.MainModule?.FileName; }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException or NotSupportedException) { return null; }
+        try { return Backend.ProcessImage(process); }
+        catch (Exception error) when (error is IOException or Win32Exception or InvalidOperationException or NotSupportedException) { return null; }
     }
 
     public static void CleanupDirectory(string? path)

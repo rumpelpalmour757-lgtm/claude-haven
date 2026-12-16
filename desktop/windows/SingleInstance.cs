@@ -72,12 +72,27 @@ internal static class SingleInstance
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync(lifetime);
                 var data = new byte[1];
-                if (await pipe.ReadAsync(data, lifetime) != 1) continue;
+                using var readLimit = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                readLimit.CancelAfter(TimeSpan.FromSeconds(2));
+                if (await pipe.ReadAsync(data, readLimit.Token) != 1) continue;
                 if (data[0] == Wake) wake();
-                else if (data[0] == HandOver) handOver();
+                else if (data[0] == HandOver && IsSameExecutablePeer(pipe)) handOver();
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { break; }
+            catch (OperationCanceledException) { /* Stalled client timed out; keep serving. */ }
             catch (IOException) { }
         }
+    }
+
+    private static bool IsSameExecutablePeer(NamedPipeServerStream pipe)
+    {
+        if (!OperatingSystem.IsWindows() || string.IsNullOrEmpty(Environment.ProcessPath)) return true;
+        if (!CliUpdatePipe.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out int peer)) return false;
+        try
+        {
+            _ = UpdateProcess.Identify(peer, Environment.ProcessPath);
+            return true;
+        }
+        catch (Exception) { return false; }
     }
 }

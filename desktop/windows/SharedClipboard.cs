@@ -26,7 +26,10 @@ internal static class SharedClipboard
     {
         try
         {
-            if (privacy.Expire(Environment.TickCount64, exiting)) expiry.Stop();
+            var done = exiting
+                ? WithRetry(() => privacy.Expire(Environment.TickCount64, exiting: true))
+                : privacy.Expire(Environment.TickCount64, exiting: false);
+            if (done) expiry.Stop();
         }
         catch (ExternalException) { /* Retry while the clipboard is busy. */ }
     }
@@ -210,9 +213,10 @@ internal static class SharedClipboard
                     copies.TryAdd(item.Text("cache_id"), item.GetProperty("paths").EnumerateArray().Select(path => path.GetString()!).ToArray());
                 loaded = true;
             }
+            if (copies.Count == 0) return;
+            var selected = WithRetry(() => Clipboard.ContainsFileDropList() ? Clipboard.GetFileDropList().Cast<string>().ToArray() : []);
             foreach (var copy in copies.ToArray())
             {
-                var selected = WithRetry(() => Clipboard.ContainsFileDropList() ? Clipboard.GetFileDropList().Cast<string>().ToArray() : []);
                 if (pending.Contains(copy.Key) || References(selected, copy.Value) || readers.Any(paths => References(paths, copy.Value))) continue;
                 await ReleaseLocal(copy.Key);
             }

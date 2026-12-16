@@ -160,7 +160,13 @@ static void diagnostic_event(const char *message) {
 }
 static void diagnostic_glib(const gchar *domain, GLogLevelFlags level, const gchar *message, gpointer data) {
     (void)data;
-    if (level & (G_LOG_LEVEL_ERROR | G_LOG_LEVEL_CRITICAL | G_LOG_LEVEL_WARNING)) diagnostic_event(message);
+    static gboolean in_diagnostic = FALSE;
+    if (!in_diagnostic && message && g_utf8_validate(message, -1, NULL) &&
+        (level & (G_LOG_LEVEL_ERROR | G_LOG_LEVEL_CRITICAL | G_LOG_LEVEL_WARNING))) {
+        in_diagnostic = TRUE;
+        diagnostic_event(message);
+        in_diagnostic = FALSE;
+    }
     g_log_default_handler(domain, level, message, NULL);
 }
 static gboolean valid_workbench(const char *raw, int expected_port, gboolean entry) {
@@ -386,8 +392,9 @@ static char *choose_file(GtkFileChooserAction kind, const char *title, const cha
     if (kind != GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER) {
         GtkFileFilter *filter = gtk_file_filter_new();
         gboolean diagnostic = filename && g_str_has_suffix(filename, ".zip");
-        gtk_file_filter_set_name(filter, ui_text(diagnostic ? "诊断包 (*.zip)" : "Cage 主题 (*.json)"));
-        gtk_file_filter_add_pattern(filter, diagnostic ? "*.zip" : "*.json");
+        gboolean plain_text = filename && g_str_has_suffix(filename, ".txt");
+        gtk_file_filter_set_name(filter, ui_text(diagnostic ? "诊断包 (*.zip)" : plain_text ? "文本文件 (*.txt)" : "Cage 主题 (*.json)"));
+        gtk_file_filter_add_pattern(filter, diagnostic ? "*.zip" : plain_text ? "*.txt" : "*.json");
         gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dialog), filter);
     }
     char *path = gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT
@@ -1246,8 +1253,11 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
                 app.picker_open = TRUE;
                 GtkWidget *dialog = gtk_file_chooser_dialog_new(ui_text("将下载另存为到本机"), GTK_WINDOW(app.window), GTK_FILE_CHOOSER_ACTION_SAVE,
                     ui_text("取消"), GTK_RESPONSE_CANCEL, ui_text("保存"), GTK_RESPONSE_ACCEPT, NULL);
-                char *base = g_path_get_basename(text_member(request,"name"));
-                gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), *base ? base : "download");
+                gtk_file_chooser_set_local_only(GTK_FILE_CHOOSER(dialog), TRUE);
+                const char *raw_name = text_member(request, "name");
+                char *base = g_path_get_basename(raw_name);
+                const char *suggested = (*raw_name && strcmp(base, ".") && strcmp(base, "/") && strcmp(base, "..")) ? base : "download";
+                gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), suggested);
                 gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(dialog), TRUE);
                 if (gtk_dialog_run(GTK_DIALOG(dialog)) == GTK_RESPONSE_ACCEPT) path = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dialog));
                 gtk_widget_destroy(dialog); g_free(base); app.picker_open = FALSE;
@@ -1932,7 +1942,7 @@ int main(int argc, char **argv) {
         if (app.storage_phase && (g_strcmp0(app.storage_phase, "seed") && g_strcmp0(app.storage_phase, "verify"))) return 2;
         if (app.storage_phase && (!app.storage_marker || !*app.storage_marker || strlen(app.storage_marker) > 128)) return 2;
     } else if (argc != 1) {
-        g_printerr("Usage: cage-desktop [--version | --self-test | --smoke-test /absolute/report.json]\nSmoke tests require an isolated CLAUDE_CAGE_CONFIG with an unlocked test account.\n");
+        g_printerr("Usage: cage-desktop [--version | --self-test | --smoke-test /absolute/report.json]\nSmoke tests require an isolated NATIVECAGE_CONFIG with an unlocked test account.\n");
         return 2;
     }
     if (geteuid() == 0) { g_printerr("Cage 桌面需要以普通用户运行，请勿使用 sudo 启动。\n"); return 1; }
