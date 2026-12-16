@@ -93,7 +93,14 @@ func save(input io.Reader, name string, directory func() (string, error)) (path 
 
 func validName(name string) bool {
 	return name != "" && len(name) <= 255 && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00") &&
-		!strings.ContainsFunc(name, func(r rune) bool { return r < 32 || r == 127 })
+		!strings.ContainsFunc(name, func(r rune) bool { return r < 32 || r == 127 || bidiControl(r) })
+}
+
+// Bidirectional text controls let a name such as "report\u202Efdp.exe" show
+// as "reportexe.pdf" in Explorer, disguising a program as a document.
+func bidiControl(r rune) bool {
+	return r == '\u061c' || r == '\u200e' || r == '\u200f' ||
+		(r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
 }
 
 func Write(output io.Writer, paths []string) error {
