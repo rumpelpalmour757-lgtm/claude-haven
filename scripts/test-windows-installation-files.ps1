@@ -70,7 +70,7 @@ $remaining = @($args | Select-Object -Skip 1)
         $ErrorActionPreference = 'Continue'
         $output = & $HelperShell -NoProfile -File $entry @Arguments 2>&1 | Out-String
     } finally { $ErrorActionPreference = 'Stop' }
-    if ($LASTEXITCODE -ne $Expected) { throw "Helper returned $LASTEXITCODE, expected $Expected. $output" }
+    if ($LASTEXITCODE -ne $Expected) { throw "Helper returned $LASTEXITCODE at fixture line $($MyInvocation.ScriptLineNumber), expected $Expected. $output" }
 }
 function Prepare([string]$Old, [string]$Stage, [string]$Receipt) {
     Invoke-Helper @('-Operation','prepare','-Source',$Old,'-Target',$Stage,'-Receipt',$Receipt,'-Backup',($Old+'-backup'))
@@ -158,7 +158,11 @@ function Test-InstallerTransaction {
         # The full installer must rescue apps whose old updater never starts it.
         $cancelled = Join-Path $scenario 'cancelled-stage'
         $receipt = "$target.cage-installation.json"
-        Copy-Item -LiteralPath $target -Destination $cancelled -Recurse
+        # Copying the whole folder would give its new root the elevated
+        # runner's default owner. Preserve the per-user root used by prepare.
+        New-UserInstallFixture $cancelled
+        Get-ChildItem -LiteralPath $target -Force | Copy-Item -Destination $cancelled -Recurse -Force
+        Check (Test-Path -LiteralPath (Join-Path $cancelled 'NativeCage.install-files.json') -PathType Leaf) 'Cancelled upgrade did not copy the manifest into its root.'
         Prepare $target $cancelled $receipt
         $receiptHash = (Get-FileHash -LiteralPath $receipt).Hash
         Remove-Item -LiteralPath $cancelled -Recurse -Force
