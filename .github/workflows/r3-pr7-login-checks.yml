@@ -7,7 +7,8 @@
 # on Linux and Windows. The full suite (deterministic reproduction, 500-seed
 # property tests and race pass on four runners) runs only when the commit
 # message starts with [full suite], so a push does not start the same suite
-# again. Each commit has its own concurrency group: a push never cancels the
+# again. A commit message that starts with [macos] runs only the replays and
+# their controls, on the two macOS runners. Each commit has its own concurrency group: a push never cancels the
 # jobs of an earlier commit that are still queued.
 name: R3 #7 login check tests (test only)
 on:
@@ -23,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(startsWith(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]') }}
+        os: ${{ fromJSON(startsWith(github.event.head_commit.message, '[full suite]') && '["ubuntu-24.04","windows-2025","macos-15","macos-15-intel"]' || (startsWith(github.event.head_commit.message, '[macos]') && '["macos-15","macos-15-intel"]' || '["ubuntu-24.04","windows-2025"]')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults:
