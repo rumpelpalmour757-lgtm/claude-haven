@@ -8,7 +8,7 @@ import http from "node:http";
 import { auditBrowser, classifyAuditFailure, waitUntilTabOpenSettles } from "./browser-audit.mjs";
 import { saveHomepage } from "./browser-homepage.mjs";
 import { BrowserVault } from "./browser-vault.mjs";
-import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn, openerRequestRoute } from "./browser-login.mjs";
+import { LoginBrowser, accountOpenerRequest, formatCDPDiagnostic, isClaudeSignIn, serveAccountOpeners } from "./browser-login.mjs";
 import { ProfileBrowser } from "./browser-profiles.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
 import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
@@ -1241,11 +1241,13 @@ const server = http.createServer(async (req, res) => {
 // them first, also in the middle of a request that had just been sent.
 server.keepAliveTimeout = 45000;
 server.listen(18500, "127.0.0.1");
-// Narrow opener socket for desktop sessions running under NoNewPrivileges=yes.
-// Exposes only the five URL/focus/update routes, never browser admin APIs.
+// Narrow opener sockets for desktop sessions running under NoNewPrivileges=yes
+// and for account commands. Exposes only the five URL/focus/update routes,
+// never browser admin APIs. open.sock is the shared one; accounts/<id>/
+// open.sock belongs to one account and only its processes can reach it.
 const openSocketDir = "/run/workbench-browser";
 const openSocketPath = `${openSocketDir}/open.sock`;
-const openServer = http.createServer(async (req, res) => {
+async function handleOpener(req, res, socketAccount) {
   res.setHeader("Content-Type", "application/json");
   if (req.headers.origin !== undefined || req.method !== "POST" || !["/new", "/login-open", "/login-finish", "/desktop-focus", "/desktop-update"].includes(req.url)) {
     res.writeHead(403);
@@ -1288,10 +1290,12 @@ const openServer = http.createServer(async (req, res) => {
     } else if (input.url) {
       throw new Error("unexpected URL");
     }
-    // The route and account above are what the caller claims. An account's
+    // The route and account above are what the caller claims; only the
+    // socket the request arrived on says which account sent it. A claim
+    // must name that account, and the shared socket takes none. An account's
     // cookies only ever go out on that account's own exit, and no opener may
     // reach a link-local address.
-    Object.assign(input, openerRequestRoute(req.url, input, id => existsSync(`/run/netns/net-${id}`)));
+    Object.assign(input, accountOpenerRequest(req.url, input, socketAccount, id => existsSync(`/run/netns/net-${id}`)));
     if (req.url === "/desktop-focus") {
       broadcastState(false, true);
       res.end('{"ok":true}');
@@ -1336,7 +1340,8 @@ const openServer = http.createServer(async (req, res) => {
     res.writeHead(400);
     res.end('{"error":"invalid opener request"}');
   }
-});
+}
+const openServer = http.createServer((req, res) => handleOpener(req, res, undefined));
 openServer.requestTimeout = 15000;
 if (existsSync(openSocketDir)) {
   rmSync(openSocketPath, { force: true });
@@ -1344,6 +1349,14 @@ if (existsSync(openSocketDir)) {
     // Permission errors must fail the service so systemd can retry it.
     chmodSync(openSocketPath, 0o660);
   });
+  // Root makes each account's folder, owned by this service and the
+  // account's group, when the account's command or Desktop starts.
+  const accountsDir = `${openSocketDir}/accounts`;
+  if (!existsSync(accountsDir)) {
+    mkdirSync(accountsDir, { mode: 0o750 });
+    chmodSync(accountsDir, 0o2750);
+  }
+  serveAccountOpeners(accountsDir, handleOpener, { configure: server => { server.requestTimeout = 15000; } });
 }
 (async () => {
   // A cold guest can spend several seconds initializing the sandbox and fonts.

@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import test from "node:test";
 import vm from "node:vm";
-import { openerRequestRoute } from "./browser-login.mjs";
+import { accountOpenerRequest } from "./browser-login.mjs";
 
 test("the local opener accepts desktop links and denies control commands", async () => {
   // Exercise the actual request handler in isolation, without starting Chromium,
   // listening on a network interface, or reading the guest's control token.
   const source = readFileSync(new URL("./browser-agent.mjs", import.meta.url), "utf8");
-  const start = source.indexOf("const openServer = http.createServer(");
+  const start = source.indexOf("async function handleOpener(");
   const end = source.indexOf("if (existsSync(openSocketDir))", start);
   assert.ok(start >= 0 && end > start);
   let handle;
@@ -20,7 +20,7 @@ test("the local opener accepts desktop links and denies control commands", async
     Buffer, URL, ready: true, shuttingDown: false, openingTargets: 0,
     http: { createServer(fn) { handle = fn; return {}; } },
     isClaudeSignIn: address => address.startsWith("https://claude.ai/login"),
-    openerRequestRoute,
+    accountOpenerRequest,
     existsSync: path => path === `/run/netns/net-${routed}`,
     randomUUID: () => "e".repeat(24),
     loginBrowser: { open: async (login, address, activate, options) => { logins.push({ address, route: options.route, account: options.account }); return { ok: true }; } },
@@ -29,16 +29,20 @@ test("the local opener accepts desktop links and denies control commands", async
   };
   vm.runInNewContext(source.slice(start, end), state);
   const url = "https://example.invalid/测试";
-  async function request(path, body = { url }, options = {}) {
+  // handle serves the shared socket; an account's own socket is the same
+  // handler told which account's folder the request arrived in.
+  async function request(path, body = { url }, options = {}, socketAccount) {
     const bytes = Buffer.from(JSON.stringify(body));
     const req = Object.assign(Readable.from([bytes.subarray(0, -3), bytes.subarray(-3)]),
       { url: path, method: "POST", headers: {}, ...options });
     let status = 200;
     let response;
-    await handle(req, { setHeader() {}, writeHead(code) { status = code; }, end(data) { response = data; } });
+    const res = { setHeader() {}, writeHead(code) { status = code; }, end(data) { response = data; } };
+    await (socketAccount === undefined ? handle(req, res) : state.handleOpener(req, res, socketAccount));
     assert.ok(response);
     return status;
   }
+  const own = (path, body, socketAccount = routed) => request(path, body, {}, socketAccount);
   assert.equal(await request("/new"), 200);
   assert.equal(await request("/new", { url: "about:blank" }), 200);
   assert.equal(await request("/admin"), 403);
@@ -49,31 +53,51 @@ test("the local opener accepts desktop links and denies control commands", async
   assert.equal(await request("/new", { url, incognito: true }), 400);
   // The caller's route and account must agree, and link-local hosts never open.
   assert.equal(await request("/new", { url, route: routed, account: "c".repeat(24) }), 400);
+  assert.equal(await own("/new", { url, route: routed, account: "c".repeat(24) }), 400);
   assert.equal(await request("/new", { url: "http://169.254.169.254/latest/meta-data/" }), 400);
   assert.equal(await request("/new", { url: "http://[::ffff:a9fe:a9fe]/" }), 400);
   // On an account exit only public https links open.
-  assert.equal(await request("/new", { url: "http://example.invalid/", route: routed }), 400);
-  assert.equal(await request("/new", { url: "https://10.0.0.1/", route: routed }), 400);
+  assert.equal(await own("/new", { url: "http://example.invalid/", route: routed }), 400);
+  assert.equal(await own("/new", { url: "https://10.0.0.1/", route: routed }), 400);
+  assert.equal(await own("/new", { url: "http://example.invalid/" }), 400);
+  // The shared socket takes no account or route claim at all: anyone who
+  // reaches it could otherwise open any account's cookies (F1).
+  for (const claim of [{ account: routed }, { route: routed }, { route: routed, account: routed }, { account: "c".repeat(24) }]) {
+    assert.equal(await request("/new", { url: "https://claude.ai/login", ...claim }), 400);
+    assert.equal(await request("/login-open", { url: "https://claude.ai/oauth/authorize", login: "e".repeat(24), ...claim }), 400);
+  }
+  assert.deepEqual(logins, []);
+  // An account's own socket takes no claim of another account.
+  assert.equal(await own("/new", { url: "https://claude.ai/login", account: "c".repeat(24) }), 400);
+  assert.equal(await own("/new", { url: "https://claude.ai/login", route: routed }, "c".repeat(24)), 400);
+  assert.deepEqual(logins, []);
   // A routed account's sign-in cookies are opened on its own exit even when
   // the caller left the route out.
-  assert.equal(await request("/new", { url: "https://claude.ai/login", account: routed }), 200);
+  assert.equal(await own("/new", { url: "https://claude.ai/login", account: routed }), 200);
   assert.deepEqual(logins, [{ address: "https://claude.ai/login", route: routed, account: routed }]);
-  // The window has to belong to the account named. A work link that lost its
-  // route on the way, or a route whose exit is gone, opens nowhere: not in
-  // the shared browser and not on another exit.
+  // The window has to belong to the account named. A route whose exit is
+  // gone opens nowhere: not in the shared browser and not on another exit.
   logins.length = 0;
   const work = "https://example.invalid/work?q=fictional";
-  assert.equal(await request("/new", { url: work, account: routed }), 400);
-  assert.equal(await request("/new", { url: work, route: "d".repeat(24) }), 400);
-  assert.equal(await request("/login-open", { url: work, route: "d".repeat(24), login: "e".repeat(24) }), 400);
+  const gone = "d".repeat(24);
+  assert.equal(await own("/new", { url: work, route: gone }, gone), 400);
+  assert.equal(await own("/login-open", { url: work, route: gone, login: "e".repeat(24) }, gone), 400);
   assert.deepEqual(logins, []);
+  // A work link that lost its route on the way still comes from the routed
+  // account's own socket, so it opens on that account's exit, never in the
+  // shared browser. (Before, the request alone named the account, and such
+  // a link could only be refused.)
+  assert.equal(await own("/new", { url: work, account: routed }), 200);
+  assert.equal(await own("/new", { url: work }), 200);
   // The work desktop's own handoff opens once, on its exit, and its sign-in
   // stays there with or without the route.
-  assert.equal(await request("/new", { url: work, route: routed, account: routed }), 200);
-  assert.equal(await request("/login-open", { url: "https://claude.ai/oauth/authorize", account: routed, login: "e".repeat(24) }), 200);
+  assert.equal(await own("/new", { url: work, route: routed, account: routed }), 200);
+  assert.equal(await own("/login-open", { url: "https://claude.ai/oauth/authorize", account: routed, login: "e".repeat(24) }), 200);
   // A sign-in from the ordinary desktop uses the shared sign-in window.
   assert.equal(await request("/login-open", { url: "https://claude.ai/oauth/authorize", login: "e".repeat(24) }), 200);
   assert.deepEqual(logins, [
+    { address: work, route: routed, account: routed },
+    { address: work, route: routed, account: undefined },
     { address: work, route: routed, account: routed },
     { address: "https://claude.ai/oauth/authorize", route: routed, account: routed },
     { address: "https://claude.ai/oauth/authorize", route: undefined, account: undefined },
@@ -236,7 +260,7 @@ async function openerHarness(t, { selfNamespace = true } = {}) {
 
   // The browser side: the real handler, recording each window it would open.
   const agent = readFileSync(new URL("./browser-agent.mjs", import.meta.url), "utf8");
-  const start = agent.indexOf("const openServer = http.createServer(");
+  const start = agent.indexOf("async function handleOpener(");
   const end = agent.indexOf("if (existsSync(openSocketDir))", start);
   assert.ok(start >= 0 && end > start);
   let handle;
@@ -259,9 +283,21 @@ async function openerHarness(t, { selfNamespace = true } = {}) {
     broadcastState: () => windows.push({ window: "desktop-focus" }),
     events: new Set([{ write: () => windows.push({ window: "desktop-update" }) }]),
   };
-  if (typeof login.openerRequestRoute === "function") state.openerRequestRoute = login.openerRequestRoute;
+  state.accountOpenerRequest = login.accountOpenerRequest;
   vm.runInNewContext(agent.slice(start, end), state);
-  const server = http.createServer((req, res) => handle(req, res));
+  // /run/workbench-browser/open.sock is the socket of the account whose
+  // confined command or Desktop the process runs in: a process in one
+  // account's namespace, or the default Desktop bound to an account by its
+  // marker, reaches that account's own socket. The ordinary desktop reaches
+  // the shared one, whose requests decide as no account.
+  let socketAccount;
+  let namespaces = [];
+  let bound;
+  const reachable = () => namespaces.length === 1 ? namespaces[0] : namespaces.length === 0 ? bound : undefined;
+  const server = http.createServer((req, res) => {
+    socketAccount = reachable();
+    return socketAccount === undefined ? handle(req, res) : state.handleOpener(req, res, socketAccount);
+  });
   await new Promise(resolve => server.listen(socket, resolve));
   t.after(async () => {
     await new Promise(resolve => server.close(resolve));
@@ -302,16 +338,21 @@ async function openerHarness(t, { selfNamespace = true } = {}) {
     windows,
     // Put this process in an account's namespace, or leave every one.
     inside(...ids) {
+      namespaces = ids;
       for (const name of fs.readdirSync(netns)) fs.rmSync(join(netns, name), { force: true });
       for (const id of [workAccount, otherAccount]) {
         if (ids.includes(id)) fs.linkSync(selfFile, join(netns, `net-${id}`));
         else fs.writeFileSync(join(netns, `net-${id}`), "");
       }
     },
-    noNamespaces() { for (const name of fs.readdirSync(netns)) fs.rmSync(join(netns, name), { force: true }); },
+    noNamespaces() {
+      namespaces = [];
+      for (const name of fs.readdirSync(netns)) fs.rmSync(join(netns, name), { force: true });
+    },
     brokenNamespace(id) { fs.rmSync(join(netns, `net-${id}`), { force: true }); fs.symlinkSync(join(root, "gone"), join(netns, `net-${id}`)); },
     // The account marker of the ordinary desktop, as desktop_registry.go writes it.
     scope(text) {
+      bound = /^([a-f0-9]{24}) (shared|dedicated|node) /.exec(text ?? "")?.[1];
       const path = join(run, "desktop-session", "account-scope");
       fs.rmSync(path, { recursive: true, force: true });
       if (text === "directory") fs.mkdirSync(path);
@@ -572,4 +613,25 @@ test("documentation links follow the desktop they came from", async t => {
     h.inside(workAccount);
     assertWorkWindow(h, await h.open([url], { LOGIN_ID: loginID }), url);
   }
+});
+
+test("a program outside an account cannot open that account's window by naming it", async t => {
+  // The ordinary desktop and any other program outside every account reach
+  // only the shared socket. Naming an account there opened that account's
+  // sign-in cookies before (F1); now nothing opens.
+  const signIn = "https://claude.ai/login";
+  for (const args of [["--account-id", workAccount, signIn], ["--account-id", workAccount, "--login-id", loginID, signIn]]) {
+    const h = await openerHarness(t);
+    h.noNamespaces();
+    const result = await h.open(args);
+    assert.notEqual(result.status, 0);
+    assert.deepEqual(h.windows, [], "nothing may open");
+  }
+  // The same account's own processes still open it on their own socket.
+  const h = await openerHarness(t);
+  h.noNamespaces();
+  h.scope(`${workAccount} shared x y\n`);
+  const result = await h.open([signIn], { XDG_RUNTIME_DIR: h.desktopSession });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(h.windows, [{ window: "login", url: signIn, login: undefined, route: undefined, account: workAccount }]);
 });

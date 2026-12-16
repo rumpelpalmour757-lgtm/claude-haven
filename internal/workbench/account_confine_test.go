@@ -31,16 +31,21 @@ func TestAccountConfineHelperIsEmbeddedWhole(t *testing.T) {
 func confinedOrder(t *testing.T, wrapped string, args ...string) {
 	t.Helper()
 	mask := strings.Index(wrapped, "/run/dbus/system_bus_socket")
+	group := strings.Index(wrapped, "getent group wbacct-"+args[1]+" >/dev/null || groupadd --system wbacct-"+args[1]+" ")
 	helper := strings.Index(wrapped, `exec python3 -I -c "$account_confine" `)
-	drop := strings.Index(wrapped, `setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash`)
-	if mask < 0 || helper < mask || drop < helper {
-		t.Fatalf("masks, helper and privilege drop are not in order (%d, %d, %d):\n%.400s", mask, helper, drop, wrapped)
+	drop := strings.Index(wrapped, `setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --keep-groups --no-new-privs /bin/bash`)
+	if mask < 0 || group < mask || helper < group || drop < helper {
+		t.Fatalf("masks, account group, helper and privilege drop are not in order (%d, %d, %d, %d):\n%.400s", mask, group, helper, drop, wrapped)
+	}
+	// Only the helper, which sets the groups itself, may keep them.
+	if strings.Count(wrapped, "--keep-groups") != 1 || strings.Contains(wrapped, "--init-groups") {
+		t.Fatal("the confined privilege drop keeps groups it did not set")
 	}
 	if !strings.Contains(wrapped, "Confine one Claude account") {
 		t.Fatal("the helper's source is not part of the command")
 	}
 	line := wrapped[helper:drop]
-	want := `--uid "$SUDO_UID" --gid "$SUDO_GID" ` + strings.Join(args, " ") + " -- "
+	want := `--uid "$SUDO_UID" --gid "$SUDO_GID" --group "$account_gid" ` + strings.Join(args, " ") + " -- "
 	if !strings.Contains(line, want) {
 		t.Fatalf("helper arguments %q do not contain %q", line, want)
 	}

@@ -19,7 +19,7 @@ HELPER = str(Path(__file__).with_name("account-confine.py"))
 OWN, OTHER = "a" * 24, "b" * 24
 OWN_DESKTOP, OTHER_DESKTOP = "c" * 24, "d" * 24
 USER, GROUP = 1000, 1000
-SERVICE, OPEN_GROUP = 1001, 1002
+SERVICE, OPEN_GROUP, ACCOUNT_GROUP = 1001, 1002, 1003
 CLONE_NEWUSER, CLONE_NEWNS = 0x10000000, 0x00020000
 MS_REC, MS_PRIVATE = 16384, 1 << 18
 # Runs in the child: a new user and mount namespace, mapped by the parent.
@@ -127,8 +127,8 @@ class AccountConfineTest(unittest.TestCase):
         for path in [top, *top.rglob("*")]:
             os.chown(path, USER, GROUP, follow_symlinks=False)
 
-    def args(self, profile=OWN, desktop=OWN_DESKTOP, account=OWN):
-        args = ["--uid", str(USER), "--gid", str(GROUP), "--account", account, "--profile", profile,
+    def args(self, profile=OWN, desktop=OWN_DESKTOP, account=OWN, group=ACCOUNT_GROUP):
+        args = ["--uid", str(USER), "--gid", str(GROUP), "--group", str(group), "--account", account, "--profile", profile,
                 "--home", str(self.home), "--run", str(self.run_dir)]
         return args + (["--desktop", desktop] if desktop else [])
 
@@ -210,21 +210,49 @@ class AccountConfineTest(unittest.TestCase):
         out = self.run_user(f'cat "{self.run_dir}/desktop-session/password" 2>/dev/null || echo session-hidden')
         self.assertEqual(out.split(), ["session-hidden"])
 
+    def keep_groups(self, script):
+        return ["setpriv", f"--reuid={USER}", f"--regid={GROUP}", "--keep-groups", "--no-new-privs", "sh", "-c", script]
+
     def test_the_opener_folder_is_the_accounts_own(self):
-        out = self.run_user(f'ls -A "{self.run_dir}/workbench-browser"; echo end; '
-                            f'touch "{self.run_dir}/workbench-browser/open.sock" 2>/dev/null || echo cannot-place')
-        self.assertEqual(out.split(), ["end", "cannot-place"])
-        own = self.run_dir / "workbench-browser/accounts" / OWN
-        for path in (own.parent, own):
+        code, out, err = confined(self.args(), self.keep_groups(
+            f'id -G; ls -A "{self.run_dir}/workbench-browser"; echo end; '
+            f'touch "{self.run_dir}/workbench-browser/open.sock" 2>/dev/null || echo cannot-place'))
+        self.assertEqual(code, 0, err)
+        groups, *rest = out.splitlines()
+        self.assertIn(str(ACCOUNT_GROUP), groups.split())
+        self.assertEqual(" ".join(rest).split(), ["end", "cannot-place"])
+        accounts = self.run_dir / "workbench-browser/accounts"
+        own = accounts / OWN
+        for path, group in ((accounts, OPEN_GROUP), (own, ACCOUNT_GROUP)):
             info = path.stat()
-            self.assertEqual((info.st_uid, info.st_gid, info.st_mode & 0o7777), (SERVICE, OPEN_GROUP, 0o2750))
+            self.assertEqual((info.st_uid, info.st_gid, info.st_mode & 0o7777), (SERVICE, group, 0o2750))
         # A socket the browser service places there later appears inside.
         script = f'while ! test -e "{self.run_dir}/workbench-browser/open.sock"; do sleep 0.05; done; cat "{self.run_dir}/workbench-browser/open.sock"'
-        process = confined(self.args(), self.as_user(script), wait=False)
+        process = confined(self.args(), self.keep_groups(script), wait=False)
         time.sleep(0.5)
         (own / "open.sock").write_text("account")
         out, err = process.communicate(timeout=10)
         self.assertEqual((process.returncode, out), (0, "account"), err)
+        # Outside the account, the work user with the opener group cannot
+        # enter the folder by its real path: only the account group may.
+        outside = subprocess.run(self.as_user(f'cat "{own}/open.sock" 2>/dev/null || echo denied'),
+                                 capture_output=True, text=True, timeout=10)
+        self.assertEqual(outside.stdout.split(), ["denied"])
+
+    def test_a_folder_left_with_another_group_is_set_right(self):
+        own = self.run_dir / "workbench-browser/accounts" / OWN
+        own.mkdir(parents=True)
+        for path in (own.parent, own):
+            os.chown(path, SERVICE, OPEN_GROUP)
+            os.chmod(path, 0o2755)
+        os.chmod(own.parent, 0o2750)
+        self.run_user("true")
+        info = own.stat()
+        self.assertEqual((info.st_uid, info.st_gid, info.st_mode & 0o7777), (SERVICE, ACCOUNT_GROUP, 0o2750))
+        # A folder that is not the browser service's own is never taken.
+        os.chown(own, USER, GROUP)
+        code, out, err = confined(self.args(), self.as_user("echo ran"))
+        self.assertEqual((code, out), (1, ""), err)
 
     def test_marker_names_the_account_and_is_read_only(self):
         out = self.run_user(f'cat "{self.run_dir}/account-confine/account"; '
@@ -272,7 +300,8 @@ class AccountConfineTest(unittest.TestCase):
         self.assertIn("账号隔离未能建立", err)
 
     def test_invalid_accounts_are_refused(self):
-        for options in ({"account": "../" + OWN[3:]}, {"profile": "x"}, {"desktop": "g" * 24}):
+        for options in ({"account": "../" + OWN[3:]}, {"profile": "x"}, {"desktop": "g" * 24},
+                        {"group": 0}, {"group": GROUP}, {"group": OPEN_GROUP}):
             with self.subTest(**options):
                 code, out, err = confined(self.args(**options), self.as_user("echo ran"))
                 self.assertEqual((code, out), (1, ""))

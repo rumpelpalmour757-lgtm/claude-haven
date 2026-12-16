@@ -1,4 +1,7 @@
 import net from "node:net";
+import http from "node:http";
+import { chmodSync, lstatSync, readdirSync, rmSync, watch } from "node:fs";
+import { join } from "node:path";
 
 const official = new Set(["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com", "platform.anthropic.com"]);
 export function isClaudeSignIn(address, explicitLogin = false) {
@@ -105,6 +108,91 @@ export function openerRequestRoute(path, input, hasRoute) {
     if (account && !route && hasRoute(account)) throw new Error("opener account link outside its own exit");
   }
   return { route, account };
+}
+
+const ACCOUNT_ID = /^[a-f0-9]{24}$/;
+
+// Decide a request on one of the opener sockets. Every account's processes
+// run as the same Linux user, so a request cannot say which account sent it.
+// The socket it arrives on does: accounts/<id>/open.sock is reachable only
+// by processes carrying that account's own group (its confined terminals and
+// its Desktop), and a route or account named in the request has to be that
+// one. The shared socket serves programs outside every account and takes no
+// account claim at all. An account with its own exit opens every page on
+// that exit, never on the shared one; a blank tab carries nothing.
+export function accountOpenerRequest(path, input, socketAccount, hasRoute) {
+  const claims = ["route", "account"].filter(key => input[key] !== undefined);
+  if (socketAccount === undefined) {
+    if (claims.length) throw new Error("opener account claim on the shared socket");
+    return openerRequestRoute(path, input, hasRoute);
+  }
+  if (typeof socketAccount !== "string" || !ACCOUNT_ID.test(socketAccount)) throw new Error("opener socket account invalid");
+  if (claims.some(key => input[key] !== socketAccount)) throw new Error("opener request names another account");
+  let { route } = input;
+  const opens = path === "/new" || path === "/login-open";
+  if (!route && opens && input.url !== "about:blank" && hasRoute(socketAccount)) route = socketAccount;
+  return openerRequestRoute(path, { ...input, route }, hasRoute);
+}
+
+// Serve an opener socket in each account folder under `dir` that root made
+// for an account (see account-confine.py and the Desktop launchers). The
+// folder's group decides who may connect; the socket only has to allow the
+// group. A folder that goes away closes its socket; one whose socket was
+// removed gets a new one. handler(req, res, account) answers each request.
+export function serveAccountOpeners(dir, handler, { interval = 2000, configure } = {}) {
+  const servers = new Map();
+  const close = id => {
+    const entry = servers.get(id);
+    servers.delete(id);
+    entry?.server.close();
+  };
+  const scan = () => {
+    let names;
+    try { names = readdirSync(dir); } catch { names = []; }
+    const wanted = new Set(names.filter(name => ACCOUNT_ID.test(name)));
+    for (const id of [...servers.keys()]) {
+      let present = false;
+      try { present = wanted.has(id) && lstatSync(servers.get(id).path).isSocket(); } catch {}
+      if (!present && servers.get(id).listening) close(id);
+    }
+    for (const id of wanted) {
+      if (servers.has(id)) continue;
+      const folder = join(dir, id);
+      try { if (!lstatSync(folder).isDirectory()) continue; } catch { continue; }
+      const path = join(folder, "open.sock");
+      const server = http.createServer((req, res) => handler(req, res, id));
+      configure?.(server);
+      const entry = { server, path, listening: false };
+      servers.set(id, entry);
+      server.on("error", () => { if (servers.get(id) === entry) servers.delete(id); server.close(); });
+      try { rmSync(path, { force: true }); } catch {}
+      server.listen(path, () => {
+        try {
+          chmodSync(path, 0o660);
+          entry.listening = true;
+        } catch {
+          close(id);
+        }
+      });
+    }
+  };
+  let watcher;
+  try {
+    watcher = watch(dir, () => scan());
+    watcher.on("error", () => {});
+  } catch {}
+  const timer = setInterval(scan, interval);
+  timer.unref();
+  scan();
+  return {
+    scan,
+    accounts: () => [...servers].filter(([, entry]) => entry.listening).map(([id]) => id).sort(),
+    close() {
+      clearInterval(timer);
+      watcher?.close();
+      for (const id of [...servers.keys()]) close(id);
+    },
+  };
 }
 
 // Chrome accepts TCP proxy URLs. The only upstream of this loopback listener

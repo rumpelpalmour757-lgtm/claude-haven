@@ -13,7 +13,10 @@ an account's terminal, Claude CLI and jobs away from the others:
 - Other desktops' runtime folders (sockets, passwords, display keys).
 - The link opener: /run/workbench-browser becomes this account's own opener
   folder, so the browser service knows the account from the socket a link
-  arrives on rather than from what the caller claims.
+  arrives on rather than from what the caller claims. That folder belongs to
+  the account's own group, which only this account's commands and Desktops
+  carry: no other process of the work user may enter it, whatever path it
+  takes.
 - A read-only marker, /run/account-confine/account, names the account for
   services that check who connects to them.
 - A private PID namespace with its own /proc, so no process of another account
@@ -26,8 +29,11 @@ while root: every directory is opened without following links and mounted
 through its descriptor. Anything unexpected stops the command; it never runs
 without the confinement.
 
-Usage: account-confine.py --uid N --gid N --account ID --profile ID
+Usage: account-confine.py --uid N --gid N --group N --account ID --profile ID
        [--desktop ID] [--home DIR] [--run DIR] -- command...
+
+--group is the account's own group (wbacct-<account>); the command starts
+with it among its supplementary groups.
 """
 import ctypes
 import errno
@@ -221,7 +227,7 @@ def bound_default_desktop(run_fd):
     return words[0] if words and ID.fullmatch(words[0]) else None
 
 
-def hide_run(confine, run, account, desktop):
+def hide_run(confine, run, account, desktop, group):
     run_fd = os.open(run, O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
         if os.fstat(run_fd).st_uid != 0:
@@ -241,39 +247,51 @@ def hide_run(confine, run, account, desktop):
             info = lookup(run_fd, name)
             if info is not None and stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode):
                 confine.blank(run_fd, name, mode=0, owner=info.st_uid)
-        opener(run_fd, account, confine.uid)
+        opener(run_fd, account, confine.uid, group)
         marker(run_fd, account)
     finally:
         os.close(run_fd)
 
 
-def service_dir(parent, name, owner):
-    """parent/name, made by root and owned like the shared opener folder.
+def service_dir(parent, name, owner, group):
+    """parent/name, made by root, owned by the browser service and `group`.
 
-    The work user may connect to a socket there but never place one."""
+    Members of the group may connect to a socket there but never place one."""
     if lookup(parent, name) is None:
         os.mkdir(name, 0o750, dir_fd=parent)
-        os.chown(name, owner.st_uid, owner.st_gid, dir_fd=parent, follow_symlinks=False)
+        os.chown(name, owner, group, dir_fd=parent, follow_symlinks=False)
         os.chmod(name, 0o2750, dir_fd=parent)
-    fd = open_dir(name, parent, owner.st_uid)
-    if os.fstat(fd).st_gid != owner.st_gid:
+    fd = open_dir(name, parent, owner)
+    info = os.fstat(fd)
+    if (info.st_gid, stat.S_IMODE(info.st_mode)) != (group, 0o2750):
+        # Left by an account group that was made again: set it right.
         os.close(fd)
-        raise Refused(f"{name} has another group than the opener folder")
+        writable = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+        try:
+            if os.fstat(writable).st_uid != owner:
+                raise Refused(f"{name} does not belong to the browser service")
+            os.fchown(writable, owner, group)
+            os.fchmod(writable, 0o2750)
+        finally:
+            os.close(writable)
+        fd = open_dir(name, parent, owner)
     return fd
 
 
-def opener(run_fd, account, uid):
+def opener(run_fd, account, uid, group):
     """Replace the shared link opener folder by this account's own."""
     info = lookup(run_fd, "workbench-browser")
     if info is None:
         return
     if not stat.S_ISDIR(info.st_mode) or info.st_uid in (0, uid):
         raise Refused("the opener folder does not belong to the browser service")
+    if group in (0, info.st_gid):
+        raise Refused("the account group is not the account's own")
     shared = open_dir("workbench-browser", run_fd, info.st_uid)
     try:
-        accounts = service_dir(shared, "accounts", info)
+        accounts = service_dir(shared, "accounts", info.st_uid, info.st_gid)
         try:
-            own = service_dir(accounts, account, info)
+            own = service_dir(accounts, account, info.st_uid, group)
             try:
                 mount(f"/proc/self/fd/{own}", shared, None, MS_BIND)
             finally:
@@ -345,7 +363,15 @@ def wait_for(pid, reap_all):
             return status
 
 
-def run_in_pid_namespace(command, uid, gid):
+def account_groups(uid, gid, group):
+    try:
+        groups = os.getgrouplist(pwd.getpwuid(uid).pw_name, gid)
+    except KeyError:
+        groups = [gid]
+    return sorted(set(groups) | {group})
+
+
+def run_in_pid_namespace(command, uid, gid, group):
     check(libc.unshare(CLONE_NEWPID), "unshare")
     sys.stdout.flush()
     sys.stderr.flush()
@@ -363,8 +389,11 @@ def run_in_pid_namespace(command, uid, gid):
             mount("proc", proc, "proc", MS_NOSUID | MS_NODEV | MS_NOEXEC)
         finally:
             os.close(proc)
+        groups = account_groups(uid, gid, group)
         child = os.fork()
         if child == 0:
+            # The privilege drop that follows keeps these groups.
+            os.setgroups(groups)
             # Python ignores these; the command must start with the defaults.
             for name in (*FORWARDED, "SIGPIPE", "SIGXFSZ"):
                 signal.signal(getattr(signal, name), signal.SIG_DFL)
@@ -384,12 +413,14 @@ def parse(argv):
         if word == "--":
             command = argv
             break
-        if word not in ("--uid", "--gid", "--account", "--profile", "--desktop", "--home", "--run") or not argv:
+        if word not in ("--uid", "--gid", "--group", "--account", "--profile", "--desktop", "--home", "--run") or not argv:
             raise Refused(f"unknown option {word}")
         options[word[2:]] = argv.pop(0)
     if not command:
         raise Refused("no command")
-    uid, gid = int(options["uid"]), int(options["gid"])
+    uid, gid, group = int(options["uid"]), int(options["gid"]), int(options["group"])
+    if group <= 0 or group == gid:
+        raise Refused("invalid account group")
     account, profile = options.get("account", ""), options.get("profile", "")
     desktop = options.get("desktop", "")
     if not ID.fullmatch(account) or not (profile == "default" or ID.fullmatch(profile)) or desktop and not ID.fullmatch(desktop):
@@ -398,19 +429,19 @@ def parse(argv):
     run = options.get("run", "/run")
     if not os.path.isabs(home) or not os.path.isabs(run):
         raise Refused("paths must be absolute")
-    return uid, gid, account, profile, desktop, home, run, command
+    return uid, gid, group, account, profile, desktop, home, run, command
 
 
 def main(argv):
     try:
-        uid, gid, account, profile, desktop, home, run, command = parse(list(argv))
+        uid, gid, group, account, profile, desktop, home, run, command = parse(list(argv))
         confine = Confinement(uid, gid)
         hide_home(confine, home, profile, desktop)
-        hide_run(confine, run, account, desktop)
+        hide_run(confine, run, account, desktop, group)
     except (OSError, ValueError, KeyError, Refused) as error:
         print(f"账号隔离未能建立：{error}", file=sys.stderr)
         return 1
-    run_in_pid_namespace(command, uid, gid)
+    run_in_pid_namespace(command, uid, gid, group)
     return 1
 
 

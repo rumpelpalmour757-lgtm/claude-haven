@@ -566,6 +566,8 @@ func wrapAccountNamespace(namespace, setup, command string, scope ...accountScop
 	drop := `setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
 	enter := accountNamespaceMaskSockets + "\n" + setup + "exec " + drop
 	if len(scope) > 0 {
+		// The helper has already set the user's groups and the account's.
+		drop = `setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --keep-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
 		enter = accountNamespaceMaskSockets + "\n" + setup + scope[0].enter() + drop
 	}
 	return "exec env ROUTE_COMMAND=" + shellescape.Quote(command) + " sudo -n --preserve-env=ROUTE_COMMAND,HOME,USER,LOGNAME,TERM " + namespace + " /bin/bash -c " + shellescape.Quote(enter)
