@@ -146,9 +146,7 @@ func TestR3NoIdentityTerminalAfterDelete(t *testing.T) {
 			if err := writePrivate(filepath.Join(s.instanceDir(), "cage-running.json"), map[string]int{"pid": os.Getpid()}); err != nil {
 				t.Fatal(err)
 			}
-			s.mu.Lock()
-			s.preferences.Workspace = workspace
-			s.mu.Unlock()
+			r3AcceptedWorkspace(t, s, workspace)
 			if !s.vmRunning() {
 				t.Fatal("fixture: environment not seen as running")
 			}
@@ -183,6 +181,9 @@ func TestR3NoIdentityTerminalAfterDelete(t *testing.T) {
 				}
 			}
 
+			if r3FixtureRefusal(err) {
+				t.Fatalf("fixture: terminal stopped for a reason unrelated to identity: %v", err)
+			}
 			refused := err != nil
 			if !refused && prefix == "" {
 				t.Fatalf("fixture: terminal started but no launch command was recorded")
