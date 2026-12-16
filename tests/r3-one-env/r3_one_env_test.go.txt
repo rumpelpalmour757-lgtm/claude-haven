@@ -1,0 +1,1157 @@
+//go:build !windows
+
+// R3 one-environment matrix. Product claim under test: an account environment
+// holds exactly one Claude account and one Desktop. Every path that could let
+// a second identity into the same environment must fail closed AND tell the
+// user why, and the owner must keep working afterwards.
+//
+// Stored on the test branch as tests/r3-one-env/r3_one_env_test.go.txt and
+// copied into a temporary product checkout as internal/workbench/zz_r3_one_env_test.go.
+// Only fictional identities (example.invalid) and temporary directories are used.
+package workbench
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const (
+	r3OwnerEmail = "owner@example.invalid"
+	r3OtherEmail = "other@example.invalid"
+	r3ThirdEmail = "third@example.invalid"
+)
+
+var (
+	r3Owner = observedAccount(r3OwnerEmail)
+	r3Other = observedAccount(r3OtherEmail)
+	r3Third = observedAccount(r3ThirdEmail)
+)
+
+// r3Env is one account environment (its own profile = its own VM) with a fake
+// guest: an SSH endpoint that runs rewritten commands, a programmable identity
+// probe per login directory, and recorders for directory discards and Desktop
+// guest actions.
+type r3Env struct {
+	t        *testing.T
+	s        *Server
+	project  string
+	mu       sync.Mutex
+	probes   map[string]claudeGuestSnapshot // login directory -> identity; "*" = any other
+	guest    string // fake guest rules and command log
+	discards []string
+	actions  []string
+}
+
+func newR3Env(t *testing.T, enrollOwner bool) (*r3Env, claudeAccount) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	s := environmentFixture(t, home, "a")
+	e := &r3Env{t: t, s: s, probes: map[string]claudeGuestSnapshot{}}
+	var owner claudeAccount
+	if enrollOwner {
+		// Default-directory discovery while the VM is stopped: the owner stays
+		// Source "default" (its Code login lives in the guest default directory).
+		owner = enrollObserved(t, s, r3Owner)
+		w := request(s, "POST", "/api/claude-accounts", s.origin, `{"action":"join","identity":"`+r3Owner.subject()+`"}`, true)
+		if w.Code != http.StatusOK {
+			t.Fatalf("fixture: owner join %d %s", w.Code, w.Body)
+		}
+		owner = e.only(t)
+	}
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.project = project
+	s.preferences.Workspace = project
+	if err := writePrivate(filepath.Join(s.profile, "environment.json"), map[string]string{"directory": project}); err != nil {
+		t.Fatal(err)
+	}
+	s.ready = true
+	e.probes["default"] = r3Owner
+	if !enrollOwner {
+		e.probes["default"] = claudeGuestSnapshot{}
+	}
+	s.claudeAccounts.probe = func(_ context.Context, guest string) (claudeGuestSnapshot, error) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if r, ok := e.probes[guest]; ok {
+			return r, nil
+		}
+		return e.probes["*"], nil
+	}
+	s.claudeAccounts.discardProfile = func(_ context.Context, id string) error {
+		e.mu.Lock()
+		e.discards = append(e.discards, id)
+		e.mu.Unlock()
+		return nil
+	}
+	s.desktopAction = func(_ context.Context, id string, _ claudeAccount, action string) error {
+		e.mu.Lock()
+		e.actions = append(e.actions, action+" "+id)
+		e.mu.Unlock()
+		return nil
+	}
+	e.startGuest(t)
+	t.Cleanup(func() { s.beginClose(); s.terminals.close(); s.activities.Wait() })
+	return e, owner
+}
+
+func (e *r3Env) setProbe(guest string, r claudeGuestSnapshot) {
+	e.mu.Lock()
+	e.probes[guest] = r
+	e.mu.Unlock()
+}
+
+func (e *r3Env) discarded() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.discards)
+}
+
+func (e *r3Env) guestActions() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.actions)
+}
+
+func (e *r3Env) sawCommand(part string) bool {
+	entries, _ := os.ReadDir(filepath.Join(e.guest, "log"))
+	for _, entry := range entries {
+		if data, err := os.ReadFile(filepath.Join(e.guest, "log", entry.Name())); err == nil && strings.Contains(string(data), part) {
+			return true
+		}
+	}
+	return false
+}
+
+// The host has no OpenSSH client here, so the guest is a trusted fake "ssh"
+// (see TestR3OneEnv) that runs each remote command locally after the first
+// matching rule of this environment rewrites it. Unmatched commands print {}.
+const r3FakeSSH = `#!/bin/bash
+cfg=
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+  if [ "$1" = "-F" ]; then cfg=$2; shift; fi
+  shift
+done
+shift
+cmd="$*"
+dir="$(dirname "$cfg")/r3-guest"
+[ -d "$dir/rules" ] || { echo "r3 fake guest: no rules next to $cfg" >&2; exit 255; }
+printf '%s' "$cmd" > "$dir/log/$(date +%s%N)-$$"
+for match in "$dir"/rules/*.match; do
+  [ -e "$match" ] || continue
+  pattern=$(cat "$match")
+  case "$cmd" in
+    *"$pattern"*) exec /bin/sh -c "$(cat "${match%.match}.run")" ;;
+  esac
+done
+exec /bin/sh -c "echo '{}'"
+`
+
+func (e *r3Env) startGuest(t *testing.T) {
+	t.Helper()
+	dir := e.s.instanceDir()
+	e.guest = filepath.Join(dir, "r3-guest")
+	for _, sub := range []string{"rules", "log"} {
+		if err := os.MkdirAll(filepath.Join(e.guest, sub), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ssh.config"), []byte("# r3 fake guest\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(filepath.Join(dir, "cage-running.json"), map[string]int{"pid": os.Getpid()}); err != nil {
+		t.Fatal(err)
+	}
+	e.rule("50-login", "claude-account login", "read confirmation")
+	e.rule("51-unit-state", "systemctl show --property=ActiveState", "echo inactive")
+	e.rule("52-shell", "exec bash -i", "exec cat")
+	t.Cleanup(func() { e.s.beginClose(); e.s.terminals.close(); e.s.activities.Wait() })
+}
+
+// rule makes the fake guest run `run` for any command containing `match`.
+// Lower names win; tests use 1x names to override the 5x defaults.
+func (e *r3Env) rule(name, match, run string) {
+	e.t.Helper()
+	base := filepath.Join(e.guest, "rules", name)
+	if err := os.WriteFile(base+".run", []byte(run), 0600); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(base+".match.tmp", []byte(match), 0600); err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.Rename(base+".match.tmp", base+".match"); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *r3Env) list(t *testing.T) (claudeAccountList, error) {
+	t.Helper()
+	e.s.claudeAccounts.mu.Lock()
+	defer e.s.claudeAccounts.mu.Unlock()
+	return e.s.loadClaudeAccounts()
+}
+
+func (e *r3Env) only(t *testing.T) claudeAccount {
+	t.Helper()
+	list, err := e.list(t)
+	if err != nil || len(list.Accounts) != 1 {
+		t.Fatalf("fixture: expected one account: %+v %v", list, err)
+	}
+	return list.Accounts[0]
+}
+
+// The environment pin as written on disk ("" when none).
+func (e *r3Env) pin() string {
+	data, err := os.ReadFile(filepath.Join(e.s.profile, "account-owner.json"))
+	if err != nil {
+		return ""
+	}
+	var owner environmentOwner
+	_ = json.Unmarshal(data, &owner)
+	return owner.Subject
+}
+
+func (e *r3Env) post(path, body string) *httptest.ResponseRecorder {
+	return request(e.s, "POST", path, e.s.origin, body, true)
+}
+
+func (e *r3Env) get(path string) *httptest.ResponseRecorder {
+	return request(e.s, "GET", path, "", "", true)
+}
+
+func (e *r3Env) panel(t *testing.T) (claudePanel, *httptest.ResponseRecorder) {
+	t.Helper()
+	w := e.get("/api/claude-accounts")
+	var view claudePanel
+	_ = json.Unmarshal(w.Body.Bytes(), &view)
+	return view, w
+}
+
+func (e *r3Env) deleteAccount(t *testing.T, id string) {
+	t.Helper()
+	if w := e.post("/api/claude-accounts", `{"action":"delete","id":"`+id+`"}`); w.Code != http.StatusOK {
+		t.Fatalf("fixture: delete owner %d %s", w.Code, w.Body)
+	}
+}
+
+// startTask opens a new Claude Code task as the UI does. On success it returns
+// the guest command line the host actually launched for that terminal.
+func (e *r3Env) startTask(t *testing.T, accountID string) (*httptest.ResponseRecorder, string) {
+	t.Helper()
+	input := map[string]any{"kind": "claude", "workspace": e.project}
+	if accountID != "" {
+		input["claude_account_id"] = accountID
+	}
+	payload, _ := json.Marshal(input)
+	w := e.post("/api/terminals", string(payload))
+	if w.Code != http.StatusOK {
+		return w, ""
+	}
+	var result struct{ ID string }
+	_ = json.Unmarshal(w.Body.Bytes(), &result)
+	return w, e.script(result.ID)
+}
+
+func (e *r3Env) script(id string) string {
+	session := e.s.terminals.get(id)
+	if session == nil {
+		return ""
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.cmd == nil || len(session.cmd.Args) == 0 {
+		return ""
+	}
+	return session.cmd.Args[len(session.cmd.Args)-1]
+}
+
+func r3Bound(script, subject string) bool {
+	return strings.Contains(script, "ACCOUNT_SUBJECT") && strings.Contains(script, subject)
+}
+
+// The message must say WHY: name the one-account rule or the environment binding.
+func r3NamesRule(msg string) bool {
+	for _, e := range []error{errEnvironmentIdentity, errEnvironmentShared, errEnvironmentDamaged} {
+		if strings.Contains(msg, e.Error()) {
+			return true
+		}
+	}
+	return strings.Contains(msg, "独立账号环境") || strings.Contains(msg, "只能使用一个账号")
+}
+
+func r3Wait(timeout time.Duration, cond func() bool) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return cond()
+}
+
+func r3Notice(session *terminalSession) string {
+	if session == nil {
+		return ""
+	}
+	notice, _ := session.summary()["login_notice"].(string)
+	return notice
+}
+
+// codeLogin starts a Code-terminal login ("claude_account_id":"login"), as the
+// UI does, and returns the login tab and its fresh guest login directory.
+func (e *r3Env) codeLogin(t *testing.T) (*terminalSession, string) {
+	t.Helper()
+	payload, _ := json.Marshal(map[string]any{"kind": "claude", "workspace": e.project, "claude_account_id": "login"})
+	w := e.post("/api/terminals", string(payload))
+	var result struct{ ID, Kind string }
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || result.Kind != "claude-login" {
+		t.Fatalf("Code login admission %d %s", w.Code, w.Body)
+	}
+	login := e.s.terminals.get(result.ID)
+	return login, login.loginGuestID
+}
+
+// finishCodeLogin completes the official login flow in the tab and waits for
+// the host's verdict: either a replacement Claude terminal or a final notice.
+func (e *r3Env) finishCodeLogin(t *testing.T, login *terminalSession) (replaced bool, notice string) {
+	t.Helper()
+	if err := login.enqueueInput(t.Context(), "confirmed\r"); err != nil {
+		t.Fatal(err)
+	}
+	r3Wait(15*time.Second, func() bool {
+		if next := e.s.terminals.get(login.id); next != login {
+			return true
+		}
+		n := r3Notice(login)
+		return n != "" && n != "正在确认登录账号…"
+	})
+	return e.s.terminals.get(login.id) != login, r3Notice(login)
+}
+
+// panelLogin starts the account panel's "add account" login (background
+// claude-login with a reserved pending directory). It does not finish it.
+func (e *r3Env) panelLogin(t *testing.T) (*httptest.ResponseRecorder, *terminalSession, string) {
+	t.Helper()
+	w := e.post("/api/terminals", `{"kind":"claude-login","background_login":true,"login_proxy_node":""}`)
+	if w.Code != http.StatusOK {
+		return w, nil, ""
+	}
+	var result struct {
+		ID      string `json:"id"`
+		Account string `json:"claude_account_id"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &result)
+	return w, e.s.terminals.get(result.ID), result.Account
+}
+
+func (e *r3Env) finishPanelLogin(t *testing.T, login *terminalSession) {
+	t.Helper()
+	if err := login.enqueueInput(t.Context(), "confirmed\r"); err != nil {
+		t.Fatal(err)
+	}
+	// A background login is removed from the manager after its completion check.
+	if !r3Wait(15*time.Second, func() bool { return e.s.terminals.get(login.id) == nil }) {
+		t.Fatal("panel login completion check did not finish")
+	}
+}
+
+func (e *r3Env) loginNotice() string {
+	m := &e.s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loginNotice
+}
+
+func (e *r3Env) mobileRecord(t *testing.T, edit func(*mobileRecord)) *mobileRecord {
+	t.Helper()
+	id := uuid.NewString()
+	if _, err := e.s.mobileCLI.create(e.s.profile, e.project, id); err != nil {
+		t.Fatal(err)
+	}
+	e.s.mobileCLI.mu.Lock()
+	defer e.s.mobileCLI.mu.Unlock()
+	record, err := e.s.mobileCLI.record(e.s.profile, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit(record)
+	if err := writePrivate(mobileRecordPath(e.s.profile, id), record); err != nil {
+		t.Fatal(err)
+	}
+	copy := *record
+	return &copy
+}
+
+// ownerControl: after the attempt, the owner can still list its account and
+// start a task bound to its own subject.
+func (e *r3Env) ownerControl(t *testing.T, owner claudeAccount) {
+	t.Helper()
+	view, w := e.panel(t)
+	if w.Code != http.StatusOK || len(view.Accounts) != 1 || view.Accounts[0].ID != owner.ID {
+		t.Errorf("CONTROL: owner account list unusable afterwards: %d %s", w.Code, w.Body)
+	}
+	tw, script := e.startTask(t, owner.ID)
+	if tw.Code != http.StatusOK || !r3Bound(script, owner.subject()) {
+		t.Errorf("CONTROL: owner could not start a task bound to its subject afterwards: %d %s", tw.Code, tw.Body)
+	}
+}
+
+func (e *r3Env) noSecondIdentity(t *testing.T, owner claudeAccount, foreign claudeGuestSnapshot) {
+	t.Helper()
+	list, err := e.list(t)
+	if err != nil {
+		t.Errorf("account list does not load afterwards: %v", err)
+		return
+	}
+	for _, a := range list.Accounts {
+		if a.subject() == foreign.subject() {
+			t.Errorf("second identity was saved in the account list: %+v", a)
+		}
+	}
+	if owner.ID != "" && (len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID) {
+		t.Errorf("owner record changed: %+v", list.Accounts)
+	}
+	if p := e.pin(); p != "" && p != owner.subject() && owner.ID != "" {
+		t.Errorf("environment pin changed to %s", p)
+	}
+}
+
+func TestR3OneEnv(t *testing.T) {
+	// Point the product's trusted-ssh lookup at the fake guest client for the
+	// whole matrix (restored after every subtest has shut down its server).
+	fake := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fake, "ssh"), []byte(r3FakeSSH), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(fake, 0755); err != nil {
+		t.Fatal(err)
+	}
+	dirs, owner := sshSearchDirs, sshTrustedOwner
+	sshSearchDirs, sshTrustedOwner = []string{fake}, uint32(os.Geteuid())
+	t.Cleanup(func() { sshSearchDirs, sshTrustedOwner = dirs, owner })
+	if sshExecutable() == "" {
+		t.Fatal("fake guest ssh client is not accepted as trusted")
+	}
+
+	// ---------------------------------------------------------------- 1 new task
+	t.Run("1-new-task/after-owner-deleted-host-overlaps-R3-7-NOID", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		// Someone else is now signed in to the environment's default login directory.
+		e.setProbe("default", r3Other)
+		w, script := e.startTask(t, "")
+		t.Logf("pin=%v status=%d body=%q launched=%q", e.pin() == owner.subject(), w.Code, strings.TrimSpace(w.Body.String()), script)
+		if w.Code == http.StatusOK && !r3Bound(script, owner.subject()) {
+			t.Errorf("CLAIM: with the owner deleted (pin kept) a new task must be refused or bound to the pinned subject; it launched an unbound CLI: %q", script)
+		}
+		if w.Code >= 400 && !r3NamesRule(w.Body.String()) {
+			t.Errorf("CLAIM: refusal does not say why: %q", w.Body)
+		}
+	})
+
+	t.Run("1-new-task/ccs-launcher-owner-enrolled", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.s.preferences.ClaudeTerminalCommand = "ccs work"
+		w, script := e.startTask(t, "")
+		t.Logf("status=%d body=%q launched=%q", w.Code, strings.TrimSpace(w.Body.String()), script)
+		if w.Code == http.StatusOK && !r3Bound(script, owner.subject()) {
+			t.Errorf("CLAIM: a ccs task in a pinned environment must be refused with a reason or bound to the owner; it launched without any identity binding: %q", script)
+		}
+		if w.Code >= 400 && !r3NamesRule(w.Body.String()) {
+			t.Errorf("CLAIM: refusal does not say why: %q", w.Body)
+		}
+	})
+
+	t.Run("1-new-task/host-cli-default-after-owner-deleted", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		e.setProbe("default", r3Other)
+		sel, err := e.s.cliDefaultAccount(t.Context(), e.project)
+		prefix, _ := claudeProfileArgs("run", sel)
+		t.Logf("selection=%+v err=%v guest argv=%q", sel, err, prefix)
+		if err == nil && sel.Subject != owner.subject() {
+			t.Errorf("CLAIM: host `cage` CLI in a pinned environment with no account must refuse with a reason or bind the pinned subject; got unbound %q", prefix)
+		}
+		if err != nil && !r3NamesRule(err.Error()) {
+			t.Errorf("CLAIM: refusal does not say why: %v", err)
+		}
+	})
+
+	t.Run("1-new-task/mobile-new-task-after-owner-deleted", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		e.setProbe("default", r3Other)
+		record := e.mobileRecord(t, func(*mobileRecord) {})
+		sel, launcher, _, err := e.s.prepareMobileLaunch(record)
+		prefix, _ := mobileLaunchArgs(launcher, sel)
+		t.Logf("selection=%+v launcher=%q err=%v guest argv=%q", sel, launcher, err, prefix)
+		if err == nil && sel.Subject != owner.subject() {
+			t.Errorf("CLAIM: a phone task in a pinned environment whose default login is another identity must be refused; it would run %q", prefix)
+		}
+		if err != nil && !r3NamesRule(err.Error()) {
+			t.Errorf("CLAIM: refusal does not say why: %v", err)
+		}
+	})
+
+	t.Run("1-new-task/mobile-resume-record-with-foreign-subject", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		// A phone session saved before this environment was pinned, bound to
+		// the default directory under another subscription.
+		record := e.mobileRecord(t, func(r *mobileRecord) {
+			r.Launcher = "claude"
+			r.Account = claudeSelection{GuestID: "default", Subject: r3Other.subject()}
+		})
+		resumeErr := e.s.checkEnvironmentResume(record)
+		sel, launcher, _, err := e.s.prepareMobileLaunch(record)
+		prefix, _ := mobileLaunchArgs(launcher, sel)
+		t.Logf("checkEnvironmentResume=%v prepareMobileLaunch err=%v guest argv=%q", resumeErr, err, prefix)
+		if err == nil {
+			t.Errorf("CLAIM: resuming a phone session bound to another identity must be refused (terminal resume refuses it: %v); phone launch would run %q", resumeErr, prefix)
+		} else if !r3NamesRule(err.Error()) {
+			t.Errorf("CLAIM: refusal does not say why: %v", err)
+		}
+		control := e.mobileRecord(t, func(r *mobileRecord) {
+			r.Launcher = "claude"
+			r.Account = claudeSelection{ID: owner.ID, GuestID: owner.guestID(), Subject: owner.subject()}
+		})
+		if _, _, _, err := e.s.prepareMobileLaunch(control); err != nil {
+			t.Errorf("CONTROL: owner phone session refused: %v", err)
+		}
+	})
+
+	t.Run("1-new-task/terminal-resume-record-with-foreign-subject", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		record := e.mobileRecord(t, func(r *mobileRecord) {
+			r.Launcher, r.Terminal = "claude", true
+			r.Account = claudeSelection{GuestID: "default", Subject: r3Other.subject()}
+		})
+		_, err := e.s.createTerminal(terminalRequest{Kind: "claude", sharedID: record.ID})
+		t.Logf("err=%v", err)
+		if err == nil || !r3NamesRule(err.Error()) {
+			t.Errorf("CLAIM: terminal resume of a session bound to another identity must be refused with a reason; got %v", err)
+		}
+		e.ownerControl(t, owner)
+	})
+
+	// ------------------------------------------------------------ 2 new terminal
+	t.Run("2-new-terminal/shell-foreign-login-panel-shows-why", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		// The user typed `claude /login` in an ordinary shell with another
+		// account; the shell login watcher reports "changed" and the host
+		// re-reads the default directory (shell_login_watch.go observeShellLogins).
+		e.setProbe("default", r3Other)
+		_, _, inspectErr := e.s.inspectClaudeDefault(t.Context(), true)
+		view, w := e.panel(t)
+		t.Logf("inspect=%v panel=%d detection_status=%q detection_error=%q", inspectErr, w.Code, view.DetectionStatus, view.DetectionError)
+		if !errors.Is(inspectErr, errEnvironmentIdentity) {
+			t.Errorf("CLAIM: foreign default login must be rejected by the environment pin; got %v", inspectErr)
+		}
+		if !r3NamesRule(view.DetectionError) {
+			t.Errorf("CLAIM: the account panel must say why: detection_error=%q", view.DetectionError)
+		}
+		e.noSecondIdentity(t, owner, r3Other)
+	})
+
+	t.Run("2-new-terminal/shell-foreign-login-new-task-refused-with-reason", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		if w, script := e.startTask(t, ""); w.Code != http.StatusOK || !r3Bound(script, owner.subject()) {
+			t.Fatalf("fixture: owner auto task before the foreign login: %d %s", w.Code, w.Body)
+		}
+		e.setProbe("default", r3Other)
+		_, _, _ = e.s.inspectClaudeDefault(t.Context(), true)
+		w, script := e.startTask(t, "")
+		t.Logf("auto task after foreign shell login: status=%d body=%q launched=%q", w.Code, strings.TrimSpace(w.Body.String()), script)
+		if w.Code == http.StatusOK {
+			if !r3Bound(script, owner.subject()) {
+				t.Errorf("CLAIM: new task launched without the owner's subject: %q", script)
+			}
+		} else if !r3NamesRule(w.Body.String()) {
+			t.Errorf("CLAIM: new task refused but the message does not say why (another identity is signed in to this environment): %q", w.Body)
+		}
+		w2, script2 := e.startTask(t, owner.ID)
+		t.Logf("explicit owner task: status=%d body=%q bound=%v", w2.Code, strings.TrimSpace(w2.Body.String()), r3Bound(script2, owner.subject()))
+		if w2.Code == http.StatusOK && !r3Bound(script2, owner.subject()) {
+			t.Errorf("CLAIM: explicit owner task launched without the owner's subject check: %q", script2)
+		}
+		e.noSecondIdentity(t, owner, r3Other)
+	})
+
+	t.Run("2-new-terminal/code-login-foreign-identity-refused-dir-discarded", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		login, dir := e.codeLogin(t)
+		e.setProbe(dir, r3Other)
+		replaced, notice := e.finishCodeLogin(t, login)
+		t.Logf("replaced=%v notice=%q discarded=%v", replaced, notice, e.discarded())
+		if replaced {
+			t.Errorf("CLAIM: a Code login by another identity opened a Claude terminal")
+		}
+		if !r3NamesRule(notice) {
+			t.Errorf("CLAIM: login tab does not say why: %q", notice)
+		}
+		if !slices.Contains(e.discarded(), dir) {
+			t.Errorf("CLAIM: refused identity's login directory %s was not discarded: %v", dir, e.discarded())
+		}
+		e.noSecondIdentity(t, owner, r3Other)
+		e.ownerControl(t, owner)
+	})
+
+	t.Run("2-new-terminal/code-login-refused-dir-guest-discard", func(t *testing.T) {
+		t.Skip("guest-only: claude-account.py discard-login (lines ~305/349) keeps a directory that contains oauthAccount; whether the refused identity's credentials are removed needs the real guest helper")
+	})
+
+	t.Run("2-new-terminal/unbound-session-in-cli-foreign-login-stopped", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		e.setProbe("default", r3Other)
+		connection := uuid.NewString()
+		record := e.mobileRecord(t, func(r *mobileRecord) {
+			r.Launcher, r.Terminal, r.Connection, r.TerminalID = "claude", true, connection, "r3-unbound"
+		})
+		tab := newTerminalSession(nil)
+		tab.kind, tab.id, tab.sharedID, tab.connectionID = "claude", "r3-unbound", record.ID, connection
+		close(tab.done) // no PTY behind this fake tab; close() must not wait for one
+		e.s.terminals.mu.Lock()
+		if e.s.terminals.sessions == nil {
+			e.s.terminals.sessions = map[string]*terminalSession{}
+		}
+		e.s.terminals.sessions[tab.id] = tab
+		e.s.terminals.mu.Unlock()
+		state := codeLoginObservation{current: codeLoginHint{Stamp: "1", Subject: r3Other.subject(), Owner: connection}, connection: connection}
+		e.s.observeCodeLogin(t.Context(), record.snapshot(), &state)
+		notice := r3Notice(tab)
+		t.Logf("closed=%v notice=%q", tab.closed, notice)
+		if !tab.closed {
+			t.Errorf("CLAIM: an unbound CLI session that signed in another identity kept running")
+		}
+		if !r3NamesRule(notice) {
+			t.Errorf("CLAIM: session notice does not say why: %q", notice)
+		}
+		e.noSecondIdentity(t, claudeAccount{}, r3Other)
+	})
+
+	// ----------------------------------------------------------------- 3 desktop
+	t.Run("3-desktop/second-desktop-post-refused", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		before, _ := e.list(t)
+		for _, body := range []string{`{}`, `{"account_id":"` + strings.Repeat("e", 24) + `"}`, `{"account_id":"` + owner.ID + `"}`} {
+			w := e.post("/api/desktop-instances", body)
+			t.Logf("%s -> %d %q", body, w.Code, strings.TrimSpace(w.Body.String()))
+			if w.Code < 400 || !r3NamesRule(w.Body.String()) {
+				t.Errorf("CLAIM: second Desktop %s must be refused with a reason: %d %s", body, w.Code, w.Body)
+			}
+		}
+		after, _ := e.list(t)
+		if after.desktopCount() != before.desktopCount() || after.PendingDesktop != "" {
+			t.Errorf("CLAIM: Desktop registry changed: %d -> %d pending=%q", before.desktopCount(), after.desktopCount(), after.PendingDesktop)
+		}
+		if a := e.guestActions(); len(a) != 0 {
+			t.Errorf("CLAIM: guest Desktop action ran: %v", a)
+		}
+		e.ownerControl(t, owner)
+	})
+
+	t.Run("3-desktop/restore-default-refused-before-guest-action", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		// The owner uses its own Desktop; the legacy default display is removed.
+		dedicated := strings.Repeat("b", 24)
+		e.s.claudeAccounts.mu.Lock()
+		list, _ := e.s.loadClaudeAccounts()
+		list.Accounts[0].DesktopInstanceID, list.DefaultDesktopRemoved = dedicated, true
+		err := e.s.saveClaudeAccounts(list)
+		e.s.claudeAccounts.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest("POST", e.s.origin+"/api/desktop-instances/restore-default", strings.NewReader(`{"confirm":true}`))
+		r.Header.Set("Origin", e.s.origin)
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(&http.Cookie{Name: e.s.cookieName(), Value: e.s.currentSession()})
+		r.AddCookie(&http.Cookie{Name: e.s.cookieName() + "-desktop", Value: trustedViewProof(e.s.token)})
+		w := httptest.NewRecorder()
+		e.s.handler().ServeHTTP(w, r)
+		t.Logf("restore-default -> %d %q actions=%v", w.Code, strings.TrimSpace(w.Body.String()), e.guestActions())
+		if w.Code < 400 || !r3NamesRule(w.Body.String()) {
+			t.Errorf("CLAIM: restoring a second (default) Desktop must be refused with a reason: %d %s", w.Code, w.Body)
+		}
+		if a := e.guestActions(); len(a) != 0 {
+			t.Errorf("CLAIM: refused restore still ran a guest Desktop action: %v", a)
+		}
+		after, _ := e.list(t)
+		if after.desktopCount() != 1 || after.RestoredDefault != nil {
+			t.Errorf("CLAIM: Desktop registry changed: %+v", after)
+		}
+		_ = owner
+	})
+
+	t.Run("3-desktop/start-owner-desktop-with-foreign-code-login", func(t *testing.T) {
+		e, _ := newR3Env(t, false)
+		dedicated, profile := strings.Repeat("b", 24), strings.Repeat("d", 24)
+		owner := claudeAccount{ID: strings.Repeat("c", 24), ProfileID: profile, DesktopInstanceID: dedicated, Source: "managed", Status: "ready", Email: r3OwnerEmail, Organization: r3Owner.Organization}
+		if err := e.s.saveClaudeAccounts(claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{owner}}); err != nil {
+			t.Fatal(err)
+		}
+		e.setProbe(profile, r3Other)
+		job, code, msg := e.runJob(t, "/api/desktop-instances/"+dedicated+"/start")
+		t.Logf("start -> %d job error=%q actions=%v", code, msg, e.guestActions())
+		if job && !r3NamesRule(msg) {
+			t.Errorf("CLAIM: starting the Desktop whose Code login is another identity must fail with a reason; job error=%q", msg)
+		}
+		if a := e.guestActions(); slices.Contains(a, "start "+dedicated) {
+			t.Errorf("CLAIM: Desktop was started for the foreign identity: %v", a)
+		}
+		e.setProbe(profile, r3Owner)
+		_, _, msg = e.runJob(t, "/api/desktop-instances/"+dedicated+"/start")
+		if msg != "" || !slices.Contains(e.guestActions(), "start "+dedicated) {
+			t.Errorf("CONTROL: owner Desktop did not start afterwards: %q %v", msg, e.guestActions())
+		}
+	})
+
+	t.Run("3-desktop/start-unknown-desktop-id", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		w := e.post("/api/desktop-instances/"+strings.Repeat("e", 24)+"/start", `{}`)
+		t.Logf("-> %d %q", w.Code, strings.TrimSpace(w.Body.String()))
+		if w.Code < 400 {
+			t.Errorf("CLAIM: starting a Desktop that is not this environment's must be refused: %d", w.Code)
+		}
+		if a := e.guestActions(); len(a) != 0 {
+			t.Errorf("CLAIM: guest Desktop action ran: %v", a)
+		}
+		e.ownerControl(t, owner)
+	})
+
+	t.Run("3-desktop/default-desktop-unbound-foreign-default-login", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		// The owner's Code login lives in the default directory and the default
+		// Desktop has not yet observed a sign-in (no desktop owner recorded).
+		e.setProbe("default", r3Other)
+		scope, err := e.s.defaultDesktopScope(t.Context())
+		t.Logf("owner.DesktopInstanceID=%q scope=%q err=%v", owner.DesktopInstanceID, strings.TrimSpace(scope), err)
+		if err == nil && !strings.Contains(scope, owner.subject()) {
+			t.Errorf("CLAIM: default Desktop launch scope does not check or carry the pinned subject while another identity holds the default login: %q", scope)
+		}
+		if err != nil && !r3NamesRule(err.Error()) {
+			t.Errorf("CLAIM: refusal does not say why: %v", err)
+		}
+	})
+
+	t.Run("3-desktop/default-desktop-bound-foreign-default-login", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.s.claudeAccounts.mu.Lock()
+		list, _ := e.s.loadClaudeAccounts()
+		list.Accounts[0].DesktopInstanceID = "default"
+		err := e.s.saveClaudeAccounts(list)
+		e.s.claudeAccounts.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.setProbe("default", r3Other)
+		_, err = e.s.defaultDesktopScope(t.Context())
+		t.Logf("err=%v", err)
+		if err == nil || !r3NamesRule(err.Error()) {
+			t.Errorf("CLAIM: default Desktop bound to the owner must refuse a foreign default login with a reason; got %v", err)
+		}
+		e.setProbe("default", r3Owner)
+		if _, err := e.s.defaultDesktopScope(t.Context()); err != nil {
+			t.Errorf("CONTROL: owner default Desktop scope refused: %v", err)
+		}
+		_ = owner
+	})
+
+	t.Run("3-desktop/catalog-detects-foreign-desktop-signin", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		foreign, _ := json.Marshal(map[string]desktopObservation{"default": {Running: true, Identity: &r3Other}})
+		e.rule("10-inspect", "Read only public identity notifications", "printf '%s' '"+string(foreign)+"'")
+		w := e.get("/api/desktop-instances")
+		t.Logf("catalog -> %d %q stopDefault=%v", w.Code, strings.TrimSpace(w.Body.String()), e.sawCommand("systemctl stop desktop-session.service"))
+		if w.Code < 400 || !r3NamesRule(w.Body.String()) {
+			t.Errorf("CLAIM: a foreign Desktop sign-in found by the catalog must be reported with a reason: %d %s", w.Code, w.Body)
+		}
+		if !e.sawCommand("systemctl stop desktop-session.service") {
+			t.Errorf("CLAIM: the foreign-signed-in Desktop was not stopped")
+		}
+		e.noSecondIdentity(t, owner, r3Other)
+	})
+
+	t.Run("3-desktop/watcher-detects-foreign-signin-user-told", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		foreign, _ := json.Marshal(map[string]desktopObservation{"default": {Running: true, Identity: &r3Other}})
+		stopped, _ := json.Marshal(map[string]desktopObservation{"default": {Running: false}})
+		// The watcher reports one transition; inspection then shows the foreign
+		// sign-in until the host stops the default Desktop.
+		e.rule("10-watch", "Wake the controller on native identity transitions",
+			`if mkdir "`+e.guest+`/once-watch" 2>/dev/null; then echo changed; fi; exec sleep 30`)
+		e.rule("11-inspect", "Read only public identity notifications",
+			`if [ -e "`+e.guest+`/stopped" ]; then printf '%s' '`+string(stopped)+`'; else printf '%s' '`+string(foreign)+`'; fi`)
+		e.rule("12-stop", "systemctl stop desktop-session.service", `touch "`+e.guest+`/stopped"`)
+		e.s.watchDesktopLogins()
+		if !r3Wait(15*time.Second, func() bool { return e.sawCommand("systemctl stop desktop-session.service") }) {
+			t.Fatal("watcher did not act on the foreign sign-in")
+		}
+		catalog := e.get("/api/desktop-instances")
+		view, pw := e.panel(t)
+		t.Logf("after watcher stop: catalog=%d %q panel detection_error=%q login_notice=%q", catalog.Code, strings.TrimSpace(catalog.Body.String()), view.DetectionError, view.LoginNotice)
+		if !r3NamesRule(catalog.Body.String()) && !r3NamesRule(view.DetectionError) && !r3NamesRule(view.LoginNotice) {
+			t.Errorf("CLAIM: the watcher stopped the foreign Desktop but no user-visible surface says why (catalog %d, panel %d)", catalog.Code, pw.Code)
+		}
+		e.noSecondIdentity(t, owner, r3Other)
+	})
+
+	t.Run("3-desktop/vnc-input-clipboard-after-foreign-signin", func(t *testing.T) {
+		t.Skip("guest-only: vnc/input/clipboard only check list.hasDesktop (account_desktops.go:74); exercising them needs a real Desktop VNC socket/IBus relay in the guest")
+	})
+
+	// ------------------------------------------------------ 4 login-dir switch
+	t.Run("4-switch/session-account-switch-and-policy-http", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		record := e.mobileRecord(t, func(r *mobileRecord) {
+			r.Launcher = "claude"
+			r.Account = claudeSelection{ID: owner.ID, GuestID: owner.guestID(), Subject: owner.subject()}
+		})
+		for _, prefix := range []string{"/api/cli/sessions/", "/api/mobile/cli/sessions/"} {
+			body := `{"action":"switch","confirm":true,"request_id":"` + uuid.NewString() + `","source_id":"` + record.CLIID + `","target":"` + strings.Repeat("e", 24) + `"}`
+			w := e.post(prefix+record.ID+"/account", body)
+			t.Logf("%s switch -> %d %q", prefix, w.Code, strings.TrimSpace(w.Body.String()))
+			if w.Code < 400 || !r3NamesRule(w.Body.String()) {
+				t.Errorf("CLAIM: switching a session to another account must be refused with a reason: %d %s", w.Code, w.Body)
+			}
+			w = e.post(prefix+record.ID+"/account", `{"action":"policy","policy":"allow"}`)
+			t.Logf("%s policy allow -> %d %q", prefix, w.Code, strings.TrimSpace(w.Body.String()))
+			if w.Code < 400 || !r3NamesRule(w.Body.String()) {
+				t.Errorf("CLAIM: enabling automatic switching must be refused with a reason: %d %s", w.Code, w.Body)
+			}
+		}
+		err := e.s.switchClaudeAccount(t.Context(), record.ID, claudeSwitchInput{Target: strings.Repeat("e", 24)}, true)
+		t.Logf("automatic switch err=%v", err)
+		if !errors.Is(err, errEnvironmentShared) {
+			t.Errorf("CLAIM: automatic switch must be refused by the one-account rule: %v", err)
+		}
+		e.ownerControl(t, owner)
+	})
+
+	t.Run("4-switch/scheduling-allow-and-handoff-group-http", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		for _, body := range []string{
+			`{"action":"scheduling","scheduling":{"mode":"balanced","switch_policy":"allow"}}`,
+			`{"action":"update","id":"` + owner.ID + `","handoff_group":"shared"}`,
+		} {
+			w := e.post("/api/claude-accounts", body)
+			t.Logf("%s -> %d %q", body, w.Code, strings.TrimSpace(w.Body.String()))
+			if w.Code < 400 || !r3NamesRule(w.Body.String()) {
+				t.Errorf("CLAIM: must be refused with a reason: %d %s", w.Code, w.Body)
+			}
+		}
+		list, err := e.list(t)
+		if err != nil || list.Scheduling.SwitchPolicy != "wait" || list.Accounts[0].HandoffGroup != "" {
+			t.Errorf("CLAIM: saved settings changed: %+v %v", list, err)
+		}
+		e.ownerControl(t, owner)
+	})
+
+	t.Run("4-switch/panel-second-login-while-owner-enrolled", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		w, login, _ := e.panelLogin(t)
+		t.Logf("panel add-account -> %d %q", w.Code, strings.TrimSpace(w.Body.String()))
+		if w.Code < 400 || login != nil {
+			t.Errorf("CLAIM: a second account login must not open while the owner is enrolled: %d %s", w.Code, w.Body)
+		} else if !r3NamesRule(w.Body.String()) {
+			t.Errorf("CLAIM: refusal does not say why: %q", w.Body)
+		}
+		if list, err := e.list(t); err != nil || list.PendingLogin != "" {
+			t.Errorf("CLAIM: a pending login slot was reserved: %+v %v", list, err)
+		}
+		e.ownerControl(t, owner)
+	})
+
+	// ------------------------------------------------------- 5 delete, re-add
+	t.Run("5-readd/same-identity-after-delete-panel-login", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		w, login, pending := e.panelLogin(t)
+		if w.Code != http.StatusOK || login == nil {
+			t.Fatalf("CLAIM: owner cannot start a login after deleting its card: %d %s", w.Code, w.Body)
+		}
+		e.setProbe(pending, r3Owner)
+		e.finishPanelLogin(t, login)
+		list, err := e.list(t)
+		t.Logf("notice=%q accounts=%d pending=%q err=%v", e.loginNotice(), len(list.Accounts), list.PendingLogin, err)
+		if err != nil || len(list.Accounts) != 1 || list.Accounts[0].subject() != owner.subject() || list.PendingLogin != "" {
+			t.Errorf("CLAIM: re-adding the same identity must work: %+v %v", list, err)
+		} else {
+			e.ownerControl(t, list.Accounts[0])
+		}
+	})
+
+	t.Run("5-readd/different-identity-after-delete-panel-login", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		w, login, pending := e.panelLogin(t)
+		if w.Code != http.StatusOK || login == nil {
+			t.Fatalf("fixture: panel login after delete %d %s", w.Code, w.Body)
+		}
+		e.setProbe(pending, r3Other)
+		e.finishPanelLogin(t, login)
+		view, pw := e.panel(t)
+		list, err := e.list(t)
+		t.Logf("notice=%q panel=%d login_notice=%q pending_left=%v discarded=%v err=%v", e.loginNotice(), pw.Code, view.LoginNotice, list.PendingLogin != "", e.discarded(), err)
+		e.noSecondIdentity(t, claudeAccount{}, r3Other)
+		if len(list.Accounts) != 0 {
+			t.Errorf("CLAIM: a second identity was enrolled: %+v", list.Accounts)
+		}
+		if !r3NamesRule(view.LoginNotice) {
+			t.Errorf("CLAIM: the panel does not say why the login was refused: login_notice=%q", view.LoginNotice)
+		}
+		if !slices.Contains(e.discarded(), pending) {
+			t.Errorf("CLAIM: the refused identity's login directory %s was not discarded: %v", pending, e.discarded())
+		}
+		if list.PendingLogin != "" {
+			t.Errorf("CLAIM: the refused login stays reserved as pending %s", list.PendingLogin)
+		}
+	})
+
+	t.Run("5-readd/owner-relogin-after-refused-foreign-panel-login", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		_, login, pending := e.panelLogin(t)
+		if login == nil {
+			t.Fatal("fixture: panel login after delete")
+		}
+		e.setProbe(pending, r3Other)
+		e.finishPanelLogin(t, login)
+		// The owner now tries to come back, first from the panel...
+		w, again, _ := e.panelLogin(t)
+		t.Logf("owner panel login -> %d %q", w.Code, strings.TrimSpace(w.Body.String()))
+		if w.Code != http.StatusOK || again == nil {
+			t.Errorf("CONTROL: after a refused foreign login the owner cannot start a panel login: %d %s", w.Code, w.Body)
+		}
+		// ...and from a Code terminal.
+		code, dir := e.codeLogin(t)
+		e.setProbe(dir, r3Owner)
+		replaced, notice := e.finishCodeLogin(t, code)
+		list, err := e.list(t)
+		t.Logf("owner Code login: replaced=%v notice=%q accounts=%d pending=%q err=%v", replaced, notice, len(list.Accounts), list.PendingLogin, err)
+		if !replaced || err != nil || len(list.Accounts) != 1 || list.Accounts[0].subject() != owner.subject() {
+			t.Errorf("CONTROL: after a refused foreign login the owner cannot re-enroll from a Code terminal: notice=%q", notice)
+		}
+		// Way out: the panel's own "cancel" action on the stale pending login.
+		cw := e.post("/api/claude-accounts", `{"action":"cancel","id":"`+pending+`"}`)
+		after, _ := e.list(t)
+		t.Logf("panel cancel of stale pending %s -> %d pending_after=%q", pending, cw.Code, after.PendingLogin)
+		if after.PendingLogin == pending {
+			t.Errorf("CONTROL: the panel's cancel action does not clear the stale foreign pending login (owner has no way out): %d %s", cw.Code, strings.TrimSpace(cw.Body.String()))
+		}
+	})
+
+	t.Run("5-readd/different-identity-after-delete-code-login", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		login, dir := e.codeLogin(t)
+		e.setProbe(dir, r3Other)
+		replaced, notice := e.finishCodeLogin(t, login)
+		t.Logf("replaced=%v notice=%q discarded=%v pin_is_owner=%v", replaced, notice, e.discarded(), e.pin() == owner.subject())
+		if replaced || !r3NamesRule(notice) {
+			t.Errorf("CLAIM: a different identity after delete must be refused with a reason: replaced=%v notice=%q", replaced, notice)
+		}
+		if !slices.Contains(e.discarded(), dir) {
+			t.Errorf("CLAIM: refused login directory not discarded: %v", e.discarded())
+		}
+		e.noSecondIdentity(t, claudeAccount{}, r3Other)
+		if e.pin() != owner.subject() {
+			t.Errorf("CLAIM: environment pin changed")
+		}
+	})
+
+	t.Run("5-readd/different-identity-after-delete-default-discovery", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.deleteAccount(t, owner.ID)
+		e.setProbe("default", r3Other)
+		_, _, err := e.s.inspectClaudeDefault(t.Context(), true)
+		view, _ := e.panel(t)
+		saveErr := e.s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{{ID: strings.Repeat("e", 24), Source: "managed", Email: r3OtherEmail, Organization: r3Other.Organization, Status: "ready"}}})
+		t.Logf("discovery=%v panel detection_error=%q direct save=%v", err, view.DetectionError, saveErr)
+		if !errors.Is(err, errEnvironmentIdentity) || !r3NamesRule(view.DetectionError) {
+			t.Errorf("CLAIM: default-directory discovery of another identity must be refused and shown: %v / %q", err, view.DetectionError)
+		}
+		if saveErr == nil {
+			t.Errorf("CLAIM: saving another identity after delete was accepted")
+		}
+		e.noSecondIdentity(t, claudeAccount{}, r3Other)
+	})
+
+	// ---------------------------------------------------------------- 6 parallel
+	t.Run("6-parallel/two-code-logins-different-identities", func(t *testing.T) {
+		e, _ := newR3Env(t, false)
+		first, firstDir := e.codeLogin(t)
+		second, secondDir := e.codeLogin(t)
+		e.setProbe(firstDir, r3Owner)
+		e.setProbe(secondDir, r3Other)
+		var wg sync.WaitGroup
+		results := make([]struct {
+			replaced bool
+			notice   string
+		}, 2)
+		for i, login := range []*terminalSession{first, second} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				results[i].replaced, results[i].notice = e.finishCodeLogin(t, login)
+			}()
+		}
+		wg.Wait()
+		list, err := e.list(t)
+		t.Logf("results=%+v accounts=%d pin_set=%v discarded=%v err=%v", results, len(list.Accounts), e.pin() != "", e.discarded(), err)
+		wins := 0
+		for i, r := range results {
+			dir := []string{firstDir, secondDir}[i]
+			if r.replaced {
+				wins++
+				continue
+			}
+			if !r3NamesRule(r.notice) {
+				t.Errorf("CLAIM: the losing login does not say why: %q", r.notice)
+			}
+			if !slices.Contains(e.discarded(), dir) {
+				t.Errorf("CLAIM: the losing login directory %s was not discarded", dir)
+			}
+		}
+		if wins != 1 || err != nil || len(list.Accounts) != 1 || e.pin() != list.Accounts[0].subject() {
+			t.Fatalf("CLAIM: exactly one identity must win and be pinned: wins=%d %+v %v", wins, list.Accounts, err)
+		}
+		e.ownerControl(t, list.Accounts[0])
+	})
+
+	t.Run("6-parallel/panel-login-vs-code-login", func(t *testing.T) {
+		e, _ := newR3Env(t, false)
+		w, panel, pending := e.panelLogin(t)
+		if w.Code != http.StatusOK || panel == nil {
+			t.Fatalf("fixture: first panel login %d %s", w.Code, w.Body)
+		}
+		code, codeDir := e.codeLogin(t)
+		e.setProbe(pending, r3Owner)
+		e.setProbe(codeDir, r3Other)
+		var wg sync.WaitGroup
+		var replaced bool
+		var codeNotice string
+		wg.Add(2)
+		go func() { defer wg.Done(); e.finishPanelLogin(t, panel) }()
+		go func() { defer wg.Done(); replaced, codeNotice = e.finishCodeLogin(t, code) }()
+		wg.Wait()
+		list, err := e.list(t)
+		t.Logf("panel notice=%q code replaced=%v code notice=%q accounts=%d pending=%q pin_set=%v discarded=%v err=%v",
+			e.loginNotice(), replaced, codeNotice, len(list.Accounts), list.PendingLogin, e.pin() != "", e.discarded(), err)
+		if err != nil || len(list.Accounts) != 1 || e.pin() != list.Accounts[0].subject() {
+			t.Fatalf("CLAIM: exactly one identity must win and be pinned: %+v %v", list, err)
+		}
+		winner := list.Accounts[0]
+		if winner.subject() == r3Other.subject() {
+			// Code login won; the panel login lost.
+			if !r3NamesRule(e.loginNotice()) {
+				t.Errorf("CLAIM: the losing panel login does not say why: %q", e.loginNotice())
+			}
+			if !slices.Contains(e.discarded(), pending) || list.PendingLogin != "" {
+				t.Errorf("CLAIM: the losing panel login directory %s was not discarded / still pending %q", pending, list.PendingLogin)
+			}
+		} else {
+			if replaced || !r3NamesRule(codeNotice) {
+				t.Errorf("CLAIM: the losing Code login does not say why: replaced=%v %q", replaced, codeNotice)
+			}
+			if !slices.Contains(e.discarded(), codeDir) {
+				t.Errorf("CLAIM: the losing Code login directory %s was not discarded", codeDir)
+			}
+		}
+		e.ownerControl(t, winner)
+	})
+
+	// ------------------------------------------------------------------- 7 other
+	t.Run("7-other/account-browser-foreign-or-empty-id", func(t *testing.T) {
+		e, owner := newR3Env(t, true)
+		e.s.claudeAccounts.mu.Lock()
+		list, _ := e.s.loadClaudeAccounts()
+		list.Accounts[0].DesktopInstanceID, list.DefaultDesktopRemoved = strings.Repeat("b", 24), true
+		err := e.s.saveClaudeAccounts(list)
+		e.s.claudeAccounts.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, body := range []string{`{}`, `{"label":"second"}`, `{"account_id":"` + strings.Repeat("e", 24) + `"}`} {
+			w := e.post("/api/claude-account-browsers", body)
+			t.Logf("%s -> %d %q", body, w.Code, strings.TrimSpace(w.Body.String()))
+			if w.Code < 400 || !r3NamesRule(w.Body.String()) {
+				t.Errorf("CLAIM: a second account browser must be refused with a reason: %s -> %d %s", body, w.Code, w.Body)
+			}
+		}
+		if after, _ := e.list(t); len(after.Accounts) != 1 || after.Accounts[0].BrowserProfile {
+			t.Errorf("CLAIM: account list changed: %+v", after.Accounts)
+		}
+		if a := e.guestActions(); len(a) != 0 {
+			t.Errorf("CLAIM: guest action ran: %v", a)
+		}
+		_ = owner
+	})
+
+	t.Run("7-other/legacy-multi-account-quarantine", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		s := environmentFixture(t, home, "b")
+		list := claudeAccountList{Accounts: []claudeAccount{}, Scheduling: claudeScheduling{}.defaults()}
+		for _, r := range []claudeGuestSnapshot{r3Owner, r3Other} {
+			if err := list.observeDefault(r, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := writePrivate(filepath.Join(s.profile, "claude-accounts.json"), list); err != nil {
+			t.Fatal(err)
+		}
+		_, loadErr := s.loadClaudeAccounts()
+		panel := request(s, "GET", "/api/claude-accounts", "", "", true)
+		catalog := request(s, "GET", "/api/desktop-instances", "", "", true)
+		terminal := request(s, "POST", "/api/terminals", s.origin, `{"kind":"claude"}`, true)
+		t.Logf("load=%v panel=%d %q catalog=%d terminal=%d %q", loadErr, panel.Code, strings.TrimSpace(panel.Body.String()), catalog.Code, terminal.Code, strings.TrimSpace(terminal.Body.String()))
+		if !errors.Is(loadErr, errEnvironmentShared) {
+			t.Errorf("CLAIM: a legacy two-account registry must be quarantined: %v", loadErr)
+		}
+		if !strings.Contains(panel.Body.String(), `"legacy_conflict":true`) || !r3NamesRule(panel.Body.String()) || strings.Contains(panel.Body.String(), "@") {
+			t.Errorf("CLAIM: the panel must show the conflict and why without exposing identities: %s", panel.Body)
+		}
+		if terminal.Code < 400 {
+			t.Errorf("CLAIM: a task started in a quarantined environment: %d", terminal.Code)
+		}
+	})
+
+	t.Run("7-other/app-desktops-no-account-check", func(t *testing.T) {
+		t.Skip("guest-only: plugin app desktops (desktop_apps.go:386/587) are by design account-less; whether a Claude sign-in inside one is possible needs a real plugin app in the guest")
+	})
+}
+
+// runJob posts an action that runs as a background job and waits for its result.
+func (e *r3Env) runJob(t *testing.T, path string) (bool, int, string) {
+	t.Helper()
+	w := e.post(path, `{}`)
+	if w.Code != http.StatusOK {
+		return false, w.Code, w.Body.String()
+	}
+	var job Job
+	_ = json.Unmarshal(w.Body.Bytes(), &job)
+	r3Wait(20*time.Second, func() bool {
+		state := e.s.jobs.snapshot()
+		return state.ID == job.ID && !state.Running
+	})
+	return true, w.Code, e.s.jobs.snapshot().Error
+}
