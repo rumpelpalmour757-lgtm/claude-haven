@@ -93,13 +93,6 @@ func copyStorageExcluding(ctx context.Context, source, target string, excluded [
 			return err
 		}
 		switch {
-		case d.IsDir():
-			return os.Mkdir(out, info.Mode().Perm()|0700)
-		case d.Type().IsRegular():
-			return copyStorageFile(ctx, path, out, info, buf, zero, progress)
-		case d.Type()&os.ModeSocket != 0:
-			// The stopped guest recreates its local IPC sockets on startup.
-			return nil
 		case d.Type()&os.ModeSymlink != 0:
 			link, err := os.Readlink(path)
 			if err != nil {
@@ -109,6 +102,15 @@ func copyStorageExcluding(ctx context.Context, source, target string, excluded [
 				return fmt.Errorf("环境包含指向外部的链接，未切换存储：%s", rel)
 			}
 			return os.Symlink(link, out)
+		case d.Type()&os.ModeIrregular != 0:
+			return fmt.Errorf("环境包含指向外部的链接，未切换存储：%s", rel)
+		case d.IsDir():
+			return os.Mkdir(out, info.Mode().Perm()|0700)
+		case d.Type().IsRegular():
+			return copyStorageFile(ctx, path, out, info, buf, zero, progress)
+		case d.Type()&os.ModeSocket != 0:
+			// The stopped guest recreates its local IPC sockets on startup.
+			return nil
 		default:
 			return fmt.Errorf("环境含有无法复制的特殊文件，未切换存储：%s", rel)
 		}
