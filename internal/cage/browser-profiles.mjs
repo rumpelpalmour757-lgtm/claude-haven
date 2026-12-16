@@ -166,28 +166,52 @@ export class ProfileBrowser {
     };
   }
 
+  sessionOverrideError(entry) {
+    return entry.overrideErrors?.values().next().value || "";
+  }
+
   async applySession(targetId, sessionId) {
     const entry = this.targets.get(targetId);
     if (!entry) return;
+    // A rejected override (CDP timeout, detached session, invalid value)
+    // means the tab keeps the host timezone/locale/viewport while list()
+    // reports the configured ones. Record the failure per tab and surface
+    // it instead of swallowing it; a later successful replay clears it.
+    const failed = [];
+    const attempt = async (label, method, params) => {
+      try {
+        await this.cdp(method, params, sessionId, this.commandTimeout);
+      } catch (error) {
+        failed.push(label);
+        console.error(`Profile ${method} failed: ${formatCDPDiagnostic(error)}`);
+      }
+    };
     if (entry.timezone) {
-      await this.cdp("Emulation.setTimezoneOverride", { timezoneId: entry.timezone }, sessionId, this.commandTimeout).catch(() => {});
+      await attempt("时区", "Emulation.setTimezoneOverride", { timezoneId: entry.timezone });
     }
     const locale = entry.language || entry.locale;
     if (locale) {
-      await this.cdp("Emulation.setLocaleOverride", { locale }, sessionId, this.commandTimeout).catch(() => {});
+      await attempt("语言", "Emulation.setLocaleOverride", { locale });
     }
     if (entry.viewport) {
-      await this.cdp(
-        "Emulation.setDeviceMetricsOverride",
-        {
-          width: entry.viewport.width,
-          height: entry.viewport.height,
-          deviceScaleFactor: entry.viewport.scale,
-          mobile: false,
-        },
-        sessionId,
-        this.commandTimeout,
-      ).catch(() => {});
+      await attempt("视口", "Emulation.setDeviceMetricsOverride", {
+        width: entry.viewport.width,
+        height: entry.viewport.height,
+        deviceScaleFactor: entry.viewport.scale,
+        mobile: false,
+      });
+    }
+    // Only record against a tab the profile still tracks: a failure that
+    // lands after the tab closed must not stick as a stale warning.
+    if (entry.targets.has(targetId)) {
+      if (failed.length) {
+        entry.overrideErrors.set(
+          targetId,
+          `区域设置未生效（${failed.join("、")}），页面可能显示宿主机${failed.join("、")}，请重试打开档案`,
+        );
+      } else {
+        entry.overrideErrors.delete(targetId);
+      }
     }
     // WebRTC is not per-profile: Chromium is launched with the global
     // --force-webrtc-ip-handling-policy=disable_non_proxied_udp flag, so a
@@ -216,6 +240,7 @@ export class ProfileBrowser {
         language: entry.language || "",
         cookie_count: entry.cookieCount || 0,
         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
+        session_override_error: this.sessionOverrideError(entry),
         dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
         downloads_isolated: entry.downloadsIsolated,
         downloads_denied: Boolean(entry.downloadsDenied),
@@ -242,6 +267,7 @@ export class ProfileBrowser {
         language: "",
         cookie_count: 0,
         cookie_save_error: error,
+        session_override_error: "",
         dropped_partitioned_cookies: 0,
         downloads_isolated: undefined,
         downloads_denied: false,
@@ -337,6 +363,7 @@ export class ProfileBrowser {
           tab_count: existing.targets.size,
           route_id: existing.route,
           cookie_save_error: existing.cookieSaveError || "",
+          session_override_error: this.sessionOverrideError(existing),
           dropped_partitioned_cookies: existing.droppedPartitionedCookies || 0,
           downloads_isolated: existing.downloadsIsolated,
           downloads_denied: Boolean(existing.downloadsDenied),
@@ -435,6 +462,7 @@ export class ProfileBrowser {
         proxy,
         cookieCount: restored.length,
         cookieSaveError: "",
+        overrideErrors: new Map(),
         droppedPartitionedCookies: 0,
         downloadsIsolated,
         downloadsDenied,
@@ -481,6 +509,7 @@ export class ProfileBrowser {
         route_id: route,
         cookie_count: entry.cookieCount,
         cookie_save_error: entry.cookieSaveError || "",
+        session_override_error: this.sessionOverrideError(entry),
         downloads_isolated: downloadsIsolated,
         downloads_denied: downloadsDenied,
       };
@@ -557,6 +586,7 @@ export class ProfileBrowser {
       if (!entry || this.profiles.get(entry.id) !== entry) return;
       this.targets.delete(targetId);
       entry.targets.delete(targetId);
+      entry.overrideErrors.delete(targetId);
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
       } else {

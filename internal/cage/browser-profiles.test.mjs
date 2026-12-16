@@ -15,7 +15,7 @@ function createMockCDP() {
   const contextCookies = new Map();
   const liveTargets = new Map(); // targetId -> browserContextId
   // Mutable fault switches for failure-simulation tests.
-  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false };
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false };
   const cdp = async (method, params = {}, sessionId) => {
     calls.push({ method, params, sessionId });
     if (method === "Target.createBrowserContext") {
@@ -42,6 +42,9 @@ function createMockCDP() {
           type: "page",
         })),
       };
+    }
+    if (method === "Emulation.setTimezoneOverride" && faults.timezoneOverride) {
+      throw new Error("setTimezoneOverride failed (simulated)");
     }
     if (method === "Browser.setDownloadBehavior" && params.behavior === "deny" && faults.denyDownloads) {
       throw new Error("setDownloadBehavior deny failed (simulated)");
@@ -570,6 +573,39 @@ test("shutdown is terminal: opens and rotates started after it begins cannot res
     await shutting;
     assert.equal(browser.profiles.size, 0, "no profile left running after shutdown");
     assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1, "no new context after shutdown began");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("region override failure is surfaced instead of silently claiming the configured timezone", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = {
+      id: PROFILE_A,
+      timezone: "America/New_York",
+      browser_language: "en-US",
+      startup_urls: ["https://example.com/"],
+    };
+    // The timezone override is rejected (e.g. CDP timeout / detached
+    // session): the profile still opens, but it must not report the
+    // configured timezone as if it were in effect.
+    faults.timezoneOverride = true;
+    const opened = await browser.open(spec, activate);
+    assert.match(opened.session_override_error || "", /时区/);
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.match(listed.session_override_error || "", /时区/);
+    // A later successful replay on reuse clears the error.
+    faults.timezoneOverride = false;
+    const reused = await browser.open(spec, activate);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.session_override_error, "");
+    assert.equal(browser.list(null, "").find((item) => item.id === PROFILE_A).session_override_error, "");
+    await browser.close(PROFILE_A);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
