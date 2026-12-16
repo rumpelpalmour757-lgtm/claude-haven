@@ -88,6 +88,7 @@ func save(input io.Reader, name string, directory func() (string, error)) (path 
 	if err = errors.Join(writeErr, file.Close()); err != nil {
 		return "", err
 	}
+	_ = markFromGuest(path)
 	return path, nil
 }
 
@@ -216,6 +217,9 @@ func read(input io.Reader, directory func() (string, error)) (paths []string, er
 			if copyErr != nil || closeErr != nil {
 				return nil, errors.Join(copyErr, closeErr)
 			}
+			// Best effort: a volume without alternate streams (FAT) cannot
+			// carry the mark, and the copy is still wanted.
+			_ = markFromGuest(destination)
 		default:
 			return nil, errors.New("剪贴板不支持链接或特殊文件")
 		}
