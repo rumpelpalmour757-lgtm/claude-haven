@@ -32,3 +32,7 @@ copy, prints the product's own commands for four fictional accounts
 Output: `results.jsonl` (one line per observer, target and round),
 `summary.md`, `leaks.md`, `checks.json` (exit, residue, set-up failure),
 `run.log`, `versions.txt` (product and test commits).
+
+## 产品自带隔离测试（验收第 10 点）
+
+`run-product-tests.sh <完整产品提交> <输出目录>`：在新的临时副本里跑产品自带的 5 个隔离 Go 测试文件（按文件里的 Test 函数名精确匹配）和 account_confine_test.py，记录两边提交号、通过、失败、跳过数，跑完删掉副本。跳过和零用例不算通过。
