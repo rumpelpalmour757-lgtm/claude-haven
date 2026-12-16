@@ -101,8 +101,9 @@ function Workspace() {
     toast ? h("div", { "data-r3": "toast", role: "status" }, toast) : null);
 }
 
-const root = createRoot(document.getElementById("root"));
-root.render(h(account.AccountProvider, null, h(account.AccountGate, null, h(Workspace))));
+const tree = () => h(account.AccountProvider, null, h(account.AccountGate, null, h(Workspace)));
+let root = createRoot(document.getElementById("root"));
+root.render(tree());
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitFor = async (predicate, ms = 4000) => {
@@ -140,6 +141,13 @@ try {
     await sleep(2700);
     result.steps.push(snapshot(`after poll ${i}`));
   }
+  // A page reload: React state is gone; only what the controller reports
+  // can bring a still valid warning back.
+  root.unmount();
+  root = createRoot(document.getElementById("root"));
+  root.render(tree());
+  await sleep(600);
+  result.steps.push(snapshot("after reload"));
 } catch (error) {
   result.problems.push(String(error.message || error));
 } finally {
