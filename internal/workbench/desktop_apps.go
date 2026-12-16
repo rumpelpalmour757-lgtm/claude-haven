@@ -582,10 +582,17 @@ func (s *Server) runDesktopAppSupport(ctx context.Context, t desktopAppTarget) e
 	return nil
 }
 
+// appDesktopCommand runs linux-app-desktop.sh over SSH, with the isolation
+// functions it applies to the application's unit in front of it: an
+// application belongs to no account and sees none of their data.
+func appDesktopCommand(id, action string) string {
+	return fmt.Sprintf("exec /bin/bash -c %s -- %s %s", shellescape.Quote(accountIsolationShell+linuxAppDesktop), id, action)
+}
+
 func (s *Server) runDesktopApp(ctx context.Context, t desktopAppTarget, action string, key []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 100*time.Second)
 	defer cancel()
-	command := fmt.Sprintf("exec /bin/bash -c %s -- %s %s", shellescape.Quote(linuxAppDesktop), t.id, action)
+	command := appDesktopCommand(t.id, action)
 	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", command)
 	cmd.Stdin = bytes.NewReader(key)
 	var output bytes.Buffer

@@ -215,6 +215,22 @@ func (s *Server) checkDesktopCodeOwner(parent context.Context, a claudeAccount) 
 	return nil
 }
 
+// accountDesktopIdentity names, for a start, the account whose data, exit
+// and link opener the Desktop keeps; every other account's are hidden from
+// it. A Desktop not yet given an account keeps none.
+func accountDesktopIdentity(account claudeAccount, starting bool) string {
+	if !starting || !validClaudeID(account.ID) {
+		return ""
+	}
+	return "CAGE_ACCOUNT_ID=" + account.ID + " "
+}
+
+// accountDesktopCommand runs linux-account-desktop.sh over SSH, with the
+// isolation functions it applies to the Desktop's unit in front of it.
+func accountDesktopCommand(envPrefix, instance, code, scope, profile, action, subject string) string {
+	return fmt.Sprintf("exec env %s/bin/bash -c %s -- %s %s %s %s %s %s", envPrefix, shellescape.Quote(accountIsolationShell+linuxAccountDesktop), instance, code, scope, profile, action, shellescape.Quote(subject))
+}
+
 func (s *Server) changeAccountDesktop(parent context.Context, instance string, account claudeAccount, action string) error {
 	if action == "start" || action == "browser" {
 		if err := s.requireCurrentGuestComponents(); err != nil {
@@ -290,11 +306,12 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 			envPrefix += "CAGE_ACCOUNT_LANGUAGE=" + shellescape.Quote(lang) + " "
 		}
 	}
+	envPrefix += accountDesktopIdentity(account, starting)
 	profile := "legacy"
 	if account.BrowserProfile {
 		profile = "persistent"
 	}
-	command := fmt.Sprintf("exec env %s/bin/bash -c %s -- %s %s %s %s %s %s", envPrefix, shellescape.Quote(linuxAccountDesktop), instance, code, scope, profile, action, shellescape.Quote(account.subject()))
+	command := accountDesktopCommand(envPrefix, instance, code, scope, profile, action, account.subject())
 	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", command)
 	cmd.Stdin = bytes.NewReader(key)
 	output, err := cmd.CombinedOutput()

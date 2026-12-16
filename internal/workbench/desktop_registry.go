@@ -740,6 +740,9 @@ func (s *Server) defaultDesktopScope(ctx context.Context) (string, error) {
 	if account == nil {
 		return "sudo rm -f -- " + override + " " + marker + "\n", nil
 	}
+	if !validClaudeID(account.ID) || !validClaudeGuestID(account.guestID()) {
+		return "", errAccountScope
+	}
 	if err := s.checkDesktopCodeOwner(ctx, *account); err != nil {
 		return "", err
 	}
@@ -760,5 +763,18 @@ func (s *Server) defaultDesktopScope(ctx context.Context) (string, error) {
 		return "", errors.New("此账号的专属网络尚未就绪")
 	}
 	subject := claudeIdentityHash(account.Email, account.Organization)
-	return "sudo install -d -m 0755 " + directory + "\nprintf '%s\\n' " + shellescape.Quote(account.ID+" "+mode+" "+account.guestID()+" "+subject) + " | sudo tee " + marker + " >/dev/null\nprintf %s " + shellescape.Quote(config) + " | sudo tee " + override + " >/dev/null\n", nil
+	return "sudo install -d -m 0755 " + directory + "\nprintf '%s\\n' " + shellescape.Quote(account.ID+" "+mode+" "+account.guestID()+" "+subject) + " | sudo tee " + marker + " >/dev/null\n" +
+		defaultDesktopIsolation(account.ID, account.guestID()) +
+		"{ printf %s " + shellescape.Quote(config) + "; printf '%s\\n' \"$isolation\"; } | sudo tee " + override + " >/dev/null\n", nil
+}
+
+// defaultDesktopIsolation leaves in isolation the properties that keep the
+// default Desktop, bound to one account, away from every other account's
+// data, exits, Desktops and link openers, as account-isolation.sh lists them
+// for the account's own Desktops. The guest works them out: they name the
+// folders it has.
+func defaultDesktopIsolation(account, code string) string {
+	return accountIsolationShell + "\naccount_isolation_prepare " + shellescape.Quote(code) + " ''\n" +
+		"account_isolation_root_prepare " + shellescape.Quote(account) + "\n" +
+		"isolation=$(account_isolation_properties bound " + shellescape.Quote(account) + " " + shellescape.Quote(code) + " '')\n"
 }

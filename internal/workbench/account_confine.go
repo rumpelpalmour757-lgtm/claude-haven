@@ -13,6 +13,13 @@ import (
 //go:embed account-confine.py
 var accountConfineHelper string
 
+// account-isolation.sh gives a Desktop of one account the same private view
+// through its unit's properties. Its functions are sent in front of the
+// Desktop scripts, so a guest whose components predate it applies them too.
+//
+//go:embed account-isolation.sh
+var accountIsolationShell string
+
 // accountScope is what one account's confined command still sees of the
 // guest besides the shared files: its Claude profile, its own Desktop's
 // runtime folder and the link opener socket of its account.

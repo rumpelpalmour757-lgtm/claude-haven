@@ -296,6 +296,15 @@ props=(
 if getent group workbench-open >/dev/null 2>&1; then
   props+=("--property=SupplementaryGroups=workbench-open")
 fi
+# Every Desktop runs as the same user: an application belongs to no account
+# and sees none of their data, exits, Desktops or link openers. The functions
+# are in account-isolation.sh, sent in front of this script.
+account_isolation_prepare "" ""
+account_isolation_root_prepare ""
+isolation=$(account_isolation_properties app "" "" "$id")
+while IFS= read -r line; do
+  [[ -z $line ]] || props+=("--property=$line")
+done <<<"$isolation"
 desktop_start "$runtime" "$unit.service" sudo systemd-run --quiet --collect --unit="$unit" --service-type=notify \
   --property="User=$user" --property="RuntimeDirectory=$unit" --property=RuntimeDirectoryMode=0700 \
   --property=NotifyAccess=all --property=TimeoutStartSec=60 --property=TimeoutStopSec=8 \
