@@ -696,6 +696,13 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 			notice = "本次登录未完成。"
 		}
 		err = s.saveClaudeAccounts(list)
+		if err == nil && reading.subject() != "" {
+			for _, a := range []*claudeAccount{list.find(id), list.bySubject(reading.subject())} {
+				if a != nil && a.Status == "ready" && a.subject() == reading.subject() {
+					m.confirmIdentity(a.ID)
+				}
+			}
+		}
 		if err == nil && recoveredOwner != "" {
 			m.recoveredDraft, m.recoveredOwner = id, recoveredOwner
 		}

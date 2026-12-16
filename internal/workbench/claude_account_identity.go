@@ -155,6 +155,9 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 	if err := s.saveClaudeAccounts(*list); err != nil {
 		return empty, err
 	}
+	if dest.Status == "ready" {
+		s.claudeAccounts.confirmIdentity(dest.ID)
+	}
 	return claudeSelection{ID: dest.ID, GuestID: dest.guestID(), Subject: subject}, nil
 }
 

@@ -183,14 +183,18 @@ func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecor
 // A foreign login replaced the owner's credentials in this environment's
 // login directory. Take the owner out of allocation, so the list no longer
 // reports it ready; a later reading of the original identity marks it ready
-// again.
-func (s *Server) markEnvironmentLoginChanged(accountID string) {
+// again. A reading confirmed after the check started (since) is newer
+// evidence: the stale conflict must not overwrite it.
+func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) {
 	if accountID == "" {
 		return
 	}
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.confirmedSince(accountID, since) {
+		return
+	}
 	list, err := s.loadClaudeAccounts()
 	if err != nil {
 		return
@@ -203,6 +207,13 @@ func (s *Server) markEnvironmentLoginChanged(accountID string) {
 	if err = s.saveClaudeAccounts(list); err != nil {
 		diagnostics.Log("warn", "accounts", fmt.Sprintf("mark changed login failed err=%v", err))
 	}
+}
+
+func (s *Server) loginConfirmedSince(accountID string, since uint64) bool {
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.confirmedSince(accountID, since)
 }
 
 // Ordinary monitor ticks compare a file version alongside the existing CLI
@@ -254,12 +265,18 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 	owns := record.Connection != "" && hint.Owner == record.Connection || hint.Owner == "" && s.terminals.ownsLoginRequest(terminal, guest, record.Account.ID == "")
 	var result claudeSelection
 	if owns {
+		since := s.claudeAccounts.identitySequence()
 		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
 		if errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared) {
+			// A check that started later may already have confirmed the
+			// owner. Leave the hint pending; the next check reads again.
+			if s.loginConfirmedSince(record.Account.ID, since) {
+				return true
+			}
 			if s.markChangedLoginClosed(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。") {
 				terminal.close()
 			}
-			s.markEnvironmentLoginChanged(record.Account.ID)
+			s.markEnvironmentLoginChanged(record.Account.ID, since)
 			return true
 		}
 	} else {

@@ -275,6 +275,9 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
 	owner.UsageStatus, owner.UsageCheckedAt = status, now.Unix()
 	if target.id != "" || list.bySubject(target.subject) == owner {
 		err = s.saveClaudeAccounts(list)
+		if err == nil && owner.Status == "ready" {
+			m.confirmIdentity(owner.ID)
+		}
 	}
 	return err
 }
