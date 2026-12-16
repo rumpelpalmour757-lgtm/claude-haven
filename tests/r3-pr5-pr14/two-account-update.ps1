@@ -559,9 +559,16 @@ function Assert-OtherAccountUnchanged([switch]$IgnoreRegistration) {
         if ($old -ne $new) { $changes.Add("$key : $old -> $new") }
     }
     if ($IgnoreRegistration) { $script:BBaseline['registration'] = $now['registration'] }
-    $task = Read-Heartbeat (Join-Path $script:B.Agent 'task-heartbeat.log')
-    $window = Read-Heartbeat (Join-Path $script:B.Agent 'window-heartbeat.log') -Window
-    $progress = $task.count -gt $script:B.LastTask -and $window.count -gt $script:B.LastWindow
+    # B beats about four times a second. A scenario that ends at once can be
+    # checked before B's next beat, so give B up to 15 s to show progress.
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        $task = Read-Heartbeat (Join-Path $script:B.Agent 'task-heartbeat.log')
+        $window = Read-Heartbeat (Join-Path $script:B.Agent 'window-heartbeat.log') -Window
+        $progress = $task.count -gt $script:B.LastTask -and $window.count -gt $script:B.LastWindow
+        if ($progress) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
     $script:B.LastTask = $task.count; $script:B.LastWindow = $window.count
     Note 'otherAccount' ([ordered]@{
         changes = @($changes); taskBeats = $task.count; taskMaxGapMs = $task.maxGapMs; taskContiguous = $task.contiguous
@@ -729,8 +736,11 @@ $r['startMenuUninstallLink'] = [IO.File]::Exists((Join-Path $m 'Claude Haven\Uni
 '@
 function Get-AccountSettings($User) {
     # Read inside the account itself, so its own registry and shell folders answer.
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script:SettingsCommand))
-    $result = Invoke-AsUser $User $windowsPowerShell @('-NoProfile', '-NonInteractive', '-EncodedCommand', $encoded) -TimeoutSeconds 90 -Label 'settings query' -WorkingDirectory $User.Area
+    # A file, not -EncodedCommand: a command line started as another account is
+    # limited to 1024 characters.
+    $query = Join-Path $script:Root 'tools\settings-query.ps1'
+    if (![IO.File]::Exists($query)) { Write-Text $query $script:SettingsCommand }
+    $result = Invoke-AsUser $User $windowsPowerShell @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $query) -TimeoutSeconds 90 -Label 'settings query' -WorkingDirectory $User.Area
     $line = @($result.Output -split "`r?`n" | Where-Object { $_.StartsWith('HVR3-SETTINGS ') })
     if ($result.ExitCode -ne 0 -or $line.Count -ne 1) { throw "Could not read the settings of test account $($User.Label) (exit $($result.ExitCode))." }
     return ($line[0].Substring(14) | ConvertFrom-Json -AsHashtable)
