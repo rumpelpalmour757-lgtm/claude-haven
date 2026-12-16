@@ -50,6 +50,7 @@ export function openTerminalStream({
     retry = setTimeout(
       () => {
         retry = null;
+        if (!visible || ended()) return;
         connect();
       },
       Math.min(1000 * 2 ** failures++, 5000),

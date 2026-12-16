@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openTerminalStream } from "./terminal-stream.mjs";
 
-function fixture(t, pendingControl = () => false) {
+function fixture(t, pendingControl = () => false, { ended = () => false } = {}) {
   const sockets = [],
     written = [],
     pending = [],
@@ -52,7 +52,7 @@ function fixture(t, pendingControl = () => false) {
     },
     control() {},
     connection() {},
-    ended: () => false,
+    ended,
     ready() {
       readyCount++;
     },
@@ -358,5 +358,46 @@ test("a renderer that fell too far behind resumes from what it painted", (t) => 
   const two = f.sockets[1];
   assert.ok(two, "the pane must resume once the queue was dropped");
   assert.equal(two.url.searchParams.get("after"), String(painted));
+  f.view.close();
+});
+
+test("a scheduled reconnect checks ended() again when the timer fires", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let closed = false;
+  const f = fixture(t, () => false, { ended: () => closed });
+  f.view.setVisible(true);
+  f.sockets[0].open();
+  f.sockets[0].close();
+  // Session is still live when the timer is scheduled, then ends during backoff.
+  t.mock.timers.tick(500);
+  closed = true;
+  t.mock.timers.tick(10000);
+  assert.equal(f.sockets.length, 1, "must not auto-reconnect after session ended during backoff");
+  f.view.close();
+});
+
+test("an ended session still allows initial history playback and manual reconnect without auto-retry", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let closed = true;
+  const f = fixture(t, () => false, { ended: () => closed });
+  // Opening a completed session for history playback must still connect once.
+  f.view.setVisible(true);
+  assert.equal(f.sockets.length, 1);
+  const first = f.sockets[0];
+  first.open();
+  first.message({ type: "replay", start: 0, end: 4, generation: "done", lease: "hist" });
+  first.message(Buffer.from("done"));
+  first.message({ type: "terminal-end" });
+  f.flush();
+  first.close();
+  t.mock.timers.tick(10000);
+  assert.equal(f.sockets.length, 1, "history playback must not auto-reconnect after closing");
+  assert.equal(Buffer.concat(f.written.map((x) => x.bytes)).toString(), "done");
+  // Manual reconnect still works even when ended() is true, and never schedules auto-retry.
+  f.view.reconnect();
+  assert.equal(f.sockets.length, 2);
+  f.sockets[1].close();
+  t.mock.timers.tick(10000);
+  assert.equal(f.sockets.length, 2);
   f.view.close();
 });
