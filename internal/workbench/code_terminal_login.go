@@ -257,7 +257,7 @@ func (s *Server) stopLoginConflict(ctx context.Context, record *mobileRecord, te
 // started earlier and returns a conflict later is stale. Only an owner that
 // is ready can be accepted this way; one that a conflict withdrew is read
 // again, which also restores it when the login is the owner again.
-func (s *Server) acceptBoundIdentity(sel claudeSelection, seq uint64) bool {
+func (s *Server) acceptBoundIdentity(sel claudeSelection, guest string, seq uint64) bool {
 	if sel.ID == "" {
 		// The pinned owner's login without a registered account (its card
 		// was removed): there is no account state to order.
@@ -274,7 +274,12 @@ func (s *Server) acceptBoundIdentity(sel claudeSelection, seq uint64) bool {
 	if a == nil || a.Status != "ready" || a.CodeUnlinked || a.subject() != sel.Subject {
 		return false
 	}
-	m.confirmIdentity(a.ID, seq)
+	// The hint was read from the session's login directory. Only a reading
+	// of the account's own directory confirms it; a session bound to the
+	// account in another directory is accepted, but confirms nothing.
+	if a.guestID() == guest {
+		m.confirmIdentity(a.ID, seq)
+	}
 	return true
 }
 
@@ -379,11 +384,15 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 	if err != nil || record.Launcher != "claude" || record.Connection != state.connection {
 		return true
 	}
+	guest := record.Account.GuestID
+	if guest == "" {
+		guest = "default"
+	}
 	if hint.Subject == record.Account.Subject && state.pendingBinding != hint {
 		if seq == 0 {
 			seq = s.claudeAccounts.beginIdentityRead()
 		}
-		if s.acceptBoundIdentity(record.Account, seq) {
+		if s.acceptBoundIdentity(record.Account, guest, seq) {
 			state.stamp = hint.Stamp
 			return false
 		}
@@ -392,10 +401,6 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 		return true
 	}
 	state.nextTry = time.Now().Add(time.Minute)
-	guest := record.Account.GuestID
-	if guest == "" {
-		guest = "default"
-	}
 	terminal := s.recordTerminal(record)
 	if terminal == nil {
 		return true

@@ -121,10 +121,28 @@ func (s *Server) inspectClaudeDefault(parent context.Context, force bool) (claud
 			err = loadErr
 		} else {
 			if reading.subject() != "" || slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return a.Source == "default" }) {
+				// Accounts whose own directory this reading read: those in
+				// the default directory, including one that archiving moves
+				// out of it below or that this reading adds.
+				readHere := map[string]bool{}
+				for _, a := range list.Accounts {
+					readHere[a.ID] = a.guestID() == "default"
+				}
 				err = s.archiveDefaultIfAvailable(ctx, &list, reading, now, force)
 				if err == nil {
 					m.keepWithdrawn(&list, readingStart(start))
 					err = s.saveClaudeAccounts(list)
+				}
+				// A successful reading of an account's own directory that
+				// returned its identity is a confirmation, ordered by when
+				// it started like every other one.
+				if err == nil && reading.subject() != "" {
+					for _, a := range list.Accounts {
+						own, known := readHere[a.ID]
+						if (own || !known || a.guestID() == "default") && a.Status == "ready" && !a.CodeUnlinked && a.subject() == reading.subject() {
+							m.confirmIdentity(a.ID, start)
+						}
+					}
 				}
 			}
 		}
