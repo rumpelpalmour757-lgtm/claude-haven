@@ -20,14 +20,18 @@ export function isClaudeSignIn(address, explicitLogin = false) {
 
 // Classify a URL host as written by the WHATWG parser (IPv4 already in
 // dotted form, IPv6 in brackets). "blocked" hosts are never opened for a
-// desktop: link-local (cloud metadata) and unspecified addresses. "private"
-// hosts are loopback and private networks: the shared browser may still open
-// them (a development server inside the guest), an account's exit may not.
+// desktop: link-local and the known cloud metadata addresses. "private" hosts
+// are loopback, the unspecified address and private networks: the shared
+// browser may still open them (a development server inside the guest), an
+// account's exit may not.
 function ipv4Class(text) {
   const parts = text.split(".");
   if (parts.length !== 4 || parts.some(p => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return "";
-  const [a, b] = parts.map(Number);
-  if (a === 0 || (a === 169 && b === 254)) return "blocked";
+  const [a, b, c, d] = parts.map(Number);
+  // 0.0.0.0 reaches this guest's own listeners, like localhost. Other 0/8
+  // addresses, link-local and the Alibaba Cloud metadata address are blocked.
+  if (a === 0 && b === 0 && c === 0 && d === 0) return "private";
+  if (a === 0 || (a === 169 && b === 254) || text === "100.100.100.200") return "blocked";
   if (a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
       (a === 100 && b >= 64 && b <= 127)) return "private";
   return "public";
@@ -45,15 +49,17 @@ function ipv6Class(text) {
   }
   if (groups.length !== 8 || groups.some(g => !/^[0-9a-f]{1,4}$/.test(g))) return "blocked";
   const words = groups.map(g => parseInt(g, 16));
-  if (words.every(w => w === 0)) return "blocked";
+  const embedded = () => ipv4Class([words[6] >> 8, words[6] & 255, words[7] >> 8, words[7] & 255].join("."));
+  if (words.every(w => w === 0)) return "private"; // [::] reaches local listeners
   if (words.slice(0, 7).every(w => w === 0) && words[7] === 1) return "private";
   if ((words[0] & 0xffc0) === 0xfe80) return "blocked";
+  // AWS's IPv6 instance metadata address sits inside the private fc00::/7.
+  if (words[0] === 0xfd00 && words[1] === 0xec2 && words.slice(2, 7).every(w => w === 0) && words[7] === 0x254) return "blocked";
   if ((words[0] & 0xfe00) === 0xfc00) return "private";
-  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible (::a.b.c.d) forms carry
-  // an IPv4 address that the browser may still reach.
-  if (words.slice(0, 5).every(w => w === 0) && (words[5] === 0xffff || words[5] === 0)) {
-    return ipv4Class([words[6] >> 8, words[6] & 255, words[7] >> 8, words[7] & 255].join("."));
-  }
+  // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d) and NAT64
+  // (64:ff9b::a.b.c.d) forms carry an IPv4 address the browser may still reach.
+  if (words.slice(0, 5).every(w => w === 0) && (words[5] === 0xffff || words[5] === 0)) return embedded();
+  if (words[0] === 0x64 && words[1] === 0xff9b && words.slice(2, 6).every(w => w === 0)) return embedded();
   return "public";
 }
 

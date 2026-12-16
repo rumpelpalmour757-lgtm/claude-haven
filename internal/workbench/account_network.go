@@ -643,6 +643,17 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput) 
 			if err := s.checkAccountNetworkIdle(ctx, a.ID, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
 				return err
 			}
+			if node == "" {
+				// The guest's desktop opener takes an existing namespace as the
+				// account still having its own exit and keeps sending its
+				// sign-in there. Without a node the account is back on the
+				// shared network, so the old relay and namespace must go.
+				s.stopAccountNetworkLink(a.ID)
+				ns := "net-" + a.ID
+				if _, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi"); err != nil {
+					return errors.New("无法移除该账号的专属网络，暂未更改出口")
+				}
+			}
 		}
 	}
 	a.ProxyNodeID = node

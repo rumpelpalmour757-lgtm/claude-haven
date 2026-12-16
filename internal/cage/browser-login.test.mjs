@@ -240,16 +240,19 @@ test("a signed-in Claude homepage can resume its own Code authorization in the s
 test("opener hosts: link-local and metadata are never opened, private ones stay off account exits", async () => {
   const { openerHostClass } = await import("./browser-login.mjs");
   for (const address of ["http://169.254.169.254/latest", "http://2852039166/", "http://0xa9fea9fe/",
-    "http://[fe80::1]/", "http://[::ffff:169.254.169.254]/", "http://[::]/", "http://0.0.0.0/",
-    "http://metadata.google.internal/", "http://metadata/"]) {
+    "http://[fe80::1]/", "http://[::ffff:169.254.169.254]/", "http://0.1.2.3/",
+    "http://metadata.google.internal/", "http://metadata/",
+    // AWS IPv6, Alibaba Cloud and NAT64-wrapped metadata addresses.
+    "http://[fd00:ec2::254]/", "http://100.100.100.200/", "http://[64:ff9b::a9fe:a9fe]/", "http://[64:ff9b::169.254.169.254]/"]) {
     assert.equal(openerHostClass(new URL(address).hostname), "blocked", address);
   }
   for (const address of ["http://localhost:5173/", "http://app.localhost/", "http://127.0.0.1/", "http://10.0.2.2/",
     "http://172.16.0.1/", "http://192.168.1.1/", "http://100.64.0.1/", "http://[::1]/", "http://[fd00::1]/",
-    "http://[::ffff:10.0.0.1]/"]) {
+    "http://[::ffff:10.0.0.1]/", "http://0.0.0.0:3000/", "http://[::]:8080/", "http://[64:ff9b::a00:1]/"]) {
     assert.equal(openerHostClass(new URL(address).hostname), "private", address);
   }
-  for (const address of ["https://example.com/", "https://8.8.8.8/", "https://[2001:db8::1]/", "https://claude.ai/"]) {
+  for (const address of ["https://example.com/", "https://8.8.8.8/", "https://[2001:db8::1]/", "https://claude.ai/",
+    "https://[64:ff9b::808:808]/", "https://1.1.1.1/"]) {
     assert.equal(openerHostClass(new URL(address).hostname), "public", address);
   }
 });
@@ -279,6 +282,8 @@ test("opener requests: an account's cookies never leave its own exit", async () 
   assert.throws(() => openerRequestRoute("/new", { url: "http://[fe80::1]/" }, hasRoute), /not allowed/);
   // The shared browser still opens local development servers and blank tabs.
   assert.deepEqual(openerRequestRoute("/new", { url: "http://localhost:5173/" }, hasRoute), { route: undefined, account: undefined });
+  assert.deepEqual(openerRequestRoute("/new", { url: "http://0.0.0.0:3000/" }, hasRoute), { route: undefined, account: undefined });
+  assert.throws(() => openerRequestRoute("/new", { url: "https://0.0.0.0/", route: routed }, hasRoute), /account exit/);
   assert.deepEqual(openerRequestRoute("/new", { url: "about:blank" }, hasRoute), { route: undefined, account: undefined });
   assert.deepEqual(openerRequestRoute("/login-finish", { login: "d".repeat(24) }, hasRoute), { route: undefined, account: undefined });
 });
