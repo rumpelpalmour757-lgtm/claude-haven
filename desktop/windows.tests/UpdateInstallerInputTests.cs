@@ -30,12 +30,10 @@ internal static class UpdateInstallerInputTests
             // StreamReader over an anonymous pipe) whose writer stays open and silent.
             Environment.SetEnvironmentVariable("NATIVECAGE_CONFIG", Path.Combine(root, "in-process", "config.json"));
             Directory.CreateDirectory(Path.Combine(root, "in-process"));
-            using (var server = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.None))
-            using (var client = new AnonymousPipeClientStream(PipeDirection.In, server.ClientSafePipeHandle))
-            using (var reader = TextReader.Synchronized(new StreamReader(client)))
+            using (var pipe = new AppPipe())
             {
                 var watch = Stopwatch.StartNew();
-                var run = Task.Run(() => UpdateInstaller.Run(null, reader, Limit));
+                var run = Task.Run(() => UpdateInstaller.Run(null, pipe.Reader, Limit));
                 int? exit = null;
                 try { exit = await run.WaitAsync(Limit + Slack); }
                 catch (TimeoutException) { }
@@ -43,7 +41,7 @@ internal static class UpdateInstallerInputTests
                 if (exit == null)
                 {
                     // Unblock the stuck read so this test process can continue.
-                    server.Dispose();
+                    pipe.Close();
                     try { await run.WaitAsync(TimeSpan.FromSeconds(10)); } catch (Exception) { }
                 }
                 Check(exit != null, $"helper input wait outlasted its {Limit.TotalSeconds:0} s limit while the App kept the pipe open ({watch.Elapsed.TotalSeconds:0.0} s)");
@@ -65,6 +63,48 @@ internal static class UpdateInstallerInputTests
                 Check(helper.ExitCode == 1, $"a silent App left the helper with exit code {helper.ExitCode}");
                 Check(LastResultFailed(silent), "the abandoned helper did not record a failed update");
                 GC.KeepAlive(helper.StandardInput);
+            }
+
+            // The reader the helper uses, over a real pipe whose writer stays open.
+            async Task<Exception?> Fails(Task task)
+            {
+                try { await task.WaitAsync(Limit + Slack); return null; }
+                catch (Exception error) { return error; }
+            }
+            using (var pipe = new AppPipe())
+            {
+                var input = new HelperInput(pipe.Reader, Limit);
+                var watch = Stopwatch.StartNew();
+                var first = input.ReadLine();
+                await Task.Delay(300);
+                pipe.Writer.WriteLine("{\"plan\":1}");
+                Check(await first.WaitAsync(Slack) == "{\"plan\":1}", "a plan sent before the deadline was not read");
+                // Normal success: COMMIT arrives in time.
+                pipe.Writer.WriteLine("COMMIT");
+                Check(await input.ReadLine().WaitAsync(Slack) == "COMMIT", "COMMIT sent before the deadline was not read");
+                // S6: READY was answered by silence. The deadline counts from the
+                // start of the conversation, not from the last line.
+                var error = await Fails(input.ReadLine());
+                watch.Stop();
+                Check(error is TimeoutException, $"a silent App did not time out the helper input ({error?.GetType().Name ?? "line returned"})");
+                Check(watch.Elapsed >= Limit - TimeSpan.FromMilliseconds(200) && watch.Elapsed < Limit + Slack,
+                    $"helper input deadline was not one bound for the whole conversation ({watch.Elapsed.TotalMilliseconds:0} ms)");
+                // A later read after the deadline fails at once rather than waiting again.
+                var again = Stopwatch.StartNew();
+                Check(await Fails(input.ReadLine()) is TimeoutException && again.Elapsed < TimeSpan.FromSeconds(5), "a read after the deadline waited again");
+            }
+            using (var pipe = new AppPipe())
+            {
+                // Explicit cancellation ends the wait at once, well before the limit.
+                var input = new HelperInput(pipe.Reader, TimeSpan.FromMinutes(5));
+                using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+                var watch = Stopwatch.StartNew();
+                var error = await Fails(input.ReadLine(cancel.Token));
+                Check(error is OperationCanceledException && watch.Elapsed < TimeSpan.FromSeconds(10),
+                    $"cancelling the helper input did not end the wait ({error?.GetType().Name ?? "line returned"}, {watch.Elapsed.TotalMilliseconds:0} ms)");
+                // The App closing its end is a cancel, read as end of input.
+                pipe.Close();
+                Check(await input.ReadLine().WaitAsync(Slack) == null, "a closed input pipe was not read as end of input");
             }
 
             // Explicit cancellation: the App closes the pipe before sending a plan.
@@ -108,5 +148,29 @@ internal static class UpdateInstallerInputTests
         if (!File.Exists(path)) return false;
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         return document.RootElement.GetProperty("success").GetBoolean() == false;
+    }
+
+    // The App's end of the helper's standard input, and a reader built like
+    // Console.In: a synchronized StreamReader over an anonymous pipe.
+    private sealed class AppPipe : IDisposable
+    {
+        private readonly AnonymousPipeServerStream server = new(PipeDirection.Out, HandleInheritability.None);
+        private readonly AnonymousPipeClientStream client;
+        public AppPipe()
+        {
+            client = new AnonymousPipeClientStream(PipeDirection.In, server.ClientSafePipeHandle);
+            Reader = TextReader.Synchronized(new StreamReader(client));
+            Writer = new StreamWriter(server) { AutoFlush = true };
+        }
+        public TextReader Reader { get; }
+        public StreamWriter Writer { get; }
+        // Closing the App's end first lets a read left behind finish with end
+        // of input; disposing the synchronized reader first would wait for it.
+        public void Close() => server.Dispose();
+        public void Dispose()
+        {
+            Close();
+            client.Dispose();
+        }
     }
 }

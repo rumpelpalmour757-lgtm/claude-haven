@@ -101,8 +101,11 @@ internal static class UpdateInstaller
         Mutex? transaction = null;
         try
         {
-            using var inputTimeout = new CancellationTokenSource(inputLimit);
-            var line = await input.ReadLineAsync(inputTimeout.Token);
+            // One deadline covers the plan and COMMIT. Until COMMIT, giving up
+            // returns 1 through the catch below; finally removes only this
+            // run's backup and releases the update lock.
+            var commands = new HelperInput(input, inputLimit);
+            var line = await commands.ReadLine();
             if (line == null || line.Length > 16384) return 1;
             plan = JsonSerializer.Deserialize<InstallPlan>(line) ?? throw new IOException("安装计划无效");
             if (!Guid.TryParse(plan.Confirmation, out _) || !Path.IsPathFullyQualified(plan.Target) || plan.Target.Contains('"') ||
@@ -166,7 +169,7 @@ internal static class UpdateInstaller
                 Authenticode.SamePublisher(UpdateRecovery.BackendPath(backup), targetPublisher);
             }
             Console.WriteLine("READY"); await Console.Out.FlushAsync();
-            if (await input.ReadLineAsync(inputTimeout.Token) != "COMMIT") return 1;
+            if (await commands.ReadLine() != "COMMIT") return 1;
             committed = true;
             if (plan.Clients != null)
             {
@@ -467,5 +470,47 @@ internal static class UpdateInstaller
                 File.Copy(entry, destination, false);
             }
         }
+    }
+}
+
+// Reads the App's commands with one deadline for the whole conversation.
+// Console.In is a synchronized TextReader: its ReadLineAsync(token) checks the
+// token once and then runs a blocking ReadLine, and a blocking read of an
+// anonymous pipe cannot be cancelled. The read therefore runs on its own
+// background thread and only the wait for it is bounded. A read left behind
+// after a timeout or cancellation ends with the process.
+internal sealed class HelperInput(TextReader reader, TimeSpan limit)
+{
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private Task<string?>? pending;
+
+    // Returns the next line, or null once the App closed its end. Throws
+    // TimeoutException at the deadline and OperationCanceledException on cancellation.
+    public async Task<string?> ReadLine(CancellationToken cancellation = default)
+    {
+        // A read that outlived an earlier wait still owns the reader.
+        pending ??= StartRead();
+        var remaining = limit - clock.Elapsed;
+        try
+        {
+            var line = await pending.WaitAsync(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, cancellation);
+            pending = null;
+            return line;
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException($"应用在 {limit.TotalSeconds:0} 秒内没有确认安装，更新已取消，原应用已保留");
+        }
+    }
+
+    private Task<string?> StartRead()
+    {
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        new Thread(() =>
+        {
+            try { result.SetResult(reader.ReadLine()); }
+            catch (Exception error) { result.SetException(error); }
+        }) { IsBackground = true, Name = "Update helper input" }.Start();
+        return result.Task;
     }
 }
