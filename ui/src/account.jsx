@@ -28,7 +28,10 @@ import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { LanguageSettings } from "./language-settings";
 import {
+  accountFormScope,
+  beginOperation,
   createAccountController,
+  operationCurrent,
   staleRecoveryNotice,
   staleResetNotice,
   visibleMissedRecovery,
@@ -124,8 +127,11 @@ export function AccountProvider({ children }) {
       window.removeEventListener("cage-account-locked", locked);
     };
   }, []);
+  const formScope = accountFormScope(statusState, account);
+  const beginFormOperation = (action) => beginOperation(statusState, action);
+  const isFormOperationCurrent = (operation) => operationCurrent(statusState, operation);
   return (
-    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: visibleRecovery(statusState, recovery, account), missedRecovery: visibleMissedRecovery(missedRecovery, account), dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
+    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, formScope, beginFormOperation, isFormOperationCurrent, recovery: visibleRecovery(statusState, recovery, account), missedRecovery: visibleMissedRecovery(missedRecovery, account), dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
       {children}
     </AccountContext.Provider>
   );
@@ -180,33 +186,183 @@ function PasswordField({
   );
 }
 
-export function AccountGate({ children }) {
+function AccountSignInForm({
+  account,
+  connectionError,
+  deviceSupport,
+  gateBusy,
+  gateError,
+  onRecover,
+}) {
   const tr = useTranslation();
-  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery, missedRecovery } = useAccount();
+  const { act, refresh, deviceAction, setDeviceNotice, beginFormOperation, isFormOperationCurrent } = useAccount();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [rememberLogin, setRememberLogin] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [recovering, setRecovering] = useState(false);
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+  const creating = !account.exists;
+  const formBusy = busy || gateBusy;
+  const shownError = error || gateError || connectionError;
+  const rememberThisDevice = rememberLogin ?? Boolean(!creating && (account.trusted_login || account.devices?.automatic));
+  const submit = async (event) => {
+    event.preventDefault();
+    if (formBusy) return;
+    if (creating && password !== confirmation) {
+      setError("两次密码不一致");
+      return;
+    }
+    const operation = beginFormOperation(creating ? "create" : "unlock");
+    setBusy(true);
+    setError("");
+    try {
+      await act(
+        creating ? "create" : "unlock",
+        creating
+          ? { username, password, confirm_password: confirmation }
+          : { password },
+      );
+      if (!isFormOperationCurrent(operation)) return;
+      if (localDesktop()) {
+        try {
+          await trustedLogin(rememberThisDevice ? "enable" : "disable", rememberThisDevice ? password : undefined);
+          if (isFormOperationCurrent(operation)) await refresh();
+        } catch (e) {
+          if (isFormOperationCurrent(operation)) {
+            setDeviceNotice(rememberThisDevice ? translate("已登录，记住我未能开启：{0}。可在「设置 → 账户」中重试。", e.message) : translate("已登录，记住我未能关闭：{0}。可在「设置 → 账户」中重试。", e.message));
+          }
+        }
+      } else if (creating && rememberThisDevice && deviceSupport?.supported && deviceSupport.device_status) {
+        try { await deviceAction("enable", "automatic", password); }
+        catch (e) {
+          if (isFormOperationCurrent(operation)) {
+            setDeviceNotice(translate("账户已创建，记住登录未能开启：{0}。可在「设置 → 账户」中重试。", e.message));
+          }
+        }
+      }
+      if (live.current) {
+        setPassword("");
+        setConfirmation("");
+      }
+    } catch (e) {
+      if (live.current && isFormOperationCurrent(operation)) setError(e.message);
+    } finally {
+      if (live.current) setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={submit}>
+      <fieldset disabled={formBusy}>
+        {creating && (
+          <label className="account-field">
+            {tr("用户名")}
+            <input
+              autoFocus
+              autoComplete="username"
+              maxLength={40}
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder={tr("你希望怎样被称呼")}
+            />
+          </label>
+        )}
+        <PasswordField
+          label={creating ? tr("设置密码") : tr("账户密码")}
+          value={password}
+          onChange={setPassword}
+          autoComplete={creating ? "new-password" : "current-password"}
+        />
+        {creating && (
+          <PasswordField
+            label={tr("确认密码")}
+            value={confirmation}
+            onChange={setConfirmation}
+            autoComplete="new-password"
+          />
+        )}
+        {shownError && (
+          <p className="account-error" role="alert">
+            {localizeBackendMessage(shownError, tr)}
+          </p>
+        )}
+        {!creating && Object.values(deviceSupport?.device_status || {}).includes("missing") && (
+          <p className="field-help" role="status">{tr("当前目录的快捷登录凭据缺失或已失效。请用密码解锁，再到「设置 → 账户 → 登录与解锁」重新开启。")}</p>
+        )}
+        {!creating && Object.values(deviceSupport?.device_status || {}).includes("unavailable") && (
+          <p className="field-help" role="status">{tr("暂时无法检查系统钥匙串，请先用密码解锁。快捷登录授权记录已保留。")}</p>
+        )}
+        {deviceSupport?.supported && !deviceSupport.device_status && (
+          <p className="field-help" role="status">{tr("当前应用启动器需要更新，暂时无法检查快捷登录状态。请先用密码进入，并重新安装完整的 Cage 应用。")}</p>
+        )}
+        {(localDesktop() || (creating && deviceSupport?.supported && deviceSupport.device_status)) && (
+          <label className="account-device-option check-line">
+            <input type="checkbox" checked={rememberThisDevice} onChange={(e) => setRememberLogin(e.target.checked)} />
+            <span><strong>{localDesktop() ? tr("记住我") : tr("记住登录")}</strong><small>{localDesktop() ? tr("信任此电脑，下次用当前系统用户打开时直接进入。手动锁定仍需验证。") : tr("下次打开直接进入。手动锁定后仍需验证。")}</small>{hasFileTrust() && <small>{fileTrustWarning}</small>}</span>
+          </label>
+        )}
+        {!creating && deviceSupport?.supported && credentialPresent(deviceSupport.device_status?.biometric) && account.devices?.biometric && (
+          <button type="button" className="quiet-button account-submit" disabled={formBusy}
+            onClick={async () => {
+              setBusy(true); setError("");
+              try { await deviceAction("unlock", "biometric"); }
+              catch (e) { if (live.current) setError(e.message); }
+              finally { if (live.current) setBusy(false); }
+            }}>
+            <Fingerprint size={18} />{tr("使用 Touch ID 解锁")}
+          </button>
+        )}
+        <button
+          className="primary account-submit"
+          disabled={formBusy || !password || (creating && (!username.trim() || (!localDesktop() && nativeAvailable() && deviceSupport === null)))}
+        >
+          {formBusy ? tr("正在解锁…") : creating ? isRemoteClient() ? tr("创建云端账户") : tr("创建本地账户") : tr("解锁 Cage")}
+        </button>
+        {!creating && <button type="button" className="text-button" onClick={() => { setPassword(""); setError(""); onRecover(); }}>{tr("忘记密码？")}</button>}
+      </fieldset>
+    </form>
+  );
+}
+
+export function AccountGate({ children }) {
+  const tr = useTranslation();
+  const { account, error: connectionError, logoutNotice, refresh, deviceSupport, deviceAction, formScope, recovery, missedRecovery } = useAccount();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [recoveringScope, setRecoveringScope] = useState(null);
   const automaticAttempt = useRef("");
   const gateAcknowledged = useRef(false);
   const trustedAttempt = useRef(false);
-  useEffect(() => { setRememberLogin(null); }, [account?.device_binding, account?.exists]);
+  const scopeRef = useRef(formScope);
+  scopeRef.current = formScope;
+  const recovering = Boolean(formScope && account?.exists && !account?.trusted_local && recoveringScope === formScope);
+  useEffect(() => {
+    setBusy(false);
+    setError("");
+    trustedAttempt.current = false;
+    automaticAttempt.current = "";
+    setRecoveringScope((prev) => (prev === formScope ? prev : null));
+  }, [formScope]);
+  useEffect(() => {
+    if (recovery?.reset) setRecoveringScope(null);
+  }, [recovery?.reset]);
   const enterTrusted = async (action) => {
+    const startedScope = scopeRef.current;
     setBusy(true); setError("");
     try { await trustedLogin(action); await refresh(); }
-    catch (e) { setError(e.message); }
-    finally { setBusy(false); }
+    catch (e) { if (scopeRef.current === startedScope) setError(e.message); }
+    finally { if (scopeRef.current === startedScope) setBusy(false); }
   };
   useEffect(() => {
-    if (account?.unlocked) { trustedAttempt.current = false; setRememberLogin(null); return; }
+    if (account?.unlocked) { trustedAttempt.current = false; return; }
     if (!account || !localDesktop() || trustedAttempt.current || account.require_authentication) return;
     if (!(account.trusted_local || account.trusted_login)) return;
     trustedAttempt.current = true;
     void enterTrusted("resume");
-  }, [account?.unlocked, account?.exists, account?.guest_system, account?.trusted_local, account?.trusted_login, account?.require_authentication]);
+  }, [account?.unlocked, account?.exists, account?.guest_system, account?.trusted_local, account?.trusted_login, account?.require_authentication, formScope]);
   useEffect(() => {
     if (!account || account.unlocked || connectionError || gateAcknowledged.current || !nativeAvailable()) return;
     // A working lock/setup screen is a valid upgraded UI. Waiting for the
@@ -218,50 +374,29 @@ export function AccountGate({ children }) {
   useEffect(() => {
     const id = account?.devices?.automatic;
     if ((account?.trusted_login && localDesktop()) || !id || account.unlocked || account.require_authentication || !deviceSupport?.supported || deviceSupport.device_status?.automatic !== "available" || automaticAttempt.current === id) return;
+    const startedScope = scopeRef.current;
     automaticAttempt.current = id;
     setBusy(true);
-    deviceAction("unlock", "automatic").catch((e) => setError(e.message)).finally(() => setBusy(false));
-  }, [account?.unlocked, account?.devices?.automatic, account?.require_authentication, deviceSupport]);
-  if (recovery) return <RecoveryKeyScreen />;
+    deviceAction("unlock", "automatic")
+      .catch((e) => { if (scopeRef.current === startedScope) setError(e.message); })
+      .finally(() => { if (scopeRef.current === startedScope) setBusy(false); });
+  }, [account?.unlocked, account?.devices?.automatic, account?.require_authentication, deviceSupport, formScope]);
+  if (recovery) return <RecoveryKeyScreen key={`${recovery.binding}:${recovery.reset ? "reset" : "key"}`} />;
   if (account?.unlocked) return children;
-  if (recovering) return <AccountRecovery onBack={() => setRecovering(false)} onReset={() => { setRecovering(false); setPassword(""); setConfirmation(""); setRememberLogin(false); setError(""); }} />;
+  if (recovering) {
+    return (
+      <AccountRecovery
+        key={formScope}
+        formScope={formScope}
+        onBack={() => setRecoveringScope(null)}
+        onReset={(scope) => {
+          setRecoveringScope((prev) => (prev === scope ? null : prev));
+          setError("");
+        }}
+      />
+    );
+  }
   const creating = account && !account.exists;
-  const rememberThisDevice = rememberLogin ?? Boolean(!creating && (account?.trusted_login || account?.devices?.automatic));
-  const submit = async (event) => {
-    event.preventDefault();
-    if (busy) return;
-    if (creating && password !== confirmation) {
-      setError("两次密码不一致");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      await act(
-        creating ? "create" : "unlock",
-        creating
-          ? { username, password, confirm_password: confirmation }
-          : { password },
-      );
-      if (localDesktop()) {
-        try {
-          await trustedLogin(rememberThisDevice ? "enable" : "disable", rememberThisDevice ? password : undefined);
-          await refresh();
-        } catch (e) {
-          setDeviceNotice(rememberThisDevice ? translate("已登录，记住我未能开启：{0}。可在「设置 → 账户」中重试。", e.message) : translate("已登录，记住我未能关闭：{0}。可在「设置 → 账户」中重试。", e.message));
-        }
-      } else if (creating && rememberThisDevice && deviceSupport?.supported && deviceSupport.device_status) {
-        try { await deviceAction("enable", "automatic", password); }
-        catch (e) { setDeviceNotice(translate("账户已创建，记住登录未能开启：{0}。可在「设置 → 账户」中重试。", e.message)); }
-      }
-      setPassword("");
-      setConfirmation("");
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <main className="account-gate">
       <header className="account-gate-header">
@@ -308,76 +443,15 @@ export function AccountGate({ children }) {
         </div>}
         {account?.trusted_local && error && <p className="account-error" role="alert">{tr(error)}</p>}
         {account && !account.trusted_local && (
-          <form onSubmit={submit}>
-            <fieldset disabled={busy}>
-              {creating && (
-                <label className="account-field">
-                  {tr("用户名")}
-                  <input
-                    autoFocus
-                    autoComplete="username"
-                    maxLength={40}
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder={tr("你希望怎样被称呼")}
-                  />
-                </label>
-              )}
-              <PasswordField
-                label={creating ? tr("设置密码") : tr("账户密码")}
-                value={password}
-                onChange={setPassword}
-                autoComplete={creating ? "new-password" : "current-password"}
-              />
-              {creating && (
-                <PasswordField
-                  label={tr("确认密码")}
-                  value={confirmation}
-                  onChange={setConfirmation}
-                  autoComplete="new-password"
-                />
-              )}
-              {(error || connectionError) && (
-                <p className="account-error" role="alert">
-                  {localizeBackendMessage(error || connectionError, tr)}
-                </p>
-              )}
-              {!creating && Object.values(deviceSupport?.device_status || {}).includes("missing") && (
-                <p className="field-help" role="status">{tr("当前目录的快捷登录凭据缺失或已失效。请用密码解锁，再到「设置 → 账户 → 登录与解锁」重新开启。")}</p>
-              )}
-              {!creating && Object.values(deviceSupport?.device_status || {}).includes("unavailable") && (
-                <p className="field-help" role="status">{tr("暂时无法检查系统钥匙串，请先用密码解锁。快捷登录授权记录已保留。")}</p>
-              )}
-              {deviceSupport?.supported && !deviceSupport.device_status && (
-                <p className="field-help" role="status">{tr("当前应用启动器需要更新，暂时无法检查快捷登录状态。请先用密码进入，并重新安装完整的 Cage 应用。")}</p>
-              )}
-              {(localDesktop() || (creating && deviceSupport?.supported && deviceSupport.device_status)) && (
-                <label className="account-device-option check-line">
-                  <input type="checkbox" checked={rememberThisDevice} onChange={(e) => setRememberLogin(e.target.checked)} />
-                  <span><strong>{localDesktop() ? tr("记住我") : tr("记住登录")}</strong><small>{localDesktop() ? tr("信任此电脑，下次用当前系统用户打开时直接进入。手动锁定仍需验证。") : tr("下次打开直接进入。手动锁定后仍需验证。")}</small>{hasFileTrust() && <small>{fileTrustWarning}</small>}</span>
-                </label>
-              )}
-              {!creating && deviceSupport?.supported && credentialPresent(deviceSupport.device_status?.biometric) && account.devices?.biometric && (
-                <button type="button" className="quiet-button account-submit" disabled={busy}
-                  onClick={async () => {
-                    setBusy(true); setError("");
-                    try { await deviceAction("unlock", "biometric"); }
-                    catch (e) { setError(e.message); }
-                    finally { setBusy(false); }
-                  }}>
-                  <Fingerprint size={18} />{tr("使用 Touch ID 解锁")}
-                </button>
-              )}
-              <button
-                className="primary account-submit"
-                disabled={busy || !password || (creating && (!username.trim() || (!localDesktop() && nativeAvailable() && deviceSupport === null)))}
-              >
-                {busy ? tr("正在解锁…") : creating ? isRemoteClient() ? tr("创建云端账户") : tr("创建本地账户") : tr("解锁 Cage")}
-              </button>
-              {!creating && <button type="button" className="text-button" onClick={() => { setPassword(""); setError(""); setRecovering(true); }}>{tr("忘记密码？")}</button>}
-            </fieldset>
-          </form>
+          <AccountSignInForm
+            key={formScope}
+            account={account}
+            connectionError={connectionError}
+            deviceSupport={deviceSupport}
+            gateBusy={busy}
+            gateError={error}
+            onRecover={() => setRecoveringScope(formScope)}
+          />
         )}
         {!account && connectionError && (
           <>
@@ -453,7 +527,7 @@ function RecoveryKeyScreen() {
   </main>;
 }
 
-function AccountRecovery({ onBack, onReset }) {
+function AccountRecovery({ formScope, onBack, onReset }) {
   const tr = useTranslation();
   const { account, act } = useAccount();
   const [code, setCode] = useState("");
@@ -461,6 +535,9 @@ function AccountRecovery({ onBack, onReset }) {
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+  if (!account || account.unlocked) return null;
   return <main className="account-gate">
     <section className="account-entry account-recovery" aria-label={tr("恢复账户")}>
       <h1>{tr("使用恢复密钥重置密码")}</h1>
@@ -469,10 +546,14 @@ function AccountRecovery({ onBack, onReset }) {
         event.preventDefault();
         if (busy) return;
         if (password !== confirmation) { setError("两次密码不一致"); return; }
+        const startedScope = formScope;
         setBusy(true); setError("");
-        try { await act("recovery-reset", { recovery_key: code, password, confirm_password: confirmation }); onReset(); }
-        catch (e) { setError(e.message); }
-        finally { setBusy(false); }
+        try {
+          await act("recovery-reset", { recovery_key: code, password, confirm_password: confirmation });
+          onReset(startedScope);
+        }
+        catch (e) { if (live.current) setError(e.message); }
+        finally { if (live.current) setBusy(false); }
       }}><fieldset disabled={busy}>
         <label className="account-field">{tr("已保存的恢复密钥")}<textarea aria-label={tr("已保存的恢复密钥")} autoFocus required value={code} onChange={(event) => setCode(event.target.value)} rows={4} maxLength={256} autoComplete="off" spellCheck={false} /></label>
         <PasswordField label={tr("新密码")} value={password} onChange={setPassword} autoComplete="new-password" />
