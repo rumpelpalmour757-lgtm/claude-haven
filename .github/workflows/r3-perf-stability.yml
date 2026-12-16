@@ -1,0 +1,204 @@
+# Test branch only (test/r3-perf-*): R3 performance, stability and
+# compatibility measurements on GitHub-hosted runners. It downloads packages
+# already built by the project's own CI runs named in tests/r3-perf/plan.json,
+# checks their commit and SHA-256, and never builds, signs or publishes.
+# These are cloud machines: no result here stands for a Windows 11 PC or a
+# real Mac.
+name: R3 perf and stability (test only)
+on:
+  push:
+    branches: ['test/r3-perf-**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: r3-perf-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      platforms: ${{ steps.plan.outputs.platforms }}
+      only: ${{ steps.plan.outputs.only }}
+      commits: ${{ steps.plan.outputs.commits }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        run: |
+          echo "platforms=$(jq -c .platforms tests/r3-perf/plan.json)" >> "$GITHUB_OUTPUT"
+          echo "only=$(jq -r .only tests/r3-perf/plan.json)" >> "$GITHUB_OUTPUT"
+          echo "commits=$(jq -c '[.versions[] | {label, commit}]' tests/r3-perf/plan.json)" >> "$GITHUB_OUTPUT"
+          jq . tests/r3-perf/plan.json
+
+  linux:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'linux')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch the packages and check commit and SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/r3-perf/fetch-packages.mjs --platform linux --out "$RUNNER_TEMP/pkgs"
+      - name: Install display, session bus and package dependencies
+        run: |
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-r3-retries >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb dbus dbus-x11
+          first=$(jq -r '.versions[0].package.path' "$RUNNER_TEMP/pkgs/packages.json")
+          sudo apt-get install -y "$first"
+      - name: Run the suite
+        env:
+          ONLY: ${{ needs.plan.outputs.only }}
+        run: |
+          xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- \
+            node tests/r3-perf/suite.mjs --platform linux --packages "$RUNNER_TEMP/pkgs" --out "$RUNNER_TEMP/r3/linux-${{ matrix.os }}" --only "$ONLY"
+      - if: always()
+        run: cp "$RUNNER_TEMP/pkgs/packages.json" "$RUNNER_TEMP/r3/linux-${{ matrix.os }}/" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r3-results-linux-${{ matrix.os }}
+          path: ${{ runner.temp }}/r3/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # The Linux VM boot test that CI runs with continue-on-error, here with -v
+  # so each check inside it is visible, once per version under test.
+  linux-vm:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'linux-vm')
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.commits) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.version.commit }}
+          path: src
+      - run: test "$(git -C src rev-parse HEAD)" = "${{ matrix.version.commit }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - name: Install QEMU and open KVM to this user
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm --settle
+          test -w /dev/kvm
+      - name: Boot a Debian VM and check its shares and network policy (verbose)
+        working-directory: src
+        run: |
+          mkdir -p "$RUNNER_TEMP/r3/linux-vm-${{ matrix.version.label }}"
+          set -o pipefail
+          make assets
+          tags=$(sed -n 's/^TAGS := //p' Makefile)
+          test -n "$tags"
+          start=$(date +%s)
+          go test -v -count=1 -tags "e2e,$tags" -timeout 45m -run '^TestLimaBoot$' ./internal/vm/ 2>&1 \
+            | tee "$RUNNER_TEMP/r3/linux-vm-${{ matrix.version.label }}/test-vm.log"
+          echo "{\"label\":\"${{ matrix.version.label }}\",\"commit\":\"$(git rev-parse HEAD)\",\"seconds\":$(( $(date +%s) - start ))}" > "$RUNNER_TEMP/r3/linux-vm-${{ matrix.version.label }}/test-vm.json"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r3-results-linux-vm-${{ matrix.version.label }}
+          path: ${{ runner.temp }}/r3/
+          if-no-files-found: warn
+          retention-days: 30
+
+  windows:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'windows')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch the packages and check commit and SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/r3-perf/fetch-packages.mjs --platform ${{ matrix.os }} --out "$env:RUNNER_TEMP/pkgs"
+      - name: Run the suite
+        env:
+          ONLY: ${{ needs.plan.outputs.only }}
+        run: node tests/r3-perf/suite.mjs --platform ${{ matrix.os }} --packages "$env:RUNNER_TEMP/pkgs" --out "$env:RUNNER_TEMP/r3/${{ matrix.os }}" --only "$env:ONLY"
+      - if: always()
+        run: Copy-Item "$env:RUNNER_TEMP/pkgs/packages.json" "$env:RUNNER_TEMP/r3/${{ matrix.os }}/" -ErrorAction SilentlyContinue
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r3-results-${{ matrix.os }}
+          path: ${{ runner.temp }}/r3/
+          if-no-files-found: warn
+          retention-days: 30
+
+  macos:
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.platforms), 'macos')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Fetch the packages and check commit and SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tests/r3-perf/fetch-packages.mjs --platform ${{ matrix.platform }} --out "$RUNNER_TEMP/pkgs"
+      - name: Run the suite
+        env:
+          ONLY: ${{ needs.plan.outputs.only }}
+        run: node tests/r3-perf/suite.mjs --platform ${{ matrix.platform }} --packages "$RUNNER_TEMP/pkgs" --out "$RUNNER_TEMP/r3/${{ matrix.platform }}" --only "$ONLY"
+      - if: always()
+        run: cp "$RUNNER_TEMP/pkgs/packages.json" "$RUNNER_TEMP/r3/${{ matrix.platform }}/" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: r3-results-${{ matrix.platform }}
+          path: ${{ runner.temp }}/r3/
+          if-no-files-found: warn
+          retention-days: 30
