@@ -486,6 +486,36 @@ test("activation timeout with live window keeps profile, never rebuilds", async 
   }
 });
 
+test("reuse activates a live tab when the last tracked tab died unnoticed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const opened = await browser.open(
+      { id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    const [liveTab, deadTab] = [...browser.profiles.get(PROFILE_A).targets];
+    // Last tracked tab is gone but its destroy notice never arrived; the
+    // other tab is still alive in the same context.
+    liveTargets.delete(deadTab);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => {
+      if (tab.targetId === deadTab) throw new Error("tab gone");
+      return `sid-${tab.targetId}`;
+    });
+    assert.equal(reused.reused, true);
+    assert.equal(reused.tab_id, liveTab);
+    assert.equal(reused.tab_count, 1, "dead tab pruned from tracking");
+    assert.equal(browser.profiles.get(PROFILE_A).targets.has(deadTab), false);
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1, "no rebuild");
+    assert.equal(opened.running, true);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("shutdown waits for in-flight cookie persist before closing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
   try {

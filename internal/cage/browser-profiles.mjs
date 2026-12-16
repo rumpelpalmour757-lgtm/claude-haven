@@ -290,7 +290,36 @@ export class ProfileBrowser {
         existing.locale = locale;
         existing.viewport = viewport;
         existing.webrtcPolicy = webrtcPolicy;
-        const firstTab = [...existing.targets].at(-1);
+        let firstTab = [...existing.targets].at(-1);
+        // The last tracked tab may have died without its destroy notice
+        // reaching us while other tabs in the context are still alive.
+        // Verify against live targets first: prune dead tracking records
+        // and activate a live tab instead of failing every reuse attempt
+        // on the dead one. Only ids tracked before the query are pruned,
+        // so a popup registered while it is in flight is kept. If the
+        // query itself fails, fall back to activating the last tracked tab.
+        const trackedBefore = [...existing.targets];
+        try {
+          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
+          const liveIds = (targetInfos || [])
+            .filter((target) => target.type === "page" && target.browserContextId === existing.browserContextId)
+            .map((target) => target.targetId);
+          if (!liveIds.length) throw new Error("profile window gone");
+          for (const targetId of trackedBefore) {
+            if (!liveIds.includes(targetId)) {
+              existing.targets.delete(targetId);
+              if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
+            }
+          }
+          for (const targetId of liveIds) {
+            existing.targets.add(targetId);
+            this.targets.set(targetId, existing);
+          }
+          firstTab = trackedBefore.filter((targetId) => liveIds.includes(targetId)).at(-1) || liveIds.at(-1);
+        } catch (verifyError) {
+          if (verifyError?.message === "profile window gone") throw verifyError;
+          console.error(`Profile reuse live-tab check failed: ${formatCDPDiagnostic(verifyError)}`);
+        }
         const sessionId = await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true });
         // Replay region/viewport overrides so updated settings take effect
         // on the already-running profile instead of only being recorded.
