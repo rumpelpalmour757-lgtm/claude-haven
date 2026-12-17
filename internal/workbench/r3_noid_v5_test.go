@@ -5,12 +5,10 @@ package workbench
 // nothing signs in and no VM runs.
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/google/uuid"
 )
 
@@ -98,44 +96,6 @@ func TestNoidV5NewerWithdrawalDuringReReadSealsSession(t *testing.T) {
 	}
 }
 
-// Control for ruling 9: the re-read returns the owner and no newer check
-// withdrew it in between. The session keeps running on the owner's login
-// (ruling 9 accepts this), the owner stays ready, and the superseded foreign
-// reading is recorded in the diagnostics log rather than dropped without a
-// trace (independent review of a114635).
-func TestNoidV5OwnerReReadKeepsSessionAndIsRecorded(t *testing.T) {
-	for _, kind := range r3Kinds {
-		t.Run(kind, func(t *testing.T) {
-			store := diagnostics.New(t.TempDir())
-			previous := diagnostics.Default()
-			diagnostics.SetDefault(store)
-			t.Cleanup(func() { diagnostics.SetDefault(previous) })
-			f := newR3Fixture(t, kind, true)
-			ctx := t.Context()
-			since := time.Now().Add(-time.Second)
-			state := codeLoginObservation{current: r3Hint("2", r3Intruder, r3ConnOther), connection: r3ConnOld}
-			h, done := f.startHeld(ctx, &state, r3Intruder)
-			f.probe.setTruth(r3Owner)
-			f.finish(h, done)
-			if closed, notice := r3TabNotice(f.tab); closed {
-				t.Errorf("the owner's session was stopped although the fresh reading is the owner: %q", notice)
-			}
-			if status := f.ownerStatus(); status != "ready" {
-				t.Errorf("owner status %q after a fresh owner reading", status)
-			}
-			events, err := store.EventsSince(since, "accounts")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !slices.ContainsFunc(events, func(e diagnostics.Event) bool {
-				return e.Level == "warn" && strings.Contains(e.Message, "foreign login reading superseded")
-			}) {
-				t.Errorf("the outdated foreign reading left no record: %+v", events)
-			}
-		})
-	}
-}
-
 // Independent review of a114635, minor 1: the stop notice of a login the
 // session started itself (owner path) is a pinned-environment refusal too
 // and carries the recovery hint of ruling 5.
@@ -156,22 +116,5 @@ func TestNoidV5OwnerPathStopNoticeHasPinHint(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// Independent review of a114635, minor 2: errEnvironmentIdentity is shared by
-// every identity refusal, including ones where the owner's account was never
-// deleted. The deletion part of the hint must read as a condition, not as a
-// statement that the account was deleted, while keeping every part of the
-// ruling 5 hint.
-func TestNoidV5IdentityRefusalHintIsConditional(t *testing.T) {
-	msg := errEnvironmentIdentity.Error()
-	for _, part := range []string{"此环境已绑定其他 Claude 身份", "如果原账号已从列表删除", "删除账号不会解除", "重新登录原账号", "重新加入", "独立账号环境"} {
-		if !strings.Contains(msg, part) {
-			t.Errorf("errEnvironmentIdentity does not say %q: %q", part, msg)
-		}
-	}
-	if strings.Index(msg, "独立账号环境") > strings.Index(msg, "如果原账号已从列表删除") {
-		t.Errorf("the route for other accounts should come before the conditional deletion hint: %q", msg)
 	}
 }

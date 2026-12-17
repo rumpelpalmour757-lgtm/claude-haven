@@ -13,10 +13,14 @@ import (
 
 // A check that did not start the login (another program's login) read a
 // foreign identity for the session that is still current. Before it returns,
-// the owner logs in to its own directory again; no product reading has seen
-// that yet. The outdated reading may stop the session (7d2526c does the
-// same), but it must not withdraw the owner: 7d2526c never withdrew an
-// account on this path, and the owner's login is its own again.
+// the owner logs in to its own directory again from this same session
+// (/login in its terminal, as in Duet's seed 20262075: "从 x-B-terminal-2 打开
+// 登录"); no product reading has seen that yet. The outdated reading may stop
+// the session (7d2526c does the same), but it must not withdraw the owner:
+// 7d2526c never withdrew an account on this path, and the owner's login is
+// its own again. Without the login from this session the history is the same
+// as Duet's property seed 20261321, where the owner is held for a re-check
+// (coordinator ruling 11, TestNoidV6UnexplainedOwnerReadingHoldsOwnerForRecheck).
 func TestNoidV4SameSessionOwnerReloginKeepsOwner(t *testing.T) {
 	for _, kind := range r3Kinds {
 		t.Run(kind, func(t *testing.T) {
@@ -24,6 +28,9 @@ func TestNoidV4SameSessionOwnerReloginKeepsOwner(t *testing.T) {
 			ctx := t.Context()
 			state := codeLoginObservation{current: r3Hint("2", r3Intruder, r3ConnOther), connection: r3ConnOld}
 			h, done := f.startHeld(ctx, &state, r3Intruder)
+			f.tab.mu.Lock()
+			f.tab.noteLoginInputLocked("/login\r")
+			f.tab.mu.Unlock()
 			f.probe.setTruth(r3Owner)
 			f.finish(h, done)
 			if status := f.ownerStatus(); status != "ready" {
@@ -102,7 +109,21 @@ func TestNoidV4PinHintInEveryRefusal(t *testing.T) {
 			}
 		}
 	}
-	expect(t, "errEnvironmentIdentity", errEnvironmentIdentity.Error())
+	t.Run("identity refusal after the owner's card was deleted", func(t *testing.T) {
+		// Coordinator ruling 10.5: only then does errEnvironmentIdentity
+		// carry the deletion hint (TestNoidV6IdentityRefusalNamesDeletionOnlyWithoutOwnerCard).
+		home := noidHome(t)
+		s, account, probe := noidEnvironment(t, home, "b", noidOwnerB)
+		if _, err := s.deleteClaudeAccount(t.Context(), account.ID); err != nil {
+			t.Fatal(err)
+		}
+		probe.set(noidOwnerA, false)
+		_, _, err := s.inspectClaudeDefault(t.Context(), true)
+		if !errors.Is(err, errEnvironmentIdentity) {
+			t.Fatalf("not an identity refusal: %v", err)
+		}
+		expect(t, "errEnvironmentIdentity", err.Error())
+	})
 	expect(t, "errEnvironmentOwnerLogin", errEnvironmentOwnerLogin.Error())
 	expect(t, "errEnvironmentOwnerCheck", errEnvironmentOwnerCheck.Error())
 	expect(t, "refused panel login", environmentLoginRefused{}.Error())
