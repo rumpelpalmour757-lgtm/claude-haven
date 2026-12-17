@@ -249,7 +249,7 @@ const downloads = new DownloadManager({
   save: async (id, name) => {
     let output;
     try {
-      output = (await runFile("/usr/bin/sudo", ["/usr/local/libexec/save-download", id, name], { maxBuffer: 16384 })).stdout;
+      output = (await runFile("/usr/bin/sudo", ["/usr/local/libexec/save-download", id, name], { maxBuffer: 16384, timeout: 30000, killSignal: "SIGKILL" })).stdout;
     } catch (error) {
       output = error.stdout || '{"ok":false,"error":"下载保存未完成，请检查共享目录后重试。"}';
     }
@@ -742,7 +742,12 @@ async function tabState() {
     if (!isBrowserTab(tab) || agentDestroyedIds.has(tab.targetId)) continue;
     live.add(tab.targetId);
     const previous = targets.get(tab.targetId);
-    targets.set(tab.targetId, profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(tab, previous), previous)), previous));
+    // Normalize like updateTargetInfo: an untruncated data: URL/title here
+    // could single-handedly blow the 1 MiB snapshot budget.
+    const normalized = { ...tab, title: typeof tab.title === "string" ? tab.title.slice(0, 512) : "", url: tab.url.slice(0, 8192),
+      openerId: typeof tab.openerId === "string" ? tab.openerId : undefined,
+      browserContextId: typeof tab.browserContextId === "string" ? tab.browserContextId : undefined };
+    targets.set(tab.targetId, profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(normalized, previous), previous)), previous));
   }
   // Reconcile ghosts whose destroy notice was lost: only ids tracked
   // before the query, so tabs created during it are kept.
@@ -822,9 +827,30 @@ function writeEvent(stream, payload) {
   if ((stream.writableLength || 0) + Buffer.byteLength(payload) > 1024 * 1024) { events.delete(stream); stream.destroy?.(); return false; }
   stream.write(payload); return true;
 }
+// Snapshot must always be deliverable: if the full state exceeds the
+// stream budget, degrade in tiers (favicons, long URLs, download/upload
+// lists) instead of destroying every stream and looping reconnects
+// against an equally oversized fresh snapshot.
+function statePayload(extra = {}) {
+  const state = { ...publicState(), ...extra };
+  let payload = "data: " + JSON.stringify(state) + "\n\n";
+  if (Buffer.byteLength(payload) <= 900 * 1024) return payload;
+  state.truncated = true;
+  for (const tab of state.tabs) { tab.favicon = ""; if (tab.url.length > 512) tab.url = tab.url.slice(0, 512); }
+  payload = "data: " + JSON.stringify(state) + "\n\n";
+  if (Buffer.byteLength(payload) <= 900 * 1024) return payload;
+  state.downloads = [];
+  state.uploads = [];
+  for (const profile of state.profiles || []) { if (profile.active_url?.length > 512) profile.active_url = profile.active_url.slice(0, 512); }
+  payload = "data: " + JSON.stringify(state) + "\n\n";
+  if (Buffer.byteLength(payload) <= 900 * 1024) return payload;
+  state.tabs = state.tabs.slice(0, 128);
+  state.profiles = (state.profiles || []).slice(0, 128);
+  return "data: " + JSON.stringify(state) + "\n\n";
+}
 function broadcastState(focus = false, desktopFocus = false) {
-  const payload =
-    "data: " + JSON.stringify({ ...publicState(), focus, desktopFocus }) + "\n\n";
+  if (!events.size) return;
+  const payload = statePayload({ focus, desktopFocus });
   for (const stream of events) writeEvent(stream, payload);
 }
 setInterval(() => {
@@ -879,12 +905,15 @@ async function resizeDisplay(width, height, density) {
   }
   await runFile("/usr/bin/xrandr", ["--output", "VNC-0", "--mode", name], { timeout: 10000 });
   displaySize = name;
+  // Bounded cleanup: unbounded old modes x 2 calls x 10s inside the
+  // mutate queue would stall every browser operation.
+  let cleaned = 0;
   for (const old of stdout.matchAll(/^\s+((?:mode|cage)-\d+x\d+)/gm))
-    if (old[1] !== name) {
-      await runFile("/usr/bin/xrandr", ["--delmode", "VNC-0", old[1]], { timeout: 10000 }).catch(
+    if (old[1] !== name && cleaned++ < 8) {
+      await runFile("/usr/bin/xrandr", ["--delmode", "VNC-0", old[1]], { timeout: 3000, killSignal: "SIGKILL" }).catch(
         () => {},
       );
-      await runFile("/usr/bin/xrandr", ["--rmmode", old[1]], { timeout: 10000 }).catch(() => {});
+      await runFile("/usr/bin/xrandr", ["--rmmode", old[1]], { timeout: 3000, killSignal: "SIGKILL" }).catch(() => {});
     }
   return result;
 }
@@ -981,7 +1010,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders();
       events.add(res);
-      writeEvent(res, "data: " + JSON.stringify(publicState()) + "\n\n");
+      writeEvent(res, statePayload());
       res.on("close", () => events.delete(res));
       return;
     }
@@ -1040,7 +1069,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.url === "/upload-start" || req.url === "/upload-finish") {
-      const result = await mutate(async () => {
+      // Read-only snapshot must not queue behind slow mutations (extension
+    // upload, editor restart): the host probe times out at 3s.
+    if (req.url === "/profile-list") {
+      res.end(JSON.stringify({ profiles: profileBrowser.list(targets, activeId) }));
+      return;
+    }
+    const result = await mutate(async () => {
         const tabId = req.url === "/upload-start" ? input.id : uploads.request(input.id).tabId;
         if (!targets.has(tabId) || activeId !== tabId) throw new Error("文件接收网页已切换，请返回原网页重试");
         return req.url === "/upload-start"
@@ -1087,6 +1122,12 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(failure.status);
         res.end(JSON.stringify({ error: failure.error, stage: failure.stage, code: failure.code }));
       }
+      return;
+    }
+    // Read-only snapshot must not queue behind slow mutations (extension
+    // upload, editor restart): the host probe times out at 3s.
+    if (req.url === "/profile-list") {
+      res.end(JSON.stringify({ profiles: profileBrowser.list(targets, activeId) }));
       return;
     }
     const result = await mutate(async () => {
@@ -1330,7 +1371,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     res.writeHead(400);
-    res.end(JSON.stringify({ error: error.message }));
+    res.end(JSON.stringify({ error: error.message, ...(typeof error.code === "string" && error.code ? { code: error.code } : {}) }));
   }
 });
 // The workbench keeps its connections for 30 seconds between requests and

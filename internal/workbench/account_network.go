@@ -594,13 +594,19 @@ func (s *Server) setLoginDraftNode(id, node string) error {
 func (s *Server) validateAccountNode(node string) error {
 	store, err := managedproxy.Load(s.profile)
 	if err != nil {
-		return err
+		// Load errors embed host filesystem paths; never return them to
+		// the frontend. The raw error stays in the diagnostic log.
+		diagnostics.Log("warn", "account-network", fmt.Sprintf("validate node load failed err=%v", err))
+		return errors.New("代理节点配置未能读取，请重试")
 	}
 	if !validClaudeID(node) {
 		return errors.New("代理节点无效，请重新选择")
 	}
-	_, err = store.NodeEndpoint(node)
-	return err
+	if _, err = store.NodeEndpoint(node); err != nil {
+		diagnostics.Log("warn", "account-network", fmt.Sprintf("validate node endpoint failed err=%v", err))
+		return errors.New("代理节点无效，请重新选择")
+	}
+	return nil
 }
 
 // The caller holds the operation and account locks, also used by terminal admission.

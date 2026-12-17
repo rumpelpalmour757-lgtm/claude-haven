@@ -5,6 +5,7 @@ export class PrivateBrowser {
     this.cdp = cdp;
     this.downloadPath = downloadPath;
     this.context = "";
+    this.disposeFailures = 0;
   }
 
   tab(raw) {
@@ -12,11 +13,12 @@ export class PrivateBrowser {
   }
 
   async open(url, activate) {
-    await this.prune();
+    await this.prune().catch(() => {});
     if (!this.context) {
       const { browserContextId } = await this.cdp("Target.createBrowserContext", { disposeOnDetach: true }, undefined, 12000);
       if (!browserContextId || typeof browserContextId !== "string") throw new Error("duplicate browser context");
       this.context = browserContextId;
+      this.disposeFailures = 0;
     }
     try {
       await this.cdp("Browser.setDownloadBehavior", {
@@ -30,7 +32,7 @@ export class PrivateBrowser {
       await activate(this.tab({ targetId, browserContextId: this.context, type: "page", url }));
       return { id: targetId, incognito: true };
     } catch (error) {
-      await this.prune();
+      await this.prune().catch(() => {});
       throw error;
     }
   }
@@ -38,11 +40,20 @@ export class PrivateBrowser {
   async prune() {
     if (!this.context) return;
     const { targetInfos } = await this.cdp("Target.getTargets");
-    if (!Array.isArray(targetInfos) || targetInfos.some(tab => !tab || typeof tab.type !== "string" || !tab.type || typeof tab.targetId !== "string" || !tab.targetId || (tab.type === "page" && typeof tab.browserContextId !== "string"))) return;
-    if (targetInfos.some(tab => tab.type === "page" && tab.browserContextId === this.context)) return;
+    // Missing/empty browserContextId means the default context (CDP makes
+    // the field optional); it must not block disposing an empty private
+    // context forever. Other malformed entries still fail closed.
+    if (!Array.isArray(targetInfos) || targetInfos.some(tab => !tab || typeof tab.type !== "string" || !tab.type || typeof tab.targetId !== "string" || !tab.targetId || (tab.browserContextId !== undefined && typeof tab.browserContextId !== "string"))) return;
+    if (targetInfos.some(tab => tab.browserContextId === this.context)) return;
     try {
       await this.cdp("Target.disposeBrowserContext", { browserContextId: this.context });
       this.context = "";
-    } catch { /* retain context so a later prune retries dispose */ }
+      this.disposeFailures = 0;
+    } catch {
+      // Retain for retry, but a permanently-gone context must not wedge
+      // private browsing forever: after bounded failures, drop it so the
+      // next open creates a fresh context.
+      if (++this.disposeFailures >= 3) { this.context = ""; this.disposeFailures = 0; }
+    }
   }
 }

@@ -339,7 +339,7 @@ test("wave9: private prune missing context id, dispose failure retains, tombston
   },"/tmp");
   priv.context="priv9";
   await priv.prune();
-  assert.equal(disposed,0,"missing browserContextId must not dispose");
+  assert.equal(disposed,1,"missing browserContextId is default context, dispose attempted");
   infos=[];
   await priv.prune();
   assert.equal(priv.context,"priv9","dispose failure retains context for retry");
@@ -360,4 +360,48 @@ test("wave9: private prune missing context id, dispose failure retains, tombston
   await browser.finish("5".repeat(24));
   assert.ok(browser.finishingContexts.size<=512,`size ${browser.finishingContexts.size}`);
   assert.equal(browser.finishingContexts.has("ctx9-active"),true);
+});
+
+test("wave10: private prune default-context page, wedge recovery, tombstone hard cap", async () => {
+  const { PrivateBrowser } = await import("./browser-private.mjs");
+  // Ordinary page without browserContextId (default context) must not block dispose.
+  let disposed = 0;
+  const priv = new PrivateBrowser(async (method) => {
+    if (method === "Target.getTargets") return { targetInfos: [{ type: "page", targetId: "normal1" }, { type: "page", targetId: "normal2", browserContextId: "" }] };
+    if (method === "Target.disposeBrowserContext") { disposed++; return {}; }
+    return {};
+  }, "/tmp");
+  priv.context = "priv10";
+  await priv.prune();
+  assert.equal(disposed, 1); assert.equal(priv.context, "");
+  // Non-page target inside private context blocks dispose.
+  const priv2 = new PrivateBrowser(async (method) => {
+    if (method === "Target.getTargets") return { targetInfos: [{ type: "service_worker", targetId: "sw1", browserContextId: "priv10b" }] };
+    if (method === "Target.disposeBrowserContext") { disposed++; return {}; }
+    return {};
+  }, "/tmp");
+  priv2.context = "priv10b";
+  await priv2.prune();
+  assert.equal(priv2.context, "priv10b");
+  // Permanent dispose failure must not wedge forever: after bounded retries context clears.
+  const priv3 = new PrivateBrowser(async (method) => {
+    if (method === "Target.getTargets") return { targetInfos: [] };
+    if (method === "Target.disposeBrowserContext") throw new Error("context does not exist");
+    return {};
+  }, "/tmp");
+  priv3.context = "priv10c";
+  for (let i = 0; i < 5; i++) await priv3.prune();
+  assert.equal(priv3.context, "", "permanent dispose failure must self-heal");
+  // Tombstone hard cap covers active entries under failure flood.
+  let ctx = 0;
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "flood-" + (++ctx) };
+    if (method === "Storage.setCookies") throw new Error("inject fail");
+    if (method === "Target.disposeBrowserContext") throw new Error("dispose fail");
+    return {};
+  }, { load: async () => [{ name: "a", value: "b", domain: "example.com" }], save: async () => {} });
+  for (let i = 0; i < 600; i++) {
+    await browser.open(String(i).padStart(24, "0"), "https://claude.ai/login", async () => "sid", { private: false, account: "f".repeat(24) }).catch(() => {});
+  }
+  assert.ok(browser.finishingContexts.size <= 512, `finishingContexts ${browser.finishingContexts.size} exceeds cap`);
 });

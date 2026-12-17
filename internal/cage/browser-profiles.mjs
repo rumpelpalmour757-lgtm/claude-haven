@@ -334,7 +334,10 @@ export class ProfileBrowser {
     return new Promise((resolve, reject) => {
       const waiter = { sessionId, generation, resolve, reject };
       if (chain.running) {
-        if (chain.queued) { if (chain.queued.waiters.length >= 64) { reject(new Error("profile_busy")); return; } chain.queued.waiters.push(waiter); }
+        // Overflow waiters share the queued round (latest session wins
+        // below) instead of rejecting: a redundant replay must not fail
+        // the open that awaited it.
+        if (chain.queued) { chain.queued.waiters.push(waiter); }
         else chain.queued = { waiters: [waiter] };
         // Latest session/generation wins for the queued round.
         chain.queued.sessionId = sessionId;
@@ -840,7 +843,11 @@ export class ProfileBrowser {
 
   async navigate(url, sessionId, entry, targetId) {
     entry.navTokens = entry.navTokens || new Map();
-    const navToken = (entry.navTokens.get(targetId) || 0) + 1;
+    // Entry-monotonic token: per-target tokens are pruned on close, and
+    // recounting from 1 would let a late callback from the previous
+    // navigation match (and clear/write) the new navigation's warning.
+    entry.navSeq = (entry.navSeq || 0) + 1;
+    const navToken = entry.navSeq;
     entry.navTokens.set(targetId, navToken);
     const navigation = Promise.resolve(this.cdp("Page.navigate", { url }, sessionId, this.navigateTimeout));
     // Page.navigate resolves with errorText when the page itself fails to
@@ -915,9 +922,9 @@ export class ProfileBrowser {
       // empty jar: treating it as [] would overwrite saved login state.
       if (!Array.isArray(result?.cookies)) throw new Error("Storage.getCookies response malformed");
       const { cookies: serialized, droppedPartitioned } = serializeCookies(result.cookies);
-      entry.cookieCount = serialized.length;
       entry.droppedPartitionedCookies = droppedPartitioned;
       await this.cookies.save(entry.id, serialized);
+      entry.cookieCount = serialized.length;
       entry.cookieSaveError = "";
       entry.cookieSaveErrorCode = "";
       this.cookieSaveErrors.delete(entry.id);
@@ -1100,7 +1107,10 @@ export class ProfileBrowser {
   addOrphanContext(ctx) {
     this.orphanContexts.delete(ctx);
     this.orphanContexts.add(ctx);
-    while (this.orphanContexts.size > 64) this.orphanContexts.delete(this.orphanContexts.keys().next().value);
+    while (this.orphanContexts.size > 64) {
+      this.orphanContexts.delete(this.orphanContexts.keys().next().value);
+      this.droppedOrphans = (this.droppedOrphans || 0) + 1;
+    }
   }
 
   async retryOrphanContexts() {
@@ -1128,6 +1138,7 @@ export class ProfileBrowser {
     });
     await this.retryOrphanContexts();
     for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });
+    if (this.droppedOrphans) failures.push({ id: "orphan-contexts", error: `${this.droppedOrphans} orphan browser contexts dropped (cap) without dispose` });
     return { closed: ids.filter((id) => !failures.some((failure) => failure.id === id)), failures };
   }
 }

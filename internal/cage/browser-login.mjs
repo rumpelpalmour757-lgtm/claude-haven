@@ -70,6 +70,27 @@ export class LoginBrowser {
     this.shuttingDown = false;
   }
 
+  // Hard cap on redaction tombstones, active entries included: a dispose
+  // failure flood must not grow the map without bound. Evict expired idle
+  // first, then idle by earliest expiry, then oldest active.
+  capFinishingContexts(keep) {
+    while (this.finishingContexts.size > 512) {
+      let victim;
+      for (const pass of [0, 1, 2]) {
+        for (const [id, t] of this.finishingContexts) {
+          if (id === keep) continue;
+          const idle = t.count <= 0;
+          if (pass === 0 && !(idle && t.expires <= Date.now())) continue;
+          if (pass === 1 && !idle) continue;
+          victim = id; break;
+        }
+        if (victim) break;
+      }
+      if (!victim) break;
+      this.finishingContexts.delete(victim);
+    }
+  }
+
   rememberDestroyed(id) {
     if (!id) return;
     this.destroyedIds.delete(id);
@@ -194,7 +215,9 @@ export class LoginBrowser {
         try { await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }); proxy?.close(); }
         catch {
           // Context may live on with injected cookies: tombstone + orphan.
+          this.finishingContexts.delete(profile.browserContextId);
           this.finishingContexts.set(profile.browserContextId, { count: 1, expires: Infinity });
+          this.capFinishingContexts(profile.browserContextId);
           if (this.orphanProfiles.size < 64) this.orphanProfiles.set(profile.browserContextId, profile);
           else console.error("Login orphan context dropped (cap): redaction tombstone retained");
         }
@@ -267,12 +290,10 @@ export class LoginBrowser {
       // Shared context stays alive for external browsing: keep redacting
       // late login popups for a bounded window after finish.
       cur.expires = dispose ? Infinity : Math.max(cur.expires, Date.now() + 10 * 60_000);
+      // Re-insert so refreshed tombstones are newest, not first to evict.
+      this.finishingContexts.delete(profile.browserContextId);
       this.finishingContexts.set(profile.browserContextId, cur);
-      // Cap total tombstones: evict oldest idle first, never active ones.
-      for (const [id, t] of this.finishingContexts) {
-        if (this.finishingContexts.size <= 512) break;
-        if (t.count <= 0) this.finishingContexts.delete(id);
-      }
+      this.capFinishingContexts(profile.browserContextId);
     }
     if (dispose) this.accountProfiles.delete(entry.profileKey);
     for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }

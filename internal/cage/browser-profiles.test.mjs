@@ -1376,3 +1376,26 @@ test("wave9: shutdown reports orphan failure, navTokens pruned", async () => {
     assert.ok(result.failures.length >= 1, "orphan dispose failure must be reported");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave10: nav token monotonic, waiter overflow shares, orphan drop counted", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const t1 = entry.navTokens.get(a.tab_id);
+    entry.navTokens.delete(a.tab_id);
+    await browser.navigate("https://example.com/2", `sid-${a.tab_id}`, entry, a.tab_id);
+    assert.ok(entry.navTokens.get(a.tab_id) > t1, "nav token must not be reused after prune");
+    // Waiter overflow: many concurrent replays all settle, none profile_busy.
+    const results = await Promise.allSettled(Array.from({ length: 200 }, () => browser.applySession(a.tab_id, `sid-${a.tab_id}`)));
+    assert.equal(results.filter(r => r.status === "rejected").length, 0);
+    // Orphan cap drops are counted and reported at shutdown.
+    for (let i = 0; i < 100; i++) browser.addOrphanContext("orphan10-" + i);
+    assert.ok((browser.droppedOrphans || 0) >= 36, `droppedOrphans=${browser.droppedOrphans}`);
+    const result = await browser.shutdown();
+    assert.ok(result.failures.some(f => /dropped|丢弃/.test(f.error)), "shutdown must report dropped orphans");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
