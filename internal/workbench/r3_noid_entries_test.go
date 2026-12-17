@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/google/uuid"
 )
 
@@ -268,8 +269,9 @@ func TestNoidLaunchEntriesRecoverAfterOwnerLogin(t *testing.T) {
 
 // A profile that is not pinned yet keeps its first-use behaviour: signed
 // out, every entry starts the plain official CLI. A failed default-login
-// check on the mobile entry is reported rather than replaced by the plain
-// CLI.
+// check on the mobile entry keeps that launch, like the unpinned terminal
+// entry, and is recorded in the diagnostics log instead of being dropped
+// (coordinator ruling 2).
 func TestNoidLaunchEntriesUnpinnedProfile(t *testing.T) {
 	for _, entry := range noidLaunchEntries {
 		t.Run(entry.name, func(t *testing.T) {
@@ -287,11 +289,25 @@ func TestNoidLaunchEntriesUnpinnedProfile(t *testing.T) {
 	t.Run("mobile new task/identity check fails", func(t *testing.T) {
 		noidHome(t)
 		s := testServer(t)
+		store := diagnostics.New(t.TempDir())
+		previous := diagnostics.Default()
+		diagnostics.SetDefault(store)
+		t.Cleanup(func() { diagnostics.SetDefault(previous) })
 		probe := &noidLogin{fail: true}
 		s.claudeAccounts.probe = probe.probe
 		log, workspace := noidRunning(t, s)
-		if out := noidLaunchEntries[0].run(t, s, log, workspace); out.err == nil {
-			t.Fatalf("the default-login check failed, yet the task started: %v", out.command)
+		since := time.Now().Add(-time.Second)
+		if out := noidLaunchEntries[0].run(t, s, log, workspace); !out.plain() {
+			t.Fatalf("unpinned profile: a failed default-login check changed the launch: %v %v", out.err, out.command)
+		}
+		events, err := store.EventsSince(since, "accounts")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(events, func(e diagnostics.Event) bool {
+			return e.Level == "warn" && strings.Contains(e.Message, "default login check failed")
+		}) {
+			t.Errorf("the failed default-login check was not recorded: %+v", events)
 		}
 	})
 }
