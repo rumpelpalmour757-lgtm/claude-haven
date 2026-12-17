@@ -352,3 +352,27 @@ test('wave35: serialize rejects sameParty without secure/Lax-or-None and oversiz
   assert.throws(() => serializeCookies([{ ...base, value: 'x'.repeat(5000) }]), /malformed/);
   assert.equal(serializeCookies([{ ...base, sameParty: true, secure: true, sameSite: 'Lax' }]).cookies.length, 1);
 });
+
+test('wave37: load isolates stored cookies save-side validation would reject', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave37-load-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'e'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    { name: '__Host-good', value: '1', url: 'https://example.test/', path: '/', secure: true },
+    { name: 'p', value: '1', url: 'https://example.test/', path: '/', priority: 'Bogus' },
+    { name: 'ss', value: '1', url: 'https://example.test/', path: '/', sourceScheme: 'Bogus' },
+    { name: 'sp', value: '1', url: 'https://example.test/', path: '/', sourcePort: '443' },
+    { name: 'sp0', value: '1', url: 'https://example.test/', path: '/', sourcePort: 0 },
+    { name: '__Secure-x', value: '1', url: 'https://example.test/', path: '/', secure: false },
+    { name: '__Host-x', value: '1', domain: '.example.test', path: '/', secure: true },
+    { name: '__Http-x', value: '1', url: 'https://example.test/', path: '/', secure: true, httpOnly: false },
+    { name: 'pk', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'None',
+      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: 'yes' } },
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good', '__Host-good']);
+});

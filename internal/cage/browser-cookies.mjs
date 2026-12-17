@@ -147,7 +147,7 @@ export function serializeCookies(cookies) {
       (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) ||
       (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
       (cookie.sourcePort !== undefined &&
-        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
+        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort === 0 || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
       // Partitioned (CHIPS) cookies must be Secure and carry a real
       // site; an array/empty-site partitionKey passed the old check,
       // lost topLevelSite in JSON, and poisoned the jar so the next
@@ -334,11 +334,27 @@ function validStoredCookie(cookie) {
   if (cookie.sameSite === "None" && cookie.secure !== true) return false;
   if (cookie.sameParty === true && (cookie.secure !== true || cookie.sameSite === "Strict")) return false;
   if (["secure", "httpOnly", "sameParty"].some((f) => cookie[f] !== undefined && typeof cookie[f] !== "boolean")) return false;
+  // Mirror every save-side check (wave37): priority/sourceScheme enums,
+  // sourcePort shape, and the __Secure-/__Http-/__Host- prefix rules
+  // were only enforced in serializeCookies, so a jar written by an older
+  // version still poisoned the whole-batch setCookies on open. __Host-
+  // in url form is host-only and legal; the domain form must not carry
+  // a leading dot.
+  if (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) return false;
+  if (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) return false;
+  if (cookie.sourcePort !== undefined &&
+      (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort === 0 || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) return false;
+  if ((/^__secure-/i.test(cookie.name) || /^__http-/i.test(cookie.name)) && cookie.secure !== true) return false;
+  if (/^__host-/i.test(cookie.name) &&
+      (cookie.secure !== true || cookie.path !== "/" || (hasDomain && cookie.domain.startsWith(".")))) return false;
+  if ((/^__http-/i.test(cookie.name) || /^__host-http-/i.test(cookie.name)) && cookie.httpOnly !== true) return false;
   if (cookie.expires !== undefined &&
       (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires) || cookie.expires <= Date.now() / 1000)) return false;
   if (cookie.partitionKey !== undefined &&
       (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
-        cookie.secure !== true || !validPartitionSite(cookie.partitionKey.topLevelSite))) return false;
+        cookie.secure !== true || !validPartitionSite(cookie.partitionKey.topLevelSite) ||
+        (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
+          typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean"))) return false;
   return true;
 }
 
