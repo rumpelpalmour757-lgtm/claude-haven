@@ -1276,6 +1276,10 @@ test("wave4: reuse adoption guards, error-code bound, remove symlink base", asyn
     }
     faults.malformedGetCookies = false;
     assert.ok(browser.cookieSaveErrorCodes.size <= 128, `codes=${browser.cookieSaveErrorCodes.size}`);
+    // Restore the truthful context for B's tab before closing: a page
+    // genuinely reported inside A's context but owned by B now blocks
+    // close fail-closed (wave26), it is not dispose-killed.
+    liveTargets.set(b.tab_id, browser.profiles.get(PROFILE_B).browserContextId);
     await browser.close(PROFILE_A); await browser.close(PROFILE_B);
     // remove() must not traverse symlinked download base.
     const victim = join(dir, "victim"); mkdirSync(join(victim, "profile-" + PROFILE_A), { recursive: true });
@@ -1446,8 +1450,12 @@ test("wave12: targetClosed releases claim; reuse does not adopt foreign tab", as
     const again = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
     assert.equal(again.tab_count, 1);
     assert.equal(browser.targets.has("victim"), false);
-    await browser.targetClosed(opened.tab_id);
+    // Last own tab closing must not dispose-kill the foreign victim
+    // still in the context (wave26): close fails closed, entry retained.
+    await assert.rejects(browser.targetClosed(opened.tab_id), /关闭失败/);
     assert.equal(browser.ownership.ownerOf(opened.tab_id), undefined);
+    assert.equal(liveTargets.has("victim"), true, "foreign tab killed by last-tab close");
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped while foreign page live");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1900,5 +1908,31 @@ test("wave25: malformed optional cookie fields do not poison the saved jar", asy
     const jar = await cookieStore.load(PROFILE_A);
     assert.deepEqual(jar.map((c) => c.name), ["good"], "poisoned jar overwrote the last good save");
     assert.equal(JSON.stringify(jar).includes("Bogus"), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave26: successful dispose must not kill a foreign-owned page in the context", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave26-"));
+  try {
+    const { cdp, liveTargets, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    // Same foreign-owned state as wave24, but dispose would SUCCEED:
+    // disposeBrowserContext closes every page in the context, so the
+    // success path must fail closed before disposing, exactly like the
+    // dispose-failure path refuses to close the foreign page.
+    browser.ownership.claim("victim", "login:x");
+    liveTargets.set("victim", entry.browserContextId);
+    liveTargets.delete(opened.tab_id);
+    const disposeCallsBefore = calls.filter((c) => c.method === "Target.disposeBrowserContext").length;
+    await assert.rejects(browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped while foreign page live");
+    assert.equal(liveTargets.has("victim"), true, "foreign tab killed by successful dispose");
+    assert.equal(
+      calls.filter((c) => c.method === "Target.disposeBrowserContext").length,
+      disposeCallsBefore,
+      "dispose issued despite foreign-owned page in context",
+    );
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
