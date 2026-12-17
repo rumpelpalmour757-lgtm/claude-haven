@@ -167,6 +167,12 @@ func StartGateControl(configPath, instanceDir string, gate *EgressGate) (func(),
 				operationError = gate.SyncProxyRevision(cfg)
 				if operationError == nil {
 					operationError = cfg.RecordRunningAt(instanceDir)
+					// Prepared node listeners still hold the old fingerprint;
+					// without refresh the following check sees no config change
+					// and never refreshes, so bound profiles 403 until reopened.
+					if operationError == nil {
+						nodes.refresh()
+					}
 				} else {
 					gate.Close("配置无法同步，请停止并重新启动环境后检测")
 				}

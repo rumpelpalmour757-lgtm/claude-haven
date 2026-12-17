@@ -470,3 +470,22 @@ test("wave14 routeProxy accepts prof- route and reaps 1-byte stall", async (t) =
   ]);
   assert.equal(closed, true);
 });
+
+test("wave18: private finish does not delete shared account profile registry", async () => {
+  let seq = 0;
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-" + (++seq) };
+    if (method === "Target.createTarget") return { targetId: "tab-" + seq + "-" + Math.random() };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  const account = "f".repeat(24);
+  await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+  const shared = [...browser.accountProfiles.values()][0];
+  assert.ok(shared);
+  const priv = "1".repeat(24);
+  await browser.open(priv, "https://claude.ai/login", async () => "sid", { private: true, account });
+  await browser.finish(priv);
+  assert.equal([...browser.accountProfiles.values()][0], shared, "shared registry must survive private finish");
+  await browser.finish(account);
+});

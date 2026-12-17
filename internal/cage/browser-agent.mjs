@@ -355,7 +355,11 @@ async function auditCDP(method, params, ...args) {
   auditCreations.add(creating);
   try {
     const result = await cdp(method, params, ...args);
-    if (result?.targetId && typeof result.targetId === "string") auditExclusions.add(result.targetId);
+    // Never exclude an id another owner already claimed/tracks: a duplicate
+    // id from createTarget would otherwise make replay forget (dispose) the
+    // victim profile/login tab. The unique settings URL exclusion still
+    // covers the real settings page until audit claims it.
+    if (result?.targetId && typeof result.targetId === "string" && !ownership.ownerOf(result.targetId) && !targets.has(result.targetId)) auditExclusions.add(result.targetId);
     return result;
   } finally {
     auditCreations.delete(creating);
@@ -1300,7 +1304,10 @@ const server = http.createServer(async (req, res) => {
         if (input.mode === "options" && result.url) {
           if (!result.url.startsWith(`chrome-extension://${input.id}/`)) throw new Error("扩展设置地址无效");
           const { targetId } = await cdp("Target.createTarget", { url: result.url });
-          if (!targets.has(targetId)) targets.set(targetId, { targetId, type: "page", url: result.url });
+          if (!targetId || typeof targetId !== "string") throw new Error("扩展设置地址无效");
+          // Claim like every other creator: a duplicate id must not expose
+          // a hidden/profile/login tab as a normal closable tab.
+          if (!targets.has(targetId)) { ownership.claim(targetId, "agent:normal"); targets.set(targetId, { targetId, type: "page", url: result.url }); }
           await activate(targetId, true);
           return { id: targetId, url: result.url, kind: "web", title: "扩展选项" };
         }
@@ -1433,7 +1440,7 @@ const server = http.createServer(async (req, res) => {
           throw new Error("Unknown browser action");
       }
       return { ok: true };
-    }, lightOps.includes(req.url) ? 4000 : 0, { dead: () => res.destroyed, lane: profileLane }); // req.destroyed is true once body read; res.destroyed = client gone
+    }, lightOps.includes(req.url) ? 4000 : 0, { dead: ["/profile-close", "/login-finish"].includes(req.url) ? undefined : () => res.destroyed, lane: profileLane }); // cleanup ops are idempotent and lane-ordered; dropping them when the host timed out leaves live windows/contexts behind // req.destroyed is true once body read; res.destroyed = client gone
     res.end(JSON.stringify(result));
   } catch (error) {
     if (error.code === "ENOSPC" || error.code === "EDQUOT") {

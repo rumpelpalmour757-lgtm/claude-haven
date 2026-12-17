@@ -204,6 +204,8 @@ type browserProfileView struct {
 	ActiveURL   string   `json:"active_url,omitempty"`
 	CookieCount int      `json:"cookie_count,omitempty"`
 	// See guestProfileRuntime for the meaning of these three fields.
+	RuntimeTimezone           string                      `json:"runtime_timezone,omitempty"`
+	RuntimeLanguage           string                      `json:"runtime_language,omitempty"`
 	CookieSaveError           string                      `json:"cookie_save_error,omitempty"`
 	SessionOverrideError      string                      `json:"session_override_error,omitempty"`
 	NavigationError           string                      `json:"navigation_error,omitempty"`

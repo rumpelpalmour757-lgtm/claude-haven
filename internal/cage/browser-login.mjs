@@ -186,6 +186,10 @@ export class LoginBrowser {
     const profileKey = key ? (route || "shared") + ":" + key : "";
     try {
       await this.finish(login);
+      // A different login id sharing this profileKey may still be finishing
+      // (saving cookies / disposing); opening now would load the stale jar
+      // and the late save would overwrite the new context's state.
+      if (profileKey) await this.finishChains?.get(profileKey);
       profile = !privateLogin && profileKey ? this.accountProfiles.get(profileKey) : undefined;
       if (!profile && (privateLogin || profileKey)) {
         if (route) {
@@ -216,7 +220,7 @@ export class LoginBrowser {
       const context = profile ? { browserContextId: profile.browserContextId } : {};
       stage = "create-target";
       const { targetId } = await this.cdp("Target.createTarget", { ...context, url: "about:blank", newWindow: true }, undefined, this.commandTimeout);
-      if (!targetId || typeof targetId !== "string" || this.targets.has(targetId) || this.destroyedIds.has(targetId)) throw new Error("duplicate target");
+      if (!targetId || typeof targetId !== "string" || targetId === profile?.browserContextId || this.targets.has(targetId) || this.destroyedIds.has(targetId)) throw new Error("duplicate target");
       this.ownership.claim(targetId, "login:" + (profileKey || login));
       // Keep the original request only in this live browser session. The host
       // receives a button state and never receives the OAuth query string.
@@ -338,7 +342,7 @@ export class LoginBrowser {
       this.finishingContexts.set(profile.browserContextId, cur);
       this.capFinishingContexts(profile.browserContextId);
     }
-    if (dispose) this.accountProfiles.delete(entry.profileKey);
+    if (dispose && this.accountProfiles.get(entry.profileKey) === profile) this.accountProfiles.delete(entry.profileKey);
     for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }
     let saveError = null;
     try {

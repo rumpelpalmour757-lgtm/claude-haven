@@ -1600,3 +1600,33 @@ test("wave17: failed fresh reopen keeps prior cookie save warning", async () => 
     assert.equal(browser.cookieSaveErrors.get(PROFILE_A), "登录状态保存失败（旧警告）");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave18: persist retry is bounded with backoff, error retained", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave18-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    let getCookies = 0;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Storage.getCookies") getCookies++;
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, persistThrottleMs: 10 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/", "https://b.example/", "https://c.example/"] }, activate);
+    const tabs = [...liveTargets.keys()];
+    await browser.targetClosed(tabs[0]);
+    faults.malformedGetCookies = true;
+    getCookies = 0;
+    await browser.targetClosed(tabs[1]); // trailing persist will fail + retry
+    await new Promise((r) => setTimeout(r, 800));
+    const entry = browser.profiles.get(PROFILE_A);
+    assert.ok(entry.cookieSaveError, "error retained after cap");
+    assert.equal(entry.persistTimer, null, "no retry timer left after cap");
+    assert.ok(getCookies <= 8, `bounded attempts, got ${getCookies}`);
+    const settled = getCookies;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(getCookies, settled, "no further retries after cap");
+    faults.malformedGetCookies = false;
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

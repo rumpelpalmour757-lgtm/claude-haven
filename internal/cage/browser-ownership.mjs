@@ -15,7 +15,10 @@ export class OwnershipRegistry {
     if (!id || typeof id !== "string") throw new Error("duplicate browser context");
     const existing = this.claims.get(id);
     if (existing) {
-      if (existing.owner === owner) return { id, owner, generation: existing.generation };
+      // Same owner but different kind means a duplicate id was handed back
+      // as both context and target; treating it as idempotent corrupts
+      // release order (context tombstoned while target still live).
+      if (existing.owner === owner && existing.kind === kind) return { id, owner, generation: existing.generation };
       const error = new Error("duplicate browser context");
       error.code = "ownership_conflict";
       throw error;

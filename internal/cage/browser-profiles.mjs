@@ -572,6 +572,7 @@ export class ProfileBrowser {
               // the stale warning sticks even after a successful replay.
               existing.overrideErrors.delete(targetId);
               existing.navigationErrors.delete(targetId);
+              existing.navigationUrls?.delete(targetId);
               this.dropReplaySession(existing, targetId);
               this.rememberDestroyed(targetId);
               existing.navTokens?.delete(targetId);
@@ -591,6 +592,7 @@ export class ProfileBrowser {
               existing.targets.delete(targetId);
               existing.overrideErrors.delete(targetId);
               existing.navigationErrors.delete(targetId);
+              existing.navigationUrls?.delete(targetId);
               existing.navTokens?.delete(targetId);
               this.dropReplaySession(existing, targetId);
               this.ownership.releaseId(targetId, "profile:" + existing.id);
@@ -640,6 +642,7 @@ export class ProfileBrowser {
               } catch { continue; }
             }
             existing.navigationErrors.delete(targetId);
+            existing.navigationUrls?.delete(targetId);
             await this.navigate(url, tabSession, existing, targetId);
           }
         }
@@ -927,7 +930,7 @@ export class ProfileBrowser {
         (late) => {
           if (late?.errorText) record(String(late.errorText).slice(0, 120));
           else if (typeof late?.frameId !== "string" || !late.frameId) record("");
-          else if (entry.navTokens?.get(targetId) === navToken) entry.navigationErrors.delete(targetId);
+          else if (entry.navTokens?.get(targetId) === navToken) { entry.navigationErrors.delete(targetId); entry.navigationUrls?.delete(targetId); }
         },
         (error) => {
           console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
@@ -940,6 +943,7 @@ export class ProfileBrowser {
       record("");
     } else if (entry.navTokens?.get(targetId) === navToken) {
       entry.navigationErrors.delete(targetId);
+      entry.navigationUrls?.delete(targetId);
     }
   }
 
@@ -982,8 +986,13 @@ export class ProfileBrowser {
     }
   }
 
-  schedulePersistRetry(entry, generation, delay) {
+  schedulePersistRetry(entry, generation, delay, attempt = 0) {
     if (entry.persistTimer) return;
+    // Bounded retries with backoff: a persistent failure (ENOSPC, malformed
+    // getCookies) previously retried every throttle interval forever,
+    // hammering a full disk and the profile queue. The save error stays
+    // recorded after the cap; close/reopen still attempts a fresh persist.
+    if (attempt >= 5) return;
     entry.persistTimer = setTimeout(() => {
       entry.persistTimer = null;
       void this.enqueue(entry.id, async () => {
@@ -991,7 +1000,8 @@ export class ProfileBrowser {
         entry.lastPersistAt = Date.now();
         await this.persistCookies(entry).catch(() => {
           entry.lastPersistAt = 0;
-          this.schedulePersistRetry(entry, generation, this.persistThrottleMs);
+          const backoff = Math.min(30000, this.persistThrottleMs * 2 ** attempt);
+          this.schedulePersistRetry(entry, generation, backoff, attempt + 1);
         });
       }, { force: true }).catch(() => {});
     }, delay);
@@ -1015,6 +1025,7 @@ export class ProfileBrowser {
       entry.targets.delete(targetId);
       entry.overrideErrors.delete(targetId);
       entry.navigationErrors.delete(targetId);
+      entry.navigationUrls?.delete(targetId);
       entry.replaySessions?.delete(targetId);
       entry.navTokens?.delete(targetId);
       this.ownership.releaseId(targetId, "profile:" + entry.id);
@@ -1141,6 +1152,7 @@ export class ProfileBrowser {
     entry.targets.clear();
     entry.overrideErrors.clear();
     entry.navigationErrors.clear();
+    entry.navigationUrls?.clear();
     entry.replaySessions?.clear();
     entry.navTokens?.clear();
     entry.proxy?.close();

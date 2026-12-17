@@ -306,6 +306,11 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			view.ActiveTabID = rt.ActiveTabID
 			view.ActiveURL = rt.ActiveURL
 			view.CookieCount = rt.CookieCount
+			// Actual guest-applied region, which may lag the configured
+			// timezone/language until the profile is reopened; without
+			// this the list reported the new config as already in effect.
+			view.RuntimeTimezone = rt.Timezone
+			view.RuntimeLanguage = rt.Language
 			view.CookieSaveError = rt.CookieSaveError
 			view.SessionOverrideError = rt.SessionOverrideError
 			view.NavigationError = rt.NavigationError
