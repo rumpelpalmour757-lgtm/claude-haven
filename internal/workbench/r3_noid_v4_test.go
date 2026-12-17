@@ -99,7 +99,10 @@ func TestNoidV4CrossModuleWithdrawSeeds(t *testing.T) {
 // deleting the account does not release the pin, how the owner recovers
 // (log in again or re-add it), and that other accounts use their own
 // environment in 「独立账号环境」. That includes the identity refusal and the
-// unbound default Desktop's failed check.
+// unbound default Desktop's failed check. Since coordinator ruling 13.2 the
+// deletion text is given only when the owner's card is gone, so each refusal
+// here is produced after the owner's card was deleted; with the card present
+// see TestNoidV7RefusalPinHintFollowsOwnerCard.
 func TestNoidV4PinHintInEveryRefusal(t *testing.T) {
 	expect := func(t *testing.T, label, msg string) {
 		t.Helper()
@@ -124,12 +127,32 @@ func TestNoidV4PinHintInEveryRefusal(t *testing.T) {
 		}
 		expect(t, "errEnvironmentIdentity", err.Error())
 	})
-	expect(t, "errEnvironmentOwnerLogin", errEnvironmentOwnerLogin.Error())
-	expect(t, "errEnvironmentOwnerCheck", errEnvironmentOwnerCheck.Error())
+	t.Run("errEnvironmentOwnerLogin and errEnvironmentOwnerCheck after the owner's card was deleted", func(t *testing.T) {
+		home := noidHome(t)
+		s, account, probe := noidEnvironment(t, home, "b", noidOwnerB)
+		if _, err := s.deleteClaudeAccount(t.Context(), account.ID); err != nil {
+			t.Fatal(err)
+		}
+		probe.set(noidOwnerA, false)
+		_, err := s.pinnedLaunch(claudeSelection{})
+		if !errors.Is(err, errEnvironmentOwnerLogin) {
+			t.Fatalf("not an owner-login refusal: %v", err)
+		}
+		expect(t, "errEnvironmentOwnerLogin", err.Error())
+		probe.set(claudeGuestSnapshot{}, true)
+		_, err = s.pinnedLaunch(claudeSelection{})
+		if !errors.Is(err, errEnvironmentOwnerCheck) {
+			t.Fatalf("not an owner-check refusal: %v", err)
+		}
+		expect(t, "errEnvironmentOwnerCheck", err.Error())
+	})
 	expect(t, "refused panel login", environmentLoginRefused{}.Error())
 	t.Run("unbound default Desktop, check fails", func(t *testing.T) {
 		home := noidHome(t)
-		s, _, probe := noidEnvironment(t, home, "b", noidOwnerB)
+		s, account, probe := noidEnvironment(t, home, "b", noidOwnerB)
+		if _, err := s.deleteClaudeAccount(t.Context(), account.ID); err != nil {
+			t.Fatal(err)
+		}
 		probe.set(claudeGuestSnapshot{}, true)
 		_, err := s.defaultDesktopScope(t.Context())
 		if err == nil {

@@ -5,7 +5,6 @@ package workbench
 // nothing signs in and no VM runs.
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -98,7 +97,9 @@ func TestNoidV5NewerWithdrawalDuringReReadSealsSession(t *testing.T) {
 
 // Independent review of a114635, minor 1: the stop notice of a login the
 // session started itself (owner path) is a pinned-environment refusal too
-// and carries the recovery hint of ruling 5.
+// and carries the recovery hint of ruling 5. The owner's card exists here,
+// so the hint does not talk about a deleted account (coordinator ruling
+// 13.2, noidV7PinHint).
 func TestNoidV5OwnerPathStopNoticeHasPinHint(t *testing.T) {
 	for _, kind := range r3Kinds {
 		t.Run(kind, func(t *testing.T) {
@@ -110,11 +111,7 @@ func TestNoidV5OwnerPathStopNoticeHasPinHint(t *testing.T) {
 			if !closed {
 				t.Fatal("precondition: the foreign login was not stopped")
 			}
-			for _, part := range []string{"删除账号不会解除", "重新登录原账号", "重新加入", "独立账号环境"} {
-				if !strings.Contains(notice, part) {
-					t.Errorf("the stop notice does not say %q: %q", part, notice)
-				}
-			}
+			noidV7PinHint(t, "stop notice", notice, false)
 		})
 	}
 }

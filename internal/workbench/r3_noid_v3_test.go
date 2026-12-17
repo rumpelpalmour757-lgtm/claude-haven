@@ -134,7 +134,9 @@ func TestNoidV3CCSFollowsThePin(t *testing.T) {
 		if !strings.Contains(err.Error(), "CCS") {
 			t.Errorf("the refusal does not name CCS: %q", err)
 		}
-		noidV3SaysHowPinIsReleased(t, "CCS", err.Error())
+		// The owner's card exists: the pin hint without the deletion text
+		// (coordinator ruling 13.2).
+		noidV7PinHint(t, "CCS", err.Error(), false)
 	})
 	t.Run("unpinned", func(t *testing.T) {
 		noidHome(t)
@@ -192,7 +194,9 @@ func TestNoidV3RefusalsStateTheReason(t *testing.T) {
 		if errors.Is(err, errNoClaudeAllocation) || !errors.Is(err, errEnvironmentOwnerLogin) {
 			t.Errorf("the refusal does not say that another identity holds this environment's login: %q", err)
 		}
-		noidV3SaysHowPinIsReleased(t, "new task", err.Error())
+		// The owner's card exists: the pin hint without the deletion text
+		// (coordinator ruling 13.2).
+		noidV7PinHint(t, "new task", err.Error(), false)
 	})
 	t.Run("account browser for an account of another environment", func(t *testing.T) {
 		home := noidHome(t)
@@ -209,8 +213,23 @@ func TestNoidV3RefusalsStateTheReason(t *testing.T) {
 		}
 	})
 	t.Run("recovery hints", func(t *testing.T) {
-		noidV3SaysHowPinIsReleased(t, "owner login", errEnvironmentOwnerLogin.Error())
-		noidV3SaysHowPinIsReleased(t, "owner check", errEnvironmentOwnerCheck.Error())
+		// Coordinator ruling 13.2: the refusals name the deletion when the
+		// owner's card is gone, as here.
+		e := newNoidV3Env(t)
+		e.set("default", noidOwnerA)
+		_, err := e.s.pinnedLaunch(claudeSelection{})
+		if !errors.Is(err, errEnvironmentOwnerLogin) {
+			t.Fatalf("not an owner-login refusal: %v", err)
+		}
+		noidV3SaysHowPinIsReleased(t, "owner login", err.Error())
+		e.s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
+			return claudeGuestSnapshot{}, errors.New("r3 stand-in: the guest did not answer")
+		}
+		_, err = e.s.pinnedLaunch(claudeSelection{})
+		if !errors.Is(err, errEnvironmentOwnerCheck) {
+			t.Fatalf("not an owner-check refusal: %v", err)
+		}
+		noidV3SaysHowPinIsReleased(t, "owner check", err.Error())
 	})
 }
 

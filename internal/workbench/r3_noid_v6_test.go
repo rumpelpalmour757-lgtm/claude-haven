@@ -12,18 +12,19 @@ import (
 
 // The stop notice of a session that ran while another identity held its
 // login directory (the check did not start that login): the base 7d2526c
-// message, plus the pinned-environment hint (ruling 10.1).
+// message, plus the pinned-environment hint (ruling 10.1). The owner's card
+// exists here, so the hint does not talk about a deleted account
+// (coordinator ruling 13.2, noidV7PinHint).
 func noidV6ExpectForeignStop(t *testing.T, tab *terminalSession) {
 	t.Helper()
 	closed, notice := r3TabNotice(tab)
 	if !closed {
 		t.Fatalf("the session that ran while another identity held its login directory was not stopped (notice %q)", notice)
 	}
-	for _, part := range []string{"这个账号的登录已在其他终端更改。原会话已停止", "删除账号不会解除", "独立账号环境"} {
-		if !strings.Contains(notice, part) {
-			t.Errorf("the stop notice does not say %q: %q", part, notice)
-		}
+	if !strings.Contains(notice, "这个账号的登录已在其他终端更改。原会话已停止") {
+		t.Errorf("the stop notice does not say %q: %q", "这个账号的登录已在其他终端更改。原会话已停止", notice)
 	}
+	noidV7PinHint(t, "stop notice", notice, false)
 	if err := tab.enqueueInput(t.Context(), "r3 input\r"); err == nil {
 		t.Error("the stopped session still accepts input")
 	}
