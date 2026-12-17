@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -52,37 +53,61 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 	return result, true
 }
 
-func stripQueryParam(raw, key string) string {
-	q := strings.Index(raw, "?")
-	if q < 0 {
-		if i := strings.Index(raw, "#"); i >= 0 {
-			stripped := stripQueryParam(raw[:i]+"?"+raw[i+1:], key)
-			return strings.Replace(stripped, "?", "#", 1)
+func sensitiveParamName(name string) bool {
+	decoded := name
+	for i := 0; i < 2; i++ {
+		if u, err := url.QueryUnescape(decoded); err == nil {
+			decoded = u
+		} else {
+			break
 		}
-		return raw
 	}
-	base, rest := raw[:q], raw[q+1:]
-	frag := ""
-	if i := strings.Index(rest, "#"); i >= 0 { frag, rest = rest[i:], rest[:i] }
-	parts := []string{}
-	for _, part := range strings.Split(rest, "&") {
-		name := part
-		if i := strings.Index(part, "="); i >= 0 { name = part[:i] }
-		if strings.EqualFold(name, key) { continue }
-		if part != "" { parts = append(parts, part) }
-	}
-	if len(frag) > 1 {
-		fparts := []string{}
-		for _, part := range strings.Split(frag[1:], "&") {
-			name := part
-			if i := strings.Index(part, "="); i >= 0 { name = part[:i] }
-			if strings.EqualFold(name, key) { continue }
-			if part != "" { fparts = append(fparts, part) }
+	decoded = strings.ToLower(decoded)
+	for _, frag := range []string{"password", "secret", "token", "auth", "session", "code", "state", "api_key", "apikey", "pwd"} {
+		if strings.Contains(decoded, frag) {
+			return true
 		}
-		if len(fparts) == 0 { frag = "" } else { frag = "#" + strings.Join(fparts, "&") }
 	}
-	if len(parts) == 0 { return base + frag }
-	return base + "?" + strings.Join(parts, "&") + frag
+	return decoded == "key"
+}
+
+func stripSensitiveParams(raw string) string {
+	stripPart := func(part string) string {
+		if part == "" {
+			return ""
+		}
+		q := strings.Index(part, "?")
+		prefix, rest := "", part
+		if q >= 0 {
+			prefix, rest = part[:q+1], part[q+1:]
+		}
+		kept := []string{}
+		for _, kv := range strings.Split(rest, "&") {
+			name := kv
+			if i := strings.Index(kv, "="); i >= 0 {
+				name = kv[:i]
+			}
+			if kv != "" && !sensitiveParamName(name) {
+				kept = append(kept, kv)
+			}
+		}
+		if len(kept) == 0 {
+			return strings.TrimSuffix(prefix, "?")
+		}
+		return prefix + strings.Join(kept, "&")
+	}
+	base, frag := raw, ""
+	if i := strings.Index(raw, "#"); i >= 0 {
+		base, frag = raw[:i], raw[i+1:]
+	}
+	base = stripPart(base)
+	if frag != "" {
+		frag = stripPart(frag)
+		if frag != "" {
+			return base + "#" + frag
+		}
+	}
+	return base
 }
 
 func sanitizeGuestRuntime(item *guestProfileRuntime) {
@@ -93,47 +118,92 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	if len(item.ActiveURL) > 4096 || (item.ActiveURL != "" && !(strings.HasPrefix(item.ActiveURL, "https://") || strings.HasPrefix(item.ActiveURL, "http://") || strings.HasPrefix(item.ActiveURL, "about:"))) {
 		item.ActiveURL = ""
 	}
-	if item.CookieCount < 0 { item.CookieCount = 0 }
-	if item.DroppedPartitionedCookies < 0 { item.DroppedPartitionedCookies = 0 }
-	if item.TabCount < 0 { item.TabCount = 0 }
-	if item.CookieCount > 100000 { item.CookieCount = 100000 }
-	if item.DroppedPartitionedCookies > 100000 { item.DroppedPartitionedCookies = 100000 }
-	for _, f := range []*string{&item.CookieSaveError, &item.SessionOverrideError, &item.NavigationError, &item.DownloadsReason} {
-		if len(*f) > 1024 { *f = (*f)[:1024] }
+	if item.CookieCount < 0 {
+		item.CookieCount = 0
 	}
-	if len(item.CookieSaveErrorCode) > 64 { item.CookieSaveErrorCode = item.CookieSaveErrorCode[:64] }
-	if item.RouteID != "" && item.RouteID != item.ID { item.RouteID = "" }
+	if item.DroppedPartitionedCookies < 0 {
+		item.DroppedPartitionedCookies = 0
+	}
+	if item.TabCount < 0 {
+		item.TabCount = 0
+	}
+	if item.CookieCount > 100000 {
+		item.CookieCount = 100000
+	}
+	if item.DroppedPartitionedCookies > 100000 {
+		item.DroppedPartitionedCookies = 100000
+	}
+	for _, f := range []*string{&item.CookieSaveError, &item.SessionOverrideError, &item.NavigationError, &item.DownloadsReason} {
+		if len(*f) > 1024 {
+			*f = (*f)[:1024]
+		}
+	}
+	if len(item.CookieSaveErrorCode) > 64 {
+		item.CookieSaveErrorCode = item.CookieSaveErrorCode[:64]
+	}
+	if item.RouteID != "" && item.RouteID != item.ID {
+		item.RouteID = ""
+	}
 	// >256 tabs must not poison the whole table: clamp display list.
 	if item.TabIDs != nil {
-		seen := map[string]bool{}; cleaned := item.TabIDs[:0]
-		for _, tabID := range item.TabIDs { if tabID != "" && len(tabID) <= 256 && !seen[tabID] { seen[tabID] = true; cleaned = append(cleaned, tabID) } }
+		seen := map[string]bool{}
+		cleaned := item.TabIDs[:0]
+		for _, tabID := range item.TabIDs {
+			if tabID != "" && len(tabID) <= 256 && !seen[tabID] {
+				seen[tabID] = true
+				cleaned = append(cleaned, tabID)
+			}
+		}
 		item.TabIDs = cleaned
 	}
-	if len(item.TabIDs) > 256 { item.TabIDs = item.TabIDs[:256] }
+	if len(item.TabIDs) > 256 {
+		item.TabIDs = item.TabIDs[:256]
+	}
 	if item.TabIDs != nil && item.TabCount != len(item.TabIDs) {
 		// Display list is authoritative for clamping; a mismatched count
 		// must not poison the whole table.
 		item.TabCount = len(item.TabIDs)
 	}
-	if item.TabCount > 256 { item.TabCount = 256 }
+	if item.TabCount > 256 {
+		item.TabCount = 256
+	}
 	if item.ActiveTabID != "" && item.TabIDs != nil {
 		found := false
-		for _, id := range item.TabIDs { if id == item.ActiveTabID { found = true } }
-		if !found { item.ActiveTabID = "" }
+		for _, id := range item.TabIDs {
+			if id == item.ActiveTabID {
+				found = true
+			}
+		}
+		if !found {
+			item.ActiveTabID = ""
+		}
+	}
+	if item.TabIDs == nil {
+		if item.Running && item.TabCount == 0 {
+			item.TabCount = 1
+		}
+		if !item.Running {
+			item.TabCount = 0
+		}
+	}
+	if len(item.ActiveTabID) > 256 {
+		item.ActiveTabID = ""
 	}
 	if item.ActiveURL != "" {
 		if i := strings.Index(item.ActiveURL, "://"); i >= 0 {
 			rest := item.ActiveURL[i+3:]
-			if at := strings.Index(rest, "@"); at >= 0 && (strings.Index(rest, "/") < 0 || at < strings.Index(rest, "/")) {
+			if at := strings.LastIndex(rest, "@"); at >= 0 && (strings.Index(rest, "/") < 0 || at < strings.Index(rest, "/")) {
 				item.ActiveURL = item.ActiveURL[:i+3] + rest[at+1:]
 			}
 		}
-		for _, key := range []string{"password", "secret", "key", "auth", "pwd", "code", "state", "token", "access_token", "id_token", "refresh_token", "auth_code", "session_token", "oauth_token", "authorization_code", "api_key", "accessToken", "session_id"} {
-			item.ActiveURL = stripQueryParam(item.ActiveURL, key)
-		}
+		item.ActiveURL = stripSensitiveParams(item.ActiveURL)
 	}
-	if len(item.Timezone) > 64 { item.Timezone = "" }
-	if len(item.Language) > 64 { item.Language = "" }
+	if len(item.Timezone) > 64 {
+		item.Timezone = ""
+	}
+	if len(item.Language) > 64 {
+		item.Language = ""
+	}
 }
 
 func validGuestRuntime(item guestProfileRuntime, requireDownloads bool) bool {
@@ -436,7 +506,7 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p.ProxyNodeID != "" {
-			s.stopAccountNetworkLink(id)
+			s.stopAccountNetworkLinkKind(id, "profile")
 		}
 	}
 	name, err := normalizeProfileName(in.Name, p.Number)
@@ -600,10 +670,15 @@ func validGuestOK(data []byte) bool {
 // compensateFailedProfileOpen closes a guest window that may have opened
 // despite a host-side error/validation failure, so it cannot keep running
 // without its egress link. Only for profiles not running before the attempt.
-func (s *Server) compensateFailedProfileOpen(r *http.Request, token, id string, wasRunning bool) {
-	if wasRunning { return }
+func (s *Server) compensateFailedProfileOpen(r *http.Request, token, id string, wasRunning bool, routeID string) {
+	// No dedicated egress: closing a possibly-live window protects nothing.
+	if wasRunning || routeID == "" {
+		return
+	}
 	payload, _ := json.Marshal(map[string]string{"id": id})
-	_, _ = s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+	defer cancel()
+	_, _ = s.guestAPI(ctx, token, http.MethodPost, "/profile-close", payload)
 }
 
 func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
@@ -636,13 +711,20 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	p := store.Profiles[idx]
 
+	if p.ExitPolicy != nil {
+		effective, effErr := s.effectiveExitPolicy(p)
+		if effErr != nil || p.ExitPolicy.Normalized() != effective.Normalized() {
+			http.Error(w, "档案出口策略与节点/全局出口策略不一致，已拒绝打开以免静默走错出口；请先在代理设置中把节点策略改成与档案一致，或清除档案出口策略", http.StatusConflict)
+			return
+		}
+	}
 	routeID := ""
 	// Remember whether this profile was already running (or already had a
 	// network link) before this open attempt: a failed re-open must not
 	// tear down the dedicated egress of a profile that is still running.
 	wasRunning := false
 	hadNetworkLink := false
-	if p.ProxyNodeID != "" {
+	{
 		runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
 		// Query failure must not read as "not running": conservatively
 		// assume it may be running so a failed re-open never tears down
@@ -655,7 +737,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "当前环境版本不支持多环境独立出口，请先更新客机组件", http.StatusNotImplemented)
 			return
 		}
-		if err := s.ensureAccountNetwork(r.Context(), p.ID, p.ProxyNodeID); err != nil {
+		if err := s.ensureAccountNetworkKind(r.Context(), p.ID, p.ProxyNodeID, "profile"); err != nil {
 			requestError(w, err)
 			return
 		}
@@ -693,9 +775,9 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	defer releaseTabOpen()
 	rawRuntime, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-open", reqBody)
 	if err != nil {
-		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning)
+		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
 		if routeID != "" && !wasRunning && !hadNetworkLink {
-			s.stopAccountNetworkLink(p.ID)
+			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, err)
 		return
@@ -706,10 +788,13 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		TabID  string `json:"tab_id,omitempty"`
 		Reused bool   `json:"reused,omitempty"`
 	}
-	if json.Unmarshal(rawRuntime, &openRuntime) != nil || openRuntime.ID != id || !openRuntime.Running || openRuntime.TabID == "" || len(openRuntime.TabID) > 256 || openRuntime.RouteID != routeID || !func() bool { sanitizeGuestRuntime(&openRuntime.guestProfileRuntime); return validGuestRuntime(openRuntime.guestProfileRuntime, true) }() {
-		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning)
+	if json.Unmarshal(rawRuntime, &openRuntime) != nil || openRuntime.ID != id || !openRuntime.Running || openRuntime.TabID == "" || len(openRuntime.TabID) > 256 || openRuntime.RouteID != routeID || !func() bool {
+		sanitizeGuestRuntime(&openRuntime.guestProfileRuntime)
+		return validGuestRuntime(openRuntime.guestProfileRuntime, true)
+	}() {
+		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
 		if routeID != "" && !wasRunning && !hadNetworkLink {
-			s.stopAccountNetworkLink(p.ID)
+			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, errors.New("客机返回的浏览器档案状态无效，请重试"))
 		return
@@ -753,7 +838,9 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	payload, _ := json.Marshal(map[string]string{"id": id})
 	data, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload)
 	if err != nil {
-		if strings.Contains(err.Error(), "已关闭") { s.stopAccountNetworkLink(id) }
+		if strings.Contains(err.Error(), "已关闭") {
+			s.stopAccountNetworkLinkKind(id, "profile")
+		}
 		requestError(w, err)
 		return
 	}
@@ -761,7 +848,7 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		requestError(w, errors.New("客机返回的浏览器档案关闭结果无效，请重试"))
 		return
 	}
-	s.stopAccountNetworkLink(id)
+	s.stopAccountNetworkLinkKind(id, "profile")
 	jsonReply(w, map[string]any{"ok": true, "id": id})
 }
 
@@ -848,7 +935,7 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		requestError(w, errors.New("客机返回的浏览器档案轮换结果无效，请重试"))
 		return
 	}
-	s.stopAccountNetworkLink(id)
+	s.stopAccountNetworkLinkKind(id, "profile")
 
 	p.Fingerprint = nextFP
 	p.RotationCount++
@@ -895,7 +982,7 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		requestError(w, errors.New("客机返回的浏览器档案删除结果无效，请重试"))
 		return
 	}
-	s.stopAccountNetworkLink(id)
+	s.stopAccountNetworkLinkKind(id, "profile")
 
 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
 	if err := s.saveBrowserProfiles(store); err != nil {

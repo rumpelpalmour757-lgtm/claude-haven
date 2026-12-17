@@ -15,7 +15,7 @@ export class PrivateBrowser {
 
   tab(raw) {
     const mine = this.context && raw.browserContextId === this.context;
-    const adopted = mine && raw.targetId ? this.ownership.adopt(raw.targetId, "private") : null;
+    const adopted = mine && raw.targetId ? this.ownership.adopt(raw.targetId, "private", { stealFrom: ["agent:normal"] }) : null;
     if (adopted) this.targetIds.add(raw.targetId);
     return { ...raw, incognito: Boolean(raw.incognito || adopted) };
   }
@@ -56,6 +56,7 @@ export class PrivateBrowser {
   async prune() {
     if (!this.context) return;
     const context = this.context;
+    const trackedBefore = new Set(this.targetIds);
     let targetInfos;
     try { ({ targetInfos } = await this.cdp("Target.getTargets")); }
     catch {
@@ -70,8 +71,8 @@ export class PrivateBrowser {
       return;
     }
     const livePrivate = new Set(targetInfos.filter(tab => tab.browserContextId === context).map(tab => tab.targetId));
-    for (const id of [...this.targetIds]) if (!livePrivate.has(id)) { this.ownership.releaseId(id, "private"); this.targetIds.delete(id); }
-    if (livePrivate.size) { this.disposeFailures = 0; return; }
+    for (const id of trackedBefore) if (!livePrivate.has(id)) { this.ownership.releaseId(id, "private"); this.targetIds.delete(id); }
+    if (livePrivate.size || this.targetIds.size) { this.disposeFailures = 0; return; }
     try {
       await this.cdp("Target.disposeBrowserContext", { browserContextId: context });
       if (this.context === context) { this.ownership.release(this.contextToken); this.context = ""; this.contextToken = null; }

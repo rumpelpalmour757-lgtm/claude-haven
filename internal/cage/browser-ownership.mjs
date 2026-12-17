@@ -34,7 +34,13 @@ export class OwnershipRegistry {
   // idempotent, foreign/tombstoned ids are vetoed (returns null).
   adopt(id, owner, options = {}) {
     if (!id || typeof id !== "string") return null;
-    try { return this.claim(id, owner, options); } catch { return null; }
+    const { stealFrom = [], ...claimOptions } = options;
+    const existing = this.claims.get(id);
+    if (existing && existing.owner !== owner && stealFrom.includes(existing.owner) && !this.tombstones.has(id)) {
+      this.claims.delete(id);
+      try { return this.claim(id, owner, claimOptions); } catch { this.claims.set(id, existing); return null; }
+    }
+    try { return this.claim(id, owner, claimOptions); } catch { return null; }
   }
 
   ownerOf(id) { return this.claims.get(id)?.owner; }

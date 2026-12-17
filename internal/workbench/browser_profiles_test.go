@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -227,5 +228,39 @@ func TestCreateUpdateBrowserProfileRejectsInvalidExitPolicy(t *testing.T) {
 	store, err = s.loadBrowserProfiles()
 	if err != nil || store.Profiles[0].ExitPolicy == nil || store.Profiles[0].ExitPolicy.CountryCode != "US" {
 		t.Fatalf("valid policy not stored normalized: %+v err=%v", store.Profiles[0].ExitPolicy, err)
+	}
+}
+
+func TestWave13SanitizeGuestRuntimeSecrets(t *testing.T) {
+	for _, raw := range []string{
+		"https://example.com/cb?x=1#/callback?code=SECRET2",
+		"https://user@pass:SECRET3@example.com/",
+		"https://example.com/?%63ode=SECRET4",
+		"https://example.com/?client_secret=SECRET5&auth_token=SECRET6&session=SECRET7&x=1",
+	} {
+		item := guestProfileRuntime{ID: "0123456789abcdef01234567", Running: true, TabCount: -5, ActiveURL: raw}
+		sanitizeGuestRuntime(&item)
+		if strings.Contains(item.ActiveURL, "SECRET") {
+			t.Fatalf("secret leaked: %s -> %s", raw, item.ActiveURL)
+		}
+		if !validGuestRuntime(item, false) {
+			t.Fatalf("sanitized runtime invalid: %+v", item)
+		}
+	}
+}
+
+func TestWave13StopLinkOwnerKind(t *testing.T) {
+	s := &Server{}
+	cancelled := false
+	s.accountNetworks.links = map[string]*accountNetworkLink{
+		"0123456789abcdef01234567": {owner: "account", done: make(chan struct{}), cancel: func() { cancelled = true }},
+	}
+	s.stopAccountNetworkLinkKind("0123456789abcdef01234567", "profile")
+	if cancelled || s.accountNetworks.links["0123456789abcdef01234567"] == nil {
+		t.Fatal("profile stop tore down account link")
+	}
+	s.stopAccountNetworkLinkKind("0123456789abcdef01234567", "account")
+	if !cancelled {
+		t.Fatal("account stop did not cancel own link")
 	}
 }

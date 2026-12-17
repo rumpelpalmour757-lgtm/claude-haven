@@ -148,6 +148,7 @@ function rememberAgentDestroyed(id) {
   while (agentDestroyedIds.size > 512) agentDestroyedIds.delete(agentDestroyedIds.keys().next().value);
 }
 function forgetTarget(targetId, { notify = true } = {}) {
+  ownership.releaseId(targetId, "agent:normal");
   rememberAgentDestroyed(targetId);
   auditExclusions.delete(targetId);
   deferredTargetInfo.delete(targetId);
@@ -228,12 +229,13 @@ async function clipboardSource() {
   if (!browserContextId || typeof browserContextId !== "string") throw new Error("duplicate browser context");
   ownership.claim(browserContextId, "clipboard-source", { kind: "context", hidden: true });
   auditExclusions.add(browserContextId);
+  let claimedTargetId = "";
   try {
     const origin = "http://127.0.0.1:18500";
     await cdp("Browser.grantPermissions", { browserContextId, origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
     const { targetId } = await cdp("Target.createTarget", { browserContextId, url: origin, hidden: true, background: true });
     if (!targetId || typeof targetId !== "string") throw new Error("duplicate target");
-    ownership.claim(targetId, "clipboard-source", { hidden: true });
+    ownership.claim(targetId, "clipboard-source", { hidden: true }); claimedTargetId = targetId;
     const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true });
     for (let attempt = 0; attempt < 40; attempt++) {
       const ready = await cdp("Runtime.evaluate", { expression: "!!navigator.clipboard", returnByValue: true }, sessionId);
@@ -244,6 +246,7 @@ async function clipboardSource() {
   } catch (error) {
     // Only dispose/release what we claimed; a conflict means the id is
     // another owner's live context.
+    if (claimedTargetId) ownership.releaseId(claimedTargetId, "clipboard-source");
     if (ownership.isOwner(browserContextId, "clipboard-source")) {
       await cdp("Target.disposeBrowserContext", { browserContextId }).then(
         () => ownership.releaseId(browserContextId, "clipboard-source"), () => {});
@@ -291,6 +294,12 @@ function cdp(method, params = {}, sessionId, timeout = 4500) {
   });
 }
 
+function classifyTab(raw, previous) {
+  const tab = profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(raw, previous), previous)), previous);
+  if (tab.profileId || tab.login || tab.incognito || tab.routeScoped) return tab;
+  if (ownership.adopt(tab.targetId, "agent:normal")) return tab;
+  return null; // foreign-owned id: fail closed, never list/adopt it
+}
 function updateTargetInfo(t) {
   if (!t || typeof t.type !== "string" || !t.type || typeof t.targetId !== "string" || !t.targetId || typeof t.url !== "string") return;
   t = { ...t, title: typeof t.title === "string" ? t.title.slice(0, 512) : "", url: t.url.slice(0, 8192),
@@ -304,7 +313,9 @@ function updateTargetInfo(t) {
   if (!isBrowserTab(t)) { if (targets.has(t.targetId)) forgetTarget(t.targetId); return; }
   const fresh = !targets.has(t.targetId);
   const previous = targets.get(t.targetId);
-  targets.set(t.targetId, profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(t, previous), previous)), previous));
+  const classified = classifyTab(t, previous);
+  if (!classified) { if (targets.has(t.targetId)) forgetTarget(t.targetId, { notify: false }); return; }
+  targets.set(t.targetId, classified);
   if (isNativeNewTab(t.url)) void restoreHomepage(t.targetId).catch(error => console.error("Could not open homepage:", error.message));
   if (fresh && !openingTargets) void session(t.targetId).catch(() => {});
   if (t.targetId === activeId) rememberSelection();
@@ -402,6 +413,7 @@ chrome.stdio[4].on("data", (chunk) => {
     }
     if (event.method === "Target.targetDestroyed") {
       if (p.targetId === splitTarget) {
+        ownership.releaseId(p.targetId, "agent:split");
         splitTarget = null; splitSession = null;
         if (!shuttingDown) void internalCoalesce('split-repair', async () => {
           await cdp("Extensions.loadUnpacked", { path: splitDirectory });
@@ -520,7 +532,7 @@ async function splitController(repair = false) {
   if (repair) {
     const previous = splitTarget;
     splitTarget = null; splitSession = null;
-    if (previous) await cdp("Target.closeTarget", { targetId: previous }).catch(() => {});
+    if (previous) await cdp("Target.closeTarget", { targetId: previous }).then(() => ownership.releaseId(previous, "agent:split"), () => {});
   }
   if (splitSession) return splitSession;
   if (splitOpening) return splitOpening;
@@ -528,12 +540,13 @@ async function splitController(repair = false) {
     const { extensions } = await cdp("Extensions.getExtensions").catch(() => ({ extensions: [] }));
     if (repair || extensions.some(item => item.id === extensionId && !item.enabled)) {
       const { targetId } = await cdp("Target.createTarget", { url: extensionRepairURL, hidden: true, background: true });
+      ownership.claim(targetId, "agent:split-repair", { hidden: true });
       try {
         const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true });
         await cdp("Runtime.evaluate", { expression: `new Promise(resolve => document.readyState === 'complete' ? resolve() : addEventListener('load', resolve, {once:true}))`, awaitPromise: true }, sessionId);
         const result = await cdp("Runtime.evaluate", { expression: `chrome.management.setEnabled(${JSON.stringify(extensionId)}, true).then(() => true)`, awaitPromise: true, returnByValue: true, userGesture: true }, sessionId);
         if (result.exceptionDetails || result.result?.value !== true) throw new Error("浏览器组件未能恢复，请重启环境");
-      } finally { await cdp("Target.closeTarget", { targetId }).catch(() => {}); }
+      } finally { await cdp("Target.closeTarget", { targetId }).then(() => ownership.releaseId(targetId, "agent:split-repair"), () => {}); }
     }
     return openSplitController();
   })().finally(() => { splitOpening = null; });
@@ -542,6 +555,7 @@ async function splitController(repair = false) {
 
 async function openSplitController() {
   const { targetId } = await cdp("Target.createTarget", { url: splitURL, hidden: true, background: true });
+  ownership.claim(targetId, "agent:split", { hidden: true });
   splitTarget = targetId;
   try {
     const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true });
@@ -560,7 +574,7 @@ async function openSplitController() {
     return sessionId;
   } catch (error) {
     if (splitTarget === targetId) splitTarget = null;
-    await cdp("Target.closeTarget", { targetId }).catch(() => {});
+    await cdp("Target.closeTarget", { targetId }).then(() => ownership.releaseId(targetId, "agent:split"), () => {});
     throw error;
   }
 }
@@ -659,6 +673,8 @@ async function newTab(url = homeURL, incognito = false) {
       url: "about:blank",
       background: false,
     }, undefined, 12000);
+    if (!targetId || typeof targetId !== "string") throw new Error("duplicate target");
+    ownership.claim(targetId, "agent:normal");
     // The response and discovery event may arrive in either order.
     if (!targets.has(targetId))
       targets.set(targetId, { targetId, type: "page", url: "about:blank", title: "" });
@@ -758,7 +774,8 @@ async function tabState() {
     const normalized = { ...tab, title: typeof tab.title === "string" ? tab.title.slice(0, 512) : "", url: tab.url.slice(0, 8192),
       openerId: typeof tab.openerId === "string" ? tab.openerId : undefined,
       browserContextId: typeof tab.browserContextId === "string" ? tab.browserContextId : undefined };
-    targets.set(tab.targetId, profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(normalized, previous), previous)), previous));
+    const classified = classifyTab(normalized, previous);
+    if (classified) targets.set(tab.targetId, classified);
   }
   // Reconcile ghosts whose destroy notice was lost: only ids tracked
   // before the query, so tabs created during it are kept.
@@ -945,8 +962,9 @@ async function resizeDisplay(width, height, density) {
     }
   return result;
 }
-let mutations = Promise.resolve();
+const mutationLanes = new Map(); // lane -> {tail, pending}
 let mutationsPending = 0;
+let profileFocusSeq = 0;
 const internalChains = new Map();
 // Internal repair work (private prune, homepage restore, split repair)
 // must never be dropped by the user-traffic cap: coalesce per key on a
@@ -958,20 +976,26 @@ function internalCoalesce(key, fn) {
   entry.promise = (async () => {
     try {
       let result;
-      do { entry.dirty = false; result = await entry.fn(); } while (entry.dirty);
-      return result;
+      for (;;) {
+        entry.dirty = false;
+        try { result = await entry.fn(); }
+        catch (error) { if (!entry.dirty) throw error; continue; }
+        if (!entry.dirty) return result;
+      }
     } finally { if (internalChains.get(key) === entry) internalChains.delete(key); }
   })();
   internalChains.set(key, entry);
   return entry.promise;
 }
-function mutate(fn, maxWaitMs = 0, { dead } = {}) {
-  if (mutationsPending >= 64) {
+function mutate(fn, maxWaitMs = 0, { dead, lane = "global" } = {}) {
+  const laneState = mutationLanes.get(lane) || { tail: Promise.resolve(), pending: 0 };
+  if (mutationsPending >= 64 || laneState.pending >= 16) {
     const error = new Error("浏览器操作进行中，请稍后重试");
     error.code = "browser_busy";
     return Promise.reject(error);
   }
-  mutationsPending++;
+  mutationsPending++; laneState.pending++;
+  mutationLanes.set(lane, laneState);
   const enqueuedAt = Date.now();
   const run = async () => {
     try {
@@ -982,10 +1006,10 @@ function mutate(fn, maxWaitMs = 0, { dead } = {}) {
         throw error;
       }
       return await fn();
-    } finally { mutationsPending--; }
+    } finally { mutationsPending--; laneState.pending--; if (!laneState.pending && mutationLanes.get(lane) === laneState) mutationLanes.delete(lane); }
   };
-  const result = mutations.then(run, run);
-  mutations = result.catch(() => {});
+  const result = laneState.tail.then(run, run);
+  laneState.tail = result.catch(() => {});
   return result;
 }
 
@@ -1177,6 +1201,8 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const lightOps = ["/activate", "/navigate", "/reload", "/back", "/forward", "/insert-text", "/copy-context", "/ime"];
+    const profileLane = ["/profile-open", "/profile-close", "/profile-rotate", "/profile-delete"].includes(req.url) && /^[a-f0-9]{24}$/.test(input.id || "") ? "profile:" + input.id : "global";
+    const focusSeq = req.url === "/profile-open" ? ++profileFocusSeq : 0;
     const result = await mutate(async () => {
       if (req.url === "/vault") {
         try { return await vault.request(input); }
@@ -1210,7 +1236,7 @@ const server = http.createServer(async (req, res) => {
             if (!tab.reuse) {
               targets.set(tab.targetId, profileBrowser.tab(tab));
             }
-            if (tab.focus || tab.reuse) {
+            if ((tab.focus || tab.reuse) && focusSeq === profileFocusSeq) {
               await activate(tab.targetId, true);
             }
             return session(tab.targetId);
@@ -1397,7 +1423,7 @@ const server = http.createServer(async (req, res) => {
           throw new Error("Unknown browser action");
       }
       return { ok: true };
-    }, lightOps.includes(req.url) ? 4000 : 0, { dead: () => req.destroyed });
+    }, lightOps.includes(req.url) ? 4000 : 0, { dead: () => req.destroyed, lane: profileLane });
     res.end(JSON.stringify(result));
   } catch (error) {
     if (error.code === "ENOSPC" || error.code === "EDQUOT") {
@@ -1431,7 +1457,7 @@ server.listen(18500, "127.0.0.1");
   const { targetInfos } = await cdp("Target.getTargets");
   for (const t of targetInfos) {
     if (t.url.startsWith("devtools://")) inspectors.add(t.targetId);
-    if (isBrowserTab(t)) targets.set(t.targetId, t);
+    if (isBrowserTab(t)) { const classified = classifyTab(t); if (classified) targets.set(t.targetId, classified); }
   }
   await cdp("Browser.setDownloadBehavior", {
     behavior: "allowAndName",

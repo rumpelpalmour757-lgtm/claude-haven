@@ -55,7 +55,9 @@ async function readBrowserSettings(cdp, exclusions, expectedTimezone, device, ow
       } catch {
         // Keep a page whose close failed excluded until the browser exits.
       }
-    } else exclusions.delete(url);
+    } else if (!targetId) exclusions.delete(url);
+    // Claim conflict: a real settings page may exist under a lying id;
+    // keep it excluded so it cannot enter the tab strip / be adopted.
   }
 }
 

@@ -12,12 +12,15 @@ export const validFileName = (name) =>
   ![".", ".."].includes(name);
 
 export class UploadManager {
-  constructor({ directory, cdp, changed = () => {} }) {
+  constructor({ directory, cdp, changed = () => {}, retainedBatchCap = 32, retainedByteCap = 4 * 1024 * 1024 * 1024 }) {
     this.directory = directory;
     this.cdp = cdp;
     this.changed = changed;
     this.requests = new Map();
     this.retained = new Map();
+    this.retainedBatchCap = retainedBatchCap;
+    this.retainedByteCap = retainedByteCap;
+    this.retainedSeq = 0;
   }
 
   async opened(tabId, sessionId, event) {
@@ -87,7 +90,7 @@ export class UploadManager {
       await file.close();
       file = null;
       if (this.requests.get(id) !== request) throw new Error("上传已取消");
-      request.files.push(path);
+      request.files.push(path); request.bytes = (request.bytes || 0) + size;
       accepted = true;
       return { ok: true, name, size };
     } finally {
@@ -128,13 +131,30 @@ export class UploadManager {
       // Chromium File objects can read lazily. Retain bytes until the document
       // is replaced or the tab closes, rather than deleting during submission.
       const retained = this.retained.get(request.tabId) || [];
-      retained.push(id);
+      retained.push({ id, bytes: request.bytes || 0, seq: ++this.retainedSeq });
       this.retained.set(request.tabId, retained);
+      this.pruneRetained(id);
       this.changed();
       return { ok: true };
     } catch (error) {
       this.cancel(id);
       throw error;
+    }
+  }
+
+  pruneRetained(keepId) {
+    const all = [];
+    for (const [tabId, list] of this.retained) for (const e of list) all.push({ tabId, ...e });
+    all.sort((a, b) => a.seq - b.seq);
+    let total = all.reduce((n, e) => n + e.bytes, 0);
+    while (all.length > 1 && (all.length > this.retainedBatchCap || total > this.retainedByteCap)) {
+      const victim = all.find(e => e.id !== keepId);
+      if (!victim) break;
+      all.splice(all.indexOf(victim), 1); total -= victim.bytes;
+      const list = this.retained.get(victim.tabId) || [];
+      const next = list.filter(e => e.id !== victim.id);
+      if (next.length) this.retained.set(victim.tabId, next); else this.retained.delete(victim.tabId);
+      void rm(join(this.directory, victim.id), { recursive: true, force: true }).catch(() => {});
     }
   }
 
@@ -150,8 +170,8 @@ export class UploadManager {
     for (const request of this.requests.values())
       if (request.tabId === tabId) this.cancel(request.id);
     if (removeRetained) {
-      for (const id of this.retained.get(tabId) || [])
-        void rm(join(this.directory, id), {
+      for (const entry of this.retained.get(tabId) || [])
+        void rm(join(this.directory, entry.id ?? entry), {
           recursive: true,
           force: true,
         }).catch(() => {});

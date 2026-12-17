@@ -21,27 +21,35 @@ export function isClaudeSignIn(address, explicitLogin = false) {
 
 // Chrome accepts TCP proxy URLs. The only upstream of this loopback listener
 // is the selected account's Unix socket; the relay resolves every name there.
-async function accountProxy(route) {
+// Bounded: Chromium's socket pool is ~256; idle pre-greeting connections are
+// reaped so local processes cannot exhaust agent FDs (2 per connection).
+export async function routeProxy(route, { maxConnections = 256, firstByteTimeoutMs = 30000, socketPath } = {}) {
   if (!/^[a-f0-9]{24}$/.test(route)) throw new Error("账号出口无效");
   const sockets = new Set();
   const server = net.createServer(client => {
-    const remote = net.connect({ path: `/run/account-routes/${route}/browser.sock` });
+    const remote = net.connect({ path: socketPath || `/run/account-routes/${route}/browser.sock` });
+    const timer = setTimeout(() => client.destroy(), firstByteTimeoutMs);
+    timer.unref?.();
+    client.once("data", () => clearTimeout(timer));
     for (const [socket, peer] of [[client, remote], [remote, client]]) {
       sockets.add(socket);
       socket.on("error", () => socket.destroy());
-      socket.on("close", () => { sockets.delete(socket); peer.destroy(); });
+      socket.on("close", () => { clearTimeout(timer); sockets.delete(socket); peer.destroy(); });
     }
     client.pipe(remote).pipe(client);
   });
+  server.maxConnections = maxConnections;
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
   });
   return {
     options: { proxyServer: "socks5://127.0.0.1:" + server.address().port, proxyBypassList: "<-loopback>" },
+    server,
     close() { server.close(); for (const socket of sockets) socket.destroy(); },
   };
 }
+const accountProxy = routeProxy;
 
 const cdpMethodPattern = /\b(Target|Page|Browser|Storage|Runtime|Emulation|Input|Network|Extensions|Security|DOM)\.([A-Za-z][A-Za-z0-9]*)\b/g;
 
@@ -136,7 +144,7 @@ export class LoginBrowser {
       return { ...raw, login: true, resumeAuthorization: false, url: origin, title: "账号授权" };
     }
     if (!entry && !previous?.login) return raw;
-    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "login:" + (entry.profileKey || entry.login))) {
+    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "login:" + (entry.profileKey || entry.login), { stealFrom: ["agent:normal"] })) {
       // Foreign-owned tab: never claim; redact if it looks like a callback.
       { let origin="about:blank"; try { const u=new URL(raw.url); if (["https:","http:"].includes(u.protocol)) origin=u.origin; } catch {} return { ...raw, login:true, resumeAuthorization:false, url:origin, title:"账号授权" }; }
     }
@@ -226,7 +234,7 @@ export class LoginBrowser {
         if (!privateLogin && profileKey && this.accountProfiles.get(profileKey) === profile) {
           this.accountProfiles.delete(profileKey);
         }
-        try { await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }); proxy?.close(); }
+        try { await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }); this.ownership.release(profile.contextToken); proxy?.close(); }
         catch {
           // Context may live on with injected cookies: tombstone + orphan.
           this.finishingContexts.delete(profile.browserContextId);

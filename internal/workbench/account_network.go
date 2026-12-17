@@ -32,6 +32,7 @@ var accountRelay string
 type accountNetworkLink struct {
 	pid    int
 	node   string
+	owner  string
 	done   chan struct{}
 	cancel context.CancelFunc
 }
@@ -238,6 +239,29 @@ func (s *Server) boundGuestAccount(id, subject string) (*claudeAccount, error) {
 }
 
 func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) error {
+	return s.ensureAccountNetworkKind(ctx, id, node, "account")
+}
+
+func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner string) error {
+	// Cross-store id collision: profile and account ids share the bare-id
+	// route namespace; refuse routed use instead of silently sharing /
+	// replacing the other owner's egress link.
+	if owner == "profile" {
+		if list, err := s.loadClaudeAccounts(); err == nil {
+			if list.PendingLogin == id {
+				return errors.New("该出口标识与账号冲突，请删除后重建其一")
+			}
+			for _, a := range list.Accounts {
+				if a.ID == id {
+					return errors.New("该出口标识与账号冲突，请删除后重建其一")
+				}
+			}
+		}
+	} else if store, err := s.loadBrowserProfiles(); err == nil {
+		if store.findIndex(id) >= 0 {
+			return errors.New("该出口标识与浏览器档案冲突，请删除后重建其一")
+		}
+	}
 	if !validClaudeID(id) || !validClaudeID(node) || !s.accountDesktopsSupported() {
 		return errUnsupportedAccountNetwork
 	}
@@ -263,6 +287,9 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		select {
 		case <-old.done:
 		default:
+			if old.owner != "" && old.owner != owner {
+				return errors.New("该出口标识正被另一类环境使用，已拒绝共用")
+			}
 			if old.node == node {
 				return nil
 			}
@@ -341,7 +368,7 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 			}
 		}
 	}
-	link := &accountNetworkLink{node: node, done: make(chan struct{}), cancel: cancel}
+	link := &accountNetworkLink{node: node, owner: owner, done: make(chan struct{}), cancel: cancel}
 	type readySignal struct {
 		pid     int
 		readErr error
@@ -707,10 +734,16 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
 }
 
 func (s *Server) stopAccountNetworkLink(id string) {
+	s.stopAccountNetworkLinkKind(id, "account")
+}
+
+func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	m := &s.accountNetworks
 	m.mu.Lock()
 	link := m.links[id]
-	if link != nil {
+	if link != nil && link.owner != "" && link.owner != owner {
+		link = nil // never tear down the other owner's link
+	} else if link != nil {
 		delete(m.links, id)
 	}
 	m.mu.Unlock()

@@ -16,3 +16,15 @@ test("wave11 ownership: foreign claim conflicts, same owner idempotent, tombston
   r.release(h, { tombstone: false });
   assert.equal(r.isHidden("ctx-2"), false);
 });
+
+test("wave13 adopt stealFrom transfers agent:normal but claim still conflicts and tombstone vetoes", () => {
+  const r = new OwnershipRegistry();
+  r.claim("tab-1", "agent:normal");
+  assert.throws(() => r.claim("tab-1", "profile:a"), /duplicate/);
+  assert.ok(r.adopt("tab-1", "login:x", { stealFrom: ["agent:normal"] }));
+  assert.equal(r.ownerOf("tab-1"), "login:x");
+  r.claim("tab-2", "agent:split", { hidden: true });
+  assert.equal(r.adopt("tab-2", "login:x", { stealFrom: ["agent:normal"] }), null);
+  const t = r.claim("tab-3", "agent:normal"); r.release(t);
+  assert.equal(r.adopt("tab-3", "login:x", { stealFrom: ["agent:normal"] }), null);
+});

@@ -1,7 +1,7 @@
 import net from "node:net";
 import { join } from "node:path";
 import { access, chmod, lstat, mkdir, rm } from "node:fs/promises";
-import { formatCDPDiagnostic } from "./browser-login.mjs";
+import { formatCDPDiagnostic, routeProxy } from "./browser-login.mjs";
 import { OwnershipRegistry } from "./browser-ownership.mjs";
 
 const idPattern = /^[a-f0-9]{24}$/;
@@ -22,36 +22,7 @@ function validProfileURL(raw) {
 
 // Local SOCKS5 bridge from Chromium's per-context proxyServer to the selected
 // profile's isolated network namespace socket. Never falls back to direct egress.
-async function profileRouteProxy(route) {
-  if (!idPattern.test(route)) throw new Error("账号出口无效");
-  const sockets = new Set();
-  const server = net.createServer((client) => {
-    const remote = net.connect({ path: `/run/account-routes/${route}/browser.sock` });
-    for (const [socket, peer] of [[client, remote], [remote, client]]) {
-      sockets.add(socket);
-      socket.on("error", () => socket.destroy());
-      socket.on("close", () => {
-        sockets.delete(socket);
-        peer.destroy();
-      });
-    }
-    client.pipe(remote).pipe(client);
-  });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  return {
-    options: {
-      proxyServer: "socks5://127.0.0.1:" + server.address().port,
-      proxyBypassList: "<-loopback>",
-    },
-    close() {
-      server.close();
-      for (const socket of sockets) socket.destroy();
-    },
-  };
-}
+const profileRouteProxy = routeProxy;
 
 // Partitioned (CHIPS) cookies whose partition key is opaque cannot be
 // re-created through Storage.setCookies, so they are dropped on save and
@@ -236,8 +207,8 @@ export class ProfileBrowser {
       (raw.browserContextId && openerEntry?.browserContextId === raw.browserContextId ? openerEntry : undefined);
     // Tracked id reported in a different context: do not mark/adopt.
     if (entry && raw.browserContextId && entry.browserContextId !== raw.browserContextId) entry = undefined;
-    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id)) entry = undefined;
-    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id)) entry = undefined;
+    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id, { stealFrom: ["agent:normal"] })) entry = undefined;
+    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id, { stealFrom: ["agent:normal"] })) entry = undefined;
     if (!entry) {
       if (previous?.profileId) {
         return {
@@ -590,10 +561,10 @@ export class ProfileBrowser {
             if (this.destroyedIds.has(targetId)) return false;
             const owner = this.targets.get(targetId);
             if (owner && owner !== existing) return false;
-            return Boolean(this.ownership.adopt(targetId, "profile:" + existing.id));
+            return Boolean(this.ownership.adopt(targetId, "profile:" + existing.id, { stealFrom: ["agent:normal"] }));
           });
           if (!adoptedIds.length) throw new Error("profile window gone");
-          for (const targetId of [...existing.targets]) {
+          for (const targetId of trackedBefore) {
             if (!adoptedIds.includes(targetId)) {
               existing.targets.delete(targetId);
               existing.overrideErrors.delete(targetId);

@@ -677,3 +677,28 @@ func (s *Server) proxyNodeCatalog() ([]browserProfileProxySummary, map[string]br
 	}
 	return list, byID
 }
+
+// effectiveExitPolicy resolves the policy actually enforced for a profile:
+// node policy for a bound non-selected node, otherwise the global policy.
+// Profile-level exit_policy is only a constraint checked against this at
+// open time; it is never silently stored-and-ignored.
+func (s *Server) effectiveExitPolicy(p BrowserProfile) (exitpolicy.Policy, error) {
+	cfg, err := loadConfig(s.configPath)
+	if err != nil {
+		return exitpolicy.Policy{}, err
+	}
+	if p.ProxyNodeID == "" {
+		return cfg.ExitPolicy.Normalized(), nil
+	}
+	store, err := managedproxy.Applied(s.profile, cfg.ProxyURL, cfg.ProxyRevision)
+	if err != nil {
+		return exitpolicy.Policy{}, err
+	}
+	if p.ProxyNodeID == store.Selected {
+		return cfg.ExitPolicy.Normalized(), nil
+	}
+	if policy, ok := store.ExitPolicies[p.ProxyNodeID]; ok {
+		return policy.Normalized(), nil
+	}
+	return exitpolicy.Policy{Mode: cfg.ExitPolicy.Mode, Scope: cfg.ExitPolicy.Scope}.Normalized(), nil
+}
