@@ -1146,3 +1146,71 @@ test("team audit: download base symlink and reuse swap are re-verified; tab open
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("wave2: destroyed tab cannot resurrect, replay session detaches, shutdown reports failures, nav warning retries", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+
+    // Navigation failure then reuse retry re-navigates and clears warning.
+    faults.navigateErrorText = true;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.match(opened.navigation_error, /启动页面未能打开/);
+    faults.navigateErrorText = false;
+    const navBefore = calls.filter((c) => c.method === "Page.navigate").length;
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(calls.filter((c) => c.method === "Page.navigate").length, navBefore + 1);
+    assert.equal(reused.navigation_error, "");
+
+    // Destroyed tab: late tab() snapshot must not resurrect it.
+    const entry = browser.profiles.get(PROFILE_A);
+    const popup = "popup-dead-1";
+    browser.tab({ targetId: popup, browserContextId: entry.browserContextId, type: "page" });
+    liveTargets.set(popup, entry.browserContextId);
+    assert.equal(entry.targets.has(popup), true);
+    liveTargets.delete(popup);
+    await browser.targetClosed(popup);
+    assert.equal(entry.targets.has(popup), false);
+    const ghost = browser.tab({ targetId: popup, browserContextId: entry.browserContextId, type: "page" });
+    assert.equal(entry.targets.has(popup), false);
+    assert.equal(ghost.profileId, undefined);
+
+    // Background replay failure drops cached session WITH detach.
+    const bg = "bg-tab-1";
+    browser.tab({ targetId: bg, browserContextId: entry.browserContextId, type: "page" });
+    liveTargets.set(bg, entry.browserContextId);
+    // A later tab becomes the activated one, leaving bg in background.
+    browser.tab({ targetId: "fg-tab-1", browserContextId: entry.browserContextId, type: "page" });
+    liveTargets.set("fg-tab-1", entry.browserContextId);
+    faults.timezoneOverride = true;
+    await browser.open({ id: PROFILE_A, timezone: "America/New_York", startup_urls: ["https://example.com/"] }, activate);
+    faults.timezoneOverride = false;
+    assert.equal(calls.some((c) => c.method === "Target.detachFromTarget" && c.params.sessionId === `sid-${bg}`), true);
+    await browser.close(PROFILE_A);
+    assert.equal(entry.targets.size, 0);
+
+    // Shutdown summary: one save fails, other succeeds; failure named by id.
+    const b2 = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl2"), navigateWait: 5 });
+    await b2.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await b2.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    faults.malformedGetCookies = true;
+    const summary = await b2.shutdown();
+    faults.malformedGetCookies = false;
+    assert.ok(summary && Array.isArray(summary.failures));
+    assert.equal(summary.failures.length, 2);
+    assert.deepEqual(summary.failures.map((f) => f.id).sort(), [PROFILE_A, PROFILE_B].sort());
+
+    // cookieSaveErrors bounded.
+    for (let i = 0; i < 200; i++) b2.cookieSaveErrors.set(String(i).padStart(24, "0"), "x");
+    const b3entry = { id: PROFILE_A, browserContextId: "ctx-x", cookieSaveError: "" };
+    faults.malformedGetCookies = true;
+    await assert.rejects(() => b2.persistCookies(b3entry));
+    faults.malformedGetCookies = false;
+    assert.ok(b2.cookieSaveErrors.size <= 128, `size=${b2.cookieSaveErrors.size}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

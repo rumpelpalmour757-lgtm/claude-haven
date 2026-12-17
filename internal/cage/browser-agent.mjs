@@ -1276,6 +1276,28 @@ process.on("SIGTERM", () => {
   shuttingDown = true;
   server.close();
   void phoneBrowser?.dispose();
-  void Promise.allSettled([loginBrowser.shutdown(), profileBrowser.shutdown()]).finally(() => cdp("Browser.close")).catch(() => {});
-  setTimeout(() => process.exit(0), 2000).unref();
+  // Cookie persistence can take up to the 12s CDP command timeout; the
+  // old unconditional 2s exit(0) truncated saves and reported success.
+  // Wait for shutdown summaries (guest unit TimeoutStopSec is 15s),
+  // log any profile/login that lost state, and exit non-zero then.
+  const deadline = setTimeout(() => {
+    console.error("Browser shutdown deadline exceeded; exiting with possible unsaved state");
+    process.exit(1);
+  }, 12000);
+  void (async () => {
+    const [login, profile] = await Promise.allSettled([loginBrowser.shutdown(), profileBrowser.shutdown()]);
+    let failed = false;
+    for (const [kind, result] of [["login", login], ["profile", profile]]) {
+      if (result.status === "rejected") {
+        failed = true;
+        console.error(`Browser ${kind} shutdown failed: ${result.reason?.message || result.reason}`);
+      } else if (result.value?.failures?.length) {
+        failed = true;
+        console.error(`Browser ${kind} shutdown failures: ${JSON.stringify(result.value.failures)}`);
+      }
+    }
+    await cdp("Browser.close").catch(() => {});
+    clearTimeout(deadline);
+    process.exit(failed ? 1 : 0);
+  })();
 });

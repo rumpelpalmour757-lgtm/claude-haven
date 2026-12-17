@@ -64,10 +64,22 @@ export class LoginBrowser {
     this.contexts = new Map();
     this.targets = new Map();
     this.accountProfiles = new Map();
+    this.destroyedIds = new Map();
+  }
+
+  rememberDestroyed(id) {
+    if (!id) return;
+    this.destroyedIds.delete(id);
+    this.destroyedIds.set(id, Date.now());
+    while (this.destroyedIds.size > 512) this.destroyedIds.delete(this.destroyedIds.keys().next().value);
   }
 
   tab(raw, previous) {
-    const entry = this.targets.get(raw.targetId) || this.targets.get(raw.openerId) || this.contexts.get(raw.browserContextId);
+    if (raw.targetId && this.destroyedIds.has(raw.targetId)) return raw;
+    const openerEntry = this.targets.get(raw.openerId);
+    const entry = this.targets.get(raw.targetId) ||
+      (!raw.browserContextId || openerEntry?.profile?.browserContextId === raw.browserContextId ? openerEntry : undefined) ||
+      this.contexts.get(raw.browserContextId);
     if (!entry && !previous?.login) return raw;
     if (entry && raw.targetId) {
       this.targets.set(raw.targetId, entry);
@@ -198,6 +210,7 @@ export class LoginBrowser {
   async targetClosed(id) {
     const entry = this.targets.get(id);
     if (!entry) return;
+    this.rememberDestroyed(id);
     this.targets.delete(id);
     entry.targets.delete(id);
     if (!entry.targets.size) await this.finish(entry.login);
@@ -214,7 +227,8 @@ export class LoginBrowser {
       this.contexts.delete(profile.browserContextId);
       this.accountProfiles.delete(entry.profileKey);
     }
-    for (const id of entry.targets) this.targets.delete(id);
+    for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }
+    let saveError = null;
     try {
       if (profile && !entry.private) {
         const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId});
@@ -229,15 +243,35 @@ export class LoginBrowser {
           return params;
         }));
       }
-    } finally {
-      if (dispose) {
-        try { await this.cdp("Target.disposeBrowserContext", {browserContextId:profile.browserContextId}); }
-        finally { profile.proxy?.close(); }
-      } else await Promise.all([...entry.targets].map(targetId=>this.cdp("Target.closeTarget", {targetId}).catch(()=>{})));
+    } catch (error) {
+      saveError = error;
     }
+    let disposeError = null;
+    if (dispose) {
+      try { await this.cdp("Target.disposeBrowserContext", {browserContextId:profile.browserContextId}); }
+      catch (error) { disposeError = error; }
+      profile.proxy?.close();
+    } else await Promise.all([...entry.targets].map(targetId=>this.cdp("Target.closeTarget", {targetId}).catch(()=>{})));
+    entry.targets.clear();
+    // Neither error masks the other: a dispose failure must not hide
+    // that login cookies were not saved, and vice versa.
+    if (saveError && disposeError) throw new Error(`登录 Cookie 保存失败（${saveError.message}）；且登录环境清理失败（${disposeError.message}）`);
+    if (saveError) throw saveError;
+    if (disposeError) throw disposeError;
   }
 
   async shutdown() {
-    for (const login of [...this.logins.keys()]) await this.finish(login);
+    // One bad login must not stop the rest from saving: settle all and
+    // report failures by login id instead of throwing on the first.
+    const ids = [...this.logins.keys()];
+    const results = await Promise.allSettled(ids.map((login) => this.finish(login)));
+    const failures = [];
+    results.forEach((result, index) => {
+      if (result.status === "rejected") {
+        console.error(`Login shutdown finish failed (login ${ids[index]}): ${formatCDPDiagnostic(result.reason)}`);
+        failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
+      }
+    });
+    return { closed: ids.filter((id) => !failures.some((f) => f.id === id)), failures };
   }
 }

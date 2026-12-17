@@ -12,30 +12,34 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 )
 
-func (s *Server) queryGuestProfiles(ctx context.Context) map[string]guestProfileRuntime {
+// queryGuestProfiles reports ok=false when the guest could not be
+// queried at all, so callers can tell "guest unreachable" apart from
+// "no profile running" instead of silently treating every profile as
+// stopped (and, on open, tearing down a live profile's egress link).
+func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfileRuntime, bool) {
 	result := map[string]guestProfileRuntime{}
 	s.mu.Lock()
 	ready, token := s.ready, s.credentials.Token
 	s.mu.Unlock()
 	if !ready || token == "" {
-		return result
+		return result, false
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	data, err := s.guestAPI(probeCtx, token, http.MethodPost, "/profile-list", []byte("{}"))
 	if err != nil {
-		return result
+		return result, false
 	}
 	var payload struct {
 		Profiles []guestProfileRuntime `json:"profiles"`
 	}
 	if json.Unmarshal(data, &payload) != nil {
-		return result
+		return result, false
 	}
 	for _, item := range payload.Profiles {
 		result[item.ID] = item
 	}
-	return result
+	return result, true
 }
 
 func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +52,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nodes, nodeByID := s.proxyNodeCatalog()
-	runtimeMap := s.queryGuestProfiles(r.Context())
+	runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
 
 	s.mu.Lock()
 	ready := s.ready
@@ -104,6 +108,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 		AudioModels        []guestprofile.AudioModel    `json:"audio_models"`
 		GuestProfile       *guestprofile.Profile        `json:"guest_profile,omitempty"`
 		Ready              bool                         `json:"ready"`
+		RuntimeUnavailable bool                         `json:"runtime_unavailable,omitempty"`
 		MultiExitSupported bool                         `json:"multi_exit_supported"`
 	}{
 		Profiles:           views,
@@ -113,6 +118,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 		AudioModels:        guestprofile.AudioModels(),
 		GuestProfile:       gp,
 		Ready:              ready,
+		RuntimeUnavailable: ready && !runtimeOK,
 		MultiExitSupported: s.accountDesktopsSupported(),
 	})
 }
@@ -471,7 +477,11 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	wasRunning := false
 	hadNetworkLink := false
 	if p.ProxyNodeID != "" {
-		wasRunning = s.queryGuestProfiles(r.Context())[id].Running
+		runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
+		// Query failure must not read as "not running": conservatively
+		// assume it may be running so a failed re-open never tears down
+		// the egress link of a live window.
+		wasRunning = !runtimeOK || runtimeMap[id].Running
 		hadNetworkLink = s.accountNetworkLinkActive(id)
 	}
 	if p.ProxyNodeID != "" {

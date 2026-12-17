@@ -148,6 +148,11 @@ export class ProfileBrowser {
     this.queues = new Map();
     this.applyChains = new Map();
     this.cookieSaveErrors = new Map();
+    // Tombstones for destroyed target ids: a late tab-state snapshot
+    // replayed through tab() must not resurrect a dead tab into the
+    // tracking tables (no second destroy notice will ever clean it).
+    // CDP target ids are not reused, so this cannot false-positive.
+    this.destroyedIds = new Map();
     this.shuttingDown = false;
   }
 
@@ -167,7 +172,30 @@ export class ProfileBrowser {
     return run;
   }
 
+  rememberDestroyed(targetId) {
+    if (!targetId) return;
+    this.destroyedIds.delete(targetId);
+    this.destroyedIds.set(targetId, Date.now());
+    while (this.destroyedIds.size > 512) {
+      this.destroyedIds.delete(this.destroyedIds.keys().next().value);
+    }
+  }
+
+  dropReplaySession(entry, targetId) {
+    const sessionId = entry.replaySessions?.get(targetId);
+    entry.replaySessions?.delete(targetId);
+    if (sessionId) {
+      // Detach before forgetting: dropping the cache alone leaks a live
+      // DevTools session in Chromium on every failed replay, unbounded
+      // across retries. Fire-and-forget; a dead session errors harmlessly.
+      void Promise.resolve(
+        this.cdp("Target.detachFromTarget", { sessionId }, undefined, this.commandTimeout),
+      ).catch(() => {});
+    }
+  }
+
   tab(raw, previous) {
+    if (raw.targetId && this.destroyedIds.has(raw.targetId)) return raw;
     // Opener fallback must not adopt a tab physically in another
     // context: a foreign tab registered here could be closed by this
     // profile's residual cleanup and steal the other profile's mapping.
@@ -482,7 +510,8 @@ export class ProfileBrowser {
               // the stale warning sticks even after a successful replay.
               existing.overrideErrors.delete(targetId);
               existing.navigationErrors.delete(targetId);
-              existing.replaySessions?.delete(targetId);
+              this.dropReplaySession(existing, targetId);
+              this.rememberDestroyed(targetId);
               if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
             }
           }
@@ -509,6 +538,14 @@ export class ProfileBrowser {
         // be reached keeps its stale region, so record that as an
         // override error instead of failing the whole reuse.
         await this.applySession(firstTab, sessionId);
+        // The navigation warning tells the user to retry opening the
+        // profile; make that retry real: re-navigate the startup page
+        // once so a recovered network clears the warning instead of it
+        // sticking forever (manual navigation never cleared it either).
+        if (existing.navigationErrors.size && urls.length) {
+          existing.navigationErrors.delete(firstTab);
+          await this.navigate(urls[0], sessionId, existing, firstTab);
+        }
         for (const targetId of [...existing.targets]) {
           if (targetId === firstTab) continue;
           try {
@@ -527,10 +564,10 @@ export class ProfileBrowser {
             // A failed replay may mean the cached session died; drop it
             // so the next reuse attaches fresh instead of retrying a
             // dead session forever.
-            if (existing.overrideErrors.has(targetId)) existing.replaySessions?.delete(targetId);
+            if (existing.overrideErrors.has(targetId)) this.dropReplaySession(existing, targetId);
           } catch (error) {
             console.error(`Profile settings replay failed: ${formatCDPDiagnostic(error)}`);
-            existing.replaySessions?.delete(targetId);
+            this.dropReplaySession(existing, targetId);
             if (existing.targets.has(targetId)) {
               existing.overrideErrors.set(
                 targetId,
@@ -718,7 +755,7 @@ export class ProfileBrowser {
     // user to retry from. Only record against a tab still tracked, so a
     // failure landing after the tab closed leaves no stale warning.
     const record = (detail) => {
-      if (!entry?.targets.has(targetId)) return;
+      if (!entry?.targets.has(targetId) || this.profiles.get(entry.id) !== entry) return;
       entry.navigationErrors.set(
         targetId,
         `启动页面未能打开${detail ? `（${detail}）` : ""}，请检查网络或出口后重试`,
@@ -754,6 +791,7 @@ export class ProfileBrowser {
         (late) => {
           if (late?.errorText) record(String(late.errorText).slice(0, 120));
           else if (typeof late?.frameId !== "string" || !late.frameId) record("");
+          else entry.navigationErrors.delete(targetId);
         },
         (error) => {
           console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
@@ -764,6 +802,8 @@ export class ProfileBrowser {
       record(String(result.errorText).slice(0, 120));
     } else if (typeof result?.frameId !== "string" || !result.frameId) {
       record("");
+    } else {
+      entry.navigationErrors.delete(targetId);
     }
   }
 
@@ -786,7 +826,13 @@ export class ProfileBrowser {
       this.cookieSaveErrors.delete(entry.id);
     } catch (error) {
       entry.cookieSaveError = "Cookie 保存失败，登录状态可能未保留";
+      this.cookieSaveErrors.delete(entry.id);
       this.cookieSaveErrors.set(entry.id, entry.cookieSaveError);
+      // Bounded: error-only records for profiles never reopened would
+      // otherwise grow list() without limit. Keep the most recent 128.
+      while (this.cookieSaveErrors.size > 128) {
+        this.cookieSaveErrors.delete(this.cookieSaveErrors.keys().next().value);
+      }
       console.error(`Profile cookie save failed: ${formatCDPDiagnostic(error)}`);
       throw error;
     }
@@ -802,6 +848,7 @@ export class ProfileBrowser {
     return this.enqueue(known.id, async () => {
       const entry = this.targets.get(targetId);
       if (!entry || this.profiles.get(entry.id) !== entry) return;
+      this.rememberDestroyed(targetId);
       this.targets.delete(targetId);
       entry.targets.delete(targetId);
       entry.overrideErrors.delete(targetId);
@@ -876,13 +923,23 @@ export class ProfileBrowser {
       }
     }
     if (!confirmedClosed) {
-      throw new Error("浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试");
+      throw new Error(
+        "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
+          (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
+      );
     }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
     for (const targetId of entry.targets) {
+      this.rememberDestroyed(targetId);
       if (this.targets.get(targetId) === entry) this.targets.delete(targetId);
     }
+    // Clear per-entry tables so late callbacks cannot write into a dead
+    // entry and pass their still-tracked guards.
+    entry.targets.clear();
+    entry.overrideErrors.clear();
+    entry.navigationErrors.clear();
+    entry.replaySessions?.clear();
     entry.proxy?.close();
     if (saveError) {
       throw new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
@@ -921,13 +978,22 @@ export class ProfileBrowser {
   async shutdown() {
     this.shuttingDown = true;
     await Promise.allSettled([...this.queues.values()]);
-    const results = await Promise.allSettled(
-      [...this.profiles.keys()].map((id) => this.close(id, { persistCookies: true })),
-    );
-    for (const result of results) {
+    const ids = [...this.profiles.keys()];
+    const results = await Promise.allSettled(ids.map((id) => this.close(id, { persistCookies: true })));
+    // Report a summary instead of swallowing failures into an
+    // id-less log line: the caller (SIGTERM handler) can log which
+    // profiles lost login state and exit non-zero. Still never throws,
+    // so existing callers that ignore the result are unaffected.
+    const failures = [];
+    results.forEach((result, index) => {
       if (result.status === "rejected") {
-        console.error(`Profile shutdown close failed: ${formatCDPDiagnostic(result.reason)}`);
+        console.error(`Profile shutdown close failed (profile ${ids[index]}): ${formatCDPDiagnostic(result.reason)}`);
+        failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
       }
+    });
+    for (const [id, error] of this.cookieSaveErrors) {
+      if (!failures.some((failure) => failure.id === id)) failures.push({ id, error });
     }
+    return { closed: ids.filter((id) => !failures.some((failure) => failure.id === id)), failures };
   }
 }
