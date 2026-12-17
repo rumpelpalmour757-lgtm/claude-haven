@@ -53,6 +53,21 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 	return result, true
 }
 
+func stripQueryParam(raw, key string) string {
+	q := strings.Index(raw, "?")
+	if q < 0 { return raw }
+	base, rest := raw[:q], raw[q+1:]
+	frag := ""
+	if i := strings.Index(rest, "#"); i >= 0 { frag, rest = rest[i:], rest[:i] }
+	parts := []string{}
+	for _, part := range strings.Split(rest, "&") {
+		if part == key || strings.HasPrefix(part, key+"=") { continue }
+		if part != "" { parts = append(parts, part) }
+	}
+	if len(parts) == 0 { return base + frag }
+	return base + "?" + strings.Join(parts, "&") + frag
+}
+
 func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	// Display-only fields must not poison the whole table: one tab on a
 	// data:/chrome:// page or with a >4096 URL previously marked every
@@ -67,7 +82,20 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 		if len(*f) > 1024 { *f = (*f)[:1024] }
 	}
 	if len(item.CookieSaveErrorCode) > 64 { item.CookieSaveErrorCode = item.CookieSaveErrorCode[:64] }
-	if len(item.RouteID) > 64 { item.RouteID = "" }
+	if item.RouteID != "" && item.RouteID != item.ID { item.RouteID = "" }
+	// >256 tabs must not poison the whole table: clamp display list.
+	if item.TabCount > 256 {
+		item.TabCount = 256
+		if len(item.TabIDs) > 256 { item.TabIDs = item.TabIDs[:256] }
+		found := false
+		for _, id := range item.TabIDs { if id == item.ActiveTabID { found = true } }
+		if !found { item.ActiveTabID = "" }
+	}
+	if item.ActiveURL != "" {
+		for _, key := range []string{"code", "state", "token", "access_token", "id_token", "refresh_token"} {
+			item.ActiveURL = stripQueryParam(item.ActiveURL, key)
+		}
+	}
 	if len(item.Timezone) > 64 { item.Timezone = "" }
 	if len(item.Language) > 64 { item.Language = "" }
 }

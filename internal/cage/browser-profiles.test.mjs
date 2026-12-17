@@ -1335,3 +1335,24 @@ test("wave5: active_url sanitize, remove precheck, reuse evict, stale code, navT
     assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave6: route must equal id, active_url strips oauth params, orphan context retried", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets, liveContexts } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, route: PROFILE_B, startup_urls: ["https://example.com/"] }, activate));
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const all = new Map([[a.tab_id, { url: "https://claude.ai/oauth/callback?code=secret&x=1" }]]);
+    const listed = browser.list(all, a.tab_id).find((x) => x.id === PROFILE_A);
+    assert.equal(JSON.stringify(listed.active_url).includes("secret"), false);
+    faults.dispose = true;
+    await browser.rotate(PROFILE_A);
+    faults.dispose = false;
+    // orphan context from failed dispose must be tracked and retried on shutdown/open
+    await browser.shutdown();
+    assert.equal(liveContexts?.size ?? browser.orphanContexts.size, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

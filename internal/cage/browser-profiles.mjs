@@ -156,6 +156,7 @@ export class ProfileBrowser {
     this.queues = new Map();
     this.applyChains = new Map();
     this.cookieSaveErrors = new Map();
+    this.orphanContexts = new Set();
     this.cookieSaveErrorCodes = new Map();
     this.queuePending = new Map();
     // Tombstones for destroyed target ids: a late tab-state snapshot
@@ -433,7 +434,7 @@ export class ProfileBrowser {
         tab_count: tabIds.length,
         tab_ids: tabIds,
         active_tab_id: activeTabId,
-        active_url: (() => { const u = activeTarget?.url || ""; return u.length <= 4096 && /^(?:https?:\/\/|about:)/.test(u) ? u : ""; })(),
+        active_url: (() => { const u = activeTarget?.url || ""; if (!(u.length <= 4096 && /^(?:https?:\/\/|about:)/.test(u))) return ""; try { const parsed = new URL(u); for (const k of ["code","state","token","access_token","id_token","refresh_token"]) parsed.searchParams.delete(k); if (parsed.username || parsed.password) { parsed.username=""; parsed.password=""; } return parsed.href; } catch { return u.startsWith("about:") ? u : ""; } })(),
         route_id: entry.route || "",
         timezone: entry.timezone || "",
         language: entry.language || "",
@@ -495,6 +496,7 @@ export class ProfileBrowser {
   }
 
   async openLocked(spec, activateTab) {
+    if (this.orphanContexts.size) await this.retryOrphanContexts();
     let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
     const id = typeof spec?.id === "string" ? spec.id : "";
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
@@ -502,7 +504,7 @@ export class ProfileBrowser {
       throw new Error("账号出口无效");
     }
     const route = typeof spec?.route === "string" && spec.route ? spec.route : "";
-    if (route && !idPattern.test(route)) throw new Error("账号出口无效");
+    if (route && (!idPattern.test(route) || route !== id)) throw new Error("账号出口无效");
     if (spec?.startup_urls !== undefined && spec.startup_urls !== null && !Array.isArray(spec.startup_urls)) {
       throw new Error("启动页面无效");
     }
@@ -988,10 +990,12 @@ export class ProfileBrowser {
     // identity is still running. On failure the entry (and its proxy) stay
     // registered so the caller can retry.
     let confirmedClosed = false;
+    let disposeFailed = false;
     try {
       await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout);
       confirmedClosed = true;
     } catch (disposeError) {
+      disposeFailed = true;
       console.error(`Profile context dispose failed: ${formatCDPDiagnostic(disposeError)}`);
       // Close tracked tabs plus any untracked tabs still in this context
       // (opened by the user, never tagged), then verify; a residual tab
@@ -1032,6 +1036,12 @@ export class ProfileBrowser {
         "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
       );
+    }
+    if (disposeFailed) {
+      // Tabs are gone but the context storage partition may live on:
+      // retry dispose once, else register orphan for shutdown/open retry.
+      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout); }
+      catch { this.orphanContexts.add(entry.browserContextId); }
     }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
@@ -1086,6 +1096,12 @@ export class ProfileBrowser {
     });
   }
 
+  async retryOrphanContexts() {
+    for (const ctx of [...this.orphanContexts]) {
+      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, this.commandTimeout); this.orphanContexts.delete(ctx); } catch {}
+    }
+  }
+
   async shutdown() {
     this.shuttingDown = true;
     while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
@@ -1102,6 +1118,7 @@ export class ProfileBrowser {
         failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
       }
     });
+    await this.retryOrphanContexts();
     return { closed: ids.filter((id) => !failures.some((failure) => failure.id === id)), failures };
   }
 }

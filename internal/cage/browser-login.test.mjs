@@ -237,3 +237,28 @@ test("wave5: account/external context popup without opener is claimed and redact
   assert.equal(popup.url, "https://claude.ai");
   assert.equal(JSON.stringify(popup).includes("secret"), false);
 });
+
+test("wave6: popup during finish and external-opener popup stay redacted", async () => {
+  let releaseCookies; const gate = new Promise(r => releaseCookies = r);
+  let ctx = 0, tab = 0;
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-" + (++ctx) };
+    if (method === "Target.createTarget") return { targetId: "tab-" + (++tab) };
+    if (method === "Storage.getCookies") { await gate; return { cookies: [] }; }
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  const account = "a".repeat(24);
+  await browser.open("b".repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account });
+  const finishing = browser.finish("b".repeat(24));
+  const popup = browser.tab({ targetId: "popup", browserContextId: "ctx-1", url: "https://claude.ai/oauth/callback?code=secret", title: "x" });
+  assert.equal(JSON.stringify(popup).includes("secret"), false);
+  releaseCookies(); await finishing;
+  // external opener in shared context must not expose callback when a login shares it
+  await browser.open("c".repeat(24), "https://example.com/", async () => "sid", { private: false, account, route: account, external: true });
+  await browser.open("d".repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account, route: account });
+  const extTab = [...browser.targets.entries()].find(([,e])=>e.external)[0];
+  const ctxId = [...browser.contexts.keys()][0];
+  const popup2 = browser.tab({ targetId: "popup2", openerId: extTab, browserContextId: ctxId, url: "https://claude.ai/oauth/callback?code=secret2", title: "x" });
+  assert.equal(JSON.stringify(popup2).includes("secret2"), false);
+  await browser.finish("c".repeat(24)); await browser.finish("d".repeat(24));
+});

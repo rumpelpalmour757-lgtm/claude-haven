@@ -183,7 +183,10 @@ export class BrowserClipboard {
     } else if (event.method === "Target.detachedFromTarget") this.detachSession(p.sessionId);
     else if (event.method === "Page.frameDetached" || event.method === "Page.frameNavigated") {
       const frame = p.frameId || p.frame?.id;
-      state.documents.set(frame, (state.documents.get(frame) || 0) + 1);
+      const generation = (state.documents.get(frame) || 0) + 1;
+      state.documents.delete(frame);
+      state.documents.set(frame, generation);
+      while (state.documents.size > 2048) state.documents.delete(state.documents.keys().next().value);
       for (const [id, value] of state.contexts) if (value === frame) state.contexts.delete(id);
       if (event.method === "Page.frameDetached") return;
       // The document-start script has already run in the new document; give

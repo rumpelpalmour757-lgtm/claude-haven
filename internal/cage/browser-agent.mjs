@@ -218,7 +218,7 @@ setInterval(() => {
 const browserClipboard = new BrowserClipboard(cdp, ({ id, text, context }) => {
   if (id !== activeId || !targets.has(id)) return;
   const payload = "event: clipboard\ndata: " + JSON.stringify({ id, text, context }) + "\n\n";
-  for (const stream of events) stream.write(payload);
+  for (const stream of events) writeEvent(stream, payload);
 }, { source: clipboardSource });
 async function clipboardSource() {
   const { browserContextId } = await cdp("Target.createBrowserContext", { disposeOnDetach: true });
@@ -280,7 +280,7 @@ function cdp(method, params = {}, sessionId, timeout = 4500) {
 }
 
 function updateTargetInfo(t) {
-  if (!t || typeof t.type !== "string" || !t.type) return; // malformed: never forget live tab
+  if (!t || typeof t.type !== "string" || !t.type || typeof t.targetId !== "string" || !t.targetId || typeof t.url !== "string") return; // malformed: never forget live tab, never crash
   if (t.type !== "page") { knownNonPageIds.delete(t.targetId); knownNonPageIds.set(t.targetId, Date.now()); while (knownNonPageIds.size > 2048) knownNonPageIds.delete(knownNonPageIds.keys().next().value); }
   else knownNonPageIds.delete(t.targetId);
   if (agentDestroyedIds.has(t.targetId)) { rememberAgentDestroyed(t.targetId); return; }
@@ -807,13 +807,20 @@ function publicState() {
     })),
   };
 }
+function writeEvent(stream, payload) {
+  // Snapshot semantics: a consumer that cannot keep up must not buffer
+  // unboundedly in this process. Drop the slow stream; the host
+  // reconnects and receives a fresh snapshot.
+  if ((stream.writableLength || 0) > 1024 * 1024) { events.delete(stream); stream.destroy?.(); return; }
+  stream.write(payload);
+}
 function broadcastState(focus = false, desktopFocus = false) {
   const payload =
     "data: " + JSON.stringify({ ...publicState(), focus, desktopFocus }) + "\n\n";
-  for (const stream of events) stream.write(payload);
+  for (const stream of events) writeEvent(stream, payload);
 }
 setInterval(() => {
-  for (const stream of events) stream.write(": heartbeat\n\n");
+  for (const stream of events) writeEvent(stream, ": heartbeat\n\n");
 }, 10000).unref();
 let displaySize = "";
 async function resizeDisplay(width, height, density) {
@@ -1017,7 +1024,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const payload = "event: desktop-update\ndata: {}\n\n";
-      for (const stream of events) stream.write(payload);
+      for (const stream of events) writeEvent(stream, payload);
       res.end('{"ok":true}');
       return;
     }
