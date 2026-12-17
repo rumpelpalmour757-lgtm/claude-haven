@@ -1,6 +1,12 @@
-# Claude Haven
+<p align="center">
+  <img src="logo.png" alt="Claude Haven" width="112" height="112" />
+</p>
 
-**想直接用电脑上已有的应用，选 Haven Local 本机版。需要单独的 Linux 工作环境，选 Haven VM 虚拟机版。**
+<h1 align="center">Claude Haven</h1>
+
+<p align="center">
+  <strong>想直接用电脑上已有的应用，选 Haven Local 本机版。需要单独的 Linux 工作环境，选 Haven VM 虚拟机版。</strong>
+</p>
 
 | 对比 | Haven Local · 本机版 | Haven VM · 虚拟机版 |
 | --- | --- | --- |
