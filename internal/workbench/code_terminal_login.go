@@ -244,48 +244,108 @@ func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobil
 }
 
 // A check that did not start the login found another identity in the
-// session's directory. The reading may be outdated: the owner can log in to
-// its own directory again while the check runs, and nothing else has read
-// that login yet. When the session runs in its bound account's own login
-// directory, that directory is read once more first. A fresh reading of the
-// owner confirms it, and nothing is stopped or withdrawn: the session runs
-// on the owner's login, and the monitor keeps checking it (coordinator
-// ruling 9); the superseded foreign reading is recorded in the diagnostics
-// log. A fresh reading of the owner that is not newer than a withdrawal
-// (a check that started after the re-read found a foreign login and
-// withdrew the owner) confirms nothing and is treated as foreign, as
-// 7d2526c treated every reading on this path. A fresh foreign
-// reading, or a failed one, stops the session as before, and withdraws the
-// bound account only when the stopped session is still current (the check
-// read the login this session runs on now, not one a reconnect or a newer
-// terminal has since left behind) and runs in the account's own directory.
-// A reading that started after the one withdrawing it still wins
-// (confirmedSince). It reports whether the session was sealed; the caller
-// drains its PTY without locks.
-func (s *Server) stopForeignLogin(ctx context.Context, record *mobileRecord, terminal *terminalSession, guest string, since uint64) bool {
+// session's directory. The session ran while that identity held its login,
+// so it is always sealed (when it is still the session the check read for)
+// with the stop notice, plus the pin hint in a pinned profile (coordinator
+// ruling 10). Whether the bound account is also withdrawn is a separate
+// decision, made only when the session runs in the account's own login
+// directory:
+//   - That directory is read once more first. A fresh foreign reading, a
+//     failed one, or an owner reading that is not newer than a withdrawal
+//     (a check that started after the re-read found a foreign login)
+//     withdraws the account, as the reading this check started with does.
+//   - A fresh reading of the owner keeps it confirmed when the session's
+//     terminal, or another Haven terminal of this directory, opened a login
+//     since the check started: the owner logged in again, and the re-read
+//     records that login.
+//   - A fresh reading of the owner that nothing in Haven explains holds the
+//     owner for a re-check: it is withdrawn as of the check's start, so the
+//     next reading that started later (another conversation's check, a
+//     panel refresh, the default login check) confirms it again, and a
+//     reading recorded since the check started already did (confirmedSince
+//     in markEnvironmentLoginChanged). Sealing removes this session's
+//     monitor, so leaving the owner plain ready here would leave nothing to
+//     withdraw it if the foreign login came back (coordinator ruling 11).
+//
+// The withdrawal applies only when the stopped session is still current
+// (the check read the login this session runs on now, not one a reconnect or
+// a newer terminal has since left behind). started is when the check began
+// reading. It reports whether the session was sealed; the caller drains its
+// PTY without locks.
+func (s *Server) stopForeignLogin(ctx context.Context, record *mobileRecord, terminal *terminalSession, guest string, since uint64, started time.Time) bool {
 	own := record.Account.ID != "" && s.accountGuestID(record.Account.ID) == guest
+	withdraw := own
 	if own {
 		// No lock is held while the guest answers.
 		again := s.claudeAccounts.beginIdentityRead()
 		reading, err := s.probeCodeLogin(ctx, guest, record.Account.ID)
 		if err == nil && ctx.Err() == nil && reading.subject() != "" {
-			bound, withdrawn := s.confirmBoundReadingState(record.Account, guest, reading, again)
-			if bound && !withdrawn {
-				diagnostics.Log("warn", "accounts", fmt.Sprintf("foreign login reading superseded by a fresh reading of the owner; session kept conversation=%s connection=%s", record.ID, record.Connection))
-				return false
+			switch {
+			case s.terminals.loginRequestedSince(terminal, guest, started):
+				bound, withdrawn := s.confirmBoundReadingState(record.Account, guest, reading, again)
+				if bound && !withdrawn {
+					withdraw = false
+				} else {
+					since = again
+				}
+			case !s.boundIdentityReading(record.Account, reading):
+				since = again
+			default:
+				diagnostics.Log("warn", "accounts", fmt.Sprintf("foreign login reading followed by an owner reading without a Haven login; owner held for a re-check conversation=%s connection=%s", record.ID, record.Connection))
 			}
-			since = again
 		}
+	}
+	notice := "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。"
+	if pin, err := s.environmentPin(); err != nil || pin != "" {
+		notice += environmentPinHint
 	}
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
-	if !s.markChangedLoginClosedLocked(ctx, record, terminal, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。") {
+	if !s.markChangedLoginClosedLocked(ctx, record, terminal, notice) {
 		return false
 	}
-	if own {
+	if withdraw {
 		s.markEnvironmentLoginChanged(record.Account.ID, since)
 	}
 	return true
+}
+
+// Whether the session's own terminal, or another open Claude terminal in
+// this login directory, opened a login (/login or a login link) after t.
+func (m *terminalManager) loginRequestedSince(own *terminalSession, guest string, t time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, session := range m.sessions {
+		session.mu.Lock()
+		physical := session.physicalProfile
+		if physical == "" {
+			physical = "default"
+		}
+		requested := session.kind == "claude" && (session == own || physical == guest && !session.closed) && session.loginRequested.After(t)
+		session.mu.Unlock()
+		if requested {
+			return true
+		}
+	}
+	return false
+}
+
+// Whether reading is the identity of the account sel is bound to, allowed in
+// this environment. It records nothing.
+func (s *Server) boundIdentityReading(sel claudeSelection, reading claudeGuestSnapshot) bool {
+	subject := reading.subject()
+	if sel.ID == "" || subject == "" {
+		return false
+	}
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return false
+	}
+	a := list.find(sel.ID)
+	return a != nil && !a.CodeUnlinked && a.subject() == subject && s.checkEnvironmentSubject(subject, false) == nil
 }
 
 // The login directory of a registered account, or "" when it is not
@@ -468,6 +528,7 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 		return true
 	}
 	owns := record.Connection != "" && hint.Owner == record.Connection || hint.Owner == "" && s.terminals.ownsLoginRequest(terminal, guest, record.Account.ID == "")
+	started := time.Now()
 	result, conflict, since, err := s.readSessionLogin(ctx, record, guest, owns)
 	if conflict && owns {
 		// A reading that started after this check may already have
@@ -490,7 +551,7 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 	if conflict {
 		// Another terminal or program logged a different identity into this
 		// session's directory.
-		if s.stopForeignLogin(ctx, record, terminal, guest, since) {
+		if s.stopForeignLogin(ctx, record, terminal, guest, since, started) {
 			terminal.close()
 			state.stamp = hint.Stamp
 		}

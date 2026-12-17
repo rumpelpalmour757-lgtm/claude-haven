@@ -12,7 +12,10 @@ import (
 )
 
 var (
-	errEnvironmentIdentity = errors.New("此环境已绑定其他 Claude 身份。其他账号请在「独立账号环境」新建或打开自己的环境。如果原账号已从列表删除：删除账号不会解除此环境的固定，请在此环境重新登录原账号，或在账号面板重新加入它。")
+	// The plain mismatch hint. A pinned environment whose owner's account
+	// card is gone gives environmentOwnerRemoved instead (coordinator
+	// ruling 10.5).
+	errEnvironmentIdentity = errors.New("此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境")
 	errEnvironmentDamaged  = errors.New("账号环境记录缺失或不匹配，请检查原环境，未切换到其他账号")
 	errEnvironmentShared   = errors.New("每个环境只能使用一个账号和一个 Desktop。请从本机主窗口打开「独立账号环境」，原数据已保留。")
 	// A launch in a pinned environment that cannot carry the pinned identity.
@@ -30,6 +33,43 @@ var (
 // logging in again or being re-added, and another account uses an
 // environment of its own.
 const environmentPinHint = "删除账号不会解除此环境的固定：请在此环境重新登录原账号，或在账号面板重新加入它；其他账号请在「独立账号环境」新建或打开自己的环境。"
+
+// The identity refusal in a pinned environment whose owner's account card was
+// deleted: deleting the account did not release the pin, and the owner
+// recovers by logging in again or being re-added.
+type environmentOwnerRemoved struct{}
+
+func (environmentOwnerRemoved) Error() string {
+	return errEnvironmentIdentity.Error() + "。" + environmentPinHint
+}
+
+func (environmentOwnerRemoved) Unwrap() error { return errEnvironmentIdentity }
+
+// The identity refusal for this profile: environmentOwnerRemoved when it is
+// pinned and no account card in list (read from disk when list is nil) has
+// the pinned identity, errEnvironmentIdentity otherwise. It only chooses the
+// message: both are errEnvironmentIdentity to errors.Is. It takes no lock and
+// does not go through loadClaudeAccounts, so it is safe with
+// claudeAccounts.mu held and while the list is being read or saved.
+func (s *Server) environmentIdentityRefusal(pin string, list *claudeAccountList) error {
+	if pin == "" {
+		return errEnvironmentIdentity
+	}
+	if list == nil {
+		data, err := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
+		var stored claudeAccountList
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil || json.Unmarshal(data, &stored) != nil:
+			return errEnvironmentIdentity
+		}
+		list = &stored
+	}
+	if list.bySubject(pin) != nil {
+		return errEnvironmentIdentity
+	}
+	return environmentOwnerRemoved{}
+}
 
 // A panel login that signed in to another identity than the pinned one. It
 // is refused like any other foreign identity (errors.Is errEnvironmentIdentity)
@@ -144,7 +184,7 @@ func (s *Server) checkEnvironmentSubject(subject string, bind bool) error {
 		return writePrivate(filepath.Join(s.profile, "account-owner.json"), environmentOwner{ID: filepath.Base(s.profile), Subject: subject})
 	}
 	if subject != "" && pin != subject {
-		return errEnvironmentIdentity
+		return s.environmentIdentityRefusal(pin, nil)
 	}
 	return nil
 }
@@ -324,9 +364,16 @@ func (s *Server) checkResumeIdentity(sel claudeSelection) error {
 	if err != nil {
 		return err
 	}
+	refuse := func() error {
+		pin, err := s.environmentPin()
+		if err != nil {
+			return errEnvironmentIdentity
+		}
+		return s.environmentIdentityRefusal(pin, &list)
+	}
 	if sel.ID == "" {
 		if sel.GuestID != "" && sel.GuestID != "default" {
-			return errEnvironmentIdentity
+			return refuse()
 		}
 		if sel.Subject == "" {
 			return nil
@@ -335,14 +382,14 @@ func (s *Server) checkResumeIdentity(sel claudeSelection) error {
 			// The pinned owner's own login after its account card was
 			// removed: the launch still carries that identity.
 			if pin, err := s.environmentPin(); err != nil || pin != sel.Subject {
-				return errEnvironmentIdentity
+				return refuse()
 			}
 		}
 		return s.checkEnvironmentSubject(sel.Subject, false)
 	}
 	a := list.find(sel.ID)
 	if a == nil || sel.Subject == "" || sel.Subject != a.subject() || sel.GuestID != a.guestID() && sel.GuestID != "default" {
-		return errEnvironmentIdentity
+		return refuse()
 	}
 	return nil
 }
