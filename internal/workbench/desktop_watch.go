@@ -100,12 +100,20 @@ func (s *Server) noteDesktopStop(err error) {
 	if joined, ok := err.(interface{ Unwrap() []error }); ok && len(joined.Unwrap()) > 1 {
 		notice = "Desktop 中登录的身份不符合此环境，未能停止 Desktop，请关闭 Desktop 后重试。"
 	}
-	for _, reason := range []error{errEnvironmentIdentity, errEnvironmentShared, errEnvironmentDamaged} {
-		if errors.Is(err, reason) {
-			notice += reason.Error()
-			break
+	// The refusal's own message, not the bare sentinel: in a pinned
+	// environment whose owner's card was deleted it says that the deletion
+	// did not release the pin and how the owner gets back in
+	// (environmentOwnerRemoved; coordinator ruling 13.1).
+	reason := err
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, part := range joined.Unwrap() {
+			if errors.Is(part, errEnvironmentIdentity) || errors.Is(part, errEnvironmentShared) || errors.Is(part, errEnvironmentDamaged) {
+				reason = part
+				break
+			}
 		}
 	}
+	notice += reason.Error()
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	m.loginNotice = notice

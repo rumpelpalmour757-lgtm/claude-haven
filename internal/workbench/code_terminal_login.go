@@ -235,12 +235,14 @@ func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) boo
 // which errs on the side of not running a foreign login. sealed reports
 // whether the session was sealed; the caller drains its PTY without locks.
 func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64) (stale, sealed bool) {
+	// Read before conversationMu: the pin and the account list are files.
+	notice := "登录账号与此环境不符，会话已停止。" + s.currentPinNote(nil)
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
 	if !s.markEnvironmentLoginChanged(record.Account.ID, since) {
 		return true, false
 	}
-	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。"+environmentPinHint)
+	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, notice)
 }
 
 // A check that did not start the login found another identity in the
@@ -274,7 +276,7 @@ func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobil
 // PTY without locks.
 func (s *Server) stopForeignLogin(ctx context.Context, record *mobileRecord, terminal *terminalSession, guest string, since uint64, started time.Time) bool {
 	own := record.Account.ID != "" && s.accountGuestID(record.Account.ID) == guest
-	withdraw := own
+	withdraw, hold := own, false
 	if own {
 		// No lock is held while the guest answers.
 		again := s.claudeAccounts.beginIdentityRead()
@@ -291,21 +293,19 @@ func (s *Server) stopForeignLogin(ctx context.Context, record *mobileRecord, ter
 			case !s.boundIdentityReading(record.Account, reading):
 				since = again
 			default:
+				hold = true
 				diagnostics.Log("warn", "accounts", fmt.Sprintf("foreign login reading followed by an owner reading without a Haven login; owner held for a re-check conversation=%s connection=%s", record.ID, record.Connection))
 			}
 		}
 	}
-	notice := "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。"
-	if pin, err := s.environmentPin(); err != nil || pin != "" {
-		notice += environmentPinHint
-	}
+	notice := "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。" + s.currentPinNote(nil)
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
 	if !s.markChangedLoginClosedLocked(ctx, record, terminal, notice) {
 		return false
 	}
-	if withdraw {
-		s.markEnvironmentLoginChanged(record.Account.ID, since)
+	if withdraw && s.markEnvironmentLoginChanged(record.Account.ID, since) && hold {
+		s.claudeAccounts.holdForRecheck(record.Account.ID, since)
 	}
 	return true
 }

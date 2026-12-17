@@ -727,10 +727,10 @@ func (s *Server) checkUnboundDefaultDesktop(parent context.Context) error {
 	defer cancel()
 	reading, err := s.probeClaude(ctx, "default")
 	if err != nil || ctx.Err() != nil {
-		return errors.New("无法核对此桌面的 Code 登录，未启动。请检查环境后重试，原登录资料已保留。" + environmentPinHint)
+		return errors.New("无法核对此桌面的 Code 登录，未启动。请检查环境后重试，原登录资料已保留。" + s.environmentPinNote(pin, nil))
 	}
 	if reading.LoggedIn && reading.subject() != pin {
-		return errEnvironmentOwnerLogin
+		return s.pinnedRefusal(errEnvironmentOwnerLogin, pin, nil)
 	}
 	return nil
 }

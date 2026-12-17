@@ -21,6 +21,19 @@ import (
 var errNoClaudeAllocation = errors.New("暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间")
 var errClaudeNeedsLogin = errors.New("所选 Claude 账号需要重新登录")
 
+// The refusal for an account held for a re-check (holdForRecheck): its
+// directory last read as the account, but a session of it had just read
+// another identity, so it is not assigned until a newer reading confirms it.
+// It is still errClaudeNeedsLogin to errors.Is: every flow treats it as an
+// account that is not ready. Only the message says what to do.
+type claudeNeedsRecheck struct{}
+
+func (claudeNeedsRecheck) Error() string {
+	return "所选 Claude 账号需要重新核对登录身份：它的会话刚读到其他身份的登录，已停止。请在账号面板点此账号的「检查状态」；如果登录已不是此账号，请重新登录。"
+}
+
+func (claudeNeedsRecheck) Unwrap() error { return errClaudeNeedsLogin }
+
 // A profile ID selects a guest CLI configuration directory. Only public status
 // fields enter this registry; the official CLI owns authentication in the VM.
 type claudeAccount struct {
@@ -151,6 +164,11 @@ type claudeAccountManager struct {
 	// before that check read the login earlier than the conflict did and
 	// cannot mark the account ready again.
 	identityWithdrawn map[string]uint64
+	// Accounts whose latest withdrawal only holds them for a re-check
+	// (stopForeignLogin: a foreign reading, then an owner reading nothing in
+	// Haven explains). It changes the refusal's message only; cleared by
+	// the next withdrawal or by the confirmation that lifts it.
+	identityHeld map[string]bool
 	// Panel logins whose reserved slot the pinned owner's own Code login
 	// took (supersedePendingLogin). Their completion check has nothing to
 	// record.
@@ -186,6 +204,7 @@ func (m *claudeAccountManager) confirmIdentity(id string, start uint64) {
 	}
 	if mark := m.identityWithdrawn[id]; mark != 0 && start > mark {
 		delete(m.identityWithdrawn, id)
+		delete(m.identityHeld, id)
 	}
 }
 
@@ -201,6 +220,28 @@ func (m *claudeAccountManager) withdrawIdentity(id string, since uint64) {
 	if m.identityWithdrawn[id] < since {
 		m.identityWithdrawn[id] = since
 	}
+	delete(m.identityHeld, id)
+}
+
+// Mark the withdrawal recorded at since as a hold for a re-check, unless a
+// newer withdrawal or a confirmation has replaced it since.
+func (m *claudeAccountManager) holdForRecheck(id string, since uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if id == "" || since == 0 || m.identityWithdrawn[id] != since {
+		return
+	}
+	if m.identityHeld == nil {
+		m.identityHeld = make(map[string]bool)
+	}
+	m.identityHeld[id] = true
+}
+
+// Whether the account is withdrawn only for a re-check.
+func (m *claudeAccountManager) heldForRecheck(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.identityHeld[id] && m.identityWithdrawn[id] != 0
 }
 
 // Caller holds mu. Before saving the result of a reading, keep withdrawn
@@ -620,6 +661,9 @@ func (s *Server) selectClaudeAccount(requestedID string, login bool, workspace s
 	switch {
 	case requestedID != "" && requestedID != "auto":
 		selection, err = list.explicitCodeAccount(requestedID)
+		if a := list.find(requestedID); errors.Is(err, errClaudeNeedsLogin) && a != nil && a.Status == "changed" && m.heldForRecheck(requestedID) {
+			err = claudeNeedsRecheck{}
+		}
 	case !slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return !a.browserDraft() }):
 		// No account to schedule: the environment's own login, if any.
 	default:
@@ -745,7 +789,7 @@ func (s *Server) allocateClaudeAccount(previous claudeAccountList, workspace str
 		if errors.Is(defaultErr, errEnvironmentIdentity) {
 			// Another identity holds this pinned environment's login:
 			// say so rather than that no account is available.
-			return empty, errEnvironmentOwnerLogin
+			return empty, environmentPinnedRefusal{reason: errEnvironmentOwnerLogin, hint: s.currentPinNote(&list)}
 		}
 		return empty, errNoClaudeAllocation
 	}

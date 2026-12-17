@@ -18,21 +18,28 @@ var (
 	errEnvironmentIdentity = errors.New("此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境")
 	errEnvironmentDamaged  = errors.New("账号环境记录缺失或不匹配，请检查原环境，未切换到其他账号")
 	errEnvironmentShared   = errors.New("每个环境只能使用一个账号和一个 Desktop。请从本机主窗口打开「独立账号环境」，原数据已保留。")
-	// A launch in a pinned environment that cannot carry the pinned identity.
-	errEnvironmentOwnerLogin = errors.New("此环境固定给原账号，当前登录不是该账号，未启动。" + environmentPinHint)
-	errEnvironmentOwnerCheck = errors.New("无法确认此环境固定账号的登录，未启动。请确认环境已启动后重试。" + environmentPinHint)
+	// A launch in a pinned environment that cannot carry the pinned
+	// identity. They are returned through pinnedRefusal, which adds the
+	// recovery hint for the profile's current state.
+	errEnvironmentOwnerLogin = errors.New("此环境固定给原账号，当前登录不是该账号，未启动。")
+	errEnvironmentOwnerCheck = errors.New("无法确认此环境固定账号的登录，未启动。请确认环境已启动后重试。")
 	// CCS runs its own provider profiles; the guest cannot compare them
 	// with the pinned identity.
-	errEnvironmentCCS = errors.New("此环境固定给一个 Claude 账号。CCS 使用自己的配置，无法核对登录身份，未启动。请把 Claude 启动命令改回 claude 后重试；CCS 请在未固定账号的环境中使用。" + environmentPinHint)
+	errEnvironmentCCS = errors.New("此环境固定给一个 Claude 账号。CCS 使用自己的配置，无法核对登录身份，未启动。请把 Claude 启动命令改回 claude 后重试；CCS 请在未固定账号的环境中使用。")
 )
 
-// How a pinned environment recovers, for every refusal that names the pin
-// (coordinator ruling 5). The product has no control that unpins an
-// environment: the pin survives deleting the account (a removed account must
-// not open the environment to another identity), so the owner recovers by
-// logging in again or being re-added, and another account uses an
-// environment of its own.
-const environmentPinHint = "删除账号不会解除此环境的固定：请在此环境重新登录原账号，或在账号面板重新加入它；其他账号请在「独立账号环境」新建或打开自己的环境。"
+// How a pinned environment recovers, for every refusal and stop notice that
+// names the pin (coordinator ruling 5). The product has no control that
+// unpins an environment: the pin survives deleting the account (a removed
+// account must not open the environment to another identity), so the owner
+// recovers by logging in again or being re-added, and another account uses
+// an environment of its own. environmentPinHint, with the deletion text, is
+// given only when the pinned owner's account card is gone;
+// environmentOwnerPinHint otherwise (coordinator rulings 10.5 and 13.2).
+const (
+	environmentPinHint      = "删除账号不会解除此环境的固定：请在此环境重新登录原账号，或在账号面板重新加入它；其他账号请在「独立账号环境」新建或打开自己的环境。"
+	environmentOwnerPinHint = "此环境固定给原账号：请在此环境重新登录原账号；其他账号请在「独立账号环境」新建或打开自己的环境。"
+)
 
 // The identity refusal in a pinned environment whose owner's account card was
 // deleted: deleting the account did not release the pin, and the owner
@@ -45,15 +52,24 @@ func (environmentOwnerRemoved) Error() string {
 
 func (environmentOwnerRemoved) Unwrap() error { return errEnvironmentIdentity }
 
-// The identity refusal for this profile: environmentOwnerRemoved when it is
-// pinned and no account card in list (read from disk when list is nil) has
-// the pinned identity, errEnvironmentIdentity otherwise. It only chooses the
-// message: both are errEnvironmentIdentity to errors.Is. It takes no lock and
-// does not go through loadClaudeAccounts, so it is safe with
-// claudeAccounts.mu held and while the list is being read or saved.
+// The identity refusal for this profile: environmentOwnerRemoved when
+// ownerCardRemoved, errEnvironmentIdentity otherwise. It only chooses the
+// message: both are errEnvironmentIdentity to errors.Is.
 func (s *Server) environmentIdentityRefusal(pin string, list *claudeAccountList) error {
+	if s.ownerCardRemoved(pin, list) {
+		return environmentOwnerRemoved{}
+	}
+	return errEnvironmentIdentity
+}
+
+// Whether the profile is pinned (pin) and no account card in list (read
+// from disk when list is nil) has the pinned identity. An unreadable list is
+// not taken as a removal. It takes no lock and does not go through
+// loadClaudeAccounts, so it is safe with claudeAccounts.mu held and while the
+// list is being read or saved.
+func (s *Server) ownerCardRemoved(pin string, list *claudeAccountList) bool {
 	if pin == "" {
-		return errEnvironmentIdentity
+		return false
 	}
 	if list == nil {
 		data, err := os.ReadFile(filepath.Join(s.profile, "claude-accounts.json"))
@@ -61,19 +77,59 @@ func (s *Server) environmentIdentityRefusal(pin string, list *claudeAccountList)
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 		case err != nil || json.Unmarshal(data, &stored) != nil:
-			return errEnvironmentIdentity
+			return false
 		}
 		list = &stored
 	}
-	if list.bySubject(pin) != nil {
-		return errEnvironmentIdentity
+	return list.bySubject(pin) == nil
+}
+
+// The recovery hint for a refusal or stop notice in a profile pinned to pin
+// (list as for ownerCardRemoved): environmentPinHint when the owner's card is
+// gone, environmentOwnerPinHint otherwise, "" when the profile is not pinned.
+func (s *Server) environmentPinNote(pin string, list *claudeAccountList) string {
+	switch {
+	case pin == "":
+		return ""
+	case s.ownerCardRemoved(pin, list):
+		return environmentPinHint
 	}
-	return environmentOwnerRemoved{}
+	return environmentOwnerPinHint
+}
+
+// The same note when the caller has not read the pin (list as for
+// ownerCardRemoved). A damaged pin record still gives the owner's hint: it
+// does not unpin the profile.
+func (s *Server) currentPinNote(list *claudeAccountList) string {
+	pin, err := s.environmentPin()
+	if err != nil {
+		return environmentOwnerPinHint
+	}
+	return s.environmentPinNote(pin, list)
+}
+
+// A refusal in a pinned profile: reason (errors.Is still matches it) with
+// the recovery hint for the profile's current state.
+type environmentPinnedRefusal struct {
+	reason error
+	hint   string
+}
+
+func (e environmentPinnedRefusal) Error() string { return e.reason.Error() + e.hint }
+
+func (e environmentPinnedRefusal) Unwrap() error { return e.reason }
+
+// Never call with claudeAccounts.mu held unless list is the list read under it.
+func (s *Server) pinnedRefusal(reason error, pin string, list *claudeAccountList) error {
+	return environmentPinnedRefusal{reason: reason, hint: s.environmentPinNote(pin, list)}
 }
 
 // A panel login that signed in to another identity than the pinned one. It
 // is refused like any other foreign identity (errors.Is errEnvironmentIdentity)
-// and tells the user what happened to the login.
+// and tells the user what happened to the login. A panel login is admitted
+// in a pinned environment only while it has no account card
+// (singleEnvironmentSlot), so the owner's card is gone and the hint names the
+// deletion.
 type environmentLoginRefused struct{}
 
 func (environmentLoginRefused) Error() string {
@@ -107,7 +163,7 @@ func (s *Server) checkCCSLaunch() error {
 		return err
 	}
 	if pin != "" {
-		return errEnvironmentCCS
+		return s.pinnedRefusal(errEnvironmentCCS, pin, nil)
 	}
 	return nil
 }
@@ -233,13 +289,13 @@ func (s *Server) pinnedLaunch(selection claudeSelection) (claudeSelection, error
 	}
 	if selection.Subject != "" {
 		if selection.Subject != pin {
-			return claudeSelection{}, errEnvironmentOwnerLogin
+			return claudeSelection{}, s.pinnedRefusal(errEnvironmentOwnerLogin, pin, nil)
 		}
 		return selection, nil
 	}
 	if selection.ID != "" || selection.GuestID != "" && selection.GuestID != "default" {
 		// An account binding without its verified identity.
-		return claudeSelection{}, errEnvironmentOwnerLogin
+		return claudeSelection{}, s.pinnedRefusal(errEnvironmentOwnerLogin, pin, nil)
 	}
 	s.mu.Lock()
 	update := s.guestUpdateRequired
@@ -254,11 +310,11 @@ func (s *Server) pinnedLaunch(selection claudeSelection) (claudeSelection, error
 	reading, _, err := s.inspectClaudeDefault(epoch, true)
 	switch {
 	case errors.Is(err, errEnvironmentIdentity):
-		return claudeSelection{}, errEnvironmentOwnerLogin
+		return claudeSelection{}, s.pinnedRefusal(errEnvironmentOwnerLogin, pin, nil)
 	case err != nil:
-		return claudeSelection{}, fmt.Errorf("%w（%w）", errEnvironmentOwnerCheck, err)
+		return claudeSelection{}, s.pinnedRefusal(fmt.Errorf("%w（%w）", errEnvironmentOwnerCheck, err), pin, nil)
 	case reading.subject() != pin:
-		return claudeSelection{}, errEnvironmentOwnerLogin
+		return claudeSelection{}, s.pinnedRefusal(errEnvironmentOwnerLogin, pin, nil)
 	}
 	return claudeSelection{GuestID: "default", Subject: pin}, nil
 }
