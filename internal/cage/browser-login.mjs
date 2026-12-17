@@ -302,7 +302,14 @@ export class LoginBrowser {
   }
 
   finish(login) {
-    const run = this.finishInner(login);
+    // Logins sharing one account profile must finish serially: parallel
+    // finish races dispose against the other's getCookies.
+    const entry = this.logins.get(login);
+    const key = entry?.profileKey || login;
+    this.finishChains ||= new Map();
+    const prior = this.finishChains.get(key) || Promise.resolve();
+    const run = prior.then(() => this.finishInner(login), () => this.finishInner(login));
+    this.finishChains.set(key, run.catch(() => {}));
     this.inflightFinishes.add(run);
     void run.then(() => this.inflightFinishes.delete(run), () => this.inflightFinishes.delete(run));
     return run;

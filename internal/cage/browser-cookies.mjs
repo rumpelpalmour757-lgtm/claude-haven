@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 
 const key = cookie => createHash("sha256").update(JSON.stringify([
@@ -213,9 +213,17 @@ export class AccountLoginCookies {
     let envelope;
     try { envelope = await readFile(file); }
     catch (error) { if (error.code === "ENOENT") return []; throw error; }
-    const decipher = createDecipheriv("aes-256-gcm", await this.key(), envelope.subarray(0,12));
-    decipher.setAAD(Buffer.from(account)); decipher.setAuthTag(envelope.subarray(12,28));
-    return JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
+    try {
+      const decipher = createDecipheriv("aes-256-gcm", await this.key(), envelope.subarray(0,12));
+      decipher.setAAD(Buffer.from(account)); decipher.setAuthTag(envelope.subarray(12,28));
+      return JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
+    } catch (error) {
+      // A crash-torn jar must not brick the profile forever: quarantine
+      // the bad file and open with an empty jar.
+      console.error(`Cookie jar corrupt, quarantining: ${error?.message || error}`);
+      await rename(file, file + ".corrupt-" + Date.now()).catch(() => {});
+      return [];
+    }
   }
 
   async save(account, cookies) {
@@ -225,8 +233,12 @@ export class AccountLoginCookies {
     const body = Buffer.concat([cipher.update(JSON.stringify(cookies)), cipher.final()]);
     const temporary = file + "." + randomUUID();
     try {
-      await writeFile(temporary, Buffer.concat([iv,cipher.getAuthTag(),body]), {flag:"wx", mode:0o600});
+      const handle = await open(temporary, "wx", 0o600);
+      try { await handle.writeFile(Buffer.concat([iv,cipher.getAuthTag(),body])); await handle.sync(); }
+      finally { await handle.close(); }
       await rename(temporary, file);
+      const dir = await open(this.directory, "r").catch(() => null);
+      if (dir) { await dir.sync().catch(() => {}); await dir.close(); }
     } finally { await unlink(temporary).catch(() => {}); }
   }
 }

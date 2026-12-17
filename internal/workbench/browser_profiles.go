@@ -712,8 +712,34 @@ func (s *Server) effectiveExitPolicy(p BrowserProfile) (exitpolicy.Policy, error
 	if p.ProxyNodeID == store.Selected {
 		return cfg.ExitPolicy.Normalized(), nil
 	}
-	if policy, ok := store.ExitPolicies[p.ProxyNodeID]; ok {
-		return policy.Normalized(), nil
+	policy, ok := store.ExitPolicies[p.ProxyNodeID]
+	if !ok {
+		policy = exitpolicy.Policy{Mode: cfg.ExitPolicy.Mode, Scope: cfg.ExitPolicy.Scope}
 	}
-	return exitpolicy.Policy{Mode: cfg.ExitPolicy.Mode, Scope: cfg.ExitPolicy.Scope}.Normalized(), nil
+	policy = policy.Normalized()
+	if err := policy.Validate(); err != nil {
+		return exitpolicy.Policy{}, err
+	}
+	if !policy.NeedsBinding() {
+		return policy, nil
+	}
+	// Enforcement merges the persisted Bound anchor (verifyNodeExit);
+	// the guard must compare against that, not the unbound request.
+	data, err := os.ReadFile(filepath.Join(managedproxy.Dir(s.profile), "account-policy", p.ProxyNodeID+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return policy, nil
+	}
+	if err != nil {
+		return exitpolicy.Policy{}, err
+	}
+	var saved struct{ Requested, Bound exitpolicy.Policy }
+	if json.Unmarshal(data, &saved) != nil || saved.Bound.Validate() != nil || saved.Bound.NeedsBinding() ||
+		saved.Bound.Mode != saved.Requested.Mode || saved.Bound.Scope != saved.Requested.Scope ||
+		exitpolicy.BoundConflicts(saved.Requested, saved.Bound) {
+		return exitpolicy.Policy{}, errors.New("账号出口绑定记录无效")
+	}
+	if saved.Requested.Normalized() == policy {
+		return saved.Bound.Normalized(), nil
+	}
+	return policy, nil
 }

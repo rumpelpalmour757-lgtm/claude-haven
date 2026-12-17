@@ -412,15 +412,35 @@ func (s *Server) streamGuestNotifications(ctx context.Context, connections []str
 	}
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 4096), 64<<10)
-	for scanner.Scan() {
-		var raw guestChannelEvent
-		if json.Unmarshal(scanner.Bytes(), &raw) != nil {
-			continue
+	// Watcher pings every 15s; silence means it wedged — return so the
+	// monitor restarts it instead of notifications dying silently.
+	lines := make(chan []byte, 1)
+	go func() {
+		for scanner.Scan() {
+			lines <- append([]byte(nil), scanner.Bytes()...)
 		}
-		if raw.Event == "ping" {
-			continue
+		close(lines)
+	}()
+loop:
+	for {
+		select {
+		case <-ctx.Done():
+			break loop
+		case <-time.After(45 * time.Second):
+			if cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
+			break loop
+		case data, ok := <-lines:
+			if !ok {
+				break loop
+			}
+			var raw guestChannelEvent
+			if json.Unmarshal(data, &raw) != nil || raw.Event == "ping" {
+				continue
+			}
+			s.dispatchGuestNotification(raw)
 		}
-		s.dispatchGuestNotification(raw)
 	}
 	scanErr := scanner.Err()
 	waitErr := cmd.Wait()

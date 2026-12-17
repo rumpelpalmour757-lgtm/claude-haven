@@ -639,6 +639,9 @@ func (s *Server) validateAccountNode(node string) error {
 		return errors.New("代理节点无效，请重新选择")
 	}
 	if _, err = store.NodeEndpoint(node); err != nil {
+		if errors.Is(err, managedproxy.ErrLocalProxyNode) {
+			return err
+		}
 		diagnostics.Log("warn", "account-network", fmt.Sprintf("validate node endpoint failed err=%v", err))
 		return errors.New("代理节点无效，请重新选择")
 	}
@@ -766,5 +769,12 @@ func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	m.mu.Unlock()
 	if link != nil && link.cancel != nil {
 		link.cancel()
+		if link.done != nil {
+			// Immediate re-ensure must not race the old relay's ports.
+			select {
+			case <-link.done:
+			case <-time.After(3 * time.Second):
+			}
+		}
 	}
 }

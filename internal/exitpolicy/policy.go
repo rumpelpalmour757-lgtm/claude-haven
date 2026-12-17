@@ -43,8 +43,8 @@ func (p Policy) Normalized() Policy {
 	}
 	p.IP = strings.TrimSpace(p.IP)
 	p.CountryCode = strings.ToUpper(strings.TrimSpace(p.CountryCode))
-	p.Region = strings.Join(strings.Fields(p.Region), " ")
-	p.City = strings.Join(strings.Fields(p.City), " ")
+	p.Region = strings.ToLower(strings.Join(strings.Fields(p.Region), " "))
+	p.City = strings.ToLower(strings.Join(strings.Fields(p.City), " "))
 	return p
 }
 
@@ -103,6 +103,14 @@ func (p Policy) BindMissing(location Location) Policy {
 		}
 	}
 	return p.Normalized()
+}
+
+// BoundConflicts reports whether a persisted Bound anchor contradicts a
+// field the user explicitly set in Requested (stale/corrupt record).
+func BoundConflicts(requested, bound Policy) bool {
+	r, b := requested.Normalized(), bound.Normalized()
+	return r.IP != "" && r.IP != b.IP || r.CountryCode != "" && r.CountryCode != b.CountryCode ||
+		r.Region != "" && r.Region != b.Region || r.City != "" && r.City != b.City
 }
 
 func (p Policy) Evaluate(ip string, location *Location) (State, string) {

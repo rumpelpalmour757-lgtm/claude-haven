@@ -94,11 +94,39 @@ func (s *Server) writeBrowserEvents(ctx context.Context, w http.ResponseWriter, 
 	scanner.Buffer(make([]byte, 16<<10), (1<<20)+16)
 	controller := http.NewResponseController(w)
 	eventName := ""
-	for scanner.Scan() {
+	// Read watchdog: guest heartbeats every 10s; a wedged agent must not
+	// pin this handler (and a guest subscription slot) forever.
+	type scanResult struct {
+		line []byte
+		ok   bool
+	}
+	lines := make(chan scanResult, 1)
+	go func() {
+		for scanner.Scan() {
+			lines <- scanResult{append([]byte(nil), scanner.Bytes()...), true}
+		}
+		lines <- scanResult{nil, false}
+	}()
+	scan := func() ([]byte, bool) {
+		select {
+		case r := <-lines:
+			return r.line, r.ok
+		case <-ctx.Done():
+			return nil, false
+		case <-time.After(35 * time.Second):
+			return nil, false
+		}
+	}
+	for {
+		scanned, ok := scan()
+		if !ok {
+			break
+		}
+		_ = scanned
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		line := scanner.Bytes()
+		line := scanned
 		if bytes.HasPrefix(line, []byte("event: ")) {
 			eventName = string(line[len("event: "):])
 		}

@@ -238,3 +238,18 @@ test('set edits a listed cookie in place or moves it, and refuses stale, duplica
   stored = f.cookies().find(item => item.name === 'elsewhere');
   assert.equal(stored.domain, 'other.test');
 });
+
+test('wave16: corrupt cookie jar is quarantined, not bricking the profile', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, writeFile, readdir } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave16-jar-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'a'.repeat(24);
+  await jar.save(account, [{ name: 's', value: 'v', domain: 'example.test', path: '/' }]);
+  assert.equal((await jar.load(account)).length, 1);
+  await writeFile(join(dir, account), Buffer.from('torn'));
+  assert.deepEqual(await jar.load(account), []);
+  assert.ok((await readdir(dir)).some(name => name.includes('.corrupt-')));
+});

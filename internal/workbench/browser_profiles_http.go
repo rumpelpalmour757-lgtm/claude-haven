@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 )
 
@@ -536,12 +537,11 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		(p.ExitPolicy != nil && in.ExitPolicy != nil && p.ExitPolicy.Normalized() != in.ExitPolicy.Normalized())
 	if in.ProxyNodeID != p.ProxyNodeID || policyChanged {
 		runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
-		// Guest environment down means nothing can be running; only a
-		// ready-but-unqueryable guest is "unknown" and must fail closed.
-		s.mu.Lock()
-		envReady := s.ready
-		s.mu.Unlock()
-		if (envReady && !runtimeOK) || runtimeMap[id].Running {
+		// ready=false does not prove the guest stopped (health blips and
+		// stop-in-progress both clear it while windows live): unknown
+		// state must fail closed.
+		confirmedDown := !s.vmRunning() && !containerenv.Configured(s.profile)
+		if (!runtimeOK && !confirmedDown) || runtimeMap[id].Running {
 			http.Error(w, "浏览器环境运行中不能更换出口节点或出口策略，请先关闭后再修改", http.StatusConflict)
 			return
 		}
@@ -839,7 +839,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	rawRuntime, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-open", reqBody)
 	if err != nil {
 		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
-		if routeID != "" && !hadNetworkLink {
+		if routeID != "" && !hadNetworkLink && !wasRunning {
 			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, err)
@@ -856,7 +856,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return validGuestRuntime(openRuntime.guestProfileRuntime, true)
 	}() {
 		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
-		if routeID != "" && !hadNetworkLink {
+		if routeID != "" && !hadNetworkLink && !wasRunning {
 			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, errors.New("客机返回的浏览器档案状态无效，请重试"))

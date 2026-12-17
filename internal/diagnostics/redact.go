@@ -22,7 +22,7 @@ var patterns = []struct {
 	{regexp.MustCompile(`(?is)-----BEGIN [^-]*(?:PRIVATE KEY|CERTIFICATE)-----.*?(?:-----END [^-]+-----|$)`), "[redacted key]"},
 	{regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"'` + "`" + `]+`), "[url]"},
 	{regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[a-z0-9._~+/=-]+`), "[redacted authorization]"},
-	{regexp.MustCompile(`(?i)(["']?(?:password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|secret|client[_-]?secret|authorization|proxy-authorization|cookie|set-cookie|auth|credential|code|state|nonce|ticket|assertion|SAMLResponse|session_state|redirect_uri|subscription[_-]?url)["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)`), "${1}[redacted]"},
+	{regexp.MustCompile(`(?i)(["']?(?:password|passwd|pwd|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|secret|client[_-]?secret|authorization|proxy-authorization|cookie|set-cookie|auth|credential|state|nonce|ticket|assertion|SAMLResponse|session_state|redirect_uri|subscription[_-]?url)["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)`), "${1}[redacted]"},
 	{regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`), "[redacted token]"},
 	// Imported proxy names are replaced with 24-character node IDs at runtime.
 	{regexp.MustCompile(`\b(?:[a-fA-F0-9]{24,}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})\b`), "[redacted id]"},
@@ -74,6 +74,9 @@ var publicDiagnostic = regexp.MustCompile(`^(?:` +
 	sourceLead + `main\.go:[0-9]+|` +
 	diagnosticLead + diagnosticCode + `)$`)
 
+var codeValue = regexp.MustCompile(`(?i)(["']?code["']?\s*[:=]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)`)
+var fixedCode = regexp.MustCompile(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$`)
+
 func Redact(s string) string {
 	return RedactWithPublicNames(s, nil)
 }
@@ -81,6 +84,15 @@ func Redact(s string) string {
 // RedactWithPublicNames keeps exact public protocol names in Agent feedback.
 // A URL, a host with a port or an additional domain label is still private.
 func RedactWithPublicNames(s string, names map[string]bool) string {
+	// code=<fixed_snake_case> is a diagnostic code, keep it; any other
+	// code= value (OAuth etc.) is redacted. RE2 has no lookahead.
+	s = codeValue.ReplaceAllStringFunc(s, func(m string) string {
+		parts := codeValue.FindStringSubmatch(m)
+		if fixedCode.MatchString(parts[2]) {
+			return m
+		}
+		return parts[1] + "[redacted]"
+	})
 	for _, p := range patterns {
 		s = p.re.ReplaceAllString(s, p.replacement)
 	}

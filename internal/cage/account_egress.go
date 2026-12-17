@@ -219,7 +219,7 @@ func verifyNodeExit(ctx context.Context, raw *Egress, cfg Config, file string, o
 		var saved struct{ Requested, Bound exitpolicy.Policy }
 		data, err := os.ReadFile(file)
 		if err == nil {
-			if json.Unmarshal(data, &saved) != nil || saved.Bound.Validate() != nil || saved.Bound.NeedsBinding() || saved.Bound.Mode != saved.Requested.Mode || saved.Bound.Scope != saved.Requested.Scope {
+			if json.Unmarshal(data, &saved) != nil || saved.Bound.Validate() != nil || saved.Bound.NeedsBinding() || saved.Bound.Mode != saved.Requested.Mode || saved.Bound.Scope != saved.Requested.Scope || exitpolicy.BoundConflicts(saved.Requested, saved.Bound) {
 				return errors.New("账号出口绑定记录无效")
 			}
 			if saved.Requested == policy {

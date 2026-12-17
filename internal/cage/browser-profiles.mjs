@@ -529,7 +529,16 @@ export class ProfileBrowser {
         existing.downloadsReason = downloads.downloadsReason || "";
        } catch (error) {
         existing.downloadsReason = "deny_failed";
-        throw new Error("浏览器档案下载隔离失效且无法禁止下载，已保留档案，请重试");
+        // Dead context: deny fails because there is nothing to deny.
+        // Confirm gone and let the rebuild path below handle it instead
+        // of bricking reuse forever.
+        let gone = false;
+        try {
+          const infos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          gone = !infos.some((t) => t.type === "page" && t.browserContextId === existing.browserContextId);
+        } catch {}
+        if (!gone) throw new Error("浏览器档案下载隔离失效且无法禁止下载，已保留档案，请重试");
+        existing.downloadsIsolated = false; existing.downloadsDenied = true;
        }
        try {
         existing.name = name;
@@ -984,7 +993,23 @@ export class ProfileBrowser {
         const now = Date.now();
         if (!entry.lastPersistAt || now - entry.lastPersistAt >= this.persistThrottleMs) {
           entry.lastPersistAt = now;
-          await this.persistCookies(entry).catch(() => {});
+          await this.persistCookies(entry).catch(() => {
+            // Insurance snapshot failed: retry once after the window
+            // instead of waiting for the next tab close.
+            entry.lastPersistAt = 0;
+            if (!entry.persistTimer) {
+              const generation = entry.persistGeneration || 0;
+              entry.persistTimer = setTimeout(() => {
+                entry.persistTimer = null;
+                void this.enqueue(entry.id, async () => {
+                  if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation || !entry.targets.size) return;
+                  entry.lastPersistAt = Date.now();
+                  await this.persistCookies(entry).catch(() => {});
+                }, { force: true }).catch(() => {});
+              }, this.persistThrottleMs);
+              entry.persistTimer.unref?.();
+            }
+          });
         } else if (!entry.persistTimer) {
           const generation = entry.persistGeneration || 0;
           entry.persistTimer = setTimeout(() => {
@@ -1014,8 +1039,9 @@ export class ProfileBrowser {
     if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
     let saveError = null;
     if (persistCookies) {
-      await this.persistCookies(entry).catch((error) => {
-        saveError = error;
+      // Dispose destroys the cookie source: one retry before giving up.
+      await this.persistCookies(entry).catch(async () => {
+        await this.persistCookies(entry).catch((error) => { saveError = error; });
       });
     }
     // The old window must be confirmed gone before tracking records are
