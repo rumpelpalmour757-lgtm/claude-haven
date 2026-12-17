@@ -1806,3 +1806,26 @@ test("wave22: createTarget returning a pre-existing tab id still fails closed", 
     assert.equal(browser.profiles.has(PROFILE_A), false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave23: failed insurance persist stays throttled on later tab closes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wave23-"));
+  try {
+    let saves = 0;
+    const cookies = {
+      directory: root,
+      load: async () => [],
+      save: async () => { saves++; const e = new Error("no space"); e.code = "ENOSPC"; throw e; },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookies, { navigateWait: 5, persistThrottleMs: 60000 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    for (let i = 0; i < 10; i++) { entry.targets.add("extra-" + i); browser.targets.set("extra-" + i, entry); }
+    saves = 0;
+    for (let i = 0; i < 9; i++) await browser.targetClosed("extra-" + i);
+    assert.equal(saves, 1, `failed persist must not defeat throttle, saves=${saves}`);
+    assert.ok(entry.cookieSaveError, "save error still recorded");
+    assert.ok(entry.persistTimer, "bounded retry still scheduled");
+    await browser.shutdown().catch(() => {});
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

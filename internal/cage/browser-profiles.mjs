@@ -1020,7 +1020,9 @@ export class ProfileBrowser {
         if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation || !entry.targets.size) return;
         entry.lastPersistAt = Date.now();
         await this.persistCookies(entry).catch(() => {
-          entry.lastPersistAt = 0;
+          // Keep lastPersistAt at the failed attempt: clearing it let the
+          // next tab close persist immediately, defeating throttle/backoff
+          // and hammering a full disk on every close.
           const backoff = Math.min(30000, this.persistThrottleMs * 2 ** attempt);
           this.schedulePersistRetry(entry, generation, backoff, attempt + 1);
         });
@@ -1060,9 +1062,10 @@ export class ProfileBrowser {
         if (!entry.lastPersistAt || now - entry.lastPersistAt >= this.persistThrottleMs) {
           entry.lastPersistAt = now;
           await this.persistCookies(entry).catch(() => {
-            // Insurance snapshot failed: retry once after the window
-            // instead of waiting for the next tab close.
-            entry.lastPersistAt = 0;
+            // Insurance snapshot failed: retry after the window instead of
+            // waiting for the next tab close. Keep lastPersistAt so later
+            // closes inside the window stay throttled (coalesced into the
+            // scheduled retry) instead of re-persisting on every close.
             this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
           });
         } else {
