@@ -15,7 +15,7 @@ function createMockCDP() {
   const contextCookies = new Map();
   const liveTargets = new Map(); // targetId -> browserContextId
   // Mutable fault switches for failure-simulation tests.
-  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false };
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false };
   const cdp = async (method, params = {}, sessionId) => {
     calls.push({ method, params, sessionId });
     if (method === "Target.createBrowserContext") {
@@ -42,6 +42,9 @@ function createMockCDP() {
           type: "page",
         })),
       };
+    }
+    if (method === "Page.navigate" && faults.navigateReject) {
+      throw new Error("Page.navigate failed (simulated CDP rejection)");
     }
     if (method === "Page.navigate" && faults.navigateErrorText) {
       return { errorText: "net::ERR_NAME_NOT_RESOLVED" };
@@ -674,6 +677,34 @@ test("startup navigation failure (Page.navigate errorText) is surfaced instead o
     assert.match(reused.navigation_error || "", /启动页面未能打开/);
     await browser.close(PROFILE_A);
     assert.equal(browser.list(null, "").some((item) => item.id === PROFILE_A), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("startup navigation CDP rejection is surfaced, not fatal to the whole profile", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 50 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = { id: PROFILE_A, startup_urls: ["https://example.com/"] };
+    // Page.navigate can also reject outright (CDP timeout, session hiccup)
+    // before the wait elapses. That must behave like the errorText case:
+    // keep the live window and report navigation_error, instead of tearing
+    // the whole profile down (closeLocked with persistCookies:false) and
+    // reporting a generic open failure.
+    faults.navigateReject = true;
+    const opened = await browser.open(spec, activate);
+    assert.equal(opened.running, true);
+    assert.match(opened.navigation_error || "", /启动页面未能打开/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(liveTargets.size, 1);
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.match(listed.navigation_error || "", /启动页面未能打开/);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

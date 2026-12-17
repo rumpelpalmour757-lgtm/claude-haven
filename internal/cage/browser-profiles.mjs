@@ -570,6 +570,14 @@ export class ProfileBrowser {
           waitTimer.unref?.();
         }),
       ]);
+    } catch (error) {
+      // Page.navigate can also reject outright (CDP timeout, session
+      // hiccup) before the wait elapses. Treat it like errorText: keep
+      // the live window and surface navigation_error instead of letting
+      // the rejection tear the whole profile down in openLocked.
+      console.error(`Profile navigation failed: ${formatCDPDiagnostic(error)}`);
+      record("");
+      return;
     } finally {
       clearTimeout(waitTimer);
     }
