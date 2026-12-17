@@ -859,3 +859,43 @@ test("reuse replays updated region settings to every live tab, not just the acti
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("failed reuse activation with changed region settings surfaces that tabs still run the old region", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open(
+      { id: PROFILE_A, timezone: "America/New_York", browser_language: "en-US", startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    // Settings changed, but activation fails while the window is still
+    // alive: the live tab keeps the old timezone/locale, so list() must
+    // not report the new region as if it were applied.
+    await assert.rejects(
+      () => browser.open(
+        { id: PROFILE_A, timezone: "Europe/Paris", browser_language: "fr-FR", startup_urls: ["https://example.com/"] },
+        async (tab) => {
+          if (tab.reuse) throw new Error("activate timeout");
+          return `sid-${tab.targetId}`;
+        },
+      ),
+      /激活失败|仍在运行/,
+    );
+    const listed = browser.list().find((item) => item.id === PROFILE_A);
+    assert.equal(listed.timezone, "Europe/Paris");
+    assert.match(listed.session_override_error || "", /区域设置未生效/, "stale region on live tab must be surfaced");
+    // A successful retry replays the new settings and clears the warning.
+    const reused = await browser.open(
+      { id: PROFILE_A, timezone: "Europe/Paris", browser_language: "fr-FR", startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    assert.equal(reused.reused, true);
+    assert.equal(reused.session_override_error, "");
+    assert.equal(browser.list().find((item) => item.id === PROFILE_A).session_override_error, "");
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

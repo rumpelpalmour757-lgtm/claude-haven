@@ -324,6 +324,17 @@ export class ProfileBrowser {
     const existing = this.profiles.get(id);
     if (existing) {
       if (existing.route === route && existing.targets.size > 0) {
+       // Remember the region the live tabs actually run: if activation
+       // fails below, the entry already carries the new settings while
+       // the tabs keep the old overrides, and that gap must be surfaced
+       // instead of list() reporting the new region as applied.
+       const previousRegion = JSON.stringify([
+         existing.timezone || "",
+         existing.language || "",
+         existing.locale || "",
+         existing.viewport || null,
+       ]);
+       const nextRegion = JSON.stringify([timezone, language, locale, viewport]);
        try {
         existing.name = name;
         existing.number = number;
@@ -438,6 +449,14 @@ export class ProfileBrowser {
           console.error(`Profile reuse verification failed: ${formatCDPDiagnostic(verifyError)}`);
         }
         if (!confirmedGone) {
+          if (previousRegion !== nextRegion) {
+            for (const targetId of existing.targets) {
+              existing.overrideErrors.set(
+                targetId,
+                "区域设置未生效（档案激活失败，新设置尚未应用到打开的标签页），页面可能显示旧的时区/语言/视口，请重试打开档案",
+              );
+            }
+          }
           throw new Error("浏览器档案激活失败，旧窗口可能仍在运行，已保留档案，请重试");
         }
         console.error(`Profile reuse failed, window confirmed gone, rebuilding: ${formatCDPDiagnostic(error)}`);
