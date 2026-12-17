@@ -39,6 +39,52 @@ type accountNetworkLink struct {
 type accountNetworks struct {
 	mu    sync.Mutex
 	links map[string]*accountNetworkLink
+	lanes map[string]*accountNetworkLane
+}
+
+type accountNetworkLane struct {
+	sem  chan struct{}
+	refs int
+}
+
+// acquireLane serializes ensure/stop/check per route key only: a slow
+// ensure for one profile/account must not freeze unrelated keys (the
+// old single mu held across prepare+SSH+25s ready wait did exactly
+// that, including no-proxy profiles via linkActive/stop). Same-key
+// stop stays in-lane so re-ensure cannot race the old relay's ports.
+func (m *accountNetworks) acquireLane(ctx context.Context, key string) (func(), error) {
+	m.mu.Lock()
+	if m.lanes == nil {
+		m.lanes = map[string]*accountNetworkLane{}
+	}
+	lane := m.lanes[key]
+	if lane == nil {
+		lane = &accountNetworkLane{sem: make(chan struct{}, 1)}
+		lane.sem <- struct{}{}
+		m.lanes[key] = lane
+	}
+	lane.refs++
+	m.mu.Unlock()
+	select {
+	case <-lane.sem:
+	case <-ctx.Done():
+		m.mu.Lock()
+		lane.refs--
+		if lane.refs == 0 {
+			delete(m.lanes, key)
+		}
+		m.mu.Unlock()
+		return nil, ctx.Err()
+	}
+	return func() {
+		lane.sem <- struct{}{}
+		m.mu.Lock()
+		lane.refs--
+		if lane.refs == 0 {
+			delete(m.lanes, key)
+		}
+		m.mu.Unlock()
+	}, nil
 }
 
 var (
@@ -261,8 +307,22 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 		return err
 	}
 	m := &s.accountNetworks
+	releaseLane, err := m.acquireLane(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer releaseLane()
+	// Fast path: same node already linked needs no prepare round-trip.
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	if old := m.links[key]; old != nil && old.node == node && (old.owner == "" || old.owner == owner) {
+		select {
+		case <-old.done:
+		default:
+			m.mu.Unlock()
+			return nil
+		}
+	}
+	m.mu.Unlock()
 	gate, err := cage.OpenGateClient(s.instanceDir())
 	if err != nil {
 		return err
@@ -275,7 +335,10 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 			cause:   err,
 		}
 	}
-	if old := m.links[key]; old != nil {
+	m.mu.Lock()
+	old := m.links[key]
+	m.mu.Unlock()
+	if old != nil {
 		select {
 		case <-old.done:
 		default:
@@ -286,10 +349,14 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 				return nil
 			}
 			old.cancel()
+			// Hard bound: a wedged relay must not pin the lane forever
+			// for lifetime-ctx callers.
 			select {
 			case <-old.done:
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-time.After(10 * time.Second):
+				return errors.New("旧出口通道未能及时停止，请重试")
 			}
 		}
 	}
@@ -409,10 +476,12 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 				break
 			}
 			link.pid = sig.pid
+			m.mu.Lock()
 			if m.links == nil {
 				m.links = map[string]*accountNetworkLink{}
 			}
 			m.links[key] = link
+			m.mu.Unlock()
 			return nil
 		}
 		failStage = "handshake"
@@ -729,6 +798,13 @@ func (s *Server) accountDesktopsStopped(ctx context.Context, list *claudeAccount
 
 func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, busyErrMsg string) error {
 	m := &s.accountNetworks
+	// In-lane: check must observe ensure settled, else a concurrent
+	// ensure can install a link after the idle verdict (stale pass).
+	releaseLane, err := m.acquireLane(ctx, id)
+	if err != nil {
+		return errors.New(probeErrMsg)
+	}
+	defer releaseLane()
 	m.mu.Lock()
 	relayPID := 0
 	if link := m.links[id]; link != nil {
@@ -758,8 +834,15 @@ func (s *Server) stopAccountNetworkLink(id string) {
 
 func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	m := &s.accountNetworks
-	m.mu.Lock()
 	key := routeKey(owner, id)
+	// In-lane through cancel+wait: a same-key ensure queued behind us
+	// cannot grab the old relay's ports while it is still dying.
+	releaseLane, err := m.acquireLane(context.Background(), key)
+	if err != nil {
+		return
+	}
+	defer releaseLane()
+	m.mu.Lock()
 	link := m.links[key]
 	if link != nil && link.owner != "" && link.owner != owner {
 		link = nil // never tear down the other owner's link

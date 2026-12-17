@@ -625,8 +625,23 @@ export class ProfileBrowser {
         // once so a recovered network clears the warning instead of it
         // sticking forever (manual navigation never cleared it either).
         if (existing.navigationErrors.size && urls.length) {
-          existing.navigationErrors.delete(firstTab);
-          await this.navigate(urls[0], sessionId, existing, firstTab);
+          // Retry each failed tab on its own startup URL; navigating the
+          // last tab to urls[0] hijacked a healthy page and left the
+          // failed tab's warning stuck forever.
+          for (const targetId of [...existing.navigationErrors.keys()]) {
+            if (!existing.targets.has(targetId)) { existing.navigationErrors.delete(targetId); existing.navigationUrls?.delete(targetId); continue; }
+            const url = existing.navigationUrls?.get(targetId) || urls[0];
+            let tabSession = targetId === firstTab ? sessionId : existing.replaySessions?.get(targetId);
+            if (!tabSession) {
+              try {
+                const attached = await this.cdp("Target.attachToTarget", { targetId, flatten: true }, undefined, this.commandTimeout);
+                tabSession = requireId(attached?.sessionId, "Target.attachToTarget");
+                existing.replaySessions?.set(targetId, tabSession);
+              } catch { continue; }
+            }
+            existing.navigationErrors.delete(targetId);
+            await this.navigate(url, tabSession, existing, targetId);
+          }
         }
         for (const targetId of [...existing.targets]) {
           if (targetId === firstTab) continue;
@@ -764,6 +779,7 @@ export class ProfileBrowser {
         cookieSaveError: "",
         overrideErrors: new Map(),
         navigationErrors: new Map(),
+        navigationUrls: new Map(),
         replaySessions: new Map(),
         droppedPartitionedCookies: 0,
         downloadsIsolated,
@@ -779,8 +795,6 @@ export class ProfileBrowser {
       this.contexts.set(browserContextId, entry);
       // A fresh window supersedes stale errors, except a save that failed
       // during this very open's rebuild: that loss must stay visible.
-      this.cookieSaveErrors.delete(id);
-      this.cookieSaveErrorCodes.delete(id);
       if (rebuildSaveError) {
         entry.cookieSaveError = rebuildSaveError;
         entry.cookieSaveErrorCode = rebuildSaveErrorCode;
@@ -821,6 +835,9 @@ export class ProfileBrowser {
         await this.navigate(urls[i], sessionId, entry, targetId);
       }
 
+      // Only a successful open supersedes the prior save warning; a
+      // failed reopen must not erase it.
+      if (!rebuildSaveError) { this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); }
       return {
         id,
         running: true,
@@ -878,6 +895,7 @@ export class ProfileBrowser {
         targetId,
         `启动页面未能打开${detail ? `（${detail}）` : ""}，请检查网络或出口后重试`,
       );
+      (entry.navigationUrls ||= new Map()).set(targetId, url);
     };
     let deferred = false;
     let waitTimer;
@@ -964,6 +982,22 @@ export class ProfileBrowser {
     }
   }
 
+  schedulePersistRetry(entry, generation, delay) {
+    if (entry.persistTimer) return;
+    entry.persistTimer = setTimeout(() => {
+      entry.persistTimer = null;
+      void this.enqueue(entry.id, async () => {
+        if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation || !entry.targets.size) return;
+        entry.lastPersistAt = Date.now();
+        await this.persistCookies(entry).catch(() => {
+          entry.lastPersistAt = 0;
+          this.schedulePersistRetry(entry, generation, this.persistThrottleMs);
+        });
+      }, { force: true }).catch(() => {});
+    }, delay);
+    entry.persistTimer.unref?.();
+  }
+
   async targetClosed(targetId) {
     const known = this.targets.get(targetId);
     if (!known) { this.rememberDestroyed(targetId); return; }
@@ -997,30 +1031,12 @@ export class ProfileBrowser {
             // Insurance snapshot failed: retry once after the window
             // instead of waiting for the next tab close.
             entry.lastPersistAt = 0;
-            if (!entry.persistTimer) {
-              const generation = entry.persistGeneration || 0;
-              entry.persistTimer = setTimeout(() => {
-                entry.persistTimer = null;
-                void this.enqueue(entry.id, async () => {
-                  if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation || !entry.targets.size) return;
-                  entry.lastPersistAt = Date.now();
-                  await this.persistCookies(entry).catch(() => {});
-                }, { force: true }).catch(() => {});
-              }, this.persistThrottleMs);
-              entry.persistTimer.unref?.();
-            }
+            this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
           });
-        } else if (!entry.persistTimer) {
-          const generation = entry.persistGeneration || 0;
-          entry.persistTimer = setTimeout(() => {
-            entry.persistTimer = null;
-            void this.enqueue(entry.id, async () => {
-              if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation || !entry.targets.size) return;
-              entry.lastPersistAt = Date.now();
-              await this.persistCookies(entry).catch(() => {});
-            }, { force: true }).catch(() => {});
-          }, this.persistThrottleMs - (now - entry.lastPersistAt));
-          entry.persistTimer.unref?.();
+        } else {
+          // Trailing coalesced write: on failure schedulePersistRetry
+          // retries instead of silently dropping the snapshot.
+          this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs - (now - entry.lastPersistAt));
         }
       }
     }, { force: true });

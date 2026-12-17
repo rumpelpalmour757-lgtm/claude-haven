@@ -1539,3 +1539,64 @@ test("wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles
     assert.equal(existsSync(join(dir, "c", PROFILE_B + ".corrupt-1797498333248")), true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave17: reuse nav retry targets the failed tab, not the last tab", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp, calls, liveTargets } = createMockCDP();
+    let navCount = 0;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Page.navigate" && ++navCount === 1) return { frameId: "f", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = { id: PROFILE_A, startup_urls: ["https://bad.example/", "https://good.example/"] };
+    const opened = await browser.open(spec, activate);
+    assert.match(opened.navigation_error, /启动页面未能打开/);
+    const tabs = [...liveTargets.keys()];
+    assert.equal(tabs.length, 2);
+    calls.length = 0;
+    const reused = await browser.open(spec, activate);
+    const navs = calls.filter((c) => c.method === "Page.navigate");
+    assert.equal(navs.length, 1);
+    assert.equal(navs[0].sessionId, `sid-${tabs[0]}`, "retry must navigate the failed tab");
+    assert.equal(navs[0].params.url, "https://bad.example/");
+    assert.equal(reused.navigation_error, "");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave17: trailing persist failure retries once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, persistThrottleMs: 40 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/", "https://b.example/", "https://c.example/"] }, activate);
+    const tabs = [...liveTargets.keys()];
+    await browser.targetClosed(tabs[0]); // leading persist ok
+    faults.malformedGetCookies = true;
+    await browser.targetClosed(tabs[1]); // trailing scheduled, will fail
+    await new Promise((r) => setTimeout(r, 90));
+    const entry = browser.profiles.get(PROFILE_A);
+    assert.match(entry.cookieSaveError || "", /./, "trailing failure recorded");
+    faults.malformedGetCookies = false;
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(entry.cookieSaveError || "", "", "retry after trailing failure clears error");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave17: failed fresh reopen keeps prior cookie save warning", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    browser.cookieSaveErrors.set(PROFILE_A, "登录状态保存失败（旧警告）");
+    faults.malformedTarget = true;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate));
+    assert.equal(browser.cookieSaveErrors.get(PROFILE_A), "登录状态保存失败（旧警告）");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

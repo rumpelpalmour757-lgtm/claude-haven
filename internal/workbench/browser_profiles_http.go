@@ -534,7 +534,7 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	p := store.Profiles[idx]
 	policyChanged := (p.ExitPolicy == nil) != (in.ExitPolicy == nil) ||
-		(p.ExitPolicy != nil && in.ExitPolicy != nil && p.ExitPolicy.Normalized() != in.ExitPolicy.Normalized())
+		(p.ExitPolicy != nil && in.ExitPolicy != nil && !p.ExitPolicy.Equal(*in.ExitPolicy))
 	if in.ProxyNodeID != p.ProxyNodeID || policyChanged {
 		runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
 		// ready=false does not prove the guest stopped (health blips and
@@ -743,14 +743,6 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-	s.mu.Lock()
-	ready, token, prefs := s.ready, s.credentials.Token, s.preferences
-	s.mu.Unlock()
-	if !ready || token == "" {
-		http.Error(w, "环境尚未就绪，请先启动隔离环境后再打开浏览器档案", http.StatusConflict)
-		return
-	}
-
 	// Hold this profile's lane across open so concurrent close/delete/
 	// update of the SAME profile cannot tear down the egress link or
 	// resurrect a deleted profile; other profiles proceed in parallel.
@@ -758,6 +750,15 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
+	// Grab ready/token only after the lane: queueing behind a slow
+	// same-profile op must not execute with a pre-queue stale token.
+	s.mu.Lock()
+	ready, token, prefs := s.ready, s.credentials.Token, s.preferences
+	s.mu.Unlock()
+	if !ready || token == "" {
+		http.Error(w, "环境尚未就绪，请先启动隔离环境后再打开浏览器档案", http.StatusConflict)
 		return
 	}
 	s.browserProfiles.mu.Lock()
@@ -776,7 +777,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 
 	if p.ExitPolicy != nil {
 		effective, effErr := s.effectiveExitPolicy(p)
-		if effErr != nil || p.ExitPolicy.Normalized() != effective.Normalized() {
+		if effErr != nil || !p.ExitPolicy.Equal(effective) {
 			http.Error(w, "档案出口策略与节点/全局出口策略不一致，已拒绝打开以免静默走错出口；请先在代理设置中把节点策略改成与档案一致，或清除档案出口策略", http.StatusConflict)
 			return
 		}
@@ -963,10 +964,6 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-	token := s.guestProfileReady(w, "轮换浏览器档案")
-	if token == "" {
-		return
-	}
 
 	// Validate the host record before touching the guest, and hold the
 	// profile lane across the whole operation so the record cannot change
@@ -975,6 +972,11 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
+	// Token after lane: queued ops must not run with stale token.
+	token := s.guestProfileReady(w, "轮换浏览器档案")
+	if token == "" {
 		return
 	}
 	s.browserProfiles.mu.Lock()
@@ -1042,15 +1044,16 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-	token := s.guestProfileReady(w, "删除浏览器档案")
-	if token == "" {
-		return
-	}
 
 	unlockLane := s.browserProfiles.lockLane(id)
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
+	// Token after lane: queued ops must not run with stale token.
+	token := s.guestProfileReady(w, "删除浏览器档案")
+	if token == "" {
 		return
 	}
 	s.browserProfiles.mu.Lock()

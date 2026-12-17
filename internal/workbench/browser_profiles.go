@@ -709,11 +709,14 @@ func (s *Server) effectiveExitPolicy(p BrowserProfile) (exitpolicy.Policy, error
 	if err != nil {
 		return exitpolicy.Policy{}, err
 	}
+	var policy exitpolicy.Policy
 	if p.ProxyNodeID == store.Selected {
-		return cfg.ExitPolicy.Normalized(), nil
-	}
-	policy, ok := store.ExitPolicies[p.ProxyNodeID]
-	if !ok {
+		// Enforcement merges the selected node's bound anchor too
+		// (verifyNodeExit); the guard must not compare unbound.
+		policy = cfg.ExitPolicy
+	} else if stored, ok := store.ExitPolicies[p.ProxyNodeID]; ok {
+		policy = stored
+	} else {
 		policy = exitpolicy.Policy{Mode: cfg.ExitPolicy.Mode, Scope: cfg.ExitPolicy.Scope}
 	}
 	policy = policy.Normalized()
@@ -738,7 +741,7 @@ func (s *Server) effectiveExitPolicy(p BrowserProfile) (exitpolicy.Policy, error
 		exitpolicy.BoundConflicts(saved.Requested, saved.Bound) {
 		return exitpolicy.Policy{}, errors.New("账号出口绑定记录无效")
 	}
-	if saved.Requested.Normalized() == policy {
+	if saved.Requested.Equal(policy) {
 		return saved.Bound.Normalized(), nil
 	}
 	return policy, nil

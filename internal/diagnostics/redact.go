@@ -75,7 +75,10 @@ var publicDiagnostic = regexp.MustCompile(`^(?:` +
 	diagnosticLead + diagnosticCode + `)$`)
 
 var codeValue = regexp.MustCompile(`(?i)(["']?code["']?\s*[:=]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}]+)`)
-var fixedCode = regexp.MustCompile(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$`)
+
+// Only known diagnostic codes survive; a snake_case shape alone also
+// matches OAuth codes (my_oauth_secret_value) and must not leak.
+var fixedCode = regexp.MustCompile(`^(?:browser_[a-z0-9_]+|profile_[a-z0-9_]+|disk_full|guest_[a-z0-9_]+|account_[a-z0-9_]+|network_[a-z0-9_]+|proxy_[a-z0-9_]+|exit_[a-z0-9_]+|download_[a-z0-9_]+|cookie_[a-z0-9_]+|login_[a-z0-9_]+|desktop_[a-z0-9_]+|terminal_[a-z0-9_]+|vm_[a-z0-9_]+|ssh_[a-z0-9_]+|gate_[a-z0-9_]+|relay_[a-z0-9_]+|route_[a-z0-9_]+|operation_[a-z0-9_]+|request_[a-z0-9_]+|timeout|deferred|failed|unknown)$`)
 
 func Redact(s string) string {
 	return RedactWithPublicNames(s, nil)

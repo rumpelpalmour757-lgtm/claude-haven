@@ -415,18 +415,30 @@ func (s *Server) streamGuestNotifications(ctx context.Context, connections []str
 	// Watcher pings every 15s; silence means it wedged — return so the
 	// monitor restarts it instead of notifications dying silently.
 	lines := make(chan []byte, 1)
+	done := make(chan struct{})
+	producerDone := make(chan struct{})
+	defer close(done)
 	go func() {
+		defer close(producerDone)
 		for scanner.Scan() {
-			lines <- append([]byte(nil), scanner.Bytes()...)
+			select {
+			case lines <- append([]byte(nil), scanner.Bytes()...):
+			case <-done:
+				return
+			}
 		}
 		close(lines)
 	}()
+	// Watchdog resets only on well-formed watcher lines: a chatty but
+	// wedged watcher emitting garbage must still be restarted.
+	watchdog := time.NewTimer(45 * time.Second)
+	defer watchdog.Stop()
 loop:
 	for {
 		select {
 		case <-ctx.Done():
 			break loop
-		case <-time.After(45 * time.Second):
+		case <-watchdog.C:
 			if cmd.Process != nil {
 				_ = cmd.Process.Kill()
 			}
@@ -436,13 +448,31 @@ loop:
 				break loop
 			}
 			var raw guestChannelEvent
-			if json.Unmarshal(data, &raw) != nil || raw.Event == "ping" {
+			if json.Unmarshal(data, &raw) != nil {
+				continue
+			}
+			if !watchdog.Stop() {
+				select {
+				case <-watchdog.C:
+				default:
+				}
+			}
+			watchdog.Reset(45 * time.Second)
+			if raw.Event == "ping" {
 				continue
 			}
 			s.dispatchGuestNotification(raw)
 		}
 	}
-	scanErr := scanner.Err()
+	if cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	var scanErr error
+	select {
+	case <-producerDone:
+		scanErr = scanner.Err()
+	case <-time.After(2 * time.Second):
+	}
 	waitErr := cmd.Wait()
 	if scanErr != nil {
 		return scanErr

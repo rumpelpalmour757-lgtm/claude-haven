@@ -20,8 +20,11 @@ func TestWave16DiagnosticCodePreservedOAuthCodeRedacted(t *testing.T) {
 func TestWave16ExitPolicyCaseAndBoundConflict(t *testing.T) {
 	a := exitpolicy.Policy{Mode: "dynamic", Scope: "city", CountryCode: "us", Region: "California", City: "Los Angeles"}
 	b := exitpolicy.Policy{Mode: "dynamic", Scope: "city", CountryCode: "US", Region: "california", City: "los angeles"}
-	if a.Normalized() != b.Normalized() {
+	if !a.Equal(b) {
 		t.Fatalf("case variants not equivalent: %+v vs %+v", a.Normalized(), b.Normalized())
+	}
+	if a.Normalized().Region != "California" {
+		t.Fatalf("display case lost: %+v", a.Normalized())
 	}
 	req := exitpolicy.Policy{Mode: "dynamic", Scope: "city", CountryCode: "US"}
 	bound := exitpolicy.Policy{Mode: "dynamic", Scope: "city", CountryCode: "JP", Region: "Tokyo", City: "Tokyo"}

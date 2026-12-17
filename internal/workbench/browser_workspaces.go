@@ -101,11 +101,22 @@ func (s *Server) writeBrowserEvents(ctx context.Context, w http.ResponseWriter, 
 		ok   bool
 	}
 	lines := make(chan scanResult, 1)
+	done := make(chan struct{})
+	producerDone := make(chan struct{})
+	defer close(done)
 	go func() {
+		defer close(producerDone)
 		for scanner.Scan() {
-			lines <- scanResult{append([]byte(nil), scanner.Bytes()...), true}
+			select {
+			case lines <- scanResult{append([]byte(nil), scanner.Bytes()...), true}:
+			case <-done:
+				return
+			}
 		}
-		lines <- scanResult{nil, false}
+		select {
+		case lines <- scanResult{nil, false}:
+		case <-done:
+		}
 	}()
 	scan := func() ([]byte, bool) {
 		select {
@@ -156,5 +167,13 @@ func (s *Server) writeBrowserEvents(ctx context.Context, w http.ResponseWriter, 
 			}
 		}
 	}
-	return scanner.Err()
+	// Producer may still be in Scan (ctx/timeout exit); reading
+	// scanner.Err concurrently is a data race. Caller closes body,
+	// which ends Scan; wait briefly, else report ctx/timeout plainly.
+	select {
+	case <-producerDone:
+		return scanner.Err()
+	case <-time.After(2 * time.Second):
+		return ctx.Err()
+	}
 }

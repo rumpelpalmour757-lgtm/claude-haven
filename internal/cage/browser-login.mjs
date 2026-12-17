@@ -309,7 +309,9 @@ export class LoginBrowser {
     this.finishChains ||= new Map();
     const prior = this.finishChains.get(key) || Promise.resolve();
     const run = prior.then(() => this.finishInner(login), () => this.finishInner(login));
-    this.finishChains.set(key, run.catch(() => {}));
+    const chain = run.catch(() => {});
+    this.finishChains.set(key, chain);
+    void chain.then(() => { if (this.finishChains.get(key) === chain) this.finishChains.delete(key); });
     this.inflightFinishes.add(run);
     void run.then(() => this.inflightFinishes.delete(run), () => this.inflightFinishes.delete(run));
     return run;

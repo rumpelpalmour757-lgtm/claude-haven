@@ -1256,7 +1256,9 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (req.url === "/profile-close") {
-        if (Date.now() - reqStartedAt > 10000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+        // No stale expiry for close: it is idempotent, lane FIFO already
+        // orders it after the slow open it may be compensating for, and
+        // rejecting it left a live window whose egress was torn down.
         await profileBrowser.close(input.id);
         broadcastState();
         return { ok: true };
@@ -1431,7 +1433,7 @@ const server = http.createServer(async (req, res) => {
           throw new Error("Unknown browser action");
       }
       return { ok: true };
-    }, lightOps.includes(req.url) ? 4000 : 0, { dead: () => req.destroyed, lane: profileLane });
+    }, lightOps.includes(req.url) ? 4000 : 0, { dead: () => res.destroyed, lane: profileLane }); // req.destroyed is true once body read; res.destroyed = client gone
     res.end(JSON.stringify(result));
   } catch (error) {
     if (error.code === "ENOSPC" || error.code === "EDQUOT") {
