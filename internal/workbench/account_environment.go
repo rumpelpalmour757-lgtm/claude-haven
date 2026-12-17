@@ -41,9 +41,15 @@ func (environmentLoginRefused) Error() string {
 
 func (environmentLoginRefused) Unwrap() error { return errEnvironmentIdentity }
 
-// CCS launches in a pinned profile are refused: nothing would compare the
-// identity CCS runs on with the pin. An unpinned profile keeps CCS.
+// CCS launches in a pinned independent account environment are refused:
+// nothing would compare the identity CCS runs on with the pin. The main
+// profile is the shared account pool, where CCS keeps its own configuration
+// as before (TestCCSTerminalKeepsItsOwnIdentityWhenPoolExists), and an
+// unpinned profile keeps CCS.
 func (s *Server) checkCCSLaunch() error {
+	if !cage.IsAccountEnvironment(s.profile) {
+		return nil
+	}
 	pin, err := s.environmentPin()
 	if err != nil {
 		return err
