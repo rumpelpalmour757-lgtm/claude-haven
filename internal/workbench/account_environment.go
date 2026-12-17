@@ -16,9 +16,43 @@ var (
 	errEnvironmentDamaged  = errors.New("账号环境记录缺失或不匹配，请检查原环境，未切换到其他账号")
 	errEnvironmentShared   = errors.New("每个环境只能使用一个账号和一个 Desktop。请从本机主窗口打开「独立账号环境」，原数据已保留。")
 	// A launch in a pinned environment that cannot carry the pinned identity.
-	errEnvironmentOwnerLogin = errors.New("此环境固定给原账号，当前登录不是该账号，未启动。请在此环境重新登录原账号，或在账号面板重新加入它；其他账号请在「独立账号环境」打开对应环境。")
-	errEnvironmentOwnerCheck = errors.New("无法确认此环境固定账号的登录，未启动。请确认环境已启动后重试；若原账号已退出，请在此环境重新登录原账号。")
+	errEnvironmentOwnerLogin = errors.New("此环境固定给原账号，当前登录不是该账号，未启动。请在此环境重新登录原账号，或在账号面板重新加入它。" + environmentPinHint)
+	errEnvironmentOwnerCheck = errors.New("无法确认此环境固定账号的登录，未启动。请确认环境已启动后重试；若原账号已退出，请在此环境重新登录原账号。" + environmentPinHint)
+	// CCS runs its own provider profiles; the guest cannot compare them
+	// with the pinned identity.
+	errEnvironmentCCS = errors.New("此环境固定给一个 Claude 账号。CCS 使用自己的配置，无法核对登录身份，未启动。请把 Claude 启动命令改回 claude 后重试；CCS 请在未固定账号的环境中使用。" + environmentPinHint)
 )
+
+// How a pinned environment is released, for every refusal that names the
+// pin. The product has no control that unpins an environment: the pin
+// survives deleting the account (a removed account must not open the
+// environment to another identity), so another account uses an environment
+// of its own.
+const environmentPinHint = "删除账号不会解除此环境的固定；其他账号请在「独立账号环境」新建或打开自己的环境。"
+
+// A panel login that signed in to another identity than the pinned one. It
+// is refused like any other foreign identity (errors.Is errEnvironmentIdentity)
+// and tells the user what happened to the login.
+type environmentLoginRefused struct{}
+
+func (environmentLoginRefused) Error() string {
+	return "这次登录的是其他 Claude 身份，此环境固定给原账号，已丢弃这次登录。请用原账号重新登录。" + environmentPinHint
+}
+
+func (environmentLoginRefused) Unwrap() error { return errEnvironmentIdentity }
+
+// CCS launches in a pinned profile are refused: nothing would compare the
+// identity CCS runs on with the pin. An unpinned profile keeps CCS.
+func (s *Server) checkCCSLaunch() error {
+	pin, err := s.environmentPin()
+	if err != nil {
+		return err
+	}
+	if pin != "" {
+		return errEnvironmentCCS
+	}
+	return nil
+}
 
 type environmentOwner struct {
 	ID      string `json:"id"`
@@ -259,6 +293,12 @@ func (s *Server) checkEnvironmentResume(record *mobileRecord) error {
 	if record.ResumeTranscript != "" || record.Switch != nil && record.Switch.Phase != "completed" {
 		return errEnvironmentShared
 	}
+	return s.checkResumeIdentity(record.Account)
+}
+
+// The identity part of checkEnvironmentResume: a saved binding may predate
+// the pin. Never call with claudeAccounts.mu held.
+func (s *Server) checkResumeIdentity(sel claudeSelection) error {
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -266,7 +306,6 @@ func (s *Server) checkEnvironmentResume(record *mobileRecord) error {
 	if err != nil {
 		return err
 	}
-	sel := record.Account
 	if sel.ID == "" {
 		if sel.GuestID != "" && sel.GuestID != "default" {
 			return errEnvironmentIdentity

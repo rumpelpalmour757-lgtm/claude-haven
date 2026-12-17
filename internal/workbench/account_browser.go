@@ -76,7 +76,11 @@ func (s *Server) configureAccountBrowser(ctx context.Context, list *claudeAccoun
 		list.Accounts = append(list.Accounts, claudeAccount{ID: accountID, Source: "managed", Status: "signed_out", Label: label, ProxyNodeID: node})
 	}
 	a := list.find(accountID)
-	if a == nil || a.Source != "managed" || a.DesktopInstanceID == "default" || a.DesktopDedicatedNetwork {
+	if a == nil {
+		// Not this environment's account: an environment holds one.
+		return "", errEnvironmentShared
+	}
+	if a.Source != "managed" || a.DesktopInstanceID == "default" || a.DesktopDedicatedNetwork {
 		return "", errors.New("请使用独立账号和账号出口创建浏览器")
 	}
 	if a.BrowserProfile {

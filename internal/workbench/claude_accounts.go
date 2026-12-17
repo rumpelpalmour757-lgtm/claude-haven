@@ -151,6 +151,10 @@ type claudeAccountManager struct {
 	// before that check read the login earlier than the conflict did and
 	// cannot mark the account ready again.
 	identityWithdrawn map[string]uint64
+	// Panel logins whose reserved slot the pinned owner's own Code login
+	// took (supersedePendingLogin). Their completion check has nothing to
+	// record.
+	supersededLogins map[string]bool
 }
 
 // Caller holds mu. Start an identity reading: the returned number orders it
@@ -678,8 +682,10 @@ func (s *Server) allocateClaudeAccount(previous claudeAccountList, workspace str
 		cancel()
 	}
 	defaultSubject := ""
+	var defaultErr error
 	if checkDefault {
-		if reading, _, err := s.inspectClaudeDefault(epoch, true); err == nil {
+		var reading claudeGuestSnapshot
+		if reading, _, defaultErr = s.inspectClaudeDefault(epoch, true); defaultErr == nil {
 			defaultSubject = reading.subject()
 		}
 	}
@@ -736,6 +742,11 @@ func (s *Server) allocateClaudeAccount(previous claudeAccountList, workspace str
 	}
 	selected := pickClaudeAccount(list, active, logins, m.lastPick, preferred, now)
 	if selected == "" {
+		if errors.Is(defaultErr, errEnvironmentIdentity) {
+			// Another identity holds this pinned environment's login:
+			// say so rather than that no account is available.
+			return empty, errEnvironmentOwnerLogin
+		}
 		return empty, errNoClaudeAllocation
 	}
 	a := list.find(selected)

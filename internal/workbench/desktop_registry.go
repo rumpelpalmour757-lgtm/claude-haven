@@ -714,6 +714,27 @@ func (list *claudeAccountList) desktopInstances(observed map[string]desktopObser
 	return instances
 }
 
+// An unbound default Desktop in a pinned profile starts only when the
+// default login is the pinned identity or signed out (the same rule as
+// checkDesktopCodeOwner for a bound Desktop). An unpinned profile is not
+// checked, as before.
+func (s *Server) checkUnboundDefaultDesktop(parent context.Context) error {
+	pin, err := s.environmentPin()
+	if err != nil || pin == "" {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+	reading, err := s.probeClaude(ctx, "default")
+	if err != nil || ctx.Err() != nil {
+		return errors.New("无法核对此桌面的 Code 登录，请检查环境后重试。原登录资料已保留。")
+	}
+	if reading.LoggedIn && reading.subject() != pin {
+		return errEnvironmentOwnerLogin
+	}
+	return nil
+}
+
 // The legacy window retains its original HOME, keyring and Desktop data. Add
 // the assigned network to that same service when it is next launched.
 func (s *Server) defaultDesktopScope(ctx context.Context) (string, error) {
@@ -738,6 +759,12 @@ func (s *Server) defaultDesktopScope(ctx context.Context) (string, error) {
 		account = list.find(list.RestoredDefault.AccountID)
 	}
 	if account == nil {
+		// No Desktop owner yet. In a pinned profile the default Desktop
+		// still runs on the environment's default login: check it before
+		// the session starts, as for a bound Desktop.
+		if err := s.checkUnboundDefaultDesktop(ctx); err != nil {
+			return "", err
+		}
 		return "sudo rm -f -- " + override + " " + marker + "\n", nil
 	}
 	if err := s.checkDesktopCodeOwner(ctx, *account); err != nil {

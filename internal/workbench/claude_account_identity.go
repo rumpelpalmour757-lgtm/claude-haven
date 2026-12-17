@@ -160,11 +160,22 @@ func (s *Server) archiveCodeReadingAt(ctx context.Context, list *claudeAccountLi
 		}
 		list.undismissDefault(subject)
 	}
+	superseded := ""
 	if list.PendingLogin == guest {
 		if dest.ProxyNodeID == "" {
 			dest.ProxyNodeID = list.PendingProxyNode
 		}
 		list.PendingLogin, list.PendingProxyNode = "", ""
+	} else if list.PendingLogin != "" && list.find(list.PendingLogin) == nil {
+		// The pinned owner logged in again from a Code terminal while a
+		// panel login it started earlier is still unfinished. That login
+		// can only end as the same identity or be refused, so the owner's
+		// verified login takes the environment's only slot; the unfinished
+		// one is ended below. Unpinned profiles keep the slot rule as is.
+		if pin, err := s.environmentPin(); err == nil && pin != "" && pin == subject {
+			superseded = list.PendingLogin
+			list.PendingLogin, list.PendingProxyNode = "", ""
+		}
 	}
 	if ctx.Err() != nil {
 		return empty, ctx.Err()
@@ -172,6 +183,9 @@ func (s *Server) archiveCodeReadingAt(ctx context.Context, list *claudeAccountLi
 	s.claudeAccounts.keepWithdrawn(list, readingStart(start))
 	if err := s.saveClaudeAccounts(*list); err != nil {
 		return empty, err
+	}
+	if superseded != "" {
+		s.supersedePendingLogin(superseded)
 	}
 	if dest.Status == "ready" && dest.subject() == subject && (dest.guestID() == guest || recoveredOwn) {
 		s.claudeAccounts.confirmIdentity(dest.ID, start)
@@ -240,4 +254,41 @@ func (s *Server) archiveDefaultIfAvailable(ctx context.Context, list *claudeAcco
 
 func (s *Server) archiveGuestLogin(ctx context.Context, source, target, subject string) (claudeGuestSnapshot, error) {
 	return s.readClaudeReportForSubject(ctx, source, subject, "exec /usr/local/libexec/claude-account archive-login "+target+" "+source+" "+subject)
+}
+
+// Caller holds the account lock. End a panel login whose slot the pinned
+// owner's Code login took: close its terminal and discard its directory,
+// after the locks are released.
+func (s *Server) supersedePendingLogin(id string) {
+	m := &s.claudeAccounts
+	if m.supersededLogins == nil {
+		m.supersededLogins = make(map[string]bool)
+	}
+	m.supersededLogins[id] = true
+	delete(m.attempted, id)
+	if m.loginAccount == id {
+		m.loginNotice = "原账号已从 Code 终端重新登录，账号面板中未完成的登录已结束。"
+	}
+	epoch, ok := s.account.access()
+	if !ok {
+		return
+	}
+	ctx, finish, err := s.beginActivity(epoch)
+	if err != nil {
+		return
+	}
+	go func() {
+		defer finish()
+		for _, session := range s.terminals.snapshot() {
+			if session["kind"] != "claude-login" || session["claude_account_id"] != id {
+				continue
+			}
+			if sid, _ := session["id"].(string); sid != "" {
+				if t := s.terminals.get(sid); t != nil {
+					t.close()
+				}
+			}
+		}
+		s.discardUnusedClaudeProfile(ctx, id)
+	}()
 }

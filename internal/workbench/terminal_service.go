@@ -451,10 +451,15 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 		} else {
 			selection, err = s.selectTerminalClaudeAccount(command, input.ClaudeAccountID, login, workspace)
 		}
-		if err == nil && !login && input.loginDraft == nil && !ccsLauncher(command) {
-			// A reopened, switched or handed-off conversation keeps its
-			// binding only if it still carries the environment's identity.
-			selection, err = s.pinnedLaunch(selection)
+		if err == nil && !login && input.loginDraft == nil {
+			if ccsLauncher(command) {
+				// New or reopened: a pinned profile does not run CCS.
+				err = s.checkCCSLaunch()
+			} else {
+				// A reopened, switched or handed-off conversation keeps its
+				// binding only if it still carries the environment's identity.
+				selection, err = s.pinnedLaunch(selection)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -580,7 +585,8 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 
 func validClaudeGuestID(id string) bool { return id == "default" || validClaudeID(id) }
 
-// CCS runs its own provider profiles and never carries a Cage account.
+// CCS runs its own provider profiles and never carries a Cage account, so
+// it runs only in a profile that is not pinned (checkCCSLaunch).
 func ccsLauncher(command string) bool {
 	parts, valid := mobileLaunchArgs(command, claudeSelection{})
 	return valid == nil && len(parts) == 2 && parts[0] == "ccs"
@@ -591,7 +597,7 @@ func (s *Server) selectTerminalClaudeAccount(command, requested string, login bo
 		if requested != "" && requested != "auto" {
 			return claudeSelection{}, errors.New("CCS 使用自己的配置，不能指定 Cage 账号")
 		}
-		return claudeSelection{}, nil
+		return claudeSelection{}, s.checkCCSLaunch()
 	}
 	return s.selectClaudeAccount(requested, login, workspace)
 }

@@ -194,7 +194,25 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
 	}
 	a := list.find(id)
 	if a == nil {
-		return list, nil
+		if id != list.PendingLogin {
+			return list, nil
+		}
+		// A pending login that never became an account (it was refused,
+		// or the controller stopped before its check): cancel releases it,
+		// so the environment's only slot is free for the owner again.
+		if m.refreshing[id] != nil {
+			return list, errors.New("账号状态检查尚未结束，请稍后重试")
+		}
+		if s.claudeLoginActive(id) {
+			return list, errors.New("请先结束该账号的登录或工作终端，再撤销添加")
+		}
+		list.PendingLogin, list.PendingProxyNode = "", ""
+		err = s.saveClaudeAccounts(list)
+		if err == nil {
+			delete(m.attempted, id)
+			discard = id
+		}
+		return list, err
 	}
 	if a.Email != "" {
 		return list, errors.New("已绑定的账号可以暂停参与分配，不能撤销添加")
@@ -487,6 +505,9 @@ func (s *Server) confirmClaudeLogin(ctx context.Context, id string) error {
 			notice = route.Error()
 		case errors.Is(err, context.DeadlineExceeded):
 			notice = "读取账号状态超时，请确认环境已启动并检查 Claude Code"
+		case errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared) || errors.Is(err, errEnvironmentDamaged):
+			// The environment's own rule refused this login: say which.
+			notice = err.Error()
 		}
 		m.mu.Lock()
 		if m.loginAccount == "" || m.loginAccount == id {
@@ -599,9 +620,9 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 	}
 	// Runs after the account lock is released; the cleared pending ID is
 	// never handed to another login.
-	discard := false
+	discard, refused := false, false
 	defer func() {
-		if discard && err == nil {
+		if discard && err == nil || refused {
 			s.discardUnusedClaudeProfile(ctx, guestID)
 		}
 	}()
@@ -616,8 +637,36 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 		return
 	}
 	list, err := s.loadClaudeAccounts()
+	if err == nil && id != "" && id != list.PendingLogin && list.find(id) == nil && m.supersededLogins[id] {
+		// The owner's Code login took this panel login's slot and ended
+		// it; whatever it read, there is nothing to record or report.
+		delete(m.supersededLogins, id)
+		return
+	}
 	if err == nil {
 		err = s.checkEnvironmentSubject(reading.subject(), false)
+		if errors.Is(err, errEnvironmentIdentity) && id != "" && id == list.PendingLogin {
+			// A panel login of another identity than the pinned one: refuse
+			// it with its reason, and do not leave it reserved. The pending
+			// slot would otherwise keep the owner from logging in again,
+			// from the panel or a Code terminal. A login that is still
+			// running keeps its slot until it ends; its completion check
+			// arrives here again (and cancel releases it as well).
+			if s.op.TryLock() {
+				if !s.claudeLoginActive(id) {
+					list.PendingLogin, list.PendingProxyNode = "", ""
+					if saveErr := s.saveClaudeAccounts(list); saveErr != nil {
+						err = saveErr
+					} else {
+						delete(m.attempted, id)
+						refused = true
+						err = environmentLoginRefused{}
+					}
+				}
+				s.op.Unlock()
+			}
+			return
+		}
 	}
 	if err == nil {
 		if id != "" && id == list.PendingLogin {

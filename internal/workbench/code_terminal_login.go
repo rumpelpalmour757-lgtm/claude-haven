@@ -235,20 +235,49 @@ func (s *Server) markEnvironmentLoginChanged(accountID string, since uint64) boo
 // which errs on the side of not running a foreign login. sealed reports
 // whether the session was sealed; the caller drains its PTY without locks.
 func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64) (stale, sealed bool) {
-	return s.stopLoginConflict(ctx, record, terminal, since, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
-}
-
-// The same decision for any check that found another identity in the
-// session's login directory, whichever terminal started that login: the
-// owner is withdrawn unless a newer reading confirmed it, and the session is
-// sealed with notice.
-func (s *Server) stopLoginConflict(ctx context.Context, record *mobileRecord, terminal *terminalSession, since uint64, notice string) (stale, sealed bool) {
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
 	if !s.markEnvironmentLoginChanged(record.Account.ID, since) {
 		return true, false
 	}
-	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, notice)
+	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
+}
+
+// A check that did not start the login found another identity in the
+// session's directory. It stops the session, as before. It withdraws the
+// bound account only when it stopped the session that is still current (the
+// check read the login this session runs on now, not one a reconnect or a
+// newer terminal has since left behind) and read the account's own login
+// directory, and no reading that started after it confirmed the account. An
+// outdated reading therefore never withdraws an owner that has logged in
+// again since. It reports whether the session was sealed; the caller drains
+// its PTY without locks.
+func (s *Server) stopForeignLogin(ctx context.Context, record *mobileRecord, terminal *terminalSession, guest string, since uint64) bool {
+	s.conversationMu.Lock()
+	defer s.conversationMu.Unlock()
+	if !s.markChangedLoginClosedLocked(ctx, record, terminal, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。") {
+		return false
+	}
+	if record.Account.ID != "" && s.accountGuestID(record.Account.ID) == guest {
+		s.markEnvironmentLoginChanged(record.Account.ID, since)
+	}
+	return true
+}
+
+// The login directory of a registered account, or "" when it is not
+// registered.
+func (s *Server) accountGuestID(id string) string {
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return ""
+	}
+	if a := list.find(id); a != nil {
+		return a.guestID()
+	}
+	return ""
 }
 
 // A login hint that shows the identity this session is already bound to is
@@ -427,12 +456,8 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 	}
 	if conflict {
 		// Another terminal or program logged a different identity into this
-		// session's directory: the bound account no longer holds it either.
-		stale, sealed := s.stopLoginConflict(ctx, record, terminal, since, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。")
-		if stale {
-			state.nextTry = time.Time{}
-		}
-		if sealed {
+		// session's directory.
+		if s.stopForeignLogin(ctx, record, terminal, guest, since) {
 			terminal.close()
 			state.stamp = hint.Stamp
 		}
