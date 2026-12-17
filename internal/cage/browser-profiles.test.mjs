@@ -709,3 +709,68 @@ test("startup navigation CDP rejection is surfaced, not fatal to the whole profi
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("reuse with cleared region settings clears the tab's stale overrides", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open(
+      {
+        id: PROFILE_A,
+        timezone: "America/New_York",
+        browser_language: "en-US",
+        viewport: { width: 1366, height: 768, scale: 1 },
+        startup_urls: ["https://example.com/"],
+      },
+      activate,
+    );
+    // The user clears the profile's timezone/language/viewport (the host
+    // sends empty values) and reopens: reuse replays settings on the live
+    // tab, so it must clear the old overrides instead of leaving the tab
+    // spoofed while list() reports no configured region.
+    const before = calls.length;
+    const reused = await browser.open(
+      { id: PROFILE_A, timezone: "", browser_language: "", locale: "", viewport: null, startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.equal(reused.reused, true);
+    const replayed = calls.slice(before);
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === ""),
+      true,
+      "cleared timezone must clear the override",
+    );
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.setLocaleOverride" && c.params.locale === ""),
+      true,
+      "cleared language must clear the override",
+    );
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.clearDeviceMetricsOverride"),
+      true,
+      "cleared viewport must clear the override",
+    );
+    assert.equal(reused.session_override_error, "");
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.equal(listed.timezone, "");
+    assert.equal(listed.language, "");
+    // If clearing itself is rejected, the stale override may still be in
+    // effect: surface it like any other override failure.
+    await browser.open(
+      { id: PROFILE_A, timezone: "America/New_York", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    faults.timezoneOverride = true;
+    const failedClear = await browser.open(
+      { id: PROFILE_A, timezone: "", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.match(failedClear.session_override_error || "", /时区/);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

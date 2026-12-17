@@ -190,13 +190,15 @@ export class ProfileBrowser {
         console.error(`Profile ${method} failed: ${formatCDPDiagnostic(error)}`);
       }
     };
-    if (entry.timezone) {
-      await attempt("时区", "Emulation.setTimezoneOverride", { timezoneId: entry.timezone });
-    }
+    // An unset setting must actively clear any override a previous spec
+    // applied to this tab (empty timezoneId/locale disables the CDP
+    // override): reuse replays updated settings on a live tab, so merely
+    // skipping empty values would leave the tab spoofed with the old
+    // region while list() reports none configured. Clearing a tab that
+    // never had an override is a no-op.
+    await attempt("时区", "Emulation.setTimezoneOverride", { timezoneId: entry.timezone || "" });
     const locale = entry.language || entry.locale;
-    if (locale) {
-      await attempt("语言", "Emulation.setLocaleOverride", { locale });
-    }
+    await attempt("语言", "Emulation.setLocaleOverride", { locale: locale || "" });
     if (entry.viewport) {
       await attempt("视口", "Emulation.setDeviceMetricsOverride", {
         width: entry.viewport.width,
@@ -204,6 +206,8 @@ export class ProfileBrowser {
         deviceScaleFactor: entry.viewport.scale,
         mobile: false,
       });
+    } else {
+      await attempt("视口", "Emulation.clearDeviceMetricsOverride", {});
     }
     // Only record against a tab the profile still tracks: a failure that
     // lands after the tab closed must not stick as a stale warning.
