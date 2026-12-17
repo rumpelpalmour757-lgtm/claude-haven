@@ -10,6 +10,7 @@ import { saveHomepage } from "./browser-homepage.mjs";
 import { BrowserVault } from "./browser-vault.mjs";
 import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
 import { ProfileBrowser } from "./browser-profiles.mjs";
+import { OpeningGate } from "./browser-opening-gate.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
 import { OwnershipRegistry } from "./browser-ownership.mjs";
 import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
@@ -115,7 +116,15 @@ let navigation = { id: "", back: false, forward: false }, navigationSequence = 0
 // Context IDs and unique blank-page URLs are registered before target creation.
 const auditExclusions = new Set();
 const auditCreations = new Set(), deferredTargetInfo = new Map();
-let openingTargets = 0;
+const openingGate = new OpeningGate();
+// Drain tabs deferred during opens: attach (applying profile region)
+// and re-sync visibility once the last open finishes (wave29).
+function endOpening() {
+  for (const id of openingGate.end()) {
+    if (targets.has(id) && !sessions.has(id)) void session(id).catch(() => {});
+  }
+  if (!openingGate.active) void visibility.sync().catch(() => {});
+}
 const ownership = new OwnershipRegistry();
 const loginBrowser = new LoginBrowser(cdp, new AccountLoginCookies("/home/cage-browser/LoginProfiles"), { ownership });
 const profileBrowser = new ProfileBrowser(cdp, new AccountLoginCookies("/home/cage-browser/BrowserProfiles"), { downloadBase: downloadPath, ownership });
@@ -160,6 +169,7 @@ function forgetTarget(targetId, { notify = true } = {}) {
   rememberAgentDestroyed(targetId);
   auditExclusions.delete(targetId);
   deferredTargetInfo.delete(targetId);
+  openingGate.forget(targetId);
   inspectors.delete(targetId);
   closingTargets.get(targetId)?.();
   if (notify) {
@@ -335,13 +345,14 @@ function updateTargetInfo(t) {
   if (!classified) { if (targets.has(t.targetId)) forgetTarget(t.targetId, { notify: false }); return; }
   targets.set(t.targetId, classified);
   if (isNativeNewTab(t.url)) void restoreHomepage(t.targetId).catch(error => console.error("Could not open homepage:", error.message));
-  if (fresh && !openingTargets) void session(t.targetId).catch(() => {});
+  if (fresh && !openingGate.active) void session(t.targetId).catch(() => {});
+  else if (fresh) openingGate.defer(t.targetId);
   if (t.targetId === activeId) rememberSelection();
   broadcastState();
   if (!activeId) activeId = t.targetId;
   if (ready && fresh && t.openerId)
     void activate(t.targetId, true).catch(() => {});
-  else if (ready && fresh && !openingTargets)
+  else if (ready && fresh && !openingGate.active)
     void visibility.sync().catch(() => {});
 }
 
@@ -681,7 +692,7 @@ function checkedURL(value) {
 }
 async function newTab(url = homeURL, incognito = false) {
   const address = checkedURL(url);
-  openingTargets++;
+  openingGate.begin();
   try {
     if (incognito) {
       const result = await privateBrowser.open("about:blank", async tab => {
@@ -704,7 +715,7 @@ async function newTab(url = homeURL, incognito = false) {
     await cdp("Page.navigate", { url: address }, await session(targetId), 12000);
     return { id: targetId };
   } finally {
-    openingTargets--;
+    endOpening();
   }
 }
 async function browserSettings(section = "general") {
@@ -1192,7 +1203,7 @@ const server = http.createServer(async (req, res) => {
       // sample out and looks like a timezone failure.
       if (input.network !== true) {
         const stillOpening = await waitUntilTabOpenSettles(
-          () => openingTargets > 0,
+          () => openingGate.active,
           (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
         );
         if (stillOpening) {
@@ -1235,7 +1246,7 @@ const server = http.createServer(async (req, res) => {
         if (shuttingDown) throw new Error("浏览器正在退出");
         const external = req.url === "/new" && !isClaudeSignIn(input.url);
         const privateLogin = !external && !existsSync("/etc/workbench/login-browser-mode");
-        openingTargets++;
+        openingGate.begin();
         try {
           return await loginBrowser.open(input.login || randomUUID(), input.url, async tab => {
             targets.set(tab.targetId, loginBrowser.tab(tab));
@@ -1243,7 +1254,7 @@ const server = http.createServer(async (req, res) => {
             return session(tab.targetId);
           }, { private: privateLogin, route: input.route, account: input.account, external });
         } finally {
-          openingTargets--;
+          endOpening();
         }
       }
       if (req.url === "/login-finish") {
@@ -1251,8 +1262,8 @@ const server = http.createServer(async (req, res) => {
         return { ok: true };
       }
       if (req.url === "/profile-open") {
-        if (Date.now() - reqStartedAt > 20000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
-        openingTargets++;
+        if (Date.now() - reqStartedAt > 24000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+        openingGate.begin();
         try {
           const opened = await profileBrowser.open(input, async (tab) => {
             if (!tab.reuse) {
@@ -1262,11 +1273,11 @@ const server = http.createServer(async (req, res) => {
               await activate(tab.targetId, true);
             }
             return session(tab.targetId);
-          }, { stale: () => res.destroyed || Date.now() - reqStartedAt > 20000 });
+          }, { stale: () => res.destroyed || Date.now() - reqStartedAt > 24000 });
           broadcastState(true);
           return opened;
         } finally {
-          openingTargets--;
+          endOpening();
         }
       }
       if (req.url === "/profile-close") {

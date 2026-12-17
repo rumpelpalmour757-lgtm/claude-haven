@@ -222,6 +222,9 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	if len(item.Language) > 64 {
 		item.Language = ""
 	}
+	if len(item.Locale) > 64 || (item.Locale != "" && !accountLanguagePattern.MatchString(item.Locale)) {
+		item.Locale = ""
+	}
 }
 
 func validGuestRuntime(item guestProfileRuntime, requireDownloads bool) bool {
@@ -311,6 +314,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			// this the list reported the new config as already in effect.
 			view.RuntimeTimezone = rt.Timezone
 			view.RuntimeLanguage = rt.Language
+			view.RuntimeLocale = rt.Locale
 			view.CookieSaveError = rt.CookieSaveError
 			view.SessionOverrideError = rt.SessionOverrideError
 			view.NavigationError = rt.NavigationError
@@ -851,6 +855,12 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	tz, lang := s.resolveProfileRegion(p)
+	// Auto language: stale manual locale must not leak into guest
+	// (it resurfaces when exit country is unknown) (wave29).
+	openLocale := p.Locale
+	if p.AutoLanguage {
+		openLocale = ""
+	}
 	startupURLs := p.StartupURLs
 	if len(startupURLs) == 0 {
 		startupURLs = []string{browserHomeURL(prefs)}
@@ -862,7 +872,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		"name":             p.Name,
 		"route":            routeID,
 		"timezone":         tz,
-		"locale":           p.Locale,
+		"locale":           openLocale,
 		"browser_language": lang,
 		"startup_urls":     startupURLs,
 		"viewport": map[string]any{

@@ -41,7 +41,10 @@ function validCookieDomain(domain) {
   // through Storage.setCookies; reject instead of poisoning the jar.
   return domain.startsWith("[") && domain.endsWith("]") && !domain.includes("%") && net.isIP(domain.slice(1, -1)) === 6;
 }
-const cookieNamePattern = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+// Name/value rules mirror the cookie manager (browser-cookies.mjs):
+// internal spaces and ":" in names are manager-legal and Chromium
+// reports them back; rejecting them froze the whole jar (wave29).
+const cookieControlPattern = /[\u0000-\u001f\u007f;]/;
 function serializeCookies(cookies) {
   for (const cookie of cookies) {
     if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
@@ -55,11 +58,16 @@ function serializeCookies(cookies) {
     // wipes the identity. Reject the save instead, keeping the last good
     // jar (same fail-closed rule as the domain check above).
     const bad =
-      !cookieNamePattern.test(cookie.name) ||
-      /[;\s\u0000-\u001f\u007f]/.test(cookie.value) ||
-      (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")))) ||
+      cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
+      cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
+      (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
       (cookie.sameSite === "None" && cookie.secure !== true) ||
-      (cookie.name.startsWith("__Host-") && (cookie.secure !== true || cookie.path !== "/" || cookie.domain.startsWith("."))) ||
+      // Prefix rules are case-insensitive in Chromium and cover
+      // __Secure-/__Http- too; exact-case __Host- only let poisoned
+      // jars through to brick the next open (wave29).
+      ((/^__secure-/i.test(cookie.name) || /^__http-/i.test(cookie.name)) && cookie.secure !== true) ||
+      (/^__host-/i.test(cookie.name) && (cookie.secure !== true || cookie.path !== "/" || cookie.domain.startsWith("."))) ||
+      ((/^__http-/i.test(cookie.name) || /^__host-http-/i.test(cookie.name)) && cookie.httpOnly !== true) ||
       (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
       ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
         (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
@@ -292,6 +300,7 @@ export class ProfileBrowser {
   }
 
   sessionOverrideError(entry, liveTabIds) {
+    if (entry.regionInputError) return entry.regionInputError;
     for (const [targetId, error] of entry.overrideErrors || []) {
       if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) return error;
     }
@@ -474,6 +483,7 @@ export class ProfileBrowser {
         route_id: entry.route || "",
         timezone: entry.timezone || "",
         language: entry.language || "",
+        locale: entry.language || entry.locale || "",
         cookie_count: entry.cookieCount || 0,
         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
         cookie_save_error_code: entry.cookieSaveErrorCode || this.cookieSaveErrorCodes.get(entry.id) || "",
@@ -551,6 +561,12 @@ export class ProfileBrowser {
     const rawLanguage = typeof spec?.browser_language === "string" ? spec.browser_language.trim() : "";
     const language = langPattern.test(rawLanguage) ? rawLanguage : "";
     const locale = validLocale(spec?.locale);
+    // Non-empty but invalid language/locale used to silently fall back
+    // to the host language while list reported the config as applied.
+    const regionInputError =
+      (rawLanguage && !language) || (typeof spec?.locale === "string" && spec.locale.trim() && !locale)
+        ? "区域设置未生效（语言）：配置的语言/区域格式无效，已回退宿主机语言"
+        : "";
     const viewport = validViewport(spec?.viewport);
     const webrtcPolicy =
       spec?.webrtc_policy === "disabled" || spec?.webrtc_policy === "disable_non_proxied_udp"
@@ -616,6 +632,7 @@ export class ProfileBrowser {
         existing.timezone = timezone;
         existing.language = language;
         existing.locale = locale;
+        existing.regionInputError = regionInputError;
         existing.viewport = viewport;
         existing.webrtcPolicy = webrtcPolicy;
         if (previousRegion !== nextRegion) existing.regionGeneration = (existing.regionGeneration || 0) + 1;
@@ -823,16 +840,14 @@ export class ProfileBrowser {
         this.commandTimeout,
       );
       browserContextId = requireId(created?.browserContextId, "Target.createBrowserContext");
-      this.throwIfStale(stale);
       if (this.contexts.has(browserContextId) || this.orphanContexts.has(browserContextId)) throw new Error("Target.createBrowserContext returned duplicate id");
       // Synchronous reservation before any await: concurrent opens of
       // other profiles (or login/private/audit) handed the same id must
       // fail closed here, not share the context and cross-save cookies.
       contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
-      // Synchronous reservation before any await: concurrent opens of
-      // other profiles (or login/private/audit) handed the same id must
-      // fail closed here, not share the context and cross-save cookies.
-      contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
+      // Stale check AFTER claim: flipping before claim leaked the live
+      // context (catch only disposes claimed contexts) (wave29).
+      this.throwIfStale(stale);
 
       stage = "deny-downloads";
       const { downloadsIsolated, downloadsDenied, downloadsReason } = await this.ensureDownloadIsolation(id, browserContextId);
@@ -852,6 +867,7 @@ export class ProfileBrowser {
         timezone,
         language,
         locale,
+        regionInputError,
         viewport,
         webrtcPolicy,
         browserContextId,
@@ -870,7 +886,6 @@ export class ProfileBrowser {
         openedAt: new Date().toISOString(),
         targets: new Set(),
       };
-      entry.contextToken = contextToken;
       entry.contextToken = contextToken;
       this.profiles.set(id, entry);
       this.contexts.set(browserContextId, entry);

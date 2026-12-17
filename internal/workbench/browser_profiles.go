@@ -104,9 +104,12 @@ func (m *browserProfileManager) lockLane(ctx context.Context, id string) (func()
 	}
 	select {
 	case <-lane.sem:
+		var once sync.Once
 		return func() {
-			lane.sem <- struct{}{}
-			release()
+			once.Do(func() {
+				lane.sem <- struct{}{}
+				release()
+			})
 		}, nil
 	case <-ctx.Done():
 		release()
@@ -199,6 +202,7 @@ type guestProfileRuntime struct {
 	RouteID     string   `json:"route_id,omitempty"`
 	Timezone    string   `json:"timezone,omitempty"`
 	Language    string   `json:"language,omitempty"`
+	Locale      string   `json:"locale,omitempty"`
 	CookieCount int      `json:"cookie_count,omitempty"`
 	// SessionOverrideError is set when a timezone/locale/viewport override
 	// was rejected for a running tab, so the configured region is not in
@@ -247,6 +251,7 @@ type browserProfileView struct {
 	// See guestProfileRuntime for the meaning of these three fields.
 	RuntimeTimezone           string                      `json:"runtime_timezone,omitempty"`
 	RuntimeLanguage           string                      `json:"runtime_language,omitempty"`
+	RuntimeLocale             string                      `json:"runtime_locale,omitempty"`
 	CookieSaveError           string                      `json:"cookie_save_error,omitempty"`
 	SessionOverrideError      string                      `json:"session_override_error,omitempty"`
 	NavigationError           string                      `json:"navigation_error,omitempty"`
@@ -647,11 +652,17 @@ func normalizeProfileRegion(autoTZ, autoLang bool, tz, locale, lang string) (str
 			return "", "", "", errors.New("时区无效，请使用标准 IANA 时区名称（如 America/New_York、Asia/Tokyo）")
 		}
 	}
-	if !autoLang && lang != "" && !accountLanguagePattern.MatchString(lang) {
-		return "", "", "", errors.New("浏览器语言格式无效（如 en-US、ja-JP）")
+	if lang != "" && !accountLanguagePattern.MatchString(lang) {
+		if !autoLang {
+			return "", "", "", errors.New("浏览器语言格式无效（如 en-US、ja-JP）")
+		}
+		lang = "" // auto: clear dirty stored value instead of leaking it at open
 	}
-	if !autoLang && locale != "" && !profileLocalePattern.MatchString(locale) {
-		return "", "", "", errors.New("区域设置格式无效（如 en_US.UTF-8）")
+	if locale != "" && !profileLocalePattern.MatchString(locale) {
+		if !autoLang {
+			return "", "", "", errors.New("区域设置格式无效（如 en_US.UTF-8）")
+		}
+		locale = ""
 	}
 	return tz, locale, lang, nil
 }

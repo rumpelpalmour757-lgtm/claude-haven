@@ -2049,3 +2049,65 @@ test("wave28: shutdown re-drains work enqueued during failed close batch", async
     assert.ok(summary);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave29: stale after createContext disposes the unclaimed context", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave29a-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    let stale = false;
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const gated = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.createBrowserContext") await gate;
+      return result;
+    };
+    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`, { stale: () => stale });
+    await new Promise((r) => setTimeout(r, 20));
+    stale = true;
+    release();
+    await assert.rejects(opening, (e) => e.code === "browser_stale");
+    assert.equal(calls.filter((c) => c.method === "Target.disposeBrowserContext").length, 1, "stale open leaked live context");
+    assert.equal(browser.orphanContexts.size, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave29: manager-legal cookie name/value save; prefix bypass rejected", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave29b-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [
+      { name: "a:b", value: "hello world", domain: "example.com", path: "/" },
+      { name: "good", value: "1", domain: "example.com", path: "/" },
+    ]);
+    await browser.persistCookies(entry);
+    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name).sort(), ["a:b", "good"]);
+    for (const bad of [
+      { name: "__host-x", value: "1", domain: ".example.com", path: "/", secure: true },
+      { name: "__Secure-x", value: "1", domain: "example.com", path: "/", secure: false },
+      { name: "__Http-x", value: "1", domain: "example.com", path: "/", secure: true, httpOnly: false },
+      { name: "ok", value: "1", domain: "example.com", path: "/\n;" },
+    ]) {
+      contextCookies.set(entry.browserContextId, [{ name: "good", value: "1", domain: "example.com", path: "/" }, bad]);
+      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave29: locale visible in list; invalid locale not silently dropped", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave29c-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, locale: "ja_JP.UTF-8", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    assert.equal(browser.list()[0].locale, "ja-JP");
+    await browser.close(PROFILE_A);
+    await browser.open({ id: PROFILE_A, locale: "zh_CN.GB18030", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    assert.match(browser.list()[0].session_override_error, /语言|区域/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
