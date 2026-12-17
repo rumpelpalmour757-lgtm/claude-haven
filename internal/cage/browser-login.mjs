@@ -138,8 +138,7 @@ export class LoginBrowser {
     if (!entry && !previous?.login) return raw;
     if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "login:" + (entry.profileKey || entry.login))) {
       // Foreign-owned tab: never claim; redact if it looks like a callback.
-      if (previous?.login || finishing) { let origin="about:blank"; try { const u=new URL(raw.url); if (["https:","http:"].includes(u.protocol)) origin=u.origin; } catch {} return { ...raw, login:true, resumeAuthorization:false, url:origin, title:"账号授权" }; }
-      return raw;
+      { let origin="about:blank"; try { const u=new URL(raw.url); if (["https:","http:"].includes(u.protocol)) origin=u.origin; } catch {} return { ...raw, login:true, resumeAuthorization:false, url:origin, title:"账号授权" }; }
     }
     if (entry && raw.targetId) {
       this.targets.set(raw.targetId, entry);
@@ -169,6 +168,7 @@ export class LoginBrowser {
     const key = account || route;
     if (key && !/^[a-f0-9]{24}$/.test(key)) throw new Error("授权账号无效");
     if (route && !/^[a-f0-9]{24}$/.test(route)) throw new Error("账号出口无效");
+    if (route && account && route !== account) throw new Error("账号出口无效");
     let stage = "finish-previous";
     let profile, proxy, createdProfile = false;
     const profileKey = key ? (route || "shared") + ":" + key : "";
@@ -285,6 +285,7 @@ export class LoginBrowser {
     this.rememberDestroyed(id);
     this.targets.delete(id);
     entry.targets.delete(id);
+    this.ownership.releaseId(id, "login:" + (entry.profileKey || entry.login));
     if (!entry.targets.size) await this.finish(entry.login);
   }
 
@@ -380,10 +381,8 @@ export class LoginBrowser {
         } else if (cur.count <= 0) this.finishingContexts.delete(profile.browserContextId);
       }
     }
-    if (dispose && !disposeError && profile) {
-      this.ownership.release(profile.contextToken);
-      for (const id of finishedTargetIds) this.ownership.releaseId(id, "login:" + (entry.profileKey || login));
-    }
+    for (const id of finishedTargetIds) this.ownership.releaseId(id, "login:" + (entry.profileKey || login));
+    if (dispose && !disposeError && profile) this.ownership.release(profile.contextToken);
     // Neither error masks the other: a dispose failure must not hide
     // that login cookies were not saved, and vice versa.
     if (saveError && disposeError) throw new Error(`登录 Cookie 保存失败（${saveError.message}）；且登录环境清理失败（${disposeError.message}）`);

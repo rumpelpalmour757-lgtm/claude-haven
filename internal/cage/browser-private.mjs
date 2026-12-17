@@ -10,12 +10,14 @@ export class PrivateBrowser {
     this.downloadPath = downloadPath;
     this.context = "";
     this.disposeFailures = 0;
+    this.targetIds = new Set();
   }
 
   tab(raw) {
     const mine = this.context && raw.browserContextId === this.context;
-    if (mine && raw.targetId) this.ownership.adopt(raw.targetId, "private");
-    return { ...raw, incognito: Boolean(raw.incognito || mine) };
+    const adopted = mine && raw.targetId ? this.ownership.adopt(raw.targetId, "private") : null;
+    if (adopted) this.targetIds.add(raw.targetId);
+    return { ...raw, incognito: Boolean(raw.incognito || adopted) };
   }
 
   open(url, activate) {
@@ -42,7 +44,7 @@ export class PrivateBrowser {
         browserContextId: this.context, url, newWindow: true,
       }, undefined, 12000);
       if (!targetId || typeof targetId !== "string" || targetId === this.context) throw new Error("duplicate target");
-      this.ownership.claim(targetId, "private");
+      this.ownership.claim(targetId, "private"); this.targetIds.add(targetId);
       await activate(this.tab({ targetId, browserContextId: this.context, type: "page", url }));
       return { id: targetId, incognito: true };
     } catch (error) {
@@ -67,7 +69,9 @@ export class PrivateBrowser {
       if (++this.disposeFailures >= 3 && this.context === context) { this.ownership.release(this.contextToken); this.context = ""; this.contextToken = null; this.disposeFailures = 0; }
       return;
     }
-    if (targetInfos.some(tab => tab.browserContextId === context)) { this.disposeFailures = 0; return; }
+    const livePrivate = new Set(targetInfos.filter(tab => tab.browserContextId === context).map(tab => tab.targetId));
+    for (const id of [...this.targetIds]) if (!livePrivate.has(id)) { this.ownership.releaseId(id, "private"); this.targetIds.delete(id); }
+    if (livePrivate.size) { this.disposeFailures = 0; return; }
     try {
       await this.cdp("Target.disposeBrowserContext", { browserContextId: context });
       if (this.context === context) { this.ownership.release(this.contextToken); this.context = ""; this.contextToken = null; }

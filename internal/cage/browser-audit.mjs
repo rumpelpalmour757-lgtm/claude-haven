@@ -29,11 +29,11 @@ async function readBrowserSettings(cdp, exclusions, expectedTimezone, device, ow
   const url = `about:blank#cage-settings-${randomUUID()}`;
   // Target events can arrive before the createTarget reply.
   exclusions.add(url);
-  let targetId;
+  let targetId; let claimed=false; const owner="audit:settings:"+randomUUID();
   try {
     ({ targetId } = await openSettingsTarget(cdp, url, settingsReadTimeout));
     if (!targetId || typeof targetId !== "string") { targetId = undefined; throw new Error("浏览器配置诊断未完成"); }
-    ownership?.claim(targetId, "audit:settings", { hidden: true });
+    ownership?.claim(targetId, owner, { hidden: true }); claimed=true;
     const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true }, undefined, settingsReadTimeout);
     if (!sessionId || typeof sessionId !== "string") throw new Error("浏览器配置诊断未完成");
     const response = await cdp("Runtime.evaluate", {
@@ -47,10 +47,10 @@ async function readBrowserSettings(cdp, exclusions, expectedTimezone, device, ow
       throw new Error("浏览器配置诊断未完成");
     return response.result.value;
   } finally {
-    if (targetId) {
+    if (targetId && claimed) {
       try {
         await cdp("Target.closeTarget", { targetId });
-        ownership?.releaseId(targetId, "audit:settings");
+        ownership?.releaseId(targetId, owner);
         exclusions.delete(url);
       } catch {
         // Keep a page whose close failed excluded until the browser exits.
@@ -77,7 +77,7 @@ export async function auditBrowser(
   const auditOwner = "audit:" + randomUUID();
   ownership?.claim(browserContextId, auditOwner, { kind: "context", hidden: true });
   exclusions.add(browserContextId);
-  let targetId;
+  let targetId; let claimed=false;
   try {
     ({ targetId } = await cdp("Target.createTarget", {
       url: "about:blank",
@@ -86,7 +86,7 @@ export async function auditBrowser(
       hidden: true,
     }));
     if (!targetId || typeof targetId !== "string" || targetId === browserContextId) { targetId = undefined; throw new Error("浏览器诊断未完成"); }
-    ownership?.claim(targetId, auditOwner, { hidden: true });
+    ownership?.claim(targetId, auditOwner, { hidden: true }); claimed=true;
     const { sessionId } = await cdp("Target.attachToTarget", {
       targetId,
       flatten: true,
@@ -150,7 +150,7 @@ export async function auditBrowser(
       // Hidden targets are owned by the CDP connection, not the context's tab
       // windows. Chromium 156 crashes after its 60s disposal timeout if a
       // hidden page still references the context. Close it before disposal.
-      if (targetId) { await cdp("Target.closeTarget", { targetId }); ownership?.releaseId(targetId, auditOwner); }
+      if (targetId && claimed) { await cdp("Target.closeTarget", { targetId }); ownership?.releaseId(targetId, auditOwner); }
       await cdp("Target.disposeBrowserContext", { browserContextId });
       ownership?.releaseId(browserContextId, auditOwner);
       exclusions.delete(browserContextId);

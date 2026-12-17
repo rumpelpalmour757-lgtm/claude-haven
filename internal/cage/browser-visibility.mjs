@@ -34,7 +34,14 @@ export class BrowserVisibility {
   }
 
   sync() {
-    const result = this.queue.catch(() => {}).then(() => this.apply());
+    // Coalesce: apply() reads latest visible/targets, so queued duplicates
+    // only repeat O(tab) CDP work. One running + one trailing latest.
+    if (this.syncQueued) return this.syncQueued;
+    const result = this.queue.catch(() => {}).then(async () => {
+      this.syncQueued = null;
+      return this.apply();
+    });
+    this.syncQueued = result;
     this.queue = result;
     return result;
   }

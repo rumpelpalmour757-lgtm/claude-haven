@@ -581,13 +581,16 @@ export class ProfileBrowser {
               existing.navigationErrors.delete(targetId);
               this.dropReplaySession(existing, targetId);
               this.rememberDestroyed(targetId);
+              existing.navTokens?.delete(targetId);
+              this.ownership.releaseId(targetId, "profile:" + existing.id);
               if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
             }
           }
           const adoptedIds = liveIds.filter((targetId) => {
             if (this.destroyedIds.has(targetId)) return false;
             const owner = this.targets.get(targetId);
-            return !owner || owner === existing;
+            if (owner && owner !== existing) return false;
+            return Boolean(this.ownership.adopt(targetId, "profile:" + existing.id));
           });
           if (!adoptedIds.length) throw new Error("profile window gone");
           for (const targetId of [...existing.targets]) {
@@ -597,6 +600,8 @@ export class ProfileBrowser {
               existing.navigationErrors.delete(targetId);
               existing.navTokens?.delete(targetId);
               this.dropReplaySession(existing, targetId);
+              this.ownership.releaseId(targetId, "profile:" + existing.id);
+              if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
             }
           }
           for (const targetId of adoptedIds) {
@@ -990,6 +995,7 @@ export class ProfileBrowser {
       entry.navigationErrors.delete(targetId);
       entry.replaySessions?.delete(targetId);
       entry.navTokens?.delete(targetId);
+      this.ownership.releaseId(targetId, "profile:" + entry.id);
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
       } else {
@@ -1053,7 +1059,7 @@ export class ProfileBrowser {
         try {
           const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
           residual = targetInfos
-            .filter((target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId))
+            .filter((target) => (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)))
             .map((target) => target.targetId);
           if (!residual.length) {
             confirmedClosed = true;
@@ -1072,7 +1078,7 @@ export class ProfileBrowser {
         try {
           const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
           confirmedClosed = !targetInfos.some(
-            (target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId),
+            (target) => (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)),
           );
         } catch (verifyError) {
           console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
@@ -1093,8 +1099,6 @@ export class ProfileBrowser {
     }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
-    if (!this.orphanContexts.has(entry.browserContextId)) this.ownership.release(entry.contextToken);
-    for (const targetId of entry.targets) this.ownership.releaseId(targetId, "profile:" + id);
     if (!this.orphanContexts.has(entry.browserContextId)) this.ownership.release(entry.contextToken);
     for (const targetId of entry.targets) this.ownership.releaseId(targetId, "profile:" + id);
     for (const targetId of entry.targets) {

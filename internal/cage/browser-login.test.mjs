@@ -436,3 +436,17 @@ test("wave11: login save failure retained, shutdown waits in-flight finish, tomb
   const popup = browser.tab({ targetId: "late", browserContextId: "ctx-save", url: "https://claude.ai/oauth/callback?code=SECRET" });
   assert.ok(!popup.url.includes("SECRET"));
 });
+
+test("wave12: login tab adopt veto still redacts; foreign route rejected", async () => {
+  const account = "d".repeat(24);
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx12" };
+    if (method === "Target.createTarget") return { targetId: "tab12" };
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+  browser.ownership.claim("victim", "profile:a");
+  const out = browser.tab({ targetId: "victim", browserContextId: "ctx12", url: "https://claude.ai/oauth/callback?code=SECRET", type: "page" });
+  assert.ok(!out.url.includes("SECRET"), out.url);
+  await assert.rejects(browser.open("e".repeat(24), "https://example.com/", async () => "sid", { private: false, external: true, route: "a".repeat(24), account: "b".repeat(24) }));
+});

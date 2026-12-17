@@ -1433,3 +1433,20 @@ test("wave11: concurrent duplicate context rejected without disposing victim; no
   await browser.shutdown();
   rmSync(root, { recursive: true, force: true });
 });
+
+test("wave12: targetClosed releases claim; reuse does not adopt foreign tab", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave12-"));
+  try {
+    const { cdp, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    browser.ownership.claim("victim", "login:x");
+    liveTargets.set("victim", entry.browserContextId);
+    const again = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    assert.equal(again.tab_count, 1);
+    assert.equal(browser.targets.has("victim"), false);
+    await browser.targetClosed(opened.tab_id);
+    assert.equal(browser.ownership.ownerOf(opened.tab_id), undefined);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

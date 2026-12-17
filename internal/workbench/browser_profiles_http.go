@@ -93,6 +93,9 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	if len(item.ActiveURL) > 4096 || (item.ActiveURL != "" && !(strings.HasPrefix(item.ActiveURL, "https://") || strings.HasPrefix(item.ActiveURL, "http://") || strings.HasPrefix(item.ActiveURL, "about:"))) {
 		item.ActiveURL = ""
 	}
+	if item.CookieCount < 0 { item.CookieCount = 0 }
+	if item.DroppedPartitionedCookies < 0 { item.DroppedPartitionedCookies = 0 }
+	if item.TabCount < 0 { item.TabCount = 0 }
 	if item.CookieCount > 100000 { item.CookieCount = 100000 }
 	if item.DroppedPartitionedCookies > 100000 { item.DroppedPartitionedCookies = 100000 }
 	for _, f := range []*string{&item.CookieSaveError, &item.SessionOverrideError, &item.NavigationError, &item.DownloadsReason} {
@@ -101,6 +104,11 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	if len(item.CookieSaveErrorCode) > 64 { item.CookieSaveErrorCode = item.CookieSaveErrorCode[:64] }
 	if item.RouteID != "" && item.RouteID != item.ID { item.RouteID = "" }
 	// >256 tabs must not poison the whole table: clamp display list.
+	if item.TabIDs != nil {
+		seen := map[string]bool{}; cleaned := item.TabIDs[:0]
+		for _, tabID := range item.TabIDs { if tabID != "" && len(tabID) <= 256 && !seen[tabID] { seen[tabID] = true; cleaned = append(cleaned, tabID) } }
+		item.TabIDs = cleaned
+	}
 	if len(item.TabIDs) > 256 { item.TabIDs = item.TabIDs[:256] }
 	if item.TabIDs != nil && item.TabCount != len(item.TabIDs) {
 		// Display list is authoritative for clamping; a mismatched count
@@ -114,7 +122,13 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 		if !found { item.ActiveTabID = "" }
 	}
 	if item.ActiveURL != "" {
-		for _, key := range []string{"code", "state", "token", "access_token", "id_token", "refresh_token", "auth_code", "session_token", "oauth_token", "authorization_code", "api_key", "accessToken", "session_id"} {
+		if i := strings.Index(item.ActiveURL, "://"); i >= 0 {
+			rest := item.ActiveURL[i+3:]
+			if at := strings.Index(rest, "@"); at >= 0 && (strings.Index(rest, "/") < 0 || at < strings.Index(rest, "/")) {
+				item.ActiveURL = item.ActiveURL[:i+3] + rest[at+1:]
+			}
+		}
+		for _, key := range []string{"password", "secret", "key", "auth", "pwd", "code", "state", "token", "access_token", "id_token", "refresh_token", "auth_code", "session_token", "oauth_token", "authorization_code", "api_key", "accessToken", "session_id"} {
 			item.ActiveURL = stripQueryParam(item.ActiveURL, key)
 		}
 	}
@@ -583,6 +597,15 @@ func validGuestOK(data []byte) bool {
 	return json.Unmarshal(data, &payload) == nil && payload.OK != nil && *payload.OK
 }
 
+// compensateFailedProfileOpen closes a guest window that may have opened
+// despite a host-side error/validation failure, so it cannot keep running
+// without its egress link. Only for profiles not running before the attempt.
+func (s *Server) compensateFailedProfileOpen(r *http.Request, token, id string, wasRunning bool) {
+	if wasRunning { return }
+	payload, _ := json.Marshal(map[string]string{"id": id})
+	_, _ = s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload)
+}
+
 func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !validClaudeID(id) {
@@ -670,6 +693,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	defer releaseTabOpen()
 	rawRuntime, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-open", reqBody)
 	if err != nil {
+		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning)
 		if routeID != "" && !wasRunning && !hadNetworkLink {
 			s.stopAccountNetworkLink(p.ID)
 		}
@@ -683,6 +707,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		Reused bool   `json:"reused,omitempty"`
 	}
 	if json.Unmarshal(rawRuntime, &openRuntime) != nil || openRuntime.ID != id || !openRuntime.Running || openRuntime.TabID == "" || len(openRuntime.TabID) > 256 || openRuntime.RouteID != routeID || !func() bool { sanitizeGuestRuntime(&openRuntime.guestProfileRuntime); return validGuestRuntime(openRuntime.guestProfileRuntime, true) }() {
+		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning)
 		if routeID != "" && !wasRunning && !hadNetworkLink {
 			s.stopAccountNetworkLink(p.ID)
 		}
@@ -728,6 +753,7 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	payload, _ := json.Marshal(map[string]string{"id": id})
 	data, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload)
 	if err != nil {
+		if strings.Contains(err.Error(), "已关闭") { s.stopAccountNetworkLink(id) }
 		requestError(w, err)
 		return
 	}

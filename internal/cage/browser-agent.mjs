@@ -953,11 +953,14 @@ const internalChains = new Map();
 // dedicated chain, latest call wins while one is queued/running.
 function internalCoalesce(key, fn) {
   const existing = internalChains.get(key);
-  if (existing) { existing.fn = fn; return existing.promise; }
-  const entry = { fn, promise: null };
+  if (existing) { existing.fn = fn; existing.dirty = true; return existing.promise; }
+  const entry = { fn, promise: null, dirty: false };
   entry.promise = (async () => {
-    try { return await entry.fn(); }
-    finally { if (internalChains.get(key) === entry) internalChains.delete(key); }
+    try {
+      let result;
+      do { entry.dirty = false; result = await entry.fn(); } while (entry.dirty);
+      return result;
+    } finally { if (internalChains.get(key) === entry) internalChains.delete(key); }
   })();
   internalChains.set(key, entry);
   return entry.promise;

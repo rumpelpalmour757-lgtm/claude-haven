@@ -206,6 +206,7 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			"浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试": "浏览器环境关闭失败，旧窗口可能仍在运行。请重试关闭。",
 			"浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试；且 Cookie 保存失败，登录状态可能未保留": "浏览器环境关闭失败，旧窗口可能仍在运行，且登录状态可能未保存。请重试关闭。",
 			"浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留":                        "浏览器环境已关闭，但登录状态可能未保存，下次打开可能需要重新登录。",
+			"下载目录不安全，已拒绝删除": "下载目录不安全（可能被替换为链接），已拒绝删除，浏览器环境未删除。",
 		}
 		if reason := known[result.Error]; reason != "" {
 			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", path, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
