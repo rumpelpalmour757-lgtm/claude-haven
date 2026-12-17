@@ -113,7 +113,7 @@ function targetInfosOf(result) {
       typeof target !== "object" ||
       typeof target.targetId !== "string" ||
       !target.targetId ||
-      (target.type !== undefined && typeof target.type !== "string") ||
+      typeof target.type !== "string" || !target.type ||
       (target.browserContextId !== undefined && typeof target.browserContextId !== "string")
     ) {
       throw new Error("Target.getTargets response malformed");
@@ -494,6 +494,7 @@ export class ProfileBrowser {
   }
 
   async openLocked(spec, activateTab) {
+    let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
     const id = typeof spec?.id === "string" ? spec.id : "";
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     if (spec?.route !== undefined && spec.route !== null && spec.route !== "" && typeof spec.route !== "string") {
@@ -572,11 +573,17 @@ export class ProfileBrowser {
               if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
             }
           }
-          for (const targetId of liveIds) {
+          const adoptedIds = liveIds.filter((targetId) => {
+            if (this.destroyedIds.has(targetId)) return false;
+            const owner = this.targets.get(targetId);
+            return !owner || owner === existing;
+          });
+          if (!adoptedIds.length) throw new Error("profile window gone");
+          for (const targetId of adoptedIds) {
             existing.targets.add(targetId);
             this.targets.set(targetId, existing);
           }
-          firstTab = trackedBefore.filter((targetId) => liveIds.includes(targetId)).at(-1) || liveIds.at(-1);
+          firstTab = trackedBefore.filter((targetId) => adoptedIds.includes(targetId)).at(-1) || adoptedIds.at(-1);
         } catch (verifyError) {
           if (verifyError?.message === "profile window gone") throw verifyError;
           console.error(`Profile reuse live-tab check failed: ${formatCDPDiagnostic(verifyError)}`);
@@ -633,6 +640,7 @@ export class ProfileBrowser {
             }
           }
         }
+        existing.downloadsIsolated = false; existing.downloadsDenied = false;
         const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
         existing.downloadsIsolated = downloads.downloadsIsolated;
         existing.downloadsDenied = downloads.downloadsDenied;
@@ -681,7 +689,7 @@ export class ProfileBrowser {
         // The context may still be alive even though its pages are gone;
         // try to persist cookies before disposing instead of discarding
         // login state set since the last save.
-        await this.persistCookies(existing).catch(() => { this._rebuildSaveError = existing.cookieSaveError; this._rebuildSaveErrorCode = existing.cookieSaveErrorCode || ""; });
+        await this.persistCookies(existing).catch(() => { rebuildSaveError = existing.cookieSaveError; rebuildSaveErrorCode = existing.cookieSaveErrorCode || ""; });
         await this.closeLocked(id, { persistCookies: false });
        }
       } else {
@@ -748,12 +756,11 @@ export class ProfileBrowser {
       // during this very open's rebuild: that loss must stay visible.
       this.cookieSaveErrors.delete(id);
       this.cookieSaveErrorCodes.delete(id);
-      if (this._rebuildSaveError) {
-        entry.cookieSaveError = this._rebuildSaveError;
-        entry.cookieSaveErrorCode = this._rebuildSaveErrorCode || "";
+      if (rebuildSaveError) {
+        entry.cookieSaveError = rebuildSaveError;
+        entry.cookieSaveErrorCode = rebuildSaveErrorCode;
         this.cookieSaveErrors.set(id, entry.cookieSaveError);
         if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(id, entry.cookieSaveErrorCode);
-        this._rebuildSaveError = ""; this._rebuildSaveErrorCode = "";
       }
 
       let firstTargetId = "";
@@ -877,7 +884,7 @@ export class ProfileBrowser {
       record(String(result.errorText).slice(0, 120));
     } else if (typeof result?.frameId !== "string" || !result.frameId) {
       record("");
-    } else {
+    } else if (entry.navTokens?.get(targetId) === navToken) {
       entry.navigationErrors.delete(targetId);
     }
   }
@@ -912,7 +919,9 @@ export class ProfileBrowser {
       // Bounded: error-only records for profiles never reopened would
       // otherwise grow list() without limit. Keep the most recent 128.
       while (this.cookieSaveErrors.size > 128) {
-        this.cookieSaveErrors.delete(this.cookieSaveErrors.keys().next().value);
+        const evicted = this.cookieSaveErrors.keys().next().value;
+        this.cookieSaveErrors.delete(evicted);
+        this.cookieSaveErrorCodes.delete(evicted);
       }
       console.error(`Profile cookie save failed: ${formatCDPDiagnostic(error)}`);
       throw error;
@@ -926,6 +935,7 @@ export class ProfileBrowser {
     // in-flight cookie persist must not land after a rotate/remove wipe
     // and resurrect the old identity, and a late close notice must not
     // kill a window opened after it.
+    this.rememberDestroyed(targetId);
     return this.enqueue(known.id, async () => {
       const entry = this.targets.get(targetId);
       if (entry !== known) { this.rememberDestroyed(targetId); return; }
@@ -943,7 +953,7 @@ export class ProfileBrowser {
         // is already gone, so there is no caller left to report to.
         await this.persistCookies(entry).catch(() => {});
       }
-    });
+    }, { force: true });
   }
 
   async close(id, options = {}) {
@@ -989,10 +999,10 @@ export class ProfileBrowser {
           console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
           break;
         }
-        for (const targetId of residual) this.rememberDestroyed(targetId);
-        await Promise.allSettled(
+        const closedResidual = await Promise.allSettled(
           residual.map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
         );
+        closedResidual.forEach((result, i) => { if (result.status === "fulfilled") this.rememberDestroyed(residual[i]); });
       }
       if (!confirmedClosed) {
         try {
@@ -1041,7 +1051,7 @@ export class ProfileBrowser {
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
       await this.wipeCookieFile(id);
-      this.cookieSaveErrors.delete(id);
+      this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
     });
   }
 
@@ -1051,8 +1061,11 @@ export class ProfileBrowser {
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
       await this.wipeCookieFile(id);
-      this.cookieSaveErrors.delete(id);
+      this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
       if (this.downloadBase) {
+        const { lstat } = await import("node:fs/promises");
+        const baseStat = await lstat(this.downloadBase).catch(() => null);
+        if (baseStat && (baseStat.isSymbolicLink() || !baseStat.isDirectory())) throw new Error("下载目录不安全，已拒绝删除");
         await removeAndVerify(join(this.downloadBase, "profile-" + id), { recursive: true, force: true });
       }
     });

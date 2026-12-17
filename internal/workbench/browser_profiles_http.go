@@ -37,19 +37,61 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 	if json.Unmarshal(data, &payload) != nil || payload.Profiles == nil {
 		return result, false
 	}
+	if len(*payload.Profiles) > 512 {
+		return result, false
+	}
 	for _, item := range *payload.Profiles {
-		if item.ID == "" || item.TabCount < 0 || item.CookieCount < 0 || item.DroppedPartitionedCookies < 0 {
+		if !validGuestRuntime(item, false) {
 			return map[string]guestProfileRuntime{}, false
 		}
 		if _, dup := result[item.ID]; dup {
 			return map[string]guestProfileRuntime{}, false
 		}
-		if item.DownloadsIsolated != nil && item.DownloadsDenied != nil && *item.DownloadsIsolated && *item.DownloadsDenied {
-			return map[string]guestProfileRuntime{}, false
-		}
 		result[item.ID] = item
 	}
 	return result, true
+}
+
+func validGuestRuntime(item guestProfileRuntime, requireDownloads bool) bool {
+	if !validClaudeID(item.ID) || item.TabCount < 0 || item.TabCount > 256 || item.CookieCount < 0 || item.CookieCount > 100000 || item.DroppedPartitionedCookies < 0 || item.DroppedPartitionedCookies > 100000 {
+		return false
+	}
+	if item.Running != (item.TabCount > 0) {
+		return false
+	}
+	if item.TabIDs != nil {
+		if len(item.TabIDs) != item.TabCount {
+			return false
+		}
+		seen := map[string]bool{}
+		for _, tabID := range item.TabIDs {
+			if tabID == "" || len(tabID) > 256 || seen[tabID] {
+				return false
+			}
+			seen[tabID] = true
+		}
+		if item.ActiveTabID != "" && !seen[item.ActiveTabID] {
+			return false
+		}
+	}
+	if item.ActiveURL != "" && (len(item.ActiveURL) > 4096 || !(strings.HasPrefix(item.ActiveURL, "https://") || strings.HasPrefix(item.ActiveURL, "http://") || strings.HasPrefix(item.ActiveURL, "about:"))) {
+		return false
+	}
+	for _, text := range []string{item.CookieSaveError, item.SessionOverrideError, item.NavigationError, item.DownloadsReason} {
+		if len(text) > 1024 {
+			return false
+		}
+	}
+	if len(item.CookieSaveErrorCode) > 64 {
+		return false
+	}
+	if item.DownloadsIsolated != nil && item.DownloadsDenied != nil && *item.DownloadsIsolated && *item.DownloadsDenied {
+		return false
+	}
+	if requireDownloads && (item.DownloadsIsolated == nil || item.DownloadsDenied == nil || (!*item.DownloadsIsolated && !*item.DownloadsDenied)) {
+		return false
+	}
+	return true
 }
 
 func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
@@ -553,6 +595,18 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var openRuntime struct {
+		guestProfileRuntime
+		TabID  string `json:"tab_id,omitempty"`
+		Reused bool   `json:"reused,omitempty"`
+	}
+	if json.Unmarshal(rawRuntime, &openRuntime) != nil || openRuntime.ID != id || !openRuntime.Running || openRuntime.TabID == "" || !validGuestRuntime(openRuntime.guestProfileRuntime, true) {
+		if routeID != "" && !wasRunning && !hadNetworkLink {
+			s.stopAccountNetworkLink(p.ID)
+		}
+		requestError(w, errors.New("客机返回的浏览器档案状态无效，请重试"))
+		return
+	}
 	now := time.Now().UTC()
 	s.browserProfiles.mu.Lock()
 	if freshStore, loadErr := s.loadBrowserProfiles(); loadErr == nil {
@@ -563,19 +617,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.browserProfiles.mu.Unlock()
-
-	var runtimeCheck struct {
-		ID      string `json:"id"`
-		Running bool   `json:"running"`
-	}
-	if json.Unmarshal(rawRuntime, &runtimeCheck) != nil || runtimeCheck.ID != id || !runtimeCheck.Running {
-		if routeID != "" && !wasRunning && !hadNetworkLink {
-			s.stopAccountNetworkLink(p.ID)
-		}
-		requestError(w, errors.New("客机返回的浏览器档案状态无效，请重试"))
-		return
-	}
-	runtimeState := json.RawMessage(rawRuntime)
+	runtimeState := openRuntime
 	jsonReply(w, map[string]any{
 		"profile": p,
 		"runtime": runtimeState,
@@ -586,6 +628,17 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !validClaudeID(id) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
+		return
+	}
+	s.browserProfiles.mu.Lock()
+	store, storeErr := s.loadBrowserProfiles()
+	s.browserProfiles.mu.Unlock()
+	if storeErr != nil {
+		requestError(w, storeErr)
+		return
+	}
+	if store.findIndex(id) < 0 {
+		http.Error(w, "未找到指定的浏览器环境", http.StatusNotFound)
 		return
 	}
 	token := s.guestProfileReady(w, "关闭浏览器档案")
