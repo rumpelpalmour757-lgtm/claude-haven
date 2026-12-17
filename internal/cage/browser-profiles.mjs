@@ -194,9 +194,16 @@ export class ProfileBrowser {
     // Tracked id reported in a different context: do not mark/adopt.
     if (entry && raw.browserContextId && entry.browserContextId !== raw.browserContextId) entry = undefined;
     if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id, { stealFrom: ["agent:normal"] })) entry = undefined;
-    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id, { stealFrom: ["agent:normal"] })) entry = undefined;
     if (!entry) {
-      if (previous?.profileId) {
+      // Previous stamp must re-verify current state (wave35): same tab,
+      // profile still live, context still matches, ownership not foreign.
+      // Stamping blindly bypassed the foreign/context checks above and
+      // left an untracked tab classifyTab waved through.
+      const prevEntry = previous?.profileId ? this.profiles.get(previous.profileId) : undefined;
+      const owner = raw.targetId ? this.ownership.ownerOf(raw.targetId) : undefined;
+      if (previous?.profileId && previous.targetId === raw.targetId && prevEntry &&
+          (!raw.browserContextId || raw.browserContextId === prevEntry.browserContextId) &&
+          (!owner || owner === "profile:" + previous.profileId || owner === "agent:normal")) {
         return {
           ...raw,
           profileId: previous.profileId,
@@ -992,6 +999,17 @@ export class ProfileBrowser {
     }
   }
 
+  // Caller must already hold the per-profile queue (agent /cookies path):
+  // explicit cookie delete/clear/set must land in the jar before success
+  // is reported, else a crash before tab close resurrects deleted
+  // cookies on reopen (wave35).
+  async persistCookiesLocked(id) {
+    const entry = this.profiles.get(id);
+    if (!entry) throw new Error("浏览器档案无效");
+    entry.lastPersistAt = Date.now();
+    await this.persistCookies(entry);
+  }
+
   async persistCookies(entry) {
     try {
       const result = await this.cdp(
@@ -1157,6 +1175,9 @@ export class ProfileBrowser {
       console.error(`Profile close pre-check failed: ${formatCDPDiagnostic(verifyError)}`);
     }
     if (foreignBlocker) {
+      // Entry retained with a save error and no pending timer: schedule
+      // the bounded retry instead of freezing login state (wave35).
+      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
       throw new Error(
         "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
@@ -1214,6 +1235,7 @@ export class ProfileBrowser {
       }
     }
     if (!confirmedClosed) {
+      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
       throw new Error(
         "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),

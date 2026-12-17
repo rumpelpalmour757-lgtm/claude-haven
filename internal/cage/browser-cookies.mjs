@@ -129,6 +129,10 @@ export function serializeCookies(cookies) {
       cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
       (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
       (cookie.sameSite === "None" && cookie.secure !== true) ||
+      // SameParty requires Secure and SameSite != Strict in Chromium;
+      // oversize name+value is likewise rejected whole-batch (wave35).
+      (cookie.sameParty === true && (cookie.secure !== true || cookie.sameSite === "Strict")) ||
+      Buffer.byteLength(cookie.name + cookie.value) > 4096 ||
       // Prefix rules are case-insensitive in Chromium and cover
       // __Secure-/__Http- too; exact-case __Host- only let poisoned
       // jars through to brick the next open (wave29).
@@ -303,6 +307,41 @@ export async function browserCookies(cdp, session, tab, input) {
   };
 }
 
+// Load-side per-cookie isolation (wave35): save-side validation cannot
+// clean jars written by older versions or rules Chromium later tightened.
+// One malformed stored entry must be dropped, not reject the whole-batch
+// setCookies and brick the profile until rotate.
+function validStoredCookie(cookie) {
+  if (!cookie || typeof cookie !== "object" || Array.isArray(cookie)) return false;
+  if (typeof cookie.name !== "string" || !cookie.name || cookie.name.trim() !== cookie.name ||
+      cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
+      typeof cookie.value !== "string" || cookie.value.trim() !== cookie.value ||
+      cookieControlPattern.test(cookie.value) ||
+      Buffer.byteLength(cookie.name + cookie.value) > 4096) return false;
+  const hasUrl = typeof cookie.url === "string" && cookie.url;
+  const hasDomain = typeof cookie.domain === "string" && cookie.domain;
+  if (Boolean(hasUrl) === Boolean(hasDomain)) return false;
+  if (hasDomain && !validCookieDomain(cookie.domain)) return false;
+  if (hasUrl) {
+    try {
+      const parsed = new URL(cookie.url);
+      if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) return false;
+    } catch { return false; }
+  }
+  if (cookie.path !== undefined && (typeof cookie.path !== "string" ||
+      (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) return false;
+  if (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) return false;
+  if (cookie.sameSite === "None" && cookie.secure !== true) return false;
+  if (cookie.sameParty === true && (cookie.secure !== true || cookie.sameSite === "Strict")) return false;
+  if (["secure", "httpOnly", "sameParty"].some((f) => cookie[f] !== undefined && typeof cookie[f] !== "boolean")) return false;
+  if (cookie.expires !== undefined &&
+      (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires) || cookie.expires <= Date.now() / 1000)) return false;
+  if (cookie.partitionKey !== undefined &&
+      (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
+        cookie.secure !== true || !validPartitionSite(cookie.partitionKey.topLevelSite))) return false;
+  return true;
+}
+
 // The browser process keeps opted-in sign-in cookies in the guest user's
 // private profile. The account ID authenticates each encrypted record, so a
 // record moved to another account cannot be restored there.
@@ -346,8 +385,14 @@ export class AccountLoginCookies {
     // install: silently minting a new key makes every healthy jar fail
     // GCM auth and get quarantined as corrupt (wave34). Refuse and keep
     // jars in place so restoring the original .key recovers identity.
-    const names = await readdir(this.directory).catch(() => []);
-    if (names.some((name) => /^[a-f0-9]{24}$/.test(name))) {
+    // A readdir failure is not proof of an empty directory: treating it
+    // as such mints a new key over healthy jars (wave35). In-flight save
+    // temps count as jars for the same reason.
+    const names = await readdir(this.directory).catch((error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    if (names.some((name) => /^[a-f0-9]{24}(\.[a-f0-9-]{36})?$/.test(name))) {
       const error = new Error("Cookie jar key is missing; refusing to touch saved jars");
       error.code = "cookie_key_missing";
       throw error;
@@ -379,7 +424,13 @@ export class AccountLoginCookies {
     const file = await this.file(account);
     let envelope;
     try { envelope = await readFile(file); }
-    catch (error) { if (error.code === "ENOENT") return []; throw error; }
+    catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      // New account, but a missing key with other jars on disk would let
+      // this session open and then fail every save: fail fast (wave35).
+      await this.key();
+      return [];
+    }
     // Fetch the key before the decrypt try: any key problem (unreadable,
     // uncreatable, damaged) is not jar corruption and must never
     // quarantine a healthy jar (wave33).
@@ -389,7 +440,11 @@ export class AccountLoginCookies {
       decipher.setAAD(Buffer.from(account)); decipher.setAuthTag(envelope.subarray(12,28));
       const parsed = JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
       if (!Array.isArray(parsed)) throw new Error("cookie jar malformed");
-      return parsed;
+      const kept = parsed.filter(validStoredCookie);
+      if (kept.length !== parsed.length) {
+        console.error(`Cookie jar: dropped ${parsed.length - kept.length} malformed/expired stored cookies`);
+      }
+      return kept;
     } catch (error) {
       // A damaged key is not a damaged jar: never quarantine every jar
       // for a key problem (wave32).

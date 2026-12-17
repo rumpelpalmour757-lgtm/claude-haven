@@ -265,7 +265,7 @@ export class LoginBrowser {
         proxy?.close();
       }
       const failure = new Error("授权页面未能打开");
-      if (error?.code === "ENOSPC" || error?.code === "EDQUOT") failure.code = error.code;
+      if (["ENOSPC", "EDQUOT", "cookie_key_missing", "cookie_key_invalid"].includes(error?.code)) failure.code = error.code;
       throw failure;
     }
   }

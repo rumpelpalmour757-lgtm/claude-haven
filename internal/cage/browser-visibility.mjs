@@ -7,10 +7,14 @@ export function rememberOpener(target, previous) {
 }
 
 export function targetAfterClose(targets, closed) {
+  // Skip non-page ghosts: pool membership alone is not proof of a live
+  // page, and activating a service worker strands activeId (wave35).
+  const isPage = (target) => target && (target.type === undefined || target.type === "page");
   const opener = targets.get(closed?.openerId);
-  if (opener && opener.targetId !== closed.targetId &&
+  if (isPage(opener) && opener.targetId !== closed.targetId &&
       opener.browserContextId === closed.browserContextId) return opener.targetId;
-  return targets.keys().next().value || "";
+  for (const target of targets.values()) if (isPage(target)) return target.targetId;
+  return "";
 }
 
 // Chromium must observe a minimized window to throttle its hidden pages.

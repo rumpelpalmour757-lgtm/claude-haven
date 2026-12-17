@@ -2329,3 +2329,58 @@ test("wave32: applySession waiters stay bounded behind a hung round", async () =
     await Promise.all(pending);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave35: tab() previous stamp requires live entry, same id and context, no foreign owner", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave35-tab-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const prev = { targetId: "T", type: "page", browserContextId: "ctxP", profileId: PROFILE_A, profileName: "P", profileNumber: 1 };
+    // Entry does not exist: must not stamp.
+    assert.equal(browser.tab({ targetId: "T", type: "page", browserContextId: "ctxOther", url: "https://x/" }, prev).profileId, undefined);
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const livePrev = { ...prev, browserContextId: entry.browserContextId };
+    // Different tab id: must not stamp.
+    assert.equal(browser.tab({ targetId: "OTHER", type: "page", browserContextId: "ctxOther" }, livePrev).profileId, undefined);
+    // Foreign context: must not stamp.
+    assert.equal(browser.tab({ targetId: "T", type: "page", browserContextId: "ctxOther" }, livePrev).profileId, undefined);
+    // Foreign ownership: must not stamp.
+    browser.ownership.claim("T", "login:foreign");
+    assert.equal(browser.tab({ targetId: "T", type: "page", browserContextId: entry.browserContextId }, livePrev).profileId, undefined);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave35: failed close with save error schedules persist retry even without pending timer", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave35-close-"));
+  try {
+    const { cdp, faults, contextCookies } = createMockCDP();
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5, persistThrottleMs: 30 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+    faults.malformedGetCookies = true; faults.dispose = true; faults.closeTarget = true;
+    await assert.rejects(browser.close(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    faults.malformedGetCookies = false;
+    await new Promise((r) => setTimeout(r, 250));
+    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name), ["sid"], "save error never retried");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave35: persistCookiesLocked writes jar after explicit cookie mutation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave35-mut-"));
+  try {
+    const { cdp, contextCookies } = createMockCDP();
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    await browser.persistCookies(entry);
+    // Explicit delete empties live jar; mutation persist must land it.
+    contextCookies.set(entry.browserContextId, []);
+    await browser.enqueue(PROFILE_A, () => browser.persistCookiesLocked(PROFILE_A));
+    assert.deepEqual(await cookieStore.load(PROFILE_A), []);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

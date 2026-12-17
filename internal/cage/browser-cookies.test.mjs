@@ -312,3 +312,43 @@ test('wave34: missing key does not quarantine healthy jar or cascade on save', a
   assert.equal((await jar.load(a))[0].value, 'a');
   assert.equal((await jar.load(b))[0].value, 'b');
 });
+
+test('wave35: load isolates malformed stored cookies, keeps good ones', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave35-load-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'c'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    null,
+    { name: 'bad', value: '1', url: 'https://example.test/', path: '/', sameSite: 'Bogus' },
+    { name: 'sp', value: '1', url: 'https://example.test/', path: '/', sameParty: true, secure: false },
+    { name: 'old', value: '1', url: 'https://example.test/', path: '/', expires: 1000 },
+    { name: 'nodomain', value: '1', path: '/' },
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
+});
+
+test('wave35: load of new account fails fast when key missing but jars exist', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, rename } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave35-new-'));
+  const jar = new AccountLoginCookies(dir);
+  await jar.save('a'.repeat(24), [{ name: 's', value: 'a', domain: 'example.test', path: '/' }]);
+  await rename(join(dir, '.key'), join(dir, '.key.bak'));
+  await assert.rejects(jar.load('d'.repeat(24)), (e) => e.code === 'cookie_key_missing');
+});
+
+test('wave35: serialize rejects sameParty without secure/Lax-or-None and oversize cookies', async () => {
+  const { serializeCookies } = await import('./browser-cookies.mjs');
+  const base = { name: 's', value: 'v', domain: 'example.test', path: '/' };
+  assert.throws(() => serializeCookies([{ ...base, sameParty: true, secure: false }]), /malformed/);
+  assert.throws(() => serializeCookies([{ ...base, sameParty: true, secure: true, sameSite: 'Strict' }]), /malformed/);
+  assert.throws(() => serializeCookies([{ ...base, value: 'x'.repeat(5000) }]), /malformed/);
+  assert.equal(serializeCookies([{ ...base, sameParty: true, secure: true, sameSite: 'Lax' }]).cookies.length, 1);
+});

@@ -171,3 +171,11 @@ test("a newer browser viewer restores a hide that is already running", async () 
   await Promise.all([hidden, activated, shown]);
   assert.equal(state, "fullscreen");
 });
+
+test("wave35: close fallback skips non-page ghost candidates", () => {
+  const ghost = { targetId: "ghost", type: "service_worker" };
+  const live = { targetId: "live", type: "page" };
+  const targets = new Map([[ghost.targetId, ghost], [live.targetId, live]]);
+  assert.equal(targetAfterClose(targets, { targetId: "closed", openerId: "ghost" }), "live");
+  assert.equal(targetAfterClose(targets, { targetId: "closed" }), "live");
+});

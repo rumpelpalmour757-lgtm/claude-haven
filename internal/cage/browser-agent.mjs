@@ -1395,10 +1395,22 @@ const server = http.createServer(async (req, res) => {
       switch (req.url) {
         case "/cookies": {
           const tab = targets.get(id);
-          const run = () => {
+          const run = async () => {
             const current = targets.get(id);
             if (!current || current.profileId !== tab.profileId) throw new Error("Tab no longer exists");
-            return browserCookies(cdp, session, { ...current, url: publicURL(current) }, input);
+            const mutating = ["delete", "delete-selected", "clear", "set"].includes(input.mode);
+            try {
+              const result = await browserCookies(cdp, session, { ...current, url: publicURL(current) }, input);
+              // Explicit mutation must persist before success is reported:
+              // crash before tab close otherwise resurrects deleted
+              // cookies from the stale jar on reopen (wave35).
+              if (mutating && tab.profileId) await profileBrowser.persistCookiesLocked(tab.profileId);
+              return result;
+            } catch (error) {
+              // Partial mutation: persist what landed, keep original error.
+              if (mutating && tab.profileId) await profileBrowser.persistCookiesLocked(tab.profileId).catch(() => {});
+              throw error;
+            }
           };
           // Profile cookie writes must serialize with close/shutdown
           // snapshots on the per-profile queue, else a delete landing
