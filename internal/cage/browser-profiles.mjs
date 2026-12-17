@@ -51,9 +51,13 @@ function validPartitionSite(raw) {
   if (typeof raw !== "string" || !raw || raw.length > 2048) return false;
   try {
     const parsed = new URL(raw);
+    // Canonical serialized site only: raw must equal protocol//host
+    // exactly. "https://@example.com", trailing "/#", default port,
+    // uppercase/punycode-unencoded hosts all parse fine but are not
+    // what Chromium emits, and storing them verbatim poisons the jar
+    // for the next whole-batch setCookies (wave31).
     return (parsed.protocol === "https:" || parsed.protocol === "http:") && Boolean(parsed.hostname) &&
-      !parsed.username && !parsed.password && (parsed.pathname === "/" || parsed.pathname === "") &&
-      !parsed.search && !parsed.hash;
+      raw === `${parsed.protocol}//${parsed.host}`;
   } catch { return false; }
 }
 function serializeCookies(cookies) {
@@ -92,7 +96,7 @@ function serializeCookies(cookies) {
       // site; an array/empty-site partitionKey passed the old check,
       // lost topLevelSite in JSON, and poisoned the jar so the next
       // open's whole-batch setCookies was rejected (wave30).
-      (cookie.partitionKey !== undefined &&
+      (!cookie.partitionKeyOpaque && cookie.partitionKey !== undefined &&
         (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
           cookie.secure !== true ||
           !validPartitionSite(cookie.partitionKey.topLevelSite) ||
@@ -719,10 +723,15 @@ export class ProfileBrowser {
           if (verifyError?.message === "profile window gone") throw verifyError;
           console.error(`Profile reuse live-tab check failed: ${formatCDPDiagnostic(verifyError)}`);
         }
+        // Stale can flip during getTargets; do not activate/replay/
+        // navigate for a request the host already told the user failed
+        // (wave31; wave28 covered only the fresh-open path).
+        this.throwIfStale(stale);
         const sessionId = requireId(
           await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true }),
           "activateTab",
         );
+        this.throwIfStale(stale);
         // Replay region/viewport overrides so updated settings take effect
         // on the already-running profile instead of only being recorded.
         // Every live tab needs the replay, not just the activated one:
@@ -752,6 +761,7 @@ export class ProfileBrowser {
                 existing.replaySessions?.set(targetId, tabSession);
               } catch { continue; }
             }
+            this.throwIfStale(stale);
             existing.navigationErrors.delete(targetId);
             existing.navigationUrls?.delete(targetId);
             await this.navigate(url, tabSession, existing, targetId);
@@ -759,6 +769,7 @@ export class ProfileBrowser {
         }
         for (const targetId of [...existing.targets]) {
           if (targetId === firstTab) continue;
+          this.throwIfStale(stale);
           try {
             let replaySessionId = existing.replaySessions?.get(targetId);
             if (!replaySessionId) {
@@ -787,6 +798,7 @@ export class ProfileBrowser {
             }
           }
         }
+        this.throwIfStale(stale);
         return {
           id,
           running: true,
@@ -803,7 +815,21 @@ export class ProfileBrowser {
           reused: true,
         };
        } catch (error) {
-        if (error?.code === "browser_stale") throw error;
+        if (error?.code === "browser_stale") {
+          // Settings were already rewritten above; if the region
+          // changed but replay was cut short, surface the gap instead
+          // of list() reporting the new region as applied (wave31).
+          if (previousRegion !== nextRegion && this.profiles.get(id) === existing) {
+            existing.regionGeneration = (existing.regionGeneration || 0) + 1;
+            for (const targetId of existing.targets) {
+              existing.overrideErrors.set(
+                targetId,
+                "区域设置未生效（档案激活失败，新设置尚未应用到打开的标签页），页面可能显示旧的时区/语言/视口，请重试打开档案",
+              );
+            }
+          }
+          throw error;
+        }
         // Activation can fail transiently (timeout) while the window is
         // still alive with unsaved content. Only rebuild when the old
         // window is confirmed gone; otherwise keep the profile and fail
@@ -959,10 +985,15 @@ export class ProfileBrowser {
           }),
           "activateTab",
         );
+        // Stale flipping during activate/apply must not land the
+        // navigation or a success reply; catch rolls the window back.
+        this.throwIfStale(stale);
         await this.applySession(targetId, sessionId);
+        this.throwIfStale(stale);
         stage = "navigate";
         await this.navigate(urls[i], sessionId, entry, targetId);
       }
+      this.throwIfStale(stale);
 
       // Only a successful open supersedes the prior save warning; a
       // failed reopen must not erase it.
@@ -1184,15 +1215,21 @@ export class ProfileBrowser {
 
   async close(id, options = {}) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
-    return this.enqueue(id, () => this.closeLocked(id, options));
+    // Cleanup must not be dropped by the queue cap (internal force
+    // notices can fill it): same rule as targetClosed/shutdown.
+    return this.enqueue(id, () => this.closeLocked(id, options), { force: true });
   }
 
   async closeLocked(id, { persistCookies = true } = {}) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
     if (!entry) return;
-    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
-    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
+    // Do NOT cancel pending persist retries yet: if close fails the
+    // entry stays live and cancelling here silently kills the bounded
+    // retry/trailing snapshot, freezing login state unpersisted until
+    // the next manual action (wave31). Cancellation happens after
+    // closure is confirmed below; a retry queued meanwhile is dropped
+    // by its entry-identity guard once the entry is gone.
     let saveError = null;
     if (persistCookies) {
       // Dispose destroys the cookie source: one retry before giving up.
@@ -1291,6 +1328,8 @@ export class ProfileBrowser {
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
       );
     }
+    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
+    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
     // Closure is confirmed: now tombstone residual tabs (including
     // untracked ones entry.targets never held) so a late tab-state
     // snapshot cannot resurrect them.

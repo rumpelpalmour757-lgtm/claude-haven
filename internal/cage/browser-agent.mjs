@@ -121,7 +121,13 @@ const openingGate = new OpeningGate();
 // and re-sync visibility once the last open finishes (wave29).
 function endOpening() {
   for (const id of openingGate.end()) {
-    if (targets.has(id) && !sessions.has(id)) void session(id).catch(() => {});
+    if (targets.has(id) && !sessions.has(id)) {
+      // One retry: a transient attach failure otherwise left the tab
+      // on host region forever with no error anywhere (wave31).
+      void session(id).catch(() => session(id)).catch((error) => {
+        console.error(`Opening-gate drain attach failed for ${id}: ${error?.message || error}`);
+      });
+    }
   }
   if (!openingGate.active) void visibility.sync().catch(() => {});
 }
@@ -1020,9 +1026,15 @@ function internalCoalesce(key, fn) {
   internalChains.set(key, entry);
   return entry.promise;
 }
-function mutate(fn, maxWaitMs = 0, { dead, lane = "global" } = {}) {
+function mutate(fn, maxWaitMs = 0, { dead, lane = "global", exemptCap = false } = {}) {
   const laneState = mutationLanes.get(lane) || { tail: Promise.resolve(), pending: 0 };
-  if (mutationsPending >= 64 || laneState.pending >= 16) {
+  // Cleanup ops (profile-close/login-finish) are exempt from the cap,
+  // same reason they are exempt from stale expiry: dropping them
+  // leaves live windows/contexts behind, and internal one-shot
+  // callers (compensating close, login finish) never retry. They
+  // still count toward pending so other ops see the load, and host
+  // lane + idempotence bound their number (wave31).
+  if (!exemptCap && (mutationsPending >= 64 || laneState.pending >= 16)) {
     const error = new Error("浏览器操作进行中，请稍后重试");
     error.code = "browser_busy";
     return Promise.reject(error);
@@ -1478,7 +1490,7 @@ const server = http.createServer(async (req, res) => {
           throw new Error("Unknown browser action");
       }
       return { ok: true };
-    }, lightOps.includes(req.url) ? 4000 : 0, { dead: ["/profile-close", "/login-finish"].includes(req.url) ? undefined : () => res.destroyed, lane: profileLane }); // cleanup ops are idempotent and lane-ordered; dropping them when the host timed out leaves live windows/contexts behind // req.destroyed is true once body read; res.destroyed = client gone
+    }, lightOps.includes(req.url) ? 4000 : 0, { dead: ["/profile-close", "/login-finish"].includes(req.url) ? undefined : () => res.destroyed, lane: profileLane, exemptCap: ["/profile-close", "/login-finish"].includes(req.url) }); // cleanup ops are idempotent and lane-ordered; dropping them when the host timed out leaves live windows/contexts behind // req.destroyed is true once body read; res.destroyed = client gone
     res.end(JSON.stringify(result));
   } catch (error) {
     if (error.code === "ENOSPC" || error.code === "EDQUOT") {

@@ -2144,3 +2144,102 @@ test("wave30: malformed partitionKey does not poison jar; nested fields stripped
     assert.deepEqual(jar.map((c) => c.name).sort(), ["good", "part"], "bad partitionKey overwrote good jar");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave31: reuse stale flipping during activate does not replay region", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave31a-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    let stale = false;
+    const before = calls.length;
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, timezone: "Europe/London", startup_urls: ["https://example.com/"] },
+        async (t) => { stale = true; return `sid-${t.targetId}`; }, { stale: () => stale }),
+      (e) => e.code === "browser_stale",
+    );
+    const landed = calls.slice(before);
+    assert.equal(landed.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === "Europe/London"), false, "stale reuse replayed new region");
+    assert.equal(landed.some((c) => c.method === "Page.navigate"), false, "stale reuse navigated");
+    // Entry carries new settings, so the gap must be visible, not silent.
+    assert.match(browser.list()[0].session_override_error, /区域设置未生效/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave31: fresh open stale flipping during activate rolls back window", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave31b-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    let stale = false;
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] },
+        async (t) => { stale = true; return `sid-${t.targetId}`; }, { stale: () => stale }),
+      (e) => e.code === "browser_stale",
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false, "stale fresh open landed a profile");
+    assert.equal(calls.some((c) => c.method === "Page.navigate"), false, "stale fresh open navigated");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave31: failed close does not cancel pending cookie persist retry", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave31c-"));
+  try {
+    const { cdp, faults, contextCookies } = createMockCDP();
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5, persistThrottleMs: 30 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+    // Trailing insurance snapshot queued; close then fails (dispose+closeTarget fault).
+    browser.schedulePersistRetry(entry, entry.persistGeneration || 0, 40);
+    faults.dispose = true; faults.closeTarget = true;
+    await assert.rejects(browser.close(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "failed close dropped entry");
+    await new Promise((r) => setTimeout(r, 150));
+    const jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.map((c) => c.name), ["sid"], "pending persist was cancelled by failed close");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave31: non-canonical partition topLevelSite does not poison jar", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave31d-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
+    for (const site of ["https://@example.com", "https://example.com#", "https://example.com/", "https://EXAMPLE.com", "https://example.com:443", " https://example.com ", "https://münchen.de"]) {
+      contextCookies.set(entry.browserContextId, [good,
+        { name: "p", value: "v", domain: "example.com", path: "/", secure: true, sameSite: "None", partitionKey: { topLevelSite: site } }]);
+      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/, `accepted non-canonical site ${JSON.stringify(site)}`);
+    }
+    // Opaque partitioned cookies are dropped+counted even if their key is
+    // malformed; they must not freeze the whole jar.
+    contextCookies.set(entry.browserContextId, [good,
+      { name: "op", value: "v", domain: "example.com", path: "/", secure: false, partitionKeyOpaque: true, partitionKey: { topLevelSite: "" } }]);
+    await browser.persistCookies(entry);
+    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name), ["good"]);
+    assert.equal(entry.droppedPartitionedCookies, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave31: close is not rejected by full inner queue", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave31e-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const blockers = [];
+    for (let i = 0; i < 17; i++) blockers.push(browser.enqueue(PROFILE_A, () => gate, { force: true }).catch(() => {}));
+    const closing = browser.close(PROFILE_A);
+    release();
+    await closing;
+    await Promise.all(blockers);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "close was dropped by queue cap");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
