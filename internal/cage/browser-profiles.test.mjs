@@ -1583,11 +1583,22 @@ test("wave17: trailing persist failure retries once", async () => {
     await browser.targetClosed(tabs[0]); // leading persist ok
     faults.malformedGetCookies = true;
     await browser.targetClosed(tabs[1]); // trailing scheduled, will fail
-    await new Promise((r) => setTimeout(r, 90));
     const entry = browser.profiles.get(PROFILE_A);
+    // Poll instead of fixed sleeps: the retry chain is three sequential
+    // timers (trailing ~40ms, then 40/80ms backoff), so fixed 90+120ms
+    // waits left only ~50ms of margin and flaked on loaded CI runners
+    // (run 50131643117) even though the retry itself worked.
+    const waitFor = async (cond, what) => {
+      const deadline = Date.now() + 3000;
+      while (!cond()) {
+        if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+    await waitFor(() => entry.cookieSaveError, "trailing failure recorded");
     assert.match(entry.cookieSaveError || "", /./, "trailing failure recorded");
     faults.malformedGetCookies = false;
-    await new Promise((r) => setTimeout(r, 120));
+    await waitFor(() => !entry.cookieSaveError, "retry after trailing failure clears error");
     assert.equal(entry.cookieSaveError || "", "", "retry after trailing failure clears error");
     await browser.close(PROFILE_A);
   } finally { rmSync(dir, { recursive: true, force: true }); }
