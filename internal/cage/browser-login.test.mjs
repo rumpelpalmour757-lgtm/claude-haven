@@ -543,3 +543,43 @@ test("wave19: login open waits for finish chains started while waiting", async (
   assert.equal(secondDone, true, "open proceeded before the later finish chain settled");
   await browser.finish("9".repeat(24));
 });
+
+test("wave32: login jar rejects malformed cookies and keeps last good jar", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "nc-wave32-login-"));
+  try {
+    const store = new AccountLoginCookies(join(dir, "c"));
+    const key = "a".repeat(24);
+    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    let contexts = 0;
+    const browser = new LoginBrowser(async (method, params) => {
+      if (method === "Target.createBrowserContext") return { browserContextId: String(++contexts) };
+      if (method === "Target.createTarget") return { targetId: "tab-" + params.browserContextId };
+      if (method === "Storage.getCookies") return { cookies: [
+        { name: "__Host-x", value: "v", domain: ".example.com", path: "/nested", secure: false,
+          sameSite: "None", expires: "tomorrow", evil: { nested: 1 } }] };
+      if (method === "Target.disposeBrowserContext") return {};
+      return {};
+    }, store);
+    await browser.open(key, "https://claude.ai/oauth/authorize", async () => "sid", { private: false, account: key });
+    await assert.rejects(browser.finish(key), /malformed|保存失败/);
+    assert.deepEqual((await store.load(key)).map((c) => c.name), ["good"], "malformed cookie poisoned login jar");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test("wave32: bad key does not quarantine jars; loose permissions are tightened", async () => {
+  const { chmod, mkdir, stat, writeFile, readdir } = await import("node:fs/promises");
+  const dir = await mkdtemp(join(tmpdir(), "nc-wave32-key-"));
+  try {
+    const jarDir = join(dir, "c");
+    const store = new AccountLoginCookies(jarDir);
+    const key = "b".repeat(24);
+    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    await chmod(jarDir, 0o755); await chmod(join(jarDir, ".key"), 0o644);
+    await writeFile(join(jarDir, ".key"), Buffer.alloc(5)); // torn key
+    await assert.rejects(store.load(key), /key|密钥/i);
+    const names = await readdir(jarDir);
+    assert.ok(names.includes(key), "jar was quarantined for a key error");
+    assert.ok(!names.some((n) => n.includes(".corrupt-")), "jar quarantined as corrupt");
+    assert.equal((await stat(jarDir)).mode & 0o777, 0o700, "directory mode not tightened");
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

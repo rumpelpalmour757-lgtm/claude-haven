@@ -4,6 +4,7 @@ import { access, chmod, lstat, mkdir, open, rm } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { formatCDPDiagnostic, routeProxy } from "./browser-login.mjs";
 import { OwnershipRegistry } from "./browser-ownership.mjs";
+import { serializeCookies } from "./browser-cookies.mjs";
 
 const idPattern = /^[a-f0-9]{24}$/;
 const langPattern = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
@@ -24,114 +25,6 @@ function validProfileURL(raw) {
 // Local SOCKS5 bridge from Chromium's per-context proxyServer to the selected
 // profile's isolated network namespace socket. Never falls back to direct egress.
 const profileRouteProxy = routeProxy;
-
-// Partitioned (CHIPS) cookies whose partition key is opaque cannot be
-// re-created through Storage.setCookies, so they are dropped on save and
-// counted; embedded third-party login state therefore does not survive a
-// profile restart. The count is surfaced in list()/open() results instead
-// of being silently discarded.
-// Underscore hostnames (intranet) are accepted by Chromium, so their
-// host-only and Domain cookies carry "_" labels; IPv6 literal sites report
-// host-only cookies with a bracketed domain ("[::1]"). Both are legitimate
-// getCookies output and must not fail the whole jar save (wave27).
-const cookieDomainPattern = /^\.?[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
-function validCookieDomain(domain) {
-  if (cookieDomainPattern.test(domain)) return true;
-  // Zone ids ([fe80::1%25eth0]) pass net.isIP but cannot be recreated
-  // through Storage.setCookies; reject instead of poisoning the jar.
-  return domain.startsWith("[") && domain.endsWith("]") && !domain.includes("%") && net.isIP(domain.slice(1, -1)) === 6;
-}
-// Name/value rules mirror the cookie manager (browser-cookies.mjs):
-// internal spaces and ":" in names are manager-legal and Chromium
-// reports them back; rejecting them froze the whole jar (wave29).
-const cookieControlPattern = /[\u0000-\u001f\u007f;]/;
-// topLevelSite is a serialized site (scheme://host[:port]), never a
-// full URL with credentials/path/query.
-function validPartitionSite(raw) {
-  if (typeof raw !== "string" || !raw || raw.length > 2048) return false;
-  try {
-    const parsed = new URL(raw);
-    // Canonical serialized site only: raw must equal protocol//host
-    // exactly. "https://@example.com", trailing "/#", default port,
-    // uppercase/punycode-unencoded hosts all parse fine but are not
-    // what Chromium emits, and storing them verbatim poisons the jar
-    // for the next whole-batch setCookies (wave31).
-    return (parsed.protocol === "https:" || parsed.protocol === "http:") && Boolean(parsed.hostname) &&
-      raw === `${parsed.protocol}//${parsed.host}`;
-  } catch { return false; }
-}
-function serializeCookies(cookies) {
-  for (const cookie of cookies) {
-    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
-        typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
-        !validCookieDomain(cookie.domain)) {
-      throw new Error("Storage.getCookies response malformed");
-    }
-    // Optional fields are validated too: a malformed expires/path/sameSite
-    // written verbatim poisons the jar, and the next open's whole-batch
-    // Storage.setCookies is rejected, bricking the profile until rotate
-    // wipes the identity. Reject the save instead, keeping the last good
-    // jar (same fail-closed rule as the domain check above).
-    const bad =
-      cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
-      cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
-      (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
-      (cookie.sameSite === "None" && cookie.secure !== true) ||
-      // Prefix rules are case-insensitive in Chromium and cover
-      // __Secure-/__Http- too; exact-case __Host- only let poisoned
-      // jars through to brick the next open (wave29).
-      ((/^__secure-/i.test(cookie.name) || /^__http-/i.test(cookie.name)) && cookie.secure !== true) ||
-      (/^__host-/i.test(cookie.name) && (cookie.secure !== true || cookie.path !== "/" || cookie.domain.startsWith("."))) ||
-      ((/^__http-/i.test(cookie.name) || /^__host-http-/i.test(cookie.name)) && cookie.httpOnly !== true) ||
-      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
-      ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
-        (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
-      ) ||
-      (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) ||
-      (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) ||
-      (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
-      (cookie.sourcePort !== undefined &&
-        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
-      // Partitioned (CHIPS) cookies must be Secure and carry a real
-      // site; an array/empty-site partitionKey passed the old check,
-      // lost topLevelSite in JSON, and poisoned the jar so the next
-      // open's whole-batch setCookies was rejected (wave30).
-      (!cookie.partitionKeyOpaque && cookie.partitionKey !== undefined &&
-        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
-          cookie.secure !== true ||
-          !validPartitionSite(cookie.partitionKey.topLevelSite) ||
-          (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
-            typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
-    if (bad) throw new Error("Storage.getCookies response malformed");
-  }
-  const droppedPartitioned = cookies.filter((cookie) => cookie.partitionKeyOpaque).length;
-  const serialized = cookies
-    .filter((cookie) => !cookie.partitionKeyOpaque)
-    .map((cookie) => {
-      // Whitelist CookieParam fields: unknown fields from a future or
-      // malformed reply are stripped, never persisted verbatim.
-      const params = { name: cookie.name, value: cookie.value };
-      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort"]) {
-        if (cookie[field] !== undefined) params[field] = cookie[field];
-      }
-      if (cookie.partitionKey !== undefined) {
-        // Rebuild, never copy whole: nested unknown fields must not
-        // reach disk verbatim (wave30).
-        params.partitionKey = { topLevelSite: cookie.partitionKey.topLevelSite };
-        if (cookie.partitionKey.hasCrossSiteAncestor !== undefined) {
-          params.partitionKey.hasCrossSiteAncestor = cookie.partitionKey.hasCrossSiteAncestor;
-        }
-      }
-      if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
-      if (cookie.domain.startsWith(".")) {
-        params.domain = cookie.domain;
-      } else {
-        params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
-      }
-      return params;
-    });
-  return { cookies: serialized, droppedPartitioned };
-}
 
 function validViewport(raw) {
   const width = Number(raw?.width);
@@ -395,42 +288,35 @@ export class ProfileBrowser {
   // newer success (and vice versa, clear a real failure). A queued replay
   // reads the entry's settings when it runs, so it applies the latest.
   async applySession(targetId, sessionId) {
-    // Coalesce to 1 running + 1 queued-latest: a queued replay reads the
-    // latest settings when it runs, so intermediate replays are redundant
-    // and must not pile up unbounded CDP work behind a slow tab.
+    // Coalesce to 1 running + 1 queued-latest sharing one promise: a
+    // queued replay reads the latest settings when it runs, so overflow
+    // callers await the same round instead of piling up waiter closures
+    // behind a hung tab (wave32).
     const generation = this.targets.get(targetId)?.regionGeneration || 0;
     let chain = this.applyChains.get(targetId);
     if (!chain) { chain = { running: false, queued: null }; this.applyChains.set(targetId, chain); }
-    return new Promise((resolve, reject) => {
-      const waiter = { sessionId, generation, resolve, reject };
-      if (chain.running) {
-        // Overflow waiters share the queued round (latest session wins
-        // below) instead of rejecting: a redundant replay must not fail
-        // the open that awaited it.
-        if (chain.queued) { chain.queued.waiters.push(waiter); }
-        else chain.queued = { waiters: [waiter] };
-        // Latest session/generation wins for the queued round.
-        chain.queued.sessionId = sessionId;
-        chain.queued.generation = generation;
-        return;
+    if (chain.running && chain.queued) {
+      chain.queued.sessionId = sessionId;
+      chain.queued.generation = generation;
+      return chain.queued.promise;
+    }
+    let resolveRound, rejectRound;
+    const promise = new Promise((resolve, reject) => { resolveRound = resolve; rejectRound = reject; });
+    const round = { sessionId, generation, promise, resolve: resolveRound, reject: rejectRound };
+    if (chain.running) { chain.queued = round; return promise; }
+    chain.running = true;
+    chain.queued = round;
+    void (async () => {
+      while (chain.queued) {
+        const current = chain.queued;
+        chain.queued = null;
+        try { current.resolve(await this.applySessionLocked(targetId, current.sessionId, current.generation)); }
+        catch (error) { current.reject(error); }
       }
-      chain.running = true;
-      chain.queued = { sessionId, generation, waiters: [waiter] };
-      void (async () => {
-        while (chain.queued) {
-          const round = chain.queued;
-          chain.queued = null;
-          try {
-            const value = await this.applySessionLocked(targetId, round.sessionId, round.generation);
-            for (const w of round.waiters) w.resolve(value);
-          } catch (error) {
-            for (const w of round.waiters) w.reject(error);
-          }
-        }
-        chain.running = false;
-        if (this.applyChains.get(targetId) === chain) this.applyChains.delete(targetId);
-      })();
-    });
+      chain.running = false;
+      if (this.applyChains.get(targetId) === chain) this.applyChains.delete(targetId);
+    })();
+    return promise;
   }
 
   async applySessionLocked(targetId, sessionId, generation) {
@@ -651,6 +537,7 @@ export class ProfileBrowser {
         }
         existing.downloadsIsolated = false; existing.downloadsDenied = true;
        }
+       let settingsRewritten = false;
        try {
         // Stale can flip during the long download-isolation verify;
         // do not mutate settings/activate after host told user it failed.
@@ -664,6 +551,7 @@ export class ProfileBrowser {
         existing.viewport = viewport;
         existing.webrtcPolicy = webrtcPolicy;
         if (previousRegion !== nextRegion) existing.regionGeneration = (existing.regionGeneration || 0) + 1;
+        settingsRewritten = true;
         let firstTab = [...existing.targets].at(-1);
         // The last tracked tab may have died without its destroy notice
         // reaching us while other tabs in the context are still alive.
@@ -819,7 +707,7 @@ export class ProfileBrowser {
           // Settings were already rewritten above; if the region
           // changed but replay was cut short, surface the gap instead
           // of list() reporting the new region as applied (wave31).
-          if (previousRegion !== nextRegion && this.profiles.get(id) === existing) {
+          if (settingsRewritten && previousRegion !== nextRegion && this.profiles.get(id) === existing) {
             existing.regionGeneration = (existing.regionGeneration || 0) + 1;
             for (const targetId of existing.targets) {
               existing.overrideErrors.set(
@@ -1358,7 +1246,9 @@ export class ProfileBrowser {
     entry.navTokens?.clear();
     entry.proxy?.close();
     if (saveError) {
-      throw new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
+      const failure = new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
+      if (saveError?.code) failure.code = saveError.code;
+      throw failure;
     }
   }
 

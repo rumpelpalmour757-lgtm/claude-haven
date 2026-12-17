@@ -2243,3 +2243,71 @@ test("wave31: close is not rejected by full inner queue", async () => {
     assert.equal(browser.profiles.has(PROFILE_A), false, "close was dropped by queue cap");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave32: illegal partition hosts and malformed opaque cookies do not poison jar", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave32a-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
+    for (const site of ["https://*.example.com", "https://.example.com", "https://example..com", "https://..", "https://-", "https://example.com:0"]) {
+      contextCookies.set(entry.browserContextId, [good,
+        { name: "p", value: "v", domain: "example.com", path: "/", secure: true, sameSite: "None", partitionKey: { topLevelSite: site } }]);
+      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/, `accepted illegal site ${site}`);
+    }
+    // Opaque cookies are dropped before field validation: a malformed one
+    // must not freeze saving of the normal cookies.
+    contextCookies.set(entry.browserContextId, [good,
+      { name: "__Host-x", value: "v", domain: ".example.com", path: "/nested", secure: false, sameSite: "None", partitionKeyOpaque: true }]);
+    await browser.persistCookies(entry);
+    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name), ["good"]);
+    assert.equal(entry.droppedPartitionedCookies, 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave32: close save ENOSPC keeps its code; pre-change stale adds no false region warning", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave32b-"));
+  try {
+    const { cdp } = createMockCDP();
+    const store = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    // Stale already true before settings are rewritten: entry stays Tokyo,
+    // no "new region not applied" warning may appear.
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, timezone: "Europe/London", startup_urls: ["https://example.com/"] },
+        async (t) => `sid-${t.targetId}`, { stale: () => true }),
+      (e) => e.code === "browser_stale");
+    assert.equal(entry.timezone, "Asia/Tokyo");
+    assert.equal(entry.overrideErrors.size, 0, "false region warning after pre-change stale");
+    const origSave = store.save.bind(store);
+    store.save = async () => { const e = new Error("no space /secret/path"); e.code = "ENOSPC"; throw e; };
+    await assert.rejects(browser.close(PROFILE_A),
+      (e) => e.code === "ENOSPC" && !e.message.includes("/secret/path"));
+    store.save = origSave;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave32: applySession waiters stay bounded behind a hung round", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave32c-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const tabId = [...entry.targets][0];
+    let release;
+    browser.applySessionLocked = () => new Promise((r) => { release = r; });
+    const pending = [];
+    for (let i = 0; i < 200; i++) pending.push(browser.applySession(tabId, "sid-x"));
+    const chain = browser.applyChains.get(tabId);
+    assert.ok(!chain.queued?.waiters || chain.queued.waiters.length <= 2,
+      `waiters unbounded: ${chain.queued?.waiters?.length}`);
+    release(); await new Promise((r) => setTimeout(r, 10)); release?.();
+    await Promise.all(pending);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
