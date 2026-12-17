@@ -96,6 +96,21 @@ function validLocale(raw) {
 // treat these throws like any other CDP failure and fail closed.
 function targetInfosOf(result) {
   if (!Array.isArray(result?.targetInfos)) throw new Error("Target.getTargets response malformed");
+  // Element-level validation: [{}] must not read as "no matching window"
+  // proof of closure, and a numeric targetId must not be registered as
+  // a tracked tab while the real tab goes untracked.
+  for (const target of result.targetInfos) {
+    if (
+      !target ||
+      typeof target !== "object" ||
+      typeof target.targetId !== "string" ||
+      !target.targetId ||
+      (target.type !== undefined && typeof target.type !== "string") ||
+      (target.browserContextId !== undefined && typeof target.browserContextId !== "string")
+    ) {
+      throw new Error("Target.getTargets response malformed");
+    }
+  }
   return result.targetInfos;
 }
 
@@ -153,10 +168,14 @@ export class ProfileBrowser {
   }
 
   tab(raw, previous) {
+    // Opener fallback must not adopt a tab physically in another
+    // context: a foreign tab registered here could be closed by this
+    // profile's residual cleanup and steal the other profile's mapping.
+    const openerEntry = this.targets.get(raw.openerId);
     const entry =
       this.targets.get(raw.targetId) ||
       this.contexts.get(raw.browserContextId) ||
-      this.targets.get(raw.openerId);
+      (!raw.browserContextId || openerEntry?.browserContextId === raw.browserContextId ? openerEntry : undefined);
     if (!entry) {
       if (previous?.profileId) {
         return {
@@ -182,12 +201,61 @@ export class ProfileBrowser {
     };
   }
 
-  sessionOverrideError(entry) {
-    return entry.overrideErrors?.values().next().value || "";
+  sessionOverrideError(entry, liveTabIds) {
+    for (const [targetId, error] of entry.overrideErrors || []) {
+      if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) return error;
+    }
+    return "";
   }
 
-  navigationError(entry) {
-    return entry.navigationErrors?.values().next().value || "";
+  navigationError(entry, liveTabIds) {
+    for (const [targetId, error] of entry.navigationErrors || []) {
+      if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) return error;
+    }
+    return "";
+  }
+
+  // Verify (or re-verify on reuse) download isolation for a context.
+  // Both the base and the leaf must be real directories: a symlinked
+  // base routes every profile's downloads into the link target while
+  // reporting isolation, and a leaf swapped after open must be caught
+  // on reuse instead of replaying the cached flag. Throws only when
+  // even deny cannot be enforced.
+  async ensureDownloadIsolation(id, browserContextId) {
+    let isolated = false;
+    if (this.downloadBase) {
+      const profileDownloads = join(this.downloadBase, "profile-" + id);
+      try {
+        await mkdir(this.downloadBase, { recursive: true, mode: 0o700 });
+        const baseStat = await lstat(this.downloadBase);
+        if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+          throw new Error("profile download base is not a real directory");
+        }
+        await mkdir(profileDownloads, { recursive: true, mode: 0o700 });
+        const stat = await lstat(profileDownloads);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+          throw new Error("profile download path is not a real directory");
+        }
+        await chmod(profileDownloads, 0o700);
+        await this.cdp(
+          "Browser.setDownloadBehavior",
+          { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
+          undefined,
+          this.commandTimeout,
+        );
+        isolated = true;
+      } catch (error) {
+        console.error(`Profile download isolation failed: ${formatCDPDiagnostic(error)}`);
+      }
+    }
+    if (isolated) return { downloadsIsolated: true, downloadsDenied: false };
+    await this.cdp(
+      "Browser.setDownloadBehavior",
+      { behavior: "deny", browserContextId, eventsEnabled: true },
+      undefined,
+      this.commandTimeout,
+    );
+    return { downloadsIsolated: false, downloadsDenied: true };
   }
 
   // Serialize region replays per tab: the agent applies overrides when it
@@ -198,10 +266,11 @@ export class ProfileBrowser {
   // newer success (and vice versa, clear a real failure). A queued replay
   // reads the entry's settings when it runs, so it applies the latest.
   async applySession(targetId, sessionId) {
+    const generation = this.targets.get(targetId)?.regionGeneration || 0;
     const previous = this.applyChains.get(targetId) || Promise.resolve();
     const run = previous.then(
-      () => this.applySessionLocked(targetId, sessionId),
-      () => this.applySessionLocked(targetId, sessionId),
+      () => this.applySessionLocked(targetId, sessionId, generation),
+      () => this.applySessionLocked(targetId, sessionId, generation),
     );
     const tail = run.then(
       () => {},
@@ -214,7 +283,7 @@ export class ProfileBrowser {
     return run;
   }
 
-  async applySessionLocked(targetId, sessionId) {
+  async applySessionLocked(targetId, sessionId, generation) {
     const entry = this.targets.get(targetId);
     if (!entry) return;
     // A rejected override (CDP timeout, detached session, invalid value)
@@ -236,14 +305,16 @@ export class ProfileBrowser {
     // skipping empty values would leave the tab spoofed with the old
     // region while list() reports none configured. Clearing a tab that
     // never had an override is a no-op.
-    await attempt("时区", "Emulation.setTimezoneOverride", { timezoneId: entry.timezone || "" });
+    const timezone = entry.timezone || "";
     const locale = entry.language || entry.locale;
+    const viewport = entry.viewport;
+    await attempt("时区", "Emulation.setTimezoneOverride", { timezoneId: timezone });
     await attempt("语言", "Emulation.setLocaleOverride", { locale: locale || "" });
-    if (entry.viewport) {
+    if (viewport) {
       await attempt("视口", "Emulation.setDeviceMetricsOverride", {
-        width: entry.viewport.width,
-        height: entry.viewport.height,
-        deviceScaleFactor: entry.viewport.scale,
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: viewport.scale,
         mobile: false,
       });
     } else {
@@ -251,7 +322,11 @@ export class ProfileBrowser {
     }
     // Only record against a tab the profile still tracks: a failure that
     // lands after the tab closed must not stick as a stale warning.
-    if (entry.targets.has(targetId)) {
+    // A replay queued before a settings change must not clear (or
+    // overwrite) the warning that change recorded: it applied a mix of
+    // old and new values, so its outcome says nothing about the new
+    // region being in effect.
+    if (entry.targets.has(targetId) && (entry.regionGeneration || 0) === generation) {
       if (failed.length) {
         entry.overrideErrors.set(
           targetId,
@@ -288,8 +363,8 @@ export class ProfileBrowser {
         language: entry.language || "",
         cookie_count: entry.cookieCount || 0,
         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
-        session_override_error: this.sessionOverrideError(entry),
-        navigation_error: this.navigationError(entry),
+        session_override_error: this.sessionOverrideError(entry, allTargets ? new Set(tabIds) : undefined),
+        navigation_error: this.navigationError(entry, allTargets ? new Set(tabIds) : undefined),
         dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
         downloads_isolated: entry.downloadsIsolated,
         downloads_denied: Boolean(entry.downloadsDenied),
@@ -383,6 +458,7 @@ export class ProfileBrowser {
         existing.locale = locale;
         existing.viewport = viewport;
         existing.webrtcPolicy = webrtcPolicy;
+        if (previousRegion !== nextRegion) existing.regionGeneration = (existing.regionGeneration || 0) + 1;
         let firstTab = [...existing.targets].at(-1);
         // The last tracked tab may have died without its destroy notice
         // reaching us while other tabs in the context are still alive.
@@ -463,6 +539,9 @@ export class ProfileBrowser {
             }
           }
         }
+        const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
+        existing.downloadsIsolated = downloads.downloadsIsolated;
+        existing.downloadsDenied = downloads.downloadsDenied;
         return {
           id,
           running: true,
@@ -493,6 +572,7 @@ export class ProfileBrowser {
         }
         if (!confirmedGone) {
           if (previousRegion !== nextRegion) {
+            existing.regionGeneration = (existing.regionGeneration || 0) + 1;
             for (const targetId of existing.targets) {
               existing.overrideErrors.set(
                 targetId,
@@ -503,6 +583,10 @@ export class ProfileBrowser {
           throw new Error("浏览器档案激活失败，旧窗口可能仍在运行，已保留档案，请重试");
         }
         console.error(`Profile reuse failed, window confirmed gone, rebuilding: ${formatCDPDiagnostic(error)}`);
+        // The context may still be alive even though its pages are gone;
+        // try to persist cookies before disposing instead of discarding
+        // login state set since the last save.
+        await this.persistCookies(existing).catch(() => {});
         await this.closeLocked(id, { persistCookies: false });
        }
       } else {
@@ -526,47 +610,10 @@ export class ProfileBrowser {
         this.commandTimeout,
       );
       browserContextId = requireId(created?.browserContextId, "Target.createBrowserContext");
+      if (this.contexts.has(browserContextId)) throw new Error("Target.createBrowserContext returned duplicate id");
 
-      let downloadsIsolated = false;
-      let downloadsDenied = false;
-      if (this.downloadBase) {
-        const profileDownloads = join(this.downloadBase, "profile-" + id);
-        try {
-          await mkdir(profileDownloads, { recursive: true, mode: 0o700 });
-          // mkdir follows a pre-planted symlink at this path, which would
-          // silently route downloads outside the isolated directory while
-          // reporting isolation. Refuse anything that is not a real
-          // directory, and tighten permissions on a pre-existing one
-          // (mkdir's mode only applies at creation).
-          const stat = await lstat(profileDownloads);
-          if (stat.isSymbolicLink() || !stat.isDirectory()) {
-            throw new Error("profile download path is not a real directory");
-          }
-          await chmod(profileDownloads, 0o700);
-          await this.cdp(
-            "Browser.setDownloadBehavior",
-            { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
-            undefined,
-            this.commandTimeout,
-          );
-          downloadsIsolated = true;
-        } catch (error) {
-          console.error(`Profile download isolation failed: ${formatCDPDiagnostic(error)}`);
-        }
-      }
-      if (!downloadsIsolated) {
-        // Never fall back to the shared default download directory: deny
-        // downloads for this context, and if even that cannot be enforced,
-        // abort startup instead of running unisolated.
-        stage = "deny-downloads";
-        await this.cdp(
-          "Browser.setDownloadBehavior",
-          { behavior: "deny", browserContextId, eventsEnabled: true },
-          undefined,
-          this.commandTimeout,
-        );
-        downloadsDenied = true;
-      }
+      stage = "deny-downloads";
+      const { downloadsIsolated, downloadsDenied } = await this.ensureDownloadIsolation(id, browserContextId);
 
       stage = "load-cookies";
       const restored = await this.cookies.load(id);
@@ -594,6 +641,7 @@ export class ProfileBrowser {
         droppedPartitionedCookies: 0,
         downloadsIsolated,
         downloadsDenied,
+        regionGeneration: 0,
         openedAt: new Date().toISOString(),
         targets: new Set(),
       };
@@ -613,6 +661,7 @@ export class ProfileBrowser {
           this.commandTimeout,
         );
         const targetId = requireId(createdTarget?.targetId, "Target.createTarget");
+        if (this.targets.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
         entry.targets.add(targetId);
         this.targets.set(targetId, entry);
         if (i === 0) firstTargetId = targetId;
@@ -651,7 +700,7 @@ export class ProfileBrowser {
       if (this.profiles.has(id)) {
         await this.closeLocked(id, { persistCookies: false }).catch(() => {});
       } else {
-        if (browserContextId) {
+        if (browserContextId && !this.contexts.has(browserContextId)) {
           await this.cdp("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
         }
         proxy?.close();
@@ -704,6 +753,7 @@ export class ProfileBrowser {
       void navigation.then(
         (late) => {
           if (late?.errorText) record(String(late.errorText).slice(0, 120));
+          else if (typeof late?.frameId !== "string" || !late.frameId) record("");
         },
         (error) => {
           console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
@@ -712,18 +762,23 @@ export class ProfileBrowser {
       );
     } else if (result?.errorText) {
       record(String(result.errorText).slice(0, 120));
+    } else if (typeof result?.frameId !== "string" || !result.frameId) {
+      record("");
     }
   }
 
   async persistCookies(entry) {
     try {
-      const { cookies } = await this.cdp(
+      const result = await this.cdp(
         "Storage.getCookies",
         { browserContextId: entry.browserContextId },
         undefined,
         this.commandTimeout,
       );
-      const { cookies: serialized, droppedPartitioned } = serializeCookies(cookies || []);
+      // A truncated reply without a cookies array is not evidence of an
+      // empty jar: treating it as [] would overwrite saved login state.
+      if (!Array.isArray(result?.cookies)) throw new Error("Storage.getCookies response malformed");
+      const { cookies: serialized, droppedPartitioned } = serializeCookies(result.cookies);
       entry.cookieCount = serialized.length;
       entry.droppedPartitionedCookies = droppedPartitioned;
       await this.cookies.save(entry.id, serialized);
@@ -826,7 +881,7 @@ export class ProfileBrowser {
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
     for (const targetId of entry.targets) {
-      this.targets.delete(targetId);
+      if (this.targets.get(targetId) === entry) this.targets.delete(targetId);
     }
     entry.proxy?.close();
     if (saveError) {

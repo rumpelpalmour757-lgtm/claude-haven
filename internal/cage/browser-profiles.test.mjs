@@ -14,13 +14,16 @@ function createMockCDP() {
   const calls = [];
   const contextCookies = new Map();
   const liveTargets = new Map(); // targetId -> browserContextId
+  let firstContextId = "";
   // Mutable fault switches for failure-simulation tests.
-  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false, failAttachFor: "", malformedGetTargets: false, malformedContext: false, malformedTarget: false };
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false, failAttachFor: "", malformedGetTargets: false, malformedContext: false, malformedTarget: false, malformedGetCookies: false, malformedTargetInfoElement: false, duplicateContext: false, navigateMalformed: false };
   const cdp = async (method, params = {}, sessionId) => {
     calls.push({ method, params, sessionId });
     if (method === "Target.createBrowserContext") {
       if (faults.malformedContext) return {};
+      if (faults.duplicateContext) return { browserContextId: firstContextId };
       const browserContextId = `ctx-${++seq}`;
+      firstContextId = browserContextId;
       contextCookies.set(browserContextId, []);
       return { browserContextId };
     }
@@ -37,6 +40,7 @@ function createMockCDP() {
     }
     if (method === "Target.getTargets") {
       if (faults.malformedGetTargets) return {};
+      if (faults.malformedTargetInfoElement) return { targetInfos: [{}] };
       if (faults.getTargets) throw new Error("getTargets failed (simulated)");
       return {
         targetInfos: [...liveTargets].map(([targetId, browserContextId]) => ({
@@ -55,8 +59,14 @@ function createMockCDP() {
     if (method === "Page.navigate" && faults.navigateReject) {
       throw new Error("Page.navigate failed (simulated CDP rejection)");
     }
+    if (method === "Page.navigate" && faults.navigateMalformed) {
+      return {};
+    }
     if (method === "Page.navigate" && faults.navigateErrorText) {
-      return { errorText: "net::ERR_NAME_NOT_RESOLVED" };
+      return { frameId: "frame-1", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+    }
+    if (method === "Page.navigate") {
+      return { frameId: "frame-1" };
     }
     if (method === "Emulation.setTimezoneOverride" && faults.timezoneOverride) {
       throw new Error("setTimezoneOverride failed (simulated)");
@@ -65,10 +75,17 @@ function createMockCDP() {
       throw new Error("setDownloadBehavior deny failed (simulated)");
     }
     if (method === "Storage.setCookies") {
-      contextCookies.set(params.browserContextId, [...(params.cookies || [])]);
+      contextCookies.set(
+        params.browserContextId,
+        (params.cookies || []).map((cookie) => ({
+          ...cookie,
+          domain: cookie.domain || new URL(cookie.url).hostname,
+        })),
+      );
       return {};
     }
     if (method === "Storage.getCookies") {
+      if (faults.malformedGetCookies) return {};
       return { cookies: contextCookies.get(params.browserContextId) || [] };
     }
     if (method === "Target.disposeBrowserContext") {
@@ -1027,6 +1044,104 @@ test("download isolation refuses a symlinked profile directory and tightens exis
     assert.equal(openedB.downloads_isolated, true);
     assert.equal(statSync(loose).mode & 0o777, 0o700);
     await browser.close(PROFILE_B);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("team audit: malformed cookie/target/navigate replies and duplicate context fail closed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, contextCookies, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [
+      { name: "sid", value: "keep", domain: "example.com", path: "/", secure: true },
+    ]);
+    // Malformed getCookies must not overwrite the saved jar with [].
+    await cookieStore.save(PROFILE_A, [{ name: "old", value: "1", url: "https://example.com/" }]);
+    faults.malformedGetCookies = true;
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    assert.equal((await cookieStore.load(PROFILE_A)).length, 1);
+    faults.malformedGetCookies = false;
+
+    // targetInfos with malformed elements is not proof the window is gone.
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    faults.dispose = true;
+    faults.malformedTargetInfoElement = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    faults.dispose = false;
+    faults.malformedTargetInfoElement = false;
+    await browser.close(PROFILE_A);
+
+    // Duplicate browserContextId must abort the second profile, not share.
+    const first = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    faults.duplicateContext = true;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    faults.duplicateContext = false;
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(browser.profiles.has(PROFILE_B), false);
+    await browser.close(PROFILE_A);
+
+    // Malformed Page.navigate (no frameId) surfaces navigation_error.
+    faults.navigateMalformed = true;
+    const nav = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.match(nav.navigation_error, /启动页面未能打开/);
+    faults.navigateMalformed = false;
+    await browser.close(PROFILE_A);
+    assert.ok(opened.tab_id && reopened.tab_id && first.tab_id);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("team audit: download base symlink and reuse swap are re-verified; tab opener cannot steal foreign tab", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const shared = join(dir, "shared");
+    mkdirSync(shared, { recursive: true });
+    const downloadBase = join(dir, "downloads");
+    symlinkSync(shared, downloadBase);
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase, navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    await browser.close(PROFILE_A);
+
+    // Real base: open isolated, swap leaf for symlink, reuse must deny.
+    rmSync(downloadBase, { force: true });
+    mkdirSync(downloadBase, { recursive: true });
+    const ok = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(ok.downloads_isolated, true);
+    const leaf = join(downloadBase, "profile-" + PROFILE_A);
+    rmSync(leaf, { recursive: true, force: true });
+    symlinkSync(shared, leaf);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(reused.downloads_isolated, false);
+    assert.equal(reused.downloads_denied, true);
+
+    // A tab physically in another context must not be adopted via opener.
+    const entryA = browser.profiles.get(PROFILE_A);
+    const foreign = browser.tab({ targetId: "foreign-1", browserContextId: "ctx-other", openerId: ok.tab_id, type: "page" });
+    assert.equal(foreign.profileId, undefined);
+    assert.equal(entryA.targets.has("foreign-1"), false);
+
+    // list() must not surface a dead tab's stale override error.
+    entryA.overrideErrors.set("dead-tab", "stale warning");
+    const all = new Map([[ok.tab_id, { url: "https://example.com/" }]]);
+    const item = browser.list(all).find((i) => i.id === PROFILE_A);
+    assert.equal(item.session_override_error, "");
+    await browser.close(PROFILE_A);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
