@@ -61,8 +61,20 @@ func stripQueryParam(raw, key string) string {
 	if i := strings.Index(rest, "#"); i >= 0 { frag, rest = rest[i:], rest[:i] }
 	parts := []string{}
 	for _, part := range strings.Split(rest, "&") {
-		if part == key || strings.HasPrefix(part, key+"=") { continue }
+		name := part
+		if i := strings.Index(part, "="); i >= 0 { name = part[:i] }
+		if strings.EqualFold(name, key) { continue }
 		if part != "" { parts = append(parts, part) }
+	}
+	if len(frag) > 1 {
+		fparts := []string{}
+		for _, part := range strings.Split(frag[1:], "&") {
+			name := part
+			if i := strings.Index(part, "="); i >= 0 { name = part[:i] }
+			if strings.EqualFold(name, key) { continue }
+			if part != "" { fparts = append(fparts, part) }
+		}
+		if len(fparts) == 0 { frag = "" } else { frag = "#" + strings.Join(fparts, "&") }
 	}
 	if len(parts) == 0 { return base + frag }
 	return base + "?" + strings.Join(parts, "&") + frag
@@ -84,15 +96,20 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	if len(item.CookieSaveErrorCode) > 64 { item.CookieSaveErrorCode = item.CookieSaveErrorCode[:64] }
 	if item.RouteID != "" && item.RouteID != item.ID { item.RouteID = "" }
 	// >256 tabs must not poison the whole table: clamp display list.
-	if item.TabCount > 256 {
-		item.TabCount = 256
-		if len(item.TabIDs) > 256 { item.TabIDs = item.TabIDs[:256] }
+	if len(item.TabIDs) > 256 { item.TabIDs = item.TabIDs[:256] }
+	if item.TabIDs != nil && item.TabCount != len(item.TabIDs) {
+		// Display list is authoritative for clamping; a mismatched count
+		// must not poison the whole table.
+		if item.TabCount > 256 || len(item.TabIDs) == 256 { item.TabCount = len(item.TabIDs) }
+	}
+	if item.TabCount > 256 { item.TabCount = 256 }
+	if item.ActiveTabID != "" && item.TabIDs != nil {
 		found := false
 		for _, id := range item.TabIDs { if id == item.ActiveTabID { found = true } }
 		if !found { item.ActiveTabID = "" }
 	}
 	if item.ActiveURL != "" {
-		for _, key := range []string{"code", "state", "token", "access_token", "id_token", "refresh_token"} {
+		for _, key := range []string{"code", "state", "token", "access_token", "id_token", "refresh_token", "auth_code", "session_token", "oauth_token"} {
 			item.ActiveURL = stripQueryParam(item.ActiveURL, key)
 		}
 	}

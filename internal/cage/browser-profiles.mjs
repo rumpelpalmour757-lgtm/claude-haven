@@ -434,7 +434,7 @@ export class ProfileBrowser {
         tab_count: tabIds.length,
         tab_ids: tabIds,
         active_tab_id: activeTabId,
-        active_url: (() => { const u = activeTarget?.url || ""; if (!(u.length <= 4096 && /^(?:https?:\/\/|about:)/.test(u))) return ""; try { const parsed = new URL(u); for (const k of ["code","state","token","access_token","id_token","refresh_token"]) parsed.searchParams.delete(k); if (parsed.username || parsed.password) { parsed.username=""; parsed.password=""; } return parsed.href; } catch { return u.startsWith("about:") ? u : ""; } })(),
+        active_url: (() => { const u = activeTarget?.url || ""; if (!(u.length <= 4096 && /^(?:https?:\/\/|about:)/.test(u))) return ""; try { const parsed = new URL(u); const sensitive=/^(code|state|token|access_token|id_token|refresh_token|auth_code|session_token|oauth_token)$/i; for (const k of [...parsed.searchParams.keys()]) if (sensitive.test(k)) parsed.searchParams.delete(k); if (parsed.hash.length>1){const frag=new URLSearchParams(parsed.hash.slice(1)); let touched=false; for(const k of [...frag.keys()]) if(sensitive.test(k)){frag.delete(k);touched=true;} if(touched) parsed.hash=frag.toString()?"#"+frag.toString():"";} if (parsed.username || parsed.password) { parsed.username=""; parsed.password=""; } return parsed.href; } catch { return u.startsWith("about:") ? u : ""; } })(),
         route_id: entry.route || "",
         timezone: entry.timezone || "",
         language: entry.language || "",
@@ -726,7 +726,7 @@ export class ProfileBrowser {
         this.commandTimeout,
       );
       browserContextId = requireId(created?.browserContextId, "Target.createBrowserContext");
-      if (this.contexts.has(browserContextId)) throw new Error("Target.createBrowserContext returned duplicate id");
+      if (this.contexts.has(browserContextId) || this.orphanContexts.has(browserContextId)) throw new Error("Target.createBrowserContext returned duplicate id");
 
       stage = "deny-downloads";
       const { downloadsIsolated, downloadsDenied, downloadsReason } = await this.ensureDownloadIsolation(id, browserContextId);
@@ -827,8 +827,8 @@ export class ProfileBrowser {
         const cleaned = await this.closeLocked(id, { persistCookies: false }).then(() => true, () => false);
         if (!cleaned) throw new Error("浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试");
       } else {
-        if (browserContextId && !this.contexts.has(browserContextId)) {
-          await this.cdp("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
+        if (browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
+          await this.cdp("Target.disposeBrowserContext", { browserContextId }).catch(() => { this.addOrphanContext(browserContextId); });
         }
         proxy?.close();
       }
@@ -1041,7 +1041,7 @@ export class ProfileBrowser {
       // Tabs are gone but the context storage partition may live on:
       // retry dispose once, else register orphan for shutdown/open retry.
       try { await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout); }
-      catch { this.orphanContexts.add(entry.browserContextId); }
+      catch { this.addOrphanContext(entry.browserContextId); }
     }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
@@ -1096,10 +1096,17 @@ export class ProfileBrowser {
     });
   }
 
+  addOrphanContext(ctx) {
+    this.orphanContexts.delete(ctx);
+    this.orphanContexts.add(ctx);
+    while (this.orphanContexts.size > 64) this.orphanContexts.delete(this.orphanContexts.keys().next().value);
+  }
+
   async retryOrphanContexts() {
-    for (const ctx of [...this.orphanContexts]) {
-      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, this.commandTimeout); this.orphanContexts.delete(ctx); } catch {}
-    }
+    const timeout = Math.min(this.commandTimeout || 12000, 2000);
+    await Promise.allSettled([...this.orphanContexts].map(async (ctx) => {
+      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout); this.orphanContexts.delete(ctx); } catch {}
+    }));
   }
 
   async shutdown() {

@@ -262,3 +262,30 @@ test("wave6: popup during finish and external-opener popup stay redacted", async
   assert.equal(JSON.stringify(popup2).includes("secret2"), false);
   await browser.finish("c".repeat(24)); await browser.finish("d".repeat(24));
 });
+
+test("wave7: shared-context finish, concurrent finish, dispose failure keep redaction", async () => {
+  let ctx=0, tab=0, disposeFails=false;
+  const browser=new LoginBrowser(async(method)=>{
+    if(method==="Target.createBrowserContext")return{browserContextId:"ctx-"+(++ctx)};
+    if(method==="Target.createTarget")return{targetId:"tab-"+(++tab)};
+    if(method==="Storage.getCookies")return{cookies:[]};
+    if(method==="Target.disposeBrowserContext"&&disposeFails)throw new Error("dispose fail");
+    return{};
+  },{load:async()=>[],save:async()=>{}});
+  const account="a".repeat(24);
+  await browser.open("e".repeat(24),"https://example.com/",async()=>"sid",{private:false,account,route:account,external:true});
+  await browser.open("f".repeat(24),"https://claude.ai/login",async()=>"sid",{private:false,account,route:account});
+  const ctxId=[...browser.contexts.keys()][0];
+  await browser.finish("f".repeat(24));
+  const late=browser.tab({targetId:"late",browserContextId:ctxId,url:"https://claude.ai/oauth/callback?code=SECRET7",title:"x"});
+  assert.equal(JSON.stringify(late).includes("SECRET7"),false);
+  const prev=browser.tab({targetId:"late2",browserContextId:ctxId,url:"https://claude.ai/oauth/callback?code=SECRET8",title:"x"},{login:true});
+  assert.equal(JSON.stringify(prev).includes("SECRET8"),false);
+  await browser.finish("e".repeat(24));
+  disposeFails=true;
+  await browser.open("1".repeat(24),"https://claude.ai/login",async()=>"sid",{private:false,account:"b".repeat(24)});
+  const ctx2=[...browser.contexts.keys()][0];
+  await assert.rejects(()=>browser.finish("1".repeat(24)));
+  const orphanPopup=browser.tab({targetId:"late3",browserContextId:ctx2,url:"https://claude.ai/oauth/callback?code=SECRET9",title:"x"});
+  assert.equal(JSON.stringify(orphanPopup).includes("SECRET9"),false);
+});

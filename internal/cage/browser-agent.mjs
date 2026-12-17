@@ -280,7 +280,10 @@ function cdp(method, params = {}, sessionId, timeout = 4500) {
 }
 
 function updateTargetInfo(t) {
-  if (!t || typeof t.type !== "string" || !t.type || typeof t.targetId !== "string" || !t.targetId || typeof t.url !== "string") return; // malformed: never forget live tab, never crash
+  if (!t || typeof t.type !== "string" || !t.type || typeof t.targetId !== "string" || !t.targetId || typeof t.url !== "string") return;
+  t = { ...t, title: typeof t.title === "string" ? t.title.slice(0, 512) : "", url: t.url.slice(0, 8192),
+    openerId: typeof t.openerId === "string" ? t.openerId : undefined,
+    browserContextId: typeof t.browserContextId === "string" ? t.browserContextId : undefined };
   if (t.type !== "page") { knownNonPageIds.delete(t.targetId); knownNonPageIds.set(t.targetId, Date.now()); while (knownNonPageIds.size > 2048) knownNonPageIds.delete(knownNonPageIds.keys().next().value); }
   else knownNonPageIds.delete(t.targetId);
   if (agentDestroyedIds.has(t.targetId)) { rememberAgentDestroyed(t.targetId); return; }
@@ -378,8 +381,12 @@ chrome.stdio[4].on("data", (chunk) => {
       event.method === "Target.targetInfoChanged"
     ) {
       const t = p.targetInfo;
-      if (auditCreations.size) deferredTargetInfo.set(t.targetId, t);
-      else updateTargetInfo(t);
+      if (auditCreations.size) {
+        if (t && typeof t.targetId === "string" && t.targetId) {
+          deferredTargetInfo.set(t.targetId, t);
+          while (deferredTargetInfo.size > 2048) deferredTargetInfo.delete(deferredTargetInfo.keys().next().value);
+        }
+      } else updateTargetInfo(t);
     }
     if (event.method === "Target.targetDestroyed") {
       if (p.targetId === splitTarget) {
@@ -389,7 +396,7 @@ chrome.stdio[4].on("data", (chunk) => {
           await splitController();
         }).catch(() => {});
       }
-      if (knownNonPageIds.has(p.targetId) && !targets.has(p.targetId)) knownNonPageIds.delete(p.targetId);
+      if (knownNonPageIds.has(p.targetId) && !targets.has(p.targetId)) { knownNonPageIds.delete(p.targetId); inspectors.delete(p.targetId); auditExclusions.delete(p.targetId); }
       else { forgetTarget(p.targetId); broadcastState(); }
     }
     if (event.method === "Browser.downloadWillBegin")
@@ -811,7 +818,7 @@ function writeEvent(stream, payload) {
   // Snapshot semantics: a consumer that cannot keep up must not buffer
   // unboundedly in this process. Drop the slow stream; the host
   // reconnects and receives a fresh snapshot.
-  if ((stream.writableLength || 0) > 1024 * 1024) { events.delete(stream); stream.destroy?.(); return; }
+  if ((stream.writableLength || 0) + payload.length > 1024 * 1024) { events.delete(stream); stream.destroy?.(); return; }
   stream.write(payload);
 }
 function broadcastState(focus = false, desktopFocus = false) {
@@ -968,11 +975,12 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === "GET" && req.url === "/events") {
+      if (events.size >= 16) { res.writeHead(503); res.end("{}"); return; }
       res.setHeader("Content-Type", "text/event-stream");
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders();
       events.add(res);
-      res.write("data: " + JSON.stringify(publicState()) + "\n\n");
+      writeEvent(res, "data: " + JSON.stringify(publicState()) + "\n\n");
       res.on("close", () => events.delete(res));
       return;
     }

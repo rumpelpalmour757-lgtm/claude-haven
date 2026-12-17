@@ -32,7 +32,9 @@ async function readBrowserSettings(cdp, exclusions, expectedTimezone, device) {
   let targetId;
   try {
     ({ targetId } = await openSettingsTarget(cdp, url, settingsReadTimeout));
+    if (!targetId || typeof targetId !== "string") { targetId = undefined; throw new Error("浏览器配置诊断未完成"); }
     const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true }, undefined, settingsReadTimeout);
+    if (!sessionId || typeof sessionId !== "string") throw new Error("浏览器配置诊断未完成");
     const response = await cdp("Runtime.evaluate", {
       expression: `(async () => ({timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         expected_timezone: new Intl.DateTimeFormat('en', {timeZone:${JSON.stringify(expectedTimezone)}}).resolvedOptions().timeZone,
@@ -68,6 +70,7 @@ export async function auditBrowser(
   const { browserContextId } = await cdp("Target.createBrowserContext", {
     disposeOnDetach: true,
   });
+  if (!browserContextId || typeof browserContextId !== "string") throw new Error("浏览器诊断未完成");
   exclusions.add(browserContextId);
   let targetId;
   try {
@@ -77,10 +80,12 @@ export async function auditBrowser(
       background: true,
       hidden: true,
     }));
+    if (!targetId || typeof targetId !== "string" || targetId === browserContextId) { targetId = undefined; throw new Error("浏览器诊断未完成"); }
     const { sessionId } = await cdp("Target.attachToTarget", {
       targetId,
       flatten: true,
     });
+    if (!sessionId || typeof sessionId !== "string") throw new Error("浏览器诊断未完成");
     if (network) {
       const navigation = await cdp(
         "Page.navigate",

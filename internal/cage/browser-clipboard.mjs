@@ -50,8 +50,11 @@ export class BrowserClipboard {
   }
 
   async attach(sessionId, tabId) {
-    if (this.sessions.has(sessionId)) return this.sessions.get(sessionId).ready;
-    const state = { tabId, contexts: new Map(), documents: new Map(), installing: new Set(), world: randomBytes(16).toString("hex"),
+    if (this.sessions.has(sessionId)) {
+      if (this.sessions.get(sessionId).tabId !== tabId) throw new Error("duplicate clipboard session");
+      return this.sessions.get(sessionId).ready;
+    }
+    const state = { tabId, contexts: new Map(), documents: new Map(), installing: new Set(), nextGeneration: 0, world: randomBytes(16).toString("hex"),
       key: randomBytes(16).toString("hex"), binding: randomBytes(16).toString("hex"), token: randomBytes(32).toString("hex") };
     this.sessions.set(sessionId, state);
     state.ready = this.#install(sessionId, state);
@@ -94,6 +97,7 @@ export class BrowserClipboard {
     await this.cdp("Runtime.addBinding", { name: state.binding, executionContextId }, sessionId);
     if (!current()) return;
     state.contexts.set(executionContextId, frameId);
+    while (state.contexts.size > 2048) state.contexts.delete(state.contexts.keys().next().value);
     await this.cdp("Runtime.evaluate", { expression: state.source, contextId: executionContextId }, sessionId);
     if (current() && this.copyContexts.has(state.tabId))
       await this.#applyContext(sessionId, state, this.copyContexts.get(state.tabId), [executionContextId]);
@@ -180,10 +184,13 @@ export class BrowserClipboard {
     if (!state) return;
     if (event.method === "Target.attachedToTarget" && p.targetInfo?.type === "iframe") {
       void this.attach(p.sessionId, state.tabId).catch(() => {});
-    } else if (event.method === "Target.detachedFromTarget") this.detachSession(p.sessionId);
+    } else if (event.method === "Target.detachedFromTarget") {
+      const child = this.sessions.get(p.sessionId);
+      if (child && child.tabId === state.tabId) this.detachSession(p.sessionId);
+    }
     else if (event.method === "Page.frameDetached" || event.method === "Page.frameNavigated") {
       const frame = p.frameId || p.frame?.id;
-      const generation = (state.documents.get(frame) || 0) + 1;
+      const generation = ++state.nextGeneration;
       state.documents.delete(frame);
       state.documents.set(frame, generation);
       while (state.documents.size > 2048) state.documents.delete(state.documents.keys().next().value);
@@ -192,6 +199,7 @@ export class BrowserClipboard {
       // The document-start script has already run in the new document; give
       // it the binding and the host context, including frames created after
       // the host copy handshake.
+      if (state.installing.size >= 256) return;
       const pending = Promise.resolve().then(async () => {
         await state.ready;
         await this.#world(event.sessionId, state, frame);

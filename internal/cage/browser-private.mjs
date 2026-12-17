@@ -15,6 +15,7 @@ export class PrivateBrowser {
     await this.prune();
     if (!this.context) {
       const { browserContextId } = await this.cdp("Target.createBrowserContext", { disposeOnDetach: true }, undefined, 12000);
+      if (!browserContextId || typeof browserContextId !== "string") throw new Error("duplicate browser context");
       this.context = browserContextId;
     }
     try {
@@ -25,6 +26,7 @@ export class PrivateBrowser {
       const { targetId } = await this.cdp("Target.createTarget", {
         browserContextId: this.context, url, newWindow: true,
       }, undefined, 12000);
+      if (!targetId || typeof targetId !== "string" || targetId === this.context) throw new Error("duplicate target");
       await activate(this.tab({ targetId, browserContextId: this.context, type: "page", url }));
       return { id: targetId, incognito: true };
     } catch (error) {
@@ -36,7 +38,8 @@ export class PrivateBrowser {
   async prune() {
     if (!this.context) return;
     const { targetInfos } = await this.cdp("Target.getTargets");
-    if (targetInfos.some(tab => tab.type === "page" && tab.browserContextId === this.context)) return;
+    if (!Array.isArray(targetInfos)) return;
+    if (targetInfos.some(tab => tab?.type === "page" && tab?.browserContextId === this.context)) return;
     await this.cdp("Target.disposeBrowserContext", { browserContextId: this.context });
     this.context = "";
   }

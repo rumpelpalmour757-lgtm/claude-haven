@@ -65,7 +65,8 @@ export class LoginBrowser {
     this.targets = new Map();
     this.accountProfiles = new Map();
     this.destroyedIds = new Map();
-    this.finishingContexts = new Set();
+    this.finishingContexts = new Map(); // ctx -> {count, expires} refcounted tombstones
+    this.orphanProfiles = new Map();
     this.shuttingDown = false;
   }
 
@@ -92,10 +93,16 @@ export class LoginBrowser {
     const contextEntries = [...(this.contexts.get(raw.browserContextId) || [])].sort((x,y)=>(x.external?1:0)-(y.external?1:0));
     // An external opener must not claim a popup while a login shares the
     // context: the callback code would reach the host unredacted.
-    const openerClaim = (!raw.browserContextId || openerEntry?.profile?.browserContextId === raw.browserContextId) &&
+    const openerClaim = (!raw.browserContextId || !openerEntry?.profile || openerEntry?.profile?.browserContextId === raw.browserContextId) &&
       !(openerEntry?.external && contextEntries.some((x)=>!x.external)) ? openerEntry : undefined;
     const entry = this.targets.get(raw.targetId) || openerClaim || contextEntries[0];
-    if (!entry && this.finishingContexts.has(raw.browserContextId)) {
+    const finishing = raw.browserContextId && this.finishingContexts.has(raw.browserContextId);
+    if (previous?.login && (!entry || entry.external)) {
+      let origin = "about:blank";
+      try { const u = new URL(raw.url); if (["https:", "http:"].includes(u.protocol)) origin = u.origin; } catch {}
+      return { ...raw, login: true, resumeAuthorization: false, incognito: previous.incognito, url: origin, title: "账号授权" };
+    }
+    if (finishing && (!entry || (entry.external && !this.targets.has(raw.targetId) && raw.openerId !== [...entry.targets][0] && !entry.targets.has(raw.openerId)))) {
       let origin = "about:blank";
       try { const u = new URL(raw.url); if (["https:", "http:"].includes(u.protocol)) origin = u.origin; } catch {}
       return { ...raw, login: true, resumeAuthorization: false, url: origin, title: "账号授权" };
@@ -142,7 +149,7 @@ export class LoginBrowser {
         }
         stage = "create-context";
         const { browserContextId } = await this.cdp("Target.createBrowserContext", { disposeOnDetach: true, ...proxy?.options }, undefined, this.commandTimeout);
-        if (!browserContextId || typeof browserContextId !== "string" || this.contexts.has(browserContextId) || [...this.accountProfiles.values()].some((x)=>x.browserContextId===browserContextId)) throw new Error("duplicate browser context");
+        if (!browserContextId || typeof browserContextId !== "string" || this.contexts.has(browserContextId) || this.finishingContexts.has(browserContextId) || this.orphanProfiles.has(browserContextId) || [...this.accountProfiles.values()].some((x)=>x.browserContextId===browserContextId)) throw new Error("duplicate browser context");
         profile = { browserContextId, proxy, users: 0 };
         createdProfile = true;
         if (!privateLogin && key) {
@@ -247,12 +254,18 @@ export class LoginBrowser {
     const profile = entry.profile;
     const dispose = profile && --profile.users === 0;
     if (profile) { const set=this.contexts.get(profile.browserContextId); set?.delete(entry); if (set && !set.size) this.contexts.delete(profile.browserContextId); }
-    if (dispose) {
-      this.accountProfiles.delete(entry.profileKey);
-      // Claim popups arriving during cookie save/dispose: contexts entry is
-      // already removed, so without this tombstone they leak raw OAuth URLs.
-      this.finishingContexts.add(profile.browserContextId);
+    let tombstone = false;
+    if (profile && (dispose || !entry.external)) {
+      tombstone = true;
+      const cur = this.finishingContexts.get(profile.browserContextId) || { count: 0, expires: 0 };
+      cur.count++;
+      // Shared context stays alive for external browsing: keep redacting
+      // late login popups for a bounded window after finish.
+      cur.expires = dispose ? Infinity : Math.max(cur.expires, Date.now() + 10 * 60_000);
+      this.finishingContexts.set(profile.browserContextId, cur);
+      while (this.finishingContexts.size > 512) this.finishingContexts.delete(this.finishingContexts.keys().next().value);
     }
+    if (dispose) this.accountProfiles.delete(entry.profileKey);
     for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }
     let saveError = null;
     try {
@@ -283,7 +296,22 @@ export class LoginBrowser {
       profile.proxy?.close();
     } else await Promise.all([...entry.targets].map(targetId=>this.cdp("Target.closeTarget", {targetId}).catch(()=>{})));
     entry.targets.clear();
-    if (profile) this.finishingContexts.delete(profile.browserContextId);
+    if (profile && tombstone) {
+      const cur = this.finishingContexts.get(profile.browserContextId);
+      if (disposeError) {
+        // Context may live on with login cookies: keep tombstone + profile
+        // for retry instead of dropping every reference.
+        this.orphanProfiles.set(profile.browserContextId, profile);
+        if (cur) { cur.count = Math.max(1, cur.count); cur.expires = Infinity; }
+      } else if (cur) {
+        cur.count--;
+        if (cur.count <= 0 && cur.expires !== Infinity) {
+          const delay = Math.max(0, cur.expires - Date.now());
+          const timer = setTimeout(() => { if (this.finishingContexts.get(profile.browserContextId) === cur && cur.count <= 0) this.finishingContexts.delete(profile.browserContextId); }, delay);
+          timer.unref?.();
+        } else if (cur.count <= 0) this.finishingContexts.delete(profile.browserContextId);
+      }
+    }
     // Neither error masks the other: a dispose failure must not hide
     // that login cookies were not saved, and vice versa.
     if (saveError && disposeError) throw new Error(`登录 Cookie 保存失败（${saveError.message}）；且登录环境清理失败（${disposeError.message}）`);
