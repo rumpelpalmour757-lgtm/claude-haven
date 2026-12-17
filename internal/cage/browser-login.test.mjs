@@ -405,3 +405,34 @@ test("wave10: private prune default-context page, wedge recovery, tombstone hard
   }
   assert.ok(browser.finishingContexts.size <= 512, `finishingContexts ${browser.finishingContexts.size} exceeds cap`);
 });
+
+test("wave11: login save failure retained, shutdown waits in-flight finish, tombstone rebuilt after eviction", async () => {
+  const account = "c".repeat(24);
+  let releaseSave; const saveGate = new Promise(r => { releaseSave = r; });
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-save" };
+    if (method === "Target.createTarget") return { targetId: "tab-save" };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.disposeBrowserContext") throw new Error("dispose fail");
+    return {};
+  }, { load: async () => [], save: async () => { await saveGate; const e = new Error("ENOSPC /tmp/x"); e.code = "ENOSPC"; throw e; } });
+  await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+  const finishing = browser.finish(account).catch(e => e);
+  // Evict the in-flight tombstone with a flood, then let save fail.
+  for (let i = 0; i < 600; i++) browser.finishingContexts.set("flood-" + i, { count: 1, expires: Infinity });
+  browser.capFinishingContexts("flood-599");
+  let shutdownDone = false;
+  const shutting = browser.shutdown().then(r => { shutdownDone = true; return r; });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(shutdownDone, false, "shutdown must wait in-flight finish");
+  releaseSave();
+  const err = await finishing;
+  assert.ok(err instanceof Error);
+  const summary = await shutting;
+  assert.ok(summary.failures.length >= 1);
+  assert.ok(browser.cookieSaveErrors?.get(account)?.includes("磁盘"), "save error retained by account key");
+  assert.equal(browser.cookieSaveErrorCodes?.get(account), "ENOSPC");
+  assert.ok(browser.finishingContexts.has("ctx-save"), "tombstone rebuilt after eviction+dispose failure");
+  const popup = browser.tab({ targetId: "late", browserContextId: "ctx-save", url: "https://claude.ai/oauth/callback?code=SECRET" });
+  assert.ok(!popup.url.includes("SECRET"));
+});

@@ -62,6 +62,9 @@ export class BrowserExtensions {
   async upload(stream) {
     if (this.pending.size >= 4) throw new Error('请先安装或取消之前选择的扩展');
     const token = randomUUID(), directory = join(this.root, 'staging', token), archive = directory + '.zip';
+    // Reserve the slot synchronously: stream reading now happens outside
+    // the agent mutate queue, so concurrent uploads must not race the cap.
+    this.pending.set(token, { directory, reserved: true });
     const chunks = []; let size = 0;
     try {
       for await (const chunk of stream) {
@@ -76,6 +79,7 @@ export class BrowserExtensions {
       return { session: token, name: entry.name, version: entry.version, description: entry.description,
         permissions: entry.permissions, hostPermissions: entry.hostPermissions };
     } catch (error) {
+      this.pending.delete(token);
       rmSync(directory, { recursive: true, force: true });
       throw new Error(error.stderr?.trim().split('\n').at(-1)?.replace(/^ValueError: /, '') || error.message);
     } finally { rmSync(archive, { force: true }); }

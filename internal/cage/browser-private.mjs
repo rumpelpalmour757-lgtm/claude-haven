@@ -1,7 +1,11 @@
+import { OwnershipRegistry } from "./browser-ownership.mjs";
 // All user-created private tabs share one off-the-record Chromium context.
 // Login and diagnostic contexts have independent owners.
 export class PrivateBrowser {
-  constructor(cdp, downloadPath) {
+  constructor(cdp, downloadPath, { ownership } = {}) {
+    this.ownership = ownership || new OwnershipRegistry();
+    this.contextToken = null;
+    this.openChain = Promise.resolve();
     this.cdp = cdp;
     this.downloadPath = downloadPath;
     this.context = "";
@@ -9,14 +13,23 @@ export class PrivateBrowser {
   }
 
   tab(raw) {
-    return { ...raw, incognito: Boolean(raw.incognito || this.context && raw.browserContextId === this.context) };
+    const mine = this.context && raw.browserContextId === this.context;
+    if (mine && raw.targetId) this.ownership.adopt(raw.targetId, "private");
+    return { ...raw, incognito: Boolean(raw.incognito || mine) };
   }
 
-  async open(url, activate) {
+  open(url, activate) {
+    const run = this.openChain.then(() => this.openInner(url, activate), () => this.openInner(url, activate));
+    this.openChain = run.catch(() => {});
+    return run;
+  }
+
+  async openInner(url, activate) {
     await this.prune().catch(() => {});
     if (!this.context) {
       const { browserContextId } = await this.cdp("Target.createBrowserContext", { disposeOnDetach: true }, undefined, 12000);
       if (!browserContextId || typeof browserContextId !== "string") throw new Error("duplicate browser context");
+      this.contextToken = this.ownership.claim(browserContextId, "private", { kind: "context" });
       this.context = browserContextId;
       this.disposeFailures = 0;
     }
@@ -29,6 +42,7 @@ export class PrivateBrowser {
         browserContextId: this.context, url, newWindow: true,
       }, undefined, 12000);
       if (!targetId || typeof targetId !== "string" || targetId === this.context) throw new Error("duplicate target");
+      this.ownership.claim(targetId, "private");
       await activate(this.tab({ targetId, browserContextId: this.context, type: "page", url }));
       return { id: targetId, incognito: true };
     } catch (error) {
@@ -39,21 +53,30 @@ export class PrivateBrowser {
 
   async prune() {
     if (!this.context) return;
-    const { targetInfos } = await this.cdp("Target.getTargets");
+    const context = this.context;
+    let targetInfos;
+    try { ({ targetInfos } = await this.cdp("Target.getTargets")); }
+    catch {
+      if (++this.disposeFailures >= 3 && this.context === context) { this.ownership.release(this.contextToken); this.context = ""; this.contextToken = null; this.disposeFailures = 0; }
+      return;
+    }
     // Missing/empty browserContextId means the default context (CDP makes
     // the field optional); it must not block disposing an empty private
     // context forever. Other malformed entries still fail closed.
-    if (!Array.isArray(targetInfos) || targetInfos.some(tab => !tab || typeof tab.type !== "string" || !tab.type || typeof tab.targetId !== "string" || !tab.targetId || (tab.browserContextId !== undefined && typeof tab.browserContextId !== "string"))) return;
-    if (targetInfos.some(tab => tab.browserContextId === this.context)) return;
+    if (!Array.isArray(targetInfos) || targetInfos.some(tab => !tab || typeof tab.type !== "string" || !tab.type || typeof tab.targetId !== "string" || !tab.targetId || (tab.browserContextId !== undefined && typeof tab.browserContextId !== "string"))) {
+      if (++this.disposeFailures >= 3 && this.context === context) { this.ownership.release(this.contextToken); this.context = ""; this.contextToken = null; this.disposeFailures = 0; }
+      return;
+    }
+    if (targetInfos.some(tab => tab.browserContextId === context)) { this.disposeFailures = 0; return; }
     try {
-      await this.cdp("Target.disposeBrowserContext", { browserContextId: this.context });
-      this.context = "";
+      await this.cdp("Target.disposeBrowserContext", { browserContextId: context });
+      if (this.context === context) { this.ownership.release(this.contextToken); this.context = ""; this.contextToken = null; }
       this.disposeFailures = 0;
     } catch {
       // Retain for retry, but a permanently-gone context must not wedge
       // private browsing forever: after bounded failures, drop it so the
       // next open creates a fresh context.
-      if (++this.disposeFailures >= 3) { this.context = ""; this.disposeFailures = 0; }
+      if (++this.disposeFailures >= 3 && this.context === context) { this.ownership.release(this.contextToken); this.context = ""; this.contextToken = null; this.disposeFailures = 0; }
     }
   }
 }

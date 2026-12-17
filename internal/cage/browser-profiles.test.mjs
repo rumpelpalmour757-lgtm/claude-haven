@@ -1399,3 +1399,37 @@ test("wave10: nav token monotonic, waiter overflow shares, orphan drop counted",
     assert.ok(result.failures.some(f => /dropped|丢弃/.test(f.error)), "shutdown must report dropped orphans");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave11: concurrent duplicate context rejected without disposing victim; non-last persist throttled", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wave11-"));
+  let loadGateResolve; const loadGate = new Promise(r => { loadGateResolve = r; });
+  let loads = 0, disposed = [], saves = 0;
+  const cookies = { directory: root, load: async () => { if (++loads === 1) await loadGate; return []; }, save: async () => { saves++; } };
+  const cdp = async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-shared" };
+    if (method === "Target.createTarget") return { targetId: "tab-" + Math.random() };
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.getTargets") return { targetInfos: [] };
+    return {};
+  };
+  const browser = new ProfileBrowser(cdp, cookies, { persistThrottleMs: 60000 });
+  const spec = id => ({ id, name: id, startup_urls: ["https://example.com/"] });
+  const openA = browser.open(spec(PROFILE_A), async () => "sid-a");
+  await new Promise(r => setTimeout(r, 20));
+  const openB = browser.open(spec(PROFILE_B), async () => "sid-b").then(() => "ok", e => e);
+  await new Promise(r => setTimeout(r, 20));
+  loadGateResolve();
+  await openA;
+  const bResult = await openB;
+  assert.ok(bResult instanceof Error, "concurrent duplicate must reject");
+  assert.deepEqual(disposed, [], "must not dispose victim context");
+  // Throttle: add tabs, close non-last repeatedly -> at most 1 immediate save.
+  const entry = browser.profiles.get(PROFILE_A);
+  for (let i = 0; i < 10; i++) { entry.targets.add("extra-" + i); browser.targets.set("extra-" + i, entry); }
+  saves = 0;
+  for (let i = 0; i < 9; i++) await browser.targetClosed("extra-" + i);
+  assert.ok(saves <= 1, `non-last persist throttled, saves=${saves}`);
+  await browser.shutdown();
+  rmSync(root, { recursive: true, force: true });
+});

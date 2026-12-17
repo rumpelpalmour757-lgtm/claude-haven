@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -118,7 +119,9 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 				ctx, cancel := context.WithTimeout(lifetime, 8*time.Second)
 				defer cancel()
 				body, _ := json.Marshal(map[string]string{"login": login})
-				_, _ = s.guestAPI(ctx, token, "POST", "/login-finish", body)
+				if _, err := s.guestAPI(ctx, token, "POST", "/login-finish", body); err != nil {
+					log.Printf("login finish failed, login state may not be retained: %v", err)
+				}
 			}()
 		})
 	}

@@ -1,4 +1,5 @@
 import net from "node:net";
+import { OwnershipRegistry } from "./browser-ownership.mjs";
 
 const official = new Set(["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com", "platform.anthropic.com"]);
 export function isClaudeSignIn(address, explicitLogin = false) {
@@ -54,7 +55,11 @@ export function formatCDPDiagnostic(error) {
 // A login controls only its own targets. Even in a regular profile, redirects
 // and popup URLs must never expose codes or state to the controller.
 export class LoginBrowser {
-  constructor(cdp, cookies, { commandTimeout = 12000, navigateTimeout = 30000, navigateWait = 3000 } = {}) {
+  constructor(cdp, cookies, { commandTimeout = 12000, navigateTimeout = 30000, navigateWait = 3000, ownership } = {}) {
+    this.ownership = ownership || new OwnershipRegistry();
+    this.cookieSaveErrors = new Map();
+    this.cookieSaveErrorCodes = new Map();
+    this.inflightFinishes = new Set();
     this.cookies = cookies;
     this.cdp = cdp;
     this.commandTimeout = commandTimeout;
@@ -77,11 +82,13 @@ export class LoginBrowser {
     while (this.finishingContexts.size > 512) {
       let victim;
       for (const pass of [0, 1, 2]) {
+        let bestExpiry = Infinity;
         for (const [id, t] of this.finishingContexts) {
           if (id === keep) continue;
           const idle = t.count <= 0;
           if (pass === 0 && !(idle && t.expires <= Date.now())) continue;
           if (pass === 1 && !idle) continue;
+          if (pass === 1) { if (t.expires < bestExpiry) { bestExpiry = t.expires; victim = id; } continue; }
           victim = id; break;
         }
         if (victim) break;
@@ -129,6 +136,11 @@ export class LoginBrowser {
       return { ...raw, login: true, resumeAuthorization: false, url: origin, title: "账号授权" };
     }
     if (!entry && !previous?.login) return raw;
+    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "login:" + (entry.profileKey || entry.login))) {
+      // Foreign-owned tab: never claim; redact if it looks like a callback.
+      if (previous?.login || finishing) { let origin="about:blank"; try { const u=new URL(raw.url); if (["https:","http:"].includes(u.protocol)) origin=u.origin; } catch {} return { ...raw, login:true, resumeAuthorization:false, url:origin, title:"账号授权" }; }
+      return raw;
+    }
     if (entry && raw.targetId) {
       this.targets.set(raw.targetId, entry);
       entry.targets.add(raw.targetId);
@@ -171,7 +183,8 @@ export class LoginBrowser {
         stage = "create-context";
         const { browserContextId } = await this.cdp("Target.createBrowserContext", { disposeOnDetach: true, ...proxy?.options }, undefined, this.commandTimeout);
         if (!browserContextId || typeof browserContextId !== "string" || this.contexts.has(browserContextId) || this.finishingContexts.has(browserContextId) || this.orphanProfiles.has(browserContextId) || [...this.accountProfiles.values()].some((x)=>x.browserContextId===browserContextId)) throw new Error("duplicate browser context");
-        profile = { browserContextId, proxy, users: 0 };
+        const contextToken = this.ownership.claim(browserContextId, "login:" + (profileKey || login), { kind: "context" });
+        profile = { browserContextId, proxy, users: 0, contextToken };
         createdProfile = true;
         if (!privateLogin && key) {
           stage = "load-cookies";
@@ -192,6 +205,7 @@ export class LoginBrowser {
       stage = "create-target";
       const { targetId } = await this.cdp("Target.createTarget", { ...context, url: "about:blank", newWindow: true }, undefined, this.commandTimeout);
       if (!targetId || typeof targetId !== "string" || this.targets.has(targetId) || this.destroyedIds.has(targetId)) throw new Error("duplicate target");
+      this.ownership.claim(targetId, "login:" + (profileKey || login));
       // Keep the original request only in this live browser session. The host
       // receives a button state and never receives the OAuth query string.
       if (!external && official.has(url.hostname) && /^\/(?:cai\/)?oauth\/authorize\/?$/.test(url.pathname) && url.search) {
@@ -274,7 +288,14 @@ export class LoginBrowser {
     if (!entry.targets.size) await this.finish(entry.login);
   }
 
-  async finish(login) {
+  finish(login) {
+    const run = this.finishInner(login);
+    this.inflightFinishes.add(run);
+    void run.then(() => this.inflightFinishes.delete(run), () => this.inflightFinishes.delete(run));
+    return run;
+  }
+
+  async finishInner(login) {
     const entry = this.logins.get(login);
     if (!entry) return;
     this.logins.delete(login);
@@ -316,8 +337,21 @@ export class LoginBrowser {
           return params;
         }));
       }
+      if (profile && !entry.private) {
+        const key = entry.key || login;
+        this.cookieSaveErrors.delete(key); this.cookieSaveErrorCodes.delete(key);
+      }
     } catch (error) {
       saveError = error;
+      // Retain like profile side: targetClosed/expiry paths discard the
+      // rejection, so without this the loss is invisible to the user.
+      const key = entry.key || login;
+      const text = error?.code === "ENOSPC" || error?.code === "EDQUOT"
+        ? "登录 Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留"
+        : "登录 Cookie 保存失败，登录状态可能未保留";
+      this.cookieSaveErrors.delete(key); this.cookieSaveErrors.set(key, text);
+      if (error?.code) this.cookieSaveErrorCodes.set(key, String(error.code).slice(0, 64)); else this.cookieSaveErrorCodes.delete(key);
+      while (this.cookieSaveErrors.size > 128) { const k = this.cookieSaveErrors.keys().next().value; this.cookieSaveErrors.delete(k); this.cookieSaveErrorCodes.delete(k); }
       console.error(`Login cookie save failed (login ${login}): ${formatCDPDiagnostic(error)}`);
     }
     let disposeError = null;
@@ -326,14 +360,17 @@ export class LoginBrowser {
       catch (error) { disposeError = error; }
       profile.proxy?.close();
     } else await Promise.all([...entry.targets].map(targetId=>this.cdp("Target.closeTarget", {targetId}).catch(()=>{})));
-    entry.targets.clear();
+    const finishedTargetIds = [...entry.targets]; entry.targets.clear();
     if (profile && tombstone) {
       const cur = this.finishingContexts.get(profile.browserContextId);
       if (disposeError) {
         // Context may live on with login cookies: keep tombstone + profile
-        // for retry instead of dropping every reference.
+        // for retry instead of dropping every reference. Rebuild the
+        // tombstone unconditionally: it may have been evicted mid-finish.
         if (this.orphanProfiles.size < 64 || this.orphanProfiles.has(profile.browserContextId)) this.orphanProfiles.set(profile.browserContextId, profile);
-        if (cur) { cur.count = Math.max(1, cur.count); cur.expires = Infinity; }
+        this.finishingContexts.delete(profile.browserContextId);
+        this.finishingContexts.set(profile.browserContextId, { count: Math.max(1, cur?.count || 1), expires: Infinity });
+        this.capFinishingContexts(profile.browserContextId);
       } else if (cur) {
         cur.count--;
         if (cur.count <= 0 && cur.expires !== Infinity) {
@@ -343,6 +380,10 @@ export class LoginBrowser {
         } else if (cur.count <= 0) this.finishingContexts.delete(profile.browserContextId);
       }
     }
+    if (dispose && !disposeError && profile) {
+      this.ownership.release(profile.contextToken);
+      for (const id of finishedTargetIds) this.ownership.releaseId(id, "login:" + (entry.profileKey || login));
+    }
     // Neither error masks the other: a dispose failure must not hide
     // that login cookies were not saved, and vice versa.
     if (saveError && disposeError) throw new Error(`登录 Cookie 保存失败（${saveError.message}）；且登录环境清理失败（${disposeError.message}）`);
@@ -350,8 +391,16 @@ export class LoginBrowser {
     if (disposeError) throw disposeError;
   }
 
+  listCookieSaveErrors() {
+    return [...this.cookieSaveErrors].map(([id, error]) => ({ id, cookie_save_error: error, cookie_save_error_code: this.cookieSaveErrorCodes.get(id) || "" }));
+  }
+
   async shutdown() {
     this.shuttingDown = true;
+    // In-flight finish (last tab closed) already removed its login
+    // record; without waiting, SIGTERM exit truncates its cookie save.
+    const inflight = [...this.inflightFinishes];
+    const inflightResults = await Promise.allSettled(inflight);
     // Serial: parallel finish of logins sharing one account profile races
     // dispose against the other's getCookies and reports false failures.
     const ids = [...this.logins.keys()];
@@ -361,6 +410,9 @@ export class LoginBrowser {
       catch (reason) { results.push({ status: "rejected", reason }); }
     }
     const failures = [];
+    inflightResults.forEach((result) => {
+      if (result.status === "rejected") failures.push({ id: "inflight-finish", error: String(result.reason?.message || result.reason) });
+    });
     results.forEach((result, index) => {
       if (result.status === "rejected") {
         console.error(`Login shutdown finish failed (login ${ids[index]}): ${formatCDPDiagnostic(result.reason)}`);
@@ -368,7 +420,7 @@ export class LoginBrowser {
       }
     });
     for (const [ctx, profile] of [...this.orphanProfiles]) {
-      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }); this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); profile.proxy?.close(); }
+      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }); this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); this.ownership.release(profile.contextToken); profile.proxy?.close(); }
       catch (error) { failures.push({ id: ctx, error: String(error?.message || error) }); }
     }
     return { closed: ids.filter((id) => !failures.some((f) => f.id === id)), failures };

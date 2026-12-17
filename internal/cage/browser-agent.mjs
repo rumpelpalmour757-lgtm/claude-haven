@@ -11,6 +11,7 @@ import { BrowserVault } from "./browser-vault.mjs";
 import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
 import { ProfileBrowser } from "./browser-profiles.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
+import { OwnershipRegistry } from "./browser-ownership.mjs";
 import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
 import { BrowserExtensions, extensionUploadLimit } from "./browser-extensions.mjs";
 import { BrowserHistory } from "./browser-history.mjs";
@@ -73,7 +74,8 @@ function isBrowserTab(target) {
   return target.type === "page" && target.url !== splitURL &&
     target.url !== extensionRepairURL &&
     !target.url.startsWith("devtools://") && !auditExclusions.has(target.browserContextId) &&
-    !auditExclusions.has(target.targetId) && !auditExclusions.has(target.url);
+    !auditExclusions.has(target.targetId) && !auditExclusions.has(target.url) &&
+    !ownership.isHidden(target.browserContextId) && !ownership.isHidden(target.targetId);
 }
 
 const flags = [
@@ -114,9 +116,10 @@ let navigation = { id: "", back: false, forward: false }, navigationSequence = 0
 const auditExclusions = new Set();
 const auditCreations = new Set(), deferredTargetInfo = new Map();
 let openingTargets = 0;
-const loginBrowser = new LoginBrowser(cdp, new AccountLoginCookies("/home/cage-browser/LoginProfiles"));
-const profileBrowser = new ProfileBrowser(cdp, new AccountLoginCookies("/home/cage-browser/BrowserProfiles"), { downloadBase: downloadPath });
-const privateBrowser = new PrivateBrowser(cdp, downloadPath);
+const ownership = new OwnershipRegistry();
+const loginBrowser = new LoginBrowser(cdp, new AccountLoginCookies("/home/cage-browser/LoginProfiles"), { ownership });
+const profileBrowser = new ProfileBrowser(cdp, new AccountLoginCookies("/home/cage-browser/BrowserProfiles"), { downloadBase: downloadPath, ownership });
+const privateBrowser = new PrivateBrowser(cdp, downloadPath, { ownership });
 const browserExtensions = new BrowserExtensions({ directory: "/home/cage-browser", cdp, control: splitController, protectedID: extensionId });
 const browserHistory = new BrowserHistory({ cdp, control: splitController });
 const pending = new Map(),
@@ -167,7 +170,7 @@ notifyDestroyed(targetId);
   for (const [sid, tab] of uploadSessions) if (tab === targetId) uploadSessions.delete(sid);
   sessions.get(targetId)?.then(sid => browserWheel.forget(sid), () => {});
   sessions.delete(targetId);
-  if (wasPrivate) void mutate(() => privateBrowser.prune()).catch(() => {});
+  if (wasPrivate) void internalCoalesce('prune', () => privateBrowser.prune()).catch(() => {});
   if (activeId === targetId) {
     activeId = targetAfterClose(targets, closed);
     if (activeId) void activate(activeId).catch(() => {});
@@ -223,11 +226,14 @@ const browserClipboard = new BrowserClipboard(cdp, ({ id, text, context }) => {
 async function clipboardSource() {
   const { browserContextId } = await cdp("Target.createBrowserContext", { disposeOnDetach: true });
   if (!browserContextId || typeof browserContextId !== "string") throw new Error("duplicate browser context");
+  ownership.claim(browserContextId, "clipboard-source", { kind: "context", hidden: true });
   auditExclusions.add(browserContextId);
   try {
     const origin = "http://127.0.0.1:18500";
     await cdp("Browser.grantPermissions", { browserContextId, origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
     const { targetId } = await cdp("Target.createTarget", { browserContextId, url: origin, hidden: true, background: true });
+    if (!targetId || typeof targetId !== "string") throw new Error("duplicate target");
+    ownership.claim(targetId, "clipboard-source", { hidden: true });
     const { sessionId } = await cdp("Target.attachToTarget", { targetId, flatten: true });
     for (let attempt = 0; attempt < 40; attempt++) {
       const ready = await cdp("Runtime.evaluate", { expression: "!!navigator.clipboard", returnByValue: true }, sessionId);
@@ -236,8 +242,13 @@ async function clipboardSource() {
     }
     throw new Error("Clipboard source page unavailable");
   } catch (error) {
-    await cdp("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
-    auditExclusions.delete(browserContextId);
+    // Only dispose/release what we claimed; a conflict means the id is
+    // another owner's live context.
+    if (ownership.isOwner(browserContextId, "clipboard-source")) {
+      await cdp("Target.disposeBrowserContext", { browserContextId }).then(
+        () => ownership.releaseId(browserContextId, "clipboard-source"), () => {});
+      auditExclusions.delete(browserContextId);
+    }
     throw error;
   }
 }
@@ -307,7 +318,7 @@ function updateTargetInfo(t) {
 
 function restoreHomepage(id) {
   if (homepageRedirects.has(id)) return homepageRedirects.get(id);
-  const pending = mutate(async () => {
+  const pending = internalCoalesce('homepage:' + id, async () => {
     if (!isNativeNewTab(targets.get(id)?.url)) return;
     await cdp("Page.navigate", { url: homeURL }, await session(id));
   }).finally(() => homepageRedirects.delete(id));
@@ -392,7 +403,7 @@ chrome.stdio[4].on("data", (chunk) => {
     if (event.method === "Target.targetDestroyed") {
       if (p.targetId === splitTarget) {
         splitTarget = null; splitSession = null;
-        if (!shuttingDown) void mutate(async () => {
+        if (!shuttingDown) void internalCoalesce('split-repair', async () => {
           await cdp("Extensions.loadUnpacked", { path: splitDirectory });
           await splitController();
         }).catch(() => {});
@@ -802,6 +813,7 @@ function publicState() {
     downloads: downloads.snapshot(),
     uploads: uploads.snapshot(),
     profiles: profileBrowser.list(targets, activeId),
+    login_cookie_save_errors: loginBrowser.listCookieSaveErrors(),
     tabs: [...targets.values()].map((t) => ({
       id: t.targetId,
       incognito: Boolean(t.incognito),
@@ -844,9 +856,25 @@ function statePayload(extra = {}) {
   for (const profile of state.profiles || []) { if (profile.active_url?.length > 512) profile.active_url = profile.active_url.slice(0, 512); }
   payload = "data: " + JSON.stringify(state) + "\n\n";
   if (Buffer.byteLength(payload) <= 900 * 1024) return payload;
+  // Final tier must always be deliverable: cap every unbounded field,
+  // keep the active tab, and re-check bytes until under budget.
+  for (const tab of state.tabs) { if (tab.workspace?.length > 256) tab.workspace = tab.workspace.slice(0, 256); if (tab.title?.length > 160) tab.title = tab.title.slice(0, 160); }
+  for (const profile of state.profiles || []) {
+    if (Array.isArray(profile.tab_ids)) profile.tab_ids = profile.tab_ids.slice(0, 64);
+    for (const k of ["profile_name", "name", "cookie_save_error", "session_override_error", "navigation_error"]) if (profile[k]?.length > 256) profile[k] = profile[k].slice(0, 256);
+  }
+  const activeTab = state.tabs.find(t => t.id === state.active);
   state.tabs = state.tabs.slice(0, 128);
+  if (activeTab && !state.tabs.includes(activeTab)) state.tabs[state.tabs.length - 1] = activeTab;
   state.profiles = (state.profiles || []).slice(0, 128);
-  return "data: " + JSON.stringify(state) + "\n\n";
+  payload = "data: " + JSON.stringify(state) + "\n\n";
+  while (Buffer.byteLength(payload) > 900 * 1024 && (state.tabs.length > 1 || state.profiles.length > 1)) {
+    if (state.tabs.length > 1) state.tabs = state.tabs.filter(t => t.id === state.active).concat(state.tabs.filter(t => t.id !== state.active).slice(0, Math.floor(state.tabs.length / 2)));
+    if (state.profiles.length > 1) state.profiles = state.profiles.slice(0, Math.floor(state.profiles.length / 2));
+    payload = "data: " + JSON.stringify(state) + "\n\n";
+  }
+  if (Buffer.byteLength(payload) > 900 * 1024) { state.tabs = state.tabs.filter(t => t.id === state.active); state.profiles = []; payload = "data: " + JSON.stringify(state) + "\n\n"; }
+  return payload;
 }
 function broadcastState(focus = false, desktopFocus = false) {
   if (!events.size) return;
@@ -919,7 +947,22 @@ async function resizeDisplay(width, height, density) {
 }
 let mutations = Promise.resolve();
 let mutationsPending = 0;
-function mutate(fn, maxWaitMs = 0) {
+const internalChains = new Map();
+// Internal repair work (private prune, homepage restore, split repair)
+// must never be dropped by the user-traffic cap: coalesce per key on a
+// dedicated chain, latest call wins while one is queued/running.
+function internalCoalesce(key, fn) {
+  const existing = internalChains.get(key);
+  if (existing) { existing.fn = fn; return existing.promise; }
+  const entry = { fn, promise: null };
+  entry.promise = (async () => {
+    try { return await entry.fn(); }
+    finally { if (internalChains.get(key) === entry) internalChains.delete(key); }
+  })();
+  internalChains.set(key, entry);
+  return entry.promise;
+}
+function mutate(fn, maxWaitMs = 0, { dead } = {}) {
   if (mutationsPending >= 64) {
     const error = new Error("浏览器操作进行中，请稍后重试");
     error.code = "browser_busy";
@@ -929,6 +972,7 @@ function mutate(fn, maxWaitMs = 0) {
   const enqueuedAt = Date.now();
   const run = async () => {
     try {
+      if (dead?.()) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
       if (maxWaitMs && Date.now() - enqueuedAt > maxWaitMs) {
         const error = new Error("浏览器操作已过期，请重试");
         error.code = "browser_stale";
@@ -979,7 +1023,7 @@ const server = http.createServer(async (req, res) => {
     const route = new URL(req.url, "http://localhost");
     if (req.method === "POST" && route.pathname === "/extensions-upload") {
       if (Number(req.headers["content-length"]) > extensionUploadLimit) throw new Error("扩展 ZIP 不能超过 32 MB");
-      res.end(JSON.stringify(await mutate(() => browserExtensions.upload(req))));
+      res.end(JSON.stringify(await browserExtensions.upload(req)));
       return;
     }
     if (req.method === "POST" && route.pathname === "/upload-file") {
@@ -1069,13 +1113,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.url === "/upload-start" || req.url === "/upload-finish") {
-      // Read-only snapshot must not queue behind slow mutations (extension
-    // upload, editor restart): the host probe times out at 3s.
-    if (req.url === "/profile-list") {
-      res.end(JSON.stringify({ profiles: profileBrowser.list(targets, activeId) }));
-      return;
-    }
-    const result = await mutate(async () => {
+      const result = await mutate(async () => {
         const tabId = req.url === "/upload-start" ? input.id : uploads.request(input.id).tabId;
         if (!targets.has(tabId) || activeId !== tabId) throw new Error("文件接收网页已切换，请返回原网页重试");
         return req.url === "/upload-start"
@@ -1116,7 +1154,7 @@ const server = http.createServer(async (req, res) => {
         }
       }
       try {
-        res.end(JSON.stringify(await auditBrowser(auditCDP, auditExclusions, input.network === true, input.timezone, input.device === true)));
+        res.end(JSON.stringify(await auditBrowser(auditCDP, auditExclusions, input.network === true, input.timezone, input.device === true, ownership)));
       } catch (error) {
         const failure = classifyAuditFailure(error);
         res.writeHead(failure.status);
@@ -1127,9 +1165,15 @@ const server = http.createServer(async (req, res) => {
     // Read-only snapshot must not queue behind slow mutations (extension
     // upload, editor restart): the host probe times out at 3s.
     if (req.url === "/profile-list") {
-      res.end(JSON.stringify({ profiles: profileBrowser.list(targets, activeId) }));
+      res.end(JSON.stringify({ profiles: profileBrowser.list(targets, activeId), login_cookie_save_errors: loginBrowser.listCookieSaveErrors() }));
       return;
     }
+    if (req.url === "/info") {
+      const { product, protocolVersion } = await cdp("Browser.getVersion");
+      res.end(JSON.stringify({ product, protocolVersion }));
+      return;
+    }
+    const lightOps = ["/activate", "/navigate", "/reload", "/back", "/forward", "/insert-text", "/copy-context", "/ime"];
     const result = await mutate(async () => {
       if (req.url === "/vault") {
         try { return await vault.request(input); }
@@ -1154,9 +1198,6 @@ const server = http.createServer(async (req, res) => {
       if (req.url === "/login-finish") {
         await loginBrowser.finish(input.login);
         return { ok: true };
-      }
-      if (req.url === "/profile-list") {
-        return { profiles: profileBrowser.list(targets, activeId) };
       }
       if (req.url === "/profile-open") {
         if (Date.now() - reqStartedAt > 20000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
@@ -1353,7 +1394,7 @@ const server = http.createServer(async (req, res) => {
           throw new Error("Unknown browser action");
       }
       return { ok: true };
-    });
+    }, lightOps.includes(req.url) ? 4000 : 0, { dead: () => req.destroyed });
     res.end(JSON.stringify(result));
   } catch (error) {
     if (error.code === "ENOSPC" || error.code === "EDQUOT") {

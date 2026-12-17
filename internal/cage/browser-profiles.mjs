@@ -2,6 +2,7 @@ import net from "node:net";
 import { join } from "node:path";
 import { access, chmod, lstat, mkdir, rm } from "node:fs/promises";
 import { formatCDPDiagnostic } from "./browser-login.mjs";
+import { OwnershipRegistry } from "./browser-ownership.mjs";
 
 const idPattern = /^[a-f0-9]{24}$/;
 const langPattern = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
@@ -143,7 +144,9 @@ async function removeAndVerify(path, options) {
 // optional per-node network namespace proxy bridge, and honest CDP region
 // overrides without ever enabling DevTools runtime domain on user pages.
 export class ProfileBrowser {
-  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500 } = {}) {
+  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000 } = {}) {
+    this.ownership = ownership || new OwnershipRegistry();
+    this.persistThrottleMs = persistThrottleMs;
     this.cdp = cdp;
     this.cookies = cookies;
     this.downloadBase = downloadBase;
@@ -233,6 +236,8 @@ export class ProfileBrowser {
       (raw.browserContextId && openerEntry?.browserContextId === raw.browserContextId ? openerEntry : undefined);
     // Tracked id reported in a different context: do not mark/adopt.
     if (entry && raw.browserContextId && entry.browserContextId !== raw.browserContextId) entry = undefined;
+    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id)) entry = undefined;
+    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id)) entry = undefined;
     if (!entry) {
       if (previous?.profileId) {
         return {
@@ -716,6 +721,7 @@ export class ProfileBrowser {
     let stage = "init";
     let proxy = null;
     let browserContextId = "";
+    let contextToken = null;
     try {
       if (route) {
         stage = "route-proxy";
@@ -730,6 +736,14 @@ export class ProfileBrowser {
       );
       browserContextId = requireId(created?.browserContextId, "Target.createBrowserContext");
       if (this.contexts.has(browserContextId) || this.orphanContexts.has(browserContextId)) throw new Error("Target.createBrowserContext returned duplicate id");
+      // Synchronous reservation before any await: concurrent opens of
+      // other profiles (or login/private/audit) handed the same id must
+      // fail closed here, not share the context and cross-save cookies.
+      contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
+      // Synchronous reservation before any await: concurrent opens of
+      // other profiles (or login/private/audit) handed the same id must
+      // fail closed here, not share the context and cross-save cookies.
+      contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
 
       stage = "deny-downloads";
       const { downloadsIsolated, downloadsDenied, downloadsReason } = await this.ensureDownloadIsolation(id, browserContextId);
@@ -766,6 +780,8 @@ export class ProfileBrowser {
         openedAt: new Date().toISOString(),
         targets: new Set(),
       };
+      entry.contextToken = contextToken;
+      entry.contextToken = contextToken;
       this.profiles.set(id, entry);
       this.contexts.set(browserContextId, entry);
       // A fresh window supersedes stale errors, except a save that failed
@@ -790,6 +806,8 @@ export class ProfileBrowser {
         );
         const targetId = requireId(createdTarget?.targetId, "Target.createTarget");
         if (this.targets.has(targetId) || this.destroyedIds.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
+        this.ownership.claim(targetId, "profile:" + id);
+        this.ownership.claim(targetId, "profile:" + id);
         entry.targets.add(targetId);
         this.targets.set(targetId, entry);
         if (i === 0) firstTargetId = targetId;
@@ -830,8 +848,12 @@ export class ProfileBrowser {
         const cleaned = await this.closeLocked(id, { persistCookies: false }).then(() => true, () => false);
         if (!cleaned) throw new Error("浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试");
       } else {
-        if (browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
-          await this.cdp("Target.disposeBrowserContext", { browserContextId }).catch(() => { this.addOrphanContext(browserContextId); });
+        // Only dispose a context we claimed: a duplicate id belongs to
+        // another owner and disposing it would kill the victim.
+        if (contextToken && browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
+          await this.cdp("Target.disposeBrowserContext", { browserContextId }).then(
+            () => this.ownership.release(contextToken),
+            () => { this.addOrphanContext(browserContextId); });
         }
         proxy?.close();
       }
@@ -971,9 +993,25 @@ export class ProfileBrowser {
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
       } else {
-        // Failure is recorded on the entry and surfaced via list(); the tab
-        // is already gone, so there is no caller left to report to.
-        await this.persistCookies(entry).catch(() => {});
+        // Insurance snapshot, throttled: closing N tabs used to do N
+        // full getCookies+encrypt+write of the same jar. Leading write
+        // immediate, window closes coalesce into one trailing write.
+        const now = Date.now();
+        if (!entry.lastPersistAt || now - entry.lastPersistAt >= this.persistThrottleMs) {
+          entry.lastPersistAt = now;
+          await this.persistCookies(entry).catch(() => {});
+        } else if (!entry.persistTimer) {
+          const generation = entry.persistGeneration || 0;
+          entry.persistTimer = setTimeout(() => {
+            entry.persistTimer = null;
+            void this.enqueue(entry.id, async () => {
+              if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation || !entry.targets.size) return;
+              entry.lastPersistAt = Date.now();
+              await this.persistCookies(entry).catch(() => {});
+            }, { force: true }).catch(() => {});
+          }, this.persistThrottleMs - (now - entry.lastPersistAt));
+          entry.persistTimer.unref?.();
+        }
       }
     }, { force: true });
   }
@@ -987,6 +1025,8 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
     if (!entry) return;
+    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
+    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
     let saveError = null;
     if (persistCookies) {
       await this.persistCookies(entry).catch((error) => {
@@ -1053,6 +1093,10 @@ export class ProfileBrowser {
     }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
+    if (!this.orphanContexts.has(entry.browserContextId)) this.ownership.release(entry.contextToken);
+    for (const targetId of entry.targets) this.ownership.releaseId(targetId, "profile:" + id);
+    if (!this.orphanContexts.has(entry.browserContextId)) this.ownership.release(entry.contextToken);
+    for (const targetId of entry.targets) this.ownership.releaseId(targetId, "profile:" + id);
     for (const targetId of entry.targets) {
       this.rememberDestroyed(targetId);
       if (this.targets.get(targetId) === entry) this.targets.delete(targetId);
@@ -1116,7 +1160,7 @@ export class ProfileBrowser {
   async retryOrphanContexts() {
     const timeout = Math.min(this.commandTimeout || 12000, 2000);
     await Promise.allSettled([...this.orphanContexts].map(async (ctx) => {
-      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout); this.orphanContexts.delete(ctx); } catch {}
+      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout); this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } catch {}
     }));
   }
 
