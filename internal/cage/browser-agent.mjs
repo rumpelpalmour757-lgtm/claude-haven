@@ -318,7 +318,17 @@ function updateTargetInfo(t) {
   if (agentDestroyedIds.has(t.targetId)) { rememberAgentDestroyed(t.targetId); return; }
   if (t.url.startsWith("devtools://")) inspectors.add(t.targetId);
   else inspectors.delete(t.targetId);
-  if (!isBrowserTab(t)) { if (targets.has(t.targetId)) forgetTarget(t.targetId); return; }
+  if (!isBrowserTab(t)) {
+    // A duplicate id replayed with an excluded URL/context must not forget
+    // (and notify-destroy) a profile/login/private victim tab.
+    const owner = ownership.ownerOf(t.targetId);
+    const existing = targets.get(t.targetId);
+    if (targets.has(t.targetId) && (!owner || owner === "agent:normal") &&
+        !existing?.profileId && !existing?.login && !existing?.incognito && !existing?.routeScoped) {
+      forgetTarget(t.targetId);
+    }
+    return;
+  }
   const fresh = !targets.has(t.targetId);
   const previous = targets.get(t.targetId);
   const classified = classifyTab(t, previous);
@@ -1252,7 +1262,7 @@ const server = http.createServer(async (req, res) => {
               await activate(tab.targetId, true);
             }
             return session(tab.targetId);
-          });
+          }, { stale: () => res.destroyed || Date.now() - reqStartedAt > 20000 });
           broadcastState(true);
           return opened;
         } finally {
@@ -1269,13 +1279,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.url === "/profile-rotate") {
         if (Date.now() - reqStartedAt > 10000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
-        await profileBrowser.rotate(input.id);
+        await profileBrowser.rotate(input.id, { stale: () => res.destroyed || Date.now() - reqStartedAt > 10000 });
         broadcastState();
         return { ok: true };
       }
       if (req.url === "/profile-delete") {
         if (Date.now() - reqStartedAt > 10000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
-        await profileBrowser.remove(input.id);
+        await profileBrowser.remove(input.id, { stale: () => res.destroyed || Date.now() - reqStartedAt > 10000 });
         broadcastState();
         return { ok: true };
       }
@@ -1307,7 +1317,12 @@ const server = http.createServer(async (req, res) => {
           if (!targetId || typeof targetId !== "string") throw new Error("扩展设置地址无效");
           // Claim like every other creator: a duplicate id must not expose
           // a hidden/profile/login tab as a normal closable tab.
-          if (!targets.has(targetId)) { ownership.claim(targetId, "agent:normal"); targets.set(targetId, { targetId, type: "page", url: result.url }); }
+          if (targets.has(targetId)) {
+            const existing = targets.get(targetId);
+            if (ownership.ownerOf(targetId) !== "agent:normal" || existing.profileId || existing.login || existing.incognito || existing.routeScoped || existing.url !== result.url) {
+              throw new Error("扩展设置地址无效");
+            }
+          } else { ownership.claim(targetId, "agent:normal"); targets.set(targetId, { targetId, type: "page", url: result.url }); }
           await activate(targetId, true);
           return { id: targetId, url: result.url, kind: "web", title: "扩展选项" };
         }

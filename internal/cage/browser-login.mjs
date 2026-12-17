@@ -189,7 +189,16 @@ export class LoginBrowser {
       // A different login id sharing this profileKey may still be finishing
       // (saving cookies / disposing); opening now would load the stale jar
       // and the late save would overwrite the new context's state.
-      if (profileKey) await this.finishChains?.get(profileKey);
+      // Loop, not a snapshot: a finish started (targetClosed/expiry,
+      // outside the mutate lane) while we wait on the first chain must
+      // also settle before we load the jar.
+      if (profileKey) {
+        let chain;
+        while ((chain = this.finishChains?.get(profileKey))) {
+          await chain;
+          if (this.finishChains?.get(profileKey) === chain) break;
+        }
+      }
       profile = !privateLogin && profileKey ? this.accountProfiles.get(profileKey) : undefined;
       if (!profile && (privateLogin || profileKey)) {
         if (route) {

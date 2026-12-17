@@ -320,6 +320,16 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			view.DownloadsReason = rt.DownloadsReason
 			view.CookieSaveErrorCode = rt.CookieSaveErrorCode
 		}
+		if view.Running && p.ExitPolicy != nil {
+			if effective, effErr := s.effectiveExitPolicy(p); effErr != nil || !p.ExitPolicy.Equal(effective) {
+				warning := "档案出口策略与当前节点/全局出口不一致，运行中的连接可能已走错出口；请关闭档案并核对代理设置"
+				if view.SessionOverrideError == "" {
+					view.SessionOverrideError = warning
+				} else if !strings.Contains(view.SessionOverrideError, warning) {
+					view.SessionOverrideError += "；" + warning
+				}
+			}
+		}
 		if p.ProxyNodeID != "" {
 			if summary, ok := nodeByID[p.ProxyNodeID]; ok {
 				copySummary := summary

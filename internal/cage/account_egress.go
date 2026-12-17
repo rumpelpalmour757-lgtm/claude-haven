@@ -75,11 +75,15 @@ func (m *nodeListeners) prepare(id string) error {
 	}
 	revision := fingerprint + cfg.Fingerprint()
 	if old := m.routes[id]; old != nil {
-		if old.revision == revision {
+		if old.revision == revision && old.server != nil {
 			return nil
 		}
-		old.stop()
-		old.server.Close()
+		if old.stop != nil {
+			old.stop()
+		}
+		if old.server != nil {
+			old.server.Close()
+		}
 		delete(m.routes, id)
 	}
 	raw, err := NewEgress(cfg)
@@ -117,11 +121,23 @@ func (m *nodeListeners) refresh() {
 	m.mu.Unlock()
 	for _, id := range ids {
 		if err := m.prepare(id); err != nil {
+			// Keep a placeholder route so the next refresh (or the next
+			// ensure's prepare) retries rebuilding it. Deleting the
+			// entry made the failure permanent: refresh only iterates
+			// existing routes and the host fast-path skipped prepare,
+			// leaving the bound profile fake-alive forever. The
+			// placeholder serves nothing, so traffic stays fail-closed.
 			m.mu.Lock()
 			if old := m.routes[id]; old != nil {
-				old.stop()
-				old.server.Close()
-				delete(m.routes, id)
+				if old.stop != nil {
+					old.stop()
+				}
+				if old.server != nil {
+					old.server.Close()
+				}
+			}
+			if !m.closed {
+				m.routes[id] = &nodeListener{stop: func() {}}
 			}
 			m.mu.Unlock()
 		}
@@ -133,8 +149,12 @@ func (m *nodeListeners) close() {
 	defer m.mu.Unlock()
 	m.closed = true
 	for _, r := range m.routes {
-		r.stop()
-		r.server.Close()
+		if r.stop != nil {
+			r.stop()
+		}
+		if r.server != nil {
+			r.server.Close()
+		}
 	}
 }
 

@@ -143,7 +143,7 @@ export class ProfileBrowser {
 
   // Serialize open/close/rotate/remove per profile so concurrent calls
   // cannot create duplicate contexts/proxies or race cookie persistence.
-  enqueue(id, operation, { force = false } = {}) {
+  enqueue(id, operation, { force = false, stale } = {}) {
     const pending = this.queuePending.get(id) || 0;
     if (!force && pending >= 16) {
       const error = new Error("浏览器档案操作进行中，请稍后重试");
@@ -152,7 +152,16 @@ export class ProfileBrowser {
     }
     this.queuePending.set(id, pending + 1);
     const previous = this.queues.get(id) || Promise.resolve();
-    const run = previous.then(operation, operation);
+    // Stale is re-checked when the operation actually leaves the inner
+    // queue, not only when the outer mutate lane released it: internal
+    // work (targetClosed persist/dispose) can block this queue past the
+    // host timeout, and a destructive rotate/remove/open landing after
+    // the user was told it failed forks host/guest state.
+    const guarded = () => {
+      if (stale?.()) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+      return operation();
+    };
+    const run = previous.then(guarded, guarded);
     const tail = run.then(
       () => {},
       () => {},
@@ -463,7 +472,7 @@ export class ProfileBrowser {
     return items;
   }
 
-  async open(spec, activateTab) {
+  async open(spec, activateTab, { stale } = {}) {
     const id = typeof spec?.id === "string" ? spec.id : "";
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     // Shutdown is terminal: a request queued elsewhere (e.g. an HTTP
@@ -471,7 +480,7 @@ export class ProfileBrowser {
     // after shutdown has snapshotted what to close and persist. Work
     // already enqueued before shutdown began is awaited and then closed.
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法打开档案");
-    return this.enqueue(id, () => this.openLocked(spec, activateTab));
+    return this.enqueue(id, () => this.openLocked(spec, activateTab), { stale });
   }
 
   async openLocked(spec, activateTab) {
@@ -1177,17 +1186,17 @@ export class ProfileBrowser {
     }
   }
 
-  async rotate(id) {
+  async rotate(id, { stale } = {}) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法轮换档案");
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
       await this.wipeCookieFile(id);
       this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
-    });
+    }, { stale });
   }
 
-  async remove(id) {
+  async remove(id, { stale } = {}) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法删除档案");
     return this.enqueue(id, async () => {
@@ -1202,7 +1211,7 @@ export class ProfileBrowser {
       await this.wipeCookieFile(id);
       this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
       if (this.downloadBase) await removeAndVerify(join(this.downloadBase, "profile-" + id), { recursive: true, force: true });
-    });
+    }, { stale });
   }
 
   addOrphanContext(ctx) {

@@ -748,3 +748,21 @@ func (s *Server) effectiveExitPolicy(p BrowserProfile) (exitpolicy.Policy, error
 	}
 	return policy, nil
 }
+
+// runningUnboundPolicyConflicts names running profiles that follow the
+// global exit (no bound node) and carry an exit-policy constraint the
+// candidate global policy would violate. Bound profiles keep their own
+// node policy across a global switch; closed profiles are re-checked at
+// open time.
+func runningUnboundPolicyConflicts(profiles []BrowserProfile, running map[string]guestProfileRuntime, candidate exitpolicy.Policy) []string {
+	var names []string
+	for _, p := range profiles {
+		if p.ProxyNodeID != "" || p.ExitPolicy == nil || !running[p.ID].Running {
+			continue
+		}
+		if !p.ExitPolicy.Equal(candidate) {
+			names = append(names, p.Name)
+		}
+	}
+	return names
+}

@@ -672,6 +672,37 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	if err := validateProxyCore(ctx, s.profile, p); err != nil {
 		return err
 	}
+	// A global switch must not silently move a running unbound profile
+	// off its exit-policy constraint: the constraint is only checked at
+	// profile open, so without this guard the profile's new connections
+	// would leave through the new node with no error anywhere.
+	if vmRunning {
+		candidateStore := p
+		candidate := selectProxyExitPolicy(&candidateStore, previous, old.ExitPolicy, selectExit)
+		if !candidate.Equal(old.ExitPolicy) {
+			s.browserProfiles.mu.Lock()
+			profileStore, loadErr := s.loadBrowserProfiles()
+			s.browserProfiles.mu.Unlock()
+			if loadErr == nil {
+				var constrained bool
+				for _, prof := range profileStore.Profiles {
+					if prof.ProxyNodeID == "" && prof.ExitPolicy != nil && !prof.ExitPolicy.Equal(candidate) {
+						constrained = true
+						break
+					}
+				}
+				if constrained {
+					runtimeMap, runtimeOK := s.queryGuestProfiles(ctx)
+					if !runtimeOK {
+						return errors.New("无法确认运行中的浏览器档案状态，已拒绝切换节点以免档案静默走错出口；请先关闭档案或恢复环境后重试")
+					}
+					if names := runningUnboundPolicyConflicts(profileStore.Profiles, runtimeMap, candidate); len(names) > 0 {
+						return fmt.Errorf("浏览器档案「%s」正在运行且出口策略与新节点不一致，已拒绝切换；请先关闭该档案再切换节点", strings.Join(names, "、"))
+					}
+				}
+			}
+		}
+	}
 	// Changing the endpoint requires an environment restart; node-only switches
 	// keep its SSH sessions and VM alive and revoke the gate synchronously.
 	restartVM := vmRunning && (firstAutoPort || old.ProxyURL != p.Endpoint())

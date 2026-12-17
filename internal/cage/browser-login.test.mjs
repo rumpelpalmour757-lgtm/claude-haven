@@ -489,3 +489,56 @@ test("wave18: private finish does not delete shared account profile registry", a
   assert.equal([...browser.accountProfiles.values()][0], shared, "shared registry must survive private finish");
   await browser.finish(account);
 });
+
+test("wave19: private unknown snapshot never discards live context; concurrent prune coalesces", async () => {
+  const { PrivateBrowser } = await import("./browser-private.mjs");
+  let mode = "fail";
+  let disposed = 0;
+  const priv = new PrivateBrowser(async (method) => {
+    if (method === "Target.getTargets") {
+      if (mode === "fail") throw new Error("cdp down");
+      if (mode === "malformed") return { targetInfos: [{}] };
+      return { targetInfos: [] };
+    }
+    if (method === "Target.disposeBrowserContext") { disposed++; throw new Error("dispose fail"); }
+    return {};
+  }, "/tmp");
+  priv.context = "priv19";
+  priv.targetIds.add("live19");
+  for (let i = 0; i < 4; i++) await priv.prune();
+  assert.equal(priv.context, "priv19", "getTargets failures discarded a live private context");
+  mode = "malformed";
+  for (let i = 0; i < 4; i++) await priv.prune();
+  assert.equal(priv.context, "priv19", "malformed snapshots discarded a live private context");
+  assert.equal(disposed, 0);
+  // Confirmed-empty + dispose failure: concurrent prunes are one attempt,
+  // not three strikes from a single /close.
+  priv.targetIds.clear();
+  mode = "empty";
+  await Promise.all([priv.prune(), priv.prune(), priv.prune()]);
+  assert.equal(disposed, 1, `concurrent prune burned ${disposed} dispose attempts`);
+  assert.equal(priv.context, "priv19");
+});
+
+test("wave19: login open waits for finish chains started while waiting", async () => {
+  let ctx = 0, tab = 0;
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx19-" + (++ctx) };
+    if (method === "Target.createTarget") return { targetId: "tab19-" + (++tab) };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  const account = "a".repeat(24);
+  const key = "shared:" + account;
+  browser.finishChains = new Map();
+  let secondDone = false;
+  // First chain resolves, and while open waits on it a second finish for
+  // the same profileKey starts (targetClosed/expiry path).
+  browser.finishChains.set(key, new Promise((resolve) => setTimeout(() => {
+    browser.finishChains.set(key, new Promise((r2) => setTimeout(() => { secondDone = true; r2(); }, 30)));
+    resolve();
+  }, 10)));
+  await browser.open("9".repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account });
+  assert.equal(secondDone, true, "open proceeded before the later finish chain settled");
+  await browser.finish("9".repeat(24));
+});

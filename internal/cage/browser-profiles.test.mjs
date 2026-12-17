@@ -1630,3 +1630,36 @@ test("wave18: persist retry is bounded with backoff, error retained", async () =
     await browser.close(PROFILE_A);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave19: inner-queue stale rotate/open never land after host timeout", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave19-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    mkdirSync(join(dir, "c"), { recursive: true });
+    writeFileSync(join(dir, "c", PROFILE_A), "jar");
+    // Block the inner per-profile queue (as a stuck targetClosed persist
+    // would), queue rotate behind it, then let the deadline pass.
+    let release;
+    const blocker = browser.enqueue(PROFILE_A, () => new Promise((r) => { release = r; }), { force: true });
+    let stale = false;
+    await new Promise((r) => setTimeout(r, 5));
+    const rotating = browser.rotate(PROFILE_A, { stale: () => stale });
+    stale = true; // host timed out while rotate sat in the inner queue
+    release();
+    await blocker;
+    await assert.rejects(rotating, (e) => e.code === "browser_stale");
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), true, "stale rotate wiped the jar");
+    // Same for open: a late open must not create a window nobody closes.
+    let release2;
+    const blocker2 = browser.enqueue(PROFILE_A, () => new Promise((r) => { release2 = r; }), { force: true });
+    let stale2 = false;
+    await new Promise((r) => setTimeout(r, 5));
+    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`, { stale: () => stale2 });
+    stale2 = true;
+    release2();
+    await blocker2;
+    await assert.rejects(opening, (e) => e.code === "browser_stale");
+    assert.equal(browser.profiles.has(PROFILE_A), false, "stale open created a profile window");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

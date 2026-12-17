@@ -35,7 +35,36 @@ type accountNetworkLink struct {
 	owner  string
 	done   chan struct{}
 	cancel context.CancelFunc
+	// stopping marks a link whose relay was cancelled but has not exited
+	// yet. It stays in the map (the done goroutine deletes it on exit) so
+	// a later ensure waits for the ports instead of reusing a dying link
+	// or racing a fresh relay onto them.
+	stopping bool
 }
+
+// reusableLink returns the current link for key and whether ensure may
+// reuse it as-is: same node, compatible owner, not stopping, not dead.
+func (m *accountNetworks) reusableLink(key, node, owner string) (*accountNetworkLink, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old := m.links[key]
+	if old == nil || old.node != node || (old.owner != "" && old.owner != owner) || old.stopping {
+		return old, false
+	}
+	select {
+	case <-old.done:
+		return old, false
+	default:
+		return old, true
+	}
+}
+
+func (m *accountNetworks) markStopping(link *accountNetworkLink) {
+	m.mu.Lock()
+	link.stopping = true
+	m.mu.Unlock()
+}
+
 type accountNetworks struct {
 	mu    sync.Mutex
 	links map[string]*accountNetworkLink
@@ -312,17 +341,6 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 		return err
 	}
 	defer releaseLane()
-	// Fast path: same node already linked needs no prepare round-trip.
-	m.mu.Lock()
-	if old := m.links[key]; old != nil && old.node == node && (old.owner == "" || old.owner == owner) {
-		select {
-		case <-old.done:
-		default:
-			m.mu.Unlock()
-			return nil
-		}
-	}
-	m.mu.Unlock()
 	gate, err := cage.OpenGateClient(s.instanceDir())
 	if err != nil {
 		return err
@@ -335,6 +353,13 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 			cause:   err,
 		}
 	}
+	// Prepare ran above even for a reusable link: refresh() may have
+	// dropped the gate-side route listener, and skipping prepare left
+	// the profile permanently fake-alive. Prepare is idempotent when
+	// the revision is unchanged.
+	if _, reusable := m.reusableLink(key, node, owner); reusable {
+		return nil
+	}
 	m.mu.Lock()
 	old := m.links[key]
 	m.mu.Unlock()
@@ -345,9 +370,7 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 			if old.owner != "" && old.owner != owner {
 				return errors.New("该出口标识正被另一类环境使用，已拒绝共用")
 			}
-			if old.node == node {
-				return nil
-			}
+			m.markStopping(old)
 			old.cancel()
 			// Hard bound: a wedged relay must not pin the lane forever
 			// for lifetime-ctx callers.
@@ -493,6 +516,15 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 		failStage = "timeout"
 		cause = context.DeadlineExceeded
 	}
+	m.markStopping(link)
+	m.mu.Lock()
+	if m.links == nil {
+		m.links = map[string]*accountNetworkLink{}
+	}
+	if m.links[key] == nil {
+		m.links[key] = link
+	}
+	m.mu.Unlock()
 	cancel()
 	in.Close()
 	if bridge != nil {
@@ -847,7 +879,10 @@ func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	if link != nil && link.owner != "" && link.owner != owner {
 		link = nil // never tear down the other owner's link
 	} else if link != nil {
-		delete(m.links, key)
+		// Keep the entry until done closes (its goroutine deletes it):
+		// deleting now let an immediate re-ensure race the dying
+		// relay's ports after the bounded wait below timed out.
+		link.stopping = true
 	}
 	m.mu.Unlock()
 	if link != nil && link.cancel != nil {
