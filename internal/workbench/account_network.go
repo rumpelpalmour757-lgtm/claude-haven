@@ -242,26 +242,18 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 	return s.ensureAccountNetworkKind(ctx, id, node, "account")
 }
 
-func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner string) error {
-	// Cross-store id collision: profile and account ids share the bare-id
-	// route namespace; refuse routed use instead of silently sharing /
-	// replacing the other owner's egress link.
+// routeKey namespaces profile routes (prof-<id>) away from account routes
+// (bare <id>, the pre-existing namespace persisted in guest units/markers),
+// so a same-id account and profile each keep their own egress link/netns.
+func routeKey(owner, id string) string {
 	if owner == "profile" {
-		if list, err := s.loadClaudeAccounts(); err == nil {
-			if list.PendingLogin == id {
-				return errors.New("该出口标识与账号冲突，请删除后重建其一")
-			}
-			for _, a := range list.Accounts {
-				if a.ID == id {
-					return errors.New("该出口标识与账号冲突，请删除后重建其一")
-				}
-			}
-		}
-	} else if store, err := s.loadBrowserProfiles(); err == nil {
-		if store.findIndex(id) >= 0 {
-			return errors.New("该出口标识与浏览器档案冲突，请删除后重建其一")
-		}
+		return "prof-" + id
 	}
+	return id
+}
+
+func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner string) error {
+	key := routeKey(owner, id)
 	if !validClaudeID(id) || !validClaudeID(node) || !s.accountDesktopsSupported() {
 		return errUnsupportedAccountNetwork
 	}
@@ -283,7 +275,7 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 			cause:   err,
 		}
 	}
-	if old := m.links[id]; old != nil {
+	if old := m.links[key]; old != nil {
 		select {
 		case <-old.done:
 		default:
@@ -301,7 +293,7 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 			}
 		}
 	}
-	ns := "net-" + id
+	ns := "net-" + key
 	remote := "/tmp/socket-" + randomToken()[:24]
 	forwardTarget := target
 	relayFlags := ""
@@ -318,8 +310,8 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 		forwardTarget = bridge.addr()
 		relayFlags = " --stdin-auth"
 	}
-	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + relayFlags
-	cmdline := "set -eu; sudo /bin/bash -c " + shellescape.Quote(setupAccountNetwork) + " -- " + id +
+	relayArgs := remote + " /run/account-routes/" + key + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + relayFlags
+	cmdline := "set -eu; sudo /bin/bash -c " + shellescape.Quote(setupAccountNetwork) + " -- " + key +
 		"; exec sudo ip netns exec " + ns + " setpriv --reuid=\"$(id -u)\" --regid=\"$(id -g)\" --init-groups python3 -I -c " + shellescape.Quote(accountRelay) + " " + relayArgs
 	life, cancel := context.WithCancel(s.lifetimeContext())
 	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+forwardTarget, s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
@@ -394,8 +386,8 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 		}
 		close(link.done)
 		m.mu.Lock()
-		if m.links[id] == link {
-			delete(m.links, id)
+		if m.links[key] == link {
+			delete(m.links, key)
 		}
 		m.mu.Unlock()
 	}()
@@ -406,11 +398,21 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 	select {
 	case sig := <-ready:
 		if sig.pid > 0 {
+			select {
+			case <-link.done:
+				failStage = "handshake"
+				cause = errors.New("relay exited immediately after ready")
+				break
+			default:
+			}
+			if failStage != "" {
+				break
+			}
 			link.pid = sig.pid
 			if m.links == nil {
 				m.links = map[string]*accountNetworkLink{}
 			}
-			m.links[id] = link
+			m.links[key] = link
 			return nil
 		}
 		failStage = "handshake"
@@ -614,8 +616,15 @@ func (s *Server) setLoginDraftNode(id, node string) error {
 	if s.claudeLoginActive(id) {
 		return errors.New("已有授权正在进行，请先完成或取消")
 	}
+	oldNode := list.PendingProxyNode
 	list.PendingProxyNode = node
-	return s.saveClaudeAccounts(list)
+	if err := s.saveClaudeAccounts(list); err != nil {
+		return err
+	}
+	if oldNode != "" {
+		s.stopAccountNetworkLink(id)
+	}
+	return nil
 }
 
 func (s *Server) validateAccountNode(node string) error {
@@ -678,8 +687,15 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput) 
 			}
 		}
 	}
+	oldNode := a.ProxyNodeID
 	a.ProxyNodeID = node
 	a.DesktopDedicatedNetwork = false
+	if oldNode != "" && oldNode != node {
+		// Caller saves after; idle was verified above, tear the old
+		// egress down now instead of leaking relay+netns indefinitely
+		// (profile update already did this; account side was missing).
+		s.stopAccountNetworkLink(a.ID)
+	}
 	return nil
 }
 
@@ -740,11 +756,12 @@ func (s *Server) stopAccountNetworkLink(id string) {
 func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	m := &s.accountNetworks
 	m.mu.Lock()
-	link := m.links[id]
+	key := routeKey(owner, id)
+	link := m.links[key]
 	if link != nil && link.owner != "" && link.owner != owner {
 		link = nil // never tear down the other owner's link
 	} else if link != nil {
-		delete(m.links, id)
+		delete(m.links, key)
 	}
 	m.mu.Unlock()
 	if link != nil && link.cancel != nil {

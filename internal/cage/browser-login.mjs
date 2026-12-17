@@ -23,14 +23,18 @@ export function isClaudeSignIn(address, explicitLogin = false) {
 // is the selected account's Unix socket; the relay resolves every name there.
 // Bounded: Chromium's socket pool is ~256; idle pre-greeting connections are
 // reaped so local processes cannot exhaust agent FDs (2 per connection).
-export async function routeProxy(route, { maxConnections = 256, firstByteTimeoutMs = 30000, socketPath } = {}) {
-  if (!/^[a-f0-9]{24}$/.test(route)) throw new Error("账号出口无效");
+export async function routeProxy(route, { maxConnections = 256, firstByteTimeoutMs = 30000, idleTimeoutMs, socketPath } = {}) {
+  if (!/^(prof-)?[a-f0-9]{24}$/.test(route)) throw new Error("账号出口无效");
   const sockets = new Set();
   const server = net.createServer(client => {
     const remote = net.connect({ path: socketPath || `/run/account-routes/${route}/browser.sock` });
-    const timer = setTimeout(() => client.destroy(), firstByteTimeoutMs);
-    timer.unref?.();
-    client.once("data", () => clearTimeout(timer));
+    // Idle reap, not just first byte: a 1-byte stall previously held the
+    // connection (and one of 256 slots) forever. Any traffic resets it.
+    let timer;
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => client.destroy(), idleTimeoutMs ?? firstByteTimeoutMs); timer.unref?.(); };
+    arm();
+    client.on("data", arm);
+    remote.on("data", arm);
     for (const [socket, peer] of [[client, remote], [remote, client]]) {
       sockets.add(socket);
       socket.on("error", () => socket.destroy());
@@ -406,13 +410,22 @@ export class LoginBrowser {
     this.shuttingDown = true;
     // In-flight finish (last tab closed) already removed its login
     // record; without waiting, SIGTERM exit truncates its cookie save.
-    const inflight = [...this.inflightFinishes];
-    const inflightResults = await Promise.allSettled(inflight);
-    // Serial: parallel finish of logins sharing one account profile races
-    // dispose against the other's getCookies and reports false failures.
-    const ids = [...this.logins.keys()];
+    // Loop: a finish started by the destroyed chain during our await
+    // was in neither snapshot and its save got truncated by exit.
+    const inflightResults = [];
+    const ids = [];
     const results = [];
-    for (const login of ids) {
+    // Serial finish: parallel finish of logins sharing one account profile
+    // races dispose against the other's getCookies. Loop until both the
+    // inflight set and the login table are empty (destroyed-chain finishes
+    // can start during any await).
+    while (this.inflightFinishes.size || this.logins.size) {
+      if (this.inflightFinishes.size) {
+        inflightResults.push(...await Promise.allSettled([...this.inflightFinishes]));
+        continue;
+      }
+      const login = this.logins.keys().next().value;
+      ids.push(login);
       try { results.push({ status: "fulfilled", value: await this.finish(login) }); }
       catch (reason) { results.push({ status: "rejected", reason }); }
     }

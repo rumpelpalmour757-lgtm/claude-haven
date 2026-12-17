@@ -63,26 +63,24 @@ func sensitiveParamName(name string) bool {
 		}
 	}
 	decoded = strings.ToLower(decoded)
-	for _, frag := range []string{"password", "secret", "token", "auth", "session", "code", "state", "api_key", "apikey", "pwd"} {
-		if strings.Contains(decoded, frag) {
+	// Token-boundary match: author/barcode/state-code paths must not be
+	// treated as auth/code params, while client_secret/private_key hit.
+	tokens := strings.FieldsFunc(decoded, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+	})
+	for _, tok := range tokens {
+		switch tok {
+		case "password", "passwd", "pass", "pwd", "secret", "token", "auth", "session", "code", "state", "credential", "credentials", "key", "apikey":
 			return true
 		}
 	}
-	return decoded == "key"
+	return false
 }
 
 func stripSensitiveParams(raw string) string {
-	stripPart := func(part string) string {
-		if part == "" {
-			return ""
-		}
-		q := strings.Index(part, "?")
-		prefix, rest := "", part
-		if q >= 0 {
-			prefix, rest = part[:q+1], part[q+1:]
-		}
+	stripParams := func(params string) string {
 		kept := []string{}
-		for _, kv := range strings.Split(rest, "&") {
+		for _, kv := range strings.Split(params, "&") {
 			name := kv
 			if i := strings.Index(kv, "="); i >= 0 {
 				name = kv[:i]
@@ -91,18 +89,37 @@ func stripSensitiveParams(raw string) string {
 				kept = append(kept, kv)
 			}
 		}
-		if len(kept) == 0 {
-			return strings.TrimSuffix(prefix, "?")
-		}
-		return prefix + strings.Join(kept, "&")
+		return strings.Join(kept, "&")
 	}
 	base, frag := raw, ""
+	hasFrag := false
 	if i := strings.Index(raw, "#"); i >= 0 {
-		base, frag = raw[:i], raw[i+1:]
+		base, frag, hasFrag = raw[:i], raw[i+1:], true
 	}
-	base = stripPart(base)
-	if frag != "" {
-		frag = stripPart(frag)
+	// Only the query string is parameters; path/host are never stripped.
+	if q := strings.Index(base, "?"); q >= 0 {
+		kept := stripParams(base[q+1:])
+		if kept == "" {
+			base = base[:q]
+		} else {
+			base = base[:q+1] + kept
+		}
+	}
+	if hasFrag {
+		// Fragment params only when it looks like params (a=b or ?a=b);
+		// plain anchors like #section-code stay.
+		if strings.HasPrefix(frag, "/") || strings.Contains(frag, "?") {
+			if q := strings.Index(frag, "?"); q >= 0 {
+				kept := stripParams(frag[q+1:])
+				if kept == "" {
+					frag = frag[:q]
+				} else {
+					frag = frag[:q+1] + kept
+				}
+			}
+		} else if strings.Contains(frag, "=") {
+			frag = stripParams(frag)
+		}
 		if frag != "" {
 			return base + "#" + frag
 		}
@@ -141,7 +158,7 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	if len(item.CookieSaveErrorCode) > 64 {
 		item.CookieSaveErrorCode = item.CookieSaveErrorCode[:64]
 	}
-	if item.RouteID != "" && item.RouteID != item.ID {
+	if item.RouteID != "" && item.RouteID != item.ID && item.RouteID != "prof-"+item.ID {
 		item.RouteID = ""
 	}
 	// >256 tabs must not poison the whole table: clamp display list.
@@ -250,6 +267,11 @@ func validGuestRuntime(item guestProfileRuntime, requireDownloads bool) bool {
 
 func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	store, err := s.loadBrowserProfiles()
 	s.browserProfiles.mu.Unlock()
 	if err != nil {
@@ -364,6 +386,11 @@ func (s *Server) createBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
 	if err != nil {
@@ -487,6 +514,11 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
 	if err != nil {
@@ -582,6 +614,11 @@ func (s *Server) cloneBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
 	if err != nil {
@@ -698,6 +735,11 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	// Hold the profile lock across open so concurrent close/delete/update
 	// cannot tear down the egress link or resurrect a deleted profile.
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
 	if err != nil {
@@ -741,7 +783,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			requestError(w, err)
 			return
 		}
-		routeID = p.ID
+		routeID = "prof-" + p.ID
 	}
 
 	tz, lang := s.resolveProfileRegion(p)
@@ -821,6 +863,11 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	defer s.browserProfiles.mu.Unlock()
 	store, storeErr := s.loadBrowserProfiles()
 	if storeErr != nil {
@@ -858,7 +905,7 @@ func (s *Server) accountNetworkLinkActive(id string) bool {
 	m := &s.accountNetworks
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	link := m.links[id]
+	link := m.links[routeKey("profile", id)]
 	if link == nil {
 		return false
 	}
@@ -901,6 +948,11 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	// profile lock across the whole operation so the record cannot change
 	// underneath the guest-side wipe.
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
 	if err != nil {
@@ -960,6 +1012,11 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.browserProfiles.mu.Lock()
+	if r.Context().Err() != nil {
+		s.browserProfiles.mu.Unlock()
+		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+		return
+	}
 	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
 	if err != nil {

@@ -264,3 +264,39 @@ func TestWave13StopLinkOwnerKind(t *testing.T) {
 		t.Fatal("account stop did not cancel own link")
 	}
 }
+
+func TestWave14StripSensitiveParamsKeepsPath(t *testing.T) {
+	cases := map[string]string{
+		"https://example.com/auth/login":                                                "https://example.com/auth/login",
+		"https://auth.example.com/":                                                     "https://auth.example.com/",
+		"https://example.com/code-review?author=alice&barcode=123":                      "https://example.com/code-review?author=alice&barcode=123",
+		"https://example.com/cb?passwd=SECRET&private_key=SECRET&credential=SECRET&x=1": "https://example.com/cb?x=1",
+		"https://example.com/p?x=1#section-code":                                        "https://example.com/p?x=1#section-code",
+	}
+	for in, want := range cases {
+		if got := stripSensitiveParams(in); got != want {
+			t.Fatalf("strip %s = %s want %s", in, got, want)
+		}
+	}
+}
+func TestWave14ProfileRouteKeySeparate(t *testing.T) {
+	id := "0123456789abcdef01234567"
+	if routeKey("profile", id) != "prof-"+id || routeKey("account", id) != id {
+		t.Fatal("routeKey wrong")
+	}
+	s := &Server{}
+	cancelled := ""
+	s.accountNetworks.links = map[string]*accountNetworkLink{
+		id:           {owner: "account", done: make(chan struct{}), cancel: func() { cancelled += "a" }},
+		"prof-" + id: {owner: "profile", done: make(chan struct{}), cancel: func() { cancelled += "p" }},
+	}
+	s.stopAccountNetworkLinkKind(id, "profile")
+	if cancelled != "p" || s.accountNetworks.links[id] == nil {
+		t.Fatalf("profile stop wrong cancelled=%s", cancelled)
+	}
+	item := guestProfileRuntime{ID: id, RouteID: "prof-" + id}
+	sanitizeGuestRuntime(&item)
+	if item.RouteID != "prof-"+id {
+		t.Fatal("prof route cleared")
+	}
+}

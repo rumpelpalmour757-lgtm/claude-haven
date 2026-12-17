@@ -99,3 +99,12 @@ test("wave13 retained uploads evict oldest beyond cap, latest stays readable", a
   await assert.rejects(stat(paths[0]));
   assert.ok(await stat(paths[3]));
 });
+
+test("wave14 single batch cannot exceed retained byte cap", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "cage-uploads-batchcap-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const manager = new UploadManager({ directory, cdp: async () => {}, retainedByteCap: 10 });
+  await manager.opened("tab-1", "s", { backendNodeId: 1, mode: "selectMultiple" });
+  const id = manager.snapshot()[0].id;
+  await assert.rejects(manager.receive(id, "f.txt", Readable.from([Buffer.from("x".repeat(100))])), /上限|超过/);
+});

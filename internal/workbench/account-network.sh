@@ -1,6 +1,6 @@
 set -euo pipefail
 id=$1
-[[ $id =~ ^[0-9a-f]{24}$ ]]
+[[ $id =~ ^(prof-)?[0-9a-f]{24}$ ]]
 ns="net-$id"
 exec 9>/run/account-network.lock
 flock -w 20 9
@@ -33,7 +33,7 @@ cat >"$dir/open" <<'OPEN'
 #!/bin/bash
 set -euo pipefail
 id=${0%/open}; id=${id##*/}
-[[ $id =~ ^[a-f0-9]{24}$ ]]
+[[ $id =~ ^(prof-)?[a-f0-9]{24}$ ]]
 args=(--route-id "$id")
 while [[ $# -ge 3 ]]; do
   [[ $1 == --account-id || $1 == --login-id ]] && [[ $2 =~ ^[a-f0-9]{24}$ ]] || exit 2

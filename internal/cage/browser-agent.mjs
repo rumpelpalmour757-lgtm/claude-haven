@@ -131,6 +131,8 @@ const knownNonPageIds = new Map();
 const pendingDestroyed = new Set();
 let destroyedChain = Promise.resolve();
 function notifyDestroyed(targetId) {
+  if (typeof targetId !== "string" || !targetId || targetId.length > 256) return;
+  if (pendingDestroyed.size > 4096 && !pendingDestroyed.has(targetId)) return; // bounded; shutdown/reconcile covers overflow
   // Destroy notices must not be dropped by the mutate cap (closing >32
   // tabs leaked contexts/proxies and lost cookie saves). Coalesce ids on
   // a dedicated chain; profile/login serialize internally.
@@ -1202,7 +1204,7 @@ const server = http.createServer(async (req, res) => {
     }
     const lightOps = ["/activate", "/navigate", "/reload", "/back", "/forward", "/insert-text", "/copy-context", "/ime"];
     const profileLane = ["/profile-open", "/profile-close", "/profile-rotate", "/profile-delete"].includes(req.url) && /^[a-f0-9]{24}$/.test(input.id || "") ? "profile:" + input.id : "global";
-    const focusSeq = req.url === "/profile-open" ? ++profileFocusSeq : 0;
+    const focusSeq = req.url === "/profile-open" && /^[a-f0-9]{24}$/.test(input.id || "") ? ++profileFocusSeq : 0;
     const result = await mutate(async () => {
       if (req.url === "/vault") {
         try { return await vault.request(input); }

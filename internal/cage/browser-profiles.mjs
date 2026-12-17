@@ -483,7 +483,7 @@ export class ProfileBrowser {
       throw new Error("账号出口无效");
     }
     const route = typeof spec?.route === "string" && spec.route ? spec.route : "";
-    if (route && (!idPattern.test(route) || route !== id)) throw new Error("账号出口无效");
+    if (route && route !== id && route !== "prof-" + id) throw new Error("账号出口无效");
     if (spec?.startup_urls !== undefined && spec.startup_urls !== null && !Array.isArray(spec.startup_urls)) {
       throw new Error("启动页面无效");
     }

@@ -152,6 +152,11 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 	if err := s.saveClaudeAccounts(*list); err != nil {
 		return empty, err
 	}
+	if dest.ID != guest {
+		// Pending draft archived into another account: its egress link
+		// (keyed by the pending id) must not leak.
+		s.stopAccountNetworkLink(guest)
+	}
 	return claudeSelection{ID: dest.ID, GuestID: dest.guestID(), Subject: subject}, nil
 }
 

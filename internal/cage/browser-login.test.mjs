@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AccountLoginCookies } from "./browser-cookies.mjs";
-import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn, routeProxy } from "./browser-login.mjs";
 
 test("login redirects and popups stay private, closing one login leaves the other open", async () => {
   const closed = [];
@@ -449,4 +449,24 @@ test("wave12: login tab adopt veto still redacts; foreign route rejected", async
   const out = browser.tab({ targetId: "victim", browserContextId: "ctx12", url: "https://claude.ai/oauth/callback?code=SECRET", type: "page" });
   assert.ok(!out.url.includes("SECRET"), out.url);
   await assert.rejects(browser.open("e".repeat(24), "https://example.com/", async () => "sid", { private: false, external: true, route: "a".repeat(24), account: "b".repeat(24) }));
+});
+
+test("wave14 routeProxy accepts prof- route and reaps 1-byte stall", async (t) => {
+  const net = await import("node:net");
+  const upstream = net.createServer(c => c.on("data", () => {}));
+  await new Promise(r => upstream.listen(0, "127.0.0.1", r));
+  t.after(() => upstream.close());
+  // socketPath override points at a unix socket in prod; here use a dead path:
+  // connection to proxy still accepted, stall must be reaped by idle timer.
+  const proxy = await routeProxy("prof-" + "a".repeat(24), { firstByteTimeoutMs: 120, socketPath: "/tmp/nonexistent-wave14.sock" });
+  t.after(() => proxy.close());
+  const port = proxy.server.address().port;
+  const client = net.connect(port, "127.0.0.1"); client.on("error", () => {});
+  await new Promise(r => client.once("connect", r));
+  client.write(Buffer.from([5]));
+  const closed = await Promise.race([
+    new Promise(r => client.once("close", () => r(true))),
+    new Promise(r => setTimeout(() => r(false), 600)),
+  ]);
+  assert.equal(closed, true);
 });

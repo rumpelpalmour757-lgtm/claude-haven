@@ -84,6 +84,7 @@ export class UploadManager {
       for await (const chunk of stream) {
         size += chunk.length;
         if (size > uploadLimit) throw new Error("每个文件不能超过 2 GB");
+        if ((request.bytes || 0) + size > this.retainedByteCap) throw new Error("本批文件总大小超过上限，请分批传递");
         if (this.requests.get(id) !== request) throw new Error("上传已取消");
         await file.writeFile(chunk);
       }
