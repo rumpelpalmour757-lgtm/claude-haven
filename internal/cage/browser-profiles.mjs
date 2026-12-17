@@ -89,6 +89,21 @@ function validLocale(raw) {
   return langPattern.test(candidate) ? candidate : "";
 }
 
+// A truncated/malformed CDP response must never be read as proof: a
+// getTargets reply without targetInfos is not evidence the old window is
+// gone, and a create reply without an id must not open a tab in the
+// default (unisolated) context or register a phantom target. Callers
+// treat these throws like any other CDP failure and fail closed.
+function targetInfosOf(result) {
+  if (!Array.isArray(result?.targetInfos)) throw new Error("Target.getTargets response malformed");
+  return result.targetInfos;
+}
+
+function requireId(value, what) {
+  if (typeof value !== "string" || !value) throw new Error(`${what} response malformed`);
+  return value;
+}
+
 async function removeAndVerify(path, options) {
   await rm(path, options);
   try {
@@ -378,8 +393,8 @@ export class ProfileBrowser {
         // query itself fails, fall back to activating the last tracked tab.
         const trackedBefore = [...existing.targets];
         try {
-          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
-          const liveIds = (targetInfos || [])
+          const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          const liveIds = targetInfos
             .filter((target) => target.type === "page" && target.browserContextId === existing.browserContextId)
             .map((target) => target.targetId);
           if (!liveIds.length) throw new Error("profile window gone");
@@ -404,7 +419,10 @@ export class ProfileBrowser {
           if (verifyError?.message === "profile window gone") throw verifyError;
           console.error(`Profile reuse live-tab check failed: ${formatCDPDiagnostic(verifyError)}`);
         }
-        const sessionId = await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true });
+        const sessionId = requireId(
+          await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true }),
+          "activateTab",
+        );
         // Replay region/viewport overrides so updated settings take effect
         // on the already-running profile instead of only being recorded.
         // Every live tab needs the replay, not just the activated one:
@@ -426,7 +444,7 @@ export class ProfileBrowser {
                 undefined,
                 this.commandTimeout,
               );
-              replaySessionId = attached.sessionId;
+              replaySessionId = requireId(attached?.sessionId, "Target.attachToTarget");
               existing.replaySessions?.set(targetId, replaySessionId);
             }
             await this.applySession(targetId, replaySessionId);
@@ -466,8 +484,8 @@ export class ProfileBrowser {
         // honestly so the caller can retry.
         let confirmedGone = false;
         try {
-          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
-          confirmedGone = !(targetInfos || []).some(
+          const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          confirmedGone = !targetInfos.some(
             (target) => target.browserContextId === existing.browserContextId || existing.targets.has(target.targetId),
           );
         } catch (verifyError) {
@@ -507,7 +525,7 @@ export class ProfileBrowser {
         undefined,
         this.commandTimeout,
       );
-      browserContextId = created.browserContextId;
+      browserContextId = requireId(created?.browserContextId, "Target.createBrowserContext");
 
       let downloadsIsolated = false;
       let downloadsDenied = false;
@@ -578,24 +596,28 @@ export class ProfileBrowser {
       let firstTargetId = "";
       for (let i = 0; i < urls.length; i++) {
         stage = "create-target";
-        const { targetId } = await this.cdp(
+        const createdTarget = await this.cdp(
           "Target.createTarget",
           { browserContextId, url: "about:blank", newWindow: i === 0 },
           undefined,
           this.commandTimeout,
         );
+        const targetId = requireId(createdTarget?.targetId, "Target.createTarget");
         entry.targets.add(targetId);
         this.targets.set(targetId, entry);
         if (i === 0) firstTargetId = targetId;
 
         stage = "activate-target";
-        const sessionId = await activateTab({
-          targetId,
-          browserContextId,
-          type: "page",
-          url: urls[i],
-          focus: i === 0,
-        });
+        const sessionId = requireId(
+          await activateTab({
+            targetId,
+            browserContextId,
+            type: "page",
+            url: urls[i],
+            focus: i === 0,
+          }),
+          "activateTab",
+        );
         await this.applySession(targetId, sessionId);
         stage = "navigate";
         await this.navigate(urls[i], sessionId, entry, targetId);
@@ -761,8 +783,8 @@ export class ProfileBrowser {
       for (let round = 0; round < 3 && !confirmedClosed; round++) {
         let residual = [...entry.targets];
         try {
-          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
-          residual = (targetInfos || [])
+          const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          residual = targetInfos
             .filter((target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId))
             .map((target) => target.targetId);
           if (!residual.length) {
@@ -779,8 +801,8 @@ export class ProfileBrowser {
       }
       if (!confirmedClosed) {
         try {
-          const { targetInfos } = await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout);
-          confirmedClosed = !(targetInfos || []).some(
+          const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          confirmedClosed = !targetInfos.some(
             (target) => target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId),
           );
         } catch (verifyError) {

@@ -15,10 +15,11 @@ function createMockCDP() {
   const contextCookies = new Map();
   const liveTargets = new Map(); // targetId -> browserContextId
   // Mutable fault switches for failure-simulation tests.
-  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false, failAttachFor: "" };
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false, failAttachFor: "", malformedGetTargets: false, malformedContext: false, malformedTarget: false };
   const cdp = async (method, params = {}, sessionId) => {
     calls.push({ method, params, sessionId });
     if (method === "Target.createBrowserContext") {
+      if (faults.malformedContext) return {};
       const browserContextId = `ctx-${++seq}`;
       contextCookies.set(browserContextId, []);
       return { browserContextId };
@@ -26,6 +27,7 @@ function createMockCDP() {
     if (method === "Target.createTarget") {
       const targetId = `target-${++seq}`;
       liveTargets.set(targetId, params.browserContextId);
+      if (faults.malformedTarget) return {};
       return { targetId };
     }
     if (method === "Target.closeTarget") {
@@ -34,6 +36,7 @@ function createMockCDP() {
       return {};
     }
     if (method === "Target.getTargets") {
+      if (faults.malformedGetTargets) return {};
       if (faults.getTargets) throw new Error("getTargets failed (simulated)");
       return {
         targetInfos: [...liveTargets].map(([targetId, browserContextId]) => ({
@@ -938,6 +941,60 @@ test("concurrent region replays on one tab cannot let a stale failure overwrite 
       "stale replay failure must not overwrite the later successful replay",
     );
     await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("malformed CDP responses fail closed instead of confirming closure or opening unisolated", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    writeFileSync(join(dir, "cookies", PROFILE_A), "old-identity");
+
+    // Dispose fails and the verification query returns a truncated
+    // response (no targetInfos): absence of data is not proof the old
+    // window is gone, so rotate must refuse and keep tracking it instead
+    // of wiping the identity while the window may still be running.
+    faults.dispose = true;
+    faults.malformedGetTargets = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "profile stays tracked");
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true, "identity not wiped");
+    assert.equal(liveTargets.size, 1, "window was never confirmed closed");
+
+    // Verification data healthy again: retry confirms closure and rotates.
+    faults.malformedGetTargets = false;
+    faults.dispose = false;
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), false);
+
+    // A createBrowserContext response without an id must abort startup:
+    // continuing would open the tab in the default (unisolated) context
+    // while reporting an isolated profile.
+    faults.malformedContext = true;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    faults.malformedContext = false;
+
+    // A createTarget response without an id must abort startup instead
+    // of reporting a phantom tab as running.
+    faults.malformedTarget = true;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_B), false);
+    assert.equal(browser.contexts.size, 0, "no context left registered");
+    assert.equal(browser.targets.size, 0, "no phantom target left registered");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
