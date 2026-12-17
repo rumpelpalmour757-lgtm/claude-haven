@@ -2111,3 +2111,36 @@ test("wave29: locale visible in list; invalid locale not silently dropped", asyn
     assert.match(browser.list()[0].session_override_error, /语言|区域/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave30: malformed partitionKey does not poison jar; nested fields stripped", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave30-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
+    // Valid CHIPS cookie: saved, unknown nested fields stripped.
+    contextCookies.set(entry.browserContextId, [good,
+      { name: "part", value: "v", domain: "example.com", path: "/", secure: true,
+        partitionKey: { topLevelSite: "https://example.com", hasCrossSiteAncestor: true, evil: { x: 1 } } }]);
+    await browser.persistCookies(entry);
+    let jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.find((c) => c.name === "part").partitionKey,
+      { topLevelSite: "https://example.com", hasCrossSiteAncestor: true });
+    const arrayKey = []; arrayKey.topLevelSite = "https://example.com";
+    for (const bad of [
+      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: arrayKey },
+      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "" } },
+      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "not a site" } },
+      { name: "p", value: "v", domain: "example.com", path: "/", secure: false, partitionKey: { topLevelSite: "https://example.com" } },
+      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "https://user:pw@example.com/path?x=1" } },
+    ]) {
+      contextCookies.set(entry.browserContextId, [good, bad]);
+      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
+    }
+    jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.map((c) => c.name).sort(), ["good", "part"], "bad partitionKey overwrote good jar");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

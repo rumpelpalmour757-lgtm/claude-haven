@@ -45,6 +45,17 @@ function validCookieDomain(domain) {
 // internal spaces and ":" in names are manager-legal and Chromium
 // reports them back; rejecting them froze the whole jar (wave29).
 const cookieControlPattern = /[\u0000-\u001f\u007f;]/;
+// topLevelSite is a serialized site (scheme://host[:port]), never a
+// full URL with credentials/path/query.
+function validPartitionSite(raw) {
+  if (typeof raw !== "string" || !raw || raw.length > 2048) return false;
+  try {
+    const parsed = new URL(raw);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && Boolean(parsed.hostname) &&
+      !parsed.username && !parsed.password && (parsed.pathname === "/" || parsed.pathname === "") &&
+      !parsed.search && !parsed.hash;
+  } catch { return false; }
+}
 function serializeCookies(cookies) {
   for (const cookie of cookies) {
     if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
@@ -77,9 +88,14 @@ function serializeCookies(cookies) {
       (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
       (cookie.sourcePort !== undefined &&
         (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
+      // Partitioned (CHIPS) cookies must be Secure and carry a real
+      // site; an array/empty-site partitionKey passed the old check,
+      // lost topLevelSite in JSON, and poisoned the jar so the next
+      // open's whole-batch setCookies was rejected (wave30).
       (cookie.partitionKey !== undefined &&
-        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" ||
-          typeof cookie.partitionKey.topLevelSite !== "string" ||
+        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
+          cookie.secure !== true ||
+          !validPartitionSite(cookie.partitionKey.topLevelSite) ||
           (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
             typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
     if (bad) throw new Error("Storage.getCookies response malformed");
@@ -91,8 +107,16 @@ function serializeCookies(cookies) {
       // Whitelist CookieParam fields: unknown fields from a future or
       // malformed reply are stripped, never persisted verbatim.
       const params = { name: cookie.name, value: cookie.value };
-      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort", "partitionKey"]) {
+      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort"]) {
         if (cookie[field] !== undefined) params[field] = cookie[field];
+      }
+      if (cookie.partitionKey !== undefined) {
+        // Rebuild, never copy whole: nested unknown fields must not
+        // reach disk verbatim (wave30).
+        params.partitionKey = { topLevelSite: cookie.partitionKey.topLevelSite };
+        if (cookie.partitionKey.hasCrossSiteAncestor !== undefined) {
+          params.partitionKey.hasCrossSiteAncestor = cookie.partitionKey.hasCrossSiteAncestor;
+        }
       }
       if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
       if (cookie.domain.startsWith(".")) {
