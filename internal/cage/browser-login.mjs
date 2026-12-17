@@ -268,10 +268,10 @@ export class LoginBrowser {
       // late login popups for a bounded window after finish.
       cur.expires = dispose ? Infinity : Math.max(cur.expires, Date.now() + 10 * 60_000);
       this.finishingContexts.set(profile.browserContextId, cur);
-      // Evict only expired idle tombstones; never an active/infinite one.
+      // Cap total tombstones: evict oldest idle first, never active ones.
       for (const [id, t] of this.finishingContexts) {
         if (this.finishingContexts.size <= 512) break;
-        if (t.count <= 0 && t.expires !== Infinity && t.expires <= Date.now()) this.finishingContexts.delete(id);
+        if (t.count <= 0) this.finishingContexts.delete(id);
       }
     }
     if (dispose) this.accountProfiles.delete(entry.profileKey);

@@ -328,3 +328,36 @@ test("wave8: tombstone eviction protects active, open dispose failure orphans, p
   await priv.prune();
   assert.equal(disposed,0); assert.equal(priv.context,"priv-ctx");
 });
+
+test("wave9: private prune missing context id, dispose failure retains, tombstone cap", async () => {
+  const { PrivateBrowser } = await import("./browser-private.mjs");
+  let disposed=0, failDispose=true, infos=[{type:"page",targetId:"live1"}];
+  const priv=new PrivateBrowser(async(method)=>{
+    if(method==="Target.getTargets")return{targetInfos:infos};
+    if(method==="Target.disposeBrowserContext"){disposed++;if(failDispose)throw new Error("no");return{};}
+    return{};
+  },"/tmp");
+  priv.context="priv9";
+  await priv.prune();
+  assert.equal(disposed,0,"missing browserContextId must not dispose");
+  infos=[];
+  await priv.prune();
+  assert.equal(priv.context,"priv9","dispose failure retains context for retry");
+  failDispose=false;
+  await priv.prune();
+  assert.equal(priv.context,"");
+  // tombstone cap: 600 unexpired idle + finish must stay <=512, active kept
+  let ctx=0,tab=0;
+  const browser=new LoginBrowser(async(method)=>{
+    if(method==="Target.createBrowserContext")return{browserContextId:"ctx9-"+(++ctx)};
+    if(method==="Target.createTarget")return{targetId:"tab9-"+(++tab)};
+    if(method==="Storage.getCookies")return{cookies:[]};
+    return{};
+  },{load:async()=>[],save:async()=>{}});
+  browser.finishingContexts.set("ctx9-active",{count:1,expires:Infinity});
+  for(let i=0;i<600;i++)browser.finishingContexts.set("ctx9-old-"+i,{count:0,expires:Date.now()+600000});
+  await browser.open("5".repeat(24),"https://claude.ai/login",async()=>"sid",{private:false,account:"e".repeat(24)});
+  await browser.finish("5".repeat(24));
+  assert.ok(browser.finishingContexts.size<=512,`size ${browser.finishingContexts.size}`);
+  assert.equal(browser.finishingContexts.has("ctx9-active"),true);
+});

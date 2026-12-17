@@ -1356,3 +1356,23 @@ test("wave6: route must equal id, active_url strips oauth params, orphan context
     assert.equal(liveContexts?.size ?? browser.orphanContexts.size, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave9: shutdown reports orphan failure, navTokens pruned", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    entry.navTokens.set(a.tab_id, 1);
+    browser.tab({ targetId: "extra9", browserContextId: entry.browserContextId, type: "page", url: "https://example.com/" });
+    entry.navTokens.set("extra9", 1);
+    await browser.targetClosed("extra9");
+    assert.equal(entry.navTokens.has("extra9"), false);
+    faults.dispose = true;
+    await browser.close(PROFILE_A).catch(() => {});
+    const result = await browser.shutdown();
+    assert.ok(result.failures.length >= 1, "orphan dispose failure must be reported");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

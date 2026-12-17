@@ -334,7 +334,7 @@ export class ProfileBrowser {
     return new Promise((resolve, reject) => {
       const waiter = { sessionId, generation, resolve, reject };
       if (chain.running) {
-        if (chain.queued) chain.queued.waiters.push(waiter);
+        if (chain.queued) { if (chain.queued.waiters.length >= 64) { reject(new Error("profile_busy")); return; } chain.queued.waiters.push(waiter); }
         else chain.queued = { waiters: [waiter] };
         // Latest session/generation wins for the queued round.
         chain.queued.sessionId = sessionId;
@@ -960,6 +960,7 @@ export class ProfileBrowser {
       entry.overrideErrors.delete(targetId);
       entry.navigationErrors.delete(targetId);
       entry.replaySessions?.delete(targetId);
+      entry.navTokens?.delete(targetId);
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
       } else {
@@ -1126,6 +1127,7 @@ export class ProfileBrowser {
       }
     });
     await this.retryOrphanContexts();
+    for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });
     return { closed: ids.filter((id) => !failures.some((failure) => failure.id === id)), failures };
   }
 }

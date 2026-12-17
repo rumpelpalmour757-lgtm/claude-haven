@@ -874,17 +874,17 @@ async function resizeDisplay(width, height, density) {
       String(height + 8),
       "+HSync",
       "-VSync",
-    ]);
+    ], { timeout: 10000 });
     await runFile("/usr/bin/xrandr", ["--addmode", "VNC-0", name], { timeout: 10000 });
   }
   await runFile("/usr/bin/xrandr", ["--output", "VNC-0", "--mode", name], { timeout: 10000 });
   displaySize = name;
   for (const old of stdout.matchAll(/^\s+((?:mode|cage)-\d+x\d+)/gm))
     if (old[1] !== name) {
-      await runFile("/usr/bin/xrandr", ["--delmode", "VNC-0", old[1]]).catch(
+      await runFile("/usr/bin/xrandr", ["--delmode", "VNC-0", old[1]], { timeout: 10000 }).catch(
         () => {},
       );
-      await runFile("/usr/bin/xrandr", ["--rmmode", old[1]]).catch(() => {});
+      await runFile("/usr/bin/xrandr", ["--rmmode", old[1]], { timeout: 10000 }).catch(() => {});
     }
   return result;
 }

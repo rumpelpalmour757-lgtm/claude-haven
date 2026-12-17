@@ -38,10 +38,11 @@ export class PrivateBrowser {
   async prune() {
     if (!this.context) return;
     const { targetInfos } = await this.cdp("Target.getTargets");
-    if (!Array.isArray(targetInfos) || targetInfos.some(tab => !tab || typeof tab.type !== "string" || !tab.type || typeof tab.targetId !== "string" || !tab.targetId)) return;
+    if (!Array.isArray(targetInfos) || targetInfos.some(tab => !tab || typeof tab.type !== "string" || !tab.type || typeof tab.targetId !== "string" || !tab.targetId || (tab.type === "page" && typeof tab.browserContextId !== "string"))) return;
     if (targetInfos.some(tab => tab.type === "page" && tab.browserContextId === this.context)) return;
-    const context = this.context;
-    this.context = "";
-    await this.cdp("Target.disposeBrowserContext", { browserContextId: context }).catch(() => {});
+    try {
+      await this.cdp("Target.disposeBrowserContext", { browserContextId: this.context });
+      this.context = "";
+    } catch { /* retain context so a later prune retries dispose */ }
   }
 }

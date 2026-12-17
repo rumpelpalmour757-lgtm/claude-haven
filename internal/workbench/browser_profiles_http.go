@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -376,7 +375,7 @@ func (s *Server) createBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	store.NextNumber = number + 1
 	store.Profiles = append(store.Profiles, profile)
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, err)
+		requestError(w, errors.New("宿主档案保存失败，请重试"))
 		return
 	}
 	jsonReply(w, profile)
@@ -486,7 +485,7 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	p.UpdatedAt = time.Now().UTC()
 	store.Profiles[idx] = p
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, err)
+		requestError(w, errors.New("宿主档案保存失败，请重试"))
 		return
 	}
 	jsonReply(w, p)
@@ -571,7 +570,7 @@ func (s *Server) cloneBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	store.NextNumber++
 	store.Profiles = append(store.Profiles, cloned)
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, err)
+		requestError(w, errors.New("宿主档案保存失败，请重试"))
 		return
 	}
 	jsonReply(w, cloned)
@@ -830,7 +829,7 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	p.UpdatedAt = time.Now().UTC()
 	store.Profiles[idx] = p
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, fmt.Errorf("客机 Cookie 已清除，但宿主档案保存失败，请重试轮换：%w", err))
+		requestError(w, errors.New("客机 Cookie 已清除，但宿主档案保存失败，请重试轮换"))
 		return
 	}
 	jsonReply(w, p)
@@ -874,7 +873,7 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 
 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, fmt.Errorf("客机数据已清除，但宿主档案保存失败，请重试删除：%w", err))
+		requestError(w, errors.New("客机数据已清除，但宿主档案保存失败，请重试删除"))
 		return
 	}
 	jsonReply(w, map[string]any{"ok": true, "id": id})
