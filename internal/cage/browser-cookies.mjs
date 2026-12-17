@@ -319,6 +319,15 @@ export class AccountLoginCookies {
   }
 
   async key() {
+    // Serialize within the process: first-use creation clears stale key
+    // temps, which would otherwise delete a concurrent creator's temp
+    // before its link() and fail that save/load with ENOENT (wave33).
+    const run = (this.keyQueue || Promise.resolve()).then(() => this.keyLocked());
+    this.keyQueue = run.catch(() => {});
+    return run;
+  }
+
+  async keyLocked() {
     const filename = join(this.directory, ".key");
     const check = (buf) => {
       if (buf.length !== 32) {
@@ -356,8 +365,12 @@ export class AccountLoginCookies {
     let envelope;
     try { envelope = await readFile(file); }
     catch (error) { if (error.code === "ENOENT") return []; throw error; }
+    // Fetch the key before the decrypt try: any key problem (unreadable,
+    // uncreatable, damaged) is not jar corruption and must never
+    // quarantine a healthy jar (wave33).
+    const key = await this.key();
     try {
-      const decipher = createDecipheriv("aes-256-gcm", await this.key(), envelope.subarray(0,12));
+      const decipher = createDecipheriv("aes-256-gcm", key, envelope.subarray(0,12));
       decipher.setAAD(Buffer.from(account)); decipher.setAuthTag(envelope.subarray(12,28));
       const parsed = JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
       if (!Array.isArray(parsed)) throw new Error("cookie jar malformed");

@@ -253,3 +253,41 @@ test('wave16: corrupt cookie jar is quarantined, not bricking the profile', asyn
   assert.deepEqual(await jar.load(account), []);
   assert.ok((await readdir(dir)).some(name => name.includes('.corrupt-')));
 });
+
+test('wave33: key read error does not quarantine a healthy jar', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, mkdir, readdir, readFile, rename, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave33-key-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'b'.repeat(24);
+  await jar.save(account, [{ name: 's', value: 'v', domain: 'example.test', path: '/' }]);
+  // Simulate a transient key problem: .key becomes a directory (EISDIR).
+  await rename(join(dir, '.key'), join(dir, '.key.bak'));
+  await mkdir(join(dir, '.key'));
+  await assert.rejects(jar.load(account));
+  const names = await readdir(dir);
+  assert.ok(names.includes(account), 'healthy jar must stay in place');
+  assert.ok(!names.some(name => name.includes('.corrupt-')), 'healthy jar must not be quarantined');
+  // Key restored: the original identity loads again.
+  await rm(join(dir, '.key'), { recursive: true });
+  await rename(join(dir, '.key.bak'), join(dir, '.key'));
+  assert.equal((await jar.load(account)).length, 1);
+});
+
+test('wave33: concurrent first saves on a fresh directory all succeed', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, readdir } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  for (let round = 0; round < 30; round++) {
+    const dir = await mkdtemp(join(tmpdir(), 'wave33-race-'));
+    const jar = new AccountLoginCookies(dir);
+    const accounts = Array.from({ length: 8 }, (_, i) => String(i).repeat(24));
+    await Promise.all(accounts.map(account =>
+      jar.save(account, [{ name: 's', value: account, domain: 'example.test', path: '/' }])));
+    for (const account of accounts) assert.equal((await jar.load(account))[0].value, account);
+    assert.equal((await readdir(dir)).filter(name => name === '.key').length, 1);
+  }
+});
