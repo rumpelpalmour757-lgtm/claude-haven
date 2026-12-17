@@ -1936,3 +1936,39 @@ test("wave26: successful dispose must not kill a foreign-owned page in the conte
     );
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave27: IPv6 and underscore-host cookies do not block the whole jar save", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave27-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    // Chromium legitimately reports host-only cookies for IPv6 literal
+    // sites (domain "[::1]") and underscore hostnames; one such cookie
+    // must not make every persist fail and lose normal login cookies.
+    contextCookies.set(entry.browserContextId, [
+      { name: "sid", value: "1", domain: ".example.com", path: "/" },
+      { name: "v6", value: "2", domain: "[::1]", path: "/" },
+      { name: "u", value: "3", domain: "my_test.example.com", path: "/" },
+      { name: "ud", value: "4", domain: ".my_test.example.com", path: "/" },
+    ]);
+    await browser.close(PROFILE_A);
+    const jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.map((c) => c.name).sort(), ["sid", "u", "ud", "v6"]);
+    assert.equal(jar.find((c) => c.name === "v6").url, "http://[::1]/");
+    assert.equal(jar.find((c) => c.name === "u").url, "http://my_test.example.com/");
+    assert.equal(jar.find((c) => c.name === "ud").domain, ".my_test.example.com");
+    // Still fail closed on truly malformed domains, keeping the good jar.
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry2 = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry2.browserContextId, [
+      { name: "sid", value: "1", domain: ".example.com", path: "/" },
+      { name: "bad", value: "2", domain: "exa mple.com/x", path: "/" },
+    ]);
+    await assert.rejects(browser.close(PROFILE_A), /Cookie 保存失败/);
+    const jar2 = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar2.map((c) => c.name).sort(), ["sid", "u", "ud", "v6"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

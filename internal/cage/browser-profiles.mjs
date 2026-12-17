@@ -30,12 +30,20 @@ const profileRouteProxy = routeProxy;
 // counted; embedded third-party login state therefore does not survive a
 // profile restart. The count is surfaced in list()/open() results instead
 // of being silently discarded.
-const cookieDomainPattern = /^\.?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+// Underscore hostnames (intranet) are accepted by Chromium, so their
+// host-only and Domain cookies carry "_" labels; IPv6 literal sites report
+// host-only cookies with a bracketed domain ("[::1]"). Both are legitimate
+// getCookies output and must not fail the whole jar save (wave27).
+const cookieDomainPattern = /^\.?[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
+function validCookieDomain(domain) {
+  if (cookieDomainPattern.test(domain)) return true;
+  return domain.startsWith("[") && domain.endsWith("]") && net.isIP(domain.slice(1, -1)) === 6;
+}
 function serializeCookies(cookies) {
   for (const cookie of cookies) {
     if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
         typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
-        !cookieDomainPattern.test(cookie.domain)) {
+        !validCookieDomain(cookie.domain)) {
       throw new Error("Storage.getCookies response malformed");
     }
     // Optional fields are validated too: a malformed expires/path/sameSite
