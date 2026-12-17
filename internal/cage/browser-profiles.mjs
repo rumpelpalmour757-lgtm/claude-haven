@@ -822,6 +822,12 @@ export class ProfileBrowser {
       let firstTargetId = "";
       for (let i = 0; i < urls.length; i++) {
         stage = "create-target";
+        // Snapshot tracked ids before the call: the targetCreated
+        // discovery event can arrive before the createTarget reply, and
+        // tab() then adopts the new tab into this entry first. That is
+        // our own tab, not a duplicate; an id tracked before the call
+        // (or owned by another entry) still fails closed.
+        const knownBeforeCreate = new Set(this.targets.keys());
         const createdTarget = await this.cdp(
           "Target.createTarget",
           { browserContextId, url: "about:blank", newWindow: i === 0 },
@@ -829,7 +835,8 @@ export class ProfileBrowser {
           this.commandTimeout,
         );
         const targetId = requireId(createdTarget?.targetId, "Target.createTarget");
-        if (this.targets.has(targetId) || this.destroyedIds.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
+        const existingOwner = this.targets.get(targetId);
+        if ((existingOwner && (existingOwner !== entry || knownBeforeCreate.has(targetId))) || this.destroyedIds.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
         this.ownership.claim(targetId, "profile:" + id);
         this.ownership.claim(targetId, "profile:" + id);
         entry.targets.add(targetId);

@@ -1760,3 +1760,49 @@ test("wave21: rotate re-checks stale after close before wiping cookies", async (
     assert.equal(existsSync(join(dir, "c", PROFILE_A)), true, "cookie jar wiped after stale flip");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave22: targetCreated event before createTarget reply does not brick fresh open", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave22-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    let browser;
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.createTarget") {
+        // Discovery event can arrive before the createTarget reply:
+        // the agent classifies the new tab into this profile first.
+        const tagged = browser.tab({ targetId: result.targetId, browserContextId: params.browserContextId, type: "page", url: "about:blank" });
+        assert.equal(tagged.profileId, PROFILE_A);
+      }
+      return result;
+    };
+    browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(opened.running, true);
+    assert.equal(opened.tab_count, 1);
+    assert.equal(browser.profiles.get(PROFILE_A).targets.has(opened.tab_id), true);
+    assert.equal(calls.some((c) => c.method === "Target.disposeBrowserContext"), false, "fresh context disposed on event-first open");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave22: createTarget returning a pre-existing tab id still fails closed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave22-"));
+  try {
+    const { cdp } = createMockCDP();
+    let firstTargetId = "";
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.createTarget") {
+        if (!firstTargetId) firstTargetId = result.targetId;
+        else return { targetId: firstTargetId }; // duplicate of an already-tracked tab
+      }
+      return result;
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/", "https://b.example/"] }, async (tab) => `sid-${tab.targetId}`),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
