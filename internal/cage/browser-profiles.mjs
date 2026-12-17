@@ -708,8 +708,12 @@ export class ProfileBrowser {
         let confirmedGone = false;
         try {
           const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          // Page targets only, matching the live-tab check above: a
+          // leftover service worker in the context is not a window, and
+          // counting it vetoes every rebuild forever. The context itself
+          // is disposed (or orphan-retried) by closeLocked below.
           confirmedGone = !targetInfos.some(
-            (target) => target.browserContextId === existing.browserContextId || existing.targets.has(target.targetId),
+            (target) => target.type === "page" && (target.browserContextId === existing.browserContextId || existing.targets.has(target.targetId)),
           );
         } catch (verifyError) {
           console.error(`Profile reuse verification failed: ${formatCDPDiagnostic(verifyError)}`);
@@ -1101,7 +1105,7 @@ export class ProfileBrowser {
         try {
           const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
           residual = targetInfos
-            .filter((target) => (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)))
+            .filter((target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)))
             .map((target) => target.targetId);
           if (!residual.length) {
             confirmedClosed = true;
@@ -1125,7 +1129,9 @@ export class ProfileBrowser {
         try {
           const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
           confirmedClosed = !targetInfos.some(
-            (target) => (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)),
+            // Page targets only: a leftover service worker is not a
+            // window; the orphan dispose retry below owns the context.
+            (target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)),
           );
         } catch (verifyError) {
           console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);

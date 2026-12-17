@@ -1663,3 +1663,55 @@ test("wave19: inner-queue stale rotate/open never land after host timeout", asyn
     assert.equal(browser.profiles.has(PROFILE_A), false, "stale open created a profile window");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave20: leftover service-worker target does not brick reuse rebuild when all pages are gone", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave20-"));
+  try {
+    const { cdp, liveTargets } = createMockCDP();
+    let swContextId = "";
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.getTargets" && swContextId) {
+        result.targetInfos.push({ targetId: "sw-1", browserContextId: swContextId, type: "service_worker" });
+      }
+      return result;
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate);
+    swContextId = browser.profiles.get(PROFILE_A).browserContextId;
+    // Page died without its destroy notice; only the service worker remains
+    // in the context. Reuse must rebuild, not fail forever.
+    liveTargets.delete(opened.tab_id);
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate);
+    assert.equal(reopened.running, true);
+    assert.notEqual(reopened.tab_id, opened.tab_id);
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave20: close confirms gone when only a service-worker target remains and dispose fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave20-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    let swContextId = "";
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.getTargets" && swContextId) {
+        result.targetInfos.push({ targetId: "sw-1", browserContextId: swContextId, type: "service_worker" });
+      }
+      return result;
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate);
+    swContextId = browser.profiles.get(PROFILE_A).browserContextId;
+    liveTargets.delete(opened.tab_id);
+    faults.dispose = true;
+    // No window remains; the orphan-context dispose retry owns the leftover
+    // context. Close (and therefore rotate/remove) must not be blocked.
+    await browser.close(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(browser.orphanContexts.has(swContextId), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
