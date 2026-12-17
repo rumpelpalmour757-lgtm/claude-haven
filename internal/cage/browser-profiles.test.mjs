@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, symlinkSync, statSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AccountLoginCookies } from "./browser-cookies.mjs";
@@ -995,6 +995,38 @@ test("malformed CDP responses fail closed instead of confirming closure or openi
     assert.equal(browser.profiles.has(PROFILE_B), false);
     assert.equal(browser.contexts.size, 0, "no context left registered");
     assert.equal(browser.targets.size, 0, "no phantom target left registered");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("download isolation refuses a symlinked profile directory and tightens existing permissions", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const downloadBase = join(dir, "downloads");
+    const shared = join(dir, "shared");
+    mkdirSync(shared, { recursive: true });
+    mkdirSync(downloadBase, { recursive: true });
+    // A pre-planted symlink at the profile download path must not let
+    // downloads escape the isolated directory while reporting isolated.
+    symlinkSync(shared, join(downloadBase, "profile-" + PROFILE_A));
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase, navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    assert.equal(calls.some((c) => c.method === "Browser.setDownloadBehavior" && c.params.behavior === "allowAndName"), false);
+    await browser.close(PROFILE_A);
+
+    // An existing real directory with loose permissions is tightened.
+    const loose = join(downloadBase, "profile-" + PROFILE_B);
+    mkdirSync(loose, { recursive: true });
+    chmodSync(loose, 0o777);
+    const openedB = await browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(openedB.downloads_isolated, true);
+    assert.equal(statSync(loose).mode & 0o777, 0o700);
+    await browser.close(PROFILE_B);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

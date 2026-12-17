@@ -1,6 +1,6 @@
 import net from "node:net";
 import { join } from "node:path";
-import { access, mkdir, rm } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, rm } from "node:fs/promises";
 import { formatCDPDiagnostic } from "./browser-login.mjs";
 
 const idPattern = /^[a-f0-9]{24}$/;
@@ -533,6 +533,16 @@ export class ProfileBrowser {
         const profileDownloads = join(this.downloadBase, "profile-" + id);
         try {
           await mkdir(profileDownloads, { recursive: true, mode: 0o700 });
+          // mkdir follows a pre-planted symlink at this path, which would
+          // silently route downloads outside the isolated directory while
+          // reporting isolation. Refuse anything that is not a real
+          // directory, and tighten permissions on a pre-existing one
+          // (mkdir's mode only applies at creation).
+          const stat = await lstat(profileDownloads);
+          if (stat.isSymbolicLink() || !stat.isDirectory()) {
+            throw new Error("profile download path is not a real directory");
+          }
+          await chmod(profileDownloads, 0o700);
           await this.cdp(
             "Browser.setDownloadBehavior",
             { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
