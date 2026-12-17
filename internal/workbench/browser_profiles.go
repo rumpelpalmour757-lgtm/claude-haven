@@ -1,6 +1,7 @@
 package workbench
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -56,21 +57,61 @@ var browserProfileDisplayPresets = [][2]int{
 
 type browserProfileManager struct {
 	// mu guards only short store load-modify-save sections. Per-profile
-	// lanes (striped, bounded) serialize one profile's whole operation
-	// across guest/network calls, so a slow open/close of profile A no
-	// longer freezes list/create/close of every other profile.
-	mu    sync.Mutex
-	lanes [64]sync.Mutex
+	// lanes serialize one profile's whole operation across guest/network
+	// calls, so a slow open/close of profile A no longer freezes other
+	// profiles. Lanes are per-id (no stripe collisions), ctx-cancellable
+	// while queued, and capped: the old striped Mutex queued unbounded
+	// handler goroutines that could not leave on client disconnect.
+	mu     sync.Mutex
+	laneMu sync.Mutex
+	lanes  map[string]*browserProfileLane
 }
 
-func (m *browserProfileManager) lockLane(id string) func() {
-	h := 0
-	for i := 0; i < len(id); i++ {
-		h = h*31 + int(id[i])
+type browserProfileLane struct {
+	sem     chan struct{}
+	refs    int
+	pending int
+}
+
+var errProfileLaneBusy = errors.New("浏览器档案操作进行中，请稍后重试")
+
+func (m *browserProfileManager) lockLane(ctx context.Context, id string) (func(), error) {
+	m.laneMu.Lock()
+	if m.lanes == nil {
+		m.lanes = map[string]*browserProfileLane{}
 	}
-	lane := &m.lanes[(h&63+64)%64]
-	lane.Lock()
-	return lane.Unlock
+	lane := m.lanes[id]
+	if lane == nil {
+		lane = &browserProfileLane{sem: make(chan struct{}, 1)}
+		lane.sem <- struct{}{}
+		m.lanes[id] = lane
+	}
+	if lane.pending >= 16 {
+		m.laneMu.Unlock()
+		return nil, errProfileLaneBusy
+	}
+	lane.refs++
+	lane.pending++
+	m.laneMu.Unlock()
+	release := func() {
+		m.laneMu.Lock()
+		lane.refs--
+		lane.pending--
+		if lane.refs == 0 {
+			delete(m.lanes, id)
+		}
+		m.laneMu.Unlock()
+	}
+	select {
+	case <-lane.sem:
+		return func() {
+			lane.sem <- struct{}{}
+			release()
+		}, nil
+	case <-ctx.Done():
+		release()
+		return nil, ctx.Err()
+	}
 }
 
 // BrowserProfileFingerprint holds per-profile browser fingerprint and hardware

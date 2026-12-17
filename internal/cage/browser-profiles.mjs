@@ -37,8 +37,11 @@ const profileRouteProxy = routeProxy;
 const cookieDomainPattern = /^\.?[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
 function validCookieDomain(domain) {
   if (cookieDomainPattern.test(domain)) return true;
-  return domain.startsWith("[") && domain.endsWith("]") && net.isIP(domain.slice(1, -1)) === 6;
+  // Zone ids ([fe80::1%25eth0]) pass net.isIP but cannot be recreated
+  // through Storage.setCookies; reject instead of poisoning the jar.
+  return domain.startsWith("[") && domain.endsWith("]") && !domain.includes("%") && net.isIP(domain.slice(1, -1)) === 6;
 }
+const cookieNamePattern = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 function serializeCookies(cookies) {
   for (const cookie of cookies) {
     if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
@@ -52,7 +55,11 @@ function serializeCookies(cookies) {
     // wipes the identity. Reject the save instead, keeping the last good
     // jar (same fail-closed rule as the domain check above).
     const bad =
-      (cookie.path !== undefined && typeof cookie.path !== "string") ||
+      !cookieNamePattern.test(cookie.name) ||
+      /[;\s\u0000-\u001f\u007f]/.test(cookie.value) ||
+      (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")))) ||
+      (cookie.sameSite === "None" && cookie.secure !== true) ||
+      (cookie.name.startsWith("__Host-") && (cookie.secure !== true || cookie.path !== "/" || cookie.domain.startsWith("."))) ||
       (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
       ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
         (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
@@ -239,6 +246,10 @@ export class ProfileBrowser {
   }
 
   tab(raw, previous) {
+    // Defense in depth: callers filter to pages, but tab() itself must
+    // never adopt a service worker/iframe into a profile (its destroy
+    // notice bypasses profile cleanup and inflates tab counts).
+    if (raw.type !== undefined && raw.type !== "page") return raw;
     if (raw.targetId && this.destroyedIds.has(raw.targetId)) {
       this.rememberDestroyed(raw.targetId); // LRU refresh on hit
       return raw;
@@ -517,10 +528,10 @@ export class ProfileBrowser {
     // after shutdown has snapshotted what to close and persist. Work
     // already enqueued before shutdown began is awaited and then closed.
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法打开档案");
-    return this.enqueue(id, () => this.openLocked(spec, activateTab), { stale });
+    return this.enqueue(id, () => this.openLocked(spec, activateTab, stale), { stale });
   }
 
-  async openLocked(spec, activateTab) {
+  async openLocked(spec, activateTab, stale) {
     if (this.orphanContexts.size) await this.retryOrphanContexts();
     let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
     const id = typeof spec?.id === "string" ? spec.id : "";
@@ -597,6 +608,9 @@ export class ProfileBrowser {
         existing.downloadsIsolated = false; existing.downloadsDenied = true;
        }
        try {
+        // Stale can flip during the long download-isolation verify;
+        // do not mutate settings/activate after host told user it failed.
+        this.throwIfStale(stale);
         existing.name = name;
         existing.number = number;
         existing.timezone = timezone;
@@ -748,6 +762,7 @@ export class ProfileBrowser {
           reused: true,
         };
        } catch (error) {
+        if (error?.code === "browser_stale") throw error;
         // Activation can fail transiently (timeout) while the window is
         // still alive with unsaved content. Only rebuild when the old
         // window is confirmed gone; otherwise keep the profile and fail
@@ -785,6 +800,7 @@ export class ProfileBrowser {
         await this.closeLocked(id, { persistCookies: false });
        }
       } else {
+        this.throwIfStale(stale);
         await this.closeLocked(id);
       }
     }
@@ -794,6 +810,7 @@ export class ProfileBrowser {
     let browserContextId = "";
     let contextToken = null;
     try {
+      this.throwIfStale(stale);
       if (route) {
         stage = "route-proxy";
         proxy = await profileRouteProxy(route);
@@ -806,6 +823,7 @@ export class ProfileBrowser {
         this.commandTimeout,
       );
       browserContextId = requireId(created?.browserContextId, "Target.createBrowserContext");
+      this.throwIfStale(stale);
       if (this.contexts.has(browserContextId) || this.orphanContexts.has(browserContextId)) throw new Error("Target.createBrowserContext returned duplicate id");
       // Synchronous reservation before any await: concurrent opens of
       // other profiles (or login/private/audit) handed the same id must
@@ -867,6 +885,7 @@ export class ProfileBrowser {
 
       let firstTargetId = "";
       for (let i = 0; i < urls.length; i++) {
+        this.throwIfStale(stale);
         stage = "create-target";
         // Snapshot tracked ids before the call: the targetCreated
         // discovery event can arrive before the createTarget reply, and
@@ -889,6 +908,7 @@ export class ProfileBrowser {
         this.targets.set(targetId, entry);
         if (i === 0) firstTargetId = targetId;
 
+        this.throwIfStale(stale);
         stage = "activate-target";
         const sessionId = requireId(
           await activateTab({
@@ -1372,6 +1392,12 @@ export class ProfileBrowser {
     while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
     const ids = [...this.profiles.keys()];
     const results = await Promise.allSettled(ids.map((id) => this.enqueue(id, () => this.closeLocked(id, { persistCookies: true }), { force: true })));
+    // Work enqueued during the close batch (late destroy notices, late
+    // close/cookie ops) must not run after shutdown returns and races
+    // Browser.close/exit or persists after the summary is final.
+    for (let round = 0; round < 10 && this.queues.size; round++) {
+      await Promise.allSettled([...this.queues.values()]);
+    }
     // Report a summary instead of swallowing failures into an
     // id-less log line: the caller (SIGTERM handler) can log which
     // profiles lost login state and exit non-zero. Still never throws,

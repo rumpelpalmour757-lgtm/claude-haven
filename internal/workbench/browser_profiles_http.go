@@ -335,8 +335,12 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			// not replay it, so flag runtime lagging the current exit
 			// instead of silently showing the new region as in effect.
 			wantTZ, wantLang := s.resolveProfileRegion(p)
-			if (wantTZ != "" && view.RuntimeTimezone != "" && wantTZ != view.RuntimeTimezone) ||
-				(wantLang != "" && view.RuntimeLanguage != "" && wantLang != view.RuntimeLanguage) {
+			// Empty<->non-empty is also a mismatch: opened while location
+			// was unknown (runtime empty, host region) then exit detected,
+			// or override left after switching to an exit with no
+			// suggestion. Requiring both non-empty hid both directions.
+			if (p.AutoTimezone && wantTZ != view.RuntimeTimezone) ||
+				(p.AutoLanguage && wantLang != view.RuntimeLanguage) {
 				warning := "档案时区/语言与当前出口不一致（切换节点后未自动更新）；请关闭并重新打开档案"
 				if view.SessionOverrideError == "" {
 					view.SessionOverrideError = warning
@@ -544,7 +548,11 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlockLane := s.browserProfiles.lockLane(id)
+	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
+	if laneErr != nil {
+		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
+		return
+	}
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
@@ -776,7 +784,11 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	// Hold this profile's lane across open so concurrent close/delete/
 	// update of the SAME profile cannot tear down the egress link or
 	// resurrect a deleted profile; other profiles proceed in parallel.
-	unlockLane := s.browserProfiles.lockLane(id)
+	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
+	if laneErr != nil {
+		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
+		return
+	}
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
@@ -916,7 +928,11 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-	unlockLane := s.browserProfiles.lockLane(id)
+	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
+	if laneErr != nil {
+		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
+		return
+	}
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
@@ -1001,7 +1017,11 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	// Validate the host record before touching the guest, and hold the
 	// profile lane across the whole operation so the record cannot change
 	// underneath the guest-side wipe.
-	unlockLane := s.browserProfiles.lockLane(id)
+	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
+	if laneErr != nil {
+		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
+		return
+	}
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
@@ -1078,7 +1098,11 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	unlockLane := s.browserProfiles.lockLane(id)
+	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
+	if laneErr != nil {
+		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
+		return
+	}
 	defer unlockLane()
 	if r.Context().Err() != nil {
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)

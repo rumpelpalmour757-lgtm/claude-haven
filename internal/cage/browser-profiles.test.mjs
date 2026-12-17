@@ -1972,3 +1972,80 @@ test("wave27: IPv6 and underscore-host cookies do not block the whole jar save",
     assert.deepEqual(jar2.map((c) => c.name).sort(), ["sid", "u", "ud", "v6"]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave28: open stale flipping mid-execution does not land a window", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave28a-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    let stale = false;
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const gated = async (method, params, sessionId) => {
+      if (method === "Target.createBrowserContext") { await gate; }
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`, { stale: () => stale });
+    await new Promise((r) => setTimeout(r, 20));
+    stale = true;
+    release();
+    await assert.rejects(opening, (e) => e.code === "browser_stale");
+    assert.equal(browser.profiles.has(PROFILE_A), false, "stale open landed a profile");
+    assert.equal(calls.filter((c) => c.method === "Target.createTarget").length, 0, "stale open created a tab");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave28: tab() does not adopt non-page targets", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave28b-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const sw = browser.tab({ targetId: "sw1", browserContextId: entry.browserContextId, type: "service_worker" });
+    assert.equal(sw.profileId, undefined, "service worker adopted as profile tab");
+    assert.equal(entry.targets.has("sw1"), false);
+    assert.equal(browser.targets.has("sw1"), false);
+    assert.ok(opened.tab_id);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave28: malformed cookie name/value/path and zone-id domain do not poison jar", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave28c-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    for (const bad of [
+      { name: "a b;c=d", value: "x", domain: "example.com", path: "/" },
+      { name: "ok", value: "x;y", domain: "example.com", path: "/" },
+      { name: "ok", value: "x", domain: "example.com", path: "relative" },
+      { name: "ok", value: "x", domain: "[fe80::1%25eth0]", path: "/" },
+    ]) {
+      contextCookies.set(entry.browserContextId, [{ name: "good", value: "1", domain: "example.com", path: "/" }, bad]);
+      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
+    }
+    const jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.map((c) => c.name), ["good"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave28: shutdown re-drains work enqueued during failed close batch", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave28d-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.dispose = true; faults.closeTarget = true;
+    const shutting = browser.shutdown();
+    // Late destroy notice lands during the close batch; shutdown must
+    // wait for it instead of returning with queues still pending.
+    setTimeout(() => { liveTargets.delete(opened.tab_id); void browser.targetClosed(opened.tab_id); }, 10);
+    const summary = await shutting;
+    assert.equal(browser.queues.size, 0, "shutdown returned with pending queue work");
+    assert.ok(summary);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
