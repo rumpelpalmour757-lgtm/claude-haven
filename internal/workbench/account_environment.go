@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	errEnvironmentIdentity = errors.New("此环境已绑定其他 Claude 身份。" + environmentPinHint)
+	errEnvironmentIdentity = errors.New("此环境已绑定其他 Claude 身份。其他账号请在「独立账号环境」新建或打开自己的环境。如果原账号已从列表删除：删除账号不会解除此环境的固定，请在此环境重新登录原账号，或在账号面板重新加入它。")
 	errEnvironmentDamaged  = errors.New("账号环境记录缺失或不匹配，请检查原环境，未切换到其他账号")
 	errEnvironmentShared   = errors.New("每个环境只能使用一个账号和一个 Desktop。请从本机主窗口打开「独立账号环境」，原数据已保留。")
 	// A launch in a pinned environment that cannot carry the pinned identity.

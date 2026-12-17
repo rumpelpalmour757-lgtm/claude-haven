@@ -240,7 +240,7 @@ func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobil
 	if !s.markEnvironmentLoginChanged(record.Account.ID, since) {
 		return true, false
 	}
-	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。")
+	return false, s.markChangedLoginClosedLocked(ctx, record, terminal, "登录账号与此环境不符，会话已停止。"+environmentPinHint)
 }
 
 // A check that did not start the login found another identity in the
@@ -249,7 +249,12 @@ func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobil
 // that login yet. When the session runs in its bound account's own login
 // directory, that directory is read once more first. A fresh reading of the
 // owner confirms it, and nothing is stopped or withdrawn: the session runs
-// on the owner's login, and the monitor keeps checking it. A fresh foreign
+// on the owner's login, and the monitor keeps checking it (coordinator
+// ruling 9); the superseded foreign reading is recorded in the diagnostics
+// log. A fresh reading of the owner that is not newer than a withdrawal
+// (a check that started after the re-read found a foreign login and
+// withdrew the owner) confirms nothing and is treated as foreign, as
+// 7d2526c treated every reading on this path. A fresh foreign
 // reading, or a failed one, stops the session as before, and withdraws the
 // bound account only when the stopped session is still current (the check
 // read the login this session runs on now, not one a reconnect or a newer
@@ -264,7 +269,9 @@ func (s *Server) stopForeignLogin(ctx context.Context, record *mobileRecord, ter
 		again := s.claudeAccounts.beginIdentityRead()
 		reading, err := s.probeCodeLogin(ctx, guest, record.Account.ID)
 		if err == nil && ctx.Err() == nil && reading.subject() != "" {
-			if s.confirmBoundReading(record.Account, guest, reading, again) {
+			bound, withdrawn := s.confirmBoundReadingState(record.Account, guest, reading, again)
+			if bound && !withdrawn {
+				diagnostics.Log("warn", "accounts", fmt.Sprintf("foreign login reading superseded by a fresh reading of the owner; session kept conversation=%s connection=%s", record.ID, record.Connection))
 				return false
 			}
 			since = again
@@ -337,38 +344,47 @@ func (s *Server) acceptBoundIdentity(sel claudeSelection, guest string, seq uint
 // against older conflicts). It reports whether the reading is the bound
 // account's identity.
 func (s *Server) confirmBoundReading(sel claudeSelection, guest string, reading claudeGuestSnapshot, start uint64) bool {
+	bound, _ := s.confirmBoundReadingState(sel, guest, reading, start)
+	return bound
+}
+
+// confirmBoundReading, which also reports whether the reading is older than
+// the latest withdrawal of the account's own directory (withdrawn): a login
+// check that started at or after this reading found another identity there.
+// Such a reading is the bound identity but confirms nothing.
+func (s *Server) confirmBoundReadingState(sel claudeSelection, guest string, reading claudeGuestSnapshot, start uint64) (bound, withdrawn bool) {
 	subject := reading.subject()
 	if sel.ID == "" || subject == "" {
-		return false
+		return false, false
 	}
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	list, err := s.loadClaudeAccounts()
 	if err != nil {
-		return false
+		return false, false
 	}
 	a := list.find(sel.ID)
 	if a == nil || a.CodeUnlinked || a.subject() != subject || s.checkEnvironmentSubject(subject, false) != nil {
-		return false
+		return false, false
 	}
 	if a.guestID() != guest {
-		return true
+		return true, false
 	}
 	if a.Status != "ready" {
 		if mark := m.identityWithdrawn[a.ID]; mark != 0 && start <= mark {
-			return true
+			return true, true
 		}
 		if list.observe(a.ID, reading, time.Now()) != nil || a.Status != "ready" {
-			return true
+			return true, false
 		}
 		if err := s.saveClaudeAccounts(list); err != nil {
 			diagnostics.Log("warn", "accounts", fmt.Sprintf("confirm bound login failed err=%v", err))
-			return true
+			return true, false
 		}
 	}
 	m.confirmIdentity(a.ID, start)
-	return true
+	return true, false
 }
 
 // One reading of the session's login directory for observeCodeLogin. since
