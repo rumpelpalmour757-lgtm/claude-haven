@@ -330,6 +330,21 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		if view.Running && (p.AutoTimezone || p.AutoLanguage) {
+			// Region is resolved only at open; a global/node switch does
+			// not replay it, so flag runtime lagging the current exit
+			// instead of silently showing the new region as in effect.
+			wantTZ, wantLang := s.resolveProfileRegion(p)
+			if (wantTZ != "" && view.RuntimeTimezone != "" && wantTZ != view.RuntimeTimezone) ||
+				(wantLang != "" && view.RuntimeLanguage != "" && wantLang != view.RuntimeLanguage) {
+				warning := "档案时区/语言与当前出口不一致（切换节点后未自动更新）；请关闭并重新打开档案"
+				if view.SessionOverrideError == "" {
+					view.SessionOverrideError = warning
+				} else if !strings.Contains(view.SessionOverrideError, warning) {
+					view.SessionOverrideError += "；" + warning
+				}
+			}
+		}
 		if p.ProxyNodeID != "" {
 			if summary, ok := nodeByID[p.ProxyNodeID]; ok {
 				copySummary := summary
@@ -946,7 +961,10 @@ func (s *Server) accountNetworkLinkActive(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	link := m.links[routeKey("profile", id)]
-	if link == nil {
+	if link == nil || link.stopping {
+		// A dying link is not a pre-existing healthy link: reporting it
+		// active made open-failure compensation skip stopping the fresh
+		// link ensure built, leaking egress.
 		return false
 	}
 	select {

@@ -1715,3 +1715,48 @@ test("wave20: close confirms gone when only a service-worker target remains and 
     assert.equal(browser.orphanContexts.has(swContextId), true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave21: remove does not follow a download base swapped for a symlink during close", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave21-"));
+  try {
+    const base = join(dir, "Downloads"); const victim = join(dir, "victim");
+    mkdirSync(join(base, "profile-" + PROFILE_A), { recursive: true });
+    mkdirSync(join(victim, "profile-" + PROFILE_A), { recursive: true });
+    writeFileSync(join(victim, "profile-" + PROFILE_A, "keep.txt"), "keep");
+    const { cdp } = createMockCDP();
+    let swapped = false;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext" && !swapped) {
+        swapped = true;
+        const { renameSync } = await import("node:fs");
+        renameSync(base, join(dir, "Downloads-real"));
+        symlinkSync(victim, base);
+      }
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, downloadBase: base });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    await browser.remove(PROFILE_A);
+    assert.equal(existsSync(join(victim, "profile-" + PROFILE_A, "keep.txt")), true, "victim file deleted through swapped symlink");
+    assert.equal(existsSync(join(dir, "Downloads-real", "profile-" + PROFILE_A)), false, "real profile downloads not deleted");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave21: rotate re-checks stale after close before wiping cookies", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave21-"));
+  try {
+    const { cdp } = createMockCDP();
+    let stale = false;
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.disposeBrowserContext") stale = true; // host timed out during close
+      return result;
+    };
+    const cookies = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(wrapped, cookies, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    await cookies.save(PROFILE_A, [{ name: "sid", value: "v", domain: "a.example" }]);
+    await assert.rejects(browser.rotate(PROFILE_A, { stale: () => stale }), (e) => e.code === "browser_stale");
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), true, "cookie jar wiped after stale flip");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

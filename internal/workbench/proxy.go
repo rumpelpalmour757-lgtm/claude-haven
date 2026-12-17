@@ -683,7 +683,13 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 			s.browserProfiles.mu.Lock()
 			profileStore, loadErr := s.loadBrowserProfiles()
 			s.browserProfiles.mu.Unlock()
-			if loadErr == nil {
+			if loadErr != nil {
+				// Fail closed like the runtime-query path: an unreadable
+				// profile store must not skip the guard and move a
+				// running constrained profile to the wrong exit.
+				return errors.New("无法读取浏览器档案状态，已拒绝切换节点以免档案静默走错出口；请先关闭档案或恢复环境后重试")
+			}
+			{
 				var constrained bool
 				for _, prof := range profileStore.Profiles {
 					if prof.ProxyNodeID == "" && prof.ExitPolicy != nil && !prof.ExitPolicy.Equal(candidate) {

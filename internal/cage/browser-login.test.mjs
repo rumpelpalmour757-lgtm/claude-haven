@@ -374,7 +374,8 @@ test("wave10: private prune default-context page, wedge recovery, tombstone hard
   priv.context = "priv10";
   await priv.prune();
   assert.equal(disposed, 1); assert.equal(priv.context, "");
-  // Non-page target inside private context blocks dispose.
+  // Wave21: a leftover service worker no longer blocks dispose; keeping
+  // the context would carry cookies/storage into the next private session.
   const priv2 = new PrivateBrowser(async (method) => {
     if (method === "Target.getTargets") return { targetInfos: [{ type: "service_worker", targetId: "sw1", browserContextId: "priv10b" }] };
     if (method === "Target.disposeBrowserContext") { disposed++; return {}; }
@@ -382,7 +383,7 @@ test("wave10: private prune default-context page, wedge recovery, tombstone hard
   }, "/tmp");
   priv2.context = "priv10b";
   await priv2.prune();
-  assert.equal(priv2.context, "priv10b");
+  assert.equal(priv2.context, "");
   // Permanent dispose failure must not wedge forever: after bounded retries context clears.
   const priv3 = new PrivateBrowser(async (method) => {
     if (method === "Target.getTargets") return { targetInfos: [] };

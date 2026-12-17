@@ -839,7 +839,9 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
 	defer releaseLane()
 	m.mu.Lock()
 	relayPID := 0
-	if link := m.links[id]; link != nil {
+	if link := m.links[id]; link != nil && !link.stopping {
+		// A stopping link's relay is dying; exempting its pid let idle
+		// checks pass while the relay still held the namespace.
 		select {
 		case <-link.done:
 		default:
@@ -867,13 +869,10 @@ func (s *Server) stopAccountNetworkLink(id string) {
 func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	m := &s.accountNetworks
 	key := routeKey(owner, id)
-	// In-lane through cancel+wait: a same-key ensure queued behind us
-	// cannot grab the old relay's ports while it is still dying.
-	releaseLane, err := m.acquireLane(context.Background(), key)
-	if err != nil {
-		return
-	}
-	defer releaseLane()
+	// Mark stopping and cancel before queueing for the lane: callers
+	// often hold the accounts lock, and an unbounded lane wait behind
+	// queued ensures froze the whole account table. Cancellation does
+	// not need the lane; the lane only confirms port drain, bounded.
 	m.mu.Lock()
 	link := m.links[key]
 	if link != nil && link.owner != "" && link.owner != owner {
@@ -887,12 +886,20 @@ func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	m.mu.Unlock()
 	if link != nil && link.cancel != nil {
 		link.cancel()
-		if link.done != nil {
-			// Immediate re-ensure must not race the old relay's ports.
-			select {
-			case <-link.done:
-			case <-time.After(3 * time.Second):
-			}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	releaseLane, err := m.acquireLane(ctx, key)
+	if err != nil {
+		// Link already cancelling; a later ensure waits on its done
+		// (bounded) before reusing ports.
+		return
+	}
+	defer releaseLane()
+	if link != nil && link.done != nil {
+		select {
+		case <-link.done:
+		case <-time.After(3 * time.Second):
 		}
 	}
 }

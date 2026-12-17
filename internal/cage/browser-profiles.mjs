@@ -1,6 +1,7 @@
 import net from "node:net";
 import { join } from "node:path";
-import { access, chmod, lstat, mkdir, rm } from "node:fs/promises";
+import { access, chmod, lstat, mkdir, open, rm } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
 import { formatCDPDiagnostic, routeProxy } from "./browser-login.mjs";
 import { OwnershipRegistry } from "./browser-ownership.mjs";
 
@@ -1192,11 +1193,19 @@ export class ProfileBrowser {
     }
   }
 
+  throwIfStale(stale) {
+    if (stale?.()) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+  }
+
   async rotate(id, { stale } = {}) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法轮换档案");
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
+      // Stale can flip during the long close; re-check before the
+      // destructive wipe so a host-timed-out rotate does not delete
+      // the jar after the user was told it failed.
+      this.throwIfStale(stale);
       await this.wipeCookieFile(id);
       this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
     }, { stale });
@@ -1206,17 +1215,47 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法删除档案");
     return this.enqueue(id, async () => {
-      // Validate download base before destroying identity: a rejected
-      // remove must leave cookies/profile intact for retry.
+      // Pin the download base by fd before destroying identity: a
+      // rejected remove must leave cookies/profile intact for retry,
+      // and deleting by path after the long close followed a base
+      // swapped for a symlink in the window (TOCTOU). ENOENT pins
+      // "nothing to delete" instead of re-resolving the path later.
+      let baseHandle = null;
       if (this.downloadBase) {
-        const { lstat } = await import("node:fs/promises");
-        const baseStat = await lstat(this.downloadBase).catch((e) => { if (e?.code === "ENOENT") return null; throw e; });
-        if (baseStat && (baseStat.isSymbolicLink() || !baseStat.isDirectory())) throw new Error("下载目录不安全，已拒绝删除");
+        try {
+          baseHandle = await open(this.downloadBase, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | (fsConstants.O_NOFOLLOW || 0));
+        } catch (e) {
+          if (e?.code === "ENOENT") baseHandle = null;
+          else if (e?.code === "ELOOP" || e?.code === "ENOTDIR") throw new Error("下载目录不安全，已拒绝删除");
+          else throw e;
+        }
       }
-      await this.closeLocked(id, { persistCookies: false });
-      await this.wipeCookieFile(id);
-      this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
-      if (this.downloadBase) await removeAndVerify(join(this.downloadBase, "profile-" + id), { recursive: true, force: true });
+      try {
+        await this.closeLocked(id, { persistCookies: false });
+        this.throwIfStale(stale);
+        await this.wipeCookieFile(id);
+        this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
+        if (baseHandle) {
+          // /proc/self/fd pins the validated inode; leaf/nested symlinks
+          // are unlinked, not followed, by rm. Fall back to a dev/ino
+          // recheck where procfs is unavailable.
+          const leaf = "profile-" + id;
+          const procBase = `/proc/self/fd/${baseHandle.fd}`;
+          const procUsable = await access(procBase).then(() => true, () => false);
+          if (procUsable) {
+            await removeAndVerify(`${procBase}/${leaf}`, { recursive: true, force: true });
+          } else {
+            const pinned = await baseHandle.stat();
+            const now = await lstat(this.downloadBase).catch(() => null);
+            if (!now || now.isSymbolicLink() || now.dev !== pinned.dev || now.ino !== pinned.ino) {
+              throw new Error("下载目录在删除期间发生变化，已拒绝删除下载文件");
+            }
+            await removeAndVerify(join(this.downloadBase, leaf), { recursive: true, force: true });
+          }
+        }
+      } finally {
+        await baseHandle?.close().catch(() => {});
+      }
     }, { stale });
   }
 
