@@ -1521,3 +1521,21 @@ test("wave15: reuse download reverify happens before activation; deny failure su
     assert.ok(entry.downloadsReason);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    mkdirSync(join(dir, "c"), { recursive: true });
+    writeFileSync(join(dir, "c", PROFILE_A), "jar");
+    // wave16 load() quarantines an undecryptable jar as <id>.corrupt-<ts>;
+    // rotate/remove must not leave that old identity on disk.
+    writeFileSync(join(dir, "c", PROFILE_A + ".corrupt-1797498333248"), "quarantined");
+    writeFileSync(join(dir, "c", PROFILE_B + ".corrupt-1797498333248"), "other");
+    await browser.wipeCookieFile(PROFILE_A);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), false);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A + ".corrupt-1797498333248")), false, "quarantined jar left behind");
+    assert.equal(existsSync(join(dir, "c", PROFILE_B + ".corrupt-1797498333248")), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

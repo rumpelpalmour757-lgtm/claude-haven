@@ -1137,12 +1137,13 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const file = join(this.cookies.directory, id);
     await removeAndVerify(file, { force: true });
-    // Crash-residual save temp files (<id>.<uuid>) hold the same encrypted
-    // jar; rotate/remove must not leave the old identity on disk.
+    // Crash-residual save temp files (<id>.<uuid>) and quarantined
+    // corrupt jars (<id>.corrupt-<ts>, from load()) hold the same
+    // encrypted identity; rotate/remove must not leave it on disk.
     const { readdir } = await import("node:fs/promises");
     const names = await readdir(this.cookies.directory).catch((e) => { if (e?.code === "ENOENT") return []; throw e; });
     for (const name of names) {
-      if (name.startsWith(id + ".") && /^[a-f0-9-]{36}$/.test(name.slice(id.length + 1))) {
+      if (name.startsWith(id + ".") && (/^[a-f0-9-]{36}$/.test(name.slice(id.length + 1)) || /^corrupt-\d+$/.test(name.slice(id.length + 1)))) {
         await removeAndVerify(join(this.cookies.directory, name), { force: true });
       }
     }
