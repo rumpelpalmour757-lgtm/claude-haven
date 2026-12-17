@@ -355,6 +355,7 @@ export class ProfileBrowser {
               // the stale warning sticks even after a successful replay.
               existing.overrideErrors.delete(targetId);
               existing.navigationErrors.delete(targetId);
+              existing.replaySessions?.delete(targetId);
               if (this.targets.get(targetId) === existing) this.targets.delete(targetId);
             }
           }
@@ -370,7 +371,44 @@ export class ProfileBrowser {
         const sessionId = await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true });
         // Replay region/viewport overrides so updated settings take effect
         // on the already-running profile instead of only being recorded.
+        // Every live tab needs the replay, not just the activated one:
+        // background tabs would otherwise keep the old timezone/locale/
+        // viewport while list() reports the new settings. Attach to each
+        // background tab directly (no focus change) and cache the session
+        // so repeated reuses do not pile up sessions; a tab that cannot
+        // be reached keeps its stale region, so record that as an
+        // override error instead of failing the whole reuse.
         await this.applySession(firstTab, sessionId);
+        for (const targetId of [...existing.targets]) {
+          if (targetId === firstTab) continue;
+          try {
+            let replaySessionId = existing.replaySessions?.get(targetId);
+            if (!replaySessionId) {
+              const attached = await this.cdp(
+                "Target.attachToTarget",
+                { targetId, flatten: true },
+                undefined,
+                this.commandTimeout,
+              );
+              replaySessionId = attached.sessionId;
+              existing.replaySessions?.set(targetId, replaySessionId);
+            }
+            await this.applySession(targetId, replaySessionId);
+            // A failed replay may mean the cached session died; drop it
+            // so the next reuse attaches fresh instead of retrying a
+            // dead session forever.
+            if (existing.overrideErrors.has(targetId)) existing.replaySessions?.delete(targetId);
+          } catch (error) {
+            console.error(`Profile settings replay failed: ${formatCDPDiagnostic(error)}`);
+            existing.replaySessions?.delete(targetId);
+            if (existing.targets.has(targetId)) {
+              existing.overrideErrors.set(
+                targetId,
+                "区域设置未生效（后台标签页未能更新），页面可能显示旧的时区/语言/视口，请重试打开档案",
+              );
+            }
+          }
+        }
         return {
           id,
           running: true,
@@ -480,6 +518,7 @@ export class ProfileBrowser {
         cookieSaveError: "",
         overrideErrors: new Map(),
         navigationErrors: new Map(),
+        replaySessions: new Map(),
         droppedPartitionedCookies: 0,
         downloadsIsolated,
         downloadsDenied,
@@ -636,6 +675,7 @@ export class ProfileBrowser {
       entry.targets.delete(targetId);
       entry.overrideErrors.delete(targetId);
       entry.navigationErrors.delete(targetId);
+      entry.replaySessions?.delete(targetId);
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
       } else {

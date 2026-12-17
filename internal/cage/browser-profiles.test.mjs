@@ -15,7 +15,7 @@ function createMockCDP() {
   const contextCookies = new Map();
   const liveTargets = new Map(); // targetId -> browserContextId
   // Mutable fault switches for failure-simulation tests.
-  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false };
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false, failAttachFor: "" };
   const cdp = async (method, params = {}, sessionId) => {
     calls.push({ method, params, sessionId });
     if (method === "Target.createBrowserContext") {
@@ -42,6 +42,12 @@ function createMockCDP() {
           type: "page",
         })),
       };
+    }
+    if (method === "Target.attachToTarget") {
+      if (faults.failAttachFor && params.targetId === faults.failAttachFor) {
+        throw new Error("attachToTarget failed (simulated)");
+      }
+      return { sessionId: `sid-${params.targetId}` };
     }
     if (method === "Page.navigate" && faults.navigateReject) {
       throw new Error("Page.navigate failed (simulated CDP rejection)");
@@ -770,6 +776,85 @@ test("reuse with cleared region settings clears the tab's stale overrides", asyn
     );
     assert.match(failedClear.session_override_error || "", /时区/);
     await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reuse replays updated region settings to every live tab, not just the activated one", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open(
+      {
+        id: PROFILE_A,
+        timezone: "America/New_York",
+        browser_language: "en-US",
+        startup_urls: ["https://example.com/", "https://example.org/"],
+      },
+      activate,
+    );
+    const tabIds = [...browser.profiles.get(PROFILE_A).targets];
+    assert.equal(tabIds.length, 2);
+    // Settings change and the profile is reopened: reuse activates one
+    // tab, but the other live tab must not keep the old timezone/locale
+    // while list() reports the new ones.
+    const before = calls.length;
+    const reused = await browser.open(
+      { id: PROFILE_A, timezone: "Europe/London", browser_language: "en-GB", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.equal(reused.reused, true);
+    const replayed = calls.slice(before);
+    for (const tabId of tabIds) {
+      assert.equal(
+        replayed.some(
+          (c) =>
+            c.method === "Emulation.setTimezoneOverride" &&
+            c.params.timezoneId === "Europe/London" &&
+            c.sessionId === `sid-${tabId}`,
+        ),
+        true,
+        `tab ${tabId} must receive the updated timezone`,
+      );
+      assert.equal(
+        replayed.some(
+          (c) =>
+            c.method === "Emulation.setLocaleOverride" &&
+            c.params.locale === "en-GB" &&
+            c.sessionId === `sid-${tabId}`,
+        ),
+        true,
+        `tab ${tabId} must receive the updated locale`,
+      );
+    }
+    assert.equal(reused.session_override_error, "");
+
+    await browser.close(PROFILE_A);
+
+    // If one background tab cannot be reached for the replay, reuse still
+    // succeeds on the activated tab but the stale tab is surfaced instead
+    // of silently keeping the previous region.
+    await browser.open(
+      {
+        id: PROFILE_B,
+        timezone: "America/New_York",
+        startup_urls: ["https://example.com/", "https://example.org/"],
+      },
+      activate,
+    );
+    const bTabIds = [...browser.profiles.get(PROFILE_B).targets];
+    faults.failAttachFor = bTabIds[0]; // background tab; reuse activates the last one
+    const again = await browser.open(
+      { id: PROFILE_B, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.equal(again.reused, true);
+    assert.match(again.session_override_error || "", /区域设置未生效/);
+    await browser.close(PROFILE_B);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
