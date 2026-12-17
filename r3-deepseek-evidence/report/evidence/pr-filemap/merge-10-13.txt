@@ -1,0 +1,45 @@
+d7bfa88b4abdccd4bd63ab4993c6ca97e61fa361
+ui/src/locales/am.json
+ui/src/locales/ar.json
+ui/src/locales/be.json
+ui/src/locales/es.json
+ui/src/locales/fa.json
+ui/src/locales/fr.json
+ui/src/locales/ko.json
+ui/src/locales/my.json
+ui/src/locales/prs.json
+ui/src/locales/ps.json
+ui/src/locales/ru.json
+ui/src/locales/so.json
+ui/src/locales/ti.json
+ui/src/locales/zh-TW.json
+
+Auto-merging ui/src/account.jsx
+Auto-merging ui/src/locales/am.json
+CONFLICT (content): Merge conflict in ui/src/locales/am.json
+Auto-merging ui/src/locales/ar.json
+CONFLICT (content): Merge conflict in ui/src/locales/ar.json
+Auto-merging ui/src/locales/be.json
+CONFLICT (content): Merge conflict in ui/src/locales/be.json
+Auto-merging ui/src/locales/es.json
+CONFLICT (content): Merge conflict in ui/src/locales/es.json
+Auto-merging ui/src/locales/fa.json
+CONFLICT (content): Merge conflict in ui/src/locales/fa.json
+Auto-merging ui/src/locales/fr.json
+CONFLICT (content): Merge conflict in ui/src/locales/fr.json
+Auto-merging ui/src/locales/ko.json
+CONFLICT (content): Merge conflict in ui/src/locales/ko.json
+Auto-merging ui/src/locales/my.json
+CONFLICT (content): Merge conflict in ui/src/locales/my.json
+Auto-merging ui/src/locales/prs.json
+CONFLICT (content): Merge conflict in ui/src/locales/prs.json
+Auto-merging ui/src/locales/ps.json
+CONFLICT (content): Merge conflict in ui/src/locales/ps.json
+Auto-merging ui/src/locales/ru.json
+CONFLICT (content): Merge conflict in ui/src/locales/ru.json
+Auto-merging ui/src/locales/so.json
+CONFLICT (content): Merge conflict in ui/src/locales/so.json
+Auto-merging ui/src/locales/ti.json
+CONFLICT (content): Merge conflict in ui/src/locales/ti.json
+Auto-merging ui/src/locales/zh-TW.json
+CONFLICT (content): Merge conflict in ui/src/locales/zh-TW.json

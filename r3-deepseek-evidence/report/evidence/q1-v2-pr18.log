@@ -1,0 +1,18 @@
+=== RUN   TestR3Q1DeleteSuccessBaseline
+--- PASS: TestR3Q1DeleteSuccessBaseline (0.04s)
+=== RUN   TestR3Q1DeleteGuestRefusesWindowClose
+    r3_q1_delete_consistency_test.go:287: window-refuse status=400 body=清理多环境浏览器数据失败：服务返回 HTTP 500，尚未取得可识别的具体原因。在设置中导出诊断包，并附上出错时正在执行的操作。
+--- PASS: TestR3Q1DeleteGuestRefusesWindowClose (0.00s)
+=== RUN   TestR3Q1DeleteReplyLostAfterWipe
+    r3_q1_delete_consistency_test.go:326: reply-lost status=400 body=清理多环境浏览器数据失败：服务返回 HTTP 500，尚未取得可识别的具体原因。在设置中导出诊断包，并附上出错时正在执行的操作。
+--- PASS: TestR3Q1DeleteReplyLostAfterWipe (0.00s)
+=== RUN   TestR3Q1DeleteSaveFailsAfterGuestWipe
+    r3_q1_delete_consistency_test.go:382: save-fail status=400 body=客机数据已清除，但宿主档案保存失败，请重试删除
+--- PASS: TestR3Q1DeleteSaveFailsAfterGuestWipe (0.00s)
+=== RUN   TestR3Q1DeleteSaveFailThenRetryClears
+--- PASS: TestR3Q1DeleteSaveFailThenRetryClears (0.00s)
+=== RUN   TestR3Q1UpdateSaveFailsThenRetryAppliesOnce
+    r3_q1_delete_consistency_test.go:465: update save-fail status=400 body=private storage must be a real directory
+--- PASS: TestR3Q1UpdateSaveFailsThenRetryAppliesOnce (0.00s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.072s

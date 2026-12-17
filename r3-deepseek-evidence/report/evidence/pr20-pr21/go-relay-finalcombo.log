@@ -1,0 +1,10 @@
+=== RUN   TestAccountRelayReturnsWhileItsNamespaceIsInUse
+--- PASS: TestAccountRelayReturnsWhileItsNamespaceIsInUse (0.16s)
+=== RUN   TestAccountRelayStaysDownWithoutBoundProcesses
+--- PASS: TestAccountRelayStaysDownWithoutBoundProcesses (0.10s)
+=== RUN   TestAttachRestoresRelaysForNamespacesInUse
+--- PASS: TestAttachRestoresRelaysForNamespacesInUse (0.09s)
+=== RUN   TestAccountRelayForwardAdmitsOnlyTheRelay
+--- PASS: TestAccountRelayForwardAdmitsOnlyTheRelay (0.06s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.444s

@@ -1,0 +1,538 @@
+CATEGORY=login-forms-repro
+COMMIT=cfb84211d0d1905827c1ec99953af36a2691194c
+START_UTC=2026-12-16T19:48:32Z
+NODE=v22.19.0
+--- TEST: lock failure types ---
+TAP version 13
+# Subtest: R3-K1 lock, save failure confirmed by the controller, status locked: lock screen says not saved and to check again after restart
+not ok 1 - R3-K1 lock, save failure confirmed by the controller, status locked: lock screen says not saved and to check again after restart
+  ---
+  duration_ms: 28.879669
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:143:1'
+  failureType: 'testCodeFailure'
+  error: 'no not-saved text; texts: []'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:147:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: R3-K2 lock, save failure confirmed, then 5 normal polls (still locked): the warning stays
+not ok 2 - R3-K2 lock, save failure confirmed, then 5 normal polls (still locked): the warning stays
+  ---
+  duration_ms: 75.819048
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:151:1'
+  failureType: 'testCodeFailure'
+  error: 'no notice at all after a confirmed save failure'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:156:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K3 lock, save failure confirmed, then the status read itself fails (offline): the confirmed warning still shows
+not ok 3 - R3-K3 lock, save failure confirmed, then the status read itself fails (offline): the confirmed warning still shows
+  ---
+  duration_ms: 22.340386
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:159:1'
+  failureType: 'testCodeFailure'
+  error: 'the controller said the save failed, but the screen does not; texts: ["无法连接 Cage 后台，请检查连接后重试。"]'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:163:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K4 lock, connection lost before any reply, status after reconnect says locked: the screen says the outcome is unconfirmed
+not ok 4 - R3-K4 lock, connection lost before any reply, status after reconnect says locked: the screen says the outcome is unconfirmed
+  ---
+  duration_ms: 23.614789
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:166:1'
+  failureType: 'testCodeFailure'
+  error: 'no unconfirmed text; texts: []'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:170:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K5 lock: the confirmed save failure and the lost connection do not show the same notice
+not ok 5 - R3-K5 lock: the confirmed save failure and the lost connection do not show the same notice
+  ---
+  duration_ms: 40.102645
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:173:1'
+  failureType: 'testCodeFailure'
+  error: 'both cases show []'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+  operator: 'notDeepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:176:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K6 lock, connection lost, status after reconnect says still open: workspace back with 'not locked' and no save-failure claim
+not ok 6 - R3-K6 lock, connection lost, status after reconnect says still open: workspace back with 'not locked' and no save-failure claim
+  ---
+  duration_ms: 21.185898
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:179:1'
+  failureType: 'testCodeFailure'
+  error: "no 'lock not done' text; texts: []"
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:183:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K7 a lock warning for account A is not shown once the status names account B
+not ok 7 - R3-K7 a lock warning for account A is not shown once the status names account B
+  ---
+  duration_ms: 20.378505
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:187:1'
+  failureType: 'testCodeFailure'
+  error: "precondition: A's lock screen shows a notice"
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:189:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K8 lock warning ends once superseded: A unlocks, then locks again and that save succeeds: no warning
+ok 8 - R3-K8 lock warning ends once superseded: A unlocks, then locks again and that save succeeds: no warning
+  ---
+  duration_ms: 42.240707
+  type: 'test'
+  ...
+# Subtest: R3-K9 logout, save failure confirmed, status locked: lock screen says not saved and to check again after restart
+not ok 9 - R3-K9 logout, save failure confirmed, status locked: lock screen says not saved and to check again after restart
+  ---
+  duration_ms: 21.4863
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:213:1'
+  failureType: 'testCodeFailure'
+  error: 'no not-saved and restart text; texts: ["退出未完成，请核对账户和后台任务状态。"]'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:217:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K10 logout: the confirmed save failure and the lost connection do not show the same notice
+not ok 10 - R3-K10 logout: the confirmed save failure and the lost connection do not show the same notice
+  ---
+  duration_ms: 43.036875
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:220:1'
+  failureType: 'testCodeFailure'
+  error: 'both cases show ["退出未完成，请核对账户和后台任务状态。"]'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    0: '退出未完成，请核对账户和后台任务状态。'
+  actual:
+    0: '退出未完成，请核对账户和后台任务状态。'
+  operator: 'notDeepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:223:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-K11 logout, connection lost, status after reconnect says locked: no save-failure claim
+ok 11 - R3-K11 logout, connection lost, status after reconnect says locked: no save-failure claim
+  ---
+  duration_ms: 19.914826
+  type: 'test'
+  ...
+# Subtest: R3-K12 a failed logout notice for account A is not shown once the status names account B
+not ok 12 - R3-K12 a failed logout notice for account A is not shown once the status names account B
+  ---
+  duration_ms: 32.196802
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:233:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    account B's lock screen shows: ["退出未完成，请核对账户和后台任务状态。"]
+    + actual - expected
+    
+    + [
+    +   '退出未完成，请核对账户和后台任务状态。'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: '退出未完成，请核对账户和后台任务状态。'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-failure-kinds.test.mjs:239:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 2
+# fail 10
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 485.964641
+EXIT_A=1
+--- TEST: terminal reconnect end ---
+TAP version 13
+# (node:6059) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: R3-T1 control: a dropped live stream reconnects after the 1 s backoff
+not ok 1 - R3-T1 control: a dropped live stream reconnects after the 1 s backoff
+  ---
+  duration_ms: 43.124654
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-terminal-reconnect-end.test.mjs:53:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    the pane reconnects while the session still runs
+    
+    1 !== 2
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-terminal-reconnect-end.test.mjs:59:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: R3-T2 the session ends during the reconnect backoff: no new stream is opened
+ok 2 - R3-T2 the session ends during the reconnect backoff: no new stream is opened
+  ---
+  duration_ms: 1.232416
+  type: 'test'
+  ...
+# Subtest: R3-T3 the session ends during a later, longer backoff: no new stream is opened
+not ok 3 - R3-T3 the session ends during a later, longer backoff: no new stream is opened
+  ---
+  duration_ms: 1.609685
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-terminal-reconnect-end.test.mjs:76:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1 !== 2
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-terminal-reconnect-end.test.mjs:82:10)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-T4 hidden during the backoff, shown again while the session runs: exactly one new stream
+ok 4 - R3-T4 hidden during the backoff, shown again while the session runs: exactly one new stream
+  ---
+  duration_ms: 1.446277
+  type: 'test'
+  ...
+# Subtest: R3-T5 the session ended, the pane is shown again: no repeated reconnects after that stream drops
+ok 5 - R3-T5 the session ended, the pane is shown again: no repeated reconnects after that stream drops
+  ---
+  duration_ms: 1.873042
+  type: 'test'
+  ...
+# Subtest: R3-T6 the session keeps running and the service stays down: retries keep going with a capped wait
+not ok 6 - R3-T6 the session keeps running and the service stays down: retries keep going with a capped wait
+  ---
+  duration_ms: 1.890676
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-terminal-reconnect-end.test.mjs:124:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    one stream after the 1000 ms wait
+    
+    1 !== 2
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-terminal-reconnect-end.test.mjs:135:12)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 3
+# fail 3
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 155.966684
+EXIT_B=1
+--- TEST: lock save failure with fixed seed 5, one run ---
+TAP version 13
+# Subtest: R3-A1 lock: save fails, then the status read says locked: the lock screen says the lock was not saved
+not ok 1 - R3-A1 lock: save fails, then the status read says locked: the lock screen says the lock was not saved
+  ---
+  duration_ms: 22.082449
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:109:1'
+  failureType: 'testCodeFailure'
+  error: 'lock screen shows no unsaved-lock warning; texts: []'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:121:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: R3-A2 lock: a still valid unsaved-lock warning survives later status polls
+not ok 2 - R3-A2 lock: a still valid unsaved-lock warning survives later status polls
+  ---
+  duration_ms: 62.834037
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:124:1'
+  failureType: 'testCodeFailure'
+  error: 'warning missing after 5 polls; texts: []'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:140:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-A3 logout: save fails: the lock screen says the logout was not saved and needs checking after restart
+not ok 3 - R3-A3 logout: save fails: the lock screen says the logout was not saved and needs checking after restart
+  ---
+  duration_ms: 18.265059
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:143:1'
+  failureType: 'testCodeFailure'
+  error: 'lock screen does not say the logout was not saved; texts: ["退出未完成，请核对账户和后台任务状态。"]'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:158:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-A4 logout: the unsaved-logout warning survives later status polls
+ok 4 - R3-A4 logout: the unsaved-logout warning survives later status polls
+  ---
+  duration_ms: 66.468167
+  type: 'test'
+  ...
+# Subtest: R3-A5 a notice about account A's failed logout is not shown once the status names account B
+not ok 5 - R3-A5 a notice about account A's failed logout is not shown once the status names account B
+  ---
+  duration_ms: 24.737615
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:183:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    account B's lock screen shows: ["退出未完成，请核对账户和后台任务状态。"]
+    + actual - expected
+    
+    + [
+    +   '退出未完成，请核对账户和后台任务状态。'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: '退出未完成，请核对账户和后台任务状态。'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:200:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: R3-A6 control: lock saves: covered, no warning, no error
+ok 6 - R3-A6 control: lock saves: covered, no warning, no error
+  ---
+  duration_ms: 5.96554
+  type: 'test'
+  ...
+# Subtest: R3-A7 control: logout saves and the environment stops: covered, no notice
+ok 7 - R3-A7 control: logout saves and the environment stops: covered, no notice
+  ---
+  duration_ms: 15.059918
+  type: 'test'
+  ...
+# Subtest: R3-B1 lock saved: a status read begun before the lock that returns unlocked last does not show the workspace
+ok 8 - R3-B1 lock saved: a status read begun before the lock that returns unlocked last does not show the workspace
+  ---
+  duration_ms: 15.401449
+  type: 'test'
+  ...
+# Subtest: R3-B2 lock saved: a recovery key whose reply returns after the lock is never shown
+ok 9 - R3-B2 lock saved: a recovery key whose reply returns after the lock is never shown
+  ---
+  duration_ms: 55.940494
+  type: 'test'
+  ...
+# Subtest: R3-B1 lock save-failed: a status read begun before the lock that returns unlocked last does not show the workspace
+ok 10 - R3-B1 lock save-failed: a status read begun before the lock that returns unlocked last does not show the workspace
+  ---
+  duration_ms: 15.51459
+  type: 'test'
+  ...
+# Subtest: R3-B2 lock save-failed: a recovery key whose reply returns after the lock is never shown
+ok 11 - R3-B2 lock save-failed: a recovery key whose reply returns after the lock is never shown
+  ---
+  duration_ms: 59.72917
+  type: 'test'
+  ...
+# Subtest: R3-B1 lock offline: a status read begun before the lock that returns unlocked last does not show the workspace
+ok 12 - R3-B1 lock offline: a status read begun before the lock that returns unlocked last does not show the workspace
+  ---
+  duration_ms: 15.525529
+  type: 'test'
+  ...
+# Subtest: R3-B2 lock offline: a recovery key whose reply returns after the lock is never shown
+ok 13 - R3-B2 lock offline: a recovery key whose reply returns after the lock is never shown
+  ---
+  duration_ms: 62.207236
+  type: 'test'
+  ...
+# Subtest: R3-B3 offline during the lock: stays covered while offline; no old key or workspace after reconnecting locked
+ok 14 - R3-B3 offline during the lock: stays covered while offline; no old key or workspace after reconnecting locked
+  ---
+  duration_ms: 51.032505
+  type: 'test'
+  ...
+# Subtest: R3-B4 account switch: after A's lock, B's status arrives; A's late key and A's late status never show
+ok 15 - R3-B4 account switch: after A's lock, B's status arrives; A's late key and A's late status never show
+  ---
+  duration_ms: 26.682591
+  type: 'test'
+  ...
+# Subtest: R3-B5 suspend: an old status and an old key reply returning after the suspend do not reopen anything
+ok 16 - R3-B5 suspend: an old status and an old key reply returning after the suspend do not reopen anything
+  ---
+  duration_ms: 20.888688
+  type: 'test'
+  ...
+# Subtest: R3-B6 restart: the controller answers 423 during the lock; the old workspace and key stay hidden
+ok 17 - R3-B6 restart: the controller answers 423 during the lock; the old workspace and key stay hidden
+  ---
+  duration_ms: 33.329022
+  type: 'test'
+  ...
+# Subtest: R3-B7 lock saved: a status read begun during the lock, answered before the lock took effect and delivered last, does not show the workspace
+ok 18 - R3-B7 lock saved: a status read begun during the lock, answered before the lock took effect and delivered last, does not show the workspace
+  ---
+  duration_ms: 14.796161
+  type: 'test'
+  ...
+# Subtest: R3-B7 lock save-failed: a status read begun during the lock, answered before the lock took effect and delivered last, does not show the workspace
+ok 19 - R3-B7 lock save-failed: a status read begun during the lock, answered before the lock took effect and delivered last, does not show the workspace
+  ---
+  duration_ms: 21.010641
+  type: 'test'
+  ...
+# Subtest: R3-C1 random orders: no workspace or key during a lock, no stale or foreign key (1 seeds from 5)
+ok 20 - R3-C1 random orders: no workspace or key during a lock, no stale or foreign key (1 seeds from 5)
+  ---
+  duration_ms: 106.820667
+  type: 'test'
+  ...
+# Subtest: R3-C2 random orders: after a failed save the lock screen keeps the warning (1 seeds from 5)
+not ok 21 - R3-C2 random orders: after a failed save the lock screen keeps the warning (1 seeds from 5)
+  ---
+  duration_ms: 92.268246
+  type: 'test'
+  location: '<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:606:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    P4 seed 5, step drain 5: failed save not on the lock screen; texts []
+    rerun: R3_FIRST_SEED=5 R3_RANDOM_RUNS=1
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'fail'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/ag-reg-repro/ui/src/r3-lock-save-failure.test.mjs:612:14)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 16
+# fail 5
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 899.689823
+EXIT_C=1
+--- ENV: render harness jsdom ---
+JSDOM=NOT_CONFIGURED
+END_UTC=2026-12-16T19:48:33Z
+ELAPSED_SEC=1

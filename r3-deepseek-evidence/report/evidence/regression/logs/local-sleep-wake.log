@@ -1,0 +1,398 @@
+CATEGORY=sleep-wake-background
+COMMIT=fb19957587b2c3dddb094e9e75dcd0aacaf68740
+START_UTC=2026-12-16T19:45:43Z
+NODE=v22.19.0
+DEPS ui/node_modules=MISSING
+--- TEST: idle policy/controller/regression/view Node tests ---
+TAP version 13
+# Subtest: only a confirmed idle local window may reduce polling
+ok 1 - only a confirmed idle local window may reduce polling
+  ---
+  duration_ms: 4.381135
+  type: 'test'
+  ...
+# Subtest: either transfer source blocks reductions until all operations settle
+ok 2 - either transfer source blocks reductions until all operations settle
+  ---
+  duration_ms: 0.653385
+  type: 'test'
+  ...
+# Subtest: continuous idle reduces only the view, activity wakes it and restarts the timer
+ok 3 - continuous idle reduces only the view, activity wakes it and restarts the timer
+  ---
+  duration_ms: 9.47134
+  type: 'test'
+  ...
+# Subtest: late timers and a fresh session cannot inherit a previous idle interval
+ok 4 - late timers and a fresh session cannot inherit a previous idle interval
+  ---
+  duration_ms: 1.055665
+  type: 'test'
+  ...
+# Subtest: wake refresh, job and visible status stay responsive even with an old reduced flag
+ok 5 - wake refresh, job and visible status stay responsive even with an old reduced flag
+  ---
+  duration_ms: 0.375771
+  type: 'test'
+  ...
+# Subtest: rebuild always starts closed and an ordinary producer cannot confirm
+ok 6 - rebuild always starts closed and an ordinary producer cannot confirm
+  ---
+  duration_ms: 8.100231
+  type: 'test'
+  ...
+# Subtest: the default gap is active and cannot be silently disabled
+ok 7 - the default gap is active and cannot be silently disabled
+  ---
+  duration_ms: 5.914133
+  type: 'test'
+  ...
+# Subtest: exactly 3s is accepted, 3001ms resets even if a status read intervenes
+ok 8 - exactly 3s is accepted, 3001ms resets even if a status read intervenes
+  ---
+  duration_ms: 2.312392
+  type: 'test'
+  ...
+# Subtest: a brief request, an extra flag or an incomplete sample breaks continuity
+ok 9 - a brief request, an extra flag or an incomplete sample breaks continuity
+  ---
+  duration_ms: 8.947319
+  type: 'test'
+  ...
+# Subtest: a fresh complete final check and closed admission gate are mandatory
+ok 10 - a fresh complete final check and closed admission gate are mandatory
+  ---
+  duration_ms: 5.951364
+  type: 'test'
+  ...
+# Subtest: an unclaimed pause expires after a sampling gap
+ok 11 - an unclaimed pause expires after a sampling gap
+  ---
+  duration_ms: 1.249421
+  type: 'test'
+  ...
+# Subtest: new work before claim cancels locally and starts a new idle period
+ok 12 - new work before claim cancels locally and starts a new idle period
+  ---
+  duration_ms: 1.980699
+  type: 'test'
+  ...
+# Subtest: new work after claim waits, then requests one wake with no duplicate delivery
+ok 13 - new work after claim waits, then requests one wake with no duplicate delivery
+  ---
+  duration_ms: 1.142714
+  type: 'test'
+  ...
+# Subtest: missing action, wrong action, old session and wrong ID cannot confirm
+ok 14 - missing action, wrong action, old session and wrong ID cannot confirm
+  ---
+  duration_ms: 1.725396
+  type: 'test'
+  ...
+# Subtest: an ambiguous or cancelled dispatched command cannot silently succeed
+ok 15 - an ambiguous or cancelled dispatched command cannot silently succeed
+  ---
+  duration_ms: 6.694052
+  type: 'test'
+  ...
+# Subtest: deadline fires with no samples; late confirmation cannot resume
+ok 16 - deadline fires with no samples; late confirmation cannot resume
+  ---
+  duration_ms: 4.789921
+  type: 'test'
+  ...
+# Subtest: a timed-out resume remembers work through verification
+ok 17 - a timed-out resume remembers work through verification
+  ---
+  duration_ms: 1.007217
+  type: 'test'
+  ...
+# Subtest: stale, forged, cross-session and reused review handles cannot reopen admission
+ok 18 - stale, forged, cross-session and reused review handles cannot reopen admission
+  ---
+  duration_ms: 0.619314
+  type: 'test'
+  ...
+# Subtest: a check must confirm that earlier actions settled and report the actual queue
+ok 19 - a check must confirm that earlier actions settled and report the actual queue
+  ---
+  duration_ms: 0.337096
+  type: 'test'
+  ...
+# Subtest: late timer from an old operation cannot affect the next one
+ok 20 - late timer from an old operation cannot affect the next one
+  ---
+  duration_ms: 1.051229
+  type: 'test'
+  ...
+# Subtest: clock regression needs a new confirmation; negative time cannot reset it
+ok 21 - clock regression needs a new confirmation; negative time cannot reset it
+  ---
+  duration_ms: 0.440547
+  type: 'test'
+  ...
+# Subtest: failure to schedule a timer blocks dispatch
+ok 22 - failure to schedule a timer blocks dispatch
+  ---
+  duration_ms: 0.927666
+  type: 'test'
+  ...
+# Subtest: model rejects missing operation and ambiguous abort in a scoped instance
+ok 23 - model rejects missing operation and ambiguous abort in a scoped instance
+  ---
+  duration_ms: 0.804967
+  type: 'test'
+  ...
+# Subtest: model rejects a prior session or review number when verifying
+ok 24 - model rejects a prior session or review number when verifying
+  ---
+  duration_ms: 0.380735
+  type: 'test'
+  ...
+# Subtest: 300 consecutive recovery cycles handle work and stale confirmations after each reset
+ok 25 - 300 consecutive recovery cycles handle work and stale confirmations after each reset
+  ---
+  duration_ms: 128.234668
+  type: 'test'
+  ...
+# Subtest: default clock rejects a late reply after a real ten-second wait
+ok 26 - default clock rejects a late reply after a real ten-second wait
+  ---
+  duration_ms: 10103.498283
+  type: 'test'
+  ...
+# Subtest: idle boundary and no duplicate requests
+ok 27 - idle boundary and no duplicate requests
+  ---
+  duration_ms: 3.977991
+  type: 'test'
+  ...
+# Subtest: missing or busy fields reset the counter
+ok 28 - missing or busy fields reset the counter
+  ---
+  duration_ms: 3.199263
+  type: 'test'
+  ...
+# Subtest: activity before confirmation is remembered
+ok 29 - activity before confirmation is remembered
+  ---
+  duration_ms: 1.452502
+  type: 'test'
+  ...
+# Subtest: only a matching acknowledgement advances a pending request
+ok 30 - only a matching acknowledgement advances a pending request
+  ---
+  duration_ms: 0.443047
+  type: 'test'
+  ...
+# Subtest: an error or deadline freezes further commands
+ok 31 - an error or deadline freezes further commands
+  ---
+  duration_ms: 0.921228
+  type: 'test'
+  ...
+# Subtest: no previous idle credit after a complete cycle
+ok 32 - no previous idle credit after a complete cycle
+  ---
+  duration_ms: 0.364891
+  type: 'test'
+  ...
+# \# random streams: 300, events 1201049, pauses 539, resumes 339, ended unknown 299
+# Subtest: Q1-a two quiet samples 120 s apart are not 120 s of observed idle
+ok 33 - Q1-a two quiet samples 120 s apart are not 120 s of observed idle
+  ---
+  duration_ms: 3.893167
+  type: 'test'
+  ...
+# Subtest: Q1-b a hole longer than the max gap restarts the idle timer
+ok 34 - Q1-b a hole longer than the max gap restarts the idle timer
+  ---
+  duration_ms: 2.707521
+  type: 'test'
+  ...
+# Subtest: Q1-c [keep] one sample per second still pauses at exactly 120 s
+ok 35 - Q1-c [keep] one sample per second still pauses at exactly 120 s
+  ---
+  duration_ms: 3.034136
+  type: 'test'
+  ...
+# Subtest: Q1-d the gap guard survives saving state as JSON between steps
+ok 36 - Q1-d the gap guard survives saving state as JSON between steps
+  ---
+  duration_ms: 0.605149
+  type: 'test'
+  ...
+# Subtest: Q1-e [keep] without a max gap the old sparse behaviour is unchanged
+ok 37 - Q1-e [keep] without a max gap the old sparse behaviour is unchanged
+  ---
+  duration_ms: 0.907203
+  type: 'test'
+  ...
+# Subtest: Q1-f [keep] every activity kind or missing field interrupts the timer
+ok 38 - Q1-f [keep] every activity kind or missing field interrupts the timer
+  ---
+  duration_ms: 24.794874
+  type: 'test'
+  ...
+# Subtest: Q2-a [keep] work before the pause is confirmed survives later idle samples
+ok 39 - Q2-a [keep] work before the pause is confirmed survives later idle samples
+  ---
+  duration_ms: 0.47861
+  type: 'test'
+  ...
+# Subtest: Q2-b [keep] work while paused resumes exactly once
+ok 40 - Q2-b [keep] work while paused resumes exactly once
+  ---
+  duration_ms: 0.305746
+  type: 'test'
+  ...
+# Subtest: Q2-c a rebuilt instance can start in unknown instead of assuming active
+ok 41 - Q2-c a rebuilt instance can start in unknown instead of assuming active
+  ---
+  duration_ms: 0.560733
+  type: 'test'
+  ...
+# Subtest: Q2-d work that arrived while unknown is served after a verified paused
+ok 42 - Q2-d work that arrived while unknown is served after a verified paused
+  ---
+  duration_ms: 1.111998
+  type: 'test'
+  ...
+# Subtest: Q2-e verified active starts a fresh 120 s with no carried-over credit
+ok 43 - Q2-e verified active starts a fresh 120 s with no carried-over credit
+  ---
+  duration_ms: 0.722268
+  type: 'test'
+  ...
+# Subtest: Q3-a [keep] duplicate, late and early acks within one instance change nothing
+ok 44 - Q3-a [keep] duplicate, late and early acks within one instance change nothing
+  ---
+  duration_ms: 0.364954
+  type: 'test'
+  ...
+# Subtest: Q3-b [keep] the 10 s deadline: 9999 ms is accepted, 10000 ms is unknown
+ok 45 - Q3-b [keep] the 10 s deadline: 9999 ms is accepted, 10000 ms is unknown
+  ---
+  duration_ms: 0.2486
+  type: 'test'
+  ...
+# Subtest: Q3-c [keep] failure, timeout and clock regression stop in unknown with no retry
+ok 46 - Q3-c [keep] failure, timeout and clock regression stop in unknown with no retry
+  ---
+  duration_ms: 11.553459
+  type: 'test'
+  ...
+# Subtest: Q3-d an ack from a previous instance cannot confirm the current action
+ok 47 - Q3-d an ack from a previous instance cannot confirm the current action
+  ---
+  duration_ms: 0.766223
+  type: 'test'
+  ...
+# Subtest: Q3-e an ack for the wrong operation is ignored
+ok 48 - Q3-e an ack for the wrong operation is ignored
+  ---
+  duration_ms: 0.263658
+  type: 'test'
+  ...
+# Subtest: Q3-f a pause the executor abandoned on re-check goes back to active
+ok 49 - Q3-f a pause the executor abandoned on re-check goes back to active
+  ---
+  duration_ms: 0.605023
+  type: 'test'
+  ...
+# Subtest: Q3-g [keep] aborted is not accepted for a resume
+ok 50 - Q3-g [keep] aborted is not accepted for a resume
+  ---
+  duration_ms: 0.261707
+  type: 'test'
+  ...
+# Subtest: Q3-h verified leaves unknown even after the clock went backwards
+ok 51 - Q3-h verified leaves unknown even after the clock went backwards
+  ---
+  duration_ms: 0.169662
+  type: 'test'
+  ...
+# Subtest: Invariants hold on 300 random streams
+ok 52 - Invariants hold on 300 random streams
+  ---
+  duration_ms: 22607.838044
+  type: 'test'
+  ...
+1..52
+# tests 52
+# suites 0
+# pass 52
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 23078.187128
+EXIT_A=0
+--- TEST: QEMU harness unit test ---
+TAP version 13
+# Subtest: QMP checks IDs and consumes events interleaved with replies
+ok 1 - QMP checks IDs and consumes events interleaved with replies
+  ---
+  duration_ms: 22.474961
+  type: 'test'
+  ...
+# Subtest: reject errors, stale replies, and hung operations
+ok 2 - reject errors, stale replies, and hung operations
+  ---
+  duration_ms: 114.057436
+  type: 'test'
+  ...
+# Subtest: parse only the full guest heartbeat
+ok 3 - parse only the full guest heartbeat
+  ---
+  duration_ms: 4.19612
+  type: 'test'
+  ...
+# Subtest: reject boot replaced
+ok 4 - reject boot replaced
+  ---
+  duration_ms: 13.66918
+  type: 'test'
+  ...
+# Subtest: reject worker replaced
+ok 5 - reject worker replaced
+  ---
+  duration_ms: 1.253851
+  type: 'test'
+  ...
+# Subtest: reject sequence skipped
+ok 6 - reject sequence skipped
+  ---
+  duration_ms: 6.319777
+  type: 'test'
+  ...
+# Subtest: reject sequence repeated
+ok 7 - reject sequence repeated
+  ---
+  duration_ms: 0.843991
+  type: 'test'
+  ...
+# Subtest: reject unauthorized idle
+ok 8 - reject unauthorized idle
+  ---
+  duration_ms: 0.573349
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 703.570225
+EXIT_B=0
+--- STATIC: syntax checks ---
+QEMU_CHECK_EXIT=0
+BUILD_GUEST_CHECK_EXIT=0
+--- ENV: VM prerequisites ---
+KVM_PRESENT=no
+QEMU=MISSING
+END_UTC=2026-12-16T19:46:10Z
+ELAPSED_SEC=27

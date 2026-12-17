@@ -1,0 +1,120 @@
+TAP version 13
+# Subtest: all search results expose selectable keys across pages and batch deletion preserves unmatched cookies
+ok 1 - all search results expose selectable keys across pages and batch deletion preserves unmatched cookies
+  ---
+  duration_ms: 15.676276
+  type: 'test'
+  ...
+# Subtest: batch selection keeps exact paths and partition keys and deduplicates requested keys
+ok 2 - batch selection keeps exact paths and partition keys and deduplicates requested keys
+  ---
+  duration_ms: 1.532704
+  type: 'test'
+  ...
+# Subtest: invalid, stale, out-of-scope or opaque batches fail before deleting any selected cookies
+ok 3 - invalid, stale, out-of-scope or opaque batches fail before deleting any selected cookies
+  ---
+  duration_ms: 2.191186
+  type: 'test'
+  ...
+# Subtest: a transport failure during a batch reports partial deletion and requests a refresh
+ok 4 - a transport failure during a batch reports partial deletion and requests a refresh
+  ---
+  duration_ms: 0.576199
+  type: 'test'
+  ...
+# Subtest: site scope includes parent domain cookies and excludes host-only parent and lookalikes
+ok 5 - site scope includes parent domain cookies and excludes host-only parent and lookalikes
+  ---
+  duration_ms: 0.571499
+  type: 'test'
+  ...
+# Subtest: opaque partitions refuse site-wide and individual deletion before any mutation
+ok 6 - opaque partitions refuse site-wide and individual deletion before any mutation
+  ---
+  duration_ms: 0.407877
+  type: 'test'
+  ...
+# Subtest: stale page or authorization tabs cannot reach cookie storage
+ok 7 - stale page or authorization tabs cannot reach cookie storage
+  ---
+  duration_ms: 0.449669
+  type: 'test'
+  ...
+# Subtest: an omitted page address forwarded as empty still lists cookies
+ok 8 - an omitted page address forwarded as empty still lists cookies
+  ---
+  duration_ms: 0.284134
+  type: 'test'
+  ...
+# Subtest: vault never attaches credential observers to private or authorization tabs
+ok 9 - vault never attaches credential observers to private or authorization tabs
+  ---
+  duration_ms: 1.223051
+  type: 'test'
+  ...
+# Subtest: set adds host-only and parent-domain cookies in the tab context and never returns values
+ok 10 - set adds host-only and parent-domain cookies in the tab context and never returns values
+  ---
+  duration_ms: 2.531098
+  type: 'test'
+  ...
+# Subtest: set refuses other sites, public suffix rewrites, prefixes and invalid fields without leaving changes
+ok 11 - set refuses other sites, public suffix rewrites, prefixes and invalid fields without leaving changes
+  ---
+  duration_ms: 3.375422
+  type: 'test'
+  ...
+# Subtest: set edits a listed cookie in place or moves it, and refuses stale, duplicate or partitioned targets
+ok 12 - set edits a listed cookie in place or moves it, and refuses stale, duplicate or partitioned targets
+  ---
+  duration_ms: 1.304701
+  type: 'test'
+  ...
+# Subtest: ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate
+ok 13 - ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate
+  ---
+  duration_ms: 22.926314
+  type: 'test'
+  ...
+# Profile cookie save failed: disk full
+# Subtest: ProfileBrowser serializes concurrent opens and replays settings on reuse
+ok 14 - ProfileBrowser serializes concurrent opens and replays settings on reuse
+  ---
+  duration_ms: 5.584637
+  type: 'test'
+  ...
+# Profile download isolation failed: ENOTDIR: not a directory, mkdir '/tmp/nc-profiles-test-5n01rq/blocker/downloads/profile-11223344556677889900aabb'
+# Subtest: ProfileBrowser surfaces cookie save and wipe failures and unisolated downloads
+ok 15 - ProfileBrowser surfaces cookie save and wipe failures and unisolated downloads
+  ---
+  duration_ms: 5.941901
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: rotate/remove fail closed when context dispose and tab close both fail, then retry succeeds
+ok 16 - rotate/remove fail closed when context dispose and tab close both fail, then retry succeeds
+  ---
+  duration_ms: 6.693956
+  type: 'test'
+  ...
+# Profile download isolation failed: ENOTDIR: not a directory, mkdir '/tmp/nc-profiles-test-rFfRug/blocker/downloads/profile-a1b2c3d4e5f6a1b2c3d4e5f6'
+# Profile download isolation failed: ENOTDIR: not a directory, mkdir '/tmp/nc-profiles-test-rFfRug/blocker/downloads/profile-a1b2c3d4e5f6a1b2c3d4e5f6'
+# Profile browser open failed (stage=deny-downloads): setDownloadBehavior deny failed (simulated)
+# Subtest: download isolation failure denies downloads, and aborting startup when deny also fails
+ok 17 - download isolation failure denies downloads, and aborting startup when deny also fails
+  ---
+  duration_ms: 7.096336
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 114.148102

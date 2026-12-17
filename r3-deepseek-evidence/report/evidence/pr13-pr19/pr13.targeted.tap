@@ -1,0 +1,292 @@
+TAP version 13
+# Subtest: lock: the workspace is covered before the request is sent
+ok 1 - lock: the workspace is covered before the request is sent
+  ---
+  duration_ms: 16.831852
+  type: 'test'
+  ...
+# Subtest: lock: an old status that returns during the request does not show the workspace
+ok 2 - lock: an old status that returns during the request does not show the workspace
+  ---
+  duration_ms: 3.479426
+  type: 'test'
+  ...
+# Subtest: lock: a status read started before the request is ignored when it returns later
+ok 3 - lock: a status read started before the request is ignored when it returns later
+  ---
+  duration_ms: 4.280511
+  type: 'test'
+  ...
+# Subtest: lock: an old status, then a failed request while offline, keeps the workspace covered
+ok 4 - lock: an old status, then a failed request while offline, keeps the workspace covered
+  ---
+  duration_ms: 6.771712
+  type: 'test'
+  ...
+# Subtest: lock: an old status that returns after the request failed is ignored; the later read decides
+ok 5 - lock: an old status that returns after the request failed is ignored; the later read decides
+  ---
+  duration_ms: 5.892954
+  type: 'test'
+  ...
+# Subtest: lock: once back online the first fresh status read is applied
+ok 6 - lock: once back online the first fresh status read is applied
+  ---
+  duration_ms: 2.023691
+  type: 'test'
+  ...
+# Subtest: suspend: the workspace is covered before the request is sent
+ok 7 - suspend: the workspace is covered before the request is sent
+  ---
+  duration_ms: 3.498176
+  type: 'test'
+  ...
+# Subtest: suspend: an old status that returns during the request does not show the workspace
+ok 8 - suspend: an old status that returns during the request does not show the workspace
+  ---
+  duration_ms: 2.374599
+  type: 'test'
+  ...
+# Subtest: suspend: a status read started before the request is ignored when it returns later
+ok 9 - suspend: a status read started before the request is ignored when it returns later
+  ---
+  duration_ms: 3.28212
+  type: 'test'
+  ...
+# Subtest: suspend: an old status, then a failed request while offline, keeps the workspace covered
+ok 10 - suspend: an old status, then a failed request while offline, keeps the workspace covered
+  ---
+  duration_ms: 4.72477
+  type: 'test'
+  ...
+# Subtest: suspend: an old status that returns after the request failed is ignored; the later read decides
+ok 11 - suspend: an old status that returns after the request failed is ignored; the later read decides
+  ---
+  duration_ms: 5.138029
+  type: 'test'
+  ...
+# Subtest: suspend: once back online the first fresh status read is applied
+ok 12 - suspend: once back online the first fresh status read is applied
+  ---
+  duration_ms: 4.154879
+  type: 'test'
+  ...
+# Subtest: repeated lock clicks: no status read shows the workspace until every request has ended
+ok 13 - repeated lock clicks: no status read shows the workspace until every request has ended
+  ---
+  duration_ms: 3.000094
+  type: 'test'
+  ...
+# Subtest: only lock, suspend and logout cover the workspace
+ok 14 - only lock, suspend and logout cover the workspace
+  ---
+  duration_ms: 0.381866
+  type: 'test'
+  ...
+# Subtest: lock: a refused request leaves a translated notice on the lock screen
+ok 15 - lock: a refused request leaves a translated notice on the lock screen
+  ---
+  duration_ms: 3.735533
+  type: 'test'
+  ...
+# Subtest: lock: a request that fails while offline leaves the notice on the lock screen
+ok 16 - lock: a request that fails while offline leaves the notice on the lock screen
+  ---
+  duration_ms: 4.422751
+  type: 'test'
+  ...
+# Subtest: lock: a failed request that left the account open tells the user in the workspace
+ok 17 - lock: a failed request that left the account open tells the user in the workspace
+  ---
+  duration_ms: 2.86108
+  type: 'test'
+  ...
+# Subtest: lock: the cover asks for the account's own sign-in and shows only what a locked status shows
+ok 18 - lock: the cover asks for the account's own sign-in and shows only what a locked status shows
+  ---
+  duration_ms: 1.019452
+  type: 'test'
+  ...
+# Subtest: suspend: a refused request leaves a translated notice on the lock screen
+ok 19 - suspend: a refused request leaves a translated notice on the lock screen
+  ---
+  duration_ms: 2.676773
+  type: 'test'
+  ...
+# Subtest: suspend: a request that fails while offline leaves the notice on the lock screen
+ok 20 - suspend: a request that fails while offline leaves the notice on the lock screen
+  ---
+  duration_ms: 3.448479
+  type: 'test'
+  ...
+# Subtest: suspend: a failed request that left the account open tells the user in the workspace
+ok 21 - suspend: a failed request that left the account open tells the user in the workspace
+  ---
+  duration_ms: 2.853616
+  type: 'test'
+  ...
+# Subtest: suspend: the cover asks for the account's own sign-in and shows only what a locked status shows
+ok 22 - suspend: the cover asks for the account's own sign-in and shows only what a locked status shows
+  ---
+  duration_ms: 0.851293
+  type: 'test'
+  ...
+# Subtest: a lock that succeeds after an earlier one failed clears the failure notice
+ok 23 - a lock that succeeds after an earlier one failed clears the failure notice
+  ---
+  duration_ms: 3.620204
+  type: 'test'
+  ...
+# Subtest: logout: a failed request that left the account open tells the user in the workspace
+ok 24 - logout: a failed request that left the account open tells the user in the workspace
+  ---
+  duration_ms: 1.858203
+  type: 'test'
+  ...
+# Subtest: logout: a failed request keeps its notice on the lock screen while the account stays locked
+ok 25 - logout: a failed request keeps its notice on the lock screen while the account stays locked
+  ---
+  duration_ms: 2.459686
+  type: 'test'
+  ...
+# Subtest: a 423 shows only what a locked status shows until a status read decides
+ok 26 - a 423 shows only what a locked status shows until a status read decides
+  ---
+  duration_ms: 2.318858
+  type: 'test'
+  ...
+# Subtest: the lock and logout notices are translated in every catalog
+ok 27 - the lock and logout notices are translated in every catalog
+  ---
+  duration_ms: 152.44369
+  type: 'test'
+  ...
+# Subtest: lock: A's recovery key that returns after the lock completed is not shown
+ok 28 - lock: A's recovery key that returns after the lock completed is not shown
+  ---
+  duration_ms: 23.65603
+  type: 'test'
+  ...
+# Subtest: suspend: A's recovery key that returns after the suspend completed is not shown
+ok 29 - suspend: A's recovery key that returns after the suspend completed is not shown
+  ---
+  duration_ms: 7.619303
+  type: 'test'
+  ...
+# Subtest: logout: A's recovery key that returns after the logout completed is not shown
+ok 30 - logout: A's recovery key that returns after the logout completed is not shown
+  ---
+  duration_ms: 8.261651
+  type: 'test'
+  ...
+# Subtest: lock: A's recovery key that returns while the lock request is still pending is not shown
+ok 31 - lock: A's recovery key that returns while the lock request is still pending is not shown
+  ---
+  duration_ms: 6.631316
+  type: 'test'
+  ...
+# Subtest: switch: A's recovery key that returns after the status shows account B is not shown
+ok 32 - switch: A's recovery key that returns after the status shows account B is not shown
+  ---
+  duration_ms: 5.709648
+  type: 'test'
+  ...
+# Subtest: switch: a stale reply that names the current account is still not trusted
+ok 33 - switch: a stale reply that names the current account is still not trusted
+  ---
+  duration_ms: 5.509425
+  type: 'test'
+  ...
+# Subtest: switch: when the server changed account before the client noticed, the check read stops the key
+ok 34 - switch: when the server changed account before the client noticed, the check read stops the key
+  ---
+  duration_ms: 5.840263
+  type: 'test'
+  ...
+# Subtest: a 423 from another request locks A: the late key is not shown
+ok 35 - a 423 from another request locks A: the late key is not shown
+  ---
+  duration_ms: 10.031596
+  type: 'test'
+  ...
+# Subtest: the session ends (401): the late key is not shown
+ok 36 - the session ends (401): the late key is not shown
+  ---
+  duration_ms: 5.05303
+  type: 'test'
+  ...
+# Subtest: offline lock, then reconnect showing A locked: the late key stays hidden
+ok 37 - offline lock, then reconnect showing A locked: the late key stays hidden
+  ---
+  duration_ms: 10.912335
+  type: 'test'
+  ...
+# Subtest: offline lock, then reconnect showing the lock did not take effect: the late key stays hidden
+ok 38 - offline lock, then reconnect showing the lock did not take effect: the late key stays hidden
+  ---
+  duration_ms: 9.564883
+  type: 'test'
+  ...
+# Subtest: normal generate: the key page shows once, with a status read that started after the reply
+ok 39 - normal generate: the key page shows once, with a status read that started after the reply
+  ---
+  duration_ms: 4.360346
+  type: 'test'
+  ...
+# Subtest: normal generate: a background read started before the reply does not swallow the key
+ok 40 - normal generate: a background read started before the reply does not swallow the key
+  ---
+  duration_ms: 8.014285
+  type: 'test'
+  ...
+# Subtest: normal generate: a check read that fails offline keeps the key until a later read confirms it
+ok 41 - normal generate: a check read that fails offline keeps the key until a later read confirms it
+  ---
+  duration_ms: 3.250939
+  type: 'test'
+  ...
+# Subtest: legitimate reset on the lock screen shows the new key while A stays locked
+ok 42 - legitimate reset on the lock screen shows the new key while A stays locked
+  ---
+  duration_ms: 5.811624
+  type: 'test'
+  ...
+# Subtest: legitimate create shows the first key
+ok 43 - legitimate create shows the first key
+  ---
+  duration_ms: 5.862168
+  type: 'test'
+  ...
+# Subtest: a stale reset tells A to sign in with the new password, without the key
+ok 44 - a stale reset tells A to sign in with the new password, without the key
+  ---
+  duration_ms: 5.739526
+  type: 'test'
+  ...
+# Subtest: locking while the key page is open hides it in the same step
+ok 45 - locking while the key page is open hides it in the same step
+  ---
+  duration_ms: 5.835229
+  type: 'test'
+  ...
+# Subtest: A's notice clears after A generates a key again
+ok 46 - A's notice clears after A generates a key again
+  ---
+  duration_ms: 12.365582
+  type: 'test'
+  ...
+# Subtest: the stale-key notices are translated in every catalog
+ok 47 - the stale-key notices are translated in every catalog
+  ---
+  duration_ms: 143.181366
+  type: 'test'
+  ...
+1..47
+# tests 47
+# suites 0
+# pass 47
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 493.099478

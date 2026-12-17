@@ -1,0 +1,17 @@
+=== RUN   TestR3RelayDroppedDuringRestoreComesBack
+    r3_relay_restore_unix_test.go:319: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live_after_25s":{"account":true,"browser-1":true,"browser-2":true},"relays_started":[{"n":1,"namespace":"account","node":"X"},{"n":2,"namespace":"browser-1","node":"Y"},{"n":3,"namespace":"browser-2","node":"Z"},{"n":4,"namespace":"account","node":"X"},{"n":5,"namespace":"browser-2","node":"Z"},{"n":6,"namespace":"browser-1","node":"Y"}],"test":"TestR3RelayDroppedDuringRestoreComesBack"}
+--- PASS: TestR3RelayDroppedDuringRestoreComesBack (2.93s)
+=== RUN   TestR3RelayDroppedDuringRestoreComesBack
+    r3_relay_restore_unix_test.go:319: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live_after_25s":{"account":true,"browser-1":true,"browser-2":true},"relays_started":[{"n":1,"namespace":"account","node":"X"},{"n":2,"namespace":"browser-1","node":"Y"},{"n":3,"namespace":"browser-2","node":"Z"},{"n":4,"namespace":"account","node":"X"},{"n":5,"namespace":"browser-2","node":"Z"},{"n":6,"namespace":"browser-1","node":"Y"}],"test":"TestR3RelayDroppedDuringRestoreComesBack"}
+--- PASS: TestR3RelayDroppedDuringRestoreComesBack (2.94s)
+=== RUN   TestR3RelayDroppedDuringRestoreComesBack
+    r3_relay_restore_unix_test.go:319: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live_after_25s":{"account":true,"browser-1":true,"browser-2":true},"relays_started":[{"n":1,"namespace":"account","node":"X"},{"n":2,"namespace":"browser-1","node":"Y"},{"n":3,"namespace":"browser-2","node":"Z"},{"n":4,"namespace":"account","node":"X"},{"n":5,"namespace":"browser-2","node":"Z"},{"n":6,"namespace":"browser-1","node":"Y"}],"test":"TestR3RelayDroppedDuringRestoreComesBack"}
+--- PASS: TestR3RelayDroppedDuringRestoreComesBack (2.93s)
+=== RUN   TestR3RelayDroppedDuringRestoreComesBack
+    r3_relay_restore_unix_test.go:319: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live_after_25s":{"account":true,"browser-1":true,"browser-2":true},"relays_started":[{"n":1,"namespace":"account","node":"X"},{"n":2,"namespace":"browser-1","node":"Y"},{"n":3,"namespace":"browser-2","node":"Z"},{"n":4,"namespace":"account","node":"X"},{"n":5,"namespace":"browser-2","node":"Z"},{"n":6,"namespace":"browser-1","node":"Y"}],"test":"TestR3RelayDroppedDuringRestoreComesBack"}
+--- PASS: TestR3RelayDroppedDuringRestoreComesBack (2.94s)
+=== RUN   TestR3RelayDroppedDuringRestoreComesBack
+    r3_relay_restore_unix_test.go:319: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live_after_25s":{"account":true,"browser-1":true,"browser-2":true},"relays_started":[{"n":1,"namespace":"account","node":"X"},{"n":2,"namespace":"browser-1","node":"Y"},{"n":3,"namespace":"browser-2","node":"Z"},{"n":4,"namespace":"account","node":"X"},{"n":5,"namespace":"browser-2","node":"Z"},{"n":6,"namespace":"browser-1","node":"Y"}],"test":"TestR3RelayDroppedDuringRestoreComesBack"}
+--- PASS: TestR3RelayDroppedDuringRestoreComesBack (2.99s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	14.760s

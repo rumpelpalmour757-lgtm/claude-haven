@@ -1,0 +1,45 @@
+=== RUN   TestAccountEnvironmentABOnlyPrivateIsolationAndExplicitShare
+--- PASS: TestAccountEnvironmentABOnlyPrivateIsolationAndExplicitShare (0.88s)
+=== RUN   TestAccountConfineHelperIsEmbeddedWhole
+--- PASS: TestAccountConfineHelperIsEmbeddedWhole (0.00s)
+=== RUN   TestSharedNetworkAccountCommandIsConfined
+--- PASS: TestSharedNetworkAccountCommandIsConfined (0.02s)
+=== RUN   TestRoutedAccountCommandIsConfined
+--- PASS: TestRoutedAccountCommandIsConfined (0.01s)
+=== RUN   TestDesktopIsolationRefusesWhatItCannotName
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+--- PASS: TestDesktopIsolationRefusesWhatItCannotName (0.03s)
+=== RUN   TestAccountDesktopLauncherAppliesTheIsolation
+--- PASS: TestAccountDesktopLauncherAppliesTheIsolation (0.06s)
+=== RUN   TestApplicationLauncherAppliesTheIsolation
+--- PASS: TestApplicationLauncherAppliesTheIsolation (0.00s)
+=== RUN   TestDefaultDesktopDropInCarriesTheIsolation
+--- PASS: TestDefaultDesktopDropInCarriesTheIsolation (0.03s)
+=== RUN   TestAccountNamespaceMasksServicesOutsideTheNamespace
+--- PASS: TestAccountNamespaceMasksServicesOutsideTheNamespace (0.00s)
+=== RUN   TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation
+=== RUN   TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/working_candidate_bootstrap_DNS_recovers_when_active_proxy_fails_and_reloads_running_core
+=== RUN   TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/unreachable_candidate_and_disallowed_country_reject_save_without_disturbing_active_gate_or_location
+=== RUN   TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/unreachable_candidate_and_disallowed_country_reject_save_without_disturbing_active_gate_or_location/unreachable_candidate
+=== RUN   TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/unreachable_candidate_and_disallowed_country_reject_save_without_disturbing_active_gate_or_location/disallowed_mainland_exit
+=== RUN   TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/settings_probe_uses_candidate_bootstrap_DNS_and_ordinary_save_skips_preflight_core
+--- PASS: TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation (0.41s)
+    --- PASS: TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/working_candidate_bootstrap_DNS_recovers_when_active_proxy_fails_and_reloads_running_core (0.16s)
+    --- PASS: TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/unreachable_candidate_and_disallowed_country_reject_save_without_disturbing_active_gate_or_location (0.16s)
+        --- PASS: TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/unreachable_candidate_and_disallowed_country_reject_save_without_disturbing_active_gate_or_location/unreachable_candidate (0.07s)
+        --- PASS: TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/unreachable_candidate_and_disallowed_country_reject_save_without_disturbing_active_gate_or_location/disallowed_mainland_exit (0.09s)
+    --- PASS: TestBootstrapDNSReplacementPreflightsCandidateCoreAndPreservesIsolation/settings_probe_uses_candidate_bootstrap_DNS_and_ordinary_save_skips_preflight_core (0.09s)
+=== RUN   TestPluginViewFilesAreServedConfined
+--- PASS: TestPluginViewFilesAreServedConfined (0.00s)
+=== RUN   TestLiveProjectTransportConfinesReadsAndAllowsGitWrites
+--- PASS: TestLiveProjectTransportConfinesReadsAndAllowsGitWrites (0.01s)
+=== RUN   TestSSHIsolationOverridesLocalClientSettings
+--- PASS: TestSSHIsolationOverridesLocalClientSettings (0.03s)
+=== RUN   TestVaultAPIReauthenticationAndIsolation
+--- PASS: TestVaultAPIReauthenticationAndIsolation (0.43s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	1.955s

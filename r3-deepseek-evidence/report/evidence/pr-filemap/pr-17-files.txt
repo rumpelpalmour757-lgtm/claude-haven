@@ -1,0 +1,4 @@
+.github/workflows/ci.yml
+.github/workflows/macos-intel-build.yml
+docs/intel-macos-development.md
+scripts/intel-ci-dependencies.test.mjs

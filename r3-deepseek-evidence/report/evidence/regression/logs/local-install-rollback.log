@@ -1,0 +1,48 @@
+CATEGORY=dual-user-install-rollback
+COMMIT=cbaf8ed37b6cc54ee79636041e4f17e0e12e7f71
+START_UTC=2026-12-16T19:45:43Z
+GO=go version go1.26.10 linux/amd64
+--- TEST: updater Go unit tests ---
+=== RUN   TestUpdateHandoffWaitsForSlowStop
+=== RUN   TestUpdateHandoffWaitsForSlowStop/Lima_stop_finishes_after_the_old_updater_deadline
+=== RUN   TestUpdateHandoffWaitsForSlowStop/stop_never_completes_within_the_update_deadline
+--- PASS: TestUpdateHandoffWaitsForSlowStop (0.07s)
+    --- PASS: TestUpdateHandoffWaitsForSlowStop/Lima_stop_finishes_after_the_old_updater_deadline (0.04s)
+    --- PASS: TestUpdateHandoffWaitsForSlowStop/stop_never_completes_within_the_update_deadline (0.04s)
+=== RUN   TestUpdaterTrustedStop
+=== RUN   TestUpdaterTrustedStop/trusted_unlocked
+=== RUN   TestUpdaterTrustedStop/changed_stop_job
+=== RUN   TestUpdaterTrustedStop/switch_to_remote_after_context
+=== RUN   TestUpdaterTrustedStop/password_unlocked
+=== RUN   TestUpdaterTrustedStop/locked
+=== RUN   TestUpdaterTrustedStop/different_profile
+=== RUN   TestUpdaterTrustedStop/stale_generation_proof
+=== RUN   TestUpdaterTrustedStop/gateway
+=== RUN   TestUpdaterTrustedStop/client_only
+=== RUN   TestUpdaterTrustedStop/legacy
+=== RUN   TestUpdaterTrustedStop/bad_ticket
+=== RUN   TestUpdaterTrustedStop/expired_ticket
+--- PASS: TestUpdaterTrustedStop (3.08s)
+    --- PASS: TestUpdaterTrustedStop/trusted_unlocked (0.32s)
+    --- PASS: TestUpdaterTrustedStop/changed_stop_job (0.36s)
+    --- PASS: TestUpdaterTrustedStop/switch_to_remote_after_context (1.32s)
+    --- PASS: TestUpdaterTrustedStop/password_unlocked (0.77s)
+    --- PASS: TestUpdaterTrustedStop/locked (0.04s)
+    --- PASS: TestUpdaterTrustedStop/different_profile (0.04s)
+    --- PASS: TestUpdaterTrustedStop/stale_generation_proof (0.04s)
+    --- PASS: TestUpdaterTrustedStop/gateway (0.04s)
+    --- PASS: TestUpdaterTrustedStop/client_only (0.04s)
+    --- PASS: TestUpdaterTrustedStop/legacy (0.03s)
+    --- PASS: TestUpdaterTrustedStop/bad_ticket (0.04s)
+    --- PASS: TestUpdaterTrustedStop/expired_ticket (0.04s)
+=== RUN   TestUpdaterProofWithoutSession
+--- PASS: TestUpdaterProofWithoutSession (0.02s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	3.266s
+EXIT_A=0
+--- ENV: Windows installer prerequisites ---
+OS=Linux
+POWERSHELL=MISSING
+INSTALLER_ARTIFACT=MISSING
+END_UTC=2026-12-16T19:46:54Z
+ELAPSED_SEC=71

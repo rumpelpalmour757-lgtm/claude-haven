@@ -1,0 +1,12 @@
+base_sha=8c552b1a10fd3d20bd894a5322255b8cd3133def
+base_parent=83ea4591e7670797c6d640bb1340385e574db291
+base_subject=Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+pr13_sha=7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f
+pr13_parent=4f0b30851886987a0e0de0346d8838d6391f8819
+pr13_subject=Cover a locked account the way the controller shows it
+pr19_sha=0a9f2a3d609cd27f724a75d500eb4ce5c84e4707
+pr19_parent=7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f
+pr19_subject=fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+stack_parent_match=true
+merge_base_base_pr13=8c552b1a10fd3d20bd894a5322255b8cd3133def
+merge_base_base_pr19=8c552b1a10fd3d20bd894a5322255b8cd3133def

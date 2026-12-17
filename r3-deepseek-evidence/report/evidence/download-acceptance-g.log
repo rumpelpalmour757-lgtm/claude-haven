@@ -1,0 +1,101 @@
+TAP version 13
+# R3DOWNLOAD {"test":"A cancels while B completes: ownership and checksums survive, swapped","order":"A-cancels-B-completes","leftovers":["/tmp/r3-download-a-moFWXr/downloads/guid-A"]}
+# Subtest: A cancels while B completes: ownership and checksums survive, swapped
+    # Subtest: A-cancels-B-completes
+    not ok 1 - A-cancels-B-completes
+      ---
+      duration_ms: 28.696633
+      type: 'test'
+      location: '<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:146:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        cancelled profile's staged file was left behind
+        
+        1 !== 0
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 0
+      actual: 1
+      operator: 'strictEqual'
+      stack: |-
+        scenario (file://<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:139:12)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async TestContext.<anonymous> (file://<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:146:3)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+# R3DOWNLOAD {"test":"A cancels while B completes: ownership and checksums survive, swapped","order":"B-cancels-A-completes","leftovers":["/tmp/r3-download-a-DEko0h/downloads/guid-B"]}
+    # Subtest: B-cancels-A-completes
+    not ok 2 - B-cancels-A-completes
+      ---
+      duration_ms: 13.374476
+      type: 'test'
+      location: '<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:147:11'
+      failureType: 'testCodeFailure'
+      error: |-
+        cancelled profile's staged file was left behind
+        
+        1 !== 0
+        
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 0
+      actual: 1
+      operator: 'strictEqual'
+      stack: |-
+        scenario (file://<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:139:12)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async TestContext.<anonymous> (file://<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:147:3)
+        async Test.run (node:internal/test_runner/test:1054:7)
+        async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+      ...
+    1..2
+not ok 1 - A cancels while B completes: ownership and checksums survive, swapped
+  ---
+  duration_ms: 44.288588
+  type: 'test'
+  location: '<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:145:1'
+  failureType: 'subtestsFailed'
+  error: '2 subtests failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# R3DOWNLOAD {"test":"download-failure","reported":"resolved"}
+# Subtest: download setup failure is never reported as success
+not ok 2 - download setup failure is never reported as success
+  ---
+  duration_ms: 4.986592
+  type: 'test'
+  location: '<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:150:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    download setup failed but open() reported success without an explicit unisolated/denied marker
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://<wsl-home>/r3/g/internal/cage/r3-download-acceptance.test.mjs:165:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# R3DOWNLOAD {"test":"reuse","first":"target-2","second":"target-2","reused":true,"live":1}
+# Subtest: reusing a profile window selects its last tab and creates no new one
+ok 3 - reusing a profile window selects its last tab and creates no new one
+  ---
+  duration_ms: 3.474952
+  type: 'test'
+  ...
+1..3
+# tests 5
+# suites 0
+# pass 1
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 133.173611

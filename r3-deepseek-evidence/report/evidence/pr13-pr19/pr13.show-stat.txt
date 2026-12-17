@@ -1,0 +1,4 @@
+7ed593c Cover a locked account the way the controller shows it
+ ui/src/account-lock.mjs      | 23 ++++++++++++++--
+ ui/src/account-lock.test.mjs | 63 +++++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 81 insertions(+), 5 deletions(-)

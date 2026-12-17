@@ -1,0 +1,218 @@
+CATEGORY=account-isolation
+COMMIT=2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df
+START_UTC=2026-12-16T19:45:43Z
+GO=go version go1.26.10 linux/amd64
+UID=1000
+--- TEST: account confinement + isolation Go tests ---
+=== RUN   TestSharedNetworkAccountCommandIsConfined
+--- PASS: TestSharedNetworkAccountCommandIsConfined (1.16s)
+=== RUN   TestRoutedAccountCommandIsConfined
+--- PASS: TestRoutedAccountCommandIsConfined (0.53s)
+=== RUN   TestAccountDesktopKeepsOnlyItsOwnAccount
+--- PASS: TestAccountDesktopKeepsOnlyItsOwnAccount (0.04s)
+=== RUN   TestAccountDesktopPreparationMakesWhatItCovers
+--- PASS: TestAccountDesktopPreparationMakesWhatItCovers (0.07s)
+=== RUN   TestDefaultDesktopKeepsTheAccountItIsBoundTo
+--- PASS: TestDefaultDesktopKeepsTheAccountItIsBoundTo (0.05s)
+=== RUN   TestDesktopWithoutAccountKeepsOnlyTheSharedOpener
+--- PASS: TestDesktopWithoutAccountKeepsOnlyTheSharedOpener (0.04s)
+=== RUN   TestApplicationDesktopKeepsNoAccount
+--- PASS: TestApplicationDesktopKeepsNoAccount (0.04s)
+=== RUN   TestDesktopIsolationRefusesWhatItCannotName
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+    account_isolation_test.go:254: stderr: 
+--- PASS: TestDesktopIsolationRefusesWhatItCannotName (0.06s)
+=== RUN   TestFormerDataNameIsCoveredOnce
+--- PASS: TestFormerDataNameIsCoveredOnce (0.03s)
+=== RUN   TestAccountOpenerFolderIsMadeForTheAccountsGroup
+    account_isolation_test.go:289: stderr: 
+    account_isolation_test.go:326: stderr: 
+--- PASS: TestAccountOpenerFolderIsMadeForTheAccountsGroup (0.07s)
+=== RUN   TestAccountDesktopLauncherAppliesTheIsolation
+--- PASS: TestAccountDesktopLauncherAppliesTheIsolation (1.44s)
+=== RUN   TestApplicationLauncherAppliesTheIsolation
+--- PASS: TestApplicationLauncherAppliesTheIsolation (0.00s)
+=== RUN   TestDefaultDesktopDropInCarriesTheIsolation
+--- PASS: TestDefaultDesktopDropInCarriesTheIsolation (0.07s)
+=== RUN   TestWrapOfflineAccountNamespacePaths
+=== RUN   TestWrapOfflineAccountNamespacePaths/privileged_sudo_unshare_-nm_drops_privileges_and_runs_payload_once
+=== RUN   TestWrapOfflineAccountNamespacePaths/non-root_EPERM_falls_back_to_unshare_-Urnm_without_setpriv
+=== RUN   TestWrapOfflineAccountNamespacePaths/rewritten_unshare_shim_failing_setpriv_falls_back_cleanly_to_unshare_-Urnm
+=== RUN   TestWrapOfflineAccountNamespacePaths/root_guest_uses_unshare_-nm_directly_without_sudo_or_setpriv
+=== RUN   TestWrapOfflineAccountNamespacePaths/fails_closed_when_neither_unshare_-nm_nor_unshare_-Urnm_is_permitted
+--- PASS: TestWrapOfflineAccountNamespacePaths (0.11s)
+    --- PASS: TestWrapOfflineAccountNamespacePaths/privileged_sudo_unshare_-nm_drops_privileges_and_runs_payload_once (0.03s)
+    --- PASS: TestWrapOfflineAccountNamespacePaths/non-root_EPERM_falls_back_to_unshare_-Urnm_without_setpriv (0.02s)
+    --- PASS: TestWrapOfflineAccountNamespacePaths/rewritten_unshare_shim_failing_setpriv_falls_back_cleanly_to_unshare_-Urnm (0.02s)
+    --- PASS: TestWrapOfflineAccountNamespacePaths/root_guest_uses_unshare_-nm_directly_without_sudo_or_setpriv (0.02s)
+    --- PASS: TestWrapOfflineAccountNamespacePaths/fails_closed_when_neither_unshare_-nm_nor_unshare_-Urnm_is_permitted (0.01s)
+=== RUN   TestClassifyAccountProbeError
+=== RUN   TestClassifyAccountProbeError/unshare_EPERM
+=== RUN   TestClassifyAccountProbeError/sudo_password_required
+=== RUN   TestClassifyAccountProbeError/setpriv_EINVAL
+=== RUN   TestClassifyAccountProbeError/claude_CLI_being_installed
+=== RUN   TestClassifyAccountProbeError/claude_CLI_missing
+=== RUN   TestClassifyAccountProbeError/subscription_status_invalid
+=== RUN   TestClassifyAccountProbeError/deadline_exceeded
+=== RUN   TestClassifyAccountProbeError/installed_account_helper_failed_during_launch
+=== RUN   TestClassifyAccountProbeError/guest_helper_missing
+=== RUN   TestClassifyAccountProbeError/ssh_unreachable
+--- PASS: TestClassifyAccountProbeError (0.01s)
+    --- PASS: TestClassifyAccountProbeError/unshare_EPERM (0.00s)
+    --- PASS: TestClassifyAccountProbeError/sudo_password_required (0.00s)
+    --- PASS: TestClassifyAccountProbeError/setpriv_EINVAL (0.00s)
+    --- PASS: TestClassifyAccountProbeError/claude_CLI_being_installed (0.00s)
+    --- PASS: TestClassifyAccountProbeError/claude_CLI_missing (0.00s)
+    --- PASS: TestClassifyAccountProbeError/subscription_status_invalid (0.00s)
+    --- PASS: TestClassifyAccountProbeError/deadline_exceeded (0.00s)
+    --- PASS: TestClassifyAccountProbeError/installed_account_helper_failed_during_launch (0.00s)
+    --- PASS: TestClassifyAccountProbeError/guest_helper_missing (0.00s)
+    --- PASS: TestClassifyAccountProbeError/ssh_unreachable (0.00s)
+=== RUN   TestAccountProbeErrorsPreserveClassifiedReason
+--- PASS: TestAccountProbeErrorsPreserveClassifiedReason (0.02s)
+=== RUN   TestR3CrossModuleDetectors
+=== RUN   TestR3CrossModuleDetectors/clean_world_has_no_findings
+=== RUN   TestR3CrossModuleDetectors/other_environment's_account_in_the_list
+=== RUN   TestR3CrossModuleDetectors/other_environment's_account_written_into_the_file
+=== RUN   TestR3CrossModuleDetectors/pinned_owner_rewritten
+=== RUN   TestR3CrossModuleDetectors/task_bound_to_the_other_environment's_account
+=== RUN   TestR3CrossModuleDetectors/terminal_running_on_the_other_environment's_account
+=== RUN   TestR3CrossModuleDetectors/step_changes_the_other_environment
+=== RUN   TestR3CrossModuleDetectors/step_changes_the_other_environment's_terminal
+=== RUN   TestR3CrossModuleDetectors/foreign_login_left_running_after_a_fresh_check
+=== RUN   TestR3CrossModuleDetectors/own_login_from_this_terminal_stopped_after_reconnect
+--- PASS: TestR3CrossModuleDetectors (1.58s)
+    --- PASS: TestR3CrossModuleDetectors/clean_world_has_no_findings (0.15s)
+    --- PASS: TestR3CrossModuleDetectors/other_environment's_account_in_the_list (0.12s)
+    --- PASS: TestR3CrossModuleDetectors/other_environment's_account_written_into_the_file (0.13s)
+    --- PASS: TestR3CrossModuleDetectors/pinned_owner_rewritten (0.14s)
+    --- PASS: TestR3CrossModuleDetectors/task_bound_to_the_other_environment's_account (0.14s)
+    --- PASS: TestR3CrossModuleDetectors/terminal_running_on_the_other_environment's_account (0.18s)
+    --- PASS: TestR3CrossModuleDetectors/step_changes_the_other_environment (0.18s)
+    --- PASS: TestR3CrossModuleDetectors/step_changes_the_other_environment's_terminal (0.22s)
+    --- PASS: TestR3CrossModuleDetectors/foreign_login_left_running_after_a_fresh_check (0.17s)
+    --- PASS: TestR3CrossModuleDetectors/own_login_from_this_terminal_stopped_after_reconnect (0.17s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	5.403s
+EXIT_A=0
+--- TEST: cross-module property (X runs=50) ---
+=== RUN   TestR3CrossModuleProperty
+=== RUN   TestR3CrossModuleProperty/20261800
+=== RUN   TestR3CrossModuleProperty/20261801
+=== RUN   TestR3CrossModuleProperty/20261802
+=== RUN   TestR3CrossModuleProperty/20261803
+=== RUN   TestR3CrossModuleProperty/20261804
+=== RUN   TestR3CrossModuleProperty/20261805
+=== RUN   TestR3CrossModuleProperty/20261806
+=== RUN   TestR3CrossModuleProperty/20261807
+=== RUN   TestR3CrossModuleProperty/20261808
+=== RUN   TestR3CrossModuleProperty/20261809
+=== RUN   TestR3CrossModuleProperty/20261810
+=== RUN   TestR3CrossModuleProperty/20261811
+=== RUN   TestR3CrossModuleProperty/20261812
+=== RUN   TestR3CrossModuleProperty/20261813
+=== RUN   TestR3CrossModuleProperty/20261814
+=== RUN   TestR3CrossModuleProperty/20261815
+=== RUN   TestR3CrossModuleProperty/20261816
+=== RUN   TestR3CrossModuleProperty/20261817
+=== RUN   TestR3CrossModuleProperty/20261818
+=== RUN   TestR3CrossModuleProperty/20261819
+=== RUN   TestR3CrossModuleProperty/20261820
+=== RUN   TestR3CrossModuleProperty/20261821
+=== RUN   TestR3CrossModuleProperty/20261822
+=== RUN   TestR3CrossModuleProperty/20261823
+=== RUN   TestR3CrossModuleProperty/20261824
+=== RUN   TestR3CrossModuleProperty/20261825
+=== RUN   TestR3CrossModuleProperty/20261826
+=== RUN   TestR3CrossModuleProperty/20261827
+=== RUN   TestR3CrossModuleProperty/20261828
+=== RUN   TestR3CrossModuleProperty/20261829
+=== RUN   TestR3CrossModuleProperty/20261830
+=== RUN   TestR3CrossModuleProperty/20261831
+=== RUN   TestR3CrossModuleProperty/20261832
+=== RUN   TestR3CrossModuleProperty/20261833
+=== RUN   TestR3CrossModuleProperty/20261834
+=== RUN   TestR3CrossModuleProperty/20261835
+=== RUN   TestR3CrossModuleProperty/20261836
+=== RUN   TestR3CrossModuleProperty/20261837
+=== RUN   TestR3CrossModuleProperty/20261838
+=== RUN   TestR3CrossModuleProperty/20261839
+=== RUN   TestR3CrossModuleProperty/20261840
+=== RUN   TestR3CrossModuleProperty/20261841
+=== RUN   TestR3CrossModuleProperty/20261842
+=== RUN   TestR3CrossModuleProperty/20261843
+=== RUN   TestR3CrossModuleProperty/20261844
+=== RUN   TestR3CrossModuleProperty/20261845
+=== RUN   TestR3CrossModuleProperty/20261846
+=== RUN   TestR3CrossModuleProperty/20261847
+=== RUN   TestR3CrossModuleProperty/20261848
+=== RUN   TestR3CrossModuleProperty/20261849
+=== NAME  TestR3CrossModuleProperty
+    r3_cross_module_property_test.go:1214: cross-module property: 50 seeds from 20261800, 40 steps each, version ""
+    r3_cross_module_property_test.go:1219: SUMMARY class=no-identity-launch seeds=1 first=[20261841] example=seed 20261841 step 27 env A: A 没有账号，登录目录是 C，新任务不带身份校验启动（默认登录检查：此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境）
+    r3_cross_module_property_test.go:1221: 新任务未校验身份就启动：1 个种子（例：seed 20261841 step 27 env A: A 没有账号，登录目录是 C，新任务不带身份校验启动（默认登录检查：此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境））
+    r3_cross_module_property_test.go:1219: SUMMARY class=stale-result seeds=1 first=[20261838] example=seed 20261838 step 41 env B: #7：B 已重新登录本人账号，旧检查返回后账号列表变为 "changed"
+    r3_cross_module_property_test.go:1221: 旧检查结果覆盖新状态：1 个种子（例：seed 20261838 step 41 env B: #7：B 已重新登录本人账号，旧检查返回后账号列表变为 "changed"）
+    r3_cross_module_property_test.go:1219: SUMMARY class=note seeds=1 first=[20261823] example=seed 20261823 step 6 env A: x-A-terminal-2 尚未确认账号，环境里另一处登录了本人账号后被保守停止（这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。）
+--- FAIL: TestR3CrossModuleProperty (7.77s)
+    --- PASS: TestR3CrossModuleProperty/20261800 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261801 (0.30s)
+    --- PASS: TestR3CrossModuleProperty/20261802 (0.13s)
+    --- PASS: TestR3CrossModuleProperty/20261803 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261804 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261805 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261806 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261807 (0.13s)
+    --- PASS: TestR3CrossModuleProperty/20261808 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261809 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261810 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261811 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261812 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261813 (0.13s)
+    --- PASS: TestR3CrossModuleProperty/20261814 (0.15s)
+    --- PASS: TestR3CrossModuleProperty/20261815 (0.18s)
+    --- PASS: TestR3CrossModuleProperty/20261816 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261817 (0.17s)
+    --- PASS: TestR3CrossModuleProperty/20261818 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261819 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261820 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261821 (0.25s)
+    --- PASS: TestR3CrossModuleProperty/20261822 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261823 (0.23s)
+    --- PASS: TestR3CrossModuleProperty/20261824 (0.18s)
+    --- PASS: TestR3CrossModuleProperty/20261825 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261826 (0.17s)
+    --- PASS: TestR3CrossModuleProperty/20261827 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261828 (0.18s)
+    --- PASS: TestR3CrossModuleProperty/20261829 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261830 (0.18s)
+    --- PASS: TestR3CrossModuleProperty/20261831 (0.24s)
+    --- PASS: TestR3CrossModuleProperty/20261832 (0.17s)
+    --- PASS: TestR3CrossModuleProperty/20261833 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261834 (0.10s)
+    --- PASS: TestR3CrossModuleProperty/20261835 (0.22s)
+    --- PASS: TestR3CrossModuleProperty/20261836 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261837 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261838 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261839 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261840 (0.13s)
+    --- PASS: TestR3CrossModuleProperty/20261841 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261842 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261843 (0.10s)
+    --- PASS: TestR3CrossModuleProperty/20261844 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261845 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261846 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261847 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261848 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261849 (0.10s)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	7.824s
+FAIL
+EXIT_B=1
+--- STATIC: account isolation Python syntax ---
+PY_COMPILE_EXIT=0
+END_UTC=2026-12-16T19:47:22Z
+ELAPSED_SEC=99

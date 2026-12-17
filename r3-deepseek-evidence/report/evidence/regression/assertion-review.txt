@@ -1,0 +1,97 @@
+﻿===== stale-top bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb =====
+bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb
+[no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+
+ .github/workflows/r3-pr7-login-checks.yml          |  41 +++-
+ internal/workbench/r3_no_identity_launch_test.go   | 126 +++++++++++++
+ internal/workbench/r3_no_identity_terminal_test.go | 208 +++++++++++++++++++++
+ 3 files changed, 368 insertions(+), 7 deletions(-)
+
+===== stale-seeds 9c6c97a0944e65f611083a9f68904058ecc897cd =====
+9c6c97a0944e65f611083a9f68904058ecc897cd
+test(r3 #7): fixed-order replays of seeds 20261662, 20261217, 20261300
+
+ .github/workflows/r3-pr7-login-checks.yml       |  49 ++-
+ internal/cage/r3-stale-login-launch.test.py     |  66 ++++
+ internal/workbench/r3_stale_login_seeds_test.go | 496 ++++++++++++++++++++++++
+ 3 files changed, 603 insertions(+), 8 deletions(-)
+
+===== xmod-top 2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df =====
+2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df
+[no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+
+ .github/workflows/r3-pr7-login-checks.yml          |  41 +++-
+ internal/workbench/r3_no_identity_launch_test.go   | 126 +++++++++++++
+ internal/workbench/r3_no_identity_terminal_test.go | 208 +++++++++++++++++++++
+ 3 files changed, 368 insertions(+), 7 deletions(-)
+
+===== d3e6f7f d3e6f7f5f0eb4d7831a836f415ed587068993f33 =====
+d3e6f7f5f0eb4d7831a836f415ed587068993f33
+Look for a Desktop only in the confinement helper's arguments
+
+ internal/workbench/account_confine_test.go | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+===== links-top a93099b806d4aff39a3bc6e3113f82d3dc604074 =====
+a93099b806d4aff39a3bc6e3113f82d3dc604074
+Extend v2 link and files tests for the per-Desktop account view (c40aae8)
+
+ tests/r3-links-files/files-cgroup-server-v2.py | 33 ++++++++++++++++++++++++++
+ tests/r3-links-files/run-files-terminal-v2.sh  |  7 ++++--
+ tests/r3-links-files/run-links-matrix-v2.sh    | 23 +++++++++++++++++-
+ 3 files changed, 60 insertions(+), 3 deletions(-)
+
+===== perf-top fb19957587b2c3dddb094e9e75dcd0aacaf68740 =====
+fb19957587b2c3dddb094e9e75dcd0aacaf68740
+r3-perf: full-scale baseline run (100 start/exit, 100 switches, 100 window opens)
+
+ tests/r3-perf/gui.mjs   | 5 +++--
+ tests/r3-perf/plan.json | 8 +++++---
+ 2 files changed, 8 insertions(+), 5 deletions(-)
+
+===== repro-top cfb84211d0d1905827c1ec99953af36a2691194c =====
+cfb84211d0d1905827c1ec99953af36a2691194c
+test(r3): verdicts for form scenarios; same-account, switch-back, offline and 423 cases; terminal T4-T6
+
+ tests/r3-pr9-pr13/README.md               |  4 ++
+ tests/r3-pr9-pr13/forms-verdicts.mjs      | 97 +++++++++++++++++++++++++++++++
+ tests/r3-pr9-pr13/render-forms.mjs        | 48 +++++++++++++++
+ ui/src/r3-terminal-reconnect-end.test.mjs | 49 ++++++++++++++++
+ 4 files changed, 198 insertions(+)
+
+===== p0-top cbaf8ed37b6cc54ee79636041e4f17e0e12e7f71 =====
+cbaf8ed37b6cc54ee79636041e4f17e0e12e7f71
+test(r3 P0-1): legitimate launch paths for the no-identity fix
+
+ .github/workflows/r3-p0-legit-launch.yml        |  77 +++
+ internal/workbench/r3_p0_legit_launch_test.go   | 762 ++++++++++++++++++++++++
+ internal/workbench/r3_p0_legit_terminal_test.go | 128 ++++
+ 3 files changed, 967 insertions(+)
+
+===== d3e6f7f assertion diff vs c40aae8 =====
+diff --git a/internal/workbench/account_confine_test.go b/internal/workbench/account_confine_test.go
+index 8f457dd..362b7bf 100644
+--- a/internal/workbench/account_confine_test.go
++++ b/internal/workbench/account_confine_test.go
+@@ -90,8 +90,12 @@ func TestSharedNetworkAccountCommandIsConfined(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	confinedOrder(t, command, "--account", defaultAccount, "--profile", "default")
+-	if strings.Contains(command, "--desktop") {
+-		t.Fatal("an account without its own Desktop kept a Desktop folder")
++	// The helper's source, sent with the command, names the option itself:
++	// only its arguments count.
++	start := strings.Index(command, `exec python3 -I -c "$account_confine" `)
++	end := strings.Index(command[start:], " -- ")
++	if end < 0 || strings.Contains(command[start:start+end], "--desktop") {
++		t.Fatalf("an account without its own Desktop kept a Desktop folder: %q", command[start:start+max(end, 0)])
+ 	}
+ }
+ 
+
+===== cfb8421 test diff stat vs 1492548 =====
+ tests/r3-pr9-pr13/README.md               |  4 ++
+ tests/r3-pr9-pr13/forms-verdicts.mjs      | 97 +++++++++++++++++++++++++++++++
+ tests/r3-pr9-pr13/render-forms.mjs        | 48 +++++++++++++++
+ ui/src/r3-terminal-reconnect-end.test.mjs | 49 ++++++++++++++++
+ 4 files changed, 198 insertions(+)

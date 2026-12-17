@@ -1,0 +1,14 @@
+# github.com/Lee-xeo/Claude-Cage/internal/workbench [github.com/Lee-xeo/Claude-Cage/internal/workbench.test]
+internal/workbench/r3_account_network_faults_test.go:54:9: undefined: accountNetworkGuest
+internal/workbench/r3_account_network_faults_test.go:61:7: undefined: newAccountNetworkGuest
+internal/workbench/r3_account_network_faults_test.go:63:2: undefined: stopAccountLinksAtEnd
+internal/workbench/r3_account_network_faults_test.go:64:2: undefined: markEnvironmentRunning
+internal/workbench/r3_account_network_faults_test.go:65:7: undefined: testAccountNode
+internal/workbench/r3_account_network_faults_test.go:66:7: undefined: testAccountNode
+internal/workbench/r3_account_network_faults_test.go:130:10: undefined: accountLink
+internal/workbench/r3_account_network_faults_test.go:139:10: undefined: accountLink
+internal/workbench/r3_account_network_faults_test.go:265:7: undefined: browserProfileRequest
+internal/workbench/r3_account_network_faults_test.go:284:12: undefined: accountLink
+internal/workbench/r3_account_network_faults_test.go:284:12: too many errors
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench [build failed]
+FAIL

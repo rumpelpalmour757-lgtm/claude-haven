@@ -1,0 +1,6 @@
+=== RUN   TestR3DefaultAccountScopeOwnershipStartupAndWrongIdentityRejection
+--- PASS: TestR3DefaultAccountScopeOwnershipStartupAndWrongIdentityRejection (4.00s)
+=== RUN   TestR3IndependentDesktopScopeOwnershipStartupAndWrongIdentityRejection
+--- PASS: TestR3IndependentDesktopScopeOwnershipStartupAndWrongIdentityRejection (0.64s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	4.716s

@@ -1,0 +1,72 @@
+TAP version 13
+# (node:19514) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: a hidden pane opens no socket and resumes only bytes its xterm hasn't consumed
+ok 1 - a hidden pane opens no socket and resumes only bytes its xterm hasn't consumed
+  ---
+  duration_ms: 54.42644
+  type: 'test'
+  ...
+# Subtest: failed authorization cannot reveal a cached screen, and a new unlock resets it
+ok 2 - failed authorization cannot reveal a cached screen, and a new unlock resets it
+  ---
+  duration_ms: 2.163766
+  type: 'test'
+  ...
+# Subtest: a partial historical control keeps its guard until new live controls, including a split UTF-8 C1
+ok 3 - a partial historical control keeps its guard until new live controls, including a split UTF-8 C1
+  ---
+  duration_ms: 0.803836
+  type: 'test'
+  ...
+# Subtest: an overflow marks the gap, while an older server's replay is treated as fresh history
+ok 4 - an overflow marks the gap, while an older server's replay is treated as fresh history
+  ---
+  duration_ms: 0.728839
+  type: 'test'
+  ...
+# Subtest: a visible pane reconnects by itself after the service drops a live stream
+ok 5 - a visible pane reconnects by itself after the service drops a live stream
+  ---
+  duration_ms: 2.726786
+  type: 'test'
+  ...
+# Subtest: a pending reconnect is cancelled by a manual reconnect, hiding or closing
+ok 6 - a pending reconnect is cancelled by a manual reconnect, hiding or closing
+  ---
+  duration_ms: 0.600273
+  type: 'test'
+  ...
+# Subtest: a finished terminal is not reconnected after its stream ends
+ok 7 - a finished terminal is not reconnected after its stream ends
+  ---
+  duration_ms: 0.388998
+  type: 'test'
+  ...
+# Subtest: a renderer that fell too far behind resumes from what it painted
+ok 8 - a renderer that fell too far behind resumes from what it painted
+  ---
+  duration_ms: 13.507992
+  type: 'test'
+  ...
+# Subtest: a scheduled reconnect checks ended() again when the timer fires
+ok 9 - a scheduled reconnect checks ended() again when the timer fires
+  ---
+  duration_ms: 1.52604
+  type: 'test'
+  ...
+# Subtest: an ended session still allows initial history playback and manual reconnect without auto-retry
+ok 10 - an ended session still allows initial history playback and manual reconnect without auto-retry
+  ---
+  duration_ms: 1.407333
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 164.744825

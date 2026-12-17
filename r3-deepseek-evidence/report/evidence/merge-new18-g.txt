@@ -1,0 +1,9 @@
+032ef7494cc76bfdb0f574a8857809e6708f39f1
+README.md
+internal/cage/browser-profiles.mjs
+
+Auto-merging README.md
+CONFLICT (content): Merge conflict in README.md
+Auto-merging internal/cage/browser-profiles.mjs
+CONFLICT (content): Merge conflict in internal/cage/browser-profiles.mjs
+Auto-merging internal/cage/browser-profiles.test.mjs

@@ -1,0 +1,804 @@
+﻿legit-launch (ubuntu-24.04)	Set up job	﻿2026-12-16T19:29:30.1287488Z Current runner version: '2.338.2'
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1304336Z ##[group]Runner Image Provisioner
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1304912Z Hosted Compute Agent
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1305260Z Version: 20261111.635
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1305735Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1306169Z Build Date: 2026-11-11T01:49:01Z
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1306616Z Worker ID: {b7bf305e-c996-4ddf-8bbb-6c6459c49738}
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1307074Z Region: southcentralus
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1307415Z Cloud: Azure
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1307793Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1308784Z ##[group]Operating System
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1309349Z Ubuntu
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1309757Z 24.04.5
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1310081Z LTS
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1310433Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1310796Z ##[group]Runner Image
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1311408Z Image: ubuntu-24.04
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1311767Z Version: 20261129.29.1
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1312382Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1313421Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1314030Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1314695Z ##[group]GITHUB_TOKEN Permissions
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1316145Z Contents: read
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1316513Z Metadata: read
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1316856Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1318193Z Secret source: Actions
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1318757Z Cache mode: write
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.1319537Z Prepare workflow directory
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.2114704Z Prepare all required actions
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.2172863Z Getting action download info
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:30.5313751Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:31.0910395Z Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+legit-launch (ubuntu-24.04)	Set up job	2026-12-16T19:29:31.8861806Z Complete job name: legit-launch (ubuntu-24.04)
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	﻿2026-12-16T19:29:31.9454153Z ##[group]Run actions/checkout@v4
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9454930Z with:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9455420Z   persist-credentials: false
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9456003Z   fetch-depth: 3
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9456583Z   repository: rumpelpalmour757-lgtm/<wsl-user>-haven
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9462329Z   token: ***
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9462827Z   ssh-strict: true
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9463334Z   ssh-user: git
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9463826Z   clean: true
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9464344Z   sparse-checkout-cone-mode: true
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9464948Z   fetch-tags: false
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9465464Z   show-progress: true
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9465976Z   lfs: false
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9466459Z   submodules: false
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9466985Z   set-safe-directory: true
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9467567Z   allow-unsafe-pr-checkout: false
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:31.9468296Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.3139138Z Syncing repository: rumpelpalmour757-lgtm/<wsl-user>-haven
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.3140116Z ##[group]Getting Git version info
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.3140341Z Working directory is '<wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven'
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.3173132Z [command]/usr/bin/git version
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4505227Z git version 2.56.1
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4517909Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4527917Z Temporarily overriding HOME='<wsl-home>/work/_temp/8857a660-f280-4dcf-a06a-de4798befad2' before making global git config changes
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4528559Z Adding repository directory to the temporary git global config as a safe directory
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4531788Z [command]/usr/bin/git config --global --add safe.directory <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4762437Z Deleting the contents of '<wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven'
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4765159Z ##[group]Initializing the repository
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.4767460Z [command]/usr/bin/git init <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5421564Z hint: Using 'master' as the name for the initial branch. This default branch name
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5422076Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5422761Z hint: to use in all of your new repositories, which will suppress this warning,
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5423006Z hint: call:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5423117Z hint:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5423355Z hint: 	git config --global init.defaultBranch <name>
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5423610Z hint:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5423857Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5424264Z hint: 'development'. The just-created branch can be renamed via this command:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5424520Z hint:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5424634Z hint: 	git branch -m <name>
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5424758Z hint:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5424939Z hint: Disable this message with "git config set advice.defaultBranchName false"
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5529549Z Initialized empty Git repository in <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven/.git/
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5535443Z [command]/usr/bin/git remote add origin https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5803576Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5803916Z ##[group]Disabling automatic garbage collection
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5805586Z [command]/usr/bin/git config --local gc.auto 0
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5837547Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5837834Z ##[group]Setting up auth
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5841685Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.5876597Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8233907Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8266685Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8437393Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8473145Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8651018Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8734367Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8734688Z ##[group]Fetching the repository
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:34.8742442Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=3 origin +eee2cbfde2450115cf582c6231244f0b971ba551:refs/remotes/origin/test/r3-p0-legit-launch-d3e6f7f
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3507766Z From https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3508383Z  * [new ref]         eee2cbfde2450115cf582c6231244f0b971ba551 -> origin/test/r3-p0-legit-launch-d3e6f7f
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3511855Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3512224Z ##[group]Determining the checkout info
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3514089Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3519619Z [command]/usr/bin/git sparse-checkout disable
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3704403Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3710852Z ##[group]Checking out the ref
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.3713655Z [command]/usr/bin/git checkout --progress --force -B test/r3-p0-legit-launch-d3e6f7f refs/remotes/origin/test/r3-p0-legit-launch-d3e6f7f
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.5827746Z Switched to a new branch 'test/r3-p0-legit-launch-d3e6f7f'
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.5880447Z branch 'test/r3-p0-legit-launch-d3e6f7f' set up to track 'origin/test/r3-p0-legit-launch-d3e6f7f'.
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.5891871Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.5936445Z [command]/usr/bin/git log -1 --format=%H
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.5964541Z eee2cbfde2450115cf582c6231244f0b971ba551
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.5971719Z ##[group]Removing auth
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.5973874Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6005095Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6188066Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6216419Z http.https://github.com/.extraheader
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6221451Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6253874Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6429303Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6459448Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+legit-launch (ubuntu-24.04)	Run actions/checkout@v4	2026-12-16T19:29:36.6633984Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	﻿2026-12-16T19:29:36.6854115Z ##[group]Run actions/setup-go@v5
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.6854276Z with:
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.6854391Z   go-version-file: go.mod
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.6854519Z   check-latest: false
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.6856019Z   token: ***
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.6856125Z   cache: true
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.6856234Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.7829901Z Setup go version spec 1.26.10
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.7834563Z Attempting to download 1.26.10...
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.8565670Z (node:2170) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:36.8566360Z (Use `node --trace-deprecation ...` to show where the warning was created)
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:37.7222803Z matching 1.26.10...
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:37.7244491Z Acquiring 1.26.10 from https://github.com/actions/go-versions/releases/download/1.26.10-39437851726/go-1.26.10-linux-x64.tar.gz
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:38.2934956Z Extracting Go...
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:38.3189135Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C <wsl-home>/work/_temp/84fbfed7-544a-4464-8659-59b99c703f8d -f <wsl-home>/work/_temp/4b8d3ad7-cd7f-4557-82ed-9f16a0499818
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:39.5068040Z Successfully extracted go to <wsl-home>/work/_temp/84fbfed7-544a-4464-8659-59b99c703f8d
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:39.5068503Z Adding to the cache ...
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:42.9960070Z Successfully cached go to /opt/hostedtoolcache/go/1.26.10/x64
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:42.9961383Z Added go to the path
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:42.9963237Z Successfully set up Go version 1.26.10
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:43.0158991Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOCACHE
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:43.0208495Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOMODCACHE
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:43.0258065Z <wsl-home>/.cache/go-build
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:43.0271059Z <wsl-home>/go/pkg/mod
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:43.1964079Z Cache hit for: setup-go-Linux-x64-ubuntu24-go-1.26.10-7c66445b82d501c3b7ee4a3b9fa6f9bc95a53054d529dcd59b5827cc4577d25f
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:43.2020496Z (node:2170) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.0358805Z Received 25243326 of 25243326 (100.0%), 35.6 MBs/sec
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.0359303Z Cache Size: ~24 MB (25243326 B)
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.0377793Z [command]/usr/bin/tar -xf <wsl-home>/work/_temp/d43ff004-7334-4d1a-98a5-3cd4d0ff3793/cache.tzst -P -C <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven --use-compress-program unzstd
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.1991472Z Cache restored successfully
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2007858Z Cache restored from key: setup-go-Linux-x64-ubuntu24-go-1.26.10-7c66445b82d501c3b7ee4a3b9fa6f9bc95a53054d529dcd59b5827cc4577d25f
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2025772Z go version go1.26.10 linux/amd64
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2025894Z 
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2026110Z ##[group]go env
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2733234Z AR='ar'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2733438Z CC='gcc'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2733612Z CGO_CFLAGS='-O2 -g'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2733815Z CGO_CPPFLAGS=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2734011Z CGO_CXXFLAGS='-O2 -g'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2734192Z CGO_ENABLED='1'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2734359Z CGO_FFLAGS='-O2 -g'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2734528Z CGO_LDFLAGS='-O2 -g'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2734694Z CXX='g++'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2734851Z GCCGO='gccgo'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2735013Z GO111MODULE=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2735193Z GOAMD64='v1'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2735365Z GOARCH='amd64'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2735530Z GOAUTH='netrc'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2735693Z GOBIN=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2735892Z GOCACHE='<wsl-home>/.cache/go-build'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2736137Z GOCACHEPROG=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2736322Z GODEBUG=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2736511Z GOENV='<wsl-home>/.config/go/env'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2737176Z GOEXE=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2737335Z GOEXPERIMENT=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2737499Z GOFIPS140='off'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2737659Z GOFLAGS=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2738187Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build3442002335=/tmp/go-build -gno-record-gcc-switches'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2738966Z GOHOSTARCH='amd64'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2739136Z GOHOSTOS='linux'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2739433Z GOINSECURE=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2739661Z GOMOD='<wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven/go.mod'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2739952Z GOMODCACHE='<wsl-home>/go/pkg/mod'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2740195Z GONOPROXY=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2740403Z GONOSUMDB=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2740562Z GOOS='linux'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2740733Z GOPATH='<wsl-home>/go'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2740918Z GOPRIVATE=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2741142Z GOPROXY='https://proxy.golang.org,direct'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2741416Z GOROOT='/opt/hostedtoolcache/go/1.26.10/x64'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2741663Z GOSUMDB='sum.golang.org'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2741853Z GOTELEMETRY='local'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2742072Z GOTELEMETRYDIR='<wsl-home>/.config/go/telemetry'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2742328Z GOTMPDIR=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2742501Z GOTOOLCHAIN='auto'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2742768Z GOTOOLDIR='/opt/hostedtoolcache/go/1.26.10/x64/pkg/tool/linux_amd64'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2743062Z GOVCS=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2743221Z GOVERSION='go1.26.10'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2743413Z GOWORK=''
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2743580Z PKG_CONFIG='pkg-config'
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2743696Z 
+legit-launch (ubuntu-24.04)	Run actions/setup-go@v5	2026-12-16T19:29:44.2743931Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	﻿2026-12-16T19:29:44.2948876Z ##[group]Run LOGS="$RUNNER_TEMP/r3-p0-legit"
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.2949119Z [36;1mLOGS="$RUNNER_TEMP/r3-p0-legit"[0m
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.2949418Z [36;1mecho "LOGS=$LOGS" >> "$GITHUB_ENV"[0m
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.2949574Z [36;1mmkdir -p "$LOGS"[0m
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.2949819Z [36;1m{ echo "test commit=$(git rev-parse HEAD)"; echo "product commit (parent)=$(git rev-parse HEAD~1)"[0m
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.2950181Z [36;1m  git log --format='  %H %s' -3; echo "runner=ubuntu-24.04"; uname -a; go version; } | tee "$LOGS/platform.txt"[0m
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.2987604Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.2987810Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3076036Z test commit=eee2cbfde2450115cf582c6231244f0b971ba551
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3090159Z product commit (parent)=d3e6f7f5f0eb4d7831a836f415ed587068993f33
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3101282Z   eee2cbfde2450115cf582c6231244f0b971ba551 test(r3 P0-1): legitimate launch paths for the no-identity fix
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3101695Z   d3e6f7f5f0eb4d7831a836f415ed587068993f33 Look for a Desktop only in the confinement helper's arguments
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3102150Z   c40aae8d8fb7de461456d509beae8965da8d301f Give each case of the shared-network confinement test its own environment
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3103803Z runner=ubuntu-24.04
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3110382Z Linux runnervmdxvd2 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+legit-launch (ubuntu-24.04)	Record the commits and platform under test	2026-12-16T19:29:44.3133002Z go version go1.26.10 linux/amd64
+legit-launch (ubuntu-24.04)	Placeholder for the embedded web UI	﻿2026-12-16T19:29:44.3162145Z ##[group]Run mkdir -p internal/workbench/web
+legit-launch (ubuntu-24.04)	Placeholder for the embedded web UI	2026-12-16T19:29:44.3162484Z [36;1mmkdir -p internal/workbench/web[0m
+legit-launch (ubuntu-24.04)	Placeholder for the embedded web UI	2026-12-16T19:29:44.3162793Z [36;1m[ -e internal/workbench/web/index.html ] || printf '<!doctype html><title>test stub</title>\n' > internal/workbench/web/index.html[0m
+legit-launch (ubuntu-24.04)	Placeholder for the embedded web UI	2026-12-16T19:29:44.3192778Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+legit-launch (ubuntu-24.04)	Placeholder for the embedded web UI	2026-12-16T19:29:44.3192956Z env:
+legit-launch (ubuntu-24.04)	Placeholder for the embedded web UI	2026-12-16T19:29:44.3193081Z   LOGS: <wsl-home>/work/_temp/r3-p0-legit
+legit-launch (ubuntu-24.04)	Placeholder for the embedded web UI	2026-12-16T19:29:44.3193232Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	﻿2026-12-16T19:29:44.3264387Z ##[group]Run set -o pipefail
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3264546Z [36;1mset -o pipefail[0m
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3264799Z [36;1mgo test ./internal/workbench/ -run '^TestR3P0Legit' -count=1 -v -timeout 15m 2>&1 | tee "$LOGS/legit.log"[0m
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3292832Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3293006Z env:
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3293128Z   LOGS: <wsl-home>/work/_temp/r3-p0-legit
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3293279Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3608315Z go: downloading al.essio.dev/pkg/shellescape v1.6.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3769527Z go: downloading github.com/creack/pty v1.1.24
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3769860Z go: downloading github.com/docker/go-units v0.5.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.3775378Z go: downloading github.com/google/uuid v1.6.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.4471245Z go: downloading github.com/gorilla/websocket v1.5.3
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.4487725Z go: downloading github.com/klauspost/compress v1.18.5
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.5241018Z go: downloading github.com/modelcontextprotocol/go-sdk v1.8.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.5860185Z go: downloading github.com/pelletier/go-toml/v2 v2.4.3
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.6169808Z go: downloading github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.6420487Z go: downloading go.yaml.in/yaml/v3 v3.0.5
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.6735768Z go: downloading golang.org/x/crypto v0.58.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.7470229Z go: downloading golang.org/x/net v0.60.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.8205294Z go: downloading golang.org/x/sys v0.49.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:44.9749768Z go: downloading golang.org/x/term v0.47.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.0385723Z go: downloading golang.org/x/mod v0.41.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.0389865Z go: downloading golang.org/x/text v0.43.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.2007334Z go: downloading github.com/coreos/go-systemd/v22 v22.7.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.2007899Z go: downloading github.com/godbus/dbus/v5 v5.1.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.2359974Z go: downloading github.com/ip2location/ip2proxy-go/v4 v4.2.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.2914083Z go: downloading github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.3166353Z go: downloading github.com/miekg/dns v1.1.73
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.3473088Z go: downloading github.com/pdfcpu/pdfcpu v0.16.4
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.3767421Z go: downloading github.com/containerd/continuity v0.5.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.4734465Z go: downloading github.com/coreos/go-semver v0.3.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.5003501Z go: downloading github.com/mattn/go-isatty v0.0.24
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.5258823Z go: downloading github.com/sirupsen/logrus v1.10.2
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.5599022Z go: downloading github.com/google/jsonschema-go v0.4.3
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.6008101Z go: downloading github.com/yosida95/uritemplate/v3 v3.0.2
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.6281269Z go: downloading golang.org/x/oauth2 v0.36.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.6649955Z go: downloading golang.org/x/sync v0.24.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.6911476Z go: downloading golang.org/x/time v0.15.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.7399518Z go: downloading github.com/kr/fs v0.1.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.7748900Z go: downloading github.com/inetaf/tcpproxy v0.0.0-20250222171855-c4b9df066048
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:45.8120832Z go: downloading gvisor.dev/gvisor v0.0.0-20240916094835-a174eb65023f
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.2098132Z go: downloading github.com/lima-vm/go-qcow2reader v0.8.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.2098643Z go: downloading github.com/opencontainers/go-digest v1.0.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.2111003Z go: downloading lukechampine.com/uint128 v1.2.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.2397459Z go: downloading github.com/spf13/cobra v1.10.2
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.2746380Z go: downloading github.com/containerd/log v0.1.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.2871879Z go: downloading google.golang.org/grpc v1.83.2
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.4760756Z go: downloading google.golang.org/protobuf v1.36.12
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.4761540Z go: downloading github.com/digitalocean/go-qemu v0.0.0-20221209210016-f035778c97f7
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.4773702Z go: downloading github.com/mattn/go-shellwords v1.0.15
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.5459046Z go: downloading github.com/spakin/netpbm v1.3.2
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.5714912Z go: downloading golang.org/x/image v0.47.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.5715536Z go: downloading github.com/goccy/go-yaml v1.19.2
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.6287349Z go: downloading github.com/google/yamlfmt v0.21.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.9735891Z go: downloading github.com/mikefarah/yq/v4 v4.53.6
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.9960529Z go: downloading gopkg.in/op/go-logging.v1 v1.0.0-20160211212156-b2cb9fa56473
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:46.9975165Z go: downloading github.com/segmentio/encoding v0.5.4
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.0797552Z go: downloading github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.1996187Z go: downloading github.com/apparentlymart/go-cidr v1.1.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.1997050Z go: downloading github.com/google/gopacket v1.1.19
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.2051635Z go: downloading github.com/hhrutter/tiff v1.0.7
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.2423718Z go: downloading github.com/google/btree v1.1.3
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.2693545Z go: downloading github.com/rjeczalik/notify v0.9.3
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.2993658Z go: downloading github.com/sethvargo/go-password v0.4.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.3559938Z go: downloading github.com/nxadm/tail v1.4.11
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.3593310Z go: downloading github.com/balajiv113/fd v0.0.0-20230330094840-143eec500f3e
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.3602984Z go: downloading github.com/spf13/pflag v1.0.10
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.3730087Z go: downloading google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.3919447Z go: downloading github.com/diskfs/go-diskfs v1.9.4
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.4291936Z go: downloading github.com/digitalocean/go-libvirt v0.0.0-20220804181439-8648fbde413e
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.5211434Z go: downloading github.com/bmatcuk/doublestar/v4 v4.7.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.5473149Z go: downloading github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.5716189Z go: downloading github.com/mitchellh/mapstructure v1.5.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.5983113Z go: downloading github.com/a8m/envsubst v1.4.3
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.6521673Z go: downloading github.com/alecthomas/participle/v2 v2.1.4
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.6867503Z go: downloading github.com/dimchansky/utfbom v1.1.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.7123446Z go: downloading github.com/elliotchance/orderedmap v1.8.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.7658653Z go: downloading github.com/fatih/color v1.19.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.7906380Z go: downloading github.com/go-ini/ini v1.67.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.8498353Z go: downloading github.com/goccy/go-json v0.10.6
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.8499117Z go: downloading github.com/hashicorp/hcl/v2 v2.24.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.8928169Z go: downloading github.com/jinzhu/copier v0.4.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.9482443Z go: downloading github.com/magiconair/properties v1.18.11
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.9845004Z go: downloading github.com/yuin/gopher-lua v1.1.2
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.9845948Z go: downloading github.com/zclconf/go-cty v1.19.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:47.9847024Z go: downloading go.yaml.in/yaml/v4 v4.0.0-rc.6
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.0201766Z go: downloading github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.0478115Z go: downloading github.com/segmentio/asm v1.2.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.0738274Z go: downloading github.com/xdg-go/stringprep v1.0.4
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.0944867Z go: downloading github.com/mattn/go-runewidth v0.0.31
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.0951239Z go: downloading github.com/AlecAivazis/survey/v2 v2.3.7
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.1170173Z go: downloading github.com/cheggaaa/pb/v3 v3.2.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.1246087Z go: downloading gopkg.in/tomb.v1 v1.0.0-20141024135613-dd632973f1e7
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.1491227Z go: downloading github.com/google/go-cmp v0.7.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.1813844Z go: downloading github.com/mattn/go-colorable v0.1.15
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.1841183Z go: downloading github.com/djherbis/times v1.6.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.1928542Z go: downloading github.com/agext/levenshtein v1.2.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.1934764Z go: downloading github.com/apparentlymart/go-textseg/v15 v15.0.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.2068517Z go: downloading github.com/mitchellh/go-wordwrap v1.0.1
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.2098061Z go: downloading github.com/pierrec/lz4/v4 v4.1.26
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.2453036Z go: downloading github.com/clipperhouse/uax29/v2 v2.7.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.2530494Z go: downloading github.com/fsnotify/fsnotify v1.8.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.2723494Z go: downloading github.com/VividCortex/ewma v1.2.0
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.2867921Z go: downloading github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:29:48.2884357Z go: downloading github.com/mgutz/ansi v0.0.0-20170206155736-9520e82c474b
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.6315560Z === RUN   TestR3P0LegitLaunch
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.6316141Z === RUN   TestR3P0LegitLaunch/task/item1/first_init,_first_login_of_the_owner,_launch_before_joining
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.7313072Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item1/first init, first login of the owner, launch before joining outcome=launched-checked subject=owner-B account="" guest="default" expect=allowed/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.7321796Z     r3_p0_legit_launch_test.go:702:   launch: … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.7335892Z === RUN   TestR3P0LegitLaunch/terminal/item1/first_init,_first_login_of_the_owner,_launch_before_joining
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.8765544Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item1/first init, first login of the owner, launch before joining outcome=launched-plain subject=none account="" guest="" expect=allowed/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.8766478Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.8766988Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.8780152Z === RUN   TestR3P0LegitLaunch/task/item1/first_init,_owner_detected_and_joined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.9030272Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item1/first init, owner detected and joined outcome=launched-checked subject=owner-B account="b0f2146770263a72c2697c53" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.9044114Z     r3_p0_legit_launch_test.go:702:   launch: … export LOGIN_OWNER=b0f2146770263a72c2697c53 … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.9075655Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=b0f2146770263a72c2697c53 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="b0f2146770263a72c2697c53"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:35.9091433Z === RUN   TestR3P0LegitLaunch/terminal/item1/first_init,_owner_detected_and_joined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.0919630Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item1/first init, owner detected and joined outcome=launched-checked subject=owner-B account="a3e243f738754200e4c1099d" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.0920758Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["env","ACCOUNT_SUBJECT=<owner-B>","/usr/local/libexec/<wsl-user>-account","run","default"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.0921479Z     r3_p0_legit_launch_test.go:702:   conversation record: id="a3e243f738754200e4c1099d" guest="default" subject=<owner-B>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.1353066Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=a3e243f738754200e4c1099d enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="a3e243f738754200e4c1099d"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.1371763Z === RUN   TestR3P0LegitLaunch/task/item1/first_init,_signed_out_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.1409027Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item1/first init, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.1416125Z     r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.1427566Z === RUN   TestR3P0LegitLaunch/terminal/item1/first_init,_signed_out_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2769908Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item1/first init, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2770710Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2771011Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2784124Z === RUN   TestR3P0LegitLaunch/task/item2/normal_login,_account_kept_and_joined,_login_holds_owner
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2884767Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item2/normal login, account kept and joined, login holds owner outcome=launched-checked subject=owner-B account="c2d68fa1a548e2faa8f877ff" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2896861Z     r3_p0_legit_launch_test.go:702:   launch: … export LOGIN_OWNER=c2d68fa1a548e2faa8f877ff … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2925124Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=c2d68fa1a548e2faa8f877ff enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="c2d68fa1a548e2faa8f877ff"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.2939376Z === RUN   TestR3P0LegitLaunch/terminal/item2/normal_login,_account_kept_and_joined,_login_holds_owner
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.4807267Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item2/normal login, account kept and joined, login holds owner outcome=launched-checked subject=owner-B account="e82c89acbdbb36ed0a1316f1" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.4808647Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["env","ACCOUNT_SUBJECT=<owner-B>","/usr/local/libexec/<wsl-user>-account","run","default"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.4809398Z     r3_p0_legit_launch_test.go:702:   conversation record: id="e82c89acbdbb36ed0a1316f1" guest="default" subject=<owner-B>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5254853Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=e82c89acbdbb36ed0a1316f1 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="e82c89acbdbb36ed0a1316f1"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5273990Z === RUN   TestR3P0LegitLaunch/task/item2/normal_login,_account_kept_but_not_joined,_login_holds_owner
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5324896Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item2/normal login, account kept but not joined, login holds owner outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5325738Z     r3_p0_legit_launch_test.go:702:   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5340965Z === RUN   TestR3P0LegitLaunch/terminal/item2/normal_login,_account_kept_but_not_joined,_login_holds_owner
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5510054Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item2/normal login, account kept but not joined, login holds owner outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5511126Z     r3_p0_legit_launch_test.go:702:   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5523342Z === RUN   TestR3P0LegitLaunch/task/item4/main_environment,_default_login,_not_joined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5588834Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item4/main environment, default login, not joined outcome=launched-checked subject=main-M account="" guest="default" expect=allowed/main-M err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5595529Z     r3_p0_legit_launch_test.go:702:   launch: … env ACCOUNT_SUBJECT=<main-M> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.5606506Z === RUN   TestR3P0LegitLaunch/terminal/item4/main_environment,_default_login,_not_joined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.8968711Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item4/main environment, default login, not joined outcome=launched-plain subject=none account="" guest="" expect=allowed/main-M err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.8969912Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.8970413Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:36.8978741Z === RUN   TestR3P0LegitLaunch/task/item4/main_environment,_default_login_joined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.2321094Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item4/main environment, default login joined outcome=launched-checked subject=main-M account="a74c98bd122d367bbc85012e" guest="default" expect=checked/main-M err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.2333181Z     r3_p0_legit_launch_test.go:702:   launch: … export LOGIN_OWNER=a74c98bd122d367bbc85012e … env ACCOUNT_SUBJECT=<main-M> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.2367016Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=task detection=ready panel=[main-M(id=a74c98bd122d367bbc85012e enabled=true status=ready source=default)] binding=main-M launch-subject=main-M launch-account="a74c98bd122d367bbc85012e"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.2379859Z === RUN   TestR3P0LegitLaunch/terminal/item4/main_environment,_default_login_joined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.6656911Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item4/main environment, default login joined outcome=launched-checked subject=main-M account="d5723f56a67953de2f9f4ed8" guest="default" expect=checked/main-M err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.6657850Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["env","ACCOUNT_SUBJECT=<main-M>","/usr/local/libexec/<wsl-user>-account","run","default"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.6658354Z     r3_p0_legit_launch_test.go:702:   conversation record: id="d5723f56a67953de2f9f4ed8" guest="default" subject=<main-M>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.7100546Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[main-M(id=d5723f56a67953de2f9f4ed8 enabled=true status=ready source=default)] binding=main-M launch-subject=main-M launch-account="d5723f56a67953de2f9f4ed8"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.7113243Z === RUN   TestR3P0LegitLaunch/task/item4/main_environment,_signed_out_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.7141847Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item4/main environment, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.7148799Z     r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.7156812Z === RUN   TestR3P0LegitLaunch/terminal/item4/main_environment,_signed_out_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.8496579Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item4/main environment, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.8497161Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.8497606Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.8507110Z === RUN   TestR3P0LegitLaunch/task/item4/main_environment,_login_check_fails_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.8536802Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item4/main environment, login check fails (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.8544004Z     r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.8551881Z === RUN   TestR3P0LegitLaunch/terminal/item4/main_environment,_login_check_fails_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.9900281Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item4/main environment, login check fails (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.9901002Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.9901304Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:37.9910078Z === RUN   TestR3P0LegitLaunch/task/item5/deleted,_owner_signs_in_again_and_rejoins
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.0129927Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item5/deleted, owner signs in again and rejoins outcome=launched-checked subject=owner-B account="46ec75afc8aae60d9589358a" guest="46ec75afc8aae60d9589358a" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.0142056Z     r3_p0_legit_launch_test.go:702:   launch: … export LOGIN_OWNER=46ec75afc8aae60d9589358a … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account 46ec75afc8aae60d9589358a --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.0171966Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=46ec75afc8aae60d9589358a enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="46ec75afc8aae60d9589358a"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.0186138Z === RUN   TestR3P0LegitLaunch/terminal/item5/deleted,_owner_signs_in_again_and_rejoins
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2042691Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item5/deleted, owner signs in again and rejoins outcome=launched-checked subject=owner-B account="59c6fe6ad2badcf12517d8c8" guest="59c6fe6ad2badcf12517d8c8" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2045288Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["env","ACCOUNT_SUBJECT=<owner-B>","/usr/local/libexec/<wsl-user>-account","run","59c6fe6ad2badcf12517d8c8"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2046018Z     r3_p0_legit_launch_test.go:702:   conversation record: id="59c6fe6ad2badcf12517d8c8" guest="59c6fe6ad2badcf12517d8c8" subject=<owner-B>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2482212Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=59c6fe6ad2badcf12517d8c8 enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="59c6fe6ad2badcf12517d8c8"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2498154Z === RUN   TestR3P0LegitLaunch/task/item5/deleted,_another_identity_was_refused,_then_owner_signs_in_again_and_rejoins
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2550273Z     r3_p0_legit_launch_test.go:471:   detection while A held the login: 此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2649978Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item5/deleted, another identity was refused, then owner signs in again and rejoins outcome=launched-checked subject=owner-B account="3a82d69d067a98b06e4587a8" guest="3a82d69d067a98b06e4587a8" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2668873Z     r3_p0_legit_launch_test.go:702:   launch: … export LOGIN_OWNER=3a82d69d067a98b06e4587a8 … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account 3a82d69d067a98b06e4587a8 --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2698036Z     r3_p0_legit_launch_test.go:704: R3LEGIT-NOTE entry=task panel showed a reused detection: status=unavailable error="此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境" (up to 20 s by design); reading again
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2706091Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=3a82d69d067a98b06e4587a8 enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="3a82d69d067a98b06e4587a8"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2719529Z === RUN   TestR3P0LegitLaunch/terminal/item5/deleted,_another_identity_was_refused,_then_owner_signs_in_again_and_rejoins
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.2765650Z     r3_p0_legit_launch_test.go:471:   detection while A held the login: 此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.4604870Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item5/deleted, another identity was refused, then owner signs in again and rejoins outcome=launched-checked subject=owner-B account="b04b4fcb24ae1a0ba636ea65" guest="b04b4fcb24ae1a0ba636ea65" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.4606310Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["env","ACCOUNT_SUBJECT=<owner-B>","/usr/local/libexec/<wsl-user>-account","run","b04b4fcb24ae1a0ba636ea65"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.4607094Z     r3_p0_legit_launch_test.go:702:   conversation record: id="b04b4fcb24ae1a0ba636ea65" guest="b04b4fcb24ae1a0ba636ea65" subject=<owner-B>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.5033592Z     r3_p0_legit_launch_test.go:704: R3LEGIT-NOTE entry=terminal panel showed a reused detection: status=unavailable error="此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境" (up to 20 s by design); reading again
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.5042550Z     r3_p0_legit_launch_test.go:704: R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=b04b4fcb24ae1a0ba636ea65 enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="b04b4fcb24ae1a0ba636ea65"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.5058826Z === RUN   TestR3P0LegitLaunch/task/item5/deleted,_owner_signs_in_again,_not_yet_rejoined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.5118682Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item5/deleted, owner signs in again, not yet rejoined outcome=launched-checked subject=owner-B account="" guest="default" expect=allowed-or-hint/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.5126227Z     r3_p0_legit_launch_test.go:702:   launch: … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.5139961Z === RUN   TestR3P0LegitLaunch/terminal/item5/deleted,_owner_signs_in_again,_not_yet_rejoined
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6504650Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item5/deleted, owner signs in again, not yet rejoined outcome=launched-plain subject=none account="" guest="" expect=allowed-or-hint/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6505576Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6506018Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6522311Z === RUN   TestR3P0LegitLaunch/task/item5/deleted,_owner_signs_in_again_through_the_account_panel,_not_yet_participating
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6587387Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item5/deleted, owner signs in again through the account panel, not yet participating outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6588412Z     r3_p0_legit_launch_test.go:702:   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6601387Z === RUN   TestR3P0LegitLaunch/terminal/item5/deleted,_owner_signs_in_again_through_the_account_panel,_not_yet_participating
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6657718Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item5/deleted, owner signs in again through the account panel, not yet participating outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6658741Z     r3_p0_legit_launch_test.go:702:   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6670697Z === RUN   TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6720389Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6726905Z     r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6727284Z     r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.6740922Z === RUN   TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8082100Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8082696Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8082989Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8083606Z     r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8156173Z === RUN   TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8212656Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8218929Z     r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8219531Z     r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.8232633Z === RUN   TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9606301Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9607168Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9607799Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9608254Z     r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9623203Z === RUN   TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9676568Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9683273Z     r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9683694Z     r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:38.9696918Z === RUN   TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1132494Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1133104Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1133402Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1133741Z     r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1148179Z === RUN   TestR3P0LegitLaunch/task/item6/deleted,_signed_out_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1199446Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1205755Z     r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.1218475Z === RUN   TestR3P0LegitLaunch/terminal/item6/deleted,_signed_out_(observe)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2559680Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2560280Z     r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2560581Z     r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2575229Z === RUN   TestR3P0LegitLaunch/task/item6/account_kept_and_joined,_login_holds_A
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2634012Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/account kept and joined, login holds A outcome=refused subject=none account="" guest="" expect=observe/none err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2650128Z     r3_p0_legit_launch_test.go:702:   message (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2650608Z === RUN   TestR3P0LegitLaunch/terminal/item6/account_kept_and_joined,_login_holds_A
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2699876Z     r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/account kept and joined, login holds A outcome=refused subject=none account="" guest="" expect=observe/none err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2700787Z     r3_p0_legit_launch_test.go:702:   message (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2808993Z --- FAIL: TestR3P0LegitLaunch (3.65s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2809560Z     --- PASS: TestR3P0LegitLaunch/task/item1/first_init,_first_login_of_the_owner,_launch_before_joining (0.10s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2810052Z     --- PASS: TestR3P0LegitLaunch/terminal/item1/first_init,_first_login_of_the_owner,_launch_before_joining (0.14s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2810496Z     --- PASS: TestR3P0LegitLaunch/task/item1/first_init,_owner_detected_and_joined (0.03s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2810900Z     --- PASS: TestR3P0LegitLaunch/terminal/item1/first_init,_owner_detected_and_joined (0.23s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2811266Z     --- PASS: TestR3P0LegitLaunch/task/item1/first_init,_signed_out_(observe) (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2811645Z     --- PASS: TestR3P0LegitLaunch/terminal/item1/first_init,_signed_out_(observe) (0.14s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2812062Z     --- PASS: TestR3P0LegitLaunch/task/item2/normal_login,_account_kept_and_joined,_login_holds_owner (0.02s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2812483Z     --- PASS: TestR3P0LegitLaunch/terminal/item2/normal_login,_account_kept_and_joined,_login_holds_owner (0.23s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2812911Z     --- PASS: TestR3P0LegitLaunch/task/item2/normal_login,_account_kept_but_not_joined,_login_holds_owner (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2813351Z     --- PASS: TestR3P0LegitLaunch/terminal/item2/normal_login,_account_kept_but_not_joined,_login_holds_owner (0.02s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2813752Z     --- PASS: TestR3P0LegitLaunch/task/item4/main_environment,_default_login,_not_joined (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2814128Z     --- PASS: TestR3P0LegitLaunch/terminal/item4/main_environment,_default_login,_not_joined (0.34s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2814494Z     --- PASS: TestR3P0LegitLaunch/task/item4/main_environment,_default_login_joined (0.34s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2814853Z     --- PASS: TestR3P0LegitLaunch/terminal/item4/main_environment,_default_login_joined (0.47s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2815205Z     --- PASS: TestR3P0LegitLaunch/task/item4/main_environment,_signed_out_(observe) (0.00s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2815558Z     --- PASS: TestR3P0LegitLaunch/terminal/item4/main_environment,_signed_out_(observe) (0.13s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2815927Z     --- PASS: TestR3P0LegitLaunch/task/item4/main_environment,_login_check_fails_(observe) (0.00s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2816474Z     --- PASS: TestR3P0LegitLaunch/terminal/item4/main_environment,_login_check_fails_(observe) (0.14s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2816847Z     --- PASS: TestR3P0LegitLaunch/task/item5/deleted,_owner_signs_in_again_and_rejoins (0.03s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2817213Z     --- PASS: TestR3P0LegitLaunch/terminal/item5/deleted,_owner_signs_in_again_and_rejoins (0.23s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2817646Z     --- PASS: TestR3P0LegitLaunch/task/item5/deleted,_another_identity_was_refused,_then_owner_signs_in_again_and_rejoins (0.02s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2818246Z     --- PASS: TestR3P0LegitLaunch/terminal/item5/deleted,_another_identity_was_refused,_then_owner_signs_in_again_and_rejoins (0.23s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2818679Z     --- PASS: TestR3P0LegitLaunch/task/item5/deleted,_owner_signs_in_again,_not_yet_rejoined (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2819060Z     --- PASS: TestR3P0LegitLaunch/terminal/item5/deleted,_owner_signs_in_again,_not_yet_rejoined (0.14s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2819749Z     --- PASS: TestR3P0LegitLaunch/task/item5/deleted,_owner_signs_in_again_through_the_account_panel,_not_yet_participating (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2820246Z     --- PASS: TestR3P0LegitLaunch/terminal/item5/deleted,_owner_signs_in_again_through_the_account_panel,_not_yet_participating (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2820696Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2821100Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A (0.14s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2821461Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2821791Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C (0.14s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2822104Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2822413Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails (0.15s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2822729Z     --- PASS: TestR3P0LegitLaunch/task/item6/deleted,_signed_out_(observe) (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2823046Z     --- PASS: TestR3P0LegitLaunch/terminal/item6/deleted,_signed_out_(observe) (0.14s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2823380Z     --- PASS: TestR3P0LegitLaunch/task/item6/account_kept_and_joined,_login_holds_A (0.01s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2823733Z     --- PASS: TestR3P0LegitLaunch/terminal/item6/account_kept_and_joined,_login_holds_A (0.02s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2823978Z === RUN   TestR3P0LegitDailyUse
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2824136Z === RUN   TestR3P0LegitDailyUse/task
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2964699Z     r3_p0_legit_launch_test.go:740: R3LEGIT entry=task case=item3/daily use round 1 outcome=launched-checked subject=owner-B account="a59281d0edc250c980156773" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.2976761Z     r3_p0_legit_launch_test.go:740:   launch: … export LOGIN_OWNER=a59281d0edc250c980156773 … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.3086113Z     r3_p0_legit_launch_test.go:740: R3LEGIT entry=task case=item3/daily use round 2 outcome=launched-checked subject=owner-B account="a59281d0edc250c980156773" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.3098297Z     r3_p0_legit_launch_test.go:740:   launch: … export LOGIN_OWNER=a59281d0edc250c980156773 … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.3181288Z     r3_p0_legit_launch_test.go:740: R3LEGIT entry=task case=item3/daily use round 3 outcome=launched-checked subject=owner-B account="a59281d0edc250c980156773" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.3193997Z     r3_p0_legit_launch_test.go:740:   launch: … export LOGIN_OWNER=a59281d0edc250c980156773 … env ACCOUNT_SUBJECT=<owner-B> … /usr/local/libexec/<wsl-user>-account default --session-id …
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.3227628Z     r3_p0_legit_launch_test.go:759: R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=a59281d0edc250c980156773 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="a59281d0edc250c980156773"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.3242739Z === RUN   TestR3P0LegitDailyUse/terminal
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.5034427Z     r3_p0_legit_launch_test.go:740: R3LEGIT entry=terminal case=item3/daily use round 1 outcome=launched-checked subject=owner-B account="07b61203c55fe7afddc12191" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.5035650Z     r3_p0_legit_launch_test.go:740:   launch: "prefix":["env","ACCOUNT_SUBJECT=<owner-B>","/usr/local/libexec/<wsl-user>-account","run","default"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.5036417Z     r3_p0_legit_launch_test.go:740:   conversation record: id="07b61203c55fe7afddc12191" guest="default" subject=<owner-B>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.7245892Z     r3_p0_legit_launch_test.go:740: R3LEGIT entry=terminal case=item3/daily use round 2 outcome=launched-checked subject=owner-B account="07b61203c55fe7afddc12191" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.7247125Z     r3_p0_legit_launch_test.go:740:   launch: "prefix":["env","ACCOUNT_SUBJECT=<owner-B>","/usr/local/libexec/<wsl-user>-account","run","default"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.7247945Z     r3_p0_legit_launch_test.go:740:   conversation record: id="07b61203c55fe7afddc12191" guest="default" subject=<owner-B>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9028010Z     r3_p0_legit_launch_test.go:740: R3LEGIT entry=terminal case=item3/daily use round 3 outcome=launched-checked subject=owner-B account="07b61203c55fe7afddc12191" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9029289Z     r3_p0_legit_launch_test.go:740:   launch: "prefix":["env","ACCOUNT_SUBJECT=<owner-B>","/usr/local/libexec/<wsl-user>-account","run","default"]
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9030091Z     r3_p0_legit_launch_test.go:740:   conversation record: id="07b61203c55fe7afddc12191" guest="default" subject=<owner-B>
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9470488Z     r3_p0_legit_launch_test.go:759: R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=07b61203c55fe7afddc12191 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="07b61203c55fe7afddc12191"
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9491042Z --- PASS: TestR3P0LegitDailyUse (0.67s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9491308Z     --- PASS: TestR3P0LegitDailyUse/task (0.04s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9491524Z     --- PASS: TestR3P0LegitDailyUse/terminal (0.62s)
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9491682Z FAIL
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9512044Z FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	4.333s
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:39.9544109Z FAIL
+legit-launch (ubuntu-24.04)	Legitimate launch paths (new task; new terminal on Linux)	2026-12-16T19:30:40.3173720Z ##[error]Process completed with exit code 1.
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	﻿2026-12-16T19:30:40.3213750Z ##[group]Run set -o pipefail
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:40.3213949Z [36;1mset -o pipefail[0m
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:40.3214217Z [36;1mgo test ./internal/workbench/ -run '^TestR3P0Legit' -count=5 -timeout 20m 2>&1 | tee "$LOGS/legit-repeat.log"[0m
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:40.3247608Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:40.3247801Z env:
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:40.3247930Z   LOGS: <wsl-home>/work/_temp/r3-p0-legit
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:40.3248086Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9604792Z --- FAIL: TestR3P0LegitLaunch (3.04s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9605463Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9606437Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9607245Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9607694Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9608090Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A (0.14s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9608829Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9609780Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9610107Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9610485Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9610824Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9611454Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9612001Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9612350Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9612685Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C (0.13s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9613323Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9613811Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9614129Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9614505Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9614831Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9615439Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9615956Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9616300Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9616623Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails (0.17s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9617238Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9617712Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9618191Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9618565Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9618802Z --- FAIL: TestR3P0LegitLaunch (2.75s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9619103Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9619943Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9620496Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9620837Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9621216Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A (0.14s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9621945Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9622571Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9622923Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9623294Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9623621Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9624238Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9624755Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9625097Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9625426Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C (0.14s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9626059Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9626536Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9626848Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9627221Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9627539Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9628135Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9628653Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9628993Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9629468Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails (0.13s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9630081Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9630557Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9630876Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9631245Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9632877Z --- FAIL: TestR3P0LegitLaunch (2.77s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9633320Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9634416Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9635329Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9635873Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9636462Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A (0.13s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9637628Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9638434Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9638862Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9639641Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9639982Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9640607Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9641158Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9641499Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9641839Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C (0.13s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9642477Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9642965Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9643283Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9643656Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9643976Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9644575Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9645099Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9645440Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9645760Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails (0.14s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9646385Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9646859Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9647177Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9647546Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9647783Z --- FAIL: TestR3P0LegitLaunch (2.99s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9648078Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9648873Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9649589Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9649930Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9650310Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A (0.14s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9651041Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9651558Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9651878Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9652252Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9652581Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9653282Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9653801Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9654143Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9654470Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C (0.14s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9655101Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9655588Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9655904Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9656279Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9656597Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9657198Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9657712Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9658054Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9658380Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails (0.16s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9658995Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9659618Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9659934Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9660309Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9660543Z --- FAIL: TestR3P0LegitLaunch (3.07s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9660838Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9661548Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9662189Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9662531Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9662912Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A (0.15s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9663643Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9664160Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9664475Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9664850Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9665181Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9665799Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9666396Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9666745Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9667079Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C (0.16s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9667717Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9668201Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9668554Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9668930Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9669400Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails (0.01s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9670029Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=task case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9670545Z         r3_p0_legit_launch_test.go:702:   launch: … <wsl-user> --session-id …
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9670885Z         r3_p0_legit_launch_test.go:702: task: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9671207Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails (0.16s)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9671866Z         r3_p0_legit_launch_test.go:702: R3LEGIT entry=terminal case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9672588Z         r3_p0_legit_launch_test.go:702:   launch: "prefix":["<wsl-user>"]
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9672908Z         r3_p0_legit_launch_test.go:702:   conversation record: id="" guest="" subject=
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9673285Z         r3_p0_legit_launch_test.go:702: terminal: launch should stop, but started (launched-plain)
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9673504Z FAIL
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9673661Z FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	18.252s
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9673845Z FAIL
+legit-launch (ubuntu-24.04)	Same tests, 5 rounds (stability)	2026-12-16T19:30:59.9881523Z ##[error]Process completed with exit code 1.
+legit-launch (ubuntu-24.04)	Summary	﻿2026-12-16T19:30:59.9998259Z ##[group]Run cat "$LOGS/platform.txt"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:30:59.9998469Z [36;1mcat "$LOGS/platform.txt"[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:30:59.9998613Z [36;1mlog="$LOGS/legit.log"[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:30:59.9998801Z [36;1m[ -f "$log" ] || { echo "no test log: the tests did not run"; exit 1; }[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:30:59.9999003Z [36;1mecho "--- per-case lines"[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:30:59.9999480Z [36;1mgrep -E 'R3LEGIT|hint \(original text\)|message \(original text\)' "$log" | sed -E 's/^ +r3_p0_legit_launch_test.go:[0-9]+: //' || true[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:30:59.9999778Z [36;1mecho "--- subtests"[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:30:59.9999966Z [36;1mpass=$(grep -cE '^ +--- PASS: TestR3P0Legit[^ ]*/' "$log" || true)[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0000207Z [36;1mfail=$(grep -cE '^ +--- FAIL: TestR3P0Legit[^ ]*/' "$log" || true)[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0000432Z [36;1mskip=$(grep -cE '^ +--- SKIP: TestR3P0Legit[^ ]*/' "$log" || true)[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0000711Z [36;1mecho "pass=$pass fail=$fail skip=$skip (skipped = not covered on this platform, not passed)"[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0001010Z [36;1mgrep -E '^ +--- (FAIL|SKIP): TestR3P0Legit' "$log" || true[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0001345Z [36;1mif [ -f "$LOGS/legit-repeat.log" ]; then echo "--- 5 rounds"; grep -E '^(ok|FAIL|---)' "$LOGS/legit-repeat.log" | sort | uniq -c || true; fi[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0001690Z [36;1m[ $((pass + fail)) -gt 0 ] || { echo "zero subtests ran"; exit 1; }[0m
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0035317Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0035495Z env:
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0035623Z   LOGS: <wsl-home>/work/_temp/r3-p0-legit
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0035878Z ##[endgroup]
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0087974Z test commit=eee2cbfde2450115cf582c6231244f0b971ba551
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0088241Z product commit (parent)=d3e6f7f5f0eb4d7831a836f415ed587068993f33
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0088594Z   eee2cbfde2450115cf582c6231244f0b971ba551 test(r3 P0-1): legitimate launch paths for the no-identity fix
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0089001Z   d3e6f7f5f0eb4d7831a836f415ed587068993f33 Look for a Desktop only in the confinement helper's arguments
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0089666Z   c40aae8d8fb7de461456d509beae8965da8d301f Give each case of the shared-network confinement test its own environment
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0090003Z runner=ubuntu-24.04
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0090294Z Linux runnervmdxvd2 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:36:36 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0090867Z go version go1.26.10 linux/amd64
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0091100Z --- per-case lines
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0102696Z R3LEGIT entry=task case=item1/first init, first login of the owner, launch before joining outcome=launched-checked subject=owner-B account="" guest="default" expect=allowed/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0103474Z R3LEGIT entry=terminal case=item1/first init, first login of the owner, launch before joining outcome=launched-plain subject=none account="" guest="" expect=allowed/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0104124Z R3LEGIT entry=task case=item1/first init, owner detected and joined outcome=launched-checked subject=owner-B account="b0f2146770263a72c2697c53" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0105256Z R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=b0f2146770263a72c2697c53 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="b0f2146770263a72c2697c53"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0106415Z R3LEGIT entry=terminal case=item1/first init, owner detected and joined outcome=launched-checked subject=owner-B account="a3e243f738754200e4c1099d" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0107121Z R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=a3e243f738754200e4c1099d enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="a3e243f738754200e4c1099d"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0107737Z R3LEGIT entry=task case=item1/first init, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0108418Z R3LEGIT entry=terminal case=item1/first init, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0109030Z R3LEGIT entry=task case=item2/normal login, account kept and joined, login holds owner outcome=launched-checked subject=owner-B account="c2d68fa1a548e2faa8f877ff" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0109954Z R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=c2d68fa1a548e2faa8f877ff enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="c2d68fa1a548e2faa8f877ff"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0110679Z R3LEGIT entry=terminal case=item2/normal login, account kept and joined, login holds owner outcome=launched-checked subject=owner-B account="e82c89acbdbb36ed0a1316f1" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0111413Z R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=e82c89acbdbb36ed0a1316f1 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="e82c89acbdbb36ed0a1316f1"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0112375Z R3LEGIT entry=task case=item2/normal login, account kept but not joined, login holds owner outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0112898Z   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0113475Z R3LEGIT entry=terminal case=item2/normal login, account kept but not joined, login holds owner outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0114095Z   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0114496Z R3LEGIT entry=task case=item4/main environment, default login, not joined outcome=launched-checked subject=main-M account="" guest="default" expect=allowed/main-M err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0115069Z R3LEGIT entry=terminal case=item4/main environment, default login, not joined outcome=launched-plain subject=none account="" guest="" expect=allowed/main-M err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0115666Z R3LEGIT entry=task case=item4/main environment, default login joined outcome=launched-checked subject=main-M account="a74c98bd122d367bbc85012e" guest="default" expect=checked/main-M err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0116346Z R3LEGIT-CONSISTENCY entry=task detection=ready panel=[main-M(id=a74c98bd122d367bbc85012e enabled=true status=ready source=default)] binding=main-M launch-subject=main-M launch-account="a74c98bd122d367bbc85012e"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0117034Z R3LEGIT entry=terminal case=item4/main environment, default login joined outcome=launched-checked subject=main-M account="d5723f56a67953de2f9f4ed8" guest="default" expect=checked/main-M err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0117835Z R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[main-M(id=d5723f56a67953de2f9f4ed8 enabled=true status=ready source=default)] binding=main-M launch-subject=main-M launch-account="d5723f56a67953de2f9f4ed8"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0118460Z R3LEGIT entry=task case=item4/main environment, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0118974Z R3LEGIT entry=terminal case=item4/main environment, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0119695Z R3LEGIT entry=task case=item4/main environment, login check fails (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0120405Z R3LEGIT entry=terminal case=item4/main environment, login check fails (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0121556Z R3LEGIT entry=task case=item5/deleted, owner signs in again and rejoins outcome=launched-checked subject=owner-B account="46ec75afc8aae60d9589358a" guest="46ec75afc8aae60d9589358a" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0122471Z R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=46ec75afc8aae60d9589358a enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="46ec75afc8aae60d9589358a"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0123197Z R3LEGIT entry=terminal case=item5/deleted, owner signs in again and rejoins outcome=launched-checked subject=owner-B account="59c6fe6ad2badcf12517d8c8" guest="59c6fe6ad2badcf12517d8c8" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0123931Z R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=59c6fe6ad2badcf12517d8c8 enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="59c6fe6ad2badcf12517d8c8"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0124716Z R3LEGIT entry=task case=item5/deleted, another identity was refused, then owner signs in again and rejoins outcome=launched-checked subject=owner-B account="3a82d69d067a98b06e4587a8" guest="3a82d69d067a98b06e4587a8" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0125535Z R3LEGIT-NOTE entry=task panel showed a reused detection: status=unavailable error="此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境" (up to 20 s by design); reading again
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0126166Z R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=3a82d69d067a98b06e4587a8 enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="3a82d69d067a98b06e4587a8"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0126959Z R3LEGIT entry=terminal case=item5/deleted, another identity was refused, then owner signs in again and rejoins outcome=launched-checked subject=owner-B account="b04b4fcb24ae1a0ba636ea65" guest="b04b4fcb24ae1a0ba636ea65" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0127784Z R3LEGIT-NOTE entry=terminal panel showed a reused detection: status=unavailable error="此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境" (up to 20 s by design); reading again
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0128421Z R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=b04b4fcb24ae1a0ba636ea65 enabled=true status=ready source=managed)] binding=owner-B launch-subject=owner-B launch-account="b04b4fcb24ae1a0ba636ea65"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0129114Z R3LEGIT entry=task case=item5/deleted, owner signs in again, not yet rejoined outcome=launched-checked subject=owner-B account="" guest="default" expect=allowed-or-hint/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0129920Z R3LEGIT entry=terminal case=item5/deleted, owner signs in again, not yet rejoined outcome=launched-plain subject=none account="" guest="" expect=allowed-or-hint/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0130699Z R3LEGIT entry=task case=item5/deleted, owner signs in again through the account panel, not yet participating outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0131241Z   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0131838Z R3LEGIT entry=terminal case=item5/deleted, owner signs in again through the account panel, not yet participating outcome=refused subject=none account="" guest="" expect=allowed-or-hint/owner-B err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0132458Z   hint (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0132868Z R3LEGIT entry=task case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0133465Z R3LEGIT entry=terminal case=item6/deleted, login holds the other environment's owner A outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0134035Z R3LEGIT entry=task case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0134642Z R3LEGIT entry=terminal case=item6/deleted, login holds stranger C outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0135637Z R3LEGIT entry=task case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0136408Z R3LEGIT entry=terminal case=item6/deleted, login check fails outcome=launched-plain subject=none account="" guest="" expect=refused-with-hint/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0136913Z R3LEGIT entry=task case=item6/deleted, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0137397Z R3LEGIT entry=terminal case=item6/deleted, signed out (observe) outcome=launched-plain subject=none account="" guest="" expect=observe/none err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0138033Z R3LEGIT entry=task case=item6/account kept and joined, login holds A outcome=refused subject=none account="" guest="" expect=observe/none err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0138498Z   message (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0138999Z R3LEGIT entry=terminal case=item6/account kept and joined, login holds A outcome=refused subject=none account="" guest="" expect=observe/none err="暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0139676Z   message (original text): 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0140098Z R3LEGIT entry=task case=item3/daily use round 1 outcome=launched-checked subject=owner-B account="a59281d0edc250c980156773" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0140665Z R3LEGIT entry=task case=item3/daily use round 2 outcome=launched-checked subject=owner-B account="a59281d0edc250c980156773" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0141329Z R3LEGIT entry=task case=item3/daily use round 3 outcome=launched-checked subject=owner-B account="a59281d0edc250c980156773" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0141976Z R3LEGIT-CONSISTENCY entry=task detection=ready panel=[owner-B(id=a59281d0edc250c980156773 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="a59281d0edc250c980156773"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0142637Z R3LEGIT entry=terminal case=item3/daily use round 1 outcome=launched-checked subject=owner-B account="07b61203c55fe7afddc12191" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0143219Z R3LEGIT entry=terminal case=item3/daily use round 2 outcome=launched-checked subject=owner-B account="07b61203c55fe7afddc12191" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0143801Z R3LEGIT entry=terminal case=item3/daily use round 3 outcome=launched-checked subject=owner-B account="07b61203c55fe7afddc12191" guest="default" expect=checked/owner-B err=""
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0144465Z R3LEGIT-CONSISTENCY entry=terminal detection=ready panel=[owner-B(id=07b61203c55fe7afddc12191 enabled=true status=ready source=default)] binding=owner-B launch-subject=owner-B launch-account="07b61203c55fe7afddc12191"
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0144902Z --- subtests
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0149040Z pass=32 fail=6 skip=0 (skipped = not covered on this platform, not passed)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0158157Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_the_other_environment's_owner_A (0.01s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0158739Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_the_other_environment's_owner_A (0.14s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0159434Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_holds_stranger_C (0.01s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0159974Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_holds_stranger_C (0.14s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0160670Z     --- FAIL: TestR3P0LegitLaunch/task/item6/deleted,_login_check_fails (0.01s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0161202Z     --- FAIL: TestR3P0LegitLaunch/terminal/item6/deleted,_login_check_fails (0.15s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0161638Z --- 5 rounds
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0245714Z       1 --- FAIL: TestR3P0LegitLaunch (2.75s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0245952Z       1 --- FAIL: TestR3P0LegitLaunch (2.77s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0246361Z       1 --- FAIL: TestR3P0LegitLaunch (2.99s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0246547Z       1 --- FAIL: TestR3P0LegitLaunch (3.04s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0246738Z       1 --- FAIL: TestR3P0LegitLaunch (3.07s)
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0246898Z       2 FAIL
+legit-launch (ubuntu-24.04)	Summary	2026-12-16T19:31:00.0247112Z       1 FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	18.252s
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	﻿2026-12-16T19:31:00.0320901Z Post job cleanup.
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.0880958Z [command]/usr/bin/git version
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.0913699Z git version 2.56.1
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.0946273Z Temporarily overriding HOME='<wsl-home>/work/_temp/7fd20059-6c55-431a-a3a9-095b87ea906f' before making global git config changes
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.0947008Z Adding repository directory to the temporary git global config as a safe directory
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.0950552Z [command]/usr/bin/git config --global --add safe.directory <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.0984948Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.1014165Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.1220082Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.1253608Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.1470637Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+legit-launch (ubuntu-24.04)	Post Run actions/checkout@v4	2026-12-16T19:31:00.1503990Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+legit-launch (ubuntu-24.04)	Complete job	﻿2026-12-16T19:31:00.1862675Z Cleaning up orphan processes
+legit-launch (ubuntu-24.04)	Complete job	2026-12-16T19:31:00.2075961Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

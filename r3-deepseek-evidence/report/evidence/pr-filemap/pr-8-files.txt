@@ -1,0 +1,8 @@
+README.md
+internal/appupdate/catalog/catalog.go
+internal/appupdate/catalog/nativecage_test.go
+internal/clipboardfiles/archive.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_other.go
+internal/clipboardfiles/motw_windows.go
+internal/clipboardfiles/motw_windows_test.go

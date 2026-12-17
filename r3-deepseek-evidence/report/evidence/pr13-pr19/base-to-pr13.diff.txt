@@ -1,0 +1,3109 @@
+diff --git a/ui/src/account-lock.mjs b/ui/src/account-lock.mjs
+new file mode 100644
+index 0000000..d8d6d19
+--- /dev/null
++++ b/ui/src/account-lock.mjs
+@@ -0,0 +1,306 @@
++// Account status reads, lock requests and account writes share one state
++// object. A status read begun before or during a lock never shows the old
++// workspace again; only a read begun after every lock request has ended may
++// decide. epoch counts the changes that make an account write begun earlier
++// stale: a lock, suspend or logout starting, the account becoming locked, the
++// session ending, or the status showing another account. binding and unlocked
++// are the last status the provider applied, never what a write reply claims.
++// covered says a lock, suspend or logout has covered the workspace and no
++// status has been applied since.
++export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding: undefined, unlocked: false, covered: false });
++
++// Lock, suspend and logout hide the workspace and any recovery key page until
++// the controller answers.
++export const coversWorkspace = (action) => action === "lock" || action === "suspend" || action === "logout";
++
++// The account as the controller's status shows it once locked: no name,
++// avatar or migration details (viewFor in internal/workbench), and after a
++// manual lock or logout the account's own sign-in is required again. A cover,
++// or a 423 from another request, shows this until a status read decides, so
++// AccountGate neither keeps the name on the lock screen nor resumes a trusted
++// login or an automatic device unlock that the controller would refuse.
++export const lockedView = (view) => view && {
++  exists: view.exists,
++  recovery_ready: view.recovery_ready,
++  trusted_local: view.trusted_local,
++  trusted_login: view.trusted_login,
++  device_binding: view.device_binding,
++  devices: view.devices,
++  background_running: view.background_running,
++  username: "",
++  unlocked: false,
++  require_authentication: true,
++};
++
++// Starts a status read. The returned check says whether its result may still
++// be applied: no newer read, write or lock has started or ended since, and no
++// lock request is in flight.
++export function beginRead(state) {
++  const started = ++state.sequence;
++  return () => started === state.sequence && state.locks === 0;
++}
++
++// Records a status the provider applied (null once the session has ended).
++// Returns true when it makes earlier account writes stale.
++export function observeStatus(state, view) {
++  const binding = view ? view.device_binding ?? "" : null;
++  const unlocked = Boolean(view?.unlocked);
++  const changed = binding !== state.binding || (state.unlocked && !unlocked);
++  if (changed) state.epoch += 1;
++  state.binding = binding;
++  state.unlocked = unlocked;
++  return changed;
++}
++
++// An account write remembers which account, session state and action it was
++// started for. Its reply may be used only while that still holds.
++export const beginOperation = (state, action) => ({ epoch: state.epoch, binding: state.binding, action });
++export const operationCurrent = (state, operation) =>
++  operation.epoch === state.epoch && state.locks === 0 && operation.binding === state.binding;
++
++// The recovery key page is shown only for the account the last applied status
++// names, never while a lock request is in flight, and outside a password reset
++// only while that account is open. Render uses this directly, so no frame can
++// show a key the effects have not cleared yet.
++export const visibleRecovery = (state, recovery, account) =>
++  recovery && account && state.locks === 0 && recovery.binding === state.binding &&
++  recovery.binding === account.device_binding && (recovery.reset || account.unlocked)
++    ? recovery
++    : null;
++
++// A notice that a key result went stale is shown only to the account it
++// belongs to. It never holds the key.
++export const visibleMissedRecovery = (missed, account) =>
++  missed && account && missed.binding === account.device_binding ? missed : null;
++
++const settle = (state) => {
++  state.locks -= 1;
++  // Reads begun while the request was in flight are stale on either outcome.
++  state.sequence += 1;
++};
++
++// Locking can take effect on the controller before its reply fails, for
++// example when saving the locked state fails or the connection drops. The
++// old workspace is covered before the request is sent and stays covered when
++// it fails; only a status read begun after the request ended may show it
++// again, and while offline it stays covered. Writes begun before the lock
++// are stale from the moment it starts, whatever the lock request returns.
++export async function lockAccount({ state, request, cover, reconcile }) {
++  state.locks += 1;
++  state.sequence += 1;
++  state.epoch += 1;
++  cover();
++  let value;
++  try {
++    value = await request();
++  } catch (error) {
++    settle(state);
++    try {
++      await reconcile();
++    } catch {
++      cover();
++    }
++    throw error;
++  }
++  settle(state);
++  return value;
++}
++
++// A lock, suspend or logout covers the account menu that asked for it, so
++// that menu can no longer show how the request ended. These fixed notices
++// tell the user instead, never the reply's own text: the first three on the
++// lock screen, the last two in the workspace's status line when the account
++// is still open. account.jsx shows and translates them.
++export const lockedNotice = "账户已锁定，但环境未停止。请检查存储和后台任务。";
++export const logoutFailedNotice = "退出未完成，请核对账户和后台任务状态。";
++export const lockFailedNotice = "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。";
++export const lockNotDoneNotice = "锁定没有完成，账户仍未锁定。请重试。";
++export const logoutNotDoneNotice = "退出没有完成，账户仍未退出。请重试。";
++// Shown, and translated, by account.jsx; they never contain the key.
++export const staleRecoveryNotice = "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。";
++export const staleResetNotice = "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。";
++const staleNotice = (action) => (action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice);
++
++// The account status logic of AccountProvider. The provider passes its React
++// state setters; tests pass recorders and a controlled API, so both run this
++// same code.
++export function createAccountController({
++  api,
++  setAccount,
++  setError,
++  setRecovery,
++  setMissedRecovery,
++  setDeviceCheck,
++  setDeviceNotice,
++  setLogoutNotice,
++}) {
++  const state = newStatusState();
++  // A recovery key whose reply was current but which no status read begun
++  // after the reply has confirmed yet. It lives only here, in memory.
++  let pending = null;
++  const miss = (operation) => setMissedRecovery({ binding: operation.binding, action: operation.action });
++  // Earlier writes went stale: drop an unconfirmed key and any key page.
++  const invalidate = () => {
++    if (pending) {
++      pending.result = "missed";
++      miss(pending.operation);
++      pending = null;
++    }
++    setRecovery(null);
++  };
++  const apply = (view) => {
++    if (observeStatus(state, view)) invalidate();
++    state.covered = false;
++    setAccount(view);
++  };
++  // Shows a pending key once a status read begun after its reply finds the
++  // same account, still in the state the action leaves it in.
++  const confirm = (view) => {
++    if (!pending) return;
++    const { operation, recovery } = pending;
++    const holds = operationCurrent(state, operation) && view.device_binding === operation.binding && (recovery.reset || view.unlocked);
++    pending.result = holds ? "shown" : "missed";
++    pending = null;
++    if (!holds) {
++      miss(operation);
++      return;
++    }
++    setMissedRecovery((missed) => (missed?.binding === operation.binding ? null : missed));
++    setRecovery(recovery);
++  };
++  const refresh = async () => {
++    const applicable = beginRead(state);
++    try {
++      const value = await api("/account");
++      if (applicable()) {
++        apply(value);
++        setError("");
++        confirm(value);
++      }
++      return value;
++    } catch (e) {
++      if (applicable()) {
++        if (e.status === 401 || e.status === 423) {
++          if (observeStatus(state, null)) invalidate();
++          setAccount(null);
++          setRecovery(null);
++          setDeviceCheck(null);
++        }
++        setError(e.message);
++      }
++      throw e;
++    }
++  };
++  // Covers the workspace and the key page in the same step.
++  const cover = () => {
++    invalidate();
++    state.covered = true;
++    setAccount(lockedView);
++  };
++  // Lock, suspend and logout.
++  const covering = async (action, input) => {
++    if (action === "logout") {
++      // Stop can fail after the lock has committed. Drop stale state on
++      // either outcome, then ask the controller for the actual lock state.
++      const result = await lockAccount({
++        state,
++        cover,
++        request: async () => {
++          try {
++            const value = await api("/account/logout", input);
++            setLogoutNotice(value.error ? lockedNotice : "");
++            return value;
++          } catch (e) {
++            setLogoutNotice(logoutFailedNotice);
++            throw e;
++          } finally {
++            if (observeStatus(state, null)) invalidate();
++            setAccount(null);
++            setRecovery(null);
++            setDeviceCheck(null);
++            setDeviceNotice("");
++          }
++        },
++        reconcile: () => refresh(),
++      });
++      await refresh().catch(() => {});
++      return result;
++    }
++    // A status read started before or during the lock must not show the
++    // old workspace again; a read started after it decides.
++    return lockAccount({
++      state,
++      cover,
++      request: async () => {
++        const value = await api(`/account/${action}`, input);
++        setLogoutNotice("");
++        apply(value);
++        return value;
++      },
++      reconcile: () => refresh(),
++    });
++  };
++  // Runs once a lock, suspend or logout request has failed and its check
++  // read is done. While the controller's status shows the account open the
++  // workspace is back, and the account menu shows the notice in its status
++  // line once it is mounted again; otherwise the lock screen shows it, where
++  // logout has set its own.
++  const failed = (action) => {
++    if (state.unlocked && !state.covered) {
++      setLogoutNotice("");
++      setDeviceNotice(action === "logout" ? logoutNotDoneNotice : lockNotDoneNotice);
++    } else if (action !== "logout") {
++      setLogoutNotice(lockFailedNotice);
++    }
++  };
++  const act = async (action, input = {}) => {
++    if (coversWorkspace(action)) {
++      try {
++        return await covering(action, input);
++      } catch (error) {
++        failed(action);
++        throw error;
++      }
++    }
++    const operation = beginOperation(state, action);
++    const current = ++state.sequence;
++    const value = await api(`/account/${action}`, input);
++    const { recovery_key: recoveryKey, ...view } = value;
++    if (!recoveryKey) {
++      if (state.sequence === current && operationCurrent(state, operation)) apply(view);
++      return value;
++    }
++    // A status read started during this write must not replace its result or
++    // discard the only response containing the newly generated secret.
++    ++state.sequence;
++    // The reply's own account fields never prove it is current: only the
++    // account and session state this write started under, as status reads
++    // and locks have tracked them since, decide.
++    if (!operationCurrent(state, operation) || view.device_binding !== operation.binding) {
++      miss(operation);
++      refresh().catch(() => {});
++      throw new Error(staleNotice(action));
++    }
++    const entry = { operation, result: "pending", recovery: { key: recoveryKey, binding: operation.binding, username: view.username, reset: action === "recovery-reset" } };
++    pending = entry;
++    // While offline the key waits here until a later status read confirms it.
++    await refresh().catch(() => {});
++    if (entry.result === "missed") throw new Error(staleNotice(action));
++    return view;
++  };
++  // A 423 can follow a controller restart or directory change. Do not
++  // auto-unlock using the previous account's cached Keychain status. An open
++  // account becoming locked makes earlier writes stale; another 423 on the
++  // lock screen does not, so a password reset there still completes.
++  const locked = () => {
++    if (state.unlocked) {
++      state.unlocked = false;
++      state.epoch += 1;
++      invalidate();
++    }
++    setDeviceCheck(null);
++    setAccount(lockedView);
++    refresh().catch(() => {});
++  };
++  return { state, refresh, act, locked };
++}
+diff --git a/ui/src/account-lock.test.mjs b/ui/src/account-lock.test.mjs
+new file mode 100644
+index 0000000..99e6cee
+--- /dev/null
++++ b/ui/src/account-lock.test.mjs
+@@ -0,0 +1,345 @@
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import test from "node:test";
++import * as accountState from "./account-lock.mjs";
++
++const { coversWorkspace, createAccountController } = accountState;
++
++const deferred = () => {
++  let resolve, reject;
++  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
++  return { promise, resolve, reject };
++};
++const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
++
++// Runs the account status logic that AccountProvider uses, with a controlled
++// mock API: every call waits until the test answers it. lockNotice is what
++// the lock screen shows (setLogoutNotice); statusNotice is what the account
++// menu passes to the workspace's status line once it is shown
++// (setDeviceNotice).
++const provider = (initial = { unlocked: true }) => {
++  const calls = [];
++  const views = [];
++  let account = initial;
++  let lockNotice = "";
++  let statusNotice = "";
++  const update = (current, next) => (typeof next === "function" ? next(current) : next);
++  const setAccount = (next) => {
++    account = update(account, next);
++    views.push(account?.unlocked ? "shown" : "covered");
++  };
++  const api = (path) => {
++    const call = { path, ...deferred() };
++    calls.push(call);
++    return call.promise;
++  };
++  const ignore = () => {};
++  const controller = createAccountController({
++    api, setAccount, setError: ignore, setRecovery: ignore, setDeviceCheck: ignore,
++    setDeviceNotice: (next) => { statusNotice = update(statusNotice, next); },
++    setLogoutNotice: (next) => { lockNotice = update(lockNotice, next); },
++    setMissedRecovery: ignore,
++  });
++  const act = (action) => {
++    assert.ok(coversWorkspace(action));
++    return controller.act(action);
++  };
++  const next = (path) => {
++    const index = calls.findIndex((call) => call.path === path);
++    assert.notEqual(index, -1, `no pending ${path}`);
++    return calls.splice(index, 1)[0];
++  };
++  return {
++    act, refresh: controller.refresh, locked: controller.locked, next, views, state: controller.state,
++    get account() { return account; },
++    get lockNotice() { return lockNotice; },
++    get statusNotice() { return statusNotice; },
++  };
++};
++
++// A fictional open account with everything the controller's status sends
++// while it is unlocked.
++const openAccount = () => ({
++  exists: true, unlocked: true, device_binding: "binding-test", username: "test-user",
++  avatar: "data:image/png;base64,AAAA", recovery_ready: true, trusted_login: true,
++  devices: { automatic: "device-test" }, require_authentication: false, background_running: true,
++  legacy_key_migration_required: true, legacy_key_warning: "fictional legacy warning",
++});
++
++// What internal/workbench's viewFor sends for the same account once it is
++// locked: no name, avatar or migration details, and after a manual lock the
++// account's own sign-in is required again.
++const assertLockedView = (account) => {
++  assert.equal(account.unlocked, false);
++  assert.equal(account.require_authentication, true, "a covered account still allows a trusted-login resume");
++  assert.equal(account.username, "", "the lock screen shows the name a locked status hides");
++  for (const hidden of ["avatar", "legacy_key_migration_pending", "legacy_key_migration_required", "legacy_key_warning"]) {
++    assert.equal(account[hidden], undefined, `the lock screen keeps ${hidden}`);
++  }
++  assert.equal(account.device_binding, "binding-test");
++  assert.equal(account.exists, true);
++  assert.equal(account.recovery_ready, true);
++  assert.equal(account.trusted_login, true);
++  assert.deepEqual(account.devices, { automatic: "device-test" });
++};
++
++// A failure whose text must never reach the lock screen or the status line.
++const controllerError = () => new Error("fictional controller detail fictional-token-0000");
++
++for (const action of ["lock", "suspend"]) {
++  test(`${action}: the workspace is covered before the request is sent`, async () => {
++    const view = provider();
++    const run = view.act(action);
++    await settled();
++    assert.equal(view.account.unlocked, false);
++    view.next(`/account/${action}`).resolve({ unlocked: false });
++    assert.deepEqual(await run, { unlocked: false });
++    assert.deepEqual(view.views, ["covered", "covered"]);
++  });
++
++  test(`${action}: an old status that returns during the request does not show the workspace`, async () => {
++    const view = provider();
++    const run = view.act(action);
++    view.refresh().catch(() => {});
++    await settled();
++    view.next("/account").resolve({ unlocked: true });
++    await settled();
++    assert.equal(view.account.unlocked, false);
++    view.next(`/account/${action}`).resolve({ unlocked: false });
++    await run;
++    assert.deepEqual(view.views, ["covered", "covered"]);
++  });
++
++  test(`${action}: a status read started before the request is ignored when it returns later`, async () => {
++    const view = provider();
++    view.refresh().catch(() => {});
++    const run = view.act(action);
++    await settled();
++    view.next(`/account/${action}`).resolve({ unlocked: false });
++    await run;
++    view.next("/account").resolve({ unlocked: true });
++    await settled();
++    assert.deepEqual(view.views, ["covered", "covered"]);
++  });
++
++  test(`${action}: an old status, then a failed request while offline, keeps the workspace covered`, async () => {
++    const view = provider();
++    const run = view.act(action);
++    view.refresh().catch(() => {});
++    await settled();
++    view.next("/account").resolve({ unlocked: true });
++    await settled();
++    view.next(`/account/${action}`).reject(new Error("保存失败"));
++    await settled();
++    view.next("/account").reject(new Error("offline"));
++    await assert.rejects(run, /保存失败/);
++    assert.equal(view.account.unlocked, false);
++    assert.ok(!view.views.includes("shown"));
++  });
++
++  test(`${action}: an old status that returns after the request failed is ignored; the later read decides`, async () => {
++    const view = provider();
++    const run = view.act(action);
++    view.refresh().catch(() => {});
++    await settled();
++    view.next(`/account/${action}`).reject(new Error("网络中断"));
++    await settled();
++    const stale = view.next("/account");
++    const reconcile = view.next("/account");
++    stale.resolve({ unlocked: true });
++    await settled();
++    assert.equal(view.account.unlocked, false);
++    reconcile.resolve({ unlocked: false });
++    await assert.rejects(run, /网络中断/);
++    assert.deepEqual(view.views, ["covered", "covered"]);
++  });
++
++  test(`${action}: once back online the first fresh status read is applied`, async () => {
++    for (const actual of [{ unlocked: false }, { unlocked: true }]) {
++      const view = provider();
++      const run = view.act(action);
++      view.next(`/account/${action}`).reject(new Error("网络中断"));
++      await settled();
++      view.next("/account").reject(new Error("offline"));
++      await assert.rejects(run, /网络中断/);
++      assert.equal(view.account.unlocked, false);
++      const poll = view.refresh();
++      view.next("/account").resolve(actual);
++      await poll;
++      // The controller's answer decides; a lock that never took effect shows
++      // the workspace again only once the controller says so.
++      assert.equal(view.account.unlocked, actual.unlocked);
++    }
++  });
++}
++
++test("repeated lock clicks: no status read shows the workspace until every request has ended", async () => {
++  const view = provider();
++  const first = view.act("lock");
++  const second = view.act("suspend");
++  view.refresh().catch(() => {});
++  await settled();
++  view.next("/account/lock").reject(new Error("保存失败"));
++  await settled();
++  // The first request's check runs while the second is still in flight.
++  view.next("/account").resolve({ unlocked: true });
++  view.next("/account").resolve({ unlocked: true });
++  await assert.rejects(first, /保存失败/);
++  assert.equal(view.account.unlocked, false);
++  view.next("/account/suspend").resolve({ unlocked: false });
++  await second;
++  assert.ok(!view.views.includes("shown"));
++  assert.equal(view.state.locks, 0);
++});
++
++test("only lock, suspend and logout cover the workspace", () => {
++  assert.ok(coversWorkspace("lock"));
++  assert.ok(coversWorkspace("suspend"));
++  // Logout covers too, so a reply begun before it cannot show the old account.
++  assert.ok(coversWorkspace("logout"));
++  for (const action of ["unlock", "recovery-reset", "recovery-generate", "create", "rename"]) assert.ok(!coversWorkspace(action));
++});
++
++for (const action of ["lock", "suspend"]) {
++  test(`${action}: a refused request leaves a translated notice on the lock screen`, async () => {
++    const view = provider();
++    const run = view.act(action);
++    await settled();
++    view.next(`/account/${action}`).reject(controllerError());
++    await settled();
++    // The check read shows that the controller did lock the account.
++    view.next("/account").resolve({ unlocked: false });
++    await assert.rejects(run, /fictional controller detail/);
++    assert.equal(view.account.unlocked, false);
++    // The menu that asked for the lock was covered and cannot show the
++    // error; the lock screen shows a fixed notice instead of the reply.
++    assert.ok(view.lockNotice, "the lock screen shows nothing about the failed request");
++    assert.ok(!view.lockNotice.includes("fictional"));
++    assert.equal(view.lockNotice, accountState.lockFailedNotice);
++    assert.equal(view.statusNotice, "");
++  });
++
++  test(`${action}: a request that fails while offline leaves the notice on the lock screen`, async () => {
++    const view = provider();
++    const run = view.act(action);
++    await settled();
++    view.next(`/account/${action}`).reject(new Error("offline"));
++    await settled();
++    view.next("/account").reject(new Error("offline"));
++    await assert.rejects(run, /offline/);
++    assert.equal(view.account.unlocked, false);
++    assert.ok(view.lockNotice, "the lock screen shows nothing about the failed request");
++    assert.equal(view.lockNotice, accountState.lockFailedNotice);
++    assert.equal(view.statusNotice, "");
++  });
++
++  test(`${action}: a failed request that left the account open tells the user in the workspace`, async () => {
++    const view = provider();
++    const run = view.act(action);
++    await settled();
++    view.next(`/account/${action}`).reject(controllerError());
++    await settled();
++    // The check read shows that the lock never took effect.
++    view.next("/account").resolve({ unlocked: true });
++    await assert.rejects(run, /fictional controller detail/);
++    assert.equal(view.account.unlocked, true);
++    // The workspace is back, so a notice for the lock screen would never be
++    // seen; the remounted account menu shows this one in the status line.
++    assert.ok(view.statusNotice, "the reopened workspace shows nothing about the failed request");
++    assert.ok(!view.statusNotice.includes("fictional"));
++    assert.equal(view.statusNotice, accountState.lockNotDoneNotice);
++    assert.equal(view.lockNotice, "");
++  });
++
++  test(`${action}: the cover asks for the account's own sign-in and shows only what a locked status shows`, async () => {
++    const view = provider(openAccount());
++    const run = view.act(action);
++    // AccountGate resumes a trusted login, and starts an automatic device
++    // unlock, only while require_authentication is false. A manual lock makes
++    // the controller refuse both, so the cover must not invite them before a
++    // status read has decided.
++    assertLockedView(view.account);
++    await settled();
++    assertLockedView(view.account);
++    const reply = { ...openAccount(), unlocked: false, username: "", avatar: undefined,
++      legacy_key_migration_required: undefined, legacy_key_warning: undefined, require_authentication: action === "lock" };
++    view.next(`/account/${action}`).resolve(reply);
++    await run;
++    // The controller's own reply decides afterwards.
++    assert.deepEqual(view.account, reply);
++  });
++}
++
++test("a lock that succeeds after an earlier one failed clears the failure notice", async () => {
++  const view = provider();
++  const first = view.act("lock");
++  const second = view.act("lock");
++  await settled();
++  view.next("/account/lock").reject(controllerError());
++  await settled();
++  view.next("/account").resolve({ unlocked: true });
++  await assert.rejects(first, /fictional controller detail/);
++  // The second request is still in flight, so the workspace stays covered.
++  assert.equal(view.account.unlocked, false);
++  assert.ok(view.lockNotice, "the lock screen shows nothing about the failed request");
++  assert.equal(view.lockNotice, accountState.lockFailedNotice);
++  view.next("/account/lock").resolve({ unlocked: false });
++  await second;
++  assert.equal(view.lockNotice, "");
++  assert.equal(view.statusNotice, "");
++});
++
++test("logout: a failed request that left the account open tells the user in the workspace", async () => {
++  const view = provider();
++  const run = view.act("logout");
++  await settled();
++  view.next("/account/logout").reject(controllerError());
++  await settled();
++  view.next("/account").resolve({ unlocked: true });
++  await assert.rejects(run, /fictional controller detail/);
++  assert.equal(view.account.unlocked, true);
++  assert.ok(view.statusNotice, "the reopened workspace shows nothing about the failed logout");
++  assert.ok(!view.statusNotice.includes("fictional"));
++  assert.equal(view.statusNotice, accountState.logoutNotDoneNotice);
++  assert.equal(view.lockNotice, "");
++});
++
++test("logout: a failed request keeps its notice on the lock screen while the account stays locked", async () => {
++  const view = provider();
++  const run = view.act("logout");
++  await settled();
++  view.next("/account/logout").reject(controllerError());
++  await settled();
++  view.next("/account").resolve({ unlocked: false });
++  await assert.rejects(run, /fictional controller detail/);
++  // Already the behaviour before lock failures had notices: a guard that the
++  // lock and suspend handling does not replace logout's own notice.
++  assert.equal(view.statusNotice, "");
++  assert.equal(view.lockNotice, accountState.logoutFailedNotice);
++});
++
++test("a 423 shows only what a locked status shows until a status read decides", async () => {
++  const view = provider(openAccount());
++  view.locked();
++  assertLockedView(view.account);
++  const status = { ...openAccount(), unlocked: false, username: "", avatar: undefined,
++    legacy_key_migration_required: undefined, legacy_key_warning: undefined };
++  view.next("/account").resolve(status);
++  await settled();
++  // A restart or another window's suspend leaves require_authentication
++  // false; the status read, not the guess, then allows the resume.
++  assert.deepEqual(view.account, status);
++});
++
++test("the lock and logout notices are translated in every catalog", () => {
++  const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
++  const notices = ["lockedNotice", "logoutFailedNotice", "lockFailedNotice", "lockNotDoneNotice", "logoutNotDoneNotice"];
++  for (const name of notices) assert.equal(typeof accountState[name], "string", `${name} is not exported`);
++  for (const { id } of read("../../internal/uilocale/languages.json").slice(1)) {
++    const catalog = read(`./locales/${id}.json`);
++    for (const name of notices) {
++      const source = accountState[name];
++      assert.ok(catalog[source]?.trim(), `${id} is missing ${name} "${source}"`);
++    }
++  }
++});
+diff --git a/ui/src/account-operation.test.mjs b/ui/src/account-operation.test.mjs
+new file mode 100644
+index 0000000..ec1a5af
+--- /dev/null
++++ b/ui/src/account-operation.test.mjs
+@@ -0,0 +1,391 @@
++import assert from "node:assert/strict";
++import { readFileSync } from "node:fs";
++import test from "node:test";
++import * as accountState from "./account-lock.mjs";
++
++// Fictional accounts and a fictional key. The key must never reach the UI
++// state, an error, a log line or a notice after the operation went stale.
++const KEY = "FICTIONAL-RECOVERY-KEY-0000";
++const A = "binding-account-a";
++const B = "binding-account-b";
++const viewA = (extra = {}) => ({ exists: true, unlocked: true, device_binding: A, username: "test-a", recovery_ready: true, ...extra });
++const viewB = (extra = {}) => ({ exists: true, unlocked: true, device_binding: B, username: "test-b", recovery_ready: true, ...extra });
++
++const deferred = () => {
++  let resolve, reject;
++  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
++  return { promise, resolve, reject };
++};
++const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
++const offline = () => new Error("offline");
++const outcome = (promise) => promise.then((value) => ({ value }), (error) => ({ error }));
++
++const printed = [];
++for (const name of ["log", "info", "warn", "error", "debug"]) {
++  const original = console[name];
++  console[name] = (...args) => { printed.push(args.map(String).join(" ")); return original.apply(console, args); };
++}
++
++// Runs AccountProvider's own account logic with a controlled API. Every
++// setter call is recorded as a frame, which is at least as fine-grained as
++// what React can render.
++const harness = () => {
++  const calls = [];
++  const frames = [];
++  const errors = [];
++  let account = null;
++  let recovery = null;
++  let missed = null;
++  let controller;
++  const frame = () => frames.push({
++    account, recovery, missed,
++    visible: accountState.visibleRecovery?.(controller.state, recovery, account) ?? null,
++  });
++  const update = (current, next) => (typeof next === "function" ? next(current) : next);
++  controller = accountState.createAccountController({
++    api: (path, input) => {
++      const call = { path, input, ...deferred() };
++      calls.push(call);
++      return call.promise;
++    },
++    setAccount: (next) => { account = update(account, next); frame(); },
++    setRecovery: (next) => { recovery = update(recovery, next); frame(); },
++    setMissedRecovery: (next) => { missed = update(missed, next); frame(); },
++    setError: (message) => errors.push(message),
++    setDeviceCheck: () => {},
++    setDeviceNotice: () => {},
++    setLogoutNotice: () => {},
++  });
++  const next = (path) => {
++    const index = calls.findIndex((call) => call.path === path);
++    assert.notEqual(index, -1, `no pending ${path}`);
++    return calls.splice(index, 1)[0];
++  };
++  const pending = (path) => calls.some((call) => call.path === path);
++  // Answers every status read that is waiting now or starts while answering.
++  const answerReads = async (answer) => {
++    await settled();
++    while (pending("/account")) {
++      const call = next("/account");
++      if (answer instanceof Error) call.reject(answer); else call.resolve(answer);
++      await settled();
++    }
++  };
++  const start = async (view) => {
++    const read = controller.refresh();
++    next("/account").resolve(view);
++    await read;
++  };
++  return {
++    controller, next, pending, answerReads, start, frames, errors,
++    get account() { return account; },
++    get recovery() { return recovery; },
++    get missed() { return missed; },
++    since: (mark) => frames.slice(mark),
++  };
++};
++
++const leaked = (h) => [JSON.stringify(h.frames), JSON.stringify(h.errors), ...printed].some((text) => text.includes(KEY));
++const generate = (h) => outcome(h.controller.act("recovery-generate", { password: "test-password" }));
++const lateKeyReply = (h, view = viewA()) => h.next("/account/recovery-generate").resolve({ ...view, recovery_key: KEY });
++
++// After the operation went stale, no frame may hold the key page or A's open
++// workspace, and A gets a notice without the key.
++const assertDropped = async (h, mark, run, { openAfter = false } = {}) => {
++  const result = await run;
++  const frames = h.since(mark);
++  for (const f of frames) {
++    assert.equal(f.recovery, null, "the key page was set after the operation went stale");
++    assert.equal(f.visible, null);
++  }
++  if (!openAfter) {
++    // Once A's open workspace is gone, nothing may bring it back.
++    const aOpen = (f) => f.account?.device_binding === A && f.account.unlocked;
++    const gone = frames.findIndex((f) => !aOpen(f));
++    assert.notEqual(gone, -1, "A's workspace was never covered");
++    assert.ok(!frames.slice(gone).some(aOpen), "A's workspace was written back");
++  }
++  assert.ok(result.error, "the stale operation reported success");
++  assert.ok(!String(result.error.message).includes(KEY));
++  assert.deepEqual(h.missed, { binding: A, action: "recovery-generate" });
++  assert.ok(!leaked(h), "the key appeared in state, an error or a log line");
++};
++
++const lockReply = { lock: viewA({ unlocked: false }), suspend: viewA({ unlocked: false }), logout: {} };
++
++for (const action of ["lock", "suspend", "logout"]) {
++  test(`${action}: A's recovery key that returns after the ${action} completed is not shown`, async () => {
++    const h = harness();
++    await h.start(viewA());
++    const run = generate(h);
++    await settled();
++    const mark = h.frames.length;
++    const locking = h.controller.act(action);
++    await settled();
++    h.next(`/account/${action}`).resolve(lockReply[action]);
++    await h.answerReads(viewA({ unlocked: false }));
++    await locking;
++    lateKeyReply(h);
++    await h.answerReads(viewA({ unlocked: false }));
++    await assertDropped(h, mark, run);
++    assert.equal(h.account.unlocked, false);
++  });
++}
++
++test("lock: A's recovery key that returns while the lock request is still pending is not shown", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  const mark = h.frames.length;
++  const locking = h.controller.act("lock");
++  await settled();
++  lateKeyReply(h);
++  await settled();
++  h.next("/account/lock").resolve(viewA({ unlocked: false }));
++  await h.answerReads(viewA({ unlocked: false }));
++  await locking;
++  await assertDropped(h, mark, run);
++});
++
++test("switch: A's recovery key that returns after the status shows account B is not shown", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  const poll = h.controller.refresh();
++  h.next("/account").resolve(viewB());
++  await poll;
++  const mark = h.frames.length;
++  lateKeyReply(h);
++  await h.answerReads(viewB());
++  await assertDropped(h, mark, run);
++  for (const f of h.since(mark)) assert.notEqual(f.account?.device_binding, A, "A's account was written back over B");
++  assert.equal(accountState.visibleMissedRecovery(h.missed, h.account), null, "B saw A's notice");
++});
++
++test("switch: a stale reply that names the current account is still not trusted", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  const poll = h.controller.refresh();
++  h.next("/account").resolve(viewB());
++  await poll;
++  const mark = h.frames.length;
++  lateKeyReply(h, viewB());
++  await h.answerReads(viewB());
++  const result = await run;
++  assert.ok(result.error);
++  for (const f of h.since(mark)) assert.equal(f.recovery, null);
++  assert.ok(!leaked(h));
++});
++
++test("switch: when the server changed account before the client noticed, the check read stops the key", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  const mark = h.frames.length;
++  lateKeyReply(h);
++  await h.answerReads(viewB());
++  await assertDropped(h, mark, run);
++});
++
++test("a 423 from another request locks A: the late key is not shown", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  const mark = h.frames.length;
++  h.controller.locked();
++  await h.answerReads(viewA({ unlocked: false }));
++  lateKeyReply(h);
++  await h.answerReads(viewA({ unlocked: false }));
++  await assertDropped(h, mark, run);
++});
++
++test("the session ends (401): the late key is not shown", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  const mark = h.frames.length;
++  const poll = h.controller.refresh().catch(() => {});
++  h.next("/account").reject(Object.assign(new Error("未登录"), { status: 401 }));
++  await poll;
++  lateKeyReply(h);
++  await h.answerReads(Object.assign(new Error("未登录"), { status: 401 }));
++  await assertDropped(h, mark, run);
++});
++
++for (const reachable of [{ unlocked: false }, { unlocked: true }]) {
++  test(`offline lock, then reconnect showing ${reachable.unlocked ? "the lock did not take effect" : "A locked"}: the late key stays hidden`, async () => {
++    const h = harness();
++    await h.start(viewA());
++    const run = generate(h);
++    await settled();
++    const mark = h.frames.length;
++    const locking = outcome(h.controller.act("lock"));
++    await settled();
++    h.next("/account/lock").reject(offline());
++    await h.answerReads(offline());
++    assert.ok((await locking).error);
++    lateKeyReply(h);
++    await h.answerReads(offline());
++    assert.equal(h.account.unlocked, false, "the workspace was shown while offline");
++    const poll = h.controller.refresh();
++    h.next("/account").resolve(viewA(reachable));
++    await poll;
++    await assertDropped(h, mark, run, { openAfter: true });
++    assert.equal(h.account.unlocked, reachable.unlocked);
++    assert.deepEqual(accountState.visibleMissedRecovery(h.missed, h.account), { binding: A, action: "recovery-generate" });
++  });
++}
++
++test("normal generate: the key page shows once, with a status read that started after the reply", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  lateKeyReply(h);
++  await h.answerReads(viewA());
++  const result = await run;
++  assert.ok(!result.error);
++  assert.equal(h.recovery?.key, KEY);
++  assert.equal(h.recovery.reset, false);
++  assert.equal(h.missed, null);
++  assert.equal(accountState.visibleRecovery(h.controller.state, h.recovery, h.account)?.key, KEY);
++});
++
++test("normal generate: a background read started before the reply does not swallow the key", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  const background = h.controller.refresh();
++  await settled();
++  const early = h.next("/account");
++  lateKeyReply(h);
++  await settled();
++  early.resolve(viewA({ recovery_ready: false }));
++  await background;
++  await h.answerReads(viewA());
++  assert.ok(!(await run).error);
++  const poll = h.controller.refresh();
++  h.next("/account").resolve(viewA());
++  await poll;
++  assert.equal(h.recovery?.key, KEY);
++  assert.equal(accountState.visibleRecovery(h.controller.state, h.recovery, h.account)?.key, KEY);
++});
++
++test("normal generate: a check read that fails offline keeps the key until a later read confirms it", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  lateKeyReply(h);
++  await h.answerReads(offline());
++  assert.ok(!(await run).error);
++  const poll = h.controller.refresh();
++  h.next("/account").resolve(viewA());
++  await poll;
++  assert.equal(h.recovery?.key, KEY);
++  assert.equal(h.missed, null);
++});
++
++test("legitimate reset on the lock screen shows the new key while A stays locked", async () => {
++  const h = harness();
++  await h.start(viewA({ unlocked: false }));
++  const run = outcome(h.controller.act("recovery-reset", { recovery_key: "old", password: "new", confirm_password: "new" }));
++  await settled();
++  h.next("/account/recovery-reset").resolve({ ...viewA({ unlocked: false }), recovery_key: KEY });
++  await h.answerReads(viewA({ unlocked: false }));
++  assert.ok(!(await run).error);
++  assert.equal(h.recovery?.key, KEY);
++  assert.equal(h.recovery.reset, true);
++  assert.equal(accountState.visibleRecovery(h.controller.state, h.recovery, h.account)?.key, KEY);
++});
++
++test("legitimate create shows the first key", async () => {
++  const h = harness();
++  await h.start({ exists: false, unlocked: false, device_binding: A });
++  const run = outcome(h.controller.act("create", { username: "test-a", password: "p", confirm_password: "p" }));
++  await settled();
++  h.next("/account/create").resolve({ ...viewA(), recovery_key: KEY });
++  await h.answerReads(viewA());
++  assert.ok(!(await run).error);
++  assert.equal(h.recovery?.key, KEY);
++});
++
++test("a stale reset tells A to sign in with the new password, without the key", async () => {
++  const h = harness();
++  await h.start(viewA({ unlocked: false }));
++  const run = outcome(h.controller.act("recovery-reset", { recovery_key: "old", password: "new", confirm_password: "new" }));
++  await settled();
++  const poll = h.controller.refresh();
++  h.next("/account").resolve(viewB({ unlocked: false }));
++  await poll;
++  h.next("/account/recovery-reset").resolve({ ...viewA({ unlocked: false }), recovery_key: KEY });
++  await h.answerReads(viewB({ unlocked: false }));
++  assert.ok((await run).error);
++  assert.equal(h.recovery, null);
++  assert.deepEqual(h.missed, { binding: A, action: "recovery-reset" });
++  assert.ok(!leaked(h));
++});
++
++test("locking while the key page is open hides it in the same step", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const run = generate(h);
++  await settled();
++  lateKeyReply(h);
++  await h.answerReads(viewA());
++  await run;
++  const mark = h.frames.length;
++  const locking = h.controller.act("lock");
++  // The handler that starts the lock has already covered both, before the
++  // request is answered; React renders the whole handler as one step.
++  assert.equal(h.recovery, null);
++  assert.equal(h.account.unlocked, false);
++  await settled();
++  for (const f of h.since(mark)) assert.equal(f.visible, null);
++  h.next("/account/lock").resolve(viewA({ unlocked: false }));
++  await locking;
++});
++
++test("A's notice clears after A generates a key again", async () => {
++  const h = harness();
++  await h.start(viewA());
++  const stale = generate(h);
++  await settled();
++  const locking = h.controller.act("lock");
++  await settled();
++  h.next("/account/lock").resolve(viewA({ unlocked: false }));
++  await locking;
++  lateKeyReply(h);
++  await h.answerReads(viewA({ unlocked: false }));
++  assert.ok((await stale).error);
++  const unlock = h.controller.act("unlock", { password: "test-password" });
++  await settled();
++  h.next("/account/unlock").resolve(viewA());
++  await unlock;
++  await h.answerReads(viewA());
++  const again = generate(h);
++  await settled();
++  lateKeyReply(h);
++  await h.answerReads(viewA());
++  assert.ok(!(await again).error);
++  assert.equal(h.missed, null);
++  assert.equal(h.recovery?.key, KEY);
++});
++
++test("the stale-key notices are translated in every catalog", () => {
++  const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
++  for (const { id } of read("../../internal/uilocale/languages.json").slice(1)) {
++    const catalog = read(`./locales/${id}.json`);
++    for (const source of [accountState.staleRecoveryNotice, accountState.staleResetNotice]) {
++      assert.ok(catalog[source]?.trim(), `${id} is missing "${source}"`);
++    }
++  }
++});
+diff --git a/ui/src/account.jsx b/ui/src/account.jsx
+index 147b30d..9ece0e2 100644
+--- a/ui/src/account.jsx
++++ b/ui/src/account.jsx
+@@ -1,421 +1,378 @@
+ import { workbenchName } from "./product-name.mjs";
+ import React, {
+   createContext,
+   useContext,
+   useEffect,
+   useId,
+   useRef,
+   useState,
+ } from "react";
+ import {
+   Pencil,
+   Check,
+   ChevronDown,
+   Eye,
+   EyeOff,
+   Fingerprint,
+   LockKeyhole,
+   LogOut,
+   Settings,
+ } from "lucide-react";
+ import { api, native, nativeAvailable, writeSensitiveClipboard } from "./api";
+ import { getClientContext, isRemoteClient } from "./client-context.mjs";
+ import logo from "./logo.png";
+ import "./account.css";
+ import { Modal } from "./modal";
+ import { TokenUsagePanel } from "./token-usage.jsx";
+ import { translate, useTranslation } from "./interface-language.mjs";
+ import { localizeBackendMessage } from "./backend-message.mjs";
+ import { LanguageSettings } from "./language-settings";
++import {
++  createAccountController,
++  staleRecoveryNotice,
++  staleResetNotice,
++  visibleMissedRecovery,
++  visibleRecovery,
++} from "./account-lock.mjs";
+ 
+ const AccountContext = createContext(null);
+ export const useAccount = () => useContext(AccountContext);
+ const localDesktop = () => getClientContext().desktop_gateway && !isRemoteClient();
+ const hasFileTrust = () => localDesktop() && getClientContext().client_platform !== "windows";
+ const fileTrustWarning = "本机信任凭据以明文文件保存。以同一系统用户运行的程序也能读取它，建议仅在可信电脑上开启。";
+ const trustedLogin = (action, password) => api("/client/trusted-login", {
+   action, password, connection_id: getClientContext().connection_id,
+ });
+ const credentialPresent = (status) => status === "available" || status === "authentication_required";
+ 
+ export function AccountProvider({ children }) {
+   const [account, setAccount] = useState(null);
+   const [error, setError] = useState("");
+   const [deviceCheck, setDeviceCheck] = useState(null);
+   const deviceKey = JSON.stringify([account?.device_binding, account?.devices?.automatic, account?.devices?.biometric]);
+   const deviceSupport = deviceCheck?.key === deviceKey ? deviceCheck.value : null;
+   const [deviceNotice, setDeviceNotice] = useState("");
+   const [recovery, setRecovery] = useState(null);
++  // How the last lock, suspend or logout ended, for the lock screen. A source
++  // text from account-lock.mjs, translated where it is shown.
+   const [logoutNotice, setLogoutNotice] = useState("");
+-  const sequence = useRef(0);
+-  const refresh = async () => {
+-    const current = ++sequence.current;
+-    try {
+-      const value = await api("/account");
+-      if (sequence.current === current) {
+-        setAccount(value);
+-        setError("");
+-      }
+-      return value;
+-    } catch (e) {
+-      if (sequence.current === current) {
+-        if (e.status === 401 || e.status === 423) {
+-          setAccount(null);
+-          setRecovery(null);
+-          setDeviceCheck(null);
+-        }
+-        setError(e.message);
+-      }
+-      throw e;
+-    }
+-  };
+-  const act = async (action, input = {}) => {
+-    if (action === "logout") {
+-      // Stop can fail after the lock has committed. Drop stale state on
+-      // either outcome, then ask the controller for the actual lock state.
+-      let result;
+-      try {
+-        result = await api("/account/logout", input);
+-        setLogoutNotice(result.error ? "账户已锁定，但环境未停止。请检查存储和后台任务。" : "");
+-        return result;
+-      } catch (e) {
+-        setLogoutNotice("退出未完成，请核对账户和后台任务状态。");
+-        throw e;
+-      } finally {
+-        setAccount(null);
+-        setRecovery(null);
+-        setDeviceCheck(null);
+-        setDeviceNotice("");
+-        await refresh().catch(() => {});
+-      }
+-    }
+-    const current = ++sequence.current;
+-    const value = await api(`/account/${action}`, input);
+-    const { recovery_key: recoveryKey, ...view } = value;
+-    if (recoveryKey) {
+-      // A status read started during this write must not replace its result or
+-      // discard the only response containing the newly generated secret.
+-      ++sequence.current;
+-      setRecovery({ key: recoveryKey, binding: view.device_binding, username: view.username, reset: action === "recovery-reset" });
+-      setAccount(view);
+-    } else if (sequence.current === current) setAccount(view);
+-    return value;
+-  };
++  // Which account a key result went stale for, without the key.
++  const [missedRecovery, setMissedRecovery] = useState(null);
++  const controller = useRef(null);
++  if (!controller.current) {
++    controller.current = createAccountController({
++      api, setAccount, setError, setRecovery, setMissedRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
++    });
++  }
++  const { state: statusState, refresh, act } = controller.current;
+   useEffect(() => {
+     if (account?.unlocked) setLogoutNotice("");
+   }, [account?.unlocked]);
+   useEffect(() => {
+     if (recovery && account && (recovery.binding !== account.device_binding || (!recovery.reset && !account.unlocked))) setRecovery(null);
+   }, [account?.device_binding, account?.unlocked, recovery]);
+   useEffect(() => {
+     if (!account || deviceSupport !== null) return;
+     if (!nativeAvailable()) { setDeviceCheck({ key: deviceKey, value: { supported: false } }); return; }
+     let live = true;
+     native("accountDevice", { operation: "status" })
+       .then((value) => { if (live) setDeviceCheck({ key: deviceKey, value: value || { supported: false } }); })
+       .catch(() => { if (live) setDeviceCheck({ key: deviceKey, value: { supported: false } }); });
+     return () => { live = false; };
+   }, [Boolean(account), deviceKey, deviceSupport]);
+   const deviceAction = async (operation, kind, password = "") => {
+     if (!deviceSupport?.device_status) throw new Error("当前应用启动器需要更新，请重新安装完整的 Cage 应用后再设置快捷登录。");
+     try {
+       await native("accountDevice", password ? { operation, kind, password } : { operation, kind });
+     } finally {
+       // Failed enrollment may have revoked its server record. Reconcile both
+       // sides after failures too, including a credential removed while open.
+       await refresh();
+       setDeviceCheck(null);
+     }
+   };
+   useEffect(() => {
+     let live = true,
+       timer;
+     const poll = async () => {
+       try {
+         await refresh();
+       } catch {
+         /* Keep the last state while disconnected. */
+       }
+       if (live) timer = setTimeout(poll, document.hidden ? 10000 : 2500);
+     };
+     const start = async () => {
+       try {
+         if (location.hash) {
+           await api("/session", { token: location.hash.slice(1) });
+           history.replaceState(null, "", location.pathname);
+         }
+         window.dispatchEvent(new Event("cage-session-ready"));
+         if (live) await poll();
+       } catch (e) {
+         if (live) setError(e.message);
+       }
+     };
+-    const locked = () => {
+-      // A 423 can follow a controller restart or directory change. Do not
+-      // auto-unlock using the previous account's cached Keychain status.
+-      setDeviceCheck(null);
+-      setAccount((previous) =>
+-        previous ? { ...previous, unlocked: false } : previous,
+-      );
+-      refresh().catch(() => {});
+-    };
++    const { locked } = controller.current;
+     start();
+     window.addEventListener("cage-account-locked", locked);
+     return () => {
+       live = false;
+-      sequence.current++;
++      statusState.sequence++;
+       clearTimeout(timer);
+       window.removeEventListener("cage-account-locked", locked);
+     };
+   }, []);
+   return (
+-    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: recovery?.binding === account?.device_binding ? recovery : null, dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
++    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: visibleRecovery(statusState, recovery, account), missedRecovery: visibleMissedRecovery(missedRecovery, account), dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
+       {children}
+     </AccountContext.Provider>
+   );
+ }
+ 
+ export function AccountAvatar({ account, large = false }) {
+   const initial = Array.from(
+     account?.username?.trim() || "C",
+   )[0].toLocaleUpperCase();
+   return (
+     <span
+       className={`account-avatar ${large ? "large" : ""}`}
+       aria-hidden="true"
+     >
+       {account?.avatar ? <img src={account.avatar} alt="" /> : initial}
+     </span>
+   );
+ }
+ 
+ function PasswordField({
+   label,
+   value,
+   onChange,
+   autoComplete = "current-password",
+ }) {
+   const tr = useTranslation();
+   const [visible, setVisible] = useState(false);
+   const id = useId();
+   return (
+     <div className="account-field">
+       <label htmlFor={id}>{label}</label>
+       <span className="password-input">
+         <input
+           id={id}
+           type={visible ? "text" : "password"}
+           value={value}
+           onChange={(e) => onChange(e.target.value)}
+           autoComplete={autoComplete}
+           required
+           maxLength={1024}
+         />
+         <button
+           type="button"
+           className="icon-button"
+           aria-label={tr(visible ? "隐藏{0}" : "显示{0}", label)}
+           onClick={() => setVisible(!visible)}
+         >
+           {visible ? <EyeOff size={16} /> : <Eye size={16} />}
+         </button>
+       </span>
+     </div>
+   );
+ }
+ 
+ export function AccountGate({ children }) {
+   const tr = useTranslation();
+-  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery } = useAccount();
++  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery, missedRecovery } = useAccount();
+   const [username, setUsername] = useState("");
+   const [password, setPassword] = useState("");
+   const [confirmation, setConfirmation] = useState("");
+   const [rememberLogin, setRememberLogin] = useState(null);
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+   const [recovering, setRecovering] = useState(false);
+   const automaticAttempt = useRef("");
+   const gateAcknowledged = useRef(false);
+   const trustedAttempt = useRef(false);
+   useEffect(() => { setRememberLogin(null); }, [account?.device_binding, account?.exists]);
+   const enterTrusted = async (action) => {
+     setBusy(true); setError("");
+     try { await trustedLogin(action); await refresh(); }
+     catch (e) { setError(e.message); }
+     finally { setBusy(false); }
+   };
+   useEffect(() => {
+     if (account?.unlocked) { trustedAttempt.current = false; setRememberLogin(null); return; }
+     if (!account || !localDesktop() || trustedAttempt.current || account.require_authentication) return;
+     if (!(account.trusted_local || account.trusted_login)) return;
+     trustedAttempt.current = true;
+     void enterTrusted("resume");
+   }, [account?.unlocked, account?.exists, account?.guest_system, account?.trusted_local, account?.trusted_login, account?.require_authentication]);
+   useEffect(() => {
+     if (!account || account.unlocked || connectionError || gateAcknowledged.current || !nativeAvailable()) return;
+     // A working lock/setup screen is a valid upgraded UI. Waiting for the
+     // user's password would incorrectly leave the native update unconfirmed.
+     native("workbenchReady").then((accepted) => {
+       if (accepted === true) gateAcknowledged.current = true;
+     }).catch(() => {});
+   }, [Boolean(account), account?.unlocked, connectionError]);
+   useEffect(() => {
+     const id = account?.devices?.automatic;
+     if ((account?.trusted_login && localDesktop()) || !id || account.unlocked || account.require_authentication || !deviceSupport?.supported || deviceSupport.device_status?.automatic !== "available" || automaticAttempt.current === id) return;
+     automaticAttempt.current = id;
+     setBusy(true);
+     deviceAction("unlock", "automatic").catch((e) => setError(e.message)).finally(() => setBusy(false));
+   }, [account?.unlocked, account?.devices?.automatic, account?.require_authentication, deviceSupport]);
+   if (recovery) return <RecoveryKeyScreen />;
+   if (account?.unlocked) return children;
+   if (recovering) return <AccountRecovery onBack={() => setRecovering(false)} onReset={() => { setRecovering(false); setPassword(""); setConfirmation(""); setRememberLogin(false); setError(""); }} />;
+   const creating = account && !account.exists;
+   const rememberThisDevice = rememberLogin ?? Boolean(!creating && (account?.trusted_login || account?.devices?.automatic));
+   const submit = async (event) => {
+     event.preventDefault();
+     if (busy) return;
+     if (creating && password !== confirmation) {
+       setError("两次密码不一致");
+       return;
+     }
+     setBusy(true);
+     setError("");
+     try {
+       await act(
+         creating ? "create" : "unlock",
+         creating
+           ? { username, password, confirm_password: confirmation }
+           : { password },
+       );
+       if (localDesktop()) {
+         try {
+           await trustedLogin(rememberThisDevice ? "enable" : "disable", rememberThisDevice ? password : undefined);
+           await refresh();
+         } catch (e) {
+           setDeviceNotice(rememberThisDevice ? translate("已登录，记住我未能开启：{0}。可在「设置 → 账户」中重试。", e.message) : translate("已登录，记住我未能关闭：{0}。可在「设置 → 账户」中重试。", e.message));
+         }
+       } else if (creating && rememberThisDevice && deviceSupport?.supported && deviceSupport.device_status) {
+         try { await deviceAction("enable", "automatic", password); }
+         catch (e) { setDeviceNotice(translate("账户已创建，记住登录未能开启：{0}。可在「设置 → 账户」中重试。", e.message)); }
+       }
+       setPassword("");
+       setConfirmation("");
+     } catch (e) {
+       setError(e.message);
+     } finally {
+       setBusy(false);
+     }
+   };
+   return (
+     <main className="account-gate">
+       <header className="account-gate-header">
+         <div className="account-brand">
+           <img src={logo} alt="" />
+           {workbenchName}
+         </div>
+         <div className="startup-language-slot"><LanguageSettings compact /></div>
+       </header>
+       <section
+         className="account-entry"
+         aria-label={creating ? isRemoteClient() ? tr("创建云端账户") : tr("创建本地账户") : tr("解锁 Cage")}
+       >
+         {creating ? (
+           <img className="account-welcome-logo" src={logo} alt="" />
+         ) : (
+           account && <AccountAvatar account={account} large />
+         )}
+         <h1>
+           {creating
+             ? tr("注册 Cage 账户")
+             : account
+               ? account.username ? tr("欢迎回来，{0}", (account.username)) : tr("解锁 Cage")
+               : tr("正在连接 Cage")}
+         </h1>
+         <p className="account-entry-intro">
+           {creating
+             ? isRemoteClient() ? tr("在云端创建账户，保护这台主机上的工作与登录状态。") : tr("先注册用户名和密码，再选择客机系统并安装环境。")
+             : account
+               ? account.trusted_local ? tr("本机工作区") : tr("输入密码，继续你的工作。")
+               : isRemoteClient() ? tr("正在读取云端账户…") : tr("正在读取本机账户…")}
+         </p>
+-        {logoutNotice && <p className="account-error" role="alert">{logoutNotice}</p>}
++        {logoutNotice && <p className="account-error" role="alert">{tr(logoutNotice)}</p>}
++        {missedRecovery && <p className="account-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</p>}
+         {account?.background_running && (
+           <div className="account-background">
+             <i />
+             {tr("后台环境仍在运行，任务没有停止")}
+           </div>
+         )}
+         {account?.trusted_local && <div className="account-trust-choice">
+           <p>{localDesktop() ? tr("使用当前系统用户的本机信任凭据进入工作区。") : tr("请回到受信任的桌面设置账户密码，再从此处登录。")}</p>
+           {localDesktop() && <button className="quiet-button" disabled={busy} onClick={() => enterTrusted("resume")}>{busy ? tr("正在进入…") : tr("重新进入本机工作区")}</button>}
+         </div>}
+         {account?.trusted_local && error && <p className="account-error" role="alert">{tr(error)}</p>}
+         {account && !account.trusted_local && (
+           <form onSubmit={submit}>
+             <fieldset disabled={busy}>
+               {creating && (
+                 <label className="account-field">
+                   {tr("用户名")}
+                   <input
+                     autoFocus
+                     autoComplete="username"
+                     maxLength={40}
+                     required
+                     value={username}
+                     onChange={(e) => setUsername(e.target.value)}
+                     placeholder={tr("你希望怎样被称呼")}
+                   />
+                 </label>
+               )}
+               <PasswordField
+                 label={creating ? tr("设置密码") : tr("账户密码")}
+                 value={password}
+                 onChange={setPassword}
+                 autoComplete={creating ? "new-password" : "current-password"}
+               />
+               {creating && (
+                 <PasswordField
+                   label={tr("确认密码")}
+                   value={confirmation}
+                   onChange={setConfirmation}
+                   autoComplete="new-password"
+                 />
+               )}
+               {(error || connectionError) && (
+                 <p className="account-error" role="alert">
+                   {localizeBackendMessage(error || connectionError, tr)}
+                 </p>
+               )}
+               {!creating && Object.values(deviceSupport?.device_status || {}).includes("missing") && (
+                 <p className="field-help" role="status">{tr("当前目录的快捷登录凭据缺失或已失效。请用密码解锁，再到「设置 → 账户 → 登录与解锁」重新开启。")}</p>
+               )}
+               {!creating && Object.values(deviceSupport?.device_status || {}).includes("unavailable") && (
+                 <p className="field-help" role="status">{tr("暂时无法检查系统钥匙串，请先用密码解锁。快捷登录授权记录已保留。")}</p>
+               )}
+               {deviceSupport?.supported && !deviceSupport.device_status && (
+                 <p className="field-help" role="status">{tr("当前应用启动器需要更新，暂时无法检查快捷登录状态。请先用密码进入，并重新安装完整的 Cage 应用。")}</p>
+               )}
+               {(localDesktop() || (creating && deviceSupport?.supported && deviceSupport.device_status)) && (
+                 <label className="account-device-option check-line">
+                   <input type="checkbox" checked={rememberThisDevice} onChange={(e) => setRememberLogin(e.target.checked)} />
+                   <span><strong>{localDesktop() ? tr("记住我") : tr("记住登录")}</strong><small>{localDesktop() ? tr("信任此电脑，下次用当前系统用户打开时直接进入。手动锁定仍需验证。") : tr("下次打开直接进入。手动锁定后仍需验证。")}</small>{hasFileTrust() && <small>{fileTrustWarning}</small>}</span>
+                 </label>
+               )}
+               {!creating && deviceSupport?.supported && credentialPresent(deviceSupport.device_status?.biometric) && account.devices?.biometric && (
+                 <button type="button" className="quiet-button account-submit" disabled={busy}
+                   onClick={async () => {
+                     setBusy(true); setError("");
+                     try { await deviceAction("unlock", "biometric"); }
+                     catch (e) { setError(e.message); }
+                     finally { setBusy(false); }
+                   }}>
+                   <Fingerprint size={18} />{tr("使用 Touch ID 解锁")}
+                 </button>
+               )}
+               <button
+                 className="primary account-submit"
+                 disabled={busy || !password || (creating && (!username.trim() || (!localDesktop() && nativeAvailable() && deviceSupport === null)))}
+               >
+                 {busy ? tr("正在解锁…") : creating ? isRemoteClient() ? tr("创建云端账户") : tr("创建本地账户") : tr("解锁 Cage")}
+               </button>
+               {!creating && <button type="button" className="text-button" onClick={() => { setPassword(""); setError(""); setRecovering(true); }}>{tr("忘记密码？")}</button>}
+@@ -454,259 +411,262 @@ export function AccountGate({ children }) {
+ 
+ function RecoveryKeyScreen() {
+   const tr = useTranslation();
+   const { recovery, dismissRecovery } = useAccount();
+   const [saved, setSaved] = useState(false);
+   const [notice, setNotice] = useState("");
+   const copySelection = (event) => {
+     if (!nativeAvailable()) return;
+     event.preventDefault();
+     const { value, selectionStart, selectionEnd } = event.currentTarget;
+     if (selectionEnd > selectionStart)
+       void writeSensitiveClipboard(value.slice(selectionStart, selectionEnd), { requireNative: true })
+         .catch(() => setNotice("无法写入本机剪贴板"));
+   };
+   return <main className="account-gate">
+     <section className="account-entry account-recovery" aria-label={tr("保存恢复密钥")}>
+       <h1>{recovery.reset ? tr("密码已重置") : tr("保存你的恢复密钥")}</h1>
+       <p className="account-entry-intro">{recovery.reset && tr("请保存新的恢复密钥。")}{tr("账户：")}{recovery.username}{tr("。这份密钥可以重置密码并访问原有资料，请存入密码管理器或安全的离线位置，不要分享给他人。")}</p>
+       <label className="account-field">{tr("恢复密钥")}<textarea aria-label={tr("恢复密钥")} readOnly value={recovery.key} onCopy={copySelection} rows={4} spellCheck={false} autoComplete="off" onFocus={(event) => event.target.select()} /></label>
+       <div className="account-recovery-actions">
+         <button className="quiet-button" onClick={async () => {
+           try { await writeSensitiveClipboard(recovery.key); setNotice("恢复密钥已复制，请粘贴到密码管理器。"); }
+           catch { setNotice("无法写入本机剪贴板"); }
+         }}>{tr("复制恢复密钥")}</button>
+         <button className="quiet-button" onClick={async () => {
+           try {
+             if (nativeAvailable()) {
+               if (await native("saveRecoveryKey", { key: recovery.key })) setNotice("恢复密钥文件已保存，请妥善保管。");
+               return;
+             }
+             const url = URL.createObjectURL(new Blob([recovery.key + "\n"], { type: "text/plain;charset=utf-8" }));
+             const link = document.createElement("a"); link.href = url; link.download = "账户恢复密钥.txt"; link.click();
+             setTimeout(() => URL.revokeObjectURL(url), 1000);
+             setNotice("请确认恢复密钥文件已保存到安全位置。");
+           } catch { setNotice("未能保存文件，请重试或复制完整密钥到密码管理器。"); }
+         }}>{tr("下载密钥文件")}</button>
+       </div>
+       {notice && <p className="field-help" role="status">{tr(notice)}</p>}
+       <p className="field-help">{tr("完整密钥仅在此处显示。关闭或刷新后，可验证账户密码重新生成；重新生成后旧密钥失效。")}{recovery.reset && tr("原来的资料和 Claude 登录状态已保留，Cage 的记住我和快捷解锁已关闭，请用新密码登录后重新设置。")}</p>
+       <label className="account-device-option check-line"><input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} /><span>{tr("我已安全保存完整恢复密钥")}</span></label>
+       <button className="primary account-submit" disabled={!saved} onClick={dismissRecovery}>{recovery.reset ? tr("返回登录") : tr("继续使用 Cage")}</button>
+     </section>
+   </main>;
+ }
+ 
+ function AccountRecovery({ onBack, onReset }) {
+   const tr = useTranslation();
+   const { account, act } = useAccount();
+   const [code, setCode] = useState("");
+   const [password, setPassword] = useState("");
+   const [confirmation, setConfirmation] = useState("");
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+   return <main className="account-gate">
+     <section className="account-entry account-recovery" aria-label={tr("恢复账户")}>
+       <h1>{tr("使用恢复密钥重置密码")}</h1>
+       <p className="account-entry-intro">{account.username ? tr("为") + " " + account.username + " " + tr("设置新密码，原来的资料和 Claude 登录状态会保留。") : tr("设置新密码，原来的资料和 Claude 登录状态会保留。")}</p>
+       {account.recovery_ready ? <form onSubmit={async (event) => {
+         event.preventDefault();
+         if (busy) return;
+         if (password !== confirmation) { setError("两次密码不一致"); return; }
+         setBusy(true); setError("");
+         try { await act("recovery-reset", { recovery_key: code, password, confirm_password: confirmation }); onReset(); }
+         catch (e) { setError(e.message); }
+         finally { setBusy(false); }
+       }}><fieldset disabled={busy}>
+         <label className="account-field">{tr("已保存的恢复密钥")}<textarea aria-label={tr("已保存的恢复密钥")} autoFocus required value={code} onChange={(event) => setCode(event.target.value)} rows={4} maxLength={256} autoComplete="off" spellCheck={false} /></label>
+         <PasswordField label={tr("新密码")} value={password} onChange={setPassword} autoComplete="new-password" />
+         <PasswordField label={tr("确认新密码")} value={confirmation} onChange={setConfirmation} autoComplete="new-password" />
+         <p className="field-help">{tr("重置后会换发恢复密钥，旧密钥失效。Cage 的记住我和快捷解锁会关闭。")}</p>
+         {error && <p className="account-error" role="alert">{tr(error)}</p>}
+         <button className="primary account-submit" disabled={!code.trim() || !password || !confirmation}>{busy ? tr("正在重置…") : tr("重置密码")}</button>
+       </fieldset></form> : <p className="field-help" role="status">{tr("此账户尚未设置恢复密钥。请使用原密码或已开启的快捷登录进入，再到「设置 → 账户」补设。若所有解锁方式均不可用，当前无法恢复加密资料；现有数据会保留。")}</p>}
+       <button className="text-button account-submit" disabled={busy} onClick={onBack}>{tr("返回密码登录")}</button>
+     </section>
+   </main>;
+ }
+ 
+ function AccountRecoveryRow({ disabled, onDirty }) {
+   const tr = useTranslation();
+-  const { account, act } = useAccount();
++  const { account, act, missedRecovery } = useAccount();
+   const [password, setPassword] = useState("");
+   const [open, setOpen] = useState(false);
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+   useEffect(() => { onDirty(Boolean(password)); }, [password, onDirty]);
+   useEffect(() => () => onDirty(false), []);
+   const showForm = !account.recovery_ready || open;
+   const submit = async (event) => {
+     event.preventDefault();
+     if (busy || !password) return;
+     setBusy(true); setError("");
+     try {
+       await act("recovery-generate", { password });
+       setPassword("");
+       setOpen(false);
+     } catch (e) { setError(e.message); }
+     finally { setBusy(false); }
+   };
+   return (
+     <section className="settings-row account-security-row" aria-label={tr("账户恢复")}>
+       <div className="settings-row-copy">
+         <strong>{tr("恢复密钥")}</strong>
+         {error && <small className="account-inline-error" role="alert">{tr(error)}</small>}
++        {missedRecovery && !error && <small className="account-inline-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</small>}
+       </div>
+       {showForm ? (
+         <form className="account-inline-form" onSubmit={submit}>
+           <input
+             type="password"
+             aria-label={tr("生成密钥前验证账户密码")}
+             placeholder={tr("账户密码")}
+             value={password}
+             disabled={disabled || busy}
+             autoComplete="current-password"
+             onChange={(e) => setPassword(e.target.value)}
+           />
+           <button className="quiet-button" disabled={disabled || busy || !password}>
+             {busy ? tr("正在生成…") : account.recovery_ready ? tr("重新生成恢复密钥") : tr("生成恢复密钥")}
+           </button>
+           {account.recovery_ready && (
+             <button type="button" className="text-button" disabled={busy} onClick={() => { setOpen(false); setPassword(""); setError(""); }}>
+               {tr("取消")}
+             </button>
+           )}
+         </form>
+       ) : (
+         <div className="settings-row-control">
+           <button type="button" className="quiet-button" disabled={disabled} onClick={() => setOpen(true)}>
+             {tr("重新生成恢复密钥")}
+           </button>
+         </div>
+       )}
+     </section>
+   );
+ }
+ 
+ export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
+   const tr = useTranslation();
+   const { account, act, deviceNotice, setDeviceNotice } = useAccount();
++  // Also how a lock or logout ended when the account stayed open: the menu
++  // that asked for it was covered, and this one is mounted afresh. The
++  // status line translates catalog texts (localizeBackendMessage).
+   useEffect(() => {
+     if (deviceNotice) { onStatus(deviceNotice); setDeviceNotice(""); }
+   }, [deviceNotice]);
+   const [open, setOpen] = useState(false);
+   const root = useRef();
+   useEffect(() => {
+     if (!open) return;
+     root.current.querySelector('[role="menuitem"]').focus();
+     const dismiss = (event) => {
+       if (
+         event.key === "Escape" ||
+         (event.type === "click" && !root.current?.contains(event.target))
+       ) {
+         if (event.key === "Escape") root.current?.querySelector(".account-trigger")?.focus();
+         setOpen(false);
+       }
+     };
+     window.addEventListener("click", dismiss);
+     window.addEventListener("keydown", dismiss);
+     return () => {
+       window.removeEventListener("click", dismiss);
+       window.removeEventListener("keydown", dismiss);
+     };
+   }, [open]);
+   const perform = async (action) => {
+     setOpen(false);
+     if (
+       action === "logout" &&
+       !(await onConfirm({
+         title: isRemoteClient() ? "退出云端账户？" : "退出本地账户？",
+         body: "账户会立即锁定，系统会尝试停止环境。若停止失败，后台任务可能继续运行。请先保存文件。",
+         confirm: "停止环境并退出账户",
+       }))
+     )
+       return;
+-    try {
+-      await act(action);
+-    } catch (e) {
+-      onStatus(e.message);
+-    }
++    // Lock and logout cover this menu before the controller answers, so it
++    // cannot show a failure: the provider shows a notice on the lock screen,
++    // or through deviceNotice when the account stays open.
++    await act(action).catch(() => {});
+   };
+   return (
+     <div className="account-menu-root" ref={root}>
+       <button
+         className="account-trigger"
+         aria-label={tr("账户菜单，{0}", (account.username))}
+         aria-expanded={open}
+         aria-haspopup="menu"
+         onClick={() => setOpen(!open)}
+       >
+         <AccountAvatar account={account} />
+         <span className="account-trigger-name">
+           <strong>{account.username}</strong>
+           <small>{account.trusted_local ? tr("受信任的本机") : isRemoteClient() ? tr("云端账户") : tr("本地账户")}</small>
+         </span>
+         <ChevronDown size={15} />
+       </button>
+       {open && (
+         <div className="account-menu" role="menu" aria-label={isRemoteClient() ? tr("云端账户菜单") : tr("本地账户菜单")}
+           onKeyDown={(event) => {
+             if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+             event.preventDefault();
+             const items = [...event.currentTarget.querySelectorAll("button:enabled")];
+             const step = event.key === "ArrowDown" ? 1 : -1;
+             items[(items.indexOf(event.target) + step + items.length) % items.length].focus();
+           }}
+         >
+           <div className="account-menu-label">{tr("你的 Cage")}</div>
+           <button
+             role="menuitem"
+             onClick={() => {
+               setOpen(false);
+               onSettings("account");
+             }}
+           >
+             <Settings size={16} />
+             {tr("设置")}
+           </button>
+           {account.trusted_local ? <button role="menuitem" onClick={() => { setOpen(false); onSettings("account"); }}>
+             <LockKeyhole size={16} />{" " + tr("设置账户密码")}
+           </button> : <>
+           <div className="account-menu-divider" />
+           <button role="menuitem" onClick={() => perform("lock")}>
+             <LockKeyhole size={16} />
+             {tr("锁定 Cage")}<small>{tr("任务继续运行")}</small>
+           </button>
+           <button
+             role="menuitem"
+             disabled={busy}
+             onClick={() => perform("logout")}
+           >
+             <LogOut size={16} />
+             {tr("退出账户")}
+           </button></>}
+         </div>
+       )}
+     </div>
+   );
+ }
+ 
+ export function AccountSettings({ busy: environmentBusy, onDirty, onConfirm }) {
+   const tr = useTranslation();
+   const { account, act } = useAccount();
+   const [name, setName] = useState(account.username),
+     [avatar, setAvatar] = useState(account.avatar || "");
+   const [oldPassword, setOldPassword] = useState(""),
+     [password, setPassword] = useState(""),
+     [confirmation, setConfirmation] = useState("");
+   const [busy, setBusy] = useState(false),
+     [error, setError] = useState(""),
+     [message, setMessage] = useState("");
+   const [feedbackTarget, setFeedbackTarget] = useState("profile");
+   const [recoveryDirty, setRecoveryDirty] = useState(false);
+   const [passwordOpen, setPasswordOpen] = useState(false);
+   const closePassword = async () => {
+     if (busy) return;
+     if ((oldPassword || password || confirmation) && !(await onConfirm({ title: "放弃尚未保存的密码修改？", body: "当前密码保持不变。", confirm: "放弃修改" }))) return;
+     setPasswordOpen(false);
+     setOldPassword(""); setPassword(""); setConfirmation("");
+     if (feedbackTarget === "password") { setError(""); setMessage(""); }
+diff --git a/ui/src/locales/am.json b/ui/src/locales/am.json
+index 2da13c9..56999ac 100644
+--- a/ui/src/locales/am.json
++++ b/ui/src/locales/am.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "የመልሶ ማግኛ ቁልፍ በሚመነጭበት ጊዜ የመለያው ሁኔታ ስለተቀየረ ውጤቱ አልታየም፤ የቀድሞው ቁልፍ ዋጋ አጥቶ ሊሆን ይችላል። እባክዎ የመለያውን የይለፍ ቃል አረጋግጠው የመልሶ ማግኛ ቁልፉን እንደገና ያመንጩ።",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "የይለፍ ቃሉ ዳግም በሚቀናበርበት ጊዜ የመለያው ሁኔታ ስለተቀየረ ውጤቱ አልታየም፤ የይለፍ ቃሉ አሁን ወዳዘጋጁት አዲስ የይለፍ ቃል ተቀይሮ ሊሆን ይችላል። እባክዎ በአዲሱ የይለፍ ቃል ገብተው የመልሶ ማግኛ ቁልፉን እንደገና ያመንጩ።",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "መለያው ተቆልፏል፣ ነገር ግን አካባቢው አልቆመም። ማከማቻውን እና የበስተጀርባ ስራዎችን ያረጋግጡ።",
++  "退出未完成，请核对账户和后台任务状态。": "መውጣቱ አልተጠናቀቀም። የመለያውን እና የበስተጀርባ ስራዎችን ሁኔታ ያረጋግጡ።",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "መቆለፉ አልተረጋገጠም፦ መለያው ላይቆለፍ ይችላል፣ ወይም የመቆለፊያ ሁኔታው ላይቀመጥ ይችላል። ግንኙነቱን እና ማከማቻውን ያረጋግጡ፣ አስፈላጊ ከሆነም ከፍተው እንደገና ይቆልፉ።",
++  "锁定没有完成，账户仍未锁定。请重试。": "መቆለፉ አልተጠናቀቀም፤ መለያው አሁንም አልተቆለፈም። እባክዎ እንደገና ይሞክሩ።",
++  "退出没有完成，账户仍未退出。请重试。": "መውጣቱ አልተጠናቀቀም፤ አሁንም ወደ መለያው እንደገቡ ነዎት። እባክዎ እንደገና ይሞክሩ።"
+ }
+diff --git a/ui/src/locales/ar.json b/ui/src/locales/ar.json
+index 3561f4e..f20d152 100644
+--- a/ui/src/locales/ar.json
++++ b/ui/src/locales/ar.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "تغيّرت حالة الحساب أثناء إنشاء مفتاح الاسترداد ولم تُعرض النتيجة، وقد يكون المفتاح السابق قد أصبح غير صالح. يرجى التحقق من كلمة مرور الحساب ثم إعادة إنشاء مفتاح الاسترداد.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "تغيّرت حالة الحساب أثناء إعادة تعيين كلمة المرور ولم تُعرض النتيجة، وقد تكون كلمة المرور قد تغيّرت إلى الكلمة الجديدة التي عيّنتها للتو. يرجى تسجيل الدخول بكلمة المرور الجديدة ثم إعادة إنشاء مفتاح الاسترداد.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "تم قفل الحساب، لكن البيئة لم تتوقف. تحقّق من التخزين والمهام في الخلفية.",
++  "退出未完成，请核对账户和后台任务状态。": "لم يكتمل تسجيل الخروج. تحقّق من حالة الحساب والمهام في الخلفية.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "لم يتم تأكيد القفل: ربما لم يُقفل الحساب، أو لم تُحفظ حالة القفل. تحقّق من الاتصال والتخزين، وعند الحاجة ألغِ القفل ثم أقفله مرة أخرى.",
++  "锁定没有完成，账户仍未锁定。请重试。": "لم يكتمل القفل، ولا يزال الحساب غير مقفل. يرجى إعادة المحاولة.",
++  "退出没有完成，账户仍未退出。请重试。": "لم يكتمل تسجيل الخروج، ولا يزال الحساب مسجَّل الدخول. يرجى إعادة المحاولة."
+ }
+diff --git a/ui/src/locales/be.json b/ui/src/locales/be.json
+index 61c63e1..c42dc14 100644
+--- a/ui/src/locales/be.json
++++ b/ui/src/locales/be.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "Стан уліковага запісу змяніўся падчас генерацыі ключа аднаўлення, і вынік не быў паказаны; ранейшы ключ, магчыма, ужо не дзейнічае. Пацвердзіце пароль уліковага запісу і згенеруйце ключ аднаўлення нанова.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "Стан уліковага запісу змяніўся падчас скіду пароля, і вынік не быў паказаны; магчыма, пароль ужо зменены на толькі што зададзены новы. Увайдзіце з новым паролем і згенеруйце ключ аднаўлення нанова.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "Уліковы запіс заблакіраваны, але асяроддзе не спынена. Праверце сховішча і фонавыя задачы.",
++  "退出未完成，请核对账户和后台任务状态。": "Выхад не завершаны. Праверце стан уліковага запісу і фонавых задач.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "Блакіроўка не пацверджана: уліковы запіс можа быць не заблакіраваны, або стан блакіроўкі не захаваны. Праверце падключэнне і сховішча; пры неабходнасці разблакіруйце і заблакіруйце зноў.",
++  "锁定没有完成，账户仍未锁定。请重试。": "Блакіроўка не завершана, уліковы запіс усё яшчэ разблакіраваны. Паўтарыце спробу.",
++  "退出没有完成，账户仍未退出。请重试。": "Выхад не завершаны, уліковы запіс усё яшчэ адкрыты. Паўтарыце спробу."
+ }
+diff --git a/ui/src/locales/es.json b/ui/src/locales/es.json
+index 4256c6d..c939880 100644
+--- a/ui/src/locales/es.json
++++ b/ui/src/locales/es.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "El estado de la cuenta cambió mientras se generaba la clave de recuperación y el resultado no se mostró; la clave anterior puede haber dejado de ser válida. Verifique la contraseña de la cuenta y genere una nueva clave de recuperación.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "El estado de la cuenta cambió mientras se restablecía la contraseña y el resultado no se mostró; es posible que la contraseña ya sea la nueva que acaba de establecer. Inicie sesión con la nueva contraseña y genere una nueva clave de recuperación.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "La cuenta está bloqueada, pero el entorno no se detuvo. Revise el almacenamiento y las tareas en segundo plano.",
++  "退出未完成，请核对账户和后台任务状态。": "No se completó el cierre de sesión. Compruebe el estado de la cuenta y de las tareas en segundo plano.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "No se confirmó el bloqueo: es posible que la cuenta no esté bloqueada o que no se haya guardado el estado de bloqueo. Revise la conexión y el almacenamiento y, si es necesario, desbloquee y vuelva a bloquear.",
++  "锁定没有完成，账户仍未锁定。请重试。": "No se completó el bloqueo; la cuenta sigue desbloqueada. Vuelva a intentarlo.",
++  "退出没有完成，账户仍未退出。请重试。": "No se completó el cierre de sesión; la sesión de la cuenta sigue abierta. Vuelva a intentarlo."
+ }
+diff --git a/ui/src/locales/fa.json b/ui/src/locales/fa.json
+index 9557ec7..d195076 100644
+--- a/ui/src/locales/fa.json
++++ b/ui/src/locales/fa.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "وضعیت حساب هنگام ساخت کلید بازیابی تغییر کرد و نتیجه نمایش داده نشد؛ ممکن است کلید قبلی نامعتبر شده باشد. لطفاً رمز عبور حساب را تأیید کنید و کلید بازیابی را دوباره بسازید.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "وضعیت حساب هنگام بازنشانی رمز عبور تغییر کرد و نتیجه نمایش داده نشد؛ ممکن است رمز عبور به رمز جدیدی که همین حالا تنظیم کردید تغییر کرده باشد. لطفاً با رمز عبور جدید وارد شوید و کلید بازیابی را دوباره بسازید.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "حساب قفل شد، اما محیط متوقف نشد. فضای ذخیره‌سازی و کارهای پس‌زمینه را بررسی کنید.",
++  "退出未完成，请核对账户和后台任务状态。": "خروج کامل نشد. وضعیت حساب و کارهای پس‌زمینه را بررسی کنید.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "قفل تأیید نشد: ممکن است حساب قفل نشده باشد، یا وضعیت قفل ذخیره نشده باشد. اتصال و فضای ذخیره‌سازی را بررسی کنید و در صورت نیاز قفل را باز کنید و دوباره قفل کنید.",
++  "锁定没有完成，账户仍未锁定。请重试。": "قفل کامل نشد و حساب همچنان باز است. لطفاً دوباره امتحان کنید.",
++  "退出没有完成，账户仍未退出。请重试。": "خروج کامل نشد و هنوز به حساب وارد هستید. لطفاً دوباره امتحان کنید."
+ }
+diff --git a/ui/src/locales/fr.json b/ui/src/locales/fr.json
+index 49a7f66..de4d061 100644
+--- a/ui/src/locales/fr.json
++++ b/ui/src/locales/fr.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "L'état du compte a changé pendant la génération de la clé de récupération et le résultat n'a pas été affiché ; l'ancienne clé n'est peut-être plus valide. Vérifiez le mot de passe du compte puis régénérez la clé de récupération.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "L'état du compte a changé pendant la réinitialisation du mot de passe et le résultat n'a pas été affiché ; le mot de passe est peut-être déjà celui que vous venez de définir. Connectez-vous avec le nouveau mot de passe puis régénérez la clé de récupération.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "Le compte est verrouillé, mais l'environnement ne s'est pas arrêté. Vérifiez le stockage et les tâches en arrière-plan.",
++  "退出未完成，请核对账户和后台任务状态。": "La déconnexion n'a pas abouti. Vérifiez l'état du compte et des tâches en arrière-plan.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "Le verrouillage n'a pas été confirmé : le compte n'est peut-être pas verrouillé, ou l'état de verrouillage n'a pas été enregistré. Vérifiez la connexion et le stockage ; si nécessaire, déverrouillez puis verrouillez à nouveau.",
++  "锁定没有完成，账户仍未锁定。请重试。": "Le verrouillage n'a pas abouti ; le compte est toujours déverrouillé. Veuillez réessayer.",
++  "退出没有完成，账户仍未退出。请重试。": "La déconnexion n'a pas abouti ; le compte est toujours connecté. Veuillez réessayer."
+ }
+diff --git a/ui/src/locales/ko.json b/ui/src/locales/ko.json
+index 40beddb..092cb8c 100644
+--- a/ui/src/locales/ko.json
++++ b/ui/src/locales/ko.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "복구 키를 생성하는 동안 계정 상태가 바뀌어 결과를 표시하지 않았습니다. 이전 키는 무효가 되었을 수 있습니다. 계정 비밀번호를 확인한 후 복구 키를 다시 생성하세요.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "비밀번호를 재설정하는 동안 계정 상태가 바뀌어 결과를 표시하지 않았습니다. 비밀번호가 방금 설정한 새 비밀번호로 바뀌었을 수 있습니다. 새 비밀번호로 로그인한 후 복구 키를 다시 생성하세요.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "계정이 잠겼지만 환경이 중지되지 않았습니다. 저장소와 백그라운드 작업을 확인하세요.",
++  "退出未完成，请核对账户和后台任务状态。": "로그아웃이 완료되지 않았습니다. 계정과 백그라운드 작업 상태를 확인하세요.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "잠금이 확인되지 않았습니다. 계정이 잠기지 않았거나 잠금 상태가 저장되지 않았을 수 있습니다. 연결과 저장소를 확인하고, 필요하면 잠금을 해제한 뒤 다시 잠그세요.",
++  "锁定没有完成，账户仍未锁定。请重试。": "잠금이 완료되지 않아 계정이 아직 잠기지 않았습니다. 다시 시도하세요.",
++  "退出没有完成，账户仍未退出。请重试。": "로그아웃이 완료되지 않아 계정에 아직 로그인되어 있습니다. 다시 시도하세요."
+ }
+diff --git a/ui/src/locales/my.json b/ui/src/locales/my.json
+index 15a072e..7e7a2e8 100644
+--- a/ui/src/locales/my.json
++++ b/ui/src/locales/my.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "ပြန်လည်ရယူရေးသော့ ထုတ်နေစဉ် အကောင့်အခြေအနေ ပြောင်းလဲသွားသဖြင့် ရလဒ်ကို မပြသခဲ့ပါ။ သော့ဟောင်း အသုံးမဝင်တော့ခြင်း ဖြစ်နိုင်ပါသည်။ အကောင့်စကားဝှက်ကို အတည်ပြုပြီး ပြန်လည်ရယူရေးသော့ကို ပြန်ထုတ်ပါ။",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "စကားဝှက် ပြန်သတ်မှတ်နေစဉ် အကောင့်အခြေအနေ ပြောင်းလဲသွားသဖြင့် ရလဒ်ကို မပြသခဲ့ပါ။ စကားဝှက်သည် သင် ယခုသတ်မှတ်ခဲ့သော စကားဝှက်အသစ်သို့ ပြောင်းသွားပြီး ဖြစ်နိုင်ပါသည်။ စကားဝှက်အသစ်ဖြင့် ဝင်ရောက်ပြီး ပြန်လည်ရယူရေးသော့ကို ပြန်ထုတ်ပါ။",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "အကောင့်ကို လော့ခ်ချထားပြီးဖြစ်သော်လည်း ပတ်ဝန်းကျင် မရပ်တန့်သေးပါ။ သိုလှောင်မှုနှင့် နောက်ခံလုပ်ငန်းများကို စစ်ဆေးပါ။",
++  "退出未完成，请核对账户和后台任务状态。": "ထွက်ခြင်း မပြီးဆုံးပါ။ အကောင့်နှင့် နောက်ခံလုပ်ငန်းများ၏ အခြေအနေကို စစ်ဆေးပါ။",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "လော့ခ်ချမှုကို အတည်မပြုနိုင်ပါ- အကောင့်ကို လော့ခ်မချရသေးခြင်း သို့မဟုတ် လော့ခ်ချမှုအခြေအနေကို မသိမ်းဆည်းရသေးခြင်း ဖြစ်နိုင်ပါသည်။ ချိတ်ဆက်မှုနှင့် သိုလှောင်မှုကို စစ်ဆေးပြီး လိုအပ်ပါက လော့ခ်ဖွင့်ကာ ထပ်မံလော့ခ်ချပါ။",
++  "锁定没有完成，账户仍未锁定。请重试。": "လော့ခ်ချခြင်း မပြီးဆုံးပါ၊ အကောင့်ကို လော့ခ်မချရသေးပါ။ ထပ်စမ်းကြည့်ပါ။",
++  "退出没有完成，账户仍未退出。请重试。": "ထွက်ခြင်း မပြီးဆုံးပါ၊ အကောင့်ထဲတွင် ဝင်ထားဆဲဖြစ်သည်။ ထပ်စမ်းကြည့်ပါ။"
+ }
+diff --git a/ui/src/locales/prs.json b/ui/src/locales/prs.json
+index dd55e11..aa0e1da 100644
+--- a/ui/src/locales/prs.json
++++ b/ui/src/locales/prs.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "وضعیت حساب هنگام تولید کلید بازیابی تغییر کرد و نتیجه نشان داده نشد؛ ممکن است کلید قبلی نامعتبر شده باشد. لطفاً رمز عبور حساب را تأیید کنید و کلید بازیابی را دوباره تولید کنید.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "وضعیت حساب هنگام بازنشانی رمز عبور تغییر کرد و نتیجه نشان داده نشد؛ ممکن است رمز عبور به رمز جدیدی که همین حالا تعیین کردید تغییر کرده باشد. لطفاً با رمز عبور جدید وارد شوید و کلید بازیابی را دوباره تولید کنید.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "حساب قفل شد، اما محیط متوقف نشد. ذخیره‌گاه و کارهای پس‌زمینه را بررسی کنید.",
++  "退出未完成，请核对账户和后台任务状态。": "خروج تکمیل نشد. وضعیت حساب و کارهای پس‌زمینه را بررسی کنید.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "قفل تأیید نشد: شاید حساب قفل نشده باشد، یا وضعیت قفل ذخیره نشده باشد. اتصال و ذخیره‌گاه را بررسی کنید و در صورت ضرورت قفل را باز کرده و دوباره قفل کنید.",
++  "锁定没有完成，账户仍未锁定。请重试。": "قفل تکمیل نشد و حساب هنوز باز است. لطفاً دوباره تلاش کنید.",
++  "退出没有完成，账户仍未退出。请重试。": "خروج تکمیل نشد و هنوز در حساب وارد هستید. لطفاً دوباره تلاش کنید."
+ }
+diff --git a/ui/src/locales/ps.json b/ui/src/locales/ps.json
+index f011cfb..ea72601 100644
+--- a/ui/src/locales/ps.json
++++ b/ui/src/locales/ps.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "د بیا رغونې کیلي د جوړولو پر مهال د حساب حالت بدل شو او پایله ونه ښودل شوه؛ کېدای شي پخوانۍ کیلي باطله شوې وي. مهرباني وکړئ د حساب پټنوم تایید کړئ او د بیا رغونې کیلي بیا جوړه کړئ.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "د پټنوم د بیا ټاکلو پر مهال د حساب حالت بدل شو او پایله ونه ښودل شوه؛ کېدای شي پټنوم هغه نوي پټنوم ته بدل شوی وي چې تاسو همدا اوس ټاکلی. مهرباني وکړئ په نوي پټنوم ننوځئ او د بیا رغونې کیلي بیا جوړه کړئ.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "حساب قلف شو، خو چاپیریال ونه درېد. ذخیره او د شالید دندې وګورئ.",
++  "退出未完成，请核对账户和后台任务状态。": "وتل بشپړ نه شو. د حساب او د شالید دندو حالت وګورئ.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "قلف تایید نه شو: کېدای شي حساب قلف شوی نه وي، یا د قلف حالت خوندي شوی نه وي. اتصال او ذخیره وګورئ، او که اړتیا وي قلف خلاص کړئ او بیا یې قلف کړئ.",
++  "锁定没有完成，账户仍未锁定。请重试。": "قلف بشپړ نه شو، حساب لا هم خلاص دی. مهرباني وکړئ بیا هڅه وکړئ.",
++  "退出没有完成，账户仍未退出。请重试。": "وتل بشپړ نه شو، تاسو لا هم په حساب کې ننوتي یاست. مهرباني وکړئ بیا هڅه وکړئ."
+ }
+diff --git a/ui/src/locales/ru.json b/ui/src/locales/ru.json
+index 95223dc..4efb31e 100644
+--- a/ui/src/locales/ru.json
++++ b/ui/src/locales/ru.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "Состояние учётной записи изменилось во время создания ключа восстановления, и результат не был показан; прежний ключ, возможно, уже не действует. Подтвердите пароль учётной записи и сгенерируйте ключ восстановления заново.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "Состояние учётной записи изменилось во время сброса пароля, и результат не был показан; возможно, пароль уже изменён на только что заданный новый. Войдите с новым паролем и сгенерируйте ключ восстановления заново.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "Учётная запись заблокирована, но среда не остановлена. Проверьте хранилище и фоновые задачи.",
++  "退出未完成，请核对账户和后台任务状态。": "Выход не завершён. Проверьте состояние учётной записи и фоновых задач.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "Блокировка не подтверждена: учётная запись может быть не заблокирована, или состояние блокировки не сохранено. Проверьте подключение и хранилище; при необходимости разблокируйте и заблокируйте снова.",
++  "锁定没有完成，账户仍未锁定。请重试。": "Блокировка не завершена, учётная запись всё ещё разблокирована. Повторите попытку.",
++  "退出没有完成，账户仍未退出。请重试。": "Выход не завершён, учётная запись всё ещё открыта. Повторите попытку."
+ }
+diff --git a/ui/src/locales/so.json b/ui/src/locales/so.json
+index 4411cd7..1cae206 100644
+--- a/ui/src/locales/so.json
++++ b/ui/src/locales/so.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "Xaaladda akoonka ayaa isbeddeshay intii furaha soo kabashada la samaynayay, natiijadana lama muujin; furihii hore waxaa laga yaabaa inuu shaqayn waayay. Fadlan xaqiiji erayga sirta ah ee akoonka, kadibna dib u samee furaha soo kabashada.",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "Xaaladda akoonka ayaa isbeddeshay intii erayga sirta ah dib loo dejinayay, natiijadana lama muujin; erayga sirta ah waxaa laga yaabaa inuu u beddelmay kii cusbaa ee aad hadda dejisay. Fadlan ku soo gal erayga sirta ah ee cusub, kadibna dib u samee furaha soo kabashada.",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "Akoonka waa la qufulay, laakiin deegaanku ma joogsan. Hubi kaydinta iyo hawlaha gadaasha.",
++  "退出未完成，请核对账户和后台任务状态。": "Ka bixiddu ma dhammaystirmin. Hubi xaaladda akoonka iyo hawlaha gadaasha.",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "Qufulka lama xaqiijin: akoonka waxaa laga yaabaa inaan la qufulin, ama xaaladda qufulka aan la kaydin. Hubi xiriirka iyo kaydinta, haddii loo baahdana fur oo mar kale quful.",
++  "锁定没有完成，账户仍未锁定。请重试。": "Qufulku ma dhammaystirmin; akoonku weli ma qufulna. Fadlan isku day mar kale.",
++  "退出没有完成，账户仍未退出。请重试。": "Ka bixiddu ma dhammaystirmin; weli waad ku jirtaa akoonka. Fadlan isku day mar kale."
+ }
+diff --git a/ui/src/locales/ti.json b/ui/src/locales/ti.json
+index 13edec6..09514e9 100644
+--- a/ui/src/locales/ti.json
++++ b/ui/src/locales/ti.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "Auto (follow guest)",
+   "虚拟 USB 音频设备（真实型号库）": "Virtual USB Audio Device (authentic catalog)",
+   "自动随机选择": "Randomize automatically",
+   "主机标识提示": "Hostname Hint",
+   "扩展实例后缀（16 位十六进制）": "Extension Instance Suffix (16 hex chars)",
+   "浏览器窗口预设": "Browser Window Presets",
+   "窗口宽度 (800–3840)": "Window Width (800–3840)",
+   "窗口高度 (600–2160)": "Window Height (600–2160)",
+   "虚拟显示器分辨率预设": "Virtual Display Presets",
+   "显示宽度": "Display Width",
+   "显示高度": "Display Height",
+   "DPI 缩放": "DPI Scale",
+   "无法读取多环境列表": "Unable to load browser profiles",
+   "已更新环境配置": "Browser profile updated",
+   "已创建新的隔离浏览器环境": "Isolated browser profile created",
+   "保存环境失败": "Failed to save browser profile",
+   "请先启动隔离环境，再打开浏览器档案": "Start the isolated VM before opening a browser profile",
+   "打开浏览器环境失败": "Failed to open browser profile",
+   "已关闭环境并加密保存 Cookie": "Profile closed and encrypted cookies saved",
+   "关闭环境失败": "Failed to close browser profile",
+   "已克隆环境并生成独立新指纹": "Profile cloned with a fresh fingerprint",
+   "克隆环境失败": "Failed to clone browser profile",
+   "一键换机 · {0}": "Rotate Identity · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "This closes open tabs in this profile, clears its encrypted cookie jar, and rotates its audio model, window size, hostname hint, and extension suffix (without affecting other profiles or the host). Continue?",
+   "确认换机": "Rotate Identity",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "Identity rotated; cookies cleared and new fingerprint assigned",
+   "一键换机失败": "Failed to rotate profile identity",
+   "删除浏览器环境 · {0}": "Delete Browser Profile · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "Deleting closes this profile's tabs and permanently removes its encrypted cookies and download folder.",
+   "删除环境": "Delete Profile",
+   "已删除浏览器环境": "Browser profile deleted",
+   "删除环境失败": "Failed to delete browser profile",
+   "跟随 VM 默认出口": "Follow VM Default Exit",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM Isolation Ready · EgressGate Armed",
+   "隔离环境未启动（可提前编排档案）": "VM Stopped (profiles can be configured offline)",
+   "默认出口": "Default Exit",
+   "环境总数": "Total Profiles",
+   "独立出口": "Dedicated Exits",
+   "截图或录屏时隐藏出口 IP": "Blur exit IP addresses for screenshots or recording",
+   "已隐藏 IP": "IP Hidden",
+   "模糊 IP": "Blur IP",
+   "代理节点": "Proxy Nodes",
+   "新建环境": "New Profile",
+   "环境分组": "Profile Groups",
+   "搜索编号、名称、标签或节点…": "Search number, name, tags, or node...",
+   "切换视图": "Switch View",
+   "卡片视图": "Card View",
+   "列表视图": "List View",
+   "刷新环境状态": "Refresh Profiles",
+   "还没有浏览器环境档案": "No Browser Profiles Yet",
+   "没有匹配筛选条件的环境": "No Profiles Match Filters",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "Each profile runs inside NativeCage's leak-proof VM with an isolated BrowserContext, AES-256-GCM encrypted cookies, and an optional dedicated proxy exit.",
+   "尝试清空搜索关键词或切换到“全部”分组。": "Try clearing your search query or switching to the All group.",
+   "立即创建第一个环境": "Create First Profile",
+   "编号 / 环境": "ID / Profile",
+   "代理出口": "Proxy Exit",
+   "指纹与区域": "Fingerprint & Region",
+   "操作": "Actions",
+   "运行中 ({0})": "Running ({0})",
+   "TZ:自动": "TZ:Auto",
+   "切换": "Focus",
+   "打开": "Open",
+   "克隆环境": "Clone Profile",
+   "一键换机": "Rotate Identity",
+   "编辑指纹与代理": "Edit Fingerprint & Proxy",
+   "运行中 · {0} 标签": "Running · {0} tabs",
+   "换机 ×{0}": "Rotated ×{0}",
+   "Cookie: {0}": "Cookies: {0}",
+   "时区:自动": "TZ:Auto",
+   "默认时区": "Default TZ",
+   "语言:自动": "Lang:Auto",
+   "默认语言": "Default Lang",
+   "处理中…": "Working...",
+   "切入窗口": "Focus Window",
+   "打开环境": "Open Profile",
+   "一键换机（清空 Cookie 并轮换指纹）": "Rotate Identity (clear cookies & randomize fingerprint)",
+   "编辑代理与指纹": "Edit Proxy & Fingerprint",
+   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
++  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "መፍትሕ ምሕዋይ ኣብ ዝፍጠረሉ እዋን ኩነታት ኣካውንት ስለ ዝተቐየረ ውጽኢቱ ኣይተራእየን፤ እቲ ኣረጊት መፍትሕ ዋጋ ኣጥፊኡ ክኸውን ይኽእል። በጃኹም ፓስዎርድ ኣካውንት ኣረጋጊጽኩም መፍትሕ ምሕዋይ ዳግማይ ፍጠሩ።",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "ፓስዎርድ ኣብ ዝሕደሰሉ እዋን ኩነታት ኣካውንት ስለ ዝተቐየረ ውጽኢቱ ኣይተራእየን፤ ፓስዎርድ ናብቲ ሕጂ ዝሰራዕኩምዎ ሓድሽ ፓስዎርድ ተቐይሩ ክኸውን ይኽእል። በጃኹም ብሓድሽ ፓስዎርድ ኣቲኹም መፍትሕ ምሕዋይ ዳግማይ ፍጠሩ።",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "ኣካውንት ተዓጽዩ ኣሎ፣ ግን እቲ ከባቢ ደው ኣይበለን። መኽዘንን ናይ ድሕሪት ዕማማትን ኣረጋግጹ።",
++  "退出未完成，请核对账户和后台任务状态。": "ምውጻእ ኣይተዛዘመን። ኩነታት ኣካውንትን ናይ ድሕሪት ዕማማትን ኣረጋግጹ።",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "ምዕጻው ኣይተረጋገጸን፦ ኣካውንት ዘይተዓጽወ ክኸውን ይኽእል፣ ወይ ኩነታት ምዕጻው ዘይተዓቀበ ክኸውን ይኽእል። ርክብን መኽዘንን ኣረጋግጹ፣ እንተድኣ ኣድሊዩ ከፊትኩም እንደገና ዕጸዉ።",
++  "锁定没有完成，账户仍未锁定。请重试。": "ምዕጻው ኣይተዛዘመን፣ ኣካውንት ገና ኣይተዓጽወን። በጃኹም እንደገና ፈትኑ።",
++  "退出没有完成，账户仍未退出。请重试。": "ምውጻእ ኣይተዛዘመን፣ ገና ኣብ ኣካውንት ኣለኹም። በጃኹም እንደገና ፈትኑ።"
+ }
+diff --git a/ui/src/locales/zh-TW.json b/ui/src/locales/zh-TW.json
+index 86ad690..111a6cc 100644
+--- a/ui/src/locales/zh-TW.json
++++ b/ui/src/locales/zh-TW.json
+@@ -3763,82 +3763,89 @@
+   "自动（跟随客机）": "自動（跟隨客機）",
+   "虚拟 USB 音频设备（真实型号库）": "虛擬 USB 音訊裝置（真實型號庫）",
+   "自动随机选择": "自動隨機選擇",
+   "主机标识提示": "主機識別提示",
+   "扩展实例后缀（16 位十六进制）": "擴充實例尾碼（16 位十六進位）",
+   "浏览器窗口预设": "瀏覽器視窗預設",
+   "窗口宽度 (800–3840)": "視窗寬度 (800–3840)",
+   "窗口高度 (600–2160)": "視窗高度 (600–2160)",
+   "虚拟显示器分辨率预设": "虛擬顯示器解析度預設",
+   "显示宽度": "顯示寬度",
+   "显示高度": "顯示高度",
+   "DPI 缩放": "DPI 縮放",
+   "无法读取多环境列表": "無法讀取多環境清單",
+   "已更新环境配置": "已更新環境設定",
+   "已创建新的隔离浏览器环境": "已建立新的隔離瀏覽器環境",
+   "保存环境失败": "儲存環境失敗",
+   "请先启动隔离环境，再打开浏览器档案": "請先啟動隔離環境，再開啟瀏覽器檔案",
+   "打开浏览器环境失败": "開啟瀏覽器環境失敗",
+   "已关闭环境并加密保存 Cookie": "已關閉環境並加密儲存 Cookie",
+   "关闭环境失败": "關閉環境失敗",
+   "已克隆环境并生成独立新指纹": "已複製環境並產生獨立新指紋",
+   "克隆环境失败": "複製環境失敗",
+   "一键换机 · {0}": "一鍵換機 · {0}",
+   "将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？": "將關閉該環境目前分頁、清除該環境的加密 Cookie 倉庫，並重新隨機音訊型號、視窗尺寸、主機識別與擴充尾碼（不影響其他環境與宿主機）。是否繼續？",
+   "确认换机": "確認換機",
+   "已完成一键换机，环境 Cookie 已清空并分配新指纹": "已完成一鍵換機，環境 Cookie 已清空並分配新指紋",
+   "一键换机失败": "一鍵換機失敗",
+   "删除浏览器环境 · {0}": "刪除瀏覽器環境 · {0}",
+   "删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。": "刪除後將關閉此環境的分頁並永久清除該環境的加密 Cookie 與下載目錄。",
+   "删除环境": "刪除環境",
+   "已删除浏览器环境": "已刪除瀏覽器環境",
+   "删除环境失败": "刪除環境失敗",
+   "跟随 VM 默认出口": "跟隨 VM 預設出口",
+   "VM 隔离就绪 · EgressGate 门禁已开启": "VM 隔離就緒 · EgressGate 門禁已開啟",
+   "隔离环境未启动（可提前编排档案）": "隔離環境未啟動（可提前編排檔案）",
+   "默认出口": "預設出口",
+   "环境总数": "環境總數",
+   "独立出口": "獨立出口",
+   "截图或录屏时隐藏出口 IP": "截圖或錄影時隱藏出口 IP",
+   "已隐藏 IP": "已隱藏 IP",
+   "模糊 IP": "模糊 IP",
+   "代理节点": "代理節點",
+   "新建环境": "新建環境",
+   "环境分组": "環境分組",
+   "搜索编号、名称、标签或节点…": "搜尋編號、名稱、標籤或節點…",
+   "切换视图": "切換檢視",
+   "卡片视图": "卡片檢視",
+   "列表视图": "清單檢視",
+   "刷新环境状态": "重新整理環境狀態",
+   "还没有浏览器环境档案": "還沒有瀏覽器環境檔案",
+   "没有匹配筛选条件的环境": "沒有符合篩選條件的環境",
+   "每个环境都运行在 NativeCage 虚拟机防泄露底座内，拥有独立 BrowserContext、AES-256-GCM 加密 Cookie 仓库与可选的独立代理出口。": "每個環境都執行在 NativeCage 虛擬機防洩漏底座內，擁有獨立 BrowserContext、AES-256-GCM 加密 Cookie 倉庫與可選的獨立代理出口。",
+   "尝试清空搜索关键词或切换到“全部”分组。": "嘗試清空搜尋關鍵字或切換到「全部」分組。",
+   "立即创建第一个环境": "立即建立第一個環境",
+   "编号 / 环境": "編號 / 環境",
+   "代理出口": "代理出口",
+   "指纹与区域": "指紋與區域",
+   "操作": "操作",
+   "运行中 ({0})": "執行中 ({0})",
+   "TZ:自动": "TZ:自動",
+   "切换": "切換",
+   "打开": "開啟",
+   "克隆环境": "複製環境",
+   "一键换机": "一鍵換機",
+   "编辑指纹与代理": "編輯指紋與代理",
+   "运行中 · {0} 标签": "執行中 · {0} 分頁",
+   "换机 ×{0}": "換機 ×{0}",
+   "Cookie: {0}": "Cookie: {0}",
+   "时区:自动": "時區:自動",
+   "默认时区": "預設時區",
+   "语言:自动": "語言:自動",
+   "默认语言": "預設語言",
+   "处理中…": "處理中…",
+   "切入窗口": "切入視窗",
+   "打开环境": "開啟環境",
+   "一键换机（清空 Cookie 并轮换指纹）": "一鍵換機（清空 Cookie 並輪換指紋）",
+   "编辑代理与指纹": "編輯代理與指紋",
+   "隔离环境 #{0} · {1}": "隔離環境 #{0} · {1}",
+   "隔离环境": "隔離環境",
+   "多环境工作台": "多環境工作台",
+-  "多环境指纹工作台": "多環境指紋工作台"
++  "多环境指纹工作台": "多環境指紋工作台",
++  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "帳戶狀態在產生恢復金鑰時發生了變化，結果沒有顯示，原來的金鑰可能已失效。請驗證帳戶密碼後重新產生恢復金鑰。",
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "帳戶狀態在重設密碼時發生了變化，結果沒有顯示，密碼可能已改為你剛設定的新密碼。請用新密碼登入後重新產生恢復金鑰。",
++  "账户已锁定，但环境未停止。请检查存储和后台任务。": "帳戶已鎖定，但環境未停止。請檢查儲存空間和背景任務。",
++  "退出未完成，请核对账户和后台任务状态。": "登出未完成，請核對帳戶和背景任務狀態。",
++  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "鎖定未獲確認：帳戶可能沒有鎖定，或鎖定狀態沒有儲存。請檢查連線和儲存空間，必要時解鎖後重新鎖定。",
++  "锁定没有完成，账户仍未锁定。请重试。": "鎖定沒有完成，帳戶仍未鎖定。請重試。",
++  "退出没有完成，账户仍未退出。请重试。": "登出沒有完成，帳戶仍未登出。請重試。"
+ }

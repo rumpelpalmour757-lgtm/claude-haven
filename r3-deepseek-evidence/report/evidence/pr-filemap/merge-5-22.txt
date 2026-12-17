@@ -1,0 +1,8 @@
+93a077d5adf7e855055b6e2773ddf4b1462e6c4c
+desktop/windows/UpdateInstaller.cs
+
+Auto-merging desktop/windows.tests/Program.cs
+Auto-merging desktop/windows/UpdateInstaller.cs
+CONFLICT (content): Merge conflict in desktop/windows/UpdateInstaller.cs
+Auto-merging desktop/windows/UpdateRecovery.cs
+Auto-merging scripts/test-windows-update-flow.ps1

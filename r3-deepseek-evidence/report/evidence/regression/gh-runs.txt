@@ -1,0 +1,35 @@
+﻿===== test/r3-pr7-stale-login-check =====
+49878420915	R3	bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb	queued		2026-12-16T18:58:17Z	2026-12-16T18:58:17Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49878420915
+49874812629	R3	57e6a78e2e66a60483b225b48b42659cfd059da9	in_progress		2026-12-16T18:40:59Z	2026-12-16T19:33:13Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49874812629
+49868345629	R3	348e2d36de1f0b0644663cd9a552da6befbd5ed8	queued		2026-12-16T18:10:20Z	2026-12-16T18:10:20Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49868345629
+49858717042	R3	1f845064be98139bb24ad9bb96d41daff797abb0	completed	failure	2026-12-16T17:24:40Z	2026-12-16T17:28:40Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49858717042
+49858147594	R3	9c6c97a0944e65f611083a9f68904058ecc897cd	completed	cancelled	2026-12-16T17:22:01Z	2026-12-16T17:24:32Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49858147594
+49844445371	R3	7561b0cd7c75750028234a667b7902f9cfb32e99	completed	failure	2026-12-16T16:19:26Z	2026-12-16T18:37:50Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49844445371
+49844323199	.github/workflows/r3-pr7-login-checks.yml	3d803ae4a5e8f4b072b179d1716c4877455568c9	completed	failure	2026-12-16T16:18:53Z	2026-12-16T16:18:53Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49844323199
+
+===== test/r3-pr7-xmod-on-isolation =====
+49878426559	R3	2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df	queued		2026-12-16T18:58:18Z	2026-12-16T18:58:18Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49878426559
+49874806615	R3	9c181fffda3015b3fe104e13a42c3683c5ac693b	in_progress		2026-12-16T18:40:57Z	2026-12-16T19:32:03Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49874806615
+
+===== test/r3-links-files-duet =====
+
+===== test/r3-handoff =====
+
+===== test/r3-perf-stability =====
+49858106719	R3 perf and stability (test only)	fb19957587b2c3dddb094e9e75dcd0aacaf68740	queued		2026-12-16T17:21:50Z	2026-12-16T17:22:06Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49858106719
+49855492638	R3 perf and stability (test only)	4a7e2f2623163ff4c8a7aa9927024484df549858	completed	failure	2026-12-16T17:10:00Z	2026-12-16T17:21:19Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49855492638
+49853081840	R3 perf and stability (test only)	66f4812d17dd5edd4ba2921fffe69ebe2b44d159	completed	failure	2026-12-16T16:59:06Z	2026-12-16T17:08:30Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49853081840
+49845966247	R3 perf and stability (test only)	76ba458b4d059066b90cd3da20afa066425b3d45	completed	cancelled	2026-12-16T16:26:22Z	2026-12-16T16:58:59Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49845966247
+49844040593	R3 perf and stability (test only)	b7c4a0c539787492923a41910f9fb5a60a46d1f3	completed	cancelled	2026-12-16T16:17:37Z	2026-12-16T16:26:10Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49844040593
+
+===== test/r3-pr9-pr13-repro =====
+
+===== test/r3-combo-1920 =====
+49880925078	Three-platform checks and test packages	30fefd51c3499404b7c17cc668615f73932a3e38	queued		2026-12-16T19:10:01Z	2026-12-16T19:11:00Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49880925078
+
+===== test/r3-p0-legit-launch =====
+49884973590	R3 P0-1 legitimate launch tests (test only)	cbaf8ed37b6cc54ee79636041e4f17e0e12e7f71	completed	failure	2026-12-16T19:29:24Z	2026-12-16T19:33:53Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49884973590
+
+===== test/r3-p0-legit-launch-d3e6f7f =====
+49884979494	R3 P0-1 legitimate launch tests (test only)	eee2cbfde2450115cf582c6231244f0b971ba551	completed	failure	2026-12-16T19:29:26Z	2026-12-16T19:34:25Z	https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49884979494
+

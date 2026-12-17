@@ -1,0 +1,7 @@
+README.md
+desktop/windows.tests/Program.cs
+desktop/windows/UpdateInstaller.cs
+desktop/windows/UpdateRecovery.cs
+internal/appupdate/catalog/catalog.go
+internal/appupdate/catalog/nativecage_test.go
+scripts/test-windows-update-flow.ps1

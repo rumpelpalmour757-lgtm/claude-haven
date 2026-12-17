@@ -1,0 +1,1200 @@
+﻿linux (ubuntu-22.04)	UNKNOWN STEP	﻿2026-12-16T17:10:19.0300853Z Current runner version: '2.338.2'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0319388Z ##[group]Runner Image Provisioner
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0319917Z Hosted Compute Agent
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0320310Z Version: 20261207.648
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0320667Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0321086Z Build Date: 2026-12-07T12:11:09Z
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0321478Z Worker ID: {5d00fb74-8c81-4454-8fb7-a0d615c3eab4}
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0321873Z Region: centralus
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0322225Z Cloud: Azure
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0322520Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0323569Z ##[group]Operating System
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0323917Z Ubuntu
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0324209Z 22.04.5
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0324521Z LTS
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0324801Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0325104Z ##[group]Runner Image
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0325456Z Image: ubuntu-22.04
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0325794Z Version: 20261207.385.1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0326535Z Included Software: https://github.com/actions/runner-images/blob/ubuntu22/20261207.385/images/ubuntu/Ubuntu2204-Readme.md
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0327381Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu22%2F20261207.385
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0327936Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0328610Z ##[group]GITHUB_TOKEN Permissions
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0330229Z Actions: read
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0330547Z Contents: read
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0330892Z Metadata: read
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0331203Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0332617Z Secret source: Actions
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0333169Z Cache mode: write
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0333558Z Prepare workflow directory
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0554854Z Prepare all required actions
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.0616449Z Getting action download info
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.4256256Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.5200901Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.6616257Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.8793546Z Complete job name: linux (ubuntu-22.04)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9268117Z ##[group]Run actions/checkout@v4
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9268599Z with:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9268859Z   persist-credentials: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9269293Z   repository: rumpelpalmour757-lgtm/<wsl-user>-haven
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9271352Z   token: ***
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9271589Z   ssh-strict: true
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9271836Z   ssh-user: git
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9272076Z   clean: true
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9272328Z   sparse-checkout-cone-mode: true
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9272622Z   fetch-depth: 1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9272862Z   fetch-tags: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9273116Z   show-progress: true
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9273365Z   lfs: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9273601Z   submodules: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9273855Z   set-safe-directory: true
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9274137Z   allow-unsafe-pr-checkout: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:19.9274507Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0580294Z Syncing repository: rumpelpalmour757-lgtm/<wsl-user>-haven
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0582801Z ##[group]Getting Git version info
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0583615Z Working directory is '<wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0584657Z [command]/usr/bin/git version
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0591520Z git version 2.56.1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0607310Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0618746Z Temporarily overriding HOME='<wsl-home>/work/_temp/eeace4ac-12f7-4f1f-af44-82a32b80fb42' before making global git config changes
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0620072Z Adding repository directory to the temporary git global config as a safe directory
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0623321Z [command]/usr/bin/git config --global --add safe.directory <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0664225Z Deleting the contents of '<wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0667358Z ##[group]Initializing the repository
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0685047Z [command]/usr/bin/git init <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0800201Z hint: Using 'master' as the name for the initial branch. This default branch name
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0801606Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0802594Z hint: to use in all of your new repositories, which will suppress this warning,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0803346Z hint: call:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0803772Z hint:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0804289Z hint: 	git config --global init.defaultBranch <name>
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0804874Z hint:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0805431Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0806301Z hint: 'development'. The just-created branch can be renamed via this command:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0807041Z hint:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0807456Z hint: 	git branch -m <name>
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0808688Z hint:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0809518Z hint: Disable this message with "git config set advice.defaultBranchName false"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0810944Z Initialized empty Git repository in <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven/.git/
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0816344Z [command]/usr/bin/git remote add origin https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0830002Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0830775Z ##[group]Disabling automatic garbage collection
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0833386Z [command]/usr/bin/git config --local gc.auto 0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0866103Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0867105Z ##[group]Setting up auth
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0878088Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.0907975Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1151631Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1180164Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1301173Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1321918Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1440723Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1469160Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1469724Z ##[group]Fetching the repository
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:20.1475523Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +4a7e2f2623163ff4c8a7aa9927024484df549858:refs/remotes/origin/test/r3-perf-stability
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3405649Z From https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3406842Z  * [new ref]         4a7e2f2623163ff4c8a7aa9927024484df549858 -> origin/test/r3-perf-stability
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3409337Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3410074Z ##[group]Determining the checkout info
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3411774Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3417409Z [command]/usr/bin/git sparse-checkout disable
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3450093Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3487998Z ##[group]Checking out the ref
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.3489259Z [command]/usr/bin/git checkout --progress --force -B test/r3-perf-stability refs/remotes/origin/test/r3-perf-stability
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5148789Z Switched to a new branch 'test/r3-perf-stability'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5150810Z branch 'test/r3-perf-stability' set up to track 'origin/test/r3-perf-stability'.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5156595Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5183866Z [command]/usr/bin/git log -1 --format=%H
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5199250Z 4a7e2f2623163ff4c8a7aa9927024484df549858
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5206223Z ##[group]Removing auth
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5208636Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5229300Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5345650Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5359343Z http.https://github.com/.extraheader
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5363708Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5384818Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5495370Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5514821Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5630177Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5951141Z ##[group]Run actions/setup-node@v4
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5951918Z with:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5952471Z   node-version: 24
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5953059Z   always-auth: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5953665Z   check-latest: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5959742Z   token: ***
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.5960348Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.6970166Z Found in cache @ /opt/hostedtoolcache/node/24.23.0/x64
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.6973135Z (node:1981) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.6975780Z (Use `node --trace-deprecation ...` to show where the warning was created)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:21.6978001Z ##[group]Environment details
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9198658Z node: v24.23.0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9199176Z npm: 11.21.3
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9199482Z yarn: 1.22.22
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9200484Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9311748Z ##[group]Run node tests/r3-perf/fetch-packages.mjs --platform linux --out "$RUNNER_TEMP/pkgs"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9312241Z [36;1mnode tests/r3-perf/fetch-packages.mjs --platform linux --out "$RUNNER_TEMP/pkgs"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9541163Z shell: /usr/bin/bash -e {0}
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9541439Z env:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9543225Z   GH_TOKEN: ***
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:23.9543393Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1329353Z baseline: Cage-0.2.6-linux-amd64.deb sha256=2812722e8a545df6212fb73cd341b10ec2aefe6951bb1a466cf8e7a3e2323bea sums=true run=49803459678 commit=5e531deb10578b24c197db1633a593fdfacdf45e
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1468860Z ##[group]Run printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-r3-retries >/dev/null
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1469565Z [36;1mprintf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-r3-retries >/dev/null[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1469876Z [36;1msudo apt-get update[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1470120Z [36;1msudo apt-get install -y --no-install-recommends xvfb dbus dbus-x11[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1470442Z [36;1mfirst=$(jq -r '.versions[0].package.path' "$RUNNER_TEMP/pkgs/packages.json")[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1470683Z [36;1msudo apt-get install -y "$first"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1499962Z shell: /usr/bin/bash -e {0}
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.1500129Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.2213042Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.2632379Z Get:6 https://packages.microsoft.com/ubuntu/22.04/prod jammy InRelease [3632 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.2705798Z Hit:2 http://azure.archive.ubuntu.com/ubuntu jammy InRelease
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.2795123Z Get:3 http://azure.archive.ubuntu.com/ubuntu jammy-updates InRelease [128 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.2816047Z Get:4 http://azure.archive.ubuntu.com/ubuntu jammy-backports InRelease [127 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.2831593Z Get:5 http://azure.archive.ubuntu.com/ubuntu jammy-security InRelease [129 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.3051480Z Get:7 https://packages.microsoft.com/ubuntu/22.04/prod jammy/main arm64 Packages [980 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.3248106Z Get:8 https://packages.microsoft.com/ubuntu/22.04/prod jammy/main amd64 Packages [1277 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.3368429Z Get:9 https://packages.microsoft.com/ubuntu/22.04/prod jammy/main armhf Packages [23.8 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.3883547Z Get:10 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages [4089 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.4052597Z Get:11 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main Translation-en [597 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.4076693Z Get:12 http://azure.archive.ubuntu.com/ubuntu jammy-updates/restricted amd64 Packages [7045 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.4355267Z Get:13 http://azure.archive.ubuntu.com/ubuntu jammy-updates/restricted Translation-en [1349 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.4421063Z Get:14 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 Packages [1328 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.4473034Z Get:15 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe Translation-en [341 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.4861216Z Get:16 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 Packages [3833 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.4990572Z Get:17 http://azure.archive.ubuntu.com/ubuntu jammy-security/main Translation-en [534 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.5015342Z Get:18 http://azure.archive.ubuntu.com/ubuntu jammy-security/restricted amd64 Packages [6800 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.5233287Z Get:19 http://azure.archive.ubuntu.com/ubuntu jammy-security/restricted Translation-en [1303 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.5787148Z Get:20 http://azure.archive.ubuntu.com/ubuntu jammy-security/universe amd64 Packages [1098 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:28.5824244Z Get:21 http://azure.archive.ubuntu.com/ubuntu jammy-security/universe Translation-en [255 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:34.7404523Z Fetched 31.2 MB in 2s (12.6 MB/s)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.2766105Z Reading package lists...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.3211604Z Reading package lists...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.6902051Z Building dependency tree...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.6911734Z Reading state information...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9620674Z xvfb is already the newest version (2:21.1.4-2ubuntu1.7~22.04.16).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9621430Z The following NEW packages will be installed:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9632622Z   dbus-x11
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9639217Z The following packages will be upgraded:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9650823Z   dbus libdbus-1-3
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9795017Z 2 upgraded, 1 newly installed, 0 to remove and 116 not upgraded.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9795464Z Need to get 370 kB of archives.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9795865Z After this operation, 168 kB of additional disk space will be used.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:36.9796709Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.0337491Z Get:2 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 dbus amd64 1.12.20-2ubuntu4.3 [158 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.1327332Z Get:3 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libdbus-1-3 amd64 1.12.20-2ubuntu4.3 [189 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.2492361Z Get:4 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 dbus-x11 amd64 1.12.20-2ubuntu4.3 [23.0 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.4894858Z Fetched 370 kB in 0s (1283 kB/s)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5264961Z (Reading database ... 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5265204Z (Reading database ... 5%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5265507Z (Reading database ... 10%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5265650Z (Reading database ... 15%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5265791Z (Reading database ... 20%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5265952Z (Reading database ... 25%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5266520Z (Reading database ... 30%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5266942Z (Reading database ... 35%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5267188Z (Reading database ... 40%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5267327Z (Reading database ... 45%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.5267484Z (Reading database ... 50%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.6886588Z (Reading database ... 55%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:37.9392137Z (Reading database ... 60%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:38.1340495Z (Reading database ... 65%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:38.3293088Z (Reading database ... 70%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:38.5065602Z (Reading database ... 75%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:38.6356828Z (Reading database ... 80%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:38.8103565Z (Reading database ... 85%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:38.9784663Z (Reading database ... 90%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.1883107Z (Reading database ... 95%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.1883425Z (Reading database ... 100%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.1884162Z (Reading database ... 263483 files and directories currently installed.)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.1932874Z Preparing to unpack .../dbus_1.12.20-2ubuntu4.3_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.2158539Z Unpacking dbus (1.12.20-2ubuntu4.3) over (1.12.20-2ubuntu4.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.2718359Z Preparing to unpack .../libdbus-1-3_1.12.20-2ubuntu4.3_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.2749368Z Unpacking libdbus-1-3:amd64 (1.12.20-2ubuntu4.3) over (1.12.20-2ubuntu4.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.2918821Z Selecting previously unselected package dbus-x11.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.3033834Z Preparing to unpack .../dbus-x11_1.12.20-2ubuntu4.3_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.3041418Z Unpacking dbus-x11 (1.12.20-2ubuntu4.3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.3367502Z Setting up libdbus-1-3:amd64 (1.12.20-2ubuntu4.3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.3384658Z Setting up dbus (1.12.20-2ubuntu4.3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.3692726Z A reboot is required to replace the running dbus-daemon.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.3693049Z Please reboot the system when convenient.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.5124160Z Setting up dbus-x11 (1.12.20-2ubuntu4.3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.5156525Z Processing triggers for man-db (2.10.2-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.5173448Z Not building database; man-db/auto-update is not 'true'.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:39.5185647Z Processing triggers for libc-bin (2.35-0ubuntu3.18) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1808295Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1808844Z Running kernel seems to be up-to-date.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1809024Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1809213Z Services to be restarted:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1885168Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1886253Z Service restarts being deferred:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1889417Z  /etc/needrestart/restart.d/dbus.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1889706Z  systemctl restart networkd-dispatcher.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1889905Z  systemctl restart user@1001.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1890007Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1890306Z No containers need to be restarted.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1890472Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1890635Z No user sessions are running outdated binaries.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1890765Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:42.1890922Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:43.8702560Z Reading package lists...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.2619627Z Building dependency tree...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.2629307Z Reading state information...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5614084Z The following additional packages will be installed:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5614864Z   bubblewrap fonts-noto-cjk fonts-noto-core gstreamer1.0-gl
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5615541Z   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-x libaa1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5616604Z   libasyncns0 libavc1394-0 libcaca0 libcdparanoia0 libdv4 libegl-mesa0 libegl1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5617376Z   libevdev2 libflac8 libgles2 libgraphene-1.0-0 libgstreamer-gl1.0-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5618081Z   libgstreamer-plugins-base1.0-0 libgstreamer-plugins-good1.0-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5618730Z   libharfbuzz-icu0 libhyphen0 libiec61883-0 libjack-jackd2-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5619574Z   libjavascriptcoregtk-4.0-18 libjavascriptcoregtk-4.1-0 libmanette-0.2-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5620345Z   libmp3lame0 libmpg123-0 libnotify-bin libnotify4 libopus0 liborc-0.4-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5621161Z   libpipewire-0.3-0 libpipewire-0.3-common libpipewire-0.3-modules libpulse0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5621998Z   libraw1394-11 libsamplerate0 libshout3 libsndfile1 libsoup-3.0-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5622789Z   libsoup-3.0-common libspa-0.2-modules libspeex1 libtag1v5 libtag1v5-vanilla
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5623665Z   libtheora0 libtwolame0 libv4l-0 libv4lconvert0 libvisual-0.4-0 libvorbisenc2
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5624438Z   libvpx7 libwavpack1 libwebkit2gtk-4.0-37 libwebkit2gtk-4.1-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5625717Z   libwebrtc-audio-processing1 libwoff1 libxv1 pipewire pipewire-bin
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5628498Z   pipewire-media-session rtkit xdg-dbus-proxy xdg-desktop-portal
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5628982Z   xdg-desktop-portal-gtk zenity zenity-common
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5643532Z Suggested packages:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5643896Z   qemu-system-x86 qemu-utils ovmf fonts-noto-cjk-extra gvfs libdv-bin
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5644390Z   oss-compat libvisual-0.4-plugins jackd2 gnome-shell | notification-daemon
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5644823Z   opus-tools pulseaudio libraw1394-doc speex gstreamer1.0-libav
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5645275Z   gstreamer1.0-plugins-bad gstreamer1.0-alsa accountsservice evince
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.5645590Z   xdg-desktop-portal-gnome
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6010624Z The following NEW packages will be installed:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6011461Z   bubblewrap <wsl-user>-cage fonts-noto-cjk fonts-noto-core gstreamer1.0-gl
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6012400Z   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-x libaa1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6013273Z   libasyncns0 libavc1394-0 libcaca0 libcdparanoia0 libdv4 libegl-mesa0 libegl1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6014500Z   libevdev2 libflac8 libgles2 libgraphene-1.0-0 libgstreamer-gl1.0-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6014837Z   libgstreamer-plugins-base1.0-0 libgstreamer-plugins-good1.0-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6015198Z   libharfbuzz-icu0 libhyphen0 libiec61883-0 libjack-jackd2-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6015497Z   libjavascriptcoregtk-4.0-18 libjavascriptcoregtk-4.1-0 libmanette-0.2-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6015986Z   libmp3lame0 libmpg123-0 libnotify-bin libnotify4 libopus0 liborc-0.4-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6016368Z   libpipewire-0.3-0 libpipewire-0.3-common libpipewire-0.3-modules libpulse0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6018561Z   libraw1394-11 libsamplerate0 libshout3 libsndfile1 libsoup-3.0-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6019395Z   libsoup-3.0-common libspa-0.2-modules libspeex1 libtag1v5 libtag1v5-vanilla
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6020124Z   libtheora0 libtwolame0 libv4l-0 libv4lconvert0 libvisual-0.4-0 libvorbisenc2
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6020809Z   libvpx7 libwavpack1 libwebkit2gtk-4.0-37 libwebkit2gtk-4.1-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6026289Z   libwebrtc-audio-processing1 libwoff1 libxv1 pipewire pipewire-bin
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6029290Z   pipewire-media-session rtkit xdg-dbus-proxy xdg-desktop-portal
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:44.6029819Z   xdg-desktop-portal-gtk zenity zenity-common
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.0124187Z 0 upgraded, 72 newly installed, 0 to remove and 116 not upgraded.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.0124606Z Need to get 160 MB/290 MB of archives.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.0124962Z After this operation, 647 MB of additional disk space will be used.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.0125921Z Get:1 <wsl-home>/work/_temp/pkgs/baseline/0.2.6/linux/Cage-0.2.6-linux-amd64.deb <wsl-user>-cage amd64 0.2.6 [129 MB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.0126300Z Get:2 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.0672994Z Get:3 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 bubblewrap amd64 0.6.1-1ubuntu0.3 [46.3 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.0699789Z Get:4 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libjavascriptcoregtk-4.1-0 amd64 2.50.4-0ubuntu0.22.04.1 [9518 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.1681249Z Get:5 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libcdparanoia0 amd64 3.10.2+debian-14build2 [49.3 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.1691253Z Get:6 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 liborc-0.4-0 amd64 1:0.4.32-2ubuntu0.1 [228 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.1755056Z Get:7 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libgstreamer-plugins-base1.0-0 amd64 1.20.1-1ubuntu0.11 [849 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.1933517Z Get:8 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libopus0 amd64 1.3.1-0.1build2 [203 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.1958794Z Get:9 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libtheora0 amd64 1.1.1+dfsg.1-15ubuntu4 [209 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2013882Z Get:10 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libvisual-0.4-0 amd64 0.4.0-17build2 [108 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2042100Z Get:11 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libvorbisenc2 amd64 1.3.7-1build2 [82.6 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2073749Z Get:12 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 gstreamer1.0-plugins-base amd64 1.20.1-1ubuntu0.11 [712 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2414878Z Get:13 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libaa1 amd64 1.4p5-50build1 [51.9 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2430885Z Get:14 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libraw1394-11 amd64 2.1.2-2build2 [27.0 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2442530Z Get:15 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libavc1394-0 amd64 0.5.4-5build2 [17.0 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2455959Z Get:16 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libcaca0 amd64 0.99.beta19-2.2ubuntu4.2 [224 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2505547Z Get:17 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libdv4 amd64 1.0.0-14build1 [61.9 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2523285Z Get:18 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libflac8 amd64 1.3.3-2ubuntu0.2 [111 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2554518Z Get:19 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libgstreamer-plugins-good1.0-0 amd64 1.20.3-0ubuntu1.12 [31.1 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.2570331Z Get:20 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libiec61883-0 amd64 1.2.0-4build3 [25.9 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3019830Z Get:21 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libsamplerate0 amd64 0.2.2-1build1 [1359 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3285068Z Get:22 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libjack-jackd2-0 amd64 1.9.20~dfsg-1 [293 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3342278Z Get:23 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libmp3lame0 amd64 3.100-3build2 [141 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3378735Z Get:24 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libmpg123-0 amd64 1.29.3-1ubuntu0.1 [172 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3417818Z Get:25 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libasyncns0 amd64 0.8-6build2 [12.8 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3428648Z Get:26 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libsndfile1 amd64 1.0.31-2ubuntu0.4 [196 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3473107Z Get:27 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpulse0 amd64 1:15.99.1+dfsg1-1ubuntu2.2 [298 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3538382Z Get:28 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libspeex1 amd64 1.2~rc1.2-1.1ubuntu3.1 [58.0 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3556963Z Get:29 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libshout3 amd64 2.4.5-1build3 [54.5 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3576723Z Get:30 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libtag1v5-vanilla amd64 1.11.1+dfsg.1-3ubuntu3.1 [304 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3617646Z Get:31 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libtag1v5 amd64 1.11.1+dfsg.1-3ubuntu3.1 [11.5 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3627356Z Get:32 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libtwolame0 amd64 0.4.0-2build2 [52.5 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3649944Z Get:33 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libv4lconvert0 amd64 1.22.1-2build1 [82.4 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3665424Z Get:34 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libv4l-0 amd64 1.22.1-2build1 [44.9 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3686189Z Get:35 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libvpx7 amd64 1.11.0-2ubuntu2.5 [1078 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3862454Z Get:36 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libwavpack1 amd64 5.4.0-1ubuntu0.1 [83.9 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.3881196Z Get:37 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 gstreamer1.0-plugins-good amd64 1.20.3-0ubuntu1.12 [2009 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4091436Z Get:38 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libgles2 amd64 1.4.0-1 [18.0 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4537719Z Get:39 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 xdg-dbus-proxy amd64 0.1.3-1ubuntu0.2 [25.8 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4550308Z Get:40 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libegl-mesa0 amd64 23.2.1-1ubuntu3.1~22.04.4 [118 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4590338Z Get:41 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libegl1 amd64 1.4.0-1 [28.6 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4614720Z Get:42 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libgstreamer-gl1.0-0 amd64 1.20.1-1ubuntu0.11 [204 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4724337Z Get:43 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libharfbuzz-icu0 amd64 2.7.4-1ubuntu3.2 [5890 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4735786Z Get:44 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libhyphen0 amd64 2.8.8-7build2 [28.2 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4752189Z Get:45 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libevdev2 amd64 1.12.1+dfsg-1 [39.5 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4770968Z Get:46 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libmanette-0.2-0 amd64 0.2.6-3build1 [30.4 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4785895Z Get:47 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libsoup-3.0-common all 3.0.7-0ubuntu1 [62.1 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4807508Z Get:48 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libsoup-3.0-0 amd64 3.0.7-0ubuntu1 [278 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4865672Z Get:49 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libwoff1 amd64 1.0.2-1build4 [45.2 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:45.4882099Z Get:50 http://azure.archive.ubuntu.com/ubuntu jammy-updates/universe amd64 libwebkit2gtk-4.1-0 amd64 2.50.4-0ubuntu0.22.04.1 [27.3 MB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:46.9106212Z Get:51 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 fonts-noto-cjk all 1:20220127+repack1-1 [61.2 MB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:51.6993156Z Get:52 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 fonts-noto-core all 20201225-1build1 [12.2 MB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:52.5685162Z Get:53 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libgraphene-1.0-0 amd64 1.10.8-1 [48.2 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:52.5733612Z Get:54 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 gstreamer1.0-gl amd64 1.20.1-1ubuntu0.11 [125 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:52.5820760Z Get:55 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libxv1 amd64 2:1.0.11-1build2 [11.2 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:52.5844482Z Get:56 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 gstreamer1.0-x amd64 1.20.1-1ubuntu0.11 [85.1 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:52.5927346Z Get:57 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libjavascriptcoregtk-4.0-18 amd64 2.50.4-0ubuntu0.22.04.1 [9518 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.1018224Z Get:58 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libnotify4 amd64 0.7.9-3ubuntu5.22.04.1 [20.3 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.1052572Z Get:59 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libnotify-bin amd64 0.7.9-3ubuntu5.22.04.1 [7560 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.1246742Z Get:60 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 libwebrtc-audio-processing1 amd64 0.3.1-0ubuntu5 [291 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.1438950Z Get:61 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libspa-0.2-modules amd64 0.3.48-1ubuntu3.2 [546 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.1942969Z Get:62 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpipewire-0.3-0 amd64 0.3.48-1ubuntu3.2 [274 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.2097335Z Get:63 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpipewire-0.3-common all 0.3.48-1ubuntu3.2 [4278 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.2108608Z Get:64 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libpipewire-0.3-modules amd64 0.3.48-1ubuntu3.2 [525 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:53.2462988Z Get:65 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 libwebkit2gtk-4.0-37 amd64 2.50.4-0ubuntu0.22.04.1 [27.3 MB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.4374548Z Get:66 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 pipewire-bin amd64 0.3.48-1ubuntu3.2 [312 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.4686217Z Get:67 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 pipewire amd64 0.3.48-1ubuntu3.2 [3978 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.4703157Z Get:68 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 pipewire-media-session amd64 0.4.1-2ubuntu1 [128 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.4790855Z Get:69 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 rtkit amd64 0.13-4build2 [35.1 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.4825059Z Get:70 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 xdg-desktop-portal amd64 1.14.4-1ubuntu2~22.04.2 [265 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.5006915Z Get:71 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 xdg-desktop-portal-gtk amd64 1.14.0-1build1 [87.4 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.5065231Z Get:72 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 zenity-common all 3.42.1-0ubuntu1 [276 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.5226221Z Get:73 http://azure.archive.ubuntu.com/ubuntu jammy-updates/main amd64 zenity amd64 3.42.1-0ubuntu1 [67.3 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8508625Z Fetched 160 MB in 11s (14.7 MB/s)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8718565Z Selecting previously unselected package bubblewrap.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8747000Z (Reading database ... 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8747438Z (Reading database ... 5%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8747794Z (Reading database ... 10%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8748064Z (Reading database ... 15%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8748310Z (Reading database ... 20%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8748534Z (Reading database ... 25%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8748741Z (Reading database ... 30%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8748954Z (Reading database ... 35%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8749282Z (Reading database ... 40%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8749491Z (Reading database ... 45%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8749711Z (Reading database ... 50%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8767460Z (Reading database ... 55%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8781560Z (Reading database ... 60%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8796145Z (Reading database ... 65%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.8879434Z (Reading database ... 70%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9007226Z (Reading database ... 75%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9073020Z (Reading database ... 80%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9277858Z (Reading database ... 85%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9354766Z (Reading database ... 90%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9597845Z (Reading database ... 95%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9598181Z (Reading database ... 100%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9598602Z (Reading database ... 263494 files and directories currently installed.)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9648326Z Preparing to unpack .../00-bubblewrap_0.6.1-1ubuntu0.3_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9656025Z Unpacking bubblewrap (0.6.1-1ubuntu0.3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9828776Z Selecting previously unselected package libjavascriptcoregtk-4.1-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9939893Z Preparing to unpack .../01-libjavascriptcoregtk-4.1-0_2.50.4-0ubuntu0.22.04.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:55.9956176Z Unpacking libjavascriptcoregtk-4.1-0:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.2454373Z Selecting previously unselected package libcdparanoia0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.2564672Z Preparing to unpack .../02-libcdparanoia0_3.10.2+debian-14build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.2572881Z Unpacking libcdparanoia0:amd64 (3.10.2+debian-14build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.2717569Z Selecting previously unselected package liborc-0.4-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.2831018Z Preparing to unpack .../03-liborc-0.4-0_1%3a0.4.32-2ubuntu0.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.2837601Z Unpacking liborc-0.4-0:amd64 (1:0.4.32-2ubuntu0.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3008258Z Selecting previously unselected package libgstreamer-plugins-base1.0-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3124754Z Preparing to unpack .../04-libgstreamer-plugins-base1.0-0_1.20.1-1ubuntu0.11_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3132287Z Unpacking libgstreamer-plugins-base1.0-0:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3341404Z Selecting previously unselected package libopus0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3455770Z Preparing to unpack .../05-libopus0_1.3.1-0.1build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3462575Z Unpacking libopus0:amd64 (1.3.1-0.1build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3613504Z Selecting previously unselected package libtheora0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3721201Z Preparing to unpack .../06-libtheora0_1.1.1+dfsg.1-15ubuntu4_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3729412Z Unpacking libtheora0:amd64 (1.1.1+dfsg.1-15ubuntu4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.3883324Z Selecting previously unselected package libvisual-0.4-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4000046Z Preparing to unpack .../07-libvisual-0.4-0_0.4.0-17build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4007736Z Unpacking libvisual-0.4-0:amd64 (0.4.0-17build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4152767Z Selecting previously unselected package libvorbisenc2:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4265879Z Preparing to unpack .../08-libvorbisenc2_1.3.7-1build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4273320Z Unpacking libvorbisenc2:amd64 (1.3.7-1build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4412486Z Selecting previously unselected package gstreamer1.0-plugins-base:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4521636Z Preparing to unpack .../09-gstreamer1.0-plugins-base_1.20.1-1ubuntu0.11_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4528557Z Unpacking gstreamer1.0-plugins-base:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4783520Z Selecting previously unselected package libaa1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4898235Z Preparing to unpack .../10-libaa1_1.4p5-50build1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.4904512Z Unpacking libaa1:amd64 (1.4p5-50build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5041558Z Selecting previously unselected package libraw1394-11:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5147133Z Preparing to unpack .../11-libraw1394-11_2.1.2-2build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5154094Z Unpacking libraw1394-11:amd64 (2.1.2-2build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5294319Z Selecting previously unselected package libavc1394-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5401547Z Preparing to unpack .../12-libavc1394-0_0.5.4-5build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5411426Z Unpacking libavc1394-0:amd64 (0.5.4-5build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5541217Z Selecting previously unselected package libcaca0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5646047Z Preparing to unpack .../13-libcaca0_0.99.beta19-2.2ubuntu4.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5652906Z Unpacking libcaca0:amd64 (0.99.beta19-2.2ubuntu4.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5825235Z Selecting previously unselected package libdv4:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5934561Z Preparing to unpack .../14-libdv4_1.0.0-14build1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.5941255Z Unpacking libdv4:amd64 (1.0.0-14build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6078957Z Selecting previously unselected package libflac8:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6189961Z Preparing to unpack .../15-libflac8_1.3.3-2ubuntu0.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6197418Z Unpacking libflac8:amd64 (1.3.3-2ubuntu0.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6334763Z Selecting previously unselected package libgstreamer-plugins-good1.0-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6444565Z Preparing to unpack .../16-libgstreamer-plugins-good1.0-0_1.20.3-0ubuntu1.12_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6451505Z Unpacking libgstreamer-plugins-good1.0-0:amd64 (1.20.3-0ubuntu1.12) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6597045Z Selecting previously unselected package libiec61883-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6711846Z Preparing to unpack .../17-libiec61883-0_1.2.0-4build3_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6718672Z Unpacking libiec61883-0:amd64 (1.2.0-4build3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6854306Z Selecting previously unselected package libsamplerate0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6962018Z Preparing to unpack .../18-libsamplerate0_0.2.2-1build1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.6968480Z Unpacking libsamplerate0:amd64 (0.2.2-1build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7141605Z Selecting previously unselected package libjack-jackd2-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7253869Z Preparing to unpack .../19-libjack-jackd2-0_1.9.20~dfsg-1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7262278Z Unpacking libjack-jackd2-0:amd64 (1.9.20~dfsg-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7428551Z Selecting previously unselected package libmp3lame0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7535919Z Preparing to unpack .../20-libmp3lame0_3.100-3build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7542186Z Unpacking libmp3lame0:amd64 (3.100-3build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7688806Z Selecting previously unselected package libmpg123-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7801356Z Preparing to unpack .../21-libmpg123-0_1.29.3-1ubuntu0.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7811722Z Unpacking libmpg123-0:amd64 (1.29.3-1ubuntu0.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.7956181Z Selecting previously unselected package libasyncns0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8063595Z Preparing to unpack .../22-libasyncns0_0.8-6build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8071760Z Unpacking libasyncns0:amd64 (0.8-6build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8211614Z Selecting previously unselected package libsndfile1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8325086Z Preparing to unpack .../23-libsndfile1_1.0.31-2ubuntu0.4_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8332183Z Unpacking libsndfile1:amd64 (1.0.31-2ubuntu0.4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8502043Z Selecting previously unselected package libpulse0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8615091Z Preparing to unpack .../24-libpulse0_1%3a15.99.1+dfsg1-1ubuntu2.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8658191Z Unpacking libpulse0:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8814969Z Selecting previously unselected package libspeex1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8928947Z Preparing to unpack .../25-libspeex1_1.2~rc1.2-1.1ubuntu3.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.8935405Z Unpacking libspeex1:amd64 (1.2~rc1.2-1.1ubuntu3.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9076048Z Selecting previously unselected package libshout3:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9190078Z Preparing to unpack .../26-libshout3_2.4.5-1build3_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9198915Z Unpacking libshout3:amd64 (2.4.5-1build3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9398952Z Selecting previously unselected package libtag1v5-vanilla:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9511364Z Preparing to unpack .../27-libtag1v5-vanilla_1.11.1+dfsg.1-3ubuntu3.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9519384Z Unpacking libtag1v5-vanilla:amd64 (1.11.1+dfsg.1-3ubuntu3.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9676528Z Selecting previously unselected package libtag1v5:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9794133Z Preparing to unpack .../28-libtag1v5_1.11.1+dfsg.1-3ubuntu3.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9801729Z Unpacking libtag1v5:amd64 (1.11.1+dfsg.1-3ubuntu3.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:56.9943070Z Selecting previously unselected package libtwolame0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0053563Z Preparing to unpack .../29-libtwolame0_0.4.0-2build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0059625Z Unpacking libtwolame0:amd64 (0.4.0-2build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0203775Z Selecting previously unselected package libv4lconvert0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0315494Z Preparing to unpack .../30-libv4lconvert0_1.22.1-2build1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0322324Z Unpacking libv4lconvert0:amd64 (1.22.1-2build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0471927Z Selecting previously unselected package libv4l-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0585938Z Preparing to unpack .../31-libv4l-0_1.22.1-2build1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0594622Z Unpacking libv4l-0:amd64 (1.22.1-2build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0744729Z Selecting previously unselected package libvpx7:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0860420Z Preparing to unpack .../32-libvpx7_1.11.0-2ubuntu2.5_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.0866429Z Unpacking libvpx7:amd64 (1.11.0-2ubuntu2.5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.1120236Z Selecting previously unselected package libwavpack1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.1230253Z Preparing to unpack .../33-libwavpack1_5.4.0-1ubuntu0.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.1236728Z Unpacking libwavpack1:amd64 (5.4.0-1ubuntu0.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.1370979Z Selecting previously unselected package gstreamer1.0-plugins-good:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.1481241Z Preparing to unpack .../34-gstreamer1.0-plugins-good_1.20.3-0ubuntu1.12_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.1488092Z Unpacking gstreamer1.0-plugins-good:amd64 (1.20.3-0ubuntu1.12) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2023934Z Selecting previously unselected package libgles2:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2134972Z Preparing to unpack .../35-libgles2_1.4.0-1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2142496Z Unpacking libgles2:amd64 (1.4.0-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2278009Z Selecting previously unselected package xdg-dbus-proxy.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2391562Z Preparing to unpack .../36-xdg-dbus-proxy_0.1.3-1ubuntu0.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2399378Z Unpacking xdg-dbus-proxy (0.1.3-1ubuntu0.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2578795Z Selecting previously unselected package libegl-mesa0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2691517Z Preparing to unpack .../37-libegl-mesa0_23.2.1-1ubuntu3.1~22.04.4_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2699720Z Unpacking libegl-mesa0:amd64 (23.2.1-1ubuntu3.1~22.04.4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2848700Z Selecting previously unselected package libegl1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2962546Z Preparing to unpack .../38-libegl1_1.4.0-1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.2970585Z Unpacking libegl1:amd64 (1.4.0-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3112659Z Selecting previously unselected package libgstreamer-gl1.0-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3236685Z Preparing to unpack .../39-libgstreamer-gl1.0-0_1.20.1-1ubuntu0.11_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3244048Z Unpacking libgstreamer-gl1.0-0:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3400653Z Selecting previously unselected package libharfbuzz-icu0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3516392Z Preparing to unpack .../40-libharfbuzz-icu0_2.7.4-1ubuntu3.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3524157Z Unpacking libharfbuzz-icu0:amd64 (2.7.4-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3668844Z Selecting previously unselected package libhyphen0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3783083Z Preparing to unpack .../41-libhyphen0_2.8.8-7build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3792707Z Unpacking libhyphen0:amd64 (2.8.8-7build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.3936362Z Selecting previously unselected package libevdev2:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4045353Z Preparing to unpack .../42-libevdev2_1.12.1+dfsg-1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4053615Z Unpacking libevdev2:amd64 (1.12.1+dfsg-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4204942Z Selecting previously unselected package libmanette-0.2-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4331040Z Preparing to unpack .../43-libmanette-0.2-0_0.2.6-3build1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4338461Z Unpacking libmanette-0.2-0:amd64 (0.2.6-3build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4478675Z Selecting previously unselected package libsoup-3.0-common.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4596676Z Preparing to unpack .../44-libsoup-3.0-common_3.0.7-0ubuntu1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.4603238Z Unpacking libsoup-3.0-common (3.0.7-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.5391283Z Selecting previously unselected package libsoup-3.0-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.5505461Z Preparing to unpack .../45-libsoup-3.0-0_3.0.7-0ubuntu1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.5511835Z Unpacking libsoup-3.0-0:amd64 (3.0.7-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.5665218Z Selecting previously unselected package libwoff1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.5778229Z Preparing to unpack .../46-libwoff1_1.0.2-1build4_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.5788106Z Unpacking libwoff1:amd64 (1.0.2-1build4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.5936661Z Selecting previously unselected package libwebkit2gtk-4.1-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.6046041Z Preparing to unpack .../47-libwebkit2gtk-4.1-0_2.50.4-0ubuntu0.22.04.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:57.6053048Z Unpacking libwebkit2gtk-4.1-0:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:58.2642903Z Selecting previously unselected package <wsl-user>-cage.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:58.2746302Z Preparing to unpack .../48-Cage-0.2.6-linux-amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:10:58.4094373Z Unpacking <wsl-user>-cage (0.2.6) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:02.0359724Z Selecting previously unselected package fonts-noto-cjk.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:02.0462643Z Preparing to unpack .../49-fonts-noto-cjk_1%3a20220127+repack1-1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:02.0501450Z Unpacking fonts-noto-cjk (1:20220127+repack1-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:02.6831744Z Selecting previously unselected package fonts-noto-core.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:02.6939203Z Preparing to unpack .../50-fonts-noto-core_20201225-1build1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:02.6946154Z Unpacking fonts-noto-core (20201225-1build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.3527976Z Selecting previously unselected package libgraphene-1.0-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.3637609Z Preparing to unpack .../51-libgraphene-1.0-0_1.10.8-1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.3645071Z Unpacking libgraphene-1.0-0:amd64 (1.10.8-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.3773264Z Selecting previously unselected package gstreamer1.0-gl:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.3883358Z Preparing to unpack .../52-gstreamer1.0-gl_1.20.1-1ubuntu0.11_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.3890053Z Unpacking gstreamer1.0-gl:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4027207Z Selecting previously unselected package libxv1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4132143Z Preparing to unpack .../53-libxv1_2%3a1.0.11-1build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4138613Z Unpacking libxv1:amd64 (2:1.0.11-1build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4260048Z Selecting previously unselected package gstreamer1.0-x:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4363034Z Preparing to unpack .../54-gstreamer1.0-x_1.20.1-1ubuntu0.11_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4368375Z Unpacking gstreamer1.0-x:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4501894Z Selecting previously unselected package libjavascriptcoregtk-4.0-18:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4603250Z Preparing to unpack .../55-libjavascriptcoregtk-4.0-18_2.50.4-0ubuntu0.22.04.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.4610597Z Unpacking libjavascriptcoregtk-4.0-18:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7140874Z Selecting previously unselected package libnotify4:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7257698Z Preparing to unpack .../56-libnotify4_0.7.9-3ubuntu5.22.04.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7265506Z Unpacking libnotify4:amd64 (0.7.9-3ubuntu5.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7397455Z Selecting previously unselected package libnotify-bin.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7505932Z Preparing to unpack .../57-libnotify-bin_0.7.9-3ubuntu5.22.04.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7513659Z Unpacking libnotify-bin (0.7.9-3ubuntu5.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7650722Z Selecting previously unselected package libwebrtc-audio-processing1:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7760179Z Preparing to unpack .../58-libwebrtc-audio-processing1_0.3.1-0ubuntu5_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7767632Z Unpacking libwebrtc-audio-processing1:amd64 (0.3.1-0ubuntu5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.7943368Z Selecting previously unselected package libspa-0.2-modules:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8046729Z Preparing to unpack .../59-libspa-0.2-modules_0.3.48-1ubuntu3.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8054573Z Unpacking libspa-0.2-modules:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8311809Z Selecting previously unselected package libpipewire-0.3-0:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8413772Z Preparing to unpack .../60-libpipewire-0.3-0_0.3.48-1ubuntu3.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8421105Z Unpacking libpipewire-0.3-0:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8561808Z Selecting previously unselected package libpipewire-0.3-common.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8663645Z Preparing to unpack .../61-libpipewire-0.3-common_0.3.48-1ubuntu3.2_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8671505Z Unpacking libpipewire-0.3-common (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8830164Z Selecting previously unselected package libpipewire-0.3-modules:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8932301Z Preparing to unpack .../62-libpipewire-0.3-modules_0.3.48-1ubuntu3.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.8937861Z Unpacking libpipewire-0.3-modules:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.9179742Z Selecting previously unselected package libwebkit2gtk-4.0-37:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.9285641Z Preparing to unpack .../63-libwebkit2gtk-4.0-37_2.50.4-0ubuntu0.22.04.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:03.9293078Z Unpacking libwebkit2gtk-4.0-37:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.5731622Z Selecting previously unselected package pipewire-bin.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.5843747Z Preparing to unpack .../64-pipewire-bin_0.3.48-1ubuntu3.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6074291Z Unpacking pipewire-bin (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6325024Z Selecting previously unselected package pipewire:amd64.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6441594Z Preparing to unpack .../65-pipewire_0.3.48-1ubuntu3.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6447084Z Unpacking pipewire:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6575596Z Selecting previously unselected package pipewire-media-session.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6684934Z Preparing to unpack .../66-pipewire-media-session_0.4.1-2ubuntu1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6690929Z Unpacking pipewire-media-session (0.4.1-2ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6844532Z Selecting previously unselected package rtkit.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6952520Z Preparing to unpack .../67-rtkit_0.13-4build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.6995413Z Unpacking rtkit (0.13-4build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7155327Z Selecting previously unselected package xdg-desktop-portal.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7279287Z Preparing to unpack .../68-xdg-desktop-portal_1.14.4-1ubuntu2~22.04.2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7285478Z Unpacking xdg-desktop-portal (1.14.4-1ubuntu2~22.04.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7443673Z Selecting previously unselected package xdg-desktop-portal-gtk.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7549029Z Preparing to unpack .../69-xdg-desktop-portal-gtk_1.14.0-1build1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7555659Z Unpacking xdg-desktop-portal-gtk (1.14.0-1build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7691592Z Selecting previously unselected package zenity-common.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7795303Z Preparing to unpack .../70-zenity-common_3.42.1-0ubuntu1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.7802558Z Unpacking zenity-common (3.42.1-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8132663Z Selecting previously unselected package zenity.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8271932Z Preparing to unpack .../71-zenity_3.42.1-0ubuntu1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8278748Z Unpacking zenity (3.42.1-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8796807Z Setting up libpipewire-0.3-common (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8813431Z Setting up bubblewrap (0.6.1-1ubuntu0.3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8844661Z Setting up libcdparanoia0:amd64 (3.10.2+debian-14build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8857724Z Setting up libraw1394-11:amd64 (2.1.2-2build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:04.8872670Z Setting up rtkit (0.13-4build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0386328Z Setting up libtag1v5-vanilla:amd64 (1.11.1+dfsg.1-3ubuntu3.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0399901Z Setting up libharfbuzz-icu0:amd64 (2.7.4-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0413374Z Setting up libmpg123-0:amd64 (1.29.3-1ubuntu0.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0425110Z Setting up libspeex1:amd64 (1.2~rc1.2-1.1ubuntu3.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0438629Z Setting up libcaca0:amd64 (0.99.beta19-2.2ubuntu4.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0451645Z Setting up libtwolame0:amd64 (0.4.0-2build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0463803Z Setting up libwoff1:amd64 (1.0.2-1build4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0475958Z Setting up libhyphen0:amd64 (2.8.8-7build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0488686Z Setting up libvisual-0.4-0:amd64 (0.4.0-17build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0502889Z Setting up fonts-noto-cjk (1:20220127+repack1-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0543660Z Setting up libjavascriptcoregtk-4.0-18:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0556410Z Setting up libwebrtc-audio-processing1:amd64 (0.3.1-0ubuntu5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0568154Z Setting up libsoup-3.0-common (3.0.7-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0580025Z Setting up libflac8:amd64 (1.3.3-2ubuntu0.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0592162Z Setting up libegl-mesa0:amd64 (23.2.1-1ubuntu3.1~22.04.4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0605030Z Setting up libjavascriptcoregtk-4.1-0:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0617695Z Setting up libgles2:amd64 (1.4.0-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0630327Z Setting up libspa-0.2-modules:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0645072Z Setting up libnotify4:amd64 (0.7.9-3ubuntu5.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0658384Z Setting up zenity-common (3.42.1-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0670222Z Setting up libpipewire-0.3-0:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0682466Z Setting up libopus0:amd64 (1.3.1-0.1build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0694876Z Setting up libxv1:amd64 (2:1.0.11-1build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0706177Z Setting up liborc-0.4-0:amd64 (1:0.4.32-2ubuntu0.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0717656Z Setting up libnotify-bin (0.7.9-3ubuntu5.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0728851Z Setting up xdg-dbus-proxy (0.1.3-1ubuntu0.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0742126Z Setting up libtag1v5:amd64 (1.11.1+dfsg.1-3ubuntu3.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0755232Z Setting up libdv4:amd64 (1.0.0-14build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0766949Z Setting up libasyncns0:amd64 (0.8-6build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0778591Z Setting up libwavpack1:amd64 (5.4.0-1ubuntu0.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0791623Z Setting up libtheora0:amd64 (1.1.1+dfsg.1-15ubuntu4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0803698Z Setting up libv4lconvert0:amd64 (1.22.1-2build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0816924Z Setting up libegl1:amd64 (1.4.0-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0830483Z Setting up libvpx7:amd64 (1.11.0-2ubuntu2.5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0846907Z Setting up libsamplerate0:amd64 (0.2.2-1build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0860048Z Setting up libevdev2:amd64 (1.12.1+dfsg-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0872604Z Setting up fonts-noto-core (20201225-1build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0888570Z Setting up libmp3lame0:amd64 (3.100-3build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0899944Z Setting up libgraphene-1.0-0:amd64 (1.10.8-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0912578Z Setting up libvorbisenc2:amd64 (1.3.7-1build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0924662Z Setting up libaa1:amd64 (1.4p5-50build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0939387Z Setting up libiec61883-0:amd64 (1.2.0-4build3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0951773Z Setting up libavc1394-0:amd64 (0.5.4-5build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.0964661Z Setting up xdg-desktop-portal (1.14.4-1ubuntu2~22.04.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1676511Z Created symlink /etc/systemd/user/graphical-session-pre.target.wants/xdg-desktop-portal-rewrite-launchers.service → /usr/lib/systemd/user/xdg-desktop-portal-rewrite-launchers.service.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1700813Z Setting up libmanette-0.2-0:amd64 (0.2.6-3build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1714688Z Setting up libsoup-3.0-0:amd64 (3.0.7-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1728284Z Setting up libgstreamer-plugins-base1.0-0:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1741834Z Setting up libv4l-0:amd64 (1.22.1-2build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1754711Z Setting up libgstreamer-plugins-good1.0-0:amd64 (1.20.3-0ubuntu1.12) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1766470Z Setting up libgstreamer-gl1.0-0:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1777876Z Setting up gstreamer1.0-plugins-base:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1790306Z Setting up libshout3:amd64 (2.4.5-1build3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1802892Z Setting up libjack-jackd2-0:amd64 (1.9.20~dfsg-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1814656Z Setting up libsndfile1:amd64 (1.0.31-2ubuntu0.4) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1826253Z Setting up gstreamer1.0-gl:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1838158Z Setting up xdg-desktop-portal-gtk (1.14.0-1build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1850391Z Setting up gstreamer1.0-x:amd64 (1.20.1-1ubuntu0.11) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1861958Z Setting up libpulse0:amd64 (1:15.99.1+dfsg1-1ubuntu2.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1906092Z Setting up gstreamer1.0-plugins-good:amd64 (1.20.3-0ubuntu1.12) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1919586Z Setting up libpipewire-0.3-modules:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1932299Z Setting up libwebkit2gtk-4.0-37:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1945161Z Setting up libwebkit2gtk-4.1-0:amd64 (2.50.4-0ubuntu0.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1958024Z Setting up <wsl-user>-cage (0.2.6) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1969413Z Setting up zenity (3.42.1-0ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.1980605Z Setting up pipewire-bin (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.2195435Z Setting up pipewire:amd64 (0.3.48-1ubuntu3.2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.2802779Z Created symlink /etc/systemd/user/default.target.wants/pipewire.service → /usr/lib/systemd/user/pipewire.service.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.2803418Z Created symlink /etc/systemd/user/sockets.target.wants/pipewire.socket → /usr/lib/systemd/user/pipewire.socket.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.3446783Z Setting up pipewire-media-session (0.4.1-2ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.4068303Z Created symlink /etc/systemd/user/pipewire-session-manager.service → /usr/lib/systemd/user/pipewire-media-session.service.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.4069011Z Created symlink /etc/systemd/user/pipewire.service.wants/pipewire-media-session.service → /usr/lib/systemd/user/pipewire-media-session.service.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.4092628Z Processing triggers for fontconfig (2.13.1-4.2ubuntu5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.4961220Z Processing triggers for hicolor-icon-theme (0.17-2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.9635959Z Processing triggers for libc-bin (2.35-0ubuntu3.18) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.9774136Z Processing triggers for man-db (2.10.2-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.9786333Z Not building database; man-db/auto-update is not 'true'.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.9802300Z Processing triggers for dbus (1.12.20-2ubuntu4.3) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:05.9851358Z Processing triggers for mailcap (3.70+nmu1ubuntu1.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3870334Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3870931Z Running kernel seems to be up-to-date.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3871121Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3871197Z Services to be restarted:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3949211Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3950402Z Service restarts being deferred:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3950783Z  /etc/needrestart/restart.d/dbus.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951079Z  systemctl restart networkd-dispatcher.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951279Z  systemctl restart user@1001.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951394Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951484Z No containers need to be restarted.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951587Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951683Z No user sessions are running outdated binaries.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951801Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:06.3951955Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:07.8701190Z ##[group]Run npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts playwright-core@1.65.0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:07.8701619Z [36;1mnpm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts playwright-core@1.65.0[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:07.8701979Z [36;1mnode "$RUNNER_TEMP/pw/node_modules/playwright-core/cli.js" install --with-deps chromium[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:07.8702258Z [36;1mecho "R3_PW=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:07.8728602Z shell: /usr/bin/bash -e {0}
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:07.8728766Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:09.7767158Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:09.7767700Z added 1 package in 2s
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:09.9882633Z Installing dependencies...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:09.9918582Z Switching to root user to install dependencies...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:10.0530986Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:10.1021376Z Hit:2 http://azure.archive.ubuntu.com/ubuntu jammy InRelease
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:10.1022515Z Hit:6 https://packages.microsoft.com/ubuntu/22.04/prod jammy InRelease
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:10.1023191Z Hit:3 http://azure.archive.ubuntu.com/ubuntu jammy-updates InRelease
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:10.1023828Z Hit:4 http://azure.archive.ubuntu.com/ubuntu jammy-backports InRelease
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:10.1024448Z Hit:5 http://azure.archive.ubuntu.com/ubuntu jammy-security InRelease
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:11.7565814Z Reading package lists...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:11.7958996Z Reading package lists...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.1513786Z Building dependency tree...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.1523755Z Reading state information...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3772349Z fonts-liberation is already the newest version (1:1.07.4-11).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3773035Z fonts-liberation set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3773616Z libatk-bridge2.0-0 is already the newest version (2.38.0-3).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3774209Z libatk-bridge2.0-0 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3774766Z libatk1.0-0 is already the newest version (2.36.0-3build1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3775304Z libatk1.0-0 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3775821Z libatspi2.0-0 is already the newest version (2.44.0-3).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3776368Z libatspi2.0-0 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3776982Z libfontconfig1 is already the newest version (2.13.1-4.2ubuntu5).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3777531Z libfontconfig1 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3778035Z libxcb1 is already the newest version (1.14-3ubuntu3).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3778514Z libxcb1 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3779249Z libxcomposite1 is already the newest version (1:0.4.5-1build2).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3780148Z libxcomposite1 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3780691Z libxdamage1 is already the newest version (1:1.1.5-2build2).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3781143Z libxdamage1 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3781641Z libxext6 is already the newest version (2:1.3.4-1build1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3782139Z libxext6 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3782675Z libxfixes3 is already the newest version (1:6.0.0-1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3783184Z libxfixes3 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3783671Z libxkbcommon0 is already the newest version (1.4.0-1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3784161Z libxkbcommon0 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3784680Z libxrandr2 is already the newest version (2:1.5.2-1build1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3785142Z libxrandr2 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3785730Z fonts-noto-color-emoji is already the newest version (2.047-0ubuntu0.22.04.1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3786398Z libasound2 is already the newest version (1.2.6.1-1ubuntu1.4).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3786888Z libasound2 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3787396Z libcairo2 is already the newest version (1.16.0-5ubuntu2.1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3787860Z libcairo2 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3788357Z libdrm2 is already the newest version (2.4.113-2~ubuntu0.22.04.1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3788852Z libdrm2 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3790363Z libfreetype6 is already the newest version (2.11.1+dfsg-1ubuntu0.4).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3790905Z libfreetype6 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3791472Z libgbm1 is already the newest version (23.2.1-1ubuntu3.1~22.04.4).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3791967Z libgbm1 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3792471Z libglib2.0-0 is already the newest version (2.72.4-0ubuntu2.11).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3792849Z libglib2.0-0 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3793218Z libnspr4 is already the newest version (2:4.35-0ubuntu0.22.04.1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3793626Z libnss3 is already the newest version (2:3.98-0ubuntu0.22.04.5).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3794050Z libwayland-client0 is already the newest version (1.20.0-1ubuntu0.1).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3794465Z libwayland-client0 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3794818Z libx11-6 is already the newest version (2:1.7.5-1ubuntu0.4).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3795142Z libx11-6 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3795478Z xvfb is already the newest version (2:21.1.4-2ubuntu1.7~22.04.16).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3795904Z libdbus-1-3 is already the newest version (1.12.20-2ubuntu4.3).
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3796250Z libdbus-1-3 set to manually installed.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3796591Z The following additional packages will be installed:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3797021Z   libpangocairo-1.0-0 libpangoft2-1.0-0 xfonts-encodings xfonts-utils
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3797351Z Suggested packages:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3797562Z   cups-common
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3797779Z Recommended packages:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3798049Z   fonts-ipafont-mincho fonts-tlwg-loma
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3968393Z The following NEW packages will be installed:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3969278Z   fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf fonts-unifont
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3978528Z   fonts-wqy-zenhei xfonts-cyrillic xfonts-encodings xfonts-scalable
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3978811Z   xfonts-utils
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3983880Z The following packages will be upgraded:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.3990733Z   libcups2 libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.4113298Z 4 upgraded, 9 newly installed, 0 to remove and 112 not upgraded.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.4113590Z Need to get 19.0 MB of archives.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.4113836Z After this operation, 56.8 MB of additional disk space will be used.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:12.4114151Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:17.4434657Z Get:2 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 fonts-ipafont-gothic all 00303-21ubuntu1 [3513 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:17.8895402Z Get:3 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 fonts-freefont-ttf all 20120503-10build1 [2388 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:18.1758757Z Get:4 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 fonts-tlwg-loma-otf all 1:0.7.3-1 [107 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:18.1894337Z Get:5 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 fonts-unifont all 1:14.0.01-1 [3551 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:18.7048338Z Get:6 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 fonts-wqy-zenhei all 0.9.45-8 [7472 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.6129539Z Get:7 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libcups2 amd64 2.4.1op1-1ubuntu4.24 [267 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.6511945Z Get:8 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libpangoft2-1.0-0 amd64 1.50.6+ds-2ubuntu1.1 [54.0 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.6596585Z Get:9 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libpango-1.0-0 amd64 1.50.6+ds-2ubuntu1.1 [230 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.6977741Z Get:10 http://azure.archive.ubuntu.com/ubuntu jammy-security/main amd64 libpangocairo-1.0-0 amd64 1.50.6+ds-2ubuntu1.1 [39.8 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.7048048Z Get:11 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 xfonts-encodings all 1:1.0.5-0ubuntu2 [578 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.7883168Z Get:12 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 xfonts-utils amd64 1:7.7+6build2 [94.6 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.8042840Z Get:13 http://azure.archive.ubuntu.com/ubuntu jammy/universe amd64 xfonts-cyrillic all 1:1.0.5 [386 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:19.8565044Z Get:14 http://azure.archive.ubuntu.com/ubuntu jammy/main amd64 xfonts-scalable all 1:1.0.3-1.2ubuntu1 [306 kB]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1349961Z Fetched 19.0 MB in 7s (2534 kB/s)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1473934Z Selecting previously unselected package fonts-ipafont-gothic.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1501319Z (Reading database ... 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1501572Z (Reading database ... 5%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1501818Z (Reading database ... 10%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1502233Z (Reading database ... 15%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1502448Z (Reading database ... 20%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1502639Z (Reading database ... 25%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1502817Z (Reading database ... 30%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1502980Z (Reading database ... 35%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1503176Z (Reading database ... 40%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1503393Z (Reading database ... 45%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1503596Z (Reading database ... 50%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1520659Z (Reading database ... 55%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1532168Z (Reading database ... 60%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1601956Z (Reading database ... 65%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1620482Z (Reading database ... 70%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1724550Z (Reading database ... 75%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1778814Z (Reading database ... 80%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.1942724Z (Reading database ... 85%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.2196177Z (Reading database ... 90%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.2242129Z (Reading database ... 95%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.2242455Z (Reading database ... 100%
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.2242844Z (Reading database ... 265855 files and directories currently installed.)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.2294911Z Preparing to unpack .../00-fonts-ipafont-gothic_00303-21ubuntu1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.2341278Z Unpacking fonts-ipafont-gothic (00303-21ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.4395716Z Selecting previously unselected package fonts-freefont-ttf.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.4497083Z Preparing to unpack .../01-fonts-freefont-ttf_20120503-10build1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.4503255Z Unpacking fonts-freefont-ttf (20120503-10build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.5891563Z Selecting previously unselected package fonts-tlwg-loma-otf.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.5989272Z Preparing to unpack .../02-fonts-tlwg-loma-otf_1%3a0.7.3-1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.5995399Z Unpacking fonts-tlwg-loma-otf (1:0.7.3-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.6122754Z Selecting previously unselected package fonts-unifont.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.6220220Z Preparing to unpack .../03-fonts-unifont_1%3a14.0.01-1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.6225707Z Unpacking fonts-unifont (1:14.0.01-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.7195199Z Selecting previously unselected package fonts-wqy-zenhei.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.7294848Z Preparing to unpack .../04-fonts-wqy-zenhei_0.9.45-8_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:20.7350223Z Unpacking fonts-wqy-zenhei (0.9.45-8) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.1811141Z Preparing to unpack .../05-libcups2_2.4.1op1-1ubuntu4.24_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.1878171Z Unpacking libcups2:amd64 (2.4.1op1-1ubuntu4.24) over (2.4.1op1-1ubuntu4.21) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.2137032Z Preparing to unpack .../06-libpangoft2-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.2154223Z Unpacking libpangoft2-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) over (1.50.6+ds-2ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.2395891Z Preparing to unpack .../07-libpango-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.2413862Z Unpacking libpango-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) over (1.50.6+ds-2ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.2780865Z Preparing to unpack .../08-libpangocairo-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.2849975Z Unpacking libpangocairo-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) over (1.50.6+ds-2ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.3110721Z Selecting previously unselected package xfonts-encodings.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.3367029Z Preparing to unpack .../09-xfonts-encodings_1%3a1.0.5-0ubuntu2_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.3394794Z Unpacking xfonts-encodings (1:1.0.5-0ubuntu2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.3739893Z Selecting previously unselected package xfonts-utils.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.3856962Z Preparing to unpack .../10-xfonts-utils_1%3a7.7+6build2_amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.3863587Z Unpacking xfonts-utils (1:7.7+6build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.4051001Z Selecting previously unselected package xfonts-cyrillic.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.4160928Z Preparing to unpack .../11-xfonts-cyrillic_1%3a1.0.5_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.4169531Z Unpacking xfonts-cyrillic (1:1.0.5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.4537500Z Selecting previously unselected package xfonts-scalable.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.4653604Z Preparing to unpack .../12-xfonts-scalable_1%3a1.0.3-1.2ubuntu1_all.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.4660222Z Unpacking xfonts-scalable (1:1.0.3-1.2ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5065101Z Setting up libpango-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5084671Z Setting up fonts-wqy-zenhei (0.9.45-8) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5157230Z Setting up fonts-freefont-ttf (20120503-10build1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5170782Z Setting up fonts-tlwg-loma-otf (1:0.7.3-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5183658Z Setting up xfonts-encodings (1:1.0.5-0ubuntu2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5201396Z Setting up libcups2:amd64 (2.4.1op1-1ubuntu4.24) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5214973Z Setting up fonts-ipafont-gothic (00303-21ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5264113Z update-alternatives: using /usr/share/fonts/opentype/ipafont-gothic/ipag.ttf to provide /usr/share/fonts/truetype/fonts-japanese-gothic.ttf (fonts-japanese-gothic.ttf) in auto mode
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5276038Z Setting up libpangoft2-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5292436Z Setting up libpangocairo-1.0-0:amd64 (1.50.6+ds-2ubuntu1.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5305801Z Setting up fonts-unifont (1:14.0.01-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5318828Z Setting up xfonts-utils (1:7.7+6build2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5349280Z Setting up xfonts-cyrillic (1:1.0.5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5525361Z Setting up xfonts-scalable (1:1.0.3-1.2ubuntu1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5668976Z Processing triggers for libc-bin (2.35-0ubuntu3.18) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5766522Z Processing triggers for man-db (2.10.2-1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5775945Z Not building database; man-db/auto-update is not 'true'.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.5788516Z Processing triggers for fontconfig (2.13.1-4.2ubuntu5) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8508612Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8509412Z Running kernel seems to be up-to-date.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8509663Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8509772Z Services to be restarted:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8577134Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8578068Z Service restarts being deferred:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8578436Z  /etc/needrestart/restart.d/dbus.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8579221Z  systemctl restart networkd-dispatcher.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8579412Z  systemctl restart user@1001.service
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8579512Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8579730Z No containers need to be restarted.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8579911Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8580169Z No user sessions are running outdated binaries.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8580297Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:21.8580468Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:23.2501898Z Downloading Chrome for Testing 158.0.8127.18 (playwright chromium v1254) from https://cdn.playwright.dev/builds/cft/158.0.8127.18/linux64/chrome-linux64.zip
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:23.5820774Z |                                                                                |   0% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:23.8711390Z |■■■■■■■■                                                                        |  10% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:23.9985852Z |■■■■■■■■■■■■■■■■                                                                |  20% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.1208731Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.2380376Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.3554429Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.4737837Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.5875267Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.7335786Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.8592137Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:24.9845927Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 197.8 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.1396838Z Chrome for Testing 158.0.8127.18 (playwright chromium v1254) downloaded to <wsl-home>/.cache/ms-playwright/chromium-1254
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.1413476Z Downloading FFmpeg (playwright ffmpeg v1013) from https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/ffmpeg-linux.zip
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.5340941Z |                                                                                |   0% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6056877Z |■■■■■■■■                                                                        |  10% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6375058Z |■■■■■■■■■■■■■■■■                                                                |  20% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6565302Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6664091Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6765817Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6847891Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6924397Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.6980618Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.7028531Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.7065314Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 2.2 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.7395212Z FFmpeg (playwright ffmpeg v1013) downloaded to <wsl-home>/.cache/ms-playwright/ffmpeg-1013
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:27.7397390Z Downloading Chrome Headless Shell 158.0.8127.18 (playwright chromium-headless-shell v1254) from https://cdn.playwright.dev/builds/cft/158.0.8127.18/linux64/chrome-headless-shell-linux64.zip
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.0657538Z |                                                                                |   0% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.3019445Z |■■■■■■■■                                                                        |  10% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.3724417Z |■■■■■■■■■■■■■■■■                                                                |  20% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.4516031Z |■■■■■■■■■■■■■■■■■■■■■■■■                                                        |  30% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.5205226Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                                |  40% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.5908919Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                        |  50% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.6704177Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                                |  60% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.7394841Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                        |  70% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.8088456Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■                |  80% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.8864166Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■        |  90% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:28.9553818Z |■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■■| 100% of 125.9 MiB
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3481037Z Chrome Headless Shell 158.0.8127.18 (playwright chromium-headless-shell v1254) downloaded to <wsl-home>/.cache/ms-playwright/chromium_headless_shell-1254
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3581641Z ##[group]Run echo "kernel.apparmor_restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3582267Z [36;1mecho "kernel.apparmor_restrict_unprivileged_userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo absent)"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3582858Z [36;1mecho "kernel.unprivileged_userns_clone=$(sysctl -n kernel.unprivileged_userns_clone 2>/dev/null || echo absent)"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3583274Z [36;1mecho "user.max_user_namespaces=$(sysctl -n user.max_user_namespaces 2>/dev/null || echo absent)"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3583624Z [36;1mecho "bwrap: $(command -v bwrap || echo none) $(bwrap --version 2>/dev/null || true)"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3584027Z [36;1mecho "AppArmor profiles naming bwrap or the app: $(ls /etc/apparmor.d 2>/dev/null | grep -i -E 'bwrap|cage|<wsl-user>' | tr '\n' ' ')"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3584691Z [36;1mecho "WebKitGTK: $(dpkg-query -W -f='${Package} ${Version}\n' 'libwebkit2gtk-4.1-0' 'libwebkitgtk-6.0-4' 2>/dev/null | tr '\n' ' ')"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3585154Z [36;1mbwrap --unshare-user --ro-bind / / true && echo "bwrap user namespace: works" || echo "bwrap user namespace: fails"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3612828Z shell: /usr/bin/bash -e {0}
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3612979Z env:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3613113Z   R3_PW: <wsl-home>/work/_temp/pw
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3613256Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3663337Z kernel.apparmor_restrict_unprivileged_userns=0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3671099Z kernel.unprivileged_userns_clone=1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3678770Z user.max_user_namespaces=63801
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3689519Z bwrap: /usr/bin/bwrap bubblewrap 0.6.1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3701471Z AppArmor profiles naming bwrap or the app: 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3789255Z WebKitGTK: libwebkit2gtk-4.1-0 2.50.4-0ubuntu0.22.04.1 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3805956Z bwrap user namespace: works
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3921342Z ##[group]Run xvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- \
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3921653Z [36;1mxvfb-run -a -s '-screen 0 1440x900x24' dbus-run-session -- \[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3922044Z [36;1m  node tests/r3-perf/suite.mjs --platform linux --packages "$RUNNER_TEMP/pkgs" --out "$RUNNER_TEMP/r3/linux-ubuntu-22.04" --only "$ONLY"[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3948272Z shell: /usr/bin/bash -e {0}
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3948435Z env:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3948557Z   R3_PW: <wsl-home>/work/_temp/pw
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3948741Z   ONLY: win-gui-ab,ui-webview2,linux-smoke-loop
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:30.3948914Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:31.6789318Z (Reading database ... 266118 files and directories currently installed.)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:31.6839675Z Preparing to unpack .../Cage-0.2.6-linux-amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:31.9258132Z Unpacking <wsl-user>-cage (0.2.6) over (0.2.6) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:33.3732986Z Setting up <wsl-user>-cage (0.2.6) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:33.3747576Z Processing triggers for mailcap (3.70+nmu1ubuntu1.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:33.3860069Z Processing triggers for hicolor-icon-theme (0.17-2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:33.4179291Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:33.4179937Z === linux-smoke-loop baseline-c1 (small) ===
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0200266Z dbus-daemon[5087]: [session uid=1001 pid=5087] Activating service name='org.freedesktop.portal.Desktop' requested by ':1.0' (uid=1001 pid=6414 comm="/usr/lib/<wsl-user>-cage/cage-desktop --smoke-test /ho" label="unconfined")
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0371829Z dbus-daemon[5087]: [session uid=1001 pid=5087] Activating service name='org.freedesktop.portal.Documents' requested by ':1.2' (uid=1001 pid=6429 comm="/usr/libexec/xdg-desktop-portal " label="unconfined")
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0402350Z dbus-daemon[5087]: [session uid=1001 pid=5087] Activating service name='org.freedesktop.impl.portal.PermissionStore' requested by ':1.3' (uid=1001 pid=6435 comm="/usr/libexec/xdg-document-portal " label="unconfined")
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0424846Z dbus-daemon[5087]: [session uid=1001 pid=5087] Successfully activated service 'org.freedesktop.impl.portal.PermissionStore'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0432141Z dbus-daemon[5087]: [session uid=1001 pid=5087] Successfully activated service 'org.freedesktop.portal.Documents'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0676917Z dbus-daemon[5087]: [session uid=1001 pid=5087] Activating service name='org.freedesktop.impl.portal.desktop.gtk' requested by ':1.2' (uid=1001 pid=6429 comm="/usr/libexec/xdg-desktop-portal " label="unconfined")
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0762751Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.0763764Z (xdg-desktop-portal-gtk:6449): dbind-WARNING **: 17:11:34.076: AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.1025922Z dbus-daemon[5087]: [session uid=1001 pid=5087] Successfully activated service 'org.freedesktop.impl.portal.desktop.gtk'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.1726335Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.1727377Z ** (/usr/libexec/xdg-desktop-portal:6429): WARNING **: 17:11:34.172: Failed connect to PipeWire: Couldn't connect to PipeWire
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:34.1738594Z dbus-daemon[5087]: [session uid=1001 pid=5087] Successfully activated service 'org.freedesktop.portal.Desktop'
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:36.2306737Z [baseline-c1] window 1/3 seed ok backendBefore=unlocked exit=0 wall=1181ms cpu=1040ms peak=525MiB newStaying= appProcs=3
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:38.5266739Z [baseline-c1] window 2/3 verify ok backendBefore=unlocked exit=0 wall=1159ms cpu=1420ms peak=601MiB newStaying= appProcs=0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:40.9805561Z [baseline-c1] window 3/3 seed ok backendBefore=down exit=0 wall=941ms cpu=1220ms peak=569MiB newStaying= appProcs=3
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2185705Z {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2185983Z  "planned": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2186191Z  "completed": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2186409Z  "passed": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2186648Z  "failed": 0,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2186825Z  "failures": [],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2186996Z  "first": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2187145Z   "wallMs": 1181,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2187483Z   "cpuMs": 1040,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2187602Z   "peakKB": 537872
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2187716Z  },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2187818Z  "warm": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2187924Z   "wallMs": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188031Z    "n": 2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188136Z    "min": 941,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188247Z    "p50": 1050,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188363Z    "p90": 1137.2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188472Z    "p99": 1156.8,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188580Z    "max": 1159,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188696Z    "mean": 1050,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188802Z    "sd": 154.1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2188904Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2189011Z   "cpuMs": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2189300Z    "n": 2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2189401Z    "min": 1220,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2189509Z    "p50": 1320,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2189638Z    "p90": 1400,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2189826Z    "p99": 1418,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2190014Z    "max": 1420,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2190188Z    "mean": 1320,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2190376Z    "sd": 141.4
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2190568Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2190745Z   "peakKB": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2190851Z    "n": 2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2190954Z    "min": 583052,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2191135Z    "p50": 599366,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2191304Z    "p90": 612417.2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2191419Z    "p99": 615353.7,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2191745Z    "max": 615680,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2191913Z    "mean": 599366,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2192079Z    "sd": 23071.5
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2192258Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2192438Z  },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2192638Z  "trend": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2192958Z   "wallMsPerCycle": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2193210Z    "n": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2193497Z    "slope": -120,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2193731Z    "r2": 0.818
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2194292Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2194544Z   "peakKBPerCycle": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2194799Z    "n": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2195036Z    "slope": 22590,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2195259Z    "r2": 0.334
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2195458Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2195706Z   "appProcsPerCycle": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2195951Z    "n": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2196205Z    "slope": 0,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2196417Z    "r2": 0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2196610Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2196845Z  },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2197102Z  "windowsLeavingProcesses": [],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2197433Z  "backendNeededRestartBefore": [
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2197725Z   {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2197919Z    "i": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2198156Z    "phase": "seed",
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2198414Z    "found": "down"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2198941Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2199267Z  ],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2199466Z  "disk": [
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2199700Z   {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2199909Z    "i": 1,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2200126Z    "bytes": 161644,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2200358Z    "files": 38,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2200595Z    "dirs": 17
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2200832Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2201042Z   {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2201248Z    "i": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2201477Z    "bytes": 110852,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2201703Z    "files": 36,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2201969Z    "dirs": 17
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2202294Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2202504Z  ],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2202735Z  "leftoversAfterStop": []
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.2202982Z }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.3214900Z (Reading database ... 266118 files and directories currently installed.)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.3262219Z Preparing to unpack .../Cage-0.2.6-linux-amd64.deb ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:41.5750802Z Unpacking <wsl-user>-cage (0.2.6) over (0.2.6) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:42.7650599Z Setting up <wsl-user>-cage (0.2.6) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:42.7665237Z Processing triggers for mailcap (3.70+nmu1ubuntu1.22.04.1) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:42.7792135Z Processing triggers for hicolor-icon-theme (0.17-2) ...
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:42.8433635Z 
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:42.8437107Z === linux-smoke-loop baseline-c2 (small) ===
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:46.1157122Z [baseline-c2] window 1/3 seed ok backendBefore=unlocked exit=0 wall=1599ms cpu=1650ms peak=541MiB newStaying= appProcs=3
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:48.4153643Z [baseline-c2] window 2/3 verify ok backendBefore=unlocked exit=0 wall=1160ms cpu=1580ms peak=626MiB newStaying= appProcs=0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.0716494Z [baseline-c2] window 3/3 seed ok backendBefore=down exit=0 wall=1031ms cpu=1350ms peak=540MiB newStaying= appProcs=3
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3049683Z {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3050055Z  "planned": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3050334Z  "completed": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3050579Z  "passed": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3050761Z  "failed": 0,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3050942Z  "failures": [],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3051149Z  "first": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3051322Z   "wallMs": 1599,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3051519Z   "cpuMs": 1650,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3051690Z   "peakKB": 553928
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3051893Z  },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3052052Z  "warm": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3052200Z   "wallMs": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3052386Z    "n": 2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3052575Z    "min": 1031,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3052744Z    "p50": 1095.5,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3052941Z    "p90": 1147.1,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3053096Z    "p99": 1158.7,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3053293Z    "max": 1160,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3053467Z    "mean": 1095.5,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3053634Z    "sd": 91.2
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3053798Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3053954Z   "cpuMs": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3054195Z    "n": 2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3054361Z    "min": 1350,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3054534Z    "p50": 1465,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3054705Z    "p90": 1557,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3054865Z    "p99": 1577.7,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3055061Z    "max": 1580,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3055218Z    "mean": 1465,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3055389Z    "sd": 162.6
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3055557Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3055708Z   "peakKB": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3055885Z    "n": 2,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3056039Z    "min": 552932,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3056231Z    "p50": 596864,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3056408Z    "p90": 632009.6,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3056581Z    "p99": 639917.4,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3056757Z    "max": 640796,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3056916Z    "mean": 596864,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3057113Z    "sd": 62129.2
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3057278Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3057429Z  },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3057594Z  "trend": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3057765Z   "wallMsPerCycle": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3057932Z    "n": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3058119Z    "slope": -284,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3058302Z    "r2": 0.91
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3058464Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3058629Z   "peakKBPerCycle": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3058788Z    "n": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3058968Z    "slope": -498,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3059313Z    "r2": 0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3059573Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3060073Z   "appProcsPerCycle": {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3060325Z    "n": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3060632Z    "slope": 0,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3060850Z    "r2": 0
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3061083Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3061274Z  },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3061595Z  "windowsLeavingProcesses": [],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3061886Z  "backendNeededRestartBefore": [
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3062076Z   {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3062236Z    "i": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3062405Z    "phase": "seed",
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3062585Z    "found": "down"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3062759Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3062905Z  ],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3063064Z  "disk": [
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3063217Z   {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3063366Z    "i": 1,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3063561Z    "bytes": 169885,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3063731Z    "files": 38,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3063900Z    "dirs": 17
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3064068Z   },
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3064236Z   {
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3064399Z    "i": 3,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3064582Z    "bytes": 110905,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3064754Z    "files": 37,
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3064922Z    "dirs": 19
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3065086Z   }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3065252Z  ],
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3065423Z  "leftoversAfterStop": []
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3065631Z }
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3113491Z [{"version":"baseline","chunk":1,"scenario":"linux-smoke-loop","code":0,"minutes":0.13},{"version":"baseline","chunk":2,"scenario":"linux-smoke-loop","code":0,"minutes":0.14}]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3221163Z ##[group]Run cp "$RUNNER_TEMP/pkgs/packages.json" "$RUNNER_TEMP/r3/linux-ubuntu-22.04/" || true
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3221561Z [36;1mcp "$RUNNER_TEMP/pkgs/packages.json" "$RUNNER_TEMP/r3/linux-ubuntu-22.04/" || true[0m
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3246853Z shell: /usr/bin/bash -e {0}
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3246999Z env:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3247121Z   R3_PW: <wsl-home>/work/_temp/pw
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3247274Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3329915Z ##[group]Run actions/upload-artifact@v4
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3330088Z with:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3330219Z   name: r3-results-linux-ubuntu-22.04
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3330398Z   path: <wsl-home>/work/_temp/r3/
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3330555Z   if-no-files-found: warn
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3330688Z   retention-days: 30
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3330827Z   compression-level: 6
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3330954Z   overwrite: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3331081Z   include-hidden-files: false
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3331216Z env:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3331334Z   R3_PW: <wsl-home>/work/_temp/pw
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.3331476Z ##[endgroup]
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.4460819Z (node:8638) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.4461298Z (Use `node --trace-deprecation ...` to show where the warning was created)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.4516525Z With the provided path, there will be 6 files uploaded
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.4520515Z Artifact name is valid!
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.4520921Z Root directory input is valid!
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.7252630Z Beginning upload of artifact content to blob storage
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.7420093Z (node:8638) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.8848346Z Uploaded bytes 4627
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.9225977Z Finished uploading artifact content to blob storage!
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.9226511Z SHA256 digest of uploaded artifact zip is 2a091fdfbf1106b935cc174b6f426dca98dbd6874369bed2c9de34125e014b37
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:51.9227187Z Finalizing artifact upload
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.2732382Z Artifact r3-results-linux-ubuntu-22.04.zip successfully finalized. Artifact ID 17025993106
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.2733275Z Artifact r3-results-linux-ubuntu-22.04 has been successfully uploaded! Final size is 4627 bytes. Artifact ID is 17025993106
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.2734303Z Artifact download URL: https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49855492638/artifacts/17025993106
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.2850711Z Post job cleanup.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.3685647Z (node:8651) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.3686164Z (Use `node --trace-deprecation ...` to show where the warning was created)
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.3830660Z Post job cleanup.
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4468139Z [command]/usr/bin/git version
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4501237Z git version 2.56.1
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4532910Z Temporarily overriding HOME='<wsl-home>/work/_temp/3e68ddde-2fa1-440a-b68e-fe0c8c95046f' before making global git config changes
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4533613Z Adding repository directory to the temporary git global config as a safe directory
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4537712Z [command]/usr/bin/git config --global --add safe.directory <wsl-home>/work/<wsl-user>-haven/<wsl-user>-haven
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4569448Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4595587Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4745160Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4775609Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4980304Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.4988857Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.5305863Z Cleaning up orphan processes
+linux (ubuntu-22.04)	UNKNOWN STEP	2026-12-16T17:11:52.5546864Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

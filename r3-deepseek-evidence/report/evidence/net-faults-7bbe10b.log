@@ -1,0 +1,45 @@
+=== RUN   TestR3NetCleanupRefusedPendingLogin
+    r3_account_network_faults_test.go:318: 提示：无法移除该账号的专属网络，暂未更改出口
+    r3_account_network_faults_test.go:330: 清理被拒后原中继：运行=false 出口=-（登录未进行且账号无进程，停掉不影响正在用的东西）
+--- PASS: TestR3NetCleanupRefusedPendingLogin (0.15s)
+=== RUN   TestR3NetCleanupRefusedBrowserProfileExit
+    r3_account_network_faults_test.go:368: 提示：409 无法移除该浏览器环境的专属网络，暂未更改出口
+    r3_account_network_faults_test.go:381: 清理被拒，配置和提示都说出口未改，但这个已打开的浏览器环境的中继已被停止（运行=false）：重新打开前它用不了原出口。命名空间还在，所以连接会失败而不是改走共享出口
+--- FAIL: TestR3NetCleanupRefusedBrowserProfileExit (0.13s)
+=== RUN   TestR3NetCleanupRefusedBrowserProfileDelete
+    r3_account_network_faults_test.go:414: 提示：409 无法移除该浏览器环境的专属网络，请重新连接环境或先停止环境，再删除
+    r3_account_network_faults_test.go:424: 删除被拒后原中继：运行=false（删除流程在清理前就停掉中继；环境仍在列表中）
+--- PASS: TestR3NetCleanupRefusedBrowserProfileDelete (0.13s)
+=== RUN   TestR3NetCleanupRefusedBoundAccount
+=== RUN   TestR3NetCleanupRefusedBoundAccount/clear-exit
+    r3_account_network_faults_test.go:463: 提示：无法移除该账号的专属网络，暂未更改出口
+    r3_account_network_faults_test.go:475: 被拒后原中继：运行=false（账号须无进程且 Desktop 已关）
+=== RUN   TestR3NetCleanupRefusedBoundAccount/delete
+    r3_account_network_faults_test.go:463: 提示：无法移除该账号的专属网络，请重新连接环境或先停止环境，再删除账号
+    r3_account_network_faults_test.go:475: 被拒后原中继：运行=false（账号须无进程且 Desktop 已关）
+--- PASS: TestR3NetCleanupRefusedBoundAccount (0.22s)
+    --- PASS: TestR3NetCleanupRefusedBoundAccount/clear-exit (0.11s)
+    --- PASS: TestR3NetCleanupRefusedBoundAccount/delete (0.11s)
+=== RUN   TestR3NetSaveFailurePendingLogin
+=== RUN   TestR3NetSaveFailurePendingLogin/X-to-Y
+    r3_account_network_faults_test.go:505: 提示：Claude 账号设置未保存，请检查配置目录权限和磁盘空间
+    r3_account_network_faults_test.go:517: 写入失败后：中继运行=false(-) 命名空间=true（登录未进行，停掉中继不影响正在用的东西）
+=== RUN   TestR3NetSaveFailurePendingLogin/X-to--
+    r3_account_network_faults_test.go:505: 提示：Claude 账号设置未保存，请检查配置目录权限和磁盘空间
+    r3_account_network_faults_test.go:517: 写入失败后：中继运行=false(-) 命名空间=false（登录未进行，停掉中继不影响正在用的东西）
+--- PASS: TestR3NetSaveFailurePendingLogin (0.25s)
+    --- PASS: TestR3NetSaveFailurePendingLogin/X-to-Y (0.13s)
+    --- PASS: TestR3NetSaveFailurePendingLogin/X-to-- (0.12s)
+=== RUN   TestR3NetSaveFailureBrowserProfile
+=== RUN   TestR3NetSaveFailureBrowserProfile/X-to-Y
+    r3_account_network_faults_test.go:565: 提示：400 write /tmp/cage-test-2733234946/.cage-write-1202646754: file too large
+    r3_account_network_faults_test.go:578: 保存失败，配置仍是 X，但这个已打开的浏览器环境的中继已停（运行=false）、命名空间=true：重新打开前它用不了原出口
+=== RUN   TestR3NetSaveFailureBrowserProfile/X-to--
+    r3_account_network_faults_test.go:565: 提示：400 write /tmp/cage-test-2878794216/.cage-write-3122918724: file too large
+    r3_account_network_faults_test.go:578: 保存失败，配置仍是 X，但这个已打开的浏览器环境的中继已停（运行=false）、命名空间=false：重新打开前它用不了原出口
+--- FAIL: TestR3NetSaveFailureBrowserProfile (0.28s)
+    --- FAIL: TestR3NetSaveFailureBrowserProfile/X-to-Y (0.15s)
+    --- FAIL: TestR3NetSaveFailureBrowserProfile/X-to-- (0.14s)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	1.186s
+FAIL

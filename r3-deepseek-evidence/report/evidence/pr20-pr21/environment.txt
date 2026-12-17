@@ -1,0 +1,39 @@
+# pr20-pr21 environment
+2026-12-16T19:36:28Z
+distro=Ubuntu 24.04.4 LTS
+kernel=Linux <host> 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+git=git version 2.43.0
+go=go version go1.26.10 linux/amd64
+node=v22.19.0
+gcc=gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+worktrees:
+<wsl-home>/r3/base b516291f98568bb664dceef5e000d6a6deaa6501
+<wsl-home>/r3/ag13base 8c552b1a10fd3d20bd894a5322255b8cd3133def
+<wsl-home>/r3/ag13head 7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f
+<wsl-home>/r3/ag19head 0a9f2a3d609cd27f724a75d500eb4ce5c84e4707
+<wsl-home>/r3/ag20 68b1e3eddab9f609652a4194727e7076ca79adc9
+<wsl-home>/r3/ag20combo 68b1e3eddab9f609652a4194727e7076ca79adc9
+<wsl-home>/r3/ag21 725d8febb345224f141dc175485d8d67dc81438e
+<wsl-home>/r3/combo18 81f053b5b395cad28b8f83c7320b469bb040cedb
+<wsl-home>/r3/cont df98a2d645c641e060a0c8bb431e02355e1de613
+<wsl-home>/r3/g ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+<wsl-home>/r3/gbase 8c552b1a10fd3d20bd894a5322255b8cd3133def
+<wsl-home>/r3/iso d3e6f7f5f0eb4d7831a836f415ed587068993f33
+<wsl-home>/r3/main b516291f98568bb664dceef5e000d6a6deaa6501
+<wsl-home>/r3/net 7bbe10bc571fef2539b32fc22a303a8ae3adae64
+<wsl-home>/r3/nr c715bfbbb43bf3d13d6e7b73b3cdcd1317d0e9a3
+<wsl-home>/r3/nri 3e36e9c15086450db40c02da7f781f51729adf72
+<wsl-home>/r3/pr18 81f053b5b395cad28b8f83c7320b469bb040cedb
+<wsl-home>/r3/pr18new a421fcdaa614ea175b962c5482bed61ef794e7c1
+<wsl-home>/r3/resume 56265a5eb2bb2a2a8f7a3b982418b8720a178abe
+commit-types:
+68b1e3eddab9f609652a4194727e7076ca79adc9 commit
+56265a5eb2bb2a2a8f7a3b982418b8720a178abe commit
+725d8febb345224f141dc175485d8d67dc81438e commit
+d3e6f7f5f0eb4d7831a836f415ed587068993f33 commit
+7bbe10bc571fef2539b32fc22a303a8ae3adae64 commit
+df98a2d645c641e060a0c8bb431e02355e1de613 commit
+worktree updates after initial snapshot:
+ag20combo HEAD 3392191cfbe0d127472e50d70554f91d43fd6980 tree 09f5b06ba8a8221107ae29bd82a8bca827ff9537
+ag21combo HEAD 1b96d05a6fe0db02f71544ebb524b3488728cb55 tree 0085881a005424b880aae62fb8c5bbf7d9da1104
+merge trees: 5963a962c41c747928c3a3c55a45d5ca4f65606b; 86e96775f0e1d0b51e0ce92f8f7db123c3ca3f06; p20+cont+n+p21 09f5b06ba8a8221107ae29bd82a8bca827ff9537

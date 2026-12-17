@@ -1,0 +1,2 @@
+command=git diff --check 7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f 0a9f2a3d609cd27f724a75d500eb4ce5c84e4707
+exit=0

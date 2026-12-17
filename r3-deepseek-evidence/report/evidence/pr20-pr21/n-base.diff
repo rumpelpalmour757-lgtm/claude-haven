@@ -1,0 +1,4 @@
+ internal/workbench/account_network.go       | 51 +++++++++++++++++++++++++++--
+ internal/workbench/browser_profiles_http.go | 26 +++++++++++++++
+ internal/workbench/claude_accounts_http.go  | 21 ++++++++++++
+ 3 files changed, 95 insertions(+), 3 deletions(-)

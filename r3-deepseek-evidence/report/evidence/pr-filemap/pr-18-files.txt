@@ -1,0 +1,5 @@
+internal/cage/browser-profiles.mjs
+internal/cage/browser-profiles.test.mjs
+internal/workbench/browser_profiles.go
+internal/workbench/browser_profiles_http.go
+internal/workbench/browser_profiles_test.go

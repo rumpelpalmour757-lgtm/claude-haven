@@ -1,0 +1,5 @@
+README.md
+internal/appupdate/catalog/catalog.go
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/desktop-files.py
+internal/cage/desktop-files.test.py

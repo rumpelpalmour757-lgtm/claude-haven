@@ -1,0 +1,210 @@
+=== RUN   TestHostCanRestoreRetiredDefaultForPhone
+--- PASS: TestHostCanRestoreRetiredDefaultForPhone (0.16s)
+=== RUN   TestRestoreDefaultArchivesOnlyLegacyGUIData
+--- PASS: TestRestoreDefaultArchivesOnlyLegacyGUIData (0.09s)
+=== RUN   TestAccountEnvironmentBrokenOrRestored
+--- PASS: TestAccountEnvironmentBrokenOrRestored (0.04s)
+=== RUN   TestAttachRestoresRelaysForNamespacesInUse
+--- PASS: TestAttachRestoresRelaysForNamespacesInUse (0.07s)
+=== RUN   TestRecoveryResetPreservesDataRevokesGrantsAndRotatesSecret
+--- PASS: TestRecoveryResetPreservesDataRevokesGrantsAndRotatesSecret (2.21s)
+=== RUN   TestRecoveryEnrollmentLegacyValidationAndWriteFailure
+--- PASS: TestRecoveryEnrollmentLegacyValidationAndWriteFailure (1.03s)
+=== RUN   TestRecoverySurvivesOrdinaryPasswordChange
+--- PASS: TestRecoverySurvivesOrdinaryPasswordChange (0.36s)
+=== RUN   TestRecoveryHTTPRegistrationEnrollmentAndLockedReset
+--- PASS: TestRecoveryHTTPRegistrationEnrollmentAndLockedReset (0.52s)
+=== RUN   TestAgentProxyRecoveryNames
+--- PASS: TestAgentProxyRecoveryNames (0.11s)
+=== RUN   TestHomepageDiskFullHasRecoveryAdvice
+--- PASS: TestHomepageDiskFullHasRecoveryAdvice (0.03s)
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/running
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/login
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/operation_busy
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/completed
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/other_account
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/mobile_running
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/mobile_completed
+=== RUN   TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/mobile_other_account
+--- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion (0.15s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/running (0.04s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/login (0.01s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/operation_busy (0.02s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/completed (0.01s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/other_account (0.01s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/mobile_running (0.02s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/mobile_completed (0.01s)
+    --- PASS: TestClaudeDuplicateLoginRecoveryKeepsTerminalExclusion/mobile_other_account (0.02s)
+=== RUN   TestDesktopRecoveryRejectsNonRegularLock
+--- PASS: TestDesktopRecoveryRejectsNonRegularLock (0.00s)
+=== RUN   TestDefaultPluginsLifecycleUninstallAndRestore
+--- PASS: TestDefaultPluginsLifecycleUninstallAndRestore (0.02s)
+=== RUN   TestDesktopFailedRestoreReleasesItsViewer
+--- PASS: TestDesktopFailedRestoreReleasesItsViewer (0.50s)
+=== RUN   TestDeviceResetRebuildRecoverableRestoreAndDelete
+--- PASS: TestDeviceResetRebuildRecoverableRestoreAndDelete (0.04s)
+=== RUN   TestDeviceResetRebuildRollbackRestoresGuestProfileAcrossVolumes
+--- PASS: TestDeviceResetRebuildRollbackRestoresGuestProfileAcrossVolumes (0.03s)
+=== RUN   TestToolUpdateDoesNotRestorePausedOrExpiredNetworking
+--- PASS: TestToolUpdateDoesNotRestorePausedOrExpiredNetworking (0.15s)
+=== RUN   TestDiskRecoveryWithGateClosedRequiresFreshPreview
+--- PASS: TestDiskRecoveryWithGateClosedRequiresFreshPreview (0.02s)
+=== RUN   TestGuestHostnameRecoveryRequiresOriginalIdentity
+--- PASS: TestGuestHostnameRecoveryRequiresOriginalIdentity (0.01s)
+=== RUN   TestFailedHostModeEnableRestoresPreferencesAndGrant
+--- PASS: TestFailedHostModeEnableRestoresPreferencesAndGrant (0.01s)
+=== RUN   TestInstallFromMarketReplacesAndRestores
+--- PASS: TestInstallFromMarketReplacesAndRestores (0.03s)
+=== RUN   TestJobManagerPreservesProjectRecovery
+--- PASS: TestJobManagerPreservesProjectRecovery (0.00s)
+=== RUN   TestMobileCLIRecoveryDoesNotReplayAndChangesEpoch
+--- PASS: TestMobileCLIRecoveryDoesNotReplayAndChangesEpoch (0.03s)
+=== RUN   TestRestoreLegacySinglePhoneRecord
+--- PASS: TestRestoreLegacySinglePhoneRecord (0.00s)
+=== RUN   TestFailedNetworkRecoveryShowsLatestCheckReason
+--- PASS: TestFailedNetworkRecoveryShowsLatestCheckReason (0.12s)
+=== RUN   TestNetworkRecoveryStatusExplainsWaitWithoutChangingPermission
+--- PASS: TestNetworkRecoveryStatusExplainsWaitWithoutChangingPermission (0.14s)
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//location_unavailable
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//mainland_location
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//mainland_range
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//user_paused
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/location_unavailable
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/mainland_location
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/mainland_range
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/user_paused
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/location_unavailable
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/outside_country
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/mainland_location
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/mainland_range
+=== RUN   TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/user_paused
+--- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot (1.04s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//location_unavailable (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//mainland_location (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//mainland_range (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/static//user_paused (0.07s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/location_unavailable (0.09s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/mainland_location (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/mainland_range (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/any/user_paused (0.07s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/location_unavailable (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/outside_country (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/mainland_location (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/mainland_range (0.08s)
+    --- PASS: TestMonitorLocationFailureSchedulesRecoveryButViolationDoesNot/dynamic/country/user_paused (0.07s)
+=== RUN   TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer
+=== RUN   TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/memory_target_could_not_be_applied
+=== RUN   TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/failed_sample_retains_stale_guest_pressure
+=== RUN   TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/current_guest_pressure
+=== RUN   TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/current_host_pressure
+--- PASS: TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer (0.43s)
+    --- PASS: TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/memory_target_could_not_be_applied (0.12s)
+    --- PASS: TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/failed_sample_retains_stale_guest_pressure (0.10s)
+    --- PASS: TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/current_guest_pressure (0.10s)
+    --- PASS: TestNetworkRecoveryAdmissionRequiresObservedPressureToDefer/current_host_pressure (0.10s)
+=== RUN   TestNetworkRecoveryPressureDeferralIsBounded
+--- PASS: TestNetworkRecoveryPressureDeferralIsBounded (0.10s)
+=== RUN   TestNetworkRecoveryDoesNotReusePriorGrant
+--- PASS: TestNetworkRecoveryDoesNotReusePriorGrant (0.13s)
+=== RUN   TestNetworkRecoveryHonorsInterveningChanges
+=== RUN   TestNetworkRecoveryHonorsInterveningChanges/pause
+=== RUN   TestNetworkRecoveryHonorsInterveningChanges/configuration
+=== RUN   TestNetworkRecoveryHonorsInterveningChanges/new-check
+=== RUN   TestNetworkRecoveryHonorsInterveningChanges/stop
+--- PASS: TestNetworkRecoveryHonorsInterveningChanges (0.40s)
+    --- PASS: TestNetworkRecoveryHonorsInterveningChanges/pause (0.10s)
+    --- PASS: TestNetworkRecoveryHonorsInterveningChanges/configuration (0.10s)
+    --- PASS: TestNetworkRecoveryHonorsInterveningChanges/new-check (0.10s)
+    --- PASS: TestNetworkRecoveryHonorsInterveningChanges/stop (0.09s)
+=== RUN   TestObsoleteNetworkRecoveryLeavesNewerRetryScheduled
+=== RUN   TestObsoleteNetworkRecoveryLeavesNewerRetryScheduled/reclosed
+=== RUN   TestObsoleteNetworkRecoveryLeavesNewerRetryScheduled/resumed
+--- PASS: TestObsoleteNetworkRecoveryLeavesNewerRetryScheduled (0.21s)
+    --- PASS: TestObsoleteNetworkRecoveryLeavesNewerRetryScheduled/reclosed (0.11s)
+    --- PASS: TestObsoleteNetworkRecoveryLeavesNewerRetryScheduled/resumed (0.10s)
+=== RUN   TestNetworkRecoverySuccessfulFullCheckClearsRetry
+--- PASS: TestNetworkRecoverySuccessfulFullCheckClearsRetry (0.12s)
+=== RUN   TestConfigurationMismatchDoesNotScheduleRecovery
+--- PASS: TestConfigurationMismatchDoesNotScheduleRecovery (0.10s)
+=== RUN   TestProxyHealthRecoverySchedulesFullRecheckAfterCoreRecovers
+--- PASS: TestProxyHealthRecoverySchedulesFullRecheckAfterCoreRecovers (0.32s)
+=== RUN   TestProxyHealthRecoveryRespectsPauseConfigReportAndReason
+=== RUN   TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/manual-pause
+=== RUN   TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/config-changed
+=== RUN   TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/other-close-reason
+=== RUN   TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/no-prior-report
+--- PASS: TestProxyHealthRecoveryRespectsPauseConfigReportAndReason (0.74s)
+    --- PASS: TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/manual-pause (0.17s)
+    --- PASS: TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/config-changed (0.16s)
+    --- PASS: TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/other-close-reason (0.23s)
+    --- PASS: TestProxyHealthRecoveryRespectsPauseConfigReportAndReason/no-prior-report (0.17s)
+=== RUN   TestCoreReadinessDuringExitRecoveryExpeditesOnlyOnce
+--- PASS: TestCoreReadinessDuringExitRecoveryExpeditesOnlyOnce (0.35s)
+=== RUN   TestProjectRestoreRevalidatesExistingPrivateStateGrant
+--- PASS: TestProjectRestoreRevalidatesExistingPrivateStateGrant (0.01s)
+=== RUN   TestRestoreProjectSharesReportsTheFailedDirectoryAndReason
+--- PASS: TestRestoreProjectSharesReportsTheFailedDirectoryAndReason (0.01s)
+=== RUN   TestPrepareEnvironmentRestoresCurrentProjectFromSavedProjects
+--- PASS: TestPrepareEnvironmentRestoresCurrentProjectFromSavedProjects (0.01s)
+=== RUN   TestRestoreProjectSharesPopulatesEmptyCurrentWorkspace
+--- PASS: TestRestoreProjectSharesPopulatesEmptyCurrentWorkspace (0.01s)
+=== RUN   TestInterfaceRecoveryRevokesGateAndPreservesManualPause
+=== RUN   TestInterfaceRecoveryRevokesGateAndPreservesManualPause/Wi-Fi_to_Ethernet
+=== RUN   TestInterfaceRecoveryRevokesGateAndPreservesManualPause/Ethernet_while_paused
+=== RUN   TestInterfaceRecoveryRevokesGateAndPreservesManualPause/same_interface_after_outage
+--- PASS: TestInterfaceRecoveryRevokesGateAndPreservesManualPause (0.24s)
+    --- PASS: TestInterfaceRecoveryRevokesGateAndPreservesManualPause/Wi-Fi_to_Ethernet (0.07s)
+    --- PASS: TestInterfaceRecoveryRevokesGateAndPreservesManualPause/Ethernet_while_paused (0.08s)
+    --- PASS: TestInterfaceRecoveryRevokesGateAndPreservesManualPause/same_interface_after_outage (0.08s)
+=== RUN   TestInterfaceRecoveryRetainsFailureForRetry
+--- PASS: TestInterfaceRecoveryRetainsFailureForRetry (0.20s)
+=== RUN   TestInterfaceRecoveryClearsPendingOnlyAfterSuccessfulApply
+--- PASS: TestInterfaceRecoveryClearsPendingOnlyAfterSuccessfulApply (0.46s)
+=== RUN   TestR3RelayDroppedDuringRestoreComesBack
+    r3_relay_restore_unix_test.go:316: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live_after_25s":{"account":true,"browser-1":false,"browser-2":true},"relays_started":[{"n":1,"namespace":"account","node":"X"},{"n":2,"namespace":"browser-1","node":"Y"},{"n":3,"namespace":"browser-2","node":"Z"},{"n":4,"namespace":"account","node":"X"},{"n":5,"namespace":"browser-2","node":"Z"}],"test":"TestR3RelayDroppedDuringRestoreComesBack"}
+    r3_relay_restore_unix_test.go:319: namespace browser-1 is in use but has had no relay for 25 s (monitor checking every second)
+--- FAIL: TestR3RelayDroppedDuringRestoreComesBack (26.09s)
+=== RUN   TestR3RelayRestorePropertySequences
+=== RUN   TestR3RelayRestorePropertySequences/seed-1
+    r3_relay_restore_unix_test.go:541: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","problems":null,"relays_started":2,"seed":1,"slowest_settle_seconds":0.250674031,"steps":[{"op":"start","settled":true,"seconds":0.00000769},{"op":"unreachable-then-back","settled":true,"seconds":0.000014857},{"op":"unreachable-then-back","settled":true,"seconds":0.000016461},{"op":"unreachable-then-back","settled":true,"seconds":0.000012657},{"op":"change-node","target":"account","settled":true,"seconds":0.00001206},{"op":"unreachable-then-back","settled":true,"seconds":0.000021625},{"op":"attach","settled":true,"seconds":0.000010999},{"op":"attach","settled":true,"seconds":0.000002857},{"op":"change-node","target":"browser-2","settled":true,"seconds":0.000036885},{"op":"open","target":"browser-1","settled":true,"seconds":0.000312591},{"op":"drop","target":"browser-1","settled":true,"seconds":0.250674031},{"op":"idle","target":"browser-1","settled":true,"seconds":0.000055343},{"op":"drop","target":"browser-1","settled":true,"seconds":0.000197894}],"test":"TestR3RelayRestorePropertySequences/seed-1"}
+=== RUN   TestR3RelayRestorePropertySequences/seed-2
+    r3_relay_restore_unix_test.go:541: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","problems":null,"relays_started":13,"seed":2,"slowest_settle_seconds":65.017999235,"steps":[{"op":"start","settled":true,"seconds":0.000643492},{"op":"drop-all","settled":true,"seconds":4.5166015250000004},{"op":"attach","settled":true,"seconds":0.001078044},{"op":"drop","target":"browser-2","settled":true,"seconds":5.061311704},{"op":"unreachable-then-back","settled":true,"seconds":8.028729701},{"op":"idle","target":"browser-1","settled":true,"seconds":0.00056024},{"op":"idle","target":"browser-2","settled":true,"seconds":0.000393873},{"op":"attach","settled":true,"seconds":0.000285805},{"op":"unreachable-then-back","settled":true,"seconds":17.816654679},{"op":"unreachable-then-back","settled":true,"seconds":28.854490387},{"op":"drop","target":"pending-login","settled":true,"seconds":65.017999235}],"test":"TestR3RelayRestorePropertySequences/seed-2"}
+=== RUN   TestR3RelayRestorePropertySequences/seed-3
+    r3_relay_restore_unix_test.go:541: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","problems":null,"relays_started":12,"seed":3,"slowest_settle_seconds":65.071260126,"steps":[{"op":"start","settled":true,"seconds":0.000136011},{"op":"idle","target":"account","settled":true,"seconds":0.00014262},{"op":"attach","settled":true,"seconds":0.000050575},{"op":"drop-all","settled":true,"seconds":0.000156937},{"op":"drop","target":"browser-2","settled":true,"seconds":4.762567941},{"op":"drop","target":"browser-2","settled":true,"seconds":4.76382419},{"op":"drop-all","settled":true,"seconds":9.821558844},{"op":"drop","target":"browser-2","settled":true,"seconds":20.10209394},{"op":"drop","target":"browser-2","settled":true,"seconds":34.871463468},{"op":"drop-all","settled":true,"seconds":64.945564485},{"op":"drop-all","settled":true,"seconds":64.699303658},{"op":"drop","target":"browser-2","settled":true,"seconds":65.071260126},{"op":"open","target":"browser-1","settled":true,"seconds":0.000616462}],"test":"TestR3RelayRestorePropertySequences/seed-3"}
+--- PASS: TestR3RelayRestorePropertySequences (428.82s)
+    --- PASS: TestR3RelayRestorePropertySequences/seed-1 (18.43s)
+    --- PASS: TestR3RelayRestorePropertySequences/seed-2 (140.12s)
+    --- PASS: TestR3RelayRestorePropertySequences/seed-3 (270.27s)
+=== RUN   TestRestoreCannotReplaceManagedEndpoint
+--- PASS: TestRestoreCannotReplaceManagedEndpoint (0.06s)
+=== RUN   TestSessionArchiveClosesBothListsAndRestores
+=== RUN   TestSessionArchiveClosesBothListsAndRestores/desktop
+=== RUN   TestSessionArchiveClosesBothListsAndRestores/phone
+--- PASS: TestSessionArchiveClosesBothListsAndRestores (0.11s)
+    --- PASS: TestSessionArchiveClosesBothListsAndRestores/desktop (0.05s)
+    --- PASS: TestSessionArchiveClosesBothListsAndRestores/phone (0.06s)
+=== RUN   TestStorageRecoveryKeepsHostAccessAndBlocksEnvironmentMutations
+--- PASS: TestStorageRecoveryKeepsHostAccessAndBlocksEnvironmentMutations (0.11s)
+=== RUN   TestStorageRecoverySuccessfulRetryPreparesEnvironment
+--- PASS: TestStorageRecoverySuccessfulRetryPreparesEnvironment (0.03s)
+=== RUN   TestStorageRecoveryFailureAndReadOnlyLocationPreserveJournal
+--- PASS: TestStorageRecoveryFailureAndReadOnlyLocationPreserveJournal (0.04s)
+=== RUN   TestStorageRecoveryPreparationFailureKeepsWritesClosed
+--- PASS: TestStorageRecoveryPreparationFailureKeepsWritesClosed (0.03s)
+=== RUN   TestStorageRecoveryKeepsAuthentication
+--- PASS: TestStorageRecoveryKeepsAuthentication (0.05s)
+=== RUN   TestStorageRecoveryDoesNotCaptureUnrelatedNetworkFailure
+--- PASS: TestStorageRecoveryDoesNotCaptureUnrelatedNetworkFailure (0.03s)
+=== RUN   TestStorageRecoveryProductionStartupKeepsLoginAndDiagnostics
+--- PASS: TestStorageRecoveryProductionStartupKeepsLoginAndDiagnostics (0.66s)
+=== RUN   TestStorageRecoveryAllowsLocalRebuildAndBlocksQuickReset
+--- PASS: TestStorageRecoveryAllowsLocalRebuildAndBlocksQuickReset (0.08s)
+=== RUN   TestLegacyTrustedSecretKeptUntilWorkspaceHasRecovery
+--- PASS: TestLegacyTrustedSecretKeptUntilWorkspaceHasRecovery (0.58s)
+=== RUN   TestTrustedLocalProtectionPreservesRecoveryAndData
+--- PASS: TestTrustedLocalProtectionPreservesRecoveryAndData (0.38s)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	467.875s
+FAIL

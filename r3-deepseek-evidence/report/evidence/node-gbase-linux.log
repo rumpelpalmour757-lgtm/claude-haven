@@ -1,0 +1,88 @@
+TAP version 13
+# Subtest: all search results expose selectable keys across pages and batch deletion preserves unmatched cookies
+ok 1 - all search results expose selectable keys across pages and batch deletion preserves unmatched cookies
+  ---
+  duration_ms: 13.977562
+  type: 'test'
+  ...
+# Subtest: batch selection keeps exact paths and partition keys and deduplicates requested keys
+ok 2 - batch selection keeps exact paths and partition keys and deduplicates requested keys
+  ---
+  duration_ms: 1.080854
+  type: 'test'
+  ...
+# Subtest: invalid, stale, out-of-scope or opaque batches fail before deleting any selected cookies
+ok 3 - invalid, stale, out-of-scope or opaque batches fail before deleting any selected cookies
+  ---
+  duration_ms: 1.549776
+  type: 'test'
+  ...
+# Subtest: a transport failure during a batch reports partial deletion and requests a refresh
+ok 4 - a transport failure during a batch reports partial deletion and requests a refresh
+  ---
+  duration_ms: 0.650942
+  type: 'test'
+  ...
+# Subtest: site scope includes parent domain cookies and excludes host-only parent and lookalikes
+ok 5 - site scope includes parent domain cookies and excludes host-only parent and lookalikes
+  ---
+  duration_ms: 0.516511
+  type: 'test'
+  ...
+# Subtest: opaque partitions refuse site-wide and individual deletion before any mutation
+ok 6 - opaque partitions refuse site-wide and individual deletion before any mutation
+  ---
+  duration_ms: 0.588348
+  type: 'test'
+  ...
+# Subtest: stale page or authorization tabs cannot reach cookie storage
+ok 7 - stale page or authorization tabs cannot reach cookie storage
+  ---
+  duration_ms: 0.339395
+  type: 'test'
+  ...
+# Subtest: an omitted page address forwarded as empty still lists cookies
+ok 8 - an omitted page address forwarded as empty still lists cookies
+  ---
+  duration_ms: 0.19619
+  type: 'test'
+  ...
+# Subtest: vault never attaches credential observers to private or authorization tabs
+ok 9 - vault never attaches credential observers to private or authorization tabs
+  ---
+  duration_ms: 1.136411
+  type: 'test'
+  ...
+# Subtest: set adds host-only and parent-domain cookies in the tab context and never returns values
+ok 10 - set adds host-only and parent-domain cookies in the tab context and never returns values
+  ---
+  duration_ms: 2.699193
+  type: 'test'
+  ...
+# Subtest: set refuses other sites, public suffix rewrites, prefixes and invalid fields without leaving changes
+ok 11 - set refuses other sites, public suffix rewrites, prefixes and invalid fields without leaving changes
+  ---
+  duration_ms: 2.958379
+  type: 'test'
+  ...
+# Subtest: set edits a listed cookie in place or moves it, and refuses stale, duplicate or partitioned targets
+ok 12 - set edits a listed cookie in place or moves it, and refuses stale, duplicate or partitioned targets
+  ---
+  duration_ms: 1.324135
+  type: 'test'
+  ...
+# Subtest: ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate
+ok 13 - ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate
+  ---
+  duration_ms: 19.308737
+  type: 'test'
+  ...
+1..13
+# tests 13
+# suites 0
+# pass 13
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 109.053173

@@ -1,0 +1,6 @@
+README.md
+internal/appupdate/catalog/catalog.go
+internal/appupdate/catalog/nativecage_test.go
+packaging/windows/installation-files.ps1
+scripts/ci-windows-build.ps1
+scripts/test-windows-compiler-temp.ps1

@@ -1,0 +1,9 @@
+revision=pr19
+worktree=<wsl-home>/r3/ag19head
+node=v22.19.0
+command=<wsl-home>/node-v22.19.0-linux-x64/bin/node --test src/account-lock.test.mjs src/account-operation.test.mjs
+cwd=<wsl-home>/r3/ag19head/ui
+start_epoch_ms=1797450047026
+end_epoch_ms=1797450047658
+wall_ms=632
+exit_code=0

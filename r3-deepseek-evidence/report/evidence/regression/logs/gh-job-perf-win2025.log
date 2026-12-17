@@ -1,0 +1,297 @@
+﻿windows (windows-2025)	UNKNOWN STEP	﻿2026-12-16T17:10:19.6134763Z Current runner version: '2.338.2'
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6157295Z ##[group]Runner Image Provisioner
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6157985Z Hosted Compute Agent
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6158414Z Version: 20261207.648
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6158864Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6159422Z Build Date: 2026-12-07T12:11:09Z
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6159925Z Worker ID: {3eba8a11-b53a-43d5-987a-56fcceff3888}
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6160440Z Region: westus3
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6160852Z Cloud: Azure
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6161618Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6162704Z ##[group]Operating System
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6163207Z Microsoft Windows Server 2025
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6163653Z 10.0.26100
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6164043Z Datacenter
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6164447Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6164896Z ##[group]Runner Image
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6165335Z Image: windows-2025-vs2026
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6165764Z Version: 20261213.340.1
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6167046Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6168302Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6169037Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6169975Z ##[group]GITHUB_TOKEN Permissions
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6171460Z Actions: read
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6171916Z Contents: read
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6172394Z Metadata: read
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6172790Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6174477Z Secret source: Actions
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6175177Z Cache mode: write
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6175776Z Prepare workflow directory
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6496214Z Prepare all required actions
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:19.6571903Z Getting action download info
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:20.1057273Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:20.2021143Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:20.4640781Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:20.8650148Z Complete job name: windows (windows-2025)
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1611916Z ##[group]Run actions/checkout@v4
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1613241Z with:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1613981Z   persist-credentials: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1614973Z   repository: rumpelpalmour757-lgtm/<wsl-user>-haven
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1620480Z   token: ***
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1621109Z   ssh-strict: true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1621745Z   ssh-user: git
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1622390Z   clean: true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1623054Z   sparse-checkout-cone-mode: true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1623803Z   fetch-depth: 1
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1624456Z   fetch-tags: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1625122Z   show-progress: true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1625788Z   lfs: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1626393Z   submodules: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1627046Z   set-safe-directory: true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1627810Z   allow-unsafe-pr-checkout: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.1628786Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.2820680Z Syncing repository: rumpelpalmour757-lgtm/<wsl-user>-haven
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.2822868Z ##[group]Getting Git version info
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.2823788Z Working directory is 'D:\a\<wsl-user>-haven\<wsl-user>-haven'
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.3613656Z [command]"C:\Program Files\Git\bin\git.exe" version
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6050257Z git version 2.56.1.windows.2
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6091096Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6107302Z Temporarily overriding HOME='D:\a\_temp\a915a609-0845-46f0-8afb-609e2b2c329d' before making global git config changes
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6109072Z Adding repository directory to the temporary git global config as a safe directory
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6115813Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\<wsl-user>-haven\<wsl-user>-haven
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6693938Z Deleting the contents of 'D:\a\<wsl-user>-haven\<wsl-user>-haven'
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6700617Z ##[group]Initializing the repository
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.6707879Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\<wsl-user>-haven\<wsl-user>-haven
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.7419692Z Initialized empty Git repository in D:/a/<wsl-user>-haven/<wsl-user>-haven/.git/
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.7458277Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.8048366Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.8049511Z ##[group]Disabling automatic garbage collection
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.8055462Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.8348261Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.8349277Z ##[group]Setting up auth
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.8358372Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:21.8651305Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:23.8247261Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:23.8556888Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:24.3183601Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:24.3495601Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:24.8084209Z [command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:24.8407857Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:24.8408443Z ##[group]Fetching the repository
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:24.8424634Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +4a7e2f2623163ff4c8a7aa9927024484df549858:refs/remotes/origin/test/r3-perf-stability
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.8654798Z From https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.8655760Z  * [new ref]         4a7e2f2623163ff4c8a7aa9927024484df549858 -> origin/test/r3-perf-stability
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.8688164Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.8688508Z ##[group]Determining the checkout info
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.8690928Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.8701582Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.9124120Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.9436993Z ##[group]Checking out the ref
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:26.9445464Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B test/r3-perf-stability refs/remotes/origin/test/r3-perf-stability
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.8065211Z Switched to a new branch 'test/r3-perf-stability'
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.8163554Z branch 'test/r3-perf-stability' set up to track 'origin/test/r3-perf-stability'.
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.8222852Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.8602666Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.8869381Z 4a7e2f2623163ff4c8a7aa9927024484df549858
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.8902326Z ##[group]Removing auth
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.8909494Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:27.9201712Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:28.5078066Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:28.5342266Z http.https://github.com/.extraheader
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:28.5377814Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:28.5685339Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.0651505Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.0973289Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.5819130Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.6221581Z ##[group]Run actions/setup-node@v4
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.6221848Z with:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.6222025Z   node-version: 24
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.6222211Z   always-auth: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.6222374Z   check-latest: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.6224215Z   token: ***
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.6224380Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.7694701Z Found in cache @ C:\hostedtoolcache\windows\node\24.24.0\x64
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.7700733Z (node:9868) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.7701322Z (Use `node --trace-deprecation ...` to show where the warning was created)
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:29.7703763Z ##[group]Environment details
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.1347284Z node: v24.24.0
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.1347799Z npm: 11.21.3
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.1348058Z yarn: 1.22.22
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.1348625Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.1617618Z ##[group]Run node tests/r3-perf/fetch-packages.mjs --platform windows-2025 --out "$env:RUNNER_TEMP/pkgs"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.1618304Z [36;1mnode tests/r3-perf/fetch-packages.mjs --platform windows-2025 --out "$env:RUNNER_TEMP/pkgs"[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.2132559Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.2133149Z env:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.2135315Z   GH_TOKEN: ***
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:10:34.2135502Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:11:08.3273425Z baseline: NativeCage-0.2.6-windows-amd64-setup-unsigned.exe sha256=e890ea4833309c2c1c10ecb7f92d81d6f0b01b33ffb5f877dc3d2602052083de sums=true run=49803459678 commit=5e531deb10578b24c197db1633a593fdfacdf45e
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:11:10.1273806Z ##[group]Run npm install --prefix "$env:RUNNER_TEMP/pw" --no-save --ignore-scripts playwright-core@1.65.0
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:11:10.1274684Z [36;1mnpm install --prefix "$env:RUNNER_TEMP/pw" --no-save --ignore-scripts playwright-core@1.65.0[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:11:10.1275202Z [36;1m"R3_PW=$env:RUNNER_TEMP/pw" >> $env:GITHUB_ENV[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:11:10.1372233Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:11:10.1372531Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:18.2422325Z 
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:18.2424701Z added 1 package in 1m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2611019Z ##[group]Run $out = "s`nq`n" | pwsh -NoProfile -File tests/r3-perf/lib/win-sampler.ps1
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2611586Z [36;1m$out = "s`nq`n" | pwsh -NoProfile -File tests/r3-perf/lib/win-sampler.ps1[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2611974Z [36;1mif (-not ($out -match '^ready')) { throw 'sampler did not start' }[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2612384Z [36;1mif (-not ($out | Select-String -SimpleMatch '[[')) { throw 'sampler returned no snapshot' }[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2612847Z [36;1m$a = "a $PID`nq`n" | pwsh -NoProfile -File tests/r3-perf/lib/win-sampler.ps1[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2613294Z [36;1mif (-not ($a | Select-String -SimpleMatch '"args"')) { throw 'sampler gave no command-line words' }[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2674316Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2674598Z env:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2674754Z   R3_PW: D:\a\_temp/pw
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:20.2674934Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.1225530Z ##[group]Run node tests/r3-perf/suite.mjs --platform windows-2025 --packages "$env:RUNNER_TEMP/pkgs" --out "$env:RUNNER_TEMP/r3/windows-2025" --only "$env:ONLY"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.1226433Z [36;1mnode tests/r3-perf/suite.mjs --platform windows-2025 --packages "$env:RUNNER_TEMP/pkgs" --out "$env:RUNNER_TEMP/r3/windows-2025" --only "$env:ONLY"[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.1306145Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.1306587Z env:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.1306812Z   R3_PW: D:\a\_temp/pw
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.1307138Z   ONLY: win-gui-ab,ui-webview2,linux-smoke-loop
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.1307501Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.4298093Z (node:968) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:27.4299542Z (Use `node --trace-deprecation ...` to show where the warning was created)
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:54.5424941Z 
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:12:54.5426116Z === win-gui-ab baseline-c1 (small) ===
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:13:42.2716316Z [baseline-c1] Env window run 1: closed window left nothing; steady side started whose=ncage.exe[log-relay controller]:steady<-Main-gateway:alive 31s|conhost.exe[]:steady<-other:alive 31s|conhost.exe[]:steady<-Main-workload:alive 31s
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:23.0960187Z [baseline-c1] Main window run 1: closed window left nothing; steady side started whose=ncage.exe[log-relay controller]:steady<-Env-gateway:alive 31s|conhost.exe[]:steady<-other:alive 31s|conhost.exe[]:steady<-Env-workload:alive 31s
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2536678Z {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2538085Z  "planned": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2538443Z  "completed": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2538803Z  "passed": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2539138Z  "failed": 0,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2539441Z  "violations": 0,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2539887Z  "violationsByInvariant": {},
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2540240Z  "firstViolations": [],
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2540601Z  "backgroundWrites": 48,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2540884Z  "backgroundWriteFailures": 0,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2541144Z  "activeWindowMs": {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2541371Z   "n": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2541560Z   "min": 2745,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2541756Z   "p50": 3773,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2541971Z   "p90": 4595.4,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2542185Z   "p99": 4780.4,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2542403Z   "max": 4801,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2542607Z   "mean": 3773,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2542805Z   "sd": 1453.8
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2543082Z  },
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2543286Z  "closeBehaviour": [
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2543544Z   {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2543754Z    "closeSent": true,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2544090Z    "windowExitedAfterClose": true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2544347Z   },
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2544527Z   {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2544709Z    "closeSent": true,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2544995Z    "windowExitedAfterClose": true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2545232Z   }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2545408Z  ],
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2545597Z  "leftovers": [],
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2545836Z  "steadyStarted": {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2546062Z   "maxAlive": 3,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2546409Z   "kinds": [
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2546744Z    "ncage.exe[log-relay controller]",
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2547016Z    "conhost.exe[]"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2547222Z   ]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2547411Z  }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2547600Z }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2620700Z 
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:14:25.2621121Z === ui-webview2 baseline-c1 (small) ===
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:16:26.6079737Z {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:16:26.6084055Z  "fatal": "Error: the window's WebView2 debugging port did not open (window still running, msedgewebview2 processes 6, port file none)\n    at attachWebView2 (file:///D:/a/<wsl-user>-haven/<wsl-user>-haven/tests/r3-perf/ui-latency.mjs:95:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///D:/a/<wsl-user>-haven/<wsl-user>-haven/tests/r3-perf/ui-latency.mjs:123:34"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:16:26.6086077Z }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:17:16.3148355Z 
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:17:16.3151481Z === win-gui-ab baseline-c2 (small) ===
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:17:57.7701733Z [baseline-c2] Env window run 1: closed window left nothing; steady side started whose=ncage.exe[log-relay controller]:steady<-Main-gateway:alive 31s|conhost.exe[]:steady<-other:alive 31s|conhost.exe[]:steady<-Main-workload:alive 31s
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:36.9816876Z [baseline-c2] Main window run 1: closed window left nothing; steady side started whose=ncage.exe[log-relay controller]:steady<-Env-gateway:alive 31s|conhost.exe[]:steady<-other:alive 31s|conhost.exe[]:steady<-Env-workload:alive 31s
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9874101Z {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9874706Z  "planned": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9876523Z  "completed": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9877013Z  "passed": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9877491Z  "failed": 0,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9877797Z  "violations": 0,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9878147Z  "violationsByInvariant": {},
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9878472Z  "firstViolations": [],
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9878708Z  "backgroundWrites": 47,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9879008Z  "backgroundWriteFailures": 0,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9879278Z  "activeWindowMs": {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9879500Z   "n": 2,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9879733Z   "min": 2735,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9879937Z   "p50": 3728,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9880139Z   "p90": 4522.4,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9880346Z   "p99": 4701.1,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9880549Z   "max": 4721,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9880748Z   "mean": 3728,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9880952Z   "sd": 1404.3
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9881184Z  },
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9881389Z  "closeBehaviour": [
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9881611Z   {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9881810Z    "closeSent": true,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9883033Z    "windowExitedAfterClose": true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9883422Z   },
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9883689Z   {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9883976Z    "closeSent": true,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9884315Z    "windowExitedAfterClose": true
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9884651Z   }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9884891Z  ],
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9885137Z  "leftovers": [],
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9885416Z  "steadyStarted": {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9885995Z   "maxAlive": 3,
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9886280Z   "kinds": [
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9886585Z    "ncage.exe[log-relay controller]",
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9886937Z    "conhost.exe[]"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9887232Z   ]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9887479Z  }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9887758Z }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9967123Z 
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:18:38.9967659Z === ui-webview2 baseline-c2 (small) ===
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:20:40.6779906Z {
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:20:40.6784427Z  "fatal": "Error: the window's WebView2 debugging port did not open (window still running, msedgewebview2 processes 6, port file none)\n    at attachWebView2 (file:///D:/a/<wsl-user>-haven/<wsl-user>-haven/tests/r3-perf/ui-latency.mjs:95:11)\n    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async file:///D:/a/<wsl-user>-haven/<wsl-user>-haven/tests/r3-perf/ui-latency.mjs:123:34"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:20:40.6785720Z }
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.0289914Z [{"version":"baseline","chunk":1,"scenario":"win-gui-ab","code":0,"minutes":1.51},{"version":"baseline","chunk":1,"scenario":"ui-webview2","code":1,"minutes":2.02},{"version":"baseline","chunk":2,"scenario":"win-gui-ab","code":0,"minutes":1.38},{"version":"baseline","chunk":2,"scenario":"ui-webview2","code":1,"minutes":2.03}]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.1331196Z ##[error]Process completed with exit code 1.
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.1533021Z ##[group]Run Copy-Item "$env:RUNNER_TEMP/pkgs/packages.json" "$env:RUNNER_TEMP/r3/windows-2025/" -ErrorAction SilentlyContinue
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.1534370Z [36;1mCopy-Item "$env:RUNNER_TEMP/pkgs/packages.json" "$env:RUNNER_TEMP/r3/windows-2025/" -ErrorAction SilentlyContinue[0m
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.1623131Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.1623476Z env:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.1623691Z   R3_PW: D:\a\_temp/pw
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.1623922Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5546296Z ##[group]Run actions/upload-artifact@v4
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5546668Z with:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5546894Z   name: r3-results-windows-2025
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5547804Z   path: D:\a\_temp/r3/
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5548038Z   if-no-files-found: warn
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5548294Z   retention-days: 30
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5548509Z   compression-level: 6
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5548727Z   overwrite: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5548947Z   include-hidden-files: false
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5549188Z env:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5549385Z   R3_PW: D:\a\_temp/pw
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.5549605Z ##[endgroup]
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.7166499Z (node:9440) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.7167349Z (Use `node --trace-deprecation ...` to show where the warning was created)
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.7240751Z With the provided path, there will be 10 files uploaded
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.7245390Z Artifact name is valid!
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:13.7247253Z Root directory input is valid!
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.0700070Z Beginning upload of artifact content to blob storage
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.0984714Z (node:9440) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.3171501Z Uploaded bytes 5534
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.3810565Z Finished uploading artifact content to blob storage!
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.3811363Z SHA256 digest of uploaded artifact zip is 5d79f5eeb7a5100826d45652230c381144e77e4083a935a7a11be4156283c0c0
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.3813022Z Finalizing artifact upload
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.7642767Z Artifact r3-results-windows-2025.zip successfully finalized. Artifact ID 17027178778
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.7643960Z Artifact r3-results-windows-2025 has been successfully uploaded! Final size is 5534 bytes. Artifact ID is 17027178778
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.7653948Z Artifact download URL: https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/actions/runs/49855492638/artifacts/17027178778
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.7984423Z Post job cleanup.
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.9321388Z [command]"C:\Program Files\Git\bin\git.exe" version
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.9614926Z git version 2.56.1.windows.2
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.9675146Z Temporarily overriding HOME='D:\a\_temp\add57d75-fba6-4784-b4d7-a09bb32cad19' before making global git config changes
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.9675937Z Adding repository directory to the temporary git global config as a safe directory
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:14.9684652Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\<wsl-user>-haven\<wsl-user>-haven
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:15.0026048Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:15.0373342Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:15.5317024Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:15.5616208Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:16.0247771Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:16.0545263Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:16.5333777Z Cleaning up orphan processes
+windows (windows-2025)	UNKNOWN STEP	2026-12-16T17:21:16.5700709Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

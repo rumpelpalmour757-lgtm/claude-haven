@@ -1,0 +1,7 @@
+﻿"file","go_top_pass","go_top_fail","go_top_skip","go_sub_pass","go_sub_fail","go_sub_skip","tap_tests","tap_pass","tap_fail","tap_skip","py_tests","elapsed_sec"
+"local-account-isolation.log","17","1","0","75","0","0","","","","","0","99"
+"local-files-clipboard.log","16","0","1","0","0","0","36","36","0","0","0","6"
+"local-install-rollback.log","3","0","0","14","0","0","","","","","0","71"
+"local-login-forms.log","0","0","0","0","0","0","12,6,21","2,3,16","10,3,5","0,0,0","0","1"
+"local-sleep-wake.log","0","0","0","0","0","0","52,8","52,8","0,0","0,0","0","27"
+"local-stale-login.log","8","7","1","349","32","0","","","","","3","113"

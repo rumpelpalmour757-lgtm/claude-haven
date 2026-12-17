@@ -1,0 +1,295 @@
+CATEGORY=files-clipboard
+COMMIT=a93099b806d4aff39a3bc6e3113f82d3dc604074
+START_UTC=2026-12-16T19:45:43Z
+GO=go version go1.26.10 linux/amd64
+NODE=v22.19.0
+DEPS ui/node_modules=MISSING
+--- TEST: clipboardfiles Go tests ---
+=== RUN   TestValidNameRejectsBidirectionalControls
+--- PASS: TestValidNameRejectsBidirectionalControls (0.00s)
+=== RUN   TestWindowsNamesThatWouldBeRewrittenAreRefused
+--- PASS: TestWindowsNamesThatWouldBeRewrittenAreRefused (0.00s)
+=== RUN   TestCacheReleaseUsesItsCreationRecord
+--- PASS: TestCacheReleaseUsesItsCreationRecord (0.01s)
+=== RUN   TestCacheReleaseRejectsChangedCreationMarker
+--- PASS: TestCacheReleaseRejectsChangedCreationMarker (0.00s)
+=== RUN   TestCacheRecoveryKeepsUnpublishedLiveTransfers
+--- PASS: TestCacheRecoveryKeepsUnpublishedLiveTransfers (0.00s)
+=== RUN   TestCacheRejectsForeignOrMalformedIdentifiers
+--- PASS: TestCacheRejectsForeignOrMalformedIdentifiers (0.01s)
+=== RUN   TestCacheRecoveryLeavesAnotherLiveNativeOwnerInControl
+--- PASS: TestCacheRecoveryLeavesAnotherLiveNativeOwnerInControl (0.00s)
+=== RUN   TestCacheConcurrentPublishCannotRecreateAReleasedReceipt
+--- PASS: TestCacheConcurrentPublishCannotRecreateAReleasedReceipt (0.12s)
+=== RUN   TestCacheProducerFixture
+    ownership_test.go:159: subprocess fixture
+--- SKIP: TestCacheProducerFixture (0.00s)
+=== RUN   TestCacheRecoversAProducerKilledDuringItsFirstRead
+--- PASS: TestCacheRecoversAProducerKilledDuringItsFirstRead (0.02s)
+=== RUN   TestCacheReleasePreservesAnAlreadyOpenExternalReader
+--- PASS: TestCacheReleasePreservesAnAlreadyOpenExternalReader (0.00s)
+=== RUN   TestCacheReleaseRetainsMarkerAfterDirectoryRemovalFailure
+--- PASS: TestCacheReleaseRetainsMarkerAfterDirectoryRemovalFailure (0.02s)
+=== RUN   TestR3NamePropertiesSeeded
+--- PASS: TestR3NamePropertiesSeeded (0.04s)
+=== RUN   TestR3WindowsDeviceAndTrailingNames
+--- PASS: TestR3WindowsDeviceAndTrailingNames (0.00s)
+=== RUN   TestR3RecordUncoveredInvisibleCharacters
+    zz_r3_names_property_test.go:81: U+200B accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+200C accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+200D accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+FEFF accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+2028 accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+2029 accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+0085 accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+00AD accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+180E accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+3164 accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+2800 accepted elsewhere=true windows=true
+    zz_r3_names_property_test.go:81: U+FE0F accepted elsewhere=true windows=true
+--- PASS: TestR3RecordUncoveredInvisibleCharacters (0.00s)
+=== RUN   TestR3BidiNamesRefusedEverywhere
+--- PASS: TestR3BidiNamesRefusedEverywhere (0.06s)
+=== RUN   TestR3OrdinaryNamesStillAccepted
+--- PASS: TestR3OrdinaryNamesStillAccepted (0.00s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/clipboardfiles	0.323s
+EXIT_A=0
+--- TEST: desktop file routing + shared clipboard Node tests ---
+TAP version 13
+# Subtest: visible plugin desktop app answers only its own reported running instance
+ok 1 - visible plugin desktop app answers only its own reported running instance
+  ---
+  duration_ms: 5.91049
+  type: 'test'
+  ...
+# Subtest: plugin desktop app without a verified running instance answers nothing
+ok 2 - plugin desktop app without a verified running instance answers nothing
+  ---
+  duration_ms: 0.381834
+  type: 'test'
+  ...
+# Subtest: hidden views answer nothing
+ok 3 - hidden views answer nothing
+  ---
+  duration_ms: 0.664046
+  type: 'test'
+  ...
+# Subtest: default and numbered Desktop views keep answering their own choosers
+ok 4 - default and numbered Desktop views keep answering their own choosers
+  ---
+  duration_ms: 0.79129
+  type: 'test'
+  ...
+# Subtest: a guest file request needs explicit, current consent in its own desktop
+ok 5 - a guest file request needs explicit, current consent in its own desktop
+  ---
+  duration_ms: 1.185361
+  type: 'test'
+  ...
+# Subtest: web copy reads a fresh GUI revision only after its keys are acknowledged
+ok 6 - web copy reads a fresh GUI revision only after its keys are acknowledged
+  ---
+  duration_ms: 57.068968
+  type: 'test'
+  ...
+# Subtest: web copy rejects an unchanged clipboard and a switched GUI
+ok 7 - web copy rejects an unchanged clipboard and a switched GUI
+  ---
+  duration_ms: 1.533157
+  type: 'test'
+  ...
+# Subtest: web copy stops before key injection after its target changes
+ok 8 - web copy stops before key injection after its target changes
+  ---
+  duration_ms: 0.460776
+  type: 'test'
+  ...
+# Subtest: explicit sync rereads a superseded host snapshot and waits for the latest guest acknowledgement
+ok 9 - explicit sync rereads a superseded host snapshot and waits for the latest guest acknowledgement
+  ---
+  duration_ms: 57.614308
+  type: 'test'
+  ...
+# Subtest: guest file references stay alive until the last queued consumer finishes
+ok 10 - guest file references stay alive until the last queued consumer finishes
+  ---
+  duration_ms: 7.917976
+  type: 'test'
+  ...
+# Subtest: explicit sync follows a new host revision that arrives while its acknowledgement is pending
+ok 11 - explicit sync follows a new host revision that arrives while its acknowledgement is pending
+  ---
+  duration_ms: 29.415203
+  type: 'test'
+  ...
+# Subtest: explicit sync fails when the guest lock occurs before acknowledgement
+ok 12 - explicit sync fails when the guest lock occurs before acknowledgement
+  ---
+  duration_ms: 16.368142
+  type: 'test'
+  ...
+# Subtest: explicit sync fails when the guest switch occurs before acknowledgement
+ok 13 - explicit sync fails when the guest switch occurs before acknowledgement
+  ---
+  duration_ms: 2.662624
+  type: 'test'
+  ...
+# Subtest: explicit sync fails when the guest disconnect occurs before acknowledgement
+ok 14 - explicit sync fails when the guest disconnect occurs before acknowledgement
+  ---
+  duration_ms: 6.097192
+  type: 'test'
+  ...
+# Subtest: disconnect rejects explicit sync before a slow native read finishes
+ok 15 - disconnect rejects explicit sync before a slow native read finishes
+  ---
+  duration_ms: 31.368548
+  type: 'test'
+  ...
+# Subtest: explicit sync rejects an unavailable guest
+ok 16 - explicit sync rejects an unavailable guest
+  ---
+  duration_ms: 3.009636
+  type: 'test'
+  ...
+# Subtest: a guest write error rejects its pending sync
+ok 17 - a guest write error rejects its pending sync
+  ---
+  duration_ms: 70.316555
+  type: 'test'
+  ...
+# Subtest: a guest without an unlocked GUI cannot activate clipboard sharing
+ok 18 - a guest without an unlocked GUI cannot activate clipboard sharing
+  ---
+  duration_ms: 10.238759
+  type: 'test'
+  ...
+# Subtest: locking a guest invalidates an in-flight host clipboard snapshot
+ok 19 - locking a guest invalidates an in-flight host clipboard snapshot
+  ---
+  duration_ms: 65.212515
+  type: 'test'
+  ...
+# Subtest: a restarted GUI session requires a fresh paste and never inherits a host selection
+ok 20 - a restarted GUI session requires a fresh paste and never inherits a host selection
+  ---
+  duration_ms: 17.73411
+  type: 'test'
+  ...
+# Subtest: a pending native file write cannot update the host after guest lock
+ok 21 - a pending native file write cannot update the host after guest lock
+  ---
+  duration_ms: 47.321153
+  type: 'test'
+  ...
+# Subtest: a pending native file write cannot update the host after guest switch
+ok 22 - a pending native file write cannot update the host after guest switch
+  ---
+  duration_ms: 45.566028
+  type: 'test'
+  ...
+# Subtest: a pending native file write cannot update the host after guest disconnect
+ok 23 - a pending native file write cannot update the host after guest disconnect
+  ---
+  duration_ms: 1.965947
+  type: 'test'
+  ...
+# Subtest: text, images and file selections synchronize both ways and do not echo
+ok 24 - text, images and file selections synchronize both ways and do not echo
+  ---
+  duration_ms: 29.072759
+  type: 'test'
+  ...
+# Subtest: a local copy made before a delayed guest write wins
+ok 25 - a local copy made before a delayed guest write wins
+  ---
+  duration_ms: 8.766203
+  type: 'test'
+  ...
+# Subtest: a guest copy invalidates a host snapshot that was already being read
+ok 26 - a guest copy invalidates a host snapshot that was already being read
+  ---
+  duration_ms: 25.394213
+  type: 'test'
+  ...
+# Subtest: disposed connections cannot send snapshots or receive delayed writes
+ok 27 - disposed connections cannot send snapshots or receive delayed writes
+  ---
+  duration_ms: 11.246491
+  type: 'test'
+  ...
+# Subtest: a failing guest clipboard reconnects with backoff that resets after a successful sync
+ok 28 - a failing guest clipboard reconnects with backoff that resets after a successful sync
+  ---
+  duration_ms: 33.379105
+  type: 'test'
+  ...
+# Subtest: visibility changes and reconnects do not push local content, while guest copies still work
+ok 29 - visibility changes and reconnects do not push local content, while guest copies still work
+  ---
+  duration_ms: 232.158908
+  type: 'test'
+  ...
+# Subtest: host files wait for an explicit paste instead of being read by background polling or a new GUI session
+ok 30 - host files wait for an explicit paste instead of being read by background polling or a new GUI session
+  ---
+  duration_ms: 61.752615
+  type: 'test'
+  ...
+# Subtest: a replaced host clipboard drops a file selection that was never pasted
+ok 31 - a replaced host clipboard drops a file selection that was never pasted
+  ---
+  duration_ms: 23.093758
+  type: 'test'
+  ...
+# Subtest: a guest copy reaches the host while host files wait for a paste
+ok 32 - a guest copy reaches the host while host files wait for a paste
+  ---
+  duration_ms: 1.507936
+  type: 'test'
+  ...
+# Subtest: disconnecting during an explicit file paste cancels the native transfer
+ok 33 - disconnecting during an explicit file paste cancels the native transfer
+  ---
+  duration_ms: 1.740941
+  type: 'test'
+  ...
+# Subtest: external clipboard revision bumps with identical content or native unchanged marker do not re-send
+ok 34 - external clipboard revision bumps with identical content or native unchanged marker do not re-send
+  ---
+  duration_ms: 2.232438
+  type: 'test'
+  ...
+# Subtest: protected clipboard data never reaches a guest or falls back to a previous selection
+ok 35 - protected clipboard data never reaches a guest or falls back to a previous selection
+  ---
+  duration_ms: 3.057448
+  type: 'test'
+  ...
+# Subtest: a paste losing its destination during a native read cannot send content
+ok 36 - a paste losing its destination during a native read cannot send content
+  ---
+  duration_ms: 1.81049
+  type: 'test'
+  ...
+1..36
+# tests 36
+# suites 0
+# pass 36
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2287.120383
+EXIT_B=0
+--- STATIC: shell/python syntax of links-files harness ---
+BASH_RUN_ALL_EXIT=0
+BASH_LINKS_EXIT=0
+BASH_FILES_EXIT=0
+PY_COMPILE_EXIT=0
+--- ENV: guest harness prerequisites ---
+KVM_PRESENT=no
+GUEST_USERS=1000; ROOT=no
+END_UTC=2026-12-16T19:45:49Z
+ELAPSED_SEC=6

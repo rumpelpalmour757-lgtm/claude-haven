@@ -1,0 +1,4 @@
+ ui/src/account-lock.mjs      |  22 ++-
+ ui/src/account-lock.test.mjs |  59 ++++++++
+ ui/src/account.jsx           | 327 +++++++++++++++++++++++++++----------------
+ 3 files changed, 284 insertions(+), 124 deletions(-)

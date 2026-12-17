@@ -1,0 +1,5 @@
+0a9f2a3 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+ ui/src/account-lock.mjs      |  22 ++-
+ ui/src/account-lock.test.mjs |  59 ++++++++
+ ui/src/account.jsx           | 327 +++++++++++++++++++++++++++----------------
+ 3 files changed, 284 insertions(+), 124 deletions(-)

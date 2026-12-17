@@ -1,0 +1,2633 @@
+﻿===== test/r3-pr7-stale-login-check =====
+SHA bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb 2026-12-16 [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+57e6a78e2e66a60483b225b48b42659cfd059da9 2026-12-16 [cross-module] test(r3 #7): cross-module random-order property test, detector self-check, R3-7d
+348e2d36de1f0b0644663cd9a552da6befbd5ed8 2026-12-16 [macos] ci(test branch only): run the seed replays on the macOS runners
+1f845064be98139bb24ad9bb96d41daff797abb0 2026-12-16 ci(test branch only): start the full #7 suite only on an explicit marker
+9c6c97a0944e65f611083a9f68904058ecc897cd 2026-12-16 test(r3 #7): fixed-order replays of seeds 20261662, 20261217, 20261300
+7561b0cd7c75750028234a667b7902f9cfb32e99 2026-12-16 ci(test branch only): set log paths from RUNNER_TEMP inside steps
+3d803ae4a5e8f4b072b179d1716c4877455568c9 2026-12-16 ci(test branch only): run the R3 #7 login check tests on four runners
+e4df3696a3dea70502249dc2f3233152b7516ba3 2026-12-16 test(r3 #7): reproduce late login checks overwriting newer account state
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/r3-pr7-login-checks.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/r3-stale-login-launch.test.py
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/r3_cross_module_detectors_test.go
+internal/workbench/r3_cross_module_property_test.go
+internal/workbench/r3_no_identity_launch_test.go
+internal/workbench/r3_no_identity_terminal_test.go
+internal/workbench/r3_stale_login_check_test.go
+internal/workbench/r3_stale_login_property_test.go
+internal/workbench/r3_stale_login_reconnect_test.go
+internal/workbench/r3_stale_login_seeds_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-pr7-xmod-on-isolation =====
+SHA 2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df 2026-12-16 [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+9c181fffda3015b3fe104e13a42c3683c5ac693b 2026-12-16 [cross-module] test(r3 #7): cross-module property test on <wsl-user>/r3-account-isolation d3e6f7f
+d3e6f7f5f0eb4d7831a836f415ed587068993f33 2026-12-16 Look for a Desktop only in the confinement helper's arguments
+c40aae8d8fb7de461456d509beae8965da8d301f 2026-12-16 Give each case of the shared-network confinement test its own environment
+bcc2a951569dbd26a561a8d89036d141f69485fe 2026-12-16 Give each account's commands their own /tmp
+e56e5fa2b567ea38b48c6f7213760cb79f42551f 2026-12-16 Refuse another account's commands on a Desktop's file channel
+ae793f635375728f585f5be8139da4bcd20ab923 2026-12-16 Give every Desktop the same private view as an account's commands
+762a392377ce32e3c1b9a51a21b0f1b91e9314e8 2026-12-16 Make the folders an account command hides before hiding them
+8b503fffeda095217da366f76fb638de0a6ebf46 2026-12-16 Tell the link opener's account from its socket, not the request
+d1d961ce32aa47dc61e7cddc5fbfdb28211270c2 2026-12-16 Confine every account command to its own account
+848d27f6771c599af7631c91b3f01de6942f2d75 2026-12-16 Drop privileges for good in the offline identity probe
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/r3-pr7-login-checks.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/browser-opener.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-auth-browser.test.py
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/r3-stale-login-launch.test.py
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_confine_test.go
+internal/workbench/account_confine_test.py
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_isolation_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_probe_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/r3_cross_module_detectors_test.go
+internal/workbench/r3_cross_module_property_test.go
+internal/workbench/r3_no_identity_launch_test.go
+internal/workbench/r3_no_identity_terminal_test.go
+internal/workbench/r3_stale_login_check_test.go
+internal/workbench/r3_stale_login_property_test.go
+internal/workbench/r3_stale_login_reconnect_test.go
+internal/workbench/r3_stale_login_seeds_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-links-files-duet =====
+SHA a93099b806d4aff39a3bc6e3113f82d3dc604074
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+a93099b806d4aff39a3bc6e3113f82d3dc604074 2026-12-16 Extend v2 link and files tests for the per-Desktop account view (c40aae8)
+91f6ccd0fbfe9885af172db04fcf0b2979b391ec 2026-12-16 Add v2 link and files tests for confined account commands (8b503ff)
+6dc901a56f59796457eb6ef0e48372a5f9e3df5c 2026-12-16 test: R3 independent link and file ownership tests (test only, do not merge)
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/clipboardfiles/zz_r3_names_property_test.go
+internal/clipboardfiles/zz_r3_names_repro_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+tests/r3-links-files/README.md
+tests/r3-links-files/browser-stub-v2.mjs
+tests/r3-links-files/browser-stub.mjs
+tests/r3-links-files/files-cgroup-client.py
+tests/r3-links-files/files-cgroup-server-v2.py
+tests/r3-links-files/files-cgroup-server.py
+tests/r3-links-files/inner-v2.sh
+tests/r3-links-files/inner.sh
+tests/r3-links-files/m6-probe.sh
+tests/r3-links-files/prepare-version-v2.sh
+tests/r3-links-files/prepare-version.sh
+tests/r3-links-files/probe-opener.py
+tests/r3-links-files/run-all-v2.sh
+tests/r3-links-files/run-all.sh
+tests/r3-links-files/run-files-cgroup.sh
+tests/r3-links-files/run-files-terminal-v2.sh
+tests/r3-links-files/run-files-terminal.sh
+tests/r3-links-files/run-links-matrix-v2.sh
+tests/r3-links-files/run-links-matrix.sh
+tests/r3-links-files/run-m6.sh
+tests/r3-links-files/setup-guest-users.sh
+tests/r3-links-files/zz_r3_links_wrap_dump_test.go.txt
+tests/r3-links-files/zz_r3_links_wrap_dump_v2_test.go.txt
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-handoff =====
+SHA 0924cad414f2844d78c777aefb0e6c58f6a927ed
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+0924cad414f2844d78c777aefb0e6c58f6a927ed 2026-12-16 test(r3-handoff): v8 PR19/PR20 retest results and two notes for Code
+88b9e1e6795b17f63be4ffd5d90ab47027709b9d 2026-12-16 test(r3-handoff): v7 add new-terminal entry to R3-7-NOID
+db4e1d44e11fc2b54a68e66aa7e4749d69e675de 2026-12-16 test(r3): handoff v6 with the 10 historical round 2 items for Code and the fix thread (test only)
+b379652566c4db593612da2469182033003946ab 2026-12-16 test(r3): handoff v5, R3-7-NOID also reproduces on cloud Linux and Windows (test only)
+767e964271b5b12c2662c410fc969cf5a1cce57f 2026-12-16 test(r3): handoff v4 with the P0 no-identity launch after an account is deleted (test only)
+0615e8b701220598c061164bf5d383961f39996d 2026-12-16 test(r3): handoff v3 with #5/#14 F5 and F6, confirmed owners and the d3e6f7f retest (test only)
+dc98e2bd0b2fee26a7d9278821105c7ca1eba7a0 2026-12-16 test(r3): handoff v2 with the c40aae8 retest, #7 seeds, S6 and perf re-verification (test only)
+59e90964e902f50972bee4e72ebc07080def06d3 2026-12-16 test(r3): handoff for Code with the review feedback and Duet findings (test only)
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-perf-stability =====
+SHA fb19957587b2c3dddb094e9e75dcd0aacaf68740
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+fb19957587b2c3dddb094e9e75dcd0aacaf68740 2026-12-16 r3-perf: full-scale baseline run (100 start/exit, 100 switches, 100 window opens)
+4a7e2f2623163ff4c8a7aa9927024484df549858 2026-12-16 r3-perf: tell the closed window's leftovers from the open window's; wait for the window's own environment choice
+66f4812d17dd5edd4ba2921fffe69ebe2b44d159 2026-12-16 r3-perf: say whose process is left after a second window closes; open the WebView2 window before signing in
+76ba458b4d059066b90cd3da20afa066425b3d45 2026-12-16 r3-perf: fix Windows sampler, pair Linux window runs, add click-latency check
+b7c4a0c539787492923a41910f9fb5a60a46d1f3 2026-12-16 test(r3): add performance, stability and compatibility harness (test only)
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/r3-perf-stability.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+tests/r3-perf/README.md
+tests/r3-perf/fetch-packages.mjs
+tests/r3-perf/gui.mjs
+tests/r3-perf/harness.mjs
+tests/r3-perf/lib/backend.mjs
+tests/r3-perf/lib/procs.mjs
+tests/r3-perf/lib/util.mjs
+tests/r3-perf/lib/win-sampler.ps1
+tests/r3-perf/plan.json
+tests/r3-perf/suite.mjs
+tests/r3-perf/ui-latency.mjs
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-pr9-pr13-repro =====
+SHA cfb84211d0d1905827c1ec99953af36a2691194c
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+cfb84211d0d1905827c1ec99953af36a2691194c 2026-12-16 test(r3): verdicts for form scenarios; same-account, switch-back, offline and 423 cases; terminal T4-T6
+1492548fc368620a34b8be4496a7a841ef4c635b 2026-12-16 test(r3): separate confirmed save failures from lost connections; forms, 401 and terminal reconnect checks
+de34fdfbf30185d643b4ddca23817cf662c7f0af 2026-12-16 test(r3): render check can act as the desktop gateway (L1) (test only, do not merge)
+d4cfad8405e2cc534ae93af5c7fa1b41e8b35903 2026-12-16 test(r3): render check also reloads the page (test only, do not merge)
+9d3856a6604a165b51b8842e1a77a66937d99285 2026-12-16 test(r3): reproduce #9/#13 lock and logout save failures (test only, do not merge)
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/r3_lock_full_disk_linux_test.go
+internal/workbench/r3_lock_save_failure_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+tests/r3-pr9-pr13/README.md
+tests/r3-pr9-pr13/fixtures/5e531de/lock-save-failure.json
+tests/r3-pr9-pr13/fixtures/5e531de/lock-success.json
+tests/r3-pr9-pr13/fixtures/5e531de/logout-save-failure.json
+tests/r3-pr9-pr13/fixtures/5e531de/logout-success.json
+tests/r3-pr9-pr13/fixtures/8c552b1/lock-save-failure.json
+tests/r3-pr9-pr13/fixtures/8c552b1/lock-success.json
+tests/r3-pr9-pr13/fixtures/8c552b1/logout-save-failure.json
+tests/r3-pr9-pr13/fixtures/8c552b1/logout-success.json
+tests/r3-pr9-pr13/forms-verdicts.mjs
+tests/r3-pr9-pr13/render-forms.mjs
+tests/r3-pr9-pr13/render-lock-screen.mjs
+tests/r3-pr9-pr13/run-go-full-disk.sh
+tests/r3-pr9-pr13/run-render.sh
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/r3-lock-failure-kinds.test.mjs
+ui/src/r3-lock-save-failure.test.mjs
+ui/src/r3-terminal-reconnect-end.test.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-combo-1920 =====
+SHA 30fefd51c3499404b7c17cc668615f73932a3e38
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+30fefd51c3499404b7c17cc668615f73932a3e38 2026-12-17 fix(ui): re-check visible and ended() when automatic terminal reconnect timer fires
+782c07db59a53979b33ff5cd4dfe3b7cf7b9bef9 2026-12-16 Restore account relays for namespaces still in use
+1f8d61e0ffdad22dc34acad6c69c8e9b907b7d36 2026-12-16 Test that account relays return for namespaces still in use
+e7f8e3372e7bfd5b5be2926a2e95ca58be938e58 2026-12-16 Reconnect a visible terminal pane after its live stream drops
+32764bbb57b870db433ea0af3b76e841bdf340cd 2026-12-16 Test that a terminal pane resumes a dropped live stream by itself
+3d9173e61e001bac0fe39df9d05945f9871f7c46 2026-12-17 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+02351cd041d45d651cf92bb5e7f43bd988d1edc3 2026-12-16 Cover a locked account the way the controller shows it
+d6b6a2e1c6ef7668d1988b9194ea4d68ecc77638 2026-12-16 Show why a lock or logout failed after it covered the account menu
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_network_recovery_unix_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/terminal-stream.mjs
+ui/src/terminal-stream.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-p0-legit-launch =====
+SHA cbaf8ed37b6cc54ee79636041e4f17e0e12e7f71
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+cbaf8ed37b6cc54ee79636041e4f17e0e12e7f71 2026-12-16 test(r3 P0-1): legitimate launch paths for the no-identity fix
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/r3-p0-legit-launch.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/r3_p0_legit_launch_test.go
+internal/workbench/r3_p0_legit_terminal_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+
+===== test/r3-p0-legit-launch-d3e6f7f =====
+SHA eee2cbfde2450115cf582c6231244f0b971ba551
+MERGE_BASE 1b0ef86e0612b49cc7ea3e36f43c133b313b777a
+-- COMMITS --
+eee2cbfde2450115cf582c6231244f0b971ba551 2026-12-16 test(r3 P0-1): legitimate launch paths for the no-identity fix
+d3e6f7f5f0eb4d7831a836f415ed587068993f33 2026-12-16 Look for a Desktop only in the confinement helper's arguments
+c40aae8d8fb7de461456d509beae8965da8d301f 2026-12-16 Give each case of the shared-network confinement test its own environment
+bcc2a951569dbd26a561a8d89036d141f69485fe 2026-12-16 Give each account's commands their own /tmp
+e56e5fa2b567ea38b48c6f7213760cb79f42551f 2026-12-16 Refuse another account's commands on a Desktop's file channel
+ae793f635375728f585f5be8139da4bcd20ab923 2026-12-16 Give every Desktop the same private view as an account's commands
+762a392377ce32e3c1b9a51a21b0f1b91e9314e8 2026-12-16 Make the folders an account command hides before hiding them
+8b503fffeda095217da366f76fb638de0a6ebf46 2026-12-16 Tell the link opener's account from its socket, not the request
+d1d961ce32aa47dc61e7cddc5fbfdb28211270c2 2026-12-16 Confine every account command to its own account
+848d27f6771c599af7631c91b3f01de6942f2d75 2026-12-16 Drop privileges for good in the offline identity probe
+f78fda62549717c3647dbcc5eac4aed5abccb045 2026-12-16 Give the Intel checks job 90 minutes
+6b13a927cafec9045e81ca0b1da54ef2106d0613 2026-12-16 Stop compiling Python on Intel runners to build the Intel App
+66076e4dba966fe51f4b9baab1aad1dc094bc352 2026-12-16 Leave a folder that already existed when the compiler folder cannot be made
+71e679b66dfefbd0df0bad120ff47ff93bbdacbf 2026-12-16 Test the compiler's private temporary folder as a standard user
+aa19e0805b85f62a03d91c65dcc69e8e5596f85c 2026-12-16 Check the installed workbench entry with the same rule as the native client
+4fc81bdcf3e21d3e0da97eea158a14e9df4a165e 2026-12-16 Open a request only in a window of the account it names
+b18b6a49b568d045296c21628c3cb2626f1484b5 2026-12-16 Open a link only in the window of the account it is confirmed to belong to
+aad078283375c665e6173c771dffc7cb444e33f7 2026-12-16 Drop recovery-key replies that return after a lock, logout or account change
+a93346cd2f8b2a402c01b04b4703c3a8f8ff26a1 2026-12-16 Run the account status logic from one shared module
+bfd01d17db23eb24d27fda8e5f196e1a231f6225 2026-12-16 Find glib's Homebrew Python among its build dependencies
+5263e8d2c23fd2129c54ad1a032e60791b1a74f7 2026-12-16 Keep the guest-open socket test under the macOS Unix socket path limit
+4ef7cafac8932b00fcc6fcf7bef4df2177daa571 2026-12-16 Keep the apt package and source lists in bash arrays
+f966053160d7e39227fb6ffe089f441a8bdf3d6a 2026-12-16 Read every Ubuntu pocket from one apt source so the package lists match
+500bcc18b0ef08d351280eae5e2e3d84edfa6e8f 2026-12-16 Install Homebrew's Python without overwriting the Intel runner's links
+ba1ff1d6ecaeda282de51cdca168e52746b65498 2026-12-16 Read the Ubuntu security pocket from Canonical before the mirrors
+72853308131b96382f8229a61cec28c5ddf616c6 2026-12-16 Run the account helper tests from a home without symlinked parents
+cdf0e1bc47fb988e34281f13921e35cac6a87c9c 2026-12-16 Keep the workspace covered while a lock request is in flight
+32dfcfa9ba4aa50f8062e2f117ac4635910078b4 2026-12-16 Refuse file requests while the guest broker cannot read its own unit
+cc695b5075d8f081a1964cdf90cf30e32db65075 2026-12-16 Cover the workspace as soon as a lock is requested
+cf809afbe705216989c1828b13ca58c2799562d0 2026-12-16 Write the mark of the web when the volume query fails
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f 2026-12-16 Keep rollback to this account's processes and this run's backup
+a7dbf0570dd61791bd310126d1391205267fb7d3 2026-12-16 Keep the login when its owner cannot be read after auth login
+e7adb180cb5092c9898257b20a6683c2b751a192 2026-12-16 Drop a cleared account exit from the guest and block more metadata hosts
+f8b5a2659ad35d1ac7eb8e54b260ea39923f8261 2026-12-16 Refuse clipboard names Windows rewrites and fail closed on marking
+2ca395123d237a22b3fa2bc7247363999aab4ca2 2026-12-16 Check a foreign login wherever auth login appears on the command line
+570cb81fb78a592916637590a382af4b489fdd11 2026-12-16 Create the updater's rollback and helper folders for the current user only
+8c552b1a10fd3d20bd894a5322255b8cd3133def 2026-12-16 Point desktop updates and origin tests at the renamed <wsl-user>-haven repository
+8a42560e5603489d0abff5409de1e17f913fb3fd 2026-12-16 Give the compiler's system temporary folder the private installer DACL
+b86b3da5f141f362e54b54464cab0f6714b3d2ba 2026-12-16 Keep the former Desktop unit name out of the installed comment
+f3a709290b7136f6ea82707dc68740f7fc0a52a8 2026-12-16 Model the update test's stale stage as a per-user folder
+09739122e45dcb4627e8aaadaea9d1713900e36c 2026-12-16 Bring four Windows Go tests in line with Haven's own hardening
+39ae1b78abd7c1ab1aa2679b3c59502eec2427eb 2026-12-16 Stop reporting a fixed environment's owner ready after a foreign login
+b27e07ecd5b6be48189aa8db5a05720447680088 2026-12-16 Sign out another identity after auth login in a fixed environment
+bc176da5abeefdfcaca2c150b7ee80a258fdd752 2026-12-16 Mark files copied out of the guest as downloaded from the Internet
+de3ea58e5bba7c0c55a70a5b0cba21f709d60fb6 2026-12-16 Open links from a routed account's namespace through its own exit
+78ba21935d6cd7917dbecf4fe6944022dbf5503d 2026-12-16 Say on the host plugin page that plugins do not use an account's dedicated exit
+8f409362d667d81756d7e8c34440e681ff675e9a 2026-12-16 Drop privileges for good in account namespaces
+ca60459e2047ee8ea43cdd3c548f386d275e217c 2026-12-16 Keep the Desktop file check after a failed read and cover the older unit name
+4466f1183d1ac002c936386727f31526fb833465 2026-12-16 Refuse Desktop file requests from processes of another Desktop unit
+d1bb2426b4b5a49efe51dab6f68d38b7de21ffd6 2026-12-16 Keep a passwordless workspace's legacy secret until it has recovery
+d792c16927e652369d02fb6b70e8032d2746a61f 2026-12-16 Lock the account in memory before saving a manual lock
+b32a747cffa168175f1eb8d111488b3824c250cf 2026-12-16 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9708104b61417f6d7dcd49e39df7a650f7afce71 2026-12-16 Refuse clipboard file names with bidirectional text controls
+ab5ea909b5eb039ddc30f8a9cc632ec814b94989 2026-12-16 Mask container, user bus and route sockets in account namespaces
+83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd586005f6345aacd98b34a3135b6ae9bcad5cd5 2026-12-16 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb259a53febadcb1c450b93ccadda4cff965f 2026-12-16 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa49082f01238236621f02620728dc177cd04a 2026-12-16 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f8ac1e1ecd5e860ed738fcec0bc3d7b593 2026-12-16 Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c2734f081febbf82a5e75eff8cd0dd96bf06 2026-12-16 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589f4427922f32f5e0391f56326e6a6a07f5 2026-12-15 Resolve Haven QA findings and add two-account regression tests
+63b1ae3184d2a42514e3b54b075f3e6985e6a096 2026-12-15 Apply pending Haven R1 account and desktop safety fixes
+34c9e4127c2d6dc61761f1f01bc98bea6585f2e7 2026-12-15 Remove the redundant Desktop picker and keep sidebar navigation
+e4953de290317421ccd8827d1833de7172a53751 2026-12-15 Harden Haven account isolation, desktop authorization and file handoff
+9665d41ba3b6004659ea76715d61dcfbc1456889 2026-12-15 Enforce a single managed account desktop per environment and open independent profiles directly from the sidebar
+86afab6d223c6c4bed56b6fd25a75148364f6e95 2026-12-15 Show Haven in the workbench header, window and environment states while retaining the full Claude Haven product name
+88cb658eec7668703706ae8d5992741e1342cb85 2026-12-15 Adopt the selected Claude Haven house icon across the Windows app and workbench
+ca7017112a016fb11d9211ef7bc87e9a9520fdb0 2026-12-15 Harden Claude Haven guest files, clipboard, controller and installation
+dfd46cbeca34672eaf0fe07630397c07edbf8e1f 2026-12-15 Use Claude Haven branding across the workbench and Windows desktop
+abc21d98d0fecb40f0b0541d30bd3f1eb12c890b 2026-12-15 Integrate Desktop selection with NativeCage and package private Windows builds
+449f17915909286340fe9e6175e145a2a50b940b 2026-12-13 Index workspace state once and enforce one enrollment per account environment
+457a918454ce335ae0c9753b0dfe6140bdded54f 2026-12-13 Add a local two-controller account check for unpacked Windows builds
+38856be12f66047666f3014562e616e1fee1fcc7 2026-12-13 Isolate each new Windows Claude account and restore the Cage home screen
+-- TESTLIKE FILES --
+.github/workflows/ci.yml
+.github/workflows/idle-vm.yml
+.github/workflows/linux-build.yml
+.github/workflows/macos-build.yml
+.github/workflows/macos-intel-build.yml
+.github/workflows/private-windows.yml
+.github/workflows/r3-p0-legit-launch.yml
+.github/workflows/windows-build.yml
+cmd/accountcheck/main_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/main_test.go
+desktop/linux/test-smoke.mjs
+desktop/linux/workbench-entry.mjs
+desktop/linux/workbench-entry.test.mjs
+desktop/windows.tests/AccountEnvironmentTests.cs
+desktop/windows.tests/Cage.Windows.Tests.csproj
+desktop/windows.tests/ClipboardPrivacyTests.cs
+desktop/windows.tests/Program.cs
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/browser-agent.mjs
+internal/cage/browser-login.mjs
+internal/cage/browser-login.test.mjs
+internal/cage/browser-opener.test.mjs
+internal/cage/<wsl-user>-account.test.py
+internal/cage/claude_desktop_test.go
+internal/cage/desktop-auth-browser.test.py
+internal/cage/desktop-downloads.test.py
+internal/cage/desktop-files.test.py
+internal/cage/guest-opener.test.mjs
+internal/cage/guest_privilege_test.go
+internal/cage/identity_markers_test.go
+internal/cage/save-download.test.py
+internal/cage/save_download_policy_test.go
+internal/clipboardfiles/archive_test.go
+internal/clipboardfiles/motw_windows_test.go
+internal/diagnostics/redact_ext_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/session_rotation_test.go
+internal/uilocale/locale_test.go
+internal/workbench/account_ab_qa_test.go
+internal/workbench/account_browser_test.go
+internal/workbench/account_confine_test.go
+internal/workbench/account_confine_test.py
+internal/workbench/account_desktops_test.go
+internal/workbench/account_device_test.go
+internal/workbench/account_environment_isolation_ext_test.go
+internal/workbench/account_environment_test.go
+internal/workbench/account_isolation_test.go
+internal/workbench/account_key_safety_test.go
+internal/workbench/account_keyring_test.go
+internal/workbench/account_lock_exhaustive_test.go
+internal/workbench/account_namespace_mask_test.go
+internal/workbench/account_probe_test.go
+internal/workbench/account_properties_test.go
+internal/workbench/account_recovery_test.go
+internal/workbench/account_relay_test.py
+internal/workbench/account_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/agent_transport_test.go
+internal/workbench/browser_file_origin_windows_test.go
+internal/workbench/browser_files_test.go
+internal/workbench/claude_account_names_test.go
+internal/workbench/claude_accounts_discovery_test.go
+internal/workbench/claude_accounts_notices_test.go
+internal/workbench/claude_accounts_test.go
+internal/workbench/claude_accounts_usage_test.go
+internal/workbench/claude_desktop_test.go
+internal/workbench/claude_scheduling_test.go
+internal/workbench/claude_switch_e2e_test.go
+internal/workbench/claude_switch_test.go
+internal/workbench/code_terminal_login_test.go
+internal/workbench/control_lifecycle_test.go
+internal/workbench/control_port_test.go
+internal/workbench/control_recovery_test.go
+internal/workbench/control_shutdown_test.go
+internal/workbench/controller_peer_test.go
+internal/workbench/desktop_file_open_test.go
+internal/workbench/desktop_update_test.go
+internal/workbench/diagnostics_merge_test.go
+internal/workbench/diagnostics_test.go
+internal/workbench/environment_isolation_test.go
+internal/workbench/file_input_test.go
+internal/workbench/file_poll_test.go
+internal/workbench/gateway_access_test.go
+internal/workbench/host_cli_default_config_test.go
+internal/workbench/host_cli_test.go
+internal/workbench/image_input_test.go
+internal/workbench/job_manager_test.go
+internal/workbench/jobs_service_test.go
+internal/workbench/mobile_desktop_upload_test.go
+internal/workbench/project_operation_test.go
+internal/workbench/r3_p0_legit_launch_test.go
+internal/workbench/r3_p0_legit_terminal_test.go
+internal/workbench/server_test.go
+internal/workbench/shortcut_guard_test.go
+internal/workbench/storage_recovery_test.go
+internal/workbench/trusted_login_dpapi_windows_test.go
+internal/workbench/trusted_login_legacy_test.go
+internal/workbench/trusted_login_test.go
+internal/workbench/workspace_control_test.go
+packaging/windows/installation-files.ps1
+scripts/agent-native-browser-smoke.mjs
+scripts/bench-chromium.py
+scripts/bench-workspace.mjs
+scripts/build-app.sh
+scripts/build-client-windows.ps1
+scripts/build-windows.ps1
+scripts/check-doc-privacy.mjs
+scripts/check-doc-privacy.test.mjs
+scripts/check-repository-files.mjs
+scripts/ci-windows-build.ps1
+scripts/intel-ci-dependencies.test.mjs
+scripts/lima-links.test.mjs
+scripts/package-windows.ps1
+scripts/prove-account-isolation.py
+scripts/test-account-environments.py
+scripts/test-windows-compiler-temp.ps1
+scripts/test-windows-install.ps1
+scripts/test-windows-installation-files.ps1
+scripts/test-windows-installer-options.ps1
+scripts/test-windows-update-flow.ps1
+scripts/vault-service-smoke.mjs
+scripts/vm-idle/build-guest.sh
+scripts/vm-idle/console.py
+scripts/vm-idle/exercise.mjs
+scripts/vm-idle/qemu.mjs
+scripts/vm-idle/qemu.test.mjs
+scripts/vm-idle/rv32.mjs
+scripts/windows-install-fixture.ps1
+scripts/windows-native-bridge.test.mjs
+ui/scripts/about-settings-smoke.mjs
+ui/scripts/account-device-smoke.mjs
+ui/scripts/account-recovery-live-smoke.mjs
+ui/scripts/account-remember-live-smoke.mjs
+ui/scripts/account-remember-smoke.mjs
+ui/scripts/account-smoke.mjs
+ui/scripts/app-update-ui-smoke.mjs
+ui/scripts/appearance-smoke.mjs
+ui/scripts/browser-chrome-smoke.mjs
+ui/scripts/browser-close-smoke.mjs
+ui/scripts/browser-files-smoke.mjs
+ui/scripts/browser-privacy-smoke.mjs
+ui/scripts/browser-vertical-tabs-smoke.mjs
+ui/scripts/builtin-theme-smoke.mjs
+ui/scripts/<wsl-user>-account-name-smoke.mjs
+ui/scripts/desktop-environments-smoke.mjs
+ui/scripts/desktop-sidebar-smoke.mjs
+ui/scripts/diagnostics-smoke.mjs
+ui/scripts/environment-smoke.mjs
+ui/scripts/guest-system-picker-smoke.mjs
+ui/scripts/image-input-smoke.mjs
+ui/scripts/initialization-entry-wait-smoke.mjs
+ui/scripts/initialization-smoke.mjs
+ui/scripts/mobile-browser-smoke.mjs
+ui/scripts/mobile-pair-settings-smoke.mjs
+ui/scripts/offline-quit-smoke.mjs
+ui/scripts/packaged-startup-smoke.mjs
+ui/scripts/password-vault-smoke.mjs
+ui/scripts/private-browser-paste-smoke.mjs
+ui/scripts/proxy-chain-smoke.mjs
+ui/scripts/proxy-chain-ui-smoke.mjs
+ui/scripts/proxy-smoke.mjs
+ui/scripts/recovery-ui-smoke.mjs
+ui/scripts/remote-hosts-smoke.mjs
+ui/scripts/remote-input-smoke.mjs
+ui/scripts/remote-visibility-smoke.mjs
+ui/scripts/remote-workbench-smoke.mjs
+ui/scripts/setup-progress-smoke.mjs
+ui/scripts/shared-clipboard-smoke.mjs
+ui/scripts/split-tabs-smoke.mjs
+ui/scripts/ssh-config-import-smoke.mjs
+ui/scripts/start-feedback-smoke.mjs
+ui/scripts/start-without-host-git-smoke.mjs
+ui/scripts/storage-recovery-smoke.mjs
+ui/scripts/subscription-import-smoke.mjs
+ui/scripts/tailscale-smoke.mjs
+ui/scripts/terminal-copy-smoke.mjs
+ui/scripts/terminal-history-smoke.mjs
+ui/scripts/terminal-image-paste-smoke.mjs
+ui/scripts/terminal-ime-smoke.mjs
+ui/scripts/terminal-login-link-smoke.mjs
+ui/scripts/terminal-newline-smoke.mjs
+ui/scripts/terminal-startup-smoke.mjs
+ui/scripts/theme-smoke.mjs
+ui/scripts/workbench-fixture.mjs
+ui/scripts/workbench-smoke.mjs
+ui/src/account-desktop-state.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account-operation.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/api.test.mjs
+ui/src/clipboard-paste.test.mjs
+ui/src/desktop-file-routing.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/diagnostics.mjs
+ui/src/diagnostics.test.mjs
+ui/src/idle-view.mjs
+ui/src/idle-view.test.mjs
+ui/src/idle/controller.mjs
+ui/src/idle/controller.test.mjs
+ui/src/idle/policy.mjs
+ui/src/idle/policy.test.mjs
+ui/src/idle/regression.test.mjs
+ui/src/message-catalog.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/product-name.mjs
+ui/src/product-name.test.mjs
+ui/src/product-sources.mjs
+ui/src/session-order.mjs
+ui/src/shared-clipboard.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/workspace-properties.test.mjs
+ui/src/workspace-state.mjs
+

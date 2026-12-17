@@ -1,0 +1,7 @@
+README.md
+internal/appupdate/catalog/catalog.go
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/identity_markers_test.go
+internal/workbench/agent_parity_test.go
+internal/workbench/agent_test.go
+internal/workbench/diagnostics_test.go

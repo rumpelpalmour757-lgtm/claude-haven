@@ -1,0 +1,8 @@
+revision=pr19
+node=v22.19.0
+command=<wsl-home>/node-v22.19.0-linux-x64/bin/node --test <home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-report/evidence/pr13-pr19/independent-pr19-behavior.test.mjs
+import=<wsl-home>/r3/ag19head/ui/src/account-lock.mjs
+start_epoch_ms=1797450162394
+end_epoch_ms=1797450162830
+wall_ms=436
+exit_code=0

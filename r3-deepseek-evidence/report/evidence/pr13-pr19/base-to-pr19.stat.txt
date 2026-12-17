@@ -1,0 +1,19 @@
+ ui/src/account-lock.mjs           | 326 +++++++++++++++++++++++++++++
+ ui/src/account-lock.test.mjs      | 404 +++++++++++++++++++++++++++++++++++
+ ui/src/account-operation.test.mjs | 391 ++++++++++++++++++++++++++++++++++
+ ui/src/account.jsx                | 429 +++++++++++++++++++++-----------------
+ ui/src/locales/am.json            |   9 +-
+ ui/src/locales/ar.json            |   9 +-
+ ui/src/locales/be.json            |   9 +-
+ ui/src/locales/es.json            |   9 +-
+ ui/src/locales/fa.json            |   9 +-
+ ui/src/locales/fr.json            |   9 +-
+ ui/src/locales/ko.json            |   9 +-
+ ui/src/locales/my.json            |   9 +-
+ ui/src/locales/prs.json           |   9 +-
+ ui/src/locales/ps.json            |   9 +-
+ ui/src/locales/ru.json            |   9 +-
+ ui/src/locales/so.json            |   9 +-
+ ui/src/locales/ti.json            |   9 +-
+ ui/src/locales/zh-TW.json         |   9 +-
+ 18 files changed, 1468 insertions(+), 208 deletions(-)

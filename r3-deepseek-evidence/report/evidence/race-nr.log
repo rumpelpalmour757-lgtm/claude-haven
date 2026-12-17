@@ -1,0 +1,6 @@
+--- FAIL: TestR3RelayDroppedDuringRestoreComesBack (26.78s)
+    r3_relay_restore_unix_test.go:316: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live_after_25s":{"account":true,"browser-1":false,"browser-2":true},"relays_started":[{"n":1,"namespace":"account","node":""},{"n":2,"namespace":"browser-1","node":""},{"n":3,"namespace":"browser-2","node":""},{"n":4,"namespace":"account","node":""},{"n":5,"namespace":"browser-2","node":""}],"test":"TestR3RelayDroppedDuringRestoreComesBack"}
+    r3_relay_restore_unix_test.go:319: namespace browser-1 is in use but has had no relay for 25 s (monitor checking every second)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	26.915s
+FAIL

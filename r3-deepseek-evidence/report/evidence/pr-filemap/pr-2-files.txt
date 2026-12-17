@@ -1,0 +1,6 @@
+README.md
+internal/appupdate/catalog/catalog.go
+internal/appupdate/catalog/nativecage_test.go
+internal/cage/claude_desktop_test.go
+internal/cage/guest-open.sh
+internal/cage/guest-opener.test.mjs

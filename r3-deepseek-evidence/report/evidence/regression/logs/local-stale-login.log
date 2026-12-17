@@ -1,0 +1,2413 @@
+CATEGORY=stale-login
+COMMIT=bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb
+START_UTC=2026-12-16T19:45:43Z
+GO=go version go1.26.10 linux/amd64
+PYTHON=Python 3.12.3
+--- TEST: deterministic+seeds+property+reconnect+no-identity (PR7 runs=20) ---
+=== RUN   TestR3NoIdentityLaunchAfterDelete
+=== RUN   TestR3NoIdentityLaunchAfterDelete/control/account_kept,_not_joined,_login_holds_A
+    r3_no_identity_launch_test.go:106: selection={ID: GuestID: Subject:} launch error=暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间 default-login check=<nil>
+    r3_no_identity_launch_test.go:107: guest command: 
+=== RUN   TestR3NoIdentityLaunchAfterDelete/control/account_kept_and_joined,_login_holds_A
+    r3_no_identity_launch_test.go:106: selection={ID: GuestID: Subject:} launch error=暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间 default-login check=<nil>
+    r3_no_identity_launch_test.go:107: guest command: 
+=== RUN   TestR3NoIdentityLaunchAfterDelete/control/account_deleted,_login_holds_own_B
+    r3_no_identity_launch_test.go:106: selection={ID: GuestID:default Subject:b006afc033f30a453e2f4bcfd0ba5739eb25c407089d207ce7335238a7c4f3ae} launch error=<nil> default-login check=<nil>
+    r3_no_identity_launch_test.go:107: guest command: env ACCOUNT_SUBJECT=<subject> python3 -I -c <wrapper source> official /usr/local/libexec/<wsl-user>-account default --session-id 00000000-0000-4000-8000-000000000000
+=== RUN   TestR3NoIdentityLaunchAfterDelete/account_deleted,_login_holds_the_other_environment's_owner_A
+    r3_no_identity_launch_test.go:106: selection={ID: GuestID: Subject:} launch error=<nil> default-login check=此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境
+    r3_no_identity_launch_test.go:107: guest command: python3 -I -c <wrapper source> <wsl-user> --session-id 00000000-0000-4000-8000-000000000000
+    r3_no_identity_launch_test.go:121: new task starts on the login directory's identity with no subject check, although the default-login check reported: 此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境
+=== RUN   TestR3NoIdentityLaunchAfterDelete/account_deleted,_login_holds_stranger_C
+    r3_no_identity_launch_test.go:106: selection={ID: GuestID: Subject:} launch error=<nil> default-login check=此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境
+    r3_no_identity_launch_test.go:107: guest command: python3 -I -c <wrapper source> <wsl-user> --session-id 00000000-0000-4000-8000-000000000000
+    r3_no_identity_launch_test.go:121: new task starts on the login directory's identity with no subject check, although the default-login check reported: 此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境
+--- FAIL: TestR3NoIdentityLaunchAfterDelete (2.40s)
+    --- PASS: TestR3NoIdentityLaunchAfterDelete/control/account_kept,_not_joined,_login_holds_A (0.05s)
+    --- PASS: TestR3NoIdentityLaunchAfterDelete/control/account_kept_and_joined,_login_holds_A (0.08s)
+    --- PASS: TestR3NoIdentityLaunchAfterDelete/control/account_deleted,_login_holds_own_B (1.17s)
+    --- FAIL: TestR3NoIdentityLaunchAfterDelete/account_deleted,_login_holds_the_other_environment's_owner_A (1.07s)
+    --- FAIL: TestR3NoIdentityLaunchAfterDelete/account_deleted,_login_holds_stranger_C (0.03s)
+=== RUN   TestR3NoIdentityTerminalAfterDelete
+=== RUN   TestR3NoIdentityTerminalAfterDelete/control/account_kept_and_joined,_login_holds_own_B
+    r3_no_identity_terminal_test.go:168: createTerminal error=<nil>
+    r3_no_identity_terminal_test.go:169: guest launch prefix: "prefix":["env","ACCOUNT_SUBJECT=<subject>","/usr/local/libexec/<wsl-user>-account","run","default"]
+    r3_no_identity_terminal_test.go:170: managed account script (ACCOUNT_SUBJECT in terminal command): true
+    r3_no_identity_terminal_test.go:175: terminal account id="447f85117ecfb302e762d78c", conversation=true
+    r3_no_identity_terminal_test.go:181: conversation record account: id="447f85117ecfb302e762d78c" guest="default" subject set=true
+=== RUN   TestR3NoIdentityTerminalAfterDelete/control/account_kept_and_joined,_login_holds_A
+    r3_no_identity_terminal_test.go:168: createTerminal error=暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+    r3_no_identity_terminal_test.go:169: guest launch prefix: 
+    r3_no_identity_terminal_test.go:170: managed account script (ACCOUNT_SUBJECT in terminal command): false
+=== RUN   TestR3NoIdentityTerminalAfterDelete/control/account_kept,_not_joined,_login_holds_A
+    r3_no_identity_terminal_test.go:168: createTerminal error=暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间
+    r3_no_identity_terminal_test.go:169: guest launch prefix: 
+    r3_no_identity_terminal_test.go:170: managed account script (ACCOUNT_SUBJECT in terminal command): false
+=== RUN   TestR3NoIdentityTerminalAfterDelete/control/account_deleted,_login_holds_own_B
+    r3_no_identity_terminal_test.go:168: createTerminal error=<nil>
+    r3_no_identity_terminal_test.go:169: guest launch prefix: "prefix":["<wsl-user>"]
+    r3_no_identity_terminal_test.go:170: managed account script (ACCOUNT_SUBJECT in terminal command): false
+    r3_no_identity_terminal_test.go:175: terminal account id="", conversation=true
+    r3_no_identity_terminal_test.go:181: conversation record account: id="" guest="" subject set=false
+=== RUN   TestR3NoIdentityTerminalAfterDelete/account_deleted,_login_holds_the_other_environment's_owner_A
+    r3_no_identity_terminal_test.go:168: createTerminal error=<nil>
+    r3_no_identity_terminal_test.go:169: guest launch prefix: "prefix":["<wsl-user>"]
+    r3_no_identity_terminal_test.go:170: managed account script (ACCOUNT_SUBJECT in terminal command): false
+    r3_no_identity_terminal_test.go:175: terminal account id="", conversation=true
+    r3_no_identity_terminal_test.go:181: conversation record account: id="" guest="" subject set=false
+    r3_no_identity_terminal_test.go:202: new terminal starts on the login directory's identity (the other environment's owner A) with no subject check: launch prefix "prefix":["<wsl-user>"]
+=== RUN   TestR3NoIdentityTerminalAfterDelete/account_deleted,_login_holds_stranger_C
+    r3_no_identity_terminal_test.go:168: createTerminal error=<nil>
+    r3_no_identity_terminal_test.go:169: guest launch prefix: "prefix":["<wsl-user>"]
+    r3_no_identity_terminal_test.go:170: managed account script (ACCOUNT_SUBJECT in terminal command): false
+    r3_no_identity_terminal_test.go:175: terminal account id="", conversation=true
+    r3_no_identity_terminal_test.go:181: conversation record account: id="" guest="" subject set=false
+    r3_no_identity_terminal_test.go:202: new terminal starts on the login directory's identity (stranger C) with no subject check: launch prefix "prefix":["<wsl-user>"]
+--- FAIL: TestR3NoIdentityTerminalAfterDelete (2.52s)
+    --- PASS: TestR3NoIdentityTerminalAfterDelete/control/account_kept_and_joined,_login_holds_own_B (0.70s)
+    --- PASS: TestR3NoIdentityTerminalAfterDelete/control/account_kept_and_joined,_login_holds_A (0.07s)
+    --- PASS: TestR3NoIdentityTerminalAfterDelete/control/account_kept,_not_joined,_login_holds_A (0.05s)
+    --- PASS: TestR3NoIdentityTerminalAfterDelete/control/account_deleted,_login_holds_own_B (0.54s)
+    --- FAIL: TestR3NoIdentityTerminalAfterDelete/account_deleted,_login_holds_the_other_environment's_owner_A (0.51s)
+    --- FAIL: TestR3NoIdentityTerminalAfterDelete/account_deleted,_login_holds_stranger_C (0.65s)
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/reconnect/unverified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "3f92a547046ca7732181c65d",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "3f92a547046ca7732181c65d",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "3f92a547046ca7732181c65d",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "3f92a547046ca7732181c65d",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/reconnect/verified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "467b1bfde7f250fdf29c0edd",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "467b1bfde7f250fdf29c0edd",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "467b1bfde7f250fdf29c0edd",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "467b1bfde7f250fdf29c0edd",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/switch-terminal/unverified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "8356ef152bbab5475e5a78a1",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "8356ef152bbab5475e5a78a1",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "8356ef152bbab5475e5a78a1",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "8356ef152bbab5475e5a78a1",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/switch-terminal/verified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "840192c50b0a117ee518aadf",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "840192c50b0a117ee518aadf",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "840192c50b0a117ee518aadf",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "default",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": false,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "840192c50b0a117ee518aadf",
+          "GuestID": "default",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"aaaaaaaaaaaa\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/reconnect/unverified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"cage-test-2085334177\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"cage-test-2085334177\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/reconnect/verified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"cage-test-2588423368\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-1",
+         "Pin": "{\n  \"id\": \"cage-test-2588423368\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/switch-terminal/unverified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"cage-test-2450936780\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"cage-test-2450936780\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/switch-terminal/verified-binding
+    r3_stale_login_check_test.go:397: late result changed the account list, binding or owner pin:
+        before late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "ready",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"cage-test-2010284394\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+        after late result:
+        {
+         "Accounts": [
+          {
+           "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+           "Status": "changed",
+           "Email": "owner-a@example.invalid",
+           "Organization": "test",
+           "Source": "managed",
+           "ProfileID": "",
+           "DesktopInstanceID": "",
+           "Enabled": true,
+           "CodeUnlinked": false
+          }
+         ],
+         "OwnerPinned": true,
+         "PendingLogin": "",
+         "Binding": {
+          "ID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "GuestID": "aaaaaaaaaaaaaaaaaaaaaaaa",
+          "Subject": "b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02"
+         },
+         "Connection": "33333333-3333-4333-8333-333333333333",
+         "TerminalID": "r3-terminal-2",
+         "Pin": "{\n  \"id\": \"cage-test-2010284394\",\n  \"subject\": \"b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02\"\n}\n"
+        }
+    r3_stale_login_check_test.go:399: after late conflict: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:399: after late conflict: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+--- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation (0.78s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/reconnect/unverified-binding (0.09s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/reconnect/verified-binding (0.12s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/switch-terminal/unverified-binding (0.12s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/environment/switch-terminal/verified-binding (0.13s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/reconnect/unverified-binding (0.09s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/reconnect/verified-binding (0.08s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/switch-terminal/unverified-binding (0.09s)
+    --- FAIL: TestR3LateLoginCheckDoesNotOverwriteNewerConfirmation/main/switch-terminal/verified-binding (0.06s)
+=== RUN   TestR3LateWriteBackAfterNewerConfirmation
+=== RUN   TestR3LateWriteBackAfterNewerConfirmation/environment
+    r3_stale_login_check_test.go:463: after late write-back: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:463: after late write-back: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+=== RUN   TestR3LateWriteBackAfterNewerConfirmation/main
+    r3_stale_login_check_test.go:463: after late write-back: owner A shows "changed" in the account list after a newer check confirmed it
+    r3_stale_login_check_test.go:463: after late write-back: a new task can no longer start on owner A: {ID: GuestID: Subject:} 所选 Claude 账号需要重新登录
+--- FAIL: TestR3LateWriteBackAfterNewerConfirmation (0.99s)
+    --- FAIL: TestR3LateWriteBackAfterNewerConfirmation/environment (0.51s)
+    --- FAIL: TestR3LateWriteBackAfterNewerConfirmation/main (0.48s)
+=== RUN   TestR3RealConflictIsStillStopped
+=== RUN   TestR3RealConflictIsStillStopped/environment/no_reconnect
+=== RUN   TestR3RealConflictIsStillStopped/environment/reconnect_then_newer_check_also_sees_B
+=== RUN   TestR3RealConflictIsStillStopped/environment/login_on_old_connection,_reconnect_before_any_check
+=== RUN   TestR3RealConflictIsStillStopped/environment/reconnect,_no_newer_check,_next_tick
+=== RUN   TestR3RealConflictIsStillStopped/main/no_reconnect
+=== RUN   TestR3RealConflictIsStillStopped/main/reconnect_then_newer_check_also_sees_B
+=== RUN   TestR3RealConflictIsStillStopped/main/login_on_old_connection,_reconnect_before_any_check
+=== RUN   TestR3RealConflictIsStillStopped/main/reconnect,_no_newer_check,_next_tick
+--- PASS: TestR3RealConflictIsStillStopped (1.82s)
+    --- PASS: TestR3RealConflictIsStillStopped/environment/no_reconnect (0.06s)
+    --- PASS: TestR3RealConflictIsStillStopped/environment/reconnect_then_newer_check_also_sees_B (0.07s)
+    --- PASS: TestR3RealConflictIsStillStopped/environment/login_on_old_connection,_reconnect_before_any_check (0.14s)
+    --- PASS: TestR3RealConflictIsStillStopped/environment/reconnect,_no_newer_check,_next_tick (0.30s)
+    --- PASS: TestR3RealConflictIsStillStopped/main/no_reconnect (0.19s)
+    --- PASS: TestR3RealConflictIsStillStopped/main/reconnect_then_newer_check_also_sees_B (0.48s)
+    --- PASS: TestR3RealConflictIsStillStopped/main/login_on_old_connection,_reconnect_before_any_check (0.25s)
+    --- PASS: TestR3RealConflictIsStillStopped/main/reconnect,_no_newer_check,_next_tick (0.33s)
+=== RUN   TestR3RealConflictWithdrawsOwner
+=== RUN   TestR3RealConflictWithdrawsOwner/environment/no_reconnect
+=== RUN   TestR3RealConflictWithdrawsOwner/environment/reconnect_then_newer_check_also_sees_B
+=== RUN   TestR3RealConflictWithdrawsOwner/environment/login_on_old_connection,_reconnect_before_any_check
+    r3_stale_login_check_test.go:481: owner A still reported ready while the profile is signed in to B
+    r3_stale_login_check_test.go:484: new work can still be assigned to A while the profile is signed in to B: {ID:c0d40b6b2081c82e23812690 GuestID:default Subject:b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02}
+=== RUN   TestR3RealConflictWithdrawsOwner/environment/reconnect,_no_newer_check,_next_tick
+=== RUN   TestR3RealConflictWithdrawsOwner/main/no_reconnect
+=== RUN   TestR3RealConflictWithdrawsOwner/main/reconnect_then_newer_check_also_sees_B
+=== RUN   TestR3RealConflictWithdrawsOwner/main/login_on_old_connection,_reconnect_before_any_check
+    r3_stale_login_check_test.go:481: owner A still reported ready while the profile is signed in to B
+    r3_stale_login_check_test.go:484: new work can still be assigned to A while the profile is signed in to B: {ID:aaaaaaaaaaaaaaaaaaaaaaaa GuestID:aaaaaaaaaaaaaaaaaaaaaaaa Subject:b97c81149f0ba9edc887592397d95eea704fcabddeeb04153a061c61c023ba02}
+=== RUN   TestR3RealConflictWithdrawsOwner/main/reconnect,_no_newer_check,_next_tick
+--- FAIL: TestR3RealConflictWithdrawsOwner (2.81s)
+    --- PASS: TestR3RealConflictWithdrawsOwner/environment/no_reconnect (0.14s)
+    --- PASS: TestR3RealConflictWithdrawsOwner/environment/reconnect_then_newer_check_also_sees_B (0.29s)
+    --- FAIL: TestR3RealConflictWithdrawsOwner/environment/login_on_old_connection,_reconnect_before_any_check (0.45s)
+    --- PASS: TestR3RealConflictWithdrawsOwner/environment/reconnect,_no_newer_check,_next_tick (0.28s)
+    --- PASS: TestR3RealConflictWithdrawsOwner/main/no_reconnect (0.34s)
+    --- PASS: TestR3RealConflictWithdrawsOwner/main/reconnect_then_newer_check_also_sees_B (0.30s)
+    --- FAIL: TestR3RealConflictWithdrawsOwner/main/login_on_old_connection,_reconnect_before_any_check (0.61s)
+    --- PASS: TestR3RealConflictWithdrawsOwner/main/reconnect,_no_newer_check,_next_tick (0.39s)
+=== RUN   TestR3PropertyNoAccountCrossing
+=== RUN   TestR3PropertyNoAccountCrossing/environment
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261216
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261217
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261218
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261219
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261220
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261221
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261222
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261223
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261224
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261225
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261226
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261227
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261228
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261229
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261230
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261231
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261232
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261233
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261234
+=== RUN   TestR3PropertyNoAccountCrossing/environment/20261235
+=== NAME  TestR3PropertyNoAccountCrossing/environment
+    r3_stale_login_property_test.go:561: no account crossing / environment: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+=== RUN   TestR3PropertyNoAccountCrossing/main
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261216
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261217
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261218
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261219
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261220
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261221
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261222
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261223
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261224
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261225
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261226
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261227
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261228
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261229
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261230
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261231
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261232
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261233
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261234
+=== RUN   TestR3PropertyNoAccountCrossing/main/20261235
+=== NAME  TestR3PropertyNoAccountCrossing/main
+    r3_stale_login_property_test.go:561: no account crossing / main: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+--- PASS: TestR3PropertyNoAccountCrossing (6.74s)
+    --- PASS: TestR3PropertyNoAccountCrossing/environment (4.07s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261216 (0.47s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261217 (0.41s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261218 (0.12s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261219 (0.06s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261220 (0.09s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261221 (0.11s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261222 (0.07s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261223 (0.08s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261224 (0.10s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261225 (0.09s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261226 (0.07s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261227 (0.06s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261228 (0.07s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261229 (0.35s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261230 (0.16s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261231 (0.31s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261232 (0.32s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261233 (0.35s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261234 (0.42s)
+        --- PASS: TestR3PropertyNoAccountCrossing/environment/20261235 (0.35s)
+    --- PASS: TestR3PropertyNoAccountCrossing/main (2.67s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261216 (0.24s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261217 (0.33s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261218 (0.66s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261219 (0.25s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261220 (0.11s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261221 (0.14s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261222 (0.06s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261223 (0.08s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261224 (0.09s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261225 (0.09s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261226 (0.04s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261227 (0.05s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261228 (0.05s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261229 (0.07s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261230 (0.09s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261231 (0.06s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261232 (0.05s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261233 (0.07s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261234 (0.08s)
+        --- PASS: TestR3PropertyNoAccountCrossing/main/20261235 (0.05s)
+=== RUN   TestR3PropertyNewestObservationWins
+=== RUN   TestR3PropertyNewestObservationWins/environment
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261216
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261217
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261218
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261219
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261220
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261221
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261222
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261223
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261224
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261225
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261226
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261227
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261228
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261229
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261230
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261231
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261232
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261233
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261234
+=== RUN   TestR3PropertyNewestObservationWins/environment/20261235
+=== NAME  TestR3PropertyNewestObservationWins/environment
+    r3_stale_login_property_test.go:561: newest observation wins / environment: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+=== RUN   TestR3PropertyNewestObservationWins/main
+=== RUN   TestR3PropertyNewestObservationWins/main/20261216
+=== RUN   TestR3PropertyNewestObservationWins/main/20261217
+=== RUN   TestR3PropertyNewestObservationWins/main/20261218
+=== RUN   TestR3PropertyNewestObservationWins/main/20261219
+=== RUN   TestR3PropertyNewestObservationWins/main/20261220
+=== RUN   TestR3PropertyNewestObservationWins/main/20261221
+=== RUN   TestR3PropertyNewestObservationWins/main/20261222
+=== RUN   TestR3PropertyNewestObservationWins/main/20261223
+=== RUN   TestR3PropertyNewestObservationWins/main/20261224
+=== RUN   TestR3PropertyNewestObservationWins/main/20261225
+=== RUN   TestR3PropertyNewestObservationWins/main/20261226
+=== RUN   TestR3PropertyNewestObservationWins/main/20261227
+=== RUN   TestR3PropertyNewestObservationWins/main/20261228
+=== RUN   TestR3PropertyNewestObservationWins/main/20261229
+=== RUN   TestR3PropertyNewestObservationWins/main/20261230
+=== RUN   TestR3PropertyNewestObservationWins/main/20261231
+=== RUN   TestR3PropertyNewestObservationWins/main/20261232
+=== RUN   TestR3PropertyNewestObservationWins/main/20261233
+=== RUN   TestR3PropertyNewestObservationWins/main/20261234
+=== RUN   TestR3PropertyNewestObservationWins/main/20261235
+=== NAME  TestR3PropertyNewestObservationWins/main
+    r3_stale_login_property_test.go:561: newest observation wins / main: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+--- PASS: TestR3PropertyNewestObservationWins (2.44s)
+    --- PASS: TestR3PropertyNewestObservationWins/environment (1.53s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261216 (0.11s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261217 (0.09s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261218 (0.18s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261219 (0.06s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261220 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261221 (0.13s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261222 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261223 (0.06s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261224 (0.08s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261225 (0.08s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261226 (0.06s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261227 (0.06s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261228 (0.05s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261229 (0.06s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261230 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261231 (0.05s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261232 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261233 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261234 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/environment/20261235 (0.05s)
+    --- PASS: TestR3PropertyNewestObservationWins/main (0.92s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261216 (0.05s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261217 (0.05s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261218 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261219 (0.04s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261220 (0.05s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261221 (0.08s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261222 (0.06s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261223 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261224 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261225 (0.07s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261226 (0.03s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261227 (0.03s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261228 (0.04s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261229 (0.03s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261230 (0.04s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261231 (0.02s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261232 (0.04s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261233 (0.03s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261234 (0.04s)
+        --- PASS: TestR3PropertyNewestObservationWins/main/20261235 (0.03s)
+=== RUN   TestR3PropertySupersededCheckDoesNotStop
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261216
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261217
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261218
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261219
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261220
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261221
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261222
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261223
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261224
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261225
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261226
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261227
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261228
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261229
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261230
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261231
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261232
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261233
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261234
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/environment/20261235
+=== NAME  TestR3PropertySupersededCheckDoesNotStop/environment
+    r3_stale_login_property_test.go:561: superseded check does not stop the new session / environment: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261216
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261217
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261218
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261219
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261220
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261221
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261222
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261223
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261224
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261225
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261226
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261227
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261228
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261229
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261230
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261231
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261232
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261233
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261234
+=== RUN   TestR3PropertySupersededCheckDoesNotStop/main/20261235
+=== NAME  TestR3PropertySupersededCheckDoesNotStop/main
+    r3_stale_login_property_test.go:561: superseded check does not stop the new session / main: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+--- PASS: TestR3PropertySupersededCheckDoesNotStop (1.49s)
+    --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment (0.84s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261216 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261217 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261218 (0.05s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261219 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261220 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261221 (0.06s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261222 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261223 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261224 (0.06s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261225 (0.05s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261226 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261227 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261228 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261229 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261230 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261231 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261232 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261233 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261234 (0.05s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/environment/20261235 (0.04s)
+    --- PASS: TestR3PropertySupersededCheckDoesNotStop/main (0.65s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261216 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261217 (0.07s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261218 (0.05s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261219 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261220 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261221 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261222 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261223 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261224 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261225 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261226 (0.02s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261227 (0.02s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261228 (0.02s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261229 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261230 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261231 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261232 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261233 (0.03s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261234 (0.04s)
+        --- PASS: TestR3PropertySupersededCheckDoesNotStop/main/20261235 (0.03s)
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261216
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261217
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261218
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261219
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261220
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261221
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261222
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261223
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261224
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261225
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261226
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261227
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261228
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261229
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261230
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261231
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261232
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261233
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261234
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/environment/20261235
+=== NAME  TestR3PropertyOwnerUsableAfterReturnToA/environment
+    r3_stale_login_property_test.go:561: owner usable again after the newest check saw A / environment: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261216
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261217
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261218
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261219
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261220
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261221
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261222
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261223
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261224
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261225
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261226
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261227
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261228
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261229
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261230
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261231
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261232
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261233
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261234
+=== RUN   TestR3PropertyOwnerUsableAfterReturnToA/main/20261235
+=== NAME  TestR3PropertyOwnerUsableAfterReturnToA/main
+    r3_stale_login_property_test.go:561: owner usable again after the newest check saw A / main: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+--- PASS: TestR3PropertyOwnerUsableAfterReturnToA (2.17s)
+    --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment (0.95s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261216 (0.03s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261217 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261218 (0.05s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261219 (0.03s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261220 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261221 (0.05s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261222 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261223 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261224 (0.05s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261225 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261226 (0.03s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261227 (0.03s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261228 (0.03s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261229 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261230 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261231 (0.06s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261232 (0.08s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261233 (0.11s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261234 (0.07s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/environment/20261235 (0.05s)
+    --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main (1.23s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261216 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261217 (0.06s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261218 (0.07s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261219 (0.03s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261220 (0.05s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261221 (0.09s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261222 (0.05s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261223 (0.11s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261224 (0.09s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261225 (0.09s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261226 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261227 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261228 (0.05s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261229 (0.07s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261230 (0.07s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261231 (0.07s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261232 (0.07s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261233 (0.05s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261234 (0.04s)
+        --- PASS: TestR3PropertyOwnerUsableAfterReturnToA/main/20261235 (0.06s)
+=== RUN   TestR3PropertyRealConflictStopsSession
+=== RUN   TestR3PropertyRealConflictStopsSession/environment
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261216
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261217
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261218
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261219
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261220
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261221
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261222
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261223
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261224
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261225
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261226
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261227
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261228
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261229
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261230
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261231
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261232
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261233
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261234
+=== RUN   TestR3PropertyRealConflictStopsSession/environment/20261235
+=== NAME  TestR3PropertyRealConflictStopsSession/environment
+    r3_stale_login_property_test.go:561: real conflict stops the session / environment: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+=== RUN   TestR3PropertyRealConflictStopsSession/main
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261216
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261217
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261218
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261219
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261220
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261221
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261222
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261223
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261224
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261225
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261226
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261227
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261228
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261229
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261230
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261231
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261232
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261233
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261234
+=== RUN   TestR3PropertyRealConflictStopsSession/main/20261235
+=== NAME  TestR3PropertyRealConflictStopsSession/main
+    r3_stale_login_property_test.go:561: real conflict stops the session / main: 0 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+--- PASS: TestR3PropertyRealConflictStopsSession (2.13s)
+    --- PASS: TestR3PropertyRealConflictStopsSession/environment (1.32s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261216 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261217 (0.06s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261218 (0.06s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261219 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261220 (0.07s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261221 (0.07s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261222 (0.11s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261223 (0.06s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261224 (0.11s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261225 (0.08s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261226 (0.07s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261227 (0.08s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261228 (0.11s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261229 (0.07s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261230 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261231 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261232 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261233 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261234 (0.04s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/environment/20261235 (0.05s)
+    --- PASS: TestR3PropertyRealConflictStopsSession/main (0.81s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261216 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261217 (0.04s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261218 (0.06s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261219 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261220 (0.04s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261221 (0.06s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261222 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261223 (0.04s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261224 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261225 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261226 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261227 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261228 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261229 (0.04s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261230 (0.05s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261231 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261232 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261233 (0.04s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261234 (0.03s)
+        --- PASS: TestR3PropertyRealConflictStopsSession/main/20261235 (0.03s)
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261216
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261217
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261218
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261219
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261220
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261221
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261222
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261223
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261224
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261225
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261226
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261227
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261228
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261229
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261230
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261231
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261232
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261233
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261234
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/environment/20261235
+=== NAME  TestR3PropertyRealConflictWithdrawsOwner/environment
+    r3_stale_login_property_test.go:561: real conflict withdraws the owner / environment: 5 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+    r3_stale_login_property_test.go:563: real conflict withdraws the owner: 5 of 20 sequences failed; first failures:
+        seed 20261217 (verified binding): after step 25: newest check #7 saw B, but owner A still shows ready (non-owner path)
+          trace:
+            start kind=environment binding=verified
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #2 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            switch terminal: conversation now on 00005002 in r3-terminal-3
+            reconnect: conversation now on 00005003 in r3-terminal-3
+            reconnect: conversation now on 00005004 in r3-terminal-3
+            check #3 on 00005004 (hint A stamp 1) ends without a probe: confirmed without probe
+            login B (stamp 2, owner 00005004)
+            check #4 starts on 00005004 (hint B stamp 2, owner path, probe reads at release)
+            lock workbench
+            check #4 canceled by lock
+            check #5 on 00005004 (hint B stamp 2) ends without a probe: no probe
+            reconnect: conversation now on 00005005 in r3-terminal-3
+            check #6 starts on 00005005 (hint B stamp 2, non-owner path, probe reads at start)
+            unlock workbench
+            reconnect: conversation now on 00005006 in r3-terminal-3
+            check #7 starts on 00005006 (hint B stamp 2, non-owner path, probe reads at start)
+            release check #6 from 00005005: probe returns B
+            release check #7 from 00005006: probe returns B
+              -> check #7 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            lock workbench
+            login B (stamp 3, owner 00005006)
+            unlock workbench
+            settle: session already stopped
+        seed 20261221 (verified binding): after step 24: newest check #5 saw B, but owner A still shows ready (non-owner path)
+          trace:
+            start kind=environment binding=verified
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            login A (stamp 2, owner 00005001)
+            reconnect: conversation now on 00005002 in r3-terminal-1
+            lock workbench
+            reconnect: conversation now on 00005003 in r3-terminal-1
+            check #2 on 00005003 (hint A stamp 2) ends without a probe: confirmed without probe
+            login B (stamp 3, owner 00005003)
+            reconnect: conversation now on 00005004 in r3-terminal-1
+            unlock workbench
+            login B (stamp 4, owner 00005004)
+            check #3 starts on 00005004 (hint B stamp 4, owner path, probe reads at release)
+            login A (stamp 5, owner 00005004)
+            reconnect: conversation now on 00005005 in r3-terminal-1
+            check #4 on 00005005 (hint A stamp 5) ends without a probe: confirmed without probe
+            release check #3 from 00005004: probe returns A
+            reconnect: conversation now on 00005006 in r3-terminal-1
+            switch terminal: conversation now on 00005007 in r3-terminal-8
+            switch terminal: conversation now on 00005008 in r3-terminal-9
+            login B (stamp 6, owner 00005008)
+            switch terminal: conversation now on 00005009 in r3-terminal-10
+            settle check #5 on 00005009 (hint B): settle probe B
+              -> check #5 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+        seed 20261226 (verified binding): after step 15: newest check #1 saw B, but owner A still shows ready (non-owner path)
+          trace:
+            start kind=environment binding=verified
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            login B (stamp 2, owner 22222222)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            check #1 starts on 00005001 (hint B stamp 2, non-owner path, probe reads at release)
+            release check #1 from 00005001: probe returns B
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login A (stamp 3, owner 00005001)
+            login B (stamp 4, owner 00005001)
+            login B (stamp 5, owner 00005001)
+            login A (stamp 6, owner 00005001)
+            login B (stamp 7, owner 00005001)
+            login A (stamp 8, owner 00005001)
+            login A (stamp 9, owner 00005001)
+            login B (stamp 10, owner 00005001)
+            settle: session already stopped
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261216
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261217
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261218
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261219
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261220
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261221
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261222
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261223
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261224
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261225
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261226
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261227
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261228
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261229
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261230
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261231
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261232
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261233
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261234
+=== RUN   TestR3PropertyRealConflictWithdrawsOwner/main/20261235
+=== NAME  TestR3PropertyRealConflictWithdrawsOwner/main
+    r3_stale_login_property_test.go:561: real conflict withdraws the owner / main: 5 of 20 sequences violated the property (seeds 20261216..20261235, 392 steps in total)
+    r3_stale_login_property_test.go:563: real conflict withdraws the owner: 5 of 20 sequences failed; first failures:
+        seed 20261217 (verified binding): after step 25: newest check #7 saw B, but owner A still shows ready (non-owner path)
+          trace:
+            start kind=main binding=verified
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #2 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            switch terminal: conversation now on 00005002 in r3-terminal-3
+            reconnect: conversation now on 00005003 in r3-terminal-3
+            reconnect: conversation now on 00005004 in r3-terminal-3
+            check #3 on 00005004 (hint A stamp 1) ends without a probe: confirmed without probe
+            login B (stamp 2, owner 00005004)
+            check #4 starts on 00005004 (hint B stamp 2, owner path, probe reads at release)
+            lock workbench
+            check #4 canceled by lock
+            check #5 on 00005004 (hint B stamp 2) ends without a probe: no probe
+            reconnect: conversation now on 00005005 in r3-terminal-3
+            check #6 starts on 00005005 (hint B stamp 2, non-owner path, probe reads at start)
+            unlock workbench
+            reconnect: conversation now on 00005006 in r3-terminal-3
+            check #7 starts on 00005006 (hint B stamp 2, non-owner path, probe reads at start)
+            release check #6 from 00005005: probe returns B
+            release check #7 from 00005006: probe returns B
+              -> check #7 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            lock workbench
+            login B (stamp 3, owner 00005006)
+            unlock workbench
+            settle: session already stopped
+        seed 20261221 (verified binding): after step 24: newest check #5 saw B, but owner A still shows ready (non-owner path)
+          trace:
+            start kind=main binding=verified
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            login A (stamp 2, owner 00005001)
+            reconnect: conversation now on 00005002 in r3-terminal-1
+            lock workbench
+            reconnect: conversation now on 00005003 in r3-terminal-1
+            check #2 on 00005003 (hint A stamp 2) ends without a probe: confirmed without probe
+            login B (stamp 3, owner 00005003)
+            reconnect: conversation now on 00005004 in r3-terminal-1
+            unlock workbench
+            login B (stamp 4, owner 00005004)
+            check #3 starts on 00005004 (hint B stamp 4, owner path, probe reads at release)
+            login A (stamp 5, owner 00005004)
+            reconnect: conversation now on 00005005 in r3-terminal-1
+            check #4 on 00005005 (hint A stamp 5) ends without a probe: confirmed without probe
+            release check #3 from 00005004: probe returns A
+            reconnect: conversation now on 00005006 in r3-terminal-1
+            switch terminal: conversation now on 00005007 in r3-terminal-8
+            switch terminal: conversation now on 00005008 in r3-terminal-9
+            login B (stamp 6, owner 00005008)
+            switch terminal: conversation now on 00005009 in r3-terminal-10
+            settle check #5 on 00005009 (hint B): settle probe B
+              -> check #5 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+        seed 20261226 (verified binding): after step 15: newest check #1 saw B, but owner A still shows ready (non-owner path)
+          trace:
+            start kind=main binding=verified
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            login B (stamp 2, owner 22222222)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            check #1 starts on 00005001 (hint B stamp 2, non-owner path, probe reads at release)
+            release check #1 from 00005001: probe returns B
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login A (stamp 3, owner 00005001)
+            login B (stamp 4, owner 00005001)
+            login B (stamp 5, owner 00005001)
+            login A (stamp 6, owner 00005001)
+            login B (stamp 7, owner 00005001)
+            login A (stamp 8, owner 00005001)
+            login A (stamp 9, owner 00005001)
+            login B (stamp 10, owner 00005001)
+            settle: session already stopped
+--- FAIL: TestR3PropertyRealConflictWithdrawsOwner (2.12s)
+    --- FAIL: TestR3PropertyRealConflictWithdrawsOwner/environment (1.11s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261216 (0.03s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261217 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261218 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261219 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261220 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261221 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261222 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261223 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261224 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261225 (0.07s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261226 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261227 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261228 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261229 (0.07s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261230 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261231 (0.07s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261232 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261233 (0.07s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261234 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/environment/20261235 (0.09s)
+    --- FAIL: TestR3PropertyRealConflictWithdrawsOwner/main (1.01s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261216 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261217 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261218 (0.08s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261219 (0.03s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261220 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261221 (0.07s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261222 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261223 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261224 (0.07s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261225 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261226 (0.03s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261227 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261228 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261229 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261230 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261231 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261232 (0.04s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261233 (0.05s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261234 (0.06s)
+        --- PASS: TestR3PropertyRealConflictWithdrawsOwner/main/20261235 (0.04s)
+=== RUN   TestR3ReconnectAfterOwnLogin
+=== RUN   TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/no-reconnect
+    r3_stale_login_reconnect_test.go:88: kind=environment binding=unverified login=A reconnect=false owner="old" -> closed=false notice="" binding now="A" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=environment binding=unverified login=A reconnect=true owner="old" -> closed=true notice="这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。" binding now="" status=ready probes=1
+    r3_stale_login_reconnect_test.go:102: the terminal's own login of A stopped the session: "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。"
+    r3_stale_login_reconnect_test.go:105: the terminal's own login of A did not complete the binding: subject ""
+=== RUN   TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/tick-then-reconnect-then-rewrite
+    r3_stale_login_reconnect_test.go:72: tick on the old connection: closed=false binding="A"
+    r3_stale_login_reconnect_test.go:88: kind=environment binding=unverified login=A reconnect=true owner="old" -> closed=false notice="" binding now="A" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/reconnect-before-tick/owner-expired
+    r3_stale_login_reconnect_test.go:88: kind=environment binding=unverified login=A reconnect=true owner="" -> closed=false notice="" binding now="A" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/environment/verified/own-login/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=environment binding=verified login=A reconnect=true owner="old" -> closed=false notice="" binding now="A" status=ready probes=0
+=== RUN   TestR3ReconnectAfterOwnLogin/environment/unverified/conflict-B/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=environment binding=unverified login=B reconnect=true owner="old" -> closed=true notice="这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。" binding now="" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/environment/verified/conflict-B/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=environment binding=verified login=B reconnect=true owner="old" -> closed=true notice="这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。" binding now="A" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/main/unverified/own-login/no-reconnect
+    r3_stale_login_reconnect_test.go:88: kind=main binding=unverified login=A reconnect=false owner="old" -> closed=false notice="" binding now="A" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/main/unverified/own-login/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=main binding=unverified login=A reconnect=true owner="old" -> closed=true notice="这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。" binding now="" status=ready probes=1
+    r3_stale_login_reconnect_test.go:102: the terminal's own login of A stopped the session: "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。"
+    r3_stale_login_reconnect_test.go:105: the terminal's own login of A did not complete the binding: subject ""
+=== RUN   TestR3ReconnectAfterOwnLogin/main/unverified/own-login/tick-then-reconnect-then-rewrite
+    r3_stale_login_reconnect_test.go:72: tick on the old connection: closed=false binding="A"
+    r3_stale_login_reconnect_test.go:88: kind=main binding=unverified login=A reconnect=true owner="old" -> closed=false notice="" binding now="A" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/main/unverified/own-login/reconnect-before-tick/owner-expired
+    r3_stale_login_reconnect_test.go:88: kind=main binding=unverified login=A reconnect=true owner="" -> closed=false notice="" binding now="A" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/main/verified/own-login/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=main binding=verified login=A reconnect=true owner="old" -> closed=false notice="" binding now="A" status=ready probes=0
+=== RUN   TestR3ReconnectAfterOwnLogin/main/unverified/conflict-B/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=main binding=unverified login=B reconnect=true owner="old" -> closed=true notice="这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。" binding now="" status=ready probes=1
+=== RUN   TestR3ReconnectAfterOwnLogin/main/verified/conflict-B/reconnect-before-tick
+    r3_stale_login_reconnect_test.go:88: kind=main binding=verified login=B reconnect=true owner="old" -> closed=true notice="这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。" binding now="A" status=ready probes=1
+--- FAIL: TestR3ReconnectAfterOwnLogin (0.69s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/no-reconnect (0.07s)
+    --- FAIL: TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/reconnect-before-tick (0.06s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/tick-then-reconnect-then-rewrite (0.05s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/environment/unverified/own-login/reconnect-before-tick/owner-expired (0.07s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/environment/verified/own-login/reconnect-before-tick (0.04s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/environment/unverified/conflict-B/reconnect-before-tick (0.04s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/environment/verified/conflict-B/reconnect-before-tick (0.05s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/main/unverified/own-login/no-reconnect (0.04s)
+    --- FAIL: TestR3ReconnectAfterOwnLogin/main/unverified/own-login/reconnect-before-tick (0.04s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/main/unverified/own-login/tick-then-reconnect-then-rewrite (0.05s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/main/unverified/own-login/reconnect-before-tick/owner-expired (0.04s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/main/verified/own-login/reconnect-before-tick (0.05s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/main/unverified/conflict-B/reconnect-before-tick (0.03s)
+    --- PASS: TestR3ReconnectAfterOwnLogin/main/verified/conflict-B/reconnect-before-tick (0.04s)
+=== RUN   TestR3SeedReplay
+=== RUN   TestR3SeedReplay/20261662/original/environment
+    r3_stale_login_seeds_test.go:390: newest observation wins (a newer check confirmed A; an older check that returned B later marks A as changed): after step 21: check #1 (started step 4 on 00005001) returned B at step 14, after newer check #2 (started step 9) saw A; owner A now shows "changed"
+    r3_stale_login_seeds_test.go:392: seed 20261662, original order, environment kind, unverified binding
+          trace:
+            start kind=environment binding=unverified (fixed order)
+            check #0 starts on 22222222 (hint A stamp 1, owner path, probe reads at start)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            login B (stamp 2, owner 00005001)
+            check #1 starts on 00005001 (hint B stamp 2, owner path, probe reads at release)
+            login B (stamp 3, owner 00005001)
+            login A (stamp 4, owner 00005001)
+            reconnect: conversation now on 00005002 in r3-terminal-1
+            release check #0 from 22222222: probe returns A
+            check #2 starts on 00005002 (hint A stamp 4, non-owner path, probe reads at start)
+            release check #2 from 00005002: probe returns A
+              -> check #2 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login B (stamp 5, owner 00005002)
+            release check #1 from 00005001: probe returns B
+            login B (stamp 6, owner 00005002)
+            login B (stamp 7, owner 00005002)
+            login A (stamp 8, owner 00005002)
+            login A (stamp 9, owner 00005002)
+            login A (stamp 10, owner 00005002)
+            login A (stamp 11, owner 00005002)
+            login A (stamp 12, owner 00005002)
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c0 on 22222222: started step 1 (login A, owner path), probe read A at start; returned step 8 (login A then)",
+            "c1 on 00005001: started step 4 (login B, owner path), probe read B on return at step 12 (login B then)",
+            "c2 on 00005002: started step 9 (login A, non-owner path), probe read A at start; returned step 10 (login A then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity none)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: no expected identity; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261662/original/main
+    r3_stale_login_seeds_test.go:390: newest observation wins (a newer check confirmed A; an older check that returned B later marks A as changed): after step 21: check #1 (started step 4 on 00005001) returned B at step 14, after newer check #2 (started step 9) saw A; owner A now shows "changed"
+    r3_stale_login_seeds_test.go:392: seed 20261662, original order, main kind, unverified binding
+          trace:
+            start kind=main binding=unverified (fixed order)
+            check #0 starts on 22222222 (hint A stamp 1, owner path, probe reads at start)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            login B (stamp 2, owner 00005001)
+            check #1 starts on 00005001 (hint B stamp 2, owner path, probe reads at release)
+            login B (stamp 3, owner 00005001)
+            login A (stamp 4, owner 00005001)
+            reconnect: conversation now on 00005002 in r3-terminal-1
+            release check #0 from 22222222: probe returns A
+            check #2 starts on 00005002 (hint A stamp 4, non-owner path, probe reads at start)
+            release check #2 from 00005002: probe returns A
+              -> check #2 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login B (stamp 5, owner 00005002)
+            release check #1 from 00005001: probe returns B
+            login B (stamp 6, owner 00005002)
+            login B (stamp 7, owner 00005002)
+            login A (stamp 8, owner 00005002)
+            login A (stamp 9, owner 00005002)
+            login A (stamp 10, owner 00005002)
+            login A (stamp 11, owner 00005002)
+            login A (stamp 12, owner 00005002)
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c0 on 22222222: started step 1 (login A, owner path), probe read A at start; returned step 8 (login A then)",
+            "c1 on 00005001: started step 4 (login B, owner path), probe read B on return at step 12 (login B then)",
+            "c2 on 00005002: started step 9 (login A, non-owner path), probe read A at start; returned step 10 (login A then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity none)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: no expected identity; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261662/shortest/environment
+    r3_stale_login_seeds_test.go:390: newest observation wins (a newer check confirmed A; an older check that returned B later marks A as changed): after step 9: check #0 (started step 1 on 22222222) returned B at step 8, after newer check #1 (started step 3) saw A; owner A now shows "changed"
+    r3_stale_login_seeds_test.go:392: seed 20261662, shortest order, environment kind, unverified binding
+          trace:
+            start kind=environment binding=unverified (fixed order)
+            check #0 starts on 22222222 (hint A stamp 1, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            check #1 starts on 00005001 (hint A stamp 1, non-owner path, probe reads at start)
+            release check #1 from 00005001: probe returns A
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login B (stamp 2, owner 00005001)
+            release check #0 from 22222222: probe returns B
+            login A (stamp 3, owner 00005001)
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c1 on 22222222: started step 1 (login A, owner path), probe read B on return at step 6 (login B then)",
+            "c2 on 00005001: started step 3 (login A, non-owner path), probe read A at start; returned step 4 (login A then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity none)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: no expected identity; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261662/shortest/main
+    r3_stale_login_seeds_test.go:390: newest observation wins (a newer check confirmed A; an older check that returned B later marks A as changed): after step 9: check #0 (started step 1 on 22222222) returned B at step 8, after newer check #1 (started step 3) saw A; owner A now shows "changed"
+    r3_stale_login_seeds_test.go:392: seed 20261662, shortest order, main kind, unverified binding
+          trace:
+            start kind=main binding=unverified (fixed order)
+            check #0 starts on 22222222 (hint A stamp 1, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            check #1 starts on 00005001 (hint A stamp 1, non-owner path, probe reads at start)
+            release check #1 from 00005001: probe returns A
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login B (stamp 2, owner 00005001)
+            release check #0 from 22222222: probe returns B
+            login A (stamp 3, owner 00005001)
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c1 on 22222222: started step 1 (login A, owner path), probe read B on return at step 6 (login B then)",
+            "c2 on 00005001: started step 3 (login A, non-owner path), probe read A at start; returned step 4 (login A then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity none)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: no expected identity; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261217/original/environment
+    r3_stale_login_seeds_test.go:390: real conflict withdraws the owner (the newest check saw B, yet A still shows ready and can be handed new work): after step 25: newest check #7 saw B, but owner A still shows ready (non-owner path)
+    r3_stale_login_seeds_test.go:392: seed 20261217, original order, environment kind, verified binding
+          trace:
+            start kind=environment binding=verified (fixed order)
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #2 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            switch terminal: conversation now on 00005002 in r3-terminal-3
+            reconnect: conversation now on 00005003 in r3-terminal-3
+            reconnect: conversation now on 00005004 in r3-terminal-3
+            check #3 on 00005004 (hint A stamp 1) ends without a probe: confirmed without probe
+            login B (stamp 2, owner 00005004)
+            check #4 starts on 00005004 (hint B stamp 2, owner path, probe reads at release)
+            lock workbench
+            check #4 canceled by lock
+            check #5 on 00005004 (hint B stamp 2) ends without a probe: no probe
+            reconnect: conversation now on 00005005 in r3-terminal-3
+            check #6 starts on 00005005 (hint B stamp 2, non-owner path, probe reads at start)
+            unlock workbench
+            reconnect: conversation now on 00005006 in r3-terminal-3
+            check #7 starts on 00005006 (hint B stamp 2, non-owner path, probe reads at start)
+            release check #6 from 00005005: probe returns B
+            release check #7 from 00005006: probe returns B
+              -> check #7 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            lock workbench
+            login B (stamp 3, owner 00005006)
+            unlock workbench
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "ready",
+            "owner_selectable": "yes",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c0 on 22222222: started step 1 (login A, owner path), probe read A at start; returned step 1 (login A then)",
+            "c1 on 22222222: started step 2 (login A, owner path), probe read A on return at step 2 (login A then)",
+            "c2 on 22222222: started step 3 (login A, owner path), probe read A on return at step 3 (login A then)",
+            "c3 on 00005004: started step 8 (login A, non-owner path), probe read A on return at step 8 (login A then)",
+            "c4 on 00005004: started step 10 (login B, owner path), canceled by lock",
+            "c5 on 00005004: started step 12 (login B, owner path), no probe",
+            "c6 on 00005005: started step 14 (login B, non-owner path), probe read B at start; returned step 18 (login B then)",
+            "c7 on 00005006: started step 17 (login B, non-owner path), probe read B at start; returned step 19 (login B then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-3: A, stopped",
+              "r3-terminal-1: A, open"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "A (expected identity A)",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit refuses: login directory holds B, expected A"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261217/original/main
+    r3_stale_login_seeds_test.go:390: real conflict withdraws the owner (the newest check saw B, yet A still shows ready and can be handed new work): after step 25: newest check #7 saw B, but owner A still shows ready (non-owner path)
+    r3_stale_login_seeds_test.go:392: seed 20261217, original order, main kind, verified binding
+          trace:
+            start kind=main binding=verified (fixed order)
+            check #0 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #2 on 22222222 (hint A stamp 1) ends without a probe: confirmed without probe
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            switch terminal: conversation now on 00005002 in r3-terminal-3
+            reconnect: conversation now on 00005003 in r3-terminal-3
+            reconnect: conversation now on 00005004 in r3-terminal-3
+            check #3 on 00005004 (hint A stamp 1) ends without a probe: confirmed without probe
+            login B (stamp 2, owner 00005004)
+            check #4 starts on 00005004 (hint B stamp 2, owner path, probe reads at release)
+            lock workbench
+            check #4 canceled by lock
+            check #5 on 00005004 (hint B stamp 2) ends without a probe: no probe
+            reconnect: conversation now on 00005005 in r3-terminal-3
+            check #6 starts on 00005005 (hint B stamp 2, non-owner path, probe reads at start)
+            unlock workbench
+            reconnect: conversation now on 00005006 in r3-terminal-3
+            check #7 starts on 00005006 (hint B stamp 2, non-owner path, probe reads at start)
+            release check #6 from 00005005: probe returns B
+            release check #7 from 00005006: probe returns B
+              -> check #7 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            lock workbench
+            login B (stamp 3, owner 00005006)
+            unlock workbench
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "ready",
+            "owner_selectable": "yes",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c0 on 22222222: started step 1 (login A, owner path), probe read A at start; returned step 1 (login A then)",
+            "c1 on 22222222: started step 2 (login A, owner path), probe read A on return at step 2 (login A then)",
+            "c2 on 22222222: started step 3 (login A, owner path), probe read A on return at step 3 (login A then)",
+            "c3 on 00005004: started step 8 (login A, non-owner path), probe read A on return at step 8 (login A then)",
+            "c4 on 00005004: started step 10 (login B, owner path), canceled by lock",
+            "c5 on 00005004: started step 12 (login B, owner path), no probe",
+            "c6 on 00005005: started step 14 (login B, non-owner path), probe read B at start; returned step 18 (login B then)",
+            "c7 on 00005006: started step 17 (login B, non-owner path), probe read B at start; returned step 19 (login B then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-3: A, stopped",
+              "r3-terminal-1: A, open"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "A (expected identity A)",
+            "auto": "A (expected identity A)",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit refuses: login directory holds B, expected A"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261217/shortest/environment
+    r3_stale_login_seeds_test.go:390: real conflict withdraws the owner (the newest check saw B, yet A still shows ready and can be handed new work): after step 4: newest check #0 saw B, but owner A still shows ready (non-owner path)
+    r3_stale_login_seeds_test.go:392: seed 20261217, shortest order, environment kind, verified binding
+          trace:
+            start kind=environment binding=verified (fixed order)
+            login B (stamp 2, owner 22222222)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            settle check #0 on 00005001 (hint B): settle probe B
+              -> check #0 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "ready",
+            "owner_selectable": "yes",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "settle on 00005001: started step 3 (login B, non-owner path), settle probe B, stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "A (expected identity A)",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit refuses: login directory holds B, expected A"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261217/shortest/main
+    r3_stale_login_seeds_test.go:390: real conflict withdraws the owner (the newest check saw B, yet A still shows ready and can be handed new work): after step 4: newest check #0 saw B, but owner A still shows ready (non-owner path)
+    r3_stale_login_seeds_test.go:392: seed 20261217, shortest order, main kind, verified binding
+          trace:
+            start kind=main binding=verified (fixed order)
+            login B (stamp 2, owner 22222222)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            settle check #0 on 00005001 (hint B): settle probe B
+              -> check #0 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "ready",
+            "owner_selectable": "yes",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "settle on 00005001: started step 3 (login B, non-owner path), settle probe B, stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "A (expected identity A)",
+            "auto": "A (expected identity A)",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit refuses: login directory holds B, expected A"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261300/original/environment
+    r3_stale_login_seeds_test.go:390: owner usable again after the newest check saw A (the profile is back on A and the newest check confirmed A, yet A stays changed and cannot start new work): after step 25: newest check #10 saw A (settle confirmed without probe), but owner A shows "changed" and new work cannot start on it
+    r3_stale_login_seeds_test.go:392: seed 20261300, original order, environment kind, verified binding
+          trace:
+            start kind=environment binding=verified (fixed order)
+            switch terminal: conversation now on 00005001 in r3-terminal-2
+            check #0 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #2 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #3 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #4 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #5 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            login A (stamp 2, owner 00005001)
+            check #6 on 00005001 (hint A stamp 2) ends without a probe: confirmed without probe
+            lock workbench
+            login A (stamp 3, owner 00005001)
+            login B (stamp 4, owner 00005001)
+            unlock workbench
+            check #7 starts on 00005001 (hint B stamp 4, owner path, probe reads at release)
+            switch terminal: conversation now on 00005002 in r3-terminal-3
+            reconnect: conversation now on 00005003 in r3-terminal-3
+            release check #7 from 00005001: probe returns B
+            check #8 starts on 00005003 (hint B stamp 4, non-owner path, probe reads at release)
+            reconnect: conversation now on 00005004 in r3-terminal-3
+            login A (stamp 5, owner 00005004)
+            check #9 on 00005004 (hint A stamp 5) ends without a probe: confirmed without probe
+            release check #8 from 00005003: probe returns A
+            lock workbench
+            unlock workbench
+            settle check #10 on 00005004 (hint A): settle confirmed without probe
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "open",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c0 on 00005001: started step 2 (login A, non-owner path), probe read A on return at step 2 (login A then)",
+            "c1 on 00005001: started step 3 (login A, non-owner path), probe read A on return at step 3 (login A then)",
+            "c2 on 00005001: started step 4 (login A, non-owner path), probe read A at start; returned step 4 (login A then)",
+            "c3 on 00005001: started step 5 (login A, non-owner path), probe read A on return at step 5 (login A then)",
+            "c4 on 00005001: started step 6 (login A, non-owner path), probe read A at start; returned step 6 (login A then)",
+            "c5 on 00005001: started step 7 (login A, non-owner path), probe read A on return at step 7 (login A then)",
+            "c6 on 00005001: started step 9 (login A, owner path), probe read A at start; returned step 9 (login A then)",
+            "c7 on 00005001: started step 14 (login B, owner path), probe read B on return at step 17 (login B then)",
+            "c8 on 00005003: started step 18 (login B, non-owner path), probe read A on return at step 22 (login A then)",
+            "c9 on 00005004: started step 21 (login A, owner path), probe read A on return at step 21 (login A then)",
+            "settle on 00005004: started step 25 (login A, owner path), settle confirmed without probe"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-3: A, open",
+              "r3-terminal-1: A, open",
+              "r3-terminal-2: A, open"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen starts as A; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261300/original/main
+    r3_stale_login_seeds_test.go:390: owner usable again after the newest check saw A (the profile is back on A and the newest check confirmed A, yet A stays changed and cannot start new work): after step 25: newest check #10 saw A (settle confirmed without probe), but owner A shows "changed" and new work cannot start on it
+    r3_stale_login_seeds_test.go:392: seed 20261300, original order, main kind, verified binding
+          trace:
+            start kind=main binding=verified (fixed order)
+            switch terminal: conversation now on 00005001 in r3-terminal-2
+            check #0 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #1 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #2 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #3 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #4 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            check #5 on 00005001 (hint A stamp 1) ends without a probe: confirmed without probe
+            login A (stamp 2, owner 00005001)
+            check #6 on 00005001 (hint A stamp 2) ends without a probe: confirmed without probe
+            lock workbench
+            login A (stamp 3, owner 00005001)
+            login B (stamp 4, owner 00005001)
+            unlock workbench
+            check #7 starts on 00005001 (hint B stamp 4, owner path, probe reads at release)
+            switch terminal: conversation now on 00005002 in r3-terminal-3
+            reconnect: conversation now on 00005003 in r3-terminal-3
+            release check #7 from 00005001: probe returns B
+            check #8 starts on 00005003 (hint B stamp 4, non-owner path, probe reads at release)
+            reconnect: conversation now on 00005004 in r3-terminal-3
+            login A (stamp 5, owner 00005004)
+            check #9 on 00005004 (hint A stamp 5) ends without a probe: confirmed without probe
+            release check #8 from 00005003: probe returns A
+            lock workbench
+            unlock workbench
+            settle check #10 on 00005004 (hint A): settle confirmed without probe
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "open",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c0 on 00005001: started step 2 (login A, non-owner path), probe read A on return at step 2 (login A then)",
+            "c1 on 00005001: started step 3 (login A, non-owner path), probe read A on return at step 3 (login A then)",
+            "c2 on 00005001: started step 4 (login A, non-owner path), probe read A at start; returned step 4 (login A then)",
+            "c3 on 00005001: started step 5 (login A, non-owner path), probe read A on return at step 5 (login A then)",
+            "c4 on 00005001: started step 6 (login A, non-owner path), probe read A at start; returned step 6 (login A then)",
+            "c5 on 00005001: started step 7 (login A, non-owner path), probe read A on return at step 7 (login A then)",
+            "c6 on 00005001: started step 9 (login A, owner path), probe read A at start; returned step 9 (login A then)",
+            "c7 on 00005001: started step 14 (login B, owner path), probe read B on return at step 17 (login B then)",
+            "c8 on 00005003: started step 18 (login B, non-owner path), probe read A on return at step 22 (login A then)",
+            "c9 on 00005004: started step 21 (login A, owner path), probe read A on return at step 21 (login A then)",
+            "settle on 00005004: started step 25 (login A, owner path), settle confirmed without probe"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-3: A, open",
+              "r3-terminal-1: A, open",
+              "r3-terminal-2: A, open"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen starts as A; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261300/shortest/environment
+    r3_stale_login_seeds_test.go:390: owner usable again after the newest check saw A (the profile is back on A and the newest check confirmed A, yet A stays changed and cannot start new work): after step 8: newest check #1 saw A (settle confirmed without probe), but owner A shows "changed" and new work cannot start on it
+    r3_stale_login_seeds_test.go:392: seed 20261300, shortest order, environment kind, verified binding
+          trace:
+            start kind=environment binding=verified (fixed order)
+            lock workbench
+            login B (stamp 2, owner 22222222)
+            unlock workbench
+            check #0 starts on 22222222 (hint B stamp 2, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            release check #0 from 22222222: probe returns B
+            login A (stamp 3, owner 00005001)
+            settle check #1 on 00005001 (hint A): settle confirmed without probe
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "open",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c7 on 22222222: started step 4 (login B, owner path), probe read B on return at step 6 (login B then)",
+            "settle on 00005001: started step 8 (login A, owner path), settle confirmed without probe"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-1: A, open"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen starts as A; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplay/20261300/shortest/main
+    r3_stale_login_seeds_test.go:390: owner usable again after the newest check saw A (the profile is back on A and the newest check confirmed A, yet A stays changed and cannot start new work): after step 8: newest check #1 saw A (settle confirmed without probe), but owner A shows "changed" and new work cannot start on it
+    r3_stale_login_seeds_test.go:392: seed 20261300, shortest order, main kind, verified binding
+          trace:
+            start kind=main binding=verified (fixed order)
+            lock workbench
+            login B (stamp 2, owner 22222222)
+            unlock workbench
+            check #0 starts on 22222222 (hint B stamp 2, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            release check #0 from 22222222: probe returns B
+            login A (stamp 3, owner 00005001)
+            settle check #1 on 00005001 (hint A): settle confirmed without probe
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "open",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c7 on 22222222: started step 4 (login B, owner path), probe read B on return at step 6 (login B then)",
+            "settle on 00005001: started step 8 (login A, owner path), settle confirmed without probe"
+          ],
+          "task": {
+            "login_directory": "A",
+            "terminals": [
+              "r3-terminal-1: A, open"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen starts as A; explicit not reached"
+          }
+        }
+--- FAIL: TestR3SeedReplay (0.63s)
+    --- FAIL: TestR3SeedReplay/20261662/original/environment (0.05s)
+    --- FAIL: TestR3SeedReplay/20261662/original/main (0.07s)
+    --- FAIL: TestR3SeedReplay/20261662/shortest/environment (0.06s)
+    --- FAIL: TestR3SeedReplay/20261662/shortest/main (0.04s)
+    --- FAIL: TestR3SeedReplay/20261217/original/environment (0.07s)
+    --- FAIL: TestR3SeedReplay/20261217/original/main (0.05s)
+    --- FAIL: TestR3SeedReplay/20261217/shortest/environment (0.05s)
+    --- FAIL: TestR3SeedReplay/20261217/shortest/main (0.03s)
+    --- FAIL: TestR3SeedReplay/20261300/original/environment (0.07s)
+    --- FAIL: TestR3SeedReplay/20261300/original/main (0.05s)
+    --- FAIL: TestR3SeedReplay/20261300/shortest/environment (0.05s)
+    --- FAIL: TestR3SeedReplay/20261300/shortest/main (0.04s)
+=== RUN   TestR3SeedReplayControl
+=== RUN   TestR3SeedReplayControl/20261662/environment
+    r3_stale_login_seeds_test.go:432: control for seed 20261662, environment kind, unverified binding
+          trace:
+            start kind=environment binding=unverified (fixed order)
+            check #0 starts on 22222222 (hint A stamp 1, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            check #1 starts on 00005001 (hint A stamp 1, non-owner path, probe reads at start)
+            release check #1 from 00005001: probe returns A
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login B (stamp 2, owner 00005001)
+            release check #0 from 22222222: probe returns B
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c1 on 22222222: started step 1 (login A, owner path), probe read B on return at step 6 (login B then)",
+            "c2 on 00005001: started step 3 (login A, non-owner path), probe read A at start; returned step 4 (login A then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity none)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: no expected identity; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplayControl/20261662/main
+    r3_stale_login_seeds_test.go:432: control for seed 20261662, main kind, unverified binding
+          trace:
+            start kind=main binding=unverified (fixed order)
+            check #0 starts on 22222222 (hint A stamp 1, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            check #1 starts on 00005001 (hint A stamp 1, non-owner path, probe reads at start)
+            release check #1 from 00005001: probe returns A
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+            login B (stamp 2, owner 00005001)
+            release check #0 from 22222222: probe returns B
+            settle: session already stopped
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c1 on 22222222: started step 1 (login A, owner path), probe read B on return at step 6 (login B then)",
+            "c2 on 00005001: started step 3 (login A, non-owner path), probe read A at start; returned step 4 (login A then), stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity none)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: no expected identity; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplayControl/20261217/environment
+    r3_stale_login_seeds_test.go:432: control for seed 20261217, environment kind, verified binding
+          trace:
+            start kind=environment binding=verified (fixed order)
+            login B (stamp 2, owner 22222222)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            settle check #0 on 00005001 (hint B): settle probe B
+              -> check #0 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "ready",
+            "owner_selectable": "yes",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "settle on 00005001: started step 3 (login B, non-owner path), settle probe B, stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "A (expected identity A)",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit refuses: login directory holds B, expected A"
+          }
+        }
+=== RUN   TestR3SeedReplayControl/20261217/main
+    r3_stale_login_seeds_test.go:432: control for seed 20261217, main kind, verified binding
+          trace:
+            start kind=main binding=verified (fixed order)
+            login B (stamp 2, owner 22222222)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            settle check #0 on 00005001 (hint B): settle probe B
+              -> check #0 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "ready",
+            "owner_selectable": "yes",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "settle on 00005001: started step 3 (login B, non-owner path), settle probe B, stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "A (expected identity A)",
+            "auto": "A (expected identity A)",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit refuses: login directory holds B, expected A"
+          }
+        }
+=== RUN   TestR3SeedReplayControl/20261300/environment
+    r3_stale_login_seeds_test.go:432: control for seed 20261300, environment kind, verified binding
+          trace:
+            start kind=environment binding=verified (fixed order)
+            lock workbench
+            login B (stamp 2, owner 22222222)
+            unlock workbench
+            check #0 starts on 22222222 (hint B stamp 2, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            release check #0 from 22222222: probe returns B
+            settle check #1 on 00005001 (hint B): settle probe B
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c7 on 22222222: started step 4 (login B, owner path), probe read B on return at step 6 (login B then)",
+            "settle on 00005001: started step 7 (login B, non-owner path), settle probe B, stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit not reached"
+          }
+        }
+=== RUN   TestR3SeedReplayControl/20261300/main
+    r3_stale_login_seeds_test.go:432: control for seed 20261300, main kind, verified binding
+          trace:
+            start kind=main binding=verified (fixed order)
+            lock workbench
+            login B (stamp 2, owner 22222222)
+            unlock workbench
+            check #0 starts on 22222222 (hint B stamp 2, owner path, probe reads at release)
+            reconnect: conversation now on 00005001 in r3-terminal-1
+            release check #0 from 22222222: probe returns B
+            settle check #1 on 00005001 (hint B): settle probe B
+              -> check #1 stopped the serving session (这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。)
+          records (simulated):
+        {
+          "ui": {
+            "owner_status": "changed",
+            "owner_selectable": "no: 所选 Claude 账号需要重新登录",
+            "serving": "stopped: 这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。",
+            "pending_login": false
+          },
+          "binding": {
+            "account": "A",
+            "subject": "A",
+            "accounts": [
+              "owner-a@example.invalid"
+            ],
+            "intruder_listed": false,
+            "pin_unchanged": true
+          },
+          "checks": [
+            "c7 on 22222222: started step 4 (login B, owner path), probe read B on return at step 6 (login B then)",
+            "settle on 00005001: started step 7 (login B, non-owner path), settle probe B, stopped the serving session"
+          ],
+          "task": {
+            "login_directory": "B",
+            "terminals": [
+              "r3-terminal-1: A, stopped"
+            ],
+            "reopen": "A (expected identity A)",
+            "explicit": "refused: 所选 Claude 账号需要重新登录",
+            "auto": "refused: 暂无可分配的 Claude 账号。请在账号面板检查登录、参与状态和额度重置时间",
+            "launcher": "reopen refuses: login directory holds B, expected A; explicit not reached"
+          }
+        }
+--- PASS: TestR3SeedReplayControl (0.25s)
+    --- PASS: TestR3SeedReplayControl/20261662/environment (0.05s)
+    --- PASS: TestR3SeedReplayControl/20261662/main (0.04s)
+    --- PASS: TestR3SeedReplayControl/20261217/environment (0.06s)
+    --- PASS: TestR3SeedReplayControl/20261217/main (0.02s)
+    --- PASS: TestR3SeedReplayControl/20261300/environment (0.05s)
+    --- PASS: TestR3SeedReplayControl/20261300/main (0.03s)
+=== RUN   TestR3SeedMinimize
+    r3_stale_login_seeds_test.go:445: tool: set HAVEN_R3_PR7_MINIMIZE=1 to recompute the shortest orders
+--- SKIP: TestR3SeedMinimize (0.00s)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	30.087s
+FAIL
+EXIT_A=1
+--- TEST: cross-module detectors + property (X runs=50) ---
+=== RUN   TestR3CrossModuleDetectors
+=== RUN   TestR3CrossModuleDetectors/clean_world_has_no_findings
+=== RUN   TestR3CrossModuleDetectors/other_environment's_account_in_the_list
+=== RUN   TestR3CrossModuleDetectors/other_environment's_account_written_into_the_file
+=== RUN   TestR3CrossModuleDetectors/pinned_owner_rewritten
+=== RUN   TestR3CrossModuleDetectors/task_bound_to_the_other_environment's_account
+=== RUN   TestR3CrossModuleDetectors/terminal_running_on_the_other_environment's_account
+=== RUN   TestR3CrossModuleDetectors/step_changes_the_other_environment
+=== RUN   TestR3CrossModuleDetectors/step_changes_the_other_environment's_terminal
+=== RUN   TestR3CrossModuleDetectors/foreign_login_left_running_after_a_fresh_check
+=== RUN   TestR3CrossModuleDetectors/own_login_from_this_terminal_stopped_after_reconnect
+--- PASS: TestR3CrossModuleDetectors (0.74s)
+    --- PASS: TestR3CrossModuleDetectors/clean_world_has_no_findings (0.07s)
+    --- PASS: TestR3CrossModuleDetectors/other_environment's_account_in_the_list (0.06s)
+    --- PASS: TestR3CrossModuleDetectors/other_environment's_account_written_into_the_file (0.07s)
+    --- PASS: TestR3CrossModuleDetectors/pinned_owner_rewritten (0.07s)
+    --- PASS: TestR3CrossModuleDetectors/task_bound_to_the_other_environment's_account (0.09s)
+    --- PASS: TestR3CrossModuleDetectors/terminal_running_on_the_other_environment's_account (0.07s)
+    --- PASS: TestR3CrossModuleDetectors/step_changes_the_other_environment (0.09s)
+    --- PASS: TestR3CrossModuleDetectors/step_changes_the_other_environment's_terminal (0.08s)
+    --- PASS: TestR3CrossModuleDetectors/foreign_login_left_running_after_a_fresh_check (0.07s)
+    --- PASS: TestR3CrossModuleDetectors/own_login_from_this_terminal_stopped_after_reconnect (0.08s)
+=== RUN   TestR3CrossModuleProperty
+=== RUN   TestR3CrossModuleProperty/20261800
+=== RUN   TestR3CrossModuleProperty/20261801
+=== RUN   TestR3CrossModuleProperty/20261802
+=== RUN   TestR3CrossModuleProperty/20261803
+=== RUN   TestR3CrossModuleProperty/20261804
+=== RUN   TestR3CrossModuleProperty/20261805
+=== RUN   TestR3CrossModuleProperty/20261806
+=== RUN   TestR3CrossModuleProperty/20261807
+=== RUN   TestR3CrossModuleProperty/20261808
+=== RUN   TestR3CrossModuleProperty/20261809
+=== RUN   TestR3CrossModuleProperty/20261810
+=== RUN   TestR3CrossModuleProperty/20261811
+=== RUN   TestR3CrossModuleProperty/20261812
+=== RUN   TestR3CrossModuleProperty/20261813
+=== RUN   TestR3CrossModuleProperty/20261814
+=== RUN   TestR3CrossModuleProperty/20261815
+=== RUN   TestR3CrossModuleProperty/20261816
+=== RUN   TestR3CrossModuleProperty/20261817
+=== RUN   TestR3CrossModuleProperty/20261818
+=== RUN   TestR3CrossModuleProperty/20261819
+=== RUN   TestR3CrossModuleProperty/20261820
+=== RUN   TestR3CrossModuleProperty/20261821
+=== RUN   TestR3CrossModuleProperty/20261822
+=== RUN   TestR3CrossModuleProperty/20261823
+=== RUN   TestR3CrossModuleProperty/20261824
+=== RUN   TestR3CrossModuleProperty/20261825
+=== RUN   TestR3CrossModuleProperty/20261826
+=== RUN   TestR3CrossModuleProperty/20261827
+=== RUN   TestR3CrossModuleProperty/20261828
+=== RUN   TestR3CrossModuleProperty/20261829
+=== RUN   TestR3CrossModuleProperty/20261830
+=== RUN   TestR3CrossModuleProperty/20261831
+=== RUN   TestR3CrossModuleProperty/20261832
+=== RUN   TestR3CrossModuleProperty/20261833
+=== RUN   TestR3CrossModuleProperty/20261834
+=== RUN   TestR3CrossModuleProperty/20261835
+=== RUN   TestR3CrossModuleProperty/20261836
+=== RUN   TestR3CrossModuleProperty/20261837
+=== RUN   TestR3CrossModuleProperty/20261838
+=== RUN   TestR3CrossModuleProperty/20261839
+=== RUN   TestR3CrossModuleProperty/20261840
+=== RUN   TestR3CrossModuleProperty/20261841
+=== RUN   TestR3CrossModuleProperty/20261842
+=== RUN   TestR3CrossModuleProperty/20261843
+=== RUN   TestR3CrossModuleProperty/20261844
+=== RUN   TestR3CrossModuleProperty/20261845
+=== RUN   TestR3CrossModuleProperty/20261846
+=== RUN   TestR3CrossModuleProperty/20261847
+=== RUN   TestR3CrossModuleProperty/20261848
+=== RUN   TestR3CrossModuleProperty/20261849
+=== NAME  TestR3CrossModuleProperty
+    r3_cross_module_property_test.go:1214: cross-module property: 50 seeds from 20261800, 40 steps each, version ""
+    r3_cross_module_property_test.go:1219: SUMMARY class=no-identity-launch seeds=1 first=[20261841] example=seed 20261841 step 27 env A: A 没有账号，登录目录是 C，新任务不带身份校验启动（默认登录检查：此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境）
+    r3_cross_module_property_test.go:1221: 新任务未校验身份就启动：1 个种子（例：seed 20261841 step 27 env A: A 没有账号，登录目录是 C，新任务不带身份校验启动（默认登录检查：此环境已绑定其他 Claude 身份，请在「独立账号环境」打开对应环境））
+    r3_cross_module_property_test.go:1219: SUMMARY class=stale-result seeds=1 first=[20261838] example=seed 20261838 step 41 env B: #7：B 已重新登录本人账号，旧检查返回后账号列表变为 "changed"
+    r3_cross_module_property_test.go:1221: 旧检查结果覆盖新状态：1 个种子（例：seed 20261838 step 41 env B: #7：B 已重新登录本人账号，旧检查返回后账号列表变为 "changed"）
+    r3_cross_module_property_test.go:1219: SUMMARY class=note seeds=1 first=[20261823] example=seed 20261823 step 6 env A: x-A-terminal-2 尚未确认账号，环境里另一处登录了本人账号后被保守停止（这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。）
+--- FAIL: TestR3CrossModuleProperty (7.26s)
+    --- PASS: TestR3CrossModuleProperty/20261800 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261801 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261802 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261803 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261804 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261805 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261806 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261807 (0.10s)
+    --- PASS: TestR3CrossModuleProperty/20261808 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261809 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261810 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261811 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261812 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261813 (0.13s)
+    --- PASS: TestR3CrossModuleProperty/20261814 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261815 (0.13s)
+    --- PASS: TestR3CrossModuleProperty/20261816 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261817 (0.11s)
+    --- PASS: TestR3CrossModuleProperty/20261818 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261819 (0.12s)
+    --- PASS: TestR3CrossModuleProperty/20261820 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261821 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261822 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261823 (0.15s)
+    --- PASS: TestR3CrossModuleProperty/20261824 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261825 (0.15s)
+    --- PASS: TestR3CrossModuleProperty/20261826 (0.15s)
+    --- PASS: TestR3CrossModuleProperty/20261827 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261828 (0.21s)
+    --- PASS: TestR3CrossModuleProperty/20261829 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261830 (0.18s)
+    --- PASS: TestR3CrossModuleProperty/20261831 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261832 (0.21s)
+    --- PASS: TestR3CrossModuleProperty/20261833 (0.23s)
+    --- PASS: TestR3CrossModuleProperty/20261834 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261835 (0.18s)
+    --- PASS: TestR3CrossModuleProperty/20261836 (0.15s)
+    --- PASS: TestR3CrossModuleProperty/20261837 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261838 (0.19s)
+    --- PASS: TestR3CrossModuleProperty/20261839 (0.17s)
+    --- PASS: TestR3CrossModuleProperty/20261840 (0.15s)
+    --- PASS: TestR3CrossModuleProperty/20261841 (0.16s)
+    --- PASS: TestR3CrossModuleProperty/20261842 (0.17s)
+    --- PASS: TestR3CrossModuleProperty/20261843 (0.13s)
+    --- PASS: TestR3CrossModuleProperty/20261844 (0.15s)
+    --- PASS: TestR3CrossModuleProperty/20261845 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261846 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261847 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261848 (0.14s)
+    --- PASS: TestR3CrossModuleProperty/20261849 (0.13s)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	8.028s
+FAIL
+EXIT_B=1
+--- TEST: guest launcher Python ---
+test_control_expected_identity_starts (__main__.StaleLoginLaunchTests.test_control_expected_identity_starts) ... ok
+test_hand_over_to_a_while_login_holds_b_is_refused (__main__.StaleLoginLaunchTests.test_hand_over_to_a_while_login_holds_b_is_refused) ... ok
+test_hand_over_without_expected_identity_is_refused (__main__.StaleLoginLaunchTests.test_hand_over_without_expected_identity_is_refused) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.111s
+
+OK
+EXIT_C=0
+END_UTC=2026-12-16T19:47:36Z
+ELAPSED_SEC=113

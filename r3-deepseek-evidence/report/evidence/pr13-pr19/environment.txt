@@ -1,0 +1,14 @@
+generated_local=2026-12-17T03:43:06+08:00
+generated_utc=2026-12-16T19:43:06Z
+uname=Linux <host> 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+os_release=Ubuntu 24.04.4 LTS 24.04
+git=git version 2.43.0
+node=v22.19.0
+node_path=<wsl-home>/node-v22.19.0-linux-x64/bin/node
+go=go version go1.26.10 linux/amd64
+gcc=gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+wsl_distro=Ubuntu-24.04
+repo=<wsl-home>/r3/base
+worktree_pr13=<wsl-home>/r3/ag13head
+worktree_pr19=<wsl-home>/r3/ag19head
+evidence=<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-report/evidence/pr13-pr19

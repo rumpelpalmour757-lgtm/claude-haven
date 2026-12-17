@@ -1,0 +1,27 @@
+=== RUN   TestR3Q2RestoreWhileOtherDropsSwapped
+=== RUN   TestR3Q2RestoreWhileOtherDropsSwapped/A-restoring-B-drops
+    r3_restore_scenarios_test.go:141: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live":{"aaaaaaaaaaaaaaaaaaaaaaaa":4,"bbbbbbbbbbbbbbbbbbbbbbbb":5},"probe_count":2,"started":[{"n":1,"namespace":"A","node":"X"},{"n":2,"namespace":"B","node":"Y"},{"n":3,"namespace":"A","node":"X"},{"n":4,"namespace":"A","node":"X"},{"n":5,"namespace":"B","node":"Y"}],"test":"TestR3Q2RestoreWhileOtherDropsSwapped/A-restoring-B-drops"}
+=== RUN   TestR3Q2RestoreWhileOtherDropsSwapped/B-restoring-A-drops
+    r3_restore_scenarios_test.go:141: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live":{"aaaaaaaaaaaaaaaaaaaaaaaa":4,"bbbbbbbbbbbbbbbbbbbbbbbb":5},"probe_count":2,"started":[{"n":1,"namespace":"A","node":"X"},{"n":2,"namespace":"B","node":"Y"},{"n":3,"namespace":"B","node":"Y"},{"n":4,"namespace":"A","node":"X"},{"n":5,"namespace":"B","node":"Y"}],"test":"TestR3Q2RestoreWhileOtherDropsSwapped/B-restoring-A-drops"}
+--- PASS: TestR3Q2RestoreWhileOtherDropsSwapped (56.35s)
+    --- PASS: TestR3Q2RestoreWhileOtherDropsSwapped/A-restoring-B-drops (28.19s)
+    --- PASS: TestR3Q2RestoreWhileOtherDropsSwapped/B-restoring-A-drops (28.16s)
+=== RUN   TestR3Q2DuplicateRestoreRequestStartsOneRelay
+    r3_restore_scenarios_test.go:163: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live":{"aaaaaaaaaaaaaaaaaaaaaaaa":3,"bbbbbbbbbbbbbbbbbbbbbbbb":2},"probe_count":1,"started":[{"n":1,"namespace":"A","node":"X"},{"n":2,"namespace":"B","node":"Y"},{"n":3,"namespace":"A","node":"X"}],"test":"TestR3Q2DuplicateRestoreRequestStartsOneRelay"}
+--- PASS: TestR3Q2DuplicateRestoreRequestStartsOneRelay (1.19s)
+=== RUN   TestR3Q2StaleRequestDoesNotRestartStoppedTask
+=== RUN   TestR3Q2StaleRequestDoesNotRestartStoppedTask/start
+    r3_restore_scenarios_test.go:203: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live":{"bbbbbbbbbbbbbbbbbbbbbbbb":2},"probe_count":1,"started":[{"n":1,"namespace":"A","node":"X"},{"n":2,"namespace":"B","node":"Y"},{"n":3,"namespace":"A","node":"X"}],"test":"TestR3Q2StaleRequestDoesNotRestartStoppedTask/start"}
+=== RUN   TestR3Q2StaleRequestDoesNotRestartStoppedTask/middle
+    r3_restore_scenarios_test.go:203: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live":{"bbbbbbbbbbbbbbbbbbbbbbbb":2},"probe_count":1,"started":[{"n":1,"namespace":"A","node":"X"},{"n":2,"namespace":"B","node":"Y"},{"n":3,"namespace":"A","node":"X"}],"test":"TestR3Q2StaleRequestDoesNotRestartStoppedTask/middle"}
+=== RUN   TestR3Q2StaleRequestDoesNotRestartStoppedTask/end
+    r3_restore_scenarios_test.go:203: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live":{"bbbbbbbbbbbbbbbbbbbbbbbb":2},"probe_count":1,"started":[{"n":1,"namespace":"A","node":"X"},{"n":2,"namespace":"B","node":"Y"},{"n":3,"namespace":"A","node":"X"}],"test":"TestR3Q2StaleRequestDoesNotRestartStoppedTask/end"}
+--- PASS: TestR3Q2StaleRequestDoesNotRestartStoppedTask (82.17s)
+    --- PASS: TestR3Q2StaleRequestDoesNotRestartStoppedTask/start (27.20s)
+    --- PASS: TestR3Q2StaleRequestDoesNotRestartStoppedTask/middle (27.49s)
+    --- PASS: TestR3Q2StaleRequestDoesNotRestartStoppedTask/end (27.48s)
+=== RUN   TestR3Q2FirstFailsSecondSucceedsLateRequest
+    r3_restore_scenarios_test.go:229: R3RESULT {"environment":"simulated guest (fake ssh), no real VM, network or sleep","live":{"aaaaaaaaaaaaaaaaaaaaaaaa":5,"bbbbbbbbbbbbbbbbbbbbbbbb":2},"probe_count":3,"started":[{"n":1,"namespace":"A","node":"X"},{"n":2,"namespace":"B","node":"Y"},{"n":3,"namespace":"A","node":"X"},{"n":4,"namespace":"A","node":"X"},{"n":5,"namespace":"A","node":"X"}],"test":"TestR3Q2FirstFailsSecondSucceedsLateRequest"}
+--- PASS: TestR3Q2FirstFailsSecondSucceedsLateRequest (14.37s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	154.123s
