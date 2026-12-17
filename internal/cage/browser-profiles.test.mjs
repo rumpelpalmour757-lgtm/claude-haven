@@ -1879,3 +1879,26 @@ test("wave24: tab close during persist backoff does not leading-persist", async 
     await browser.shutdown().catch(() => {});
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("wave25: malformed optional cookie fields do not poison the saved jar", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave25-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    // One malformed cookie (expires/path/sameSite wrong types) must not be
+    // written verbatim: the next open would fail Storage.setCookies as a
+    // whole batch and brick the profile until rotate wipes the identity.
+    contextCookies.set(entry.browserContextId, [
+      { name: "good", value: "1", domain: "example.com", path: "/" },
+      { name: "bad", value: "2", domain: "example.com", path: 123, expires: "soon", sameSite: "Bogus", httpOnly: "yes" },
+    ]);
+    await assert.rejects(browser.close(PROFILE_A), /Cookie 保存失败/);
+    const jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.map((c) => c.name), ["good"], "poisoned jar overwrote the last good save");
+    assert.equal(JSON.stringify(jar).includes("Bogus"), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

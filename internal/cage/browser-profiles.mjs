@@ -38,16 +38,44 @@ function serializeCookies(cookies) {
         !cookieDomainPattern.test(cookie.domain)) {
       throw new Error("Storage.getCookies response malformed");
     }
+    // Optional fields are validated too: a malformed expires/path/sameSite
+    // written verbatim poisons the jar, and the next open's whole-batch
+    // Storage.setCookies is rejected, bricking the profile until rotate
+    // wipes the identity. Reject the save instead, keeping the last good
+    // jar (same fail-closed rule as the domain check above).
+    const bad =
+      (cookie.path !== undefined && typeof cookie.path !== "string") ||
+      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
+      ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
+        (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
+      ) ||
+      (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) ||
+      (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) ||
+      (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
+      (cookie.sourcePort !== undefined &&
+        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
+      (cookie.partitionKey !== undefined &&
+        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" ||
+          typeof cookie.partitionKey.topLevelSite !== "string" ||
+          (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
+            typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
+    if (bad) throw new Error("Storage.getCookies response malformed");
   }
   const droppedPartitioned = cookies.filter((cookie) => cookie.partitionKeyOpaque).length;
   const serialized = cookies
     .filter((cookie) => !cookie.partitionKeyOpaque)
     .map((cookie) => {
-      const { size, session, partitionKeyOpaque, ...params } = cookie;
-      if (session) delete params.expires;
-      if (!cookie.domain.startsWith(".")) {
+      // Whitelist CookieParam fields: unknown fields from a future or
+      // malformed reply are stripped, never persisted verbatim.
+      const params = { name: cookie.name, value: cookie.value };
+      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort", "partitionKey"]) {
+        if (cookie[field] !== undefined) params[field] = cookie[field];
+      }
+      if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
+      if (cookie.domain.startsWith(".")) {
+        params.domain = cookie.domain;
+      } else {
         params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
-        delete params.domain;
       }
       return params;
     });
