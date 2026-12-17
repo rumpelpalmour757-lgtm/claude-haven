@@ -1214,3 +1214,37 @@ test("wave2: destroyed tab cannot resurrect, replay session detaches, shutdown r
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("wave3: strict spec types, unknown tombstone, apply coalesce, poison cookie, queue cap", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults, liveTargets, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, route: 123 }, activate), /账号出口无效/);
+    await assert.rejects(() => browser.open({ id: PROFILE_A, startup_urls: "https://example.com/" }, activate), /启动页面无效/);
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const entry = browser.profiles.get(PROFILE_A);
+    // Unknown destroyed id gets tombstoned; late snapshot cannot adopt.
+    await browser.targetClosed("unknown-dead");
+    const ghost = browser.tab({ targetId: "unknown-dead", browserContextId: entry.browserContextId, type: "page" });
+    assert.equal(entry.targets.has("unknown-dead"), false);
+    assert.equal(ghost.profileId, undefined);
+    // Empty-context opener fallback must not adopt foreign tab.
+    const foreign = browser.tab({ targetId: "foreign-empty", browserContextId: "", openerId: opened.tab_id, type: "page" });
+    assert.equal(entry.targets.has("foreign-empty"), false);
+    assert.equal(foreign.profileId, undefined);
+    // Poison cookie domain fails save instead of storing evil host.
+    contextCookies.set(entry.browserContextId, [{ name: "x", value: "1", domain: "example.com@evil.example", secure: true }]);
+    await assert.rejects(() => browser.persistCookies(entry));
+    assert.match(entry.cookieSaveError, /Cookie 保存失败/);
+    contextCookies.set(entry.browserContextId, []);
+    // Apply coalesce: 50 concurrent replays -> at most 2 rounds x3 CDP.
+    const before = calls.filter((c) => c.method.startsWith("Emulation.")).length;
+    await Promise.all(Array.from({ length: 50 }, () => browser.applySession(opened.tab_id, `sid-${opened.tab_id}`)));
+    const rounds = calls.filter((c) => c.method.startsWith("Emulation.")).length - before;
+    assert.ok(rounds <= 6, `emulation calls=${rounds}`);
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

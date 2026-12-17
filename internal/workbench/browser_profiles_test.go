@@ -115,6 +115,7 @@ func TestRotateDeleteBrowserProfileNotReady(t *testing.T) {
 		name    string
 		handler func(*Server, http.ResponseWriter, *http.Request)
 	}{
+		{name: "close", handler: (*Server).closeBrowserProfile},
 		{name: "rotate", handler: (*Server).rotateBrowserProfile},
 		{name: "delete", handler: (*Server).deleteBrowserProfile},
 	} {

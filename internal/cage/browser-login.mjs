@@ -65,6 +65,7 @@ export class LoginBrowser {
     this.targets = new Map();
     this.accountProfiles = new Map();
     this.destroyedIds = new Map();
+    this.shuttingDown = false;
   }
 
   rememberDestroyed(id) {
@@ -75,7 +76,17 @@ export class LoginBrowser {
   }
 
   tab(raw, previous) {
-    if (raw.targetId && this.destroyedIds.has(raw.targetId)) return raw;
+    if (raw.targetId && this.destroyedIds.has(raw.targetId)) {
+      this.rememberDestroyed(raw.targetId);
+      // A destroyed login tab replayed with its previous record must stay
+      // redacted: returning raw would expose the full callback URL.
+      if (previous?.login) {
+        let origin = "about:blank";
+        try { const u = new URL(raw.url); if (["https:", "http:"].includes(u.protocol)) origin = u.origin; } catch {}
+        return { ...raw, login: true, resumeAuthorization: false, incognito: previous.incognito, url: origin, title: "账号授权" };
+      }
+      return raw;
+    }
     const openerEntry = this.targets.get(raw.openerId);
     const entry = this.targets.get(raw.targetId) ||
       (!raw.browserContextId || openerEntry?.profile?.browserContextId === raw.browserContextId ? openerEntry : undefined) ||
@@ -99,6 +110,7 @@ export class LoginBrowser {
   }
 
   async open(login, address, activate, { private: privateLogin = true, route, account, external = false } = {}) {
+    if (this.shuttingDown) throw new Error("浏览器正在退出");
     if (typeof login !== "string" || !/^[a-f0-9-]{16,64}$/.test(login)) throw new Error("登录任务无效");
     const url = new URL(address);
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
@@ -209,7 +221,7 @@ export class LoginBrowser {
 
   async targetClosed(id) {
     const entry = this.targets.get(id);
-    if (!entry) return;
+    if (!entry) { this.rememberDestroyed(id); return; }
     this.rememberDestroyed(id);
     this.targets.delete(id);
     entry.targets.delete(id);
@@ -232,7 +244,11 @@ export class LoginBrowser {
     try {
       if (profile && !entry.private) {
         const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId});
+        if (!Array.isArray(cookies)) throw new Error("Storage.getCookies response malformed");
         await this.cookies.save(entry.key,cookies.filter(cookie=>!cookie.partitionKeyOpaque).map(cookie=>{
+          if (!cookie || typeof cookie.domain !== "string" || /[@\s/]/.test(cookie.domain) || !cookie.domain.replace(/^\./, "")) {
+            throw new Error("Storage.getCookies response malformed");
+          }
           const {size,session,partitionKeyOpaque,...params} = cookie;
           if (session) delete params.expires;
           if (!cookie.domain.startsWith(".")) {
@@ -261,10 +277,15 @@ export class LoginBrowser {
   }
 
   async shutdown() {
-    // One bad login must not stop the rest from saving: settle all and
-    // report failures by login id instead of throwing on the first.
+    this.shuttingDown = true;
+    // Serial: parallel finish of logins sharing one account profile races
+    // dispose against the other's getCookies and reports false failures.
     const ids = [...this.logins.keys()];
-    const results = await Promise.allSettled(ids.map((login) => this.finish(login)));
+    const results = [];
+    for (const login of ids) {
+      try { results.push({ status: "fulfilled", value: await this.finish(login) }); }
+      catch (reason) { results.push({ status: "rejected", reason }); }
+    }
     const failures = [];
     results.forEach((result, index) => {
       if (result.status === "rejected") {

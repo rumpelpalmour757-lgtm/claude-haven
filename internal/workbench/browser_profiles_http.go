@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -31,12 +32,21 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 		return result, false
 	}
 	var payload struct {
-		Profiles []guestProfileRuntime `json:"profiles"`
+		Profiles *[]guestProfileRuntime `json:"profiles"`
 	}
-	if json.Unmarshal(data, &payload) != nil {
+	if json.Unmarshal(data, &payload) != nil || payload.Profiles == nil {
 		return result, false
 	}
-	for _, item := range payload.Profiles {
+	for _, item := range *payload.Profiles {
+		if item.ID == "" || item.TabCount < 0 || item.CookieCount < 0 || item.DroppedPartitionedCookies < 0 {
+			return map[string]guestProfileRuntime{}, false
+		}
+		if _, dup := result[item.ID]; dup {
+			return map[string]guestProfileRuntime{}, false
+		}
+		if item.DownloadsIsolated != nil && item.DownloadsDenied != nil && *item.DownloadsIsolated && *item.DownloadsDenied {
+			return map[string]guestProfileRuntime{}, false
+		}
 		result[item.ID] = item
 	}
 	return result, true
@@ -83,6 +93,8 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			view.DroppedPartitionedCookies = rt.DroppedPartitionedCookies
 			view.DownloadsIsolated = rt.DownloadsIsolated
 			view.DownloadsDenied = rt.DownloadsDenied
+			view.DownloadsReason = rt.DownloadsReason
+			view.CookieSaveErrorCode = rt.CookieSaveErrorCode
 		}
 		if p.ProxyNodeID != "" {
 			if summary, ok := nodeByID[p.ProxyNodeID]; ok {
@@ -442,6 +454,13 @@ func (s *Server) cloneBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, cloned)
 }
 
+func validGuestOK(data []byte) bool {
+	var payload struct {
+		OK *bool `json:"ok"`
+	}
+	return json.Unmarshal(data, &payload) == nil && payload.OK != nil && *payload.OK
+}
+
 func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !validClaudeID(id) {
@@ -545,10 +564,18 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.browserProfiles.mu.Unlock()
 
-	var runtimeState json.RawMessage
-	if json.Valid(rawRuntime) {
-		runtimeState = rawRuntime
+	var runtimeCheck struct {
+		ID      string `json:"id"`
+		Running bool   `json:"running"`
 	}
+	if json.Unmarshal(rawRuntime, &runtimeCheck) != nil || runtimeCheck.ID != id || !runtimeCheck.Running {
+		if routeID != "" && !wasRunning && !hadNetworkLink {
+			s.stopAccountNetworkLink(p.ID)
+		}
+		requestError(w, errors.New("客机返回的浏览器档案状态无效，请重试"))
+		return
+	}
+	runtimeState := json.RawMessage(rawRuntime)
 	jsonReply(w, map[string]any{
 		"profile": p,
 		"runtime": runtimeState,
@@ -561,15 +588,19 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-	s.mu.Lock()
-	ready, token := s.ready, s.credentials.Token
-	s.mu.Unlock()
-	if ready && token != "" {
-		payload, _ := json.Marshal(map[string]string{"id": id})
-		if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload); err != nil {
-			requestError(w, err)
-			return
-		}
+	token := s.guestProfileReady(w, "关闭浏览器档案")
+	if token == "" {
+		return
+	}
+	payload, _ := json.Marshal(map[string]string{"id": id})
+	data, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload)
+	if err != nil {
+		requestError(w, err)
+		return
+	}
+	if !validGuestOK(data) {
+		requestError(w, errors.New("客机返回的浏览器档案关闭结果无效，请重试"))
+		return
 	}
 	s.stopAccountNetworkLink(id)
 	jsonReply(w, map[string]any{"ok": true, "id": id})
@@ -649,8 +680,13 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	nextFP.DisplayScale = p.Fingerprint.DisplayScale
 
 	payload, _ := json.Marshal(map[string]string{"id": id})
-	if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-rotate", payload); err != nil {
+	data, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-rotate", payload)
+	if err != nil {
 		requestError(w, err)
+		return
+	}
+	if !validGuestOK(data) {
+		requestError(w, errors.New("客机返回的浏览器档案轮换结果无效，请重试"))
 		return
 	}
 	s.stopAccountNetworkLink(id)
@@ -660,7 +696,7 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	p.UpdatedAt = time.Now().UTC()
 	store.Profiles[idx] = p
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, errors.New("客机 Cookie 已清除，但宿主档案保存失败，请重试轮换"))
+		requestError(w, fmt.Errorf("客机 Cookie 已清除，但宿主档案保存失败，请重试轮换：%w", err))
 		return
 	}
 	jsonReply(w, p)
@@ -691,15 +727,20 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload, _ := json.Marshal(map[string]string{"id": id})
-	if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-delete", payload); err != nil {
+	data, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-delete", payload)
+	if err != nil {
 		requestError(w, err)
+		return
+	}
+	if !validGuestOK(data) {
+		requestError(w, errors.New("客机返回的浏览器档案删除结果无效，请重试"))
 		return
 	}
 	s.stopAccountNetworkLink(id)
 
 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
 	if err := s.saveBrowserProfiles(store); err != nil {
-		requestError(w, errors.New("客机数据已清除，但宿主档案保存失败，请重试删除"))
+		requestError(w, fmt.Errorf("客机数据已清除，但宿主档案保存失败，请重试删除：%w", err))
 		return
 	}
 	jsonReply(w, map[string]any{"ok": true, "id": id})

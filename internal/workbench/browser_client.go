@@ -133,10 +133,10 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 		stage, code := knownAuditFields(result.Stage, result.Code)
 		// Older guests sent Node's ENOSPC message in a 400. Never forward
 		// the raw message: it can contain a private path.
-		if path == "/homepage" && ((response.StatusCode == http.StatusInsufficientStorage && result.Code == "disk_full") ||
-			(response.StatusCode == http.StatusBadRequest && strings.HasPrefix(result.Error, "ENOSPC:"))) {
-			diagnostics.Log("warn", "browser", "operation=/homepage reason=disk_full")
-			return nil, errors.New("客机磁盘空间不足，无法保存浏览器主页。请在设置的“环境与恢复”中查看客机磁盘用量并清理 APT 安装包缓存，再重新检测。")
+		if (response.StatusCode == http.StatusInsufficientStorage && result.Code == "disk_full") ||
+			(response.StatusCode == http.StatusBadRequest && strings.HasPrefix(result.Error, "ENOSPC:")) {
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s reason=disk_full", path))
+			return nil, errors.New("客机磁盘空间不足。请在设置的“环境与恢复”中查看客机磁盘用量并清理 APT 安装包缓存，再重试。")
 		}
 		if code == "" && commandTimedOut(result.Error) {
 			code = "cdp_timeout"
@@ -190,14 +190,20 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			"授权页面未能打开":                                                   "浏览器未能打开授权页面，请检查浏览器状态并重试。",
 			"账号出口无效":                                                     "账号独立出口配置无效，请检查节点设置后重试。",
 			"浏览器档案无效":                                                    "浏览器环境档案参数无效，请刷新列表后重试。",
-			"浏览器档案未能打开":                                                  "浏览器环境档案未能打开，请确认节点与隔离环境运行正常后重试。",
-			"浏览器档案尚未打开":                                                  "浏览器环境档案当前未处于打开状态。",
-			"浏览器档案数据删除失败，旧数据仍在":                                          "浏览器环境旧数据未能删除，旧登录状态仍在。请重试轮换或删除。",
-			"浏览器正在退出，无法打开档案":                                             "浏览器正在退出，请稍后重试打开环境。",
-			"浏览器正在退出，无法轮换档案":                                             "浏览器正在退出，请稍后重试轮换。",
-			"浏览器正在退出，无法删除档案":                                             "浏览器正在退出，请稍后重试删除。",
-			"浏览器档案激活失败，旧窗口可能仍在运行，已保留档案，请重试":                           "浏览器环境激活失败，旧窗口可能仍在运行，档案已保留。请重试打开。",
-			"浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试":                         "浏览器环境关闭失败，旧窗口可能仍在运行。请重试关闭。",
+			"浏览器操作进行中，请稍后重试":                                             "浏览器操作进行中，请稍后重试。",
+			"浏览器操作已过期，请重试":                                               "浏览器操作已过期，请重试。",
+			"浏览器档案操作进行中，请稍后重试":                                           "浏览器环境操作进行中，请稍后重试。",
+			"客机磁盘空间不足，浏览器档案未能打开":                                         "客机磁盘空间不足，浏览器环境未能打开。请清理客机磁盘后重试。",
+			"启动页面无效":                                                     "启动页面配置无效，请检查后重试。",
+			"浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试": "浏览器环境未能打开，旧窗口可能仍在运行，档案已保留。请重试。",
+			"浏览器档案未能打开":                       "浏览器环境档案未能打开，请确认节点与隔离环境运行正常后重试。",
+			"浏览器档案尚未打开":                       "浏览器环境档案当前未处于打开状态。",
+			"浏览器档案数据删除失败，旧数据仍在":               "浏览器环境旧数据未能删除，旧登录状态仍在。请重试轮换或删除。",
+			"浏览器正在退出，无法打开档案":                  "浏览器正在退出，请稍后重试打开环境。",
+			"浏览器正在退出，无法轮换档案":                  "浏览器正在退出，请稍后重试轮换。",
+			"浏览器正在退出，无法删除档案":                  "浏览器正在退出，请稍后重试删除。",
+			"浏览器档案激活失败，旧窗口可能仍在运行，已保留档案，请重试":   "浏览器环境激活失败，旧窗口可能仍在运行，档案已保留。请重试打开。",
+			"浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试": "浏览器环境关闭失败，旧窗口可能仍在运行。请重试关闭。",
 			"浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试；且 Cookie 保存失败，登录状态可能未保留": "浏览器环境关闭失败，旧窗口可能仍在运行，且登录状态可能未保存。请重试关闭。",
 			"浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留":                        "浏览器环境已关闭，但登录状态可能未保存，下次打开可能需要重新登录。",
 		}

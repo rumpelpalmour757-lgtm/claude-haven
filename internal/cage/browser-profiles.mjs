@@ -57,7 +57,15 @@ async function profileRouteProxy(route) {
 // counted; embedded third-party login state therefore does not survive a
 // profile restart. The count is surfaced in list()/open() results instead
 // of being silently discarded.
+const cookieDomainPattern = /^\.?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
 function serializeCookies(cookies) {
+  for (const cookie of cookies) {
+    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
+        typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
+        !cookieDomainPattern.test(cookie.domain)) {
+      throw new Error("Storage.getCookies response malformed");
+    }
+  }
   const droppedPartitioned = cookies.filter((cookie) => cookie.partitionKeyOpaque).length;
   const serialized = cookies
     .filter((cookie) => !cookie.partitionKeyOpaque)
@@ -148,6 +156,8 @@ export class ProfileBrowser {
     this.queues = new Map();
     this.applyChains = new Map();
     this.cookieSaveErrors = new Map();
+    this.cookieSaveErrorCodes = new Map();
+    this.queuePending = new Map();
     // Tombstones for destroyed target ids: a late tab-state snapshot
     // replayed through tab() must not resurrect a dead tab into the
     // tracking tables (no second destroy notice will ever clean it).
@@ -158,7 +168,14 @@ export class ProfileBrowser {
 
   // Serialize open/close/rotate/remove per profile so concurrent calls
   // cannot create duplicate contexts/proxies or race cookie persistence.
-  enqueue(id, operation) {
+  enqueue(id, operation, { force = false } = {}) {
+    const pending = this.queuePending.get(id) || 0;
+    if (!force && pending >= 16) {
+      const error = new Error("浏览器档案操作进行中，请稍后重试");
+      error.code = "profile_busy";
+      return Promise.reject(error);
+    }
+    this.queuePending.set(id, pending + 1);
     const previous = this.queues.get(id) || Promise.resolve();
     const run = previous.then(operation, operation);
     const tail = run.then(
@@ -167,6 +184,8 @@ export class ProfileBrowser {
     );
     this.queues.set(id, tail);
     void tail.then(() => {
+      const left = (this.queuePending.get(id) || 1) - 1;
+      if (left <= 0) this.queuePending.delete(id); else this.queuePending.set(id, left);
       if (this.queues.get(id) === tail) this.queues.delete(id);
     });
     return run;
@@ -188,22 +207,30 @@ export class ProfileBrowser {
       // Detach before forgetting: dropping the cache alone leaks a live
       // DevTools session in Chromium on every failed replay, unbounded
       // across retries. Fire-and-forget; a dead session errors harmlessly.
-      void Promise.resolve(
-        this.cdp("Target.detachFromTarget", { sessionId }, undefined, this.commandTimeout),
-      ).catch(() => {});
+      void (async () => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try { await this.cdp("Target.detachFromTarget", { sessionId }, undefined, this.commandTimeout); return; }
+          catch { /* retry once; a dead session errors harmlessly */ }
+        }
+      })();
     }
   }
 
   tab(raw, previous) {
-    if (raw.targetId && this.destroyedIds.has(raw.targetId)) return raw;
+    if (raw.targetId && this.destroyedIds.has(raw.targetId)) {
+      this.rememberDestroyed(raw.targetId); // LRU refresh on hit
+      return raw;
+    }
     // Opener fallback must not adopt a tab physically in another
     // context: a foreign tab registered here could be closed by this
     // profile's residual cleanup and steal the other profile's mapping.
     const openerEntry = this.targets.get(raw.openerId);
-    const entry =
+    let entry =
       this.targets.get(raw.targetId) ||
       this.contexts.get(raw.browserContextId) ||
-      (!raw.browserContextId || openerEntry?.browserContextId === raw.browserContextId ? openerEntry : undefined);
+      (raw.browserContextId && openerEntry?.browserContextId === raw.browserContextId ? openerEntry : undefined);
+    // Tracked id reported in a different context: do not mark/adopt.
+    if (entry && raw.browserContextId && entry.browserContextId !== raw.browserContextId) entry = undefined;
     if (!entry) {
       if (previous?.profileId) {
         return {
@@ -251,6 +278,7 @@ export class ProfileBrowser {
   // even deny cannot be enforced.
   async ensureDownloadIsolation(id, browserContextId) {
     let isolated = false;
+    let reason = this.downloadBase ? "" : "no_download_base";
     if (this.downloadBase) {
       const profileDownloads = join(this.downloadBase, "profile-" + id);
       try {
@@ -273,17 +301,18 @@ export class ProfileBrowser {
         );
         isolated = true;
       } catch (error) {
+        reason = String(error?.code || "isolation_failed").slice(0, 64);
         console.error(`Profile download isolation failed: ${formatCDPDiagnostic(error)}`);
       }
     }
-    if (isolated) return { downloadsIsolated: true, downloadsDenied: false };
+    if (isolated) return { downloadsIsolated: true, downloadsDenied: false, downloadsReason: "" };
     await this.cdp(
       "Browser.setDownloadBehavior",
       { behavior: "deny", browserContextId, eventsEnabled: true },
       undefined,
       this.commandTimeout,
     );
-    return { downloadsIsolated: false, downloadsDenied: true };
+    return { downloadsIsolated: false, downloadsDenied: true, downloadsReason: reason };
   }
 
   // Serialize region replays per tab: the agent applies overrides when it
@@ -294,21 +323,39 @@ export class ProfileBrowser {
   // newer success (and vice versa, clear a real failure). A queued replay
   // reads the entry's settings when it runs, so it applies the latest.
   async applySession(targetId, sessionId) {
+    // Coalesce to 1 running + 1 queued-latest: a queued replay reads the
+    // latest settings when it runs, so intermediate replays are redundant
+    // and must not pile up unbounded CDP work behind a slow tab.
     const generation = this.targets.get(targetId)?.regionGeneration || 0;
-    const previous = this.applyChains.get(targetId) || Promise.resolve();
-    const run = previous.then(
-      () => this.applySessionLocked(targetId, sessionId, generation),
-      () => this.applySessionLocked(targetId, sessionId, generation),
-    );
-    const tail = run.then(
-      () => {},
-      () => {},
-    );
-    this.applyChains.set(targetId, tail);
-    void tail.then(() => {
-      if (this.applyChains.get(targetId) === tail) this.applyChains.delete(targetId);
+    let chain = this.applyChains.get(targetId);
+    if (!chain) { chain = { running: false, queued: null }; this.applyChains.set(targetId, chain); }
+    return new Promise((resolve, reject) => {
+      const waiter = { sessionId, generation, resolve, reject };
+      if (chain.running) {
+        if (chain.queued) chain.queued.waiters.push(waiter);
+        else chain.queued = { waiters: [waiter] };
+        // Latest session/generation wins for the queued round.
+        chain.queued.sessionId = sessionId;
+        chain.queued.generation = generation;
+        return;
+      }
+      chain.running = true;
+      chain.queued = { sessionId, generation, waiters: [waiter] };
+      void (async () => {
+        while (chain.queued) {
+          const round = chain.queued;
+          chain.queued = null;
+          try {
+            const value = await this.applySessionLocked(targetId, round.sessionId, round.generation);
+            for (const w of round.waiters) w.resolve(value);
+          } catch (error) {
+            for (const w of round.waiters) w.reject(error);
+          }
+        }
+        chain.running = false;
+        if (this.applyChains.get(targetId) === chain) this.applyChains.delete(targetId);
+      })();
     });
-    return run;
   }
 
   async applySessionLocked(targetId, sessionId, generation) {
@@ -391,11 +438,13 @@ export class ProfileBrowser {
         language: entry.language || "",
         cookie_count: entry.cookieCount || 0,
         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
+        cookie_save_error_code: entry.cookieSaveErrorCode || this.cookieSaveErrorCodes.get(entry.id) || "",
         session_override_error: this.sessionOverrideError(entry, allTargets ? new Set(tabIds) : undefined),
         navigation_error: this.navigationError(entry, allTargets ? new Set(tabIds) : undefined),
         dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
         downloads_isolated: entry.downloadsIsolated,
         downloads_denied: Boolean(entry.downloadsDenied),
+        downloads_reason: entry.downloadsReason || "",
         webrtc_policy: entry.webrtcPolicy || "",
         opened_at: entry.openedAt,
       });
@@ -422,8 +471,10 @@ export class ProfileBrowser {
         session_override_error: "",
         navigation_error: "",
         dropped_partitioned_cookies: 0,
-        downloads_isolated: undefined,
+        downloads_isolated: false,
         downloads_denied: false,
+        downloads_reason: "",
+        cookie_save_error_code: this.cookieSaveErrorCodes.get(id) || "",
         webrtc_policy: "",
         opened_at: "",
       });
@@ -445,8 +496,14 @@ export class ProfileBrowser {
   async openLocked(spec, activateTab) {
     const id = typeof spec?.id === "string" ? spec.id : "";
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (spec?.route !== undefined && spec.route !== null && spec.route !== "" && typeof spec.route !== "string") {
+      throw new Error("账号出口无效");
+    }
     const route = typeof spec?.route === "string" && spec.route ? spec.route : "";
     if (route && !idPattern.test(route)) throw new Error("账号出口无效");
+    if (spec?.startup_urls !== undefined && spec.startup_urls !== null && !Array.isArray(spec.startup_urls)) {
+      throw new Error("启动页面无效");
+    }
 
     const name = typeof spec?.name === "string" && spec.name.trim() ? spec.name.trim().slice(0, 64) : `环境 #${spec?.number || 1}`;
     const number = Number.isInteger(spec?.number) && spec.number > 0 ? spec.number : 0;
@@ -579,6 +636,7 @@ export class ProfileBrowser {
         const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
         existing.downloadsIsolated = downloads.downloadsIsolated;
         existing.downloadsDenied = downloads.downloadsDenied;
+        existing.downloadsReason = downloads.downloadsReason || "";
         return {
           id,
           running: true,
@@ -623,7 +681,7 @@ export class ProfileBrowser {
         // The context may still be alive even though its pages are gone;
         // try to persist cookies before disposing instead of discarding
         // login state set since the last save.
-        await this.persistCookies(existing).catch(() => {});
+        await this.persistCookies(existing).catch(() => { this._rebuildSaveError = existing.cookieSaveError; this._rebuildSaveErrorCode = existing.cookieSaveErrorCode || ""; });
         await this.closeLocked(id, { persistCookies: false });
        }
       } else {
@@ -650,10 +708,11 @@ export class ProfileBrowser {
       if (this.contexts.has(browserContextId)) throw new Error("Target.createBrowserContext returned duplicate id");
 
       stage = "deny-downloads";
-      const { downloadsIsolated, downloadsDenied } = await this.ensureDownloadIsolation(id, browserContextId);
+      const { downloadsIsolated, downloadsDenied, downloadsReason } = await this.ensureDownloadIsolation(id, browserContextId);
 
       stage = "load-cookies";
       const restored = await this.cookies.load(id);
+      if (!Array.isArray(restored)) throw new Error("cookie load malformed");
       if (restored.length) {
         await this.cdp("Storage.setCookies", { browserContextId, cookies: restored }, undefined, this.commandTimeout);
       }
@@ -678,15 +737,24 @@ export class ProfileBrowser {
         droppedPartitionedCookies: 0,
         downloadsIsolated,
         downloadsDenied,
+        downloadsReason: downloadsReason || "",
         regionGeneration: 0,
         openedAt: new Date().toISOString(),
         targets: new Set(),
       };
       this.profiles.set(id, entry);
       this.contexts.set(browserContextId, entry);
-      // A fresh window supersedes any stale save error from the previous
-      // run; it must not keep showing as a current failure.
+      // A fresh window supersedes stale errors, except a save that failed
+      // during this very open's rebuild: that loss must stay visible.
       this.cookieSaveErrors.delete(id);
+      this.cookieSaveErrorCodes.delete(id);
+      if (this._rebuildSaveError) {
+        entry.cookieSaveError = this._rebuildSaveError;
+        entry.cookieSaveErrorCode = this._rebuildSaveErrorCode || "";
+        this.cookieSaveErrors.set(id, entry.cookieSaveError);
+        if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(id, entry.cookieSaveErrorCode);
+        this._rebuildSaveError = ""; this._rebuildSaveErrorCode = "";
+      }
 
       let firstTargetId = "";
       for (let i = 0; i < urls.length; i++) {
@@ -698,7 +766,7 @@ export class ProfileBrowser {
           this.commandTimeout,
         );
         const targetId = requireId(createdTarget?.targetId, "Target.createTarget");
-        if (this.targets.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
+        if (this.targets.has(targetId) || this.destroyedIds.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
         entry.targets.add(targetId);
         this.targets.set(targetId, entry);
         if (i === 0) firstTargetId = targetId;
@@ -735,18 +803,24 @@ export class ProfileBrowser {
     } catch (error) {
       console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
       if (this.profiles.has(id)) {
-        await this.closeLocked(id, { persistCookies: false }).catch(() => {});
+        const cleaned = await this.closeLocked(id, { persistCookies: false }).then(() => true, () => false);
+        if (!cleaned) throw new Error("浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试");
       } else {
         if (browserContextId && !this.contexts.has(browserContextId)) {
           await this.cdp("Target.disposeBrowserContext", { browserContextId }).catch(() => {});
         }
         proxy?.close();
       }
-      throw new Error("浏览器档案未能打开");
+      const failure = new Error(error?.code === "ENOSPC" || error?.code === "EDQUOT" ? "客机磁盘空间不足，浏览器档案未能打开" : "浏览器档案未能打开");
+      if (error?.code) failure.code = error.code;
+      throw failure;
     }
   }
 
   async navigate(url, sessionId, entry, targetId) {
+    entry.navTokens = entry.navTokens || new Map();
+    const navToken = (entry.navTokens.get(targetId) || 0) + 1;
+    entry.navTokens.set(targetId, navToken);
     const navigation = Promise.resolve(this.cdp("Page.navigate", { url }, sessionId, this.navigateTimeout));
     // Page.navigate resolves with errorText when the page itself fails to
     // load (dead route proxy, DNS failure): the tab sits on an error page
@@ -755,6 +829,7 @@ export class ProfileBrowser {
     // user to retry from. Only record against a tab still tracked, so a
     // failure landing after the tab closed leaves no stale warning.
     const record = (detail) => {
+      if (entry?.navTokens?.get(targetId) !== navToken) return;
       if (!entry?.targets.has(targetId) || this.profiles.get(entry.id) !== entry) return;
       entry.navigationErrors.set(
         targetId,
@@ -791,7 +866,7 @@ export class ProfileBrowser {
         (late) => {
           if (late?.errorText) record(String(late.errorText).slice(0, 120));
           else if (typeof late?.frameId !== "string" || !late.frameId) record("");
-          else entry.navigationErrors.delete(targetId);
+          else if (entry.navTokens?.get(targetId) === navToken) entry.navigationErrors.delete(targetId);
         },
         (error) => {
           console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
@@ -823,9 +898,15 @@ export class ProfileBrowser {
       entry.droppedPartitionedCookies = droppedPartitioned;
       await this.cookies.save(entry.id, serialized);
       entry.cookieSaveError = "";
+      entry.cookieSaveErrorCode = "";
       this.cookieSaveErrors.delete(entry.id);
+      this.cookieSaveErrorCodes.delete(entry.id);
     } catch (error) {
-      entry.cookieSaveError = "Cookie 保存失败，登录状态可能未保留";
+      entry.cookieSaveError = error?.code === "ENOSPC" || error?.code === "EDQUOT"
+        ? "Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留"
+        : "Cookie 保存失败，登录状态可能未保留";
+      entry.cookieSaveErrorCode = String(error?.code || "").slice(0, 64);
+      if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(entry.id, entry.cookieSaveErrorCode);
       this.cookieSaveErrors.delete(entry.id);
       this.cookieSaveErrors.set(entry.id, entry.cookieSaveError);
       // Bounded: error-only records for profiles never reopened would
@@ -840,13 +921,14 @@ export class ProfileBrowser {
 
   async targetClosed(targetId) {
     const known = this.targets.get(targetId);
-    if (!known) return;
+    if (!known) { this.rememberDestroyed(targetId); return; }
     // Serialize with open/close/rotate/remove for this profile: an
     // in-flight cookie persist must not land after a rotate/remove wipe
     // and resurrect the old identity, and a late close notice must not
     // kill a window opened after it.
     return this.enqueue(known.id, async () => {
       const entry = this.targets.get(targetId);
+      if (entry !== known) { this.rememberDestroyed(targetId); return; }
       if (!entry || this.profiles.get(entry.id) !== entry) return;
       this.rememberDestroyed(targetId);
       this.targets.delete(targetId);
@@ -907,6 +989,7 @@ export class ProfileBrowser {
           console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
           break;
         }
+        for (const targetId of residual) this.rememberDestroyed(targetId);
         await Promise.allSettled(
           residual.map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
         );
@@ -977,9 +1060,9 @@ export class ProfileBrowser {
 
   async shutdown() {
     this.shuttingDown = true;
-    await Promise.allSettled([...this.queues.values()]);
+    while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
     const ids = [...this.profiles.keys()];
-    const results = await Promise.allSettled(ids.map((id) => this.close(id, { persistCookies: true })));
+    const results = await Promise.allSettled(ids.map((id) => this.enqueue(id, () => this.closeLocked(id, { persistCookies: true }), { force: true })));
     // Report a summary instead of swallowing failures into an
     // id-less log line: the caller (SIGTERM handler) can log which
     // profiles lost login state and exit non-zero. Still never throws,
@@ -991,9 +1074,6 @@ export class ProfileBrowser {
         failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
       }
     });
-    for (const [id, error] of this.cookieSaveErrors) {
-      if (!failures.some((failure) => failure.id === id)) failures.push({ id, error });
-    }
     return { closed: ids.filter((id) => !failures.some((failure) => failure.id === id)), failures };
   }
 }

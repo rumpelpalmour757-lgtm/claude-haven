@@ -162,6 +162,8 @@ type guestProfileRuntime struct {
 	DroppedPartitionedCookies int    `json:"dropped_partitioned_cookies,omitempty"`
 	DownloadsIsolated         *bool  `json:"downloads_isolated,omitempty"`
 	DownloadsDenied           *bool  `json:"downloads_denied,omitempty"`
+	DownloadsReason           string `json:"downloads_reason,omitempty"`
+	CookieSaveErrorCode       string `json:"cookie_save_error_code,omitempty"`
 	OpenedAt                  string `json:"opened_at,omitempty"`
 }
 
@@ -193,6 +195,8 @@ type browserProfileView struct {
 	DroppedPartitionedCookies int                         `json:"dropped_partitioned_cookies,omitempty"`
 	DownloadsIsolated         *bool                       `json:"downloads_isolated,omitempty"`
 	DownloadsDenied           *bool                       `json:"downloads_denied,omitempty"`
+	DownloadsReason           string                      `json:"downloads_reason,omitempty"`
+	CookieSaveErrorCode       string                      `json:"cookie_save_error_code,omitempty"`
 	Proxy                     *browserProfileProxySummary `json:"proxy,omitempty"`
 }
 
