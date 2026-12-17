@@ -223,3 +223,17 @@ test("a signed-in Claude homepage can resume its own Code authorization in the s
   await browser.finish(id);
   await assert.rejects(browser.resumeAuthorization("tab-1", async () => "original"));
 });
+
+test("wave5: account/external context popup without opener is claimed and redacted", async () => {
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-account" };
+    if (method === "Target.createTarget") return { targetId: "tab-1" };
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  const account = "a".repeat(24);
+  await browser.open("b".repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account });
+  const popup = browser.tab({ targetId: "popup", browserContextId: "ctx-account", url: "https://claude.ai/oauth/callback?code=secret", title: "x" });
+  assert.equal(popup.login, true);
+  assert.equal(popup.url, "https://claude.ai");
+  assert.equal(JSON.stringify(popup).includes("secret"), false);
+});

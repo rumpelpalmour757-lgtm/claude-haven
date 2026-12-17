@@ -41,6 +41,7 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 		return result, false
 	}
 	for _, item := range *payload.Profiles {
+		sanitizeGuestRuntime(&item)
 		if !validGuestRuntime(item, false) {
 			return map[string]guestProfileRuntime{}, false
 		}
@@ -50,6 +51,25 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 		result[item.ID] = item
 	}
 	return result, true
+}
+
+func sanitizeGuestRuntime(item *guestProfileRuntime) {
+	// Display-only fields must not poison the whole table: one tab on a
+	// data:/chrome:// page or with a >4096 URL previously marked every
+	// profile not-running. Clear/clamp those fields; identity and
+	// consistency checks in validGuestRuntime still fail closed.
+	if len(item.ActiveURL) > 4096 || (item.ActiveURL != "" && !(strings.HasPrefix(item.ActiveURL, "https://") || strings.HasPrefix(item.ActiveURL, "http://") || strings.HasPrefix(item.ActiveURL, "about:"))) {
+		item.ActiveURL = ""
+	}
+	if item.CookieCount > 100000 { item.CookieCount = 100000 }
+	if item.DroppedPartitionedCookies > 100000 { item.DroppedPartitionedCookies = 100000 }
+	for _, f := range []*string{&item.CookieSaveError, &item.SessionOverrideError, &item.NavigationError, &item.DownloadsReason} {
+		if len(*f) > 1024 { *f = (*f)[:1024] }
+	}
+	if len(item.CookieSaveErrorCode) > 64 { item.CookieSaveErrorCode = item.CookieSaveErrorCode[:64] }
+	if len(item.RouteID) > 64 { item.RouteID = "" }
+	if len(item.Timezone) > 64 { item.Timezone = "" }
+	if len(item.Language) > 64 { item.Language = "" }
 }
 
 func validGuestRuntime(item guestProfileRuntime, requireDownloads bool) bool {
@@ -345,6 +365,16 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := store.Profiles[idx]
+	if in.ProxyNodeID != p.ProxyNodeID {
+		runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
+		if !runtimeOK || runtimeMap[id].Running {
+			http.Error(w, "浏览器环境运行中不能更换出口节点，请先关闭后再修改", http.StatusConflict)
+			return
+		}
+		if p.ProxyNodeID != "" {
+			s.stopAccountNetworkLink(id)
+		}
+	}
 	name, err := normalizeProfileName(in.Name, p.Number)
 	if err != nil {
 		requestError(w, err)
@@ -517,9 +547,11 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Hold the profile lock across open so concurrent close/delete/update
+	// cannot tear down the egress link or resurrect a deleted profile.
 	s.browserProfiles.mu.Lock()
+	defer s.browserProfiles.mu.Unlock()
 	store, err := s.loadBrowserProfiles()
-	s.browserProfiles.mu.Unlock()
 	if err != nil {
 		requestError(w, err)
 		return
@@ -600,7 +632,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		TabID  string `json:"tab_id,omitempty"`
 		Reused bool   `json:"reused,omitempty"`
 	}
-	if json.Unmarshal(rawRuntime, &openRuntime) != nil || openRuntime.ID != id || !openRuntime.Running || openRuntime.TabID == "" || !validGuestRuntime(openRuntime.guestProfileRuntime, true) {
+	if json.Unmarshal(rawRuntime, &openRuntime) != nil || openRuntime.ID != id || !openRuntime.Running || openRuntime.TabID == "" || len(openRuntime.TabID) > 256 || openRuntime.RouteID != routeID || !func() bool { sanitizeGuestRuntime(&openRuntime.guestProfileRuntime); return validGuestRuntime(openRuntime.guestProfileRuntime, true) }() {
 		if routeID != "" && !wasRunning && !hadNetworkLink {
 			s.stopAccountNetworkLink(p.ID)
 		}
@@ -608,7 +640,6 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	s.browserProfiles.mu.Lock()
 	if freshStore, loadErr := s.loadBrowserProfiles(); loadErr == nil {
 		if freshIdx := freshStore.findIndex(id); freshIdx >= 0 {
 			freshStore.Profiles[freshIdx].LastOpenedAt = &now
@@ -616,7 +647,6 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			p = freshStore.Profiles[freshIdx]
 		}
 	}
-	s.browserProfiles.mu.Unlock()
 	runtimeState := openRuntime
 	jsonReply(w, map[string]any{
 		"profile": p,
@@ -631,8 +661,8 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.browserProfiles.mu.Lock()
+	defer s.browserProfiles.mu.Unlock()
 	store, storeErr := s.loadBrowserProfiles()
-	s.browserProfiles.mu.Unlock()
 	if storeErr != nil {
 		requestError(w, storeErr)
 		return

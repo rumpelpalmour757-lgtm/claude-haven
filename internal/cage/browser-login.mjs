@@ -90,7 +90,7 @@ export class LoginBrowser {
     const openerEntry = this.targets.get(raw.openerId);
     const entry = this.targets.get(raw.targetId) ||
       (!raw.browserContextId || openerEntry?.profile?.browserContextId === raw.browserContextId ? openerEntry : undefined) ||
-      this.contexts.get(raw.browserContextId);
+      [...(this.contexts.get(raw.browserContextId) || [])].sort((x,y)=>(x.external?1:0)-(y.external?1:0))[0];
     if (!entry && !previous?.login) return raw;
     if (entry && raw.targetId) {
       this.targets.set(raw.targetId, entry);
@@ -133,6 +133,7 @@ export class LoginBrowser {
         }
         stage = "create-context";
         const { browserContextId } = await this.cdp("Target.createBrowserContext", { disposeOnDetach: true, ...proxy?.options }, undefined, this.commandTimeout);
+        if (!browserContextId || typeof browserContextId !== "string" || this.contexts.has(browserContextId) || [...this.accountProfiles.values()].some((x)=>x.browserContextId===browserContextId)) throw new Error("duplicate browser context");
         profile = { browserContextId, proxy, users: 0 };
         createdProfile = true;
         if (!privateLogin && key) {
@@ -145,7 +146,7 @@ export class LoginBrowser {
       if (profile) profile.users++;
       const entry = { login, key, profileKey, external, private: privateLogin, profile, targets: new Set() };
       this.logins.set(login, entry);
-      if (privateLogin) this.contexts.set(profile.browserContextId, entry);
+      if (profile) { if (!this.contexts.has(profile.browserContextId)) this.contexts.set(profile.browserContextId, new Set()); this.contexts.get(profile.browserContextId).add(entry); }
       if (!external) {
         entry.expiry = setTimeout(() => this.finish(login).catch(() => {}), 15 * 60_000);
         entry.expiry.unref();
@@ -153,6 +154,7 @@ export class LoginBrowser {
       const context = profile ? { browserContextId: profile.browserContextId } : {};
       stage = "create-target";
       const { targetId } = await this.cdp("Target.createTarget", { ...context, url: "about:blank", newWindow: true }, undefined, this.commandTimeout);
+      if (!targetId || typeof targetId !== "string" || this.targets.has(targetId) || this.destroyedIds.has(targetId)) throw new Error("duplicate target");
       // Keep the original request only in this live browser session. The host
       // receives a button state and never receives the OAuth query string.
       if (!external && official.has(url.hostname) && /^\/(?:cai\/)?oauth\/authorize\/?$/.test(url.pathname) && url.search) {
@@ -235,8 +237,8 @@ export class LoginBrowser {
     clearTimeout(entry.expiry);
     const profile = entry.profile;
     const dispose = profile && --profile.users === 0;
+    if (profile) { const set=this.contexts.get(profile.browserContextId); set?.delete(entry); if (set && !set.size) this.contexts.delete(profile.browserContextId); }
     if (dispose) {
-      this.contexts.delete(profile.browserContextId);
       this.accountProfiles.delete(entry.profileKey);
     }
     for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }

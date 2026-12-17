@@ -124,6 +124,20 @@ const pending = new Map(),
   sessions = new Map();
 const closingTargets = new Map();
 const agentDestroyedIds = new Map();
+const knownNonPageIds = new Map();
+const pendingDestroyed = new Set();
+let destroyedChain = Promise.resolve();
+function notifyDestroyed(targetId) {
+  // Destroy notices must not be dropped by the mutate cap (closing >32
+  // tabs leaked contexts/proxies and lost cookie saves). Coalesce ids on
+  // a dedicated chain; profile/login serialize internally.
+  if (pendingDestroyed.has(targetId)) return;
+  pendingDestroyed.add(targetId);
+  destroyedChain = destroyedChain.then(async () => {
+    pendingDestroyed.delete(targetId);
+    await Promise.allSettled([loginBrowser.targetClosed(targetId), profileBrowser.targetClosed(targetId)]);
+  }).catch(() => {});
+}
 function rememberAgentDestroyed(id) {
   if (!id) return;
   agentDestroyedIds.delete(id);
@@ -137,8 +151,7 @@ function forgetTarget(targetId, { notify = true } = {}) {
   inspectors.delete(targetId);
   closingTargets.get(targetId)?.();
   if (notify) {
-    void mutate(() => loginBrowser.targetClosed(targetId)).catch(() => {});
-    void mutate(() => profileBrowser.targetClosed(targetId)).catch(() => {});
+notifyDestroyed(targetId);
   }
   if (!targets.has(targetId)) return;
   const closed = targets.get(targetId);
@@ -267,6 +280,9 @@ function cdp(method, params = {}, sessionId, timeout = 4500) {
 }
 
 function updateTargetInfo(t) {
+  if (!t || typeof t.type !== "string" || !t.type) return; // malformed: never forget live tab
+  if (t.type !== "page") { knownNonPageIds.delete(t.targetId); knownNonPageIds.set(t.targetId, Date.now()); while (knownNonPageIds.size > 2048) knownNonPageIds.delete(knownNonPageIds.keys().next().value); }
+  else knownNonPageIds.delete(t.targetId);
   if (agentDestroyedIds.has(t.targetId)) { rememberAgentDestroyed(t.targetId); return; }
   if (t.url.startsWith("devtools://")) inspectors.add(t.targetId);
   else inspectors.delete(t.targetId);
@@ -373,8 +389,8 @@ chrome.stdio[4].on("data", (chunk) => {
           await splitController();
         }).catch(() => {});
       }
-      forgetTarget(p.targetId);
-      broadcastState();
+      if (knownNonPageIds.has(p.targetId) && !targets.has(p.targetId)) knownNonPageIds.delete(p.targetId);
+      else { forgetTarget(p.targetId); broadcastState(); }
     }
     if (event.method === "Browser.downloadWillBegin")
       downloads.begin(p.guid, p.suggestedFilename);
@@ -436,7 +452,9 @@ async function session(id, timeout = 12000) {
     sessions.set(
       id,
       cdp("Target.attachToTarget", { targetId: id, flatten: true }, undefined, timeout).then(async (r) => {
+        if (!r?.sessionId) throw new Error("attachToTarget malformed");
         uploadSessions.set(r.sessionId, id);
+        try {
         await cdp("Page.enable", {}, r.sessionId, timeout);
         await cdp("Page.setInterceptFileChooserDialog", { enabled: true }, r.sessionId, timeout);
         await browserClipboard.attach(r.sessionId, id).then(result => {
@@ -446,6 +464,11 @@ async function session(id, timeout = 12000) {
         await profileBrowser.applySession(id, r.sessionId).catch(() => {});
         if (browserTheme) await applyTabColorScheme(r.sessionId);
         return r.sessionId;
+        } catch (error) {
+          if (uploadSessions.get(r.sessionId) === id) uploadSessions.delete(r.sessionId);
+          await cdp("Target.detachFromTarget", { sessionId: r.sessionId }).catch(() => {});
+          throw error;
+        }
       }).catch(error => { sessions.delete(id); throw error; }),
     );
   return sessions.get(id);
@@ -702,7 +725,7 @@ async function tabState() {
   // Malformed snapshot must never prune live tabs (fail closed).
   if (!Array.isArray(result?.targetInfos) || result.targetInfos.some(t =>
     !t || typeof t.targetId !== "string" || !t.targetId || typeof t.url !== "string" ||
-    (t.type !== undefined && typeof t.type !== "string"))) {
+    typeof t.type !== "string" || !t.type)) {
     throw new Error("Target.getTargets response malformed");
   }
   const live = new Set();

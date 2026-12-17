@@ -1286,3 +1286,52 @@ test("wave4: reuse adoption guards, error-code bound, remove symlink base", asyn
     assert.equal(existsSync(join(victim, "profile-" + PROFILE_A, "keep.txt")), true);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave5: active_url sanitize, remove precheck, reuse evict, stale code, navTokens", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const b = await browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    const entryA = browser.profiles.get(PROFILE_A);
+    // data:/oversized active_url must not poison host list validation.
+    const all = new Map([[a.tab_id, { url: "data:text/html,hi" }], [b.tab_id, { url: "https://example.com/" }]]);
+    assert.equal(browser.list(all, a.tab_id).find((x) => x.id === PROFILE_A).active_url, "");
+    all.set(a.tab_id, { url: "https://example.com/" + "x".repeat(5000) });
+    assert.equal(browser.list(all, a.tab_id).find((x) => x.id === PROFILE_A).active_url, "");
+    // Pre-polluted tombstone/foreign tabs are evicted on reuse, not retained.
+    await browser.targetClosed("dead-2");
+    entryA.targets.add("dead-2"); entryA.targets.add(b.tab_id);
+    liveTargets.set("dead-2", entryA.browserContextId);
+    liveTargets.set(b.tab_id, entryA.browserContextId);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(entryA.targets.has("dead-2"), false);
+    assert.equal(entryA.targets.has(b.tab_id), false);
+    assert.equal("cookie_save_error_code" in reused, true);
+    liveTargets.delete("dead-2");
+    // Stale ENOSPC code cleared by later codeless failure.
+    const fake = { id: PROFILE_B, browserContextId: "ctx-x", cookieSaveError: "", cookieSaveErrorCode: "" };
+    browser.cookieSaveErrorCodes.set(PROFILE_B, "ENOSPC");
+    faults.malformedGetCookies = true;
+    await assert.rejects(() => browser.persistCookies(fake));
+    faults.malformedGetCookies = false;
+    assert.equal(browser.cookieSaveErrorCodes.has(PROFILE_B), false);
+    // navTokens pruned on targetClosed.
+    entryA.navTokens = new Map([[a.tab_id, 3]]);
+    await browser.close(PROFILE_B);
+    await browser.targetClosed(a.tab_id);
+    assert.equal(entryA.navTokens?.size || 0, 0);
+    // remove() symlink-base rejection happens before cookie wipe.
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await browser.close(PROFILE_A);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
+    const victim = join(dir, "victim2"); mkdirSync(victim, { recursive: true });
+    const linkBase = join(dir, "linkbase2"); symlinkSync(victim, linkBase);
+    const b2 = new ProfileBrowser(cdp, cookieStore, { downloadBase: linkBase, navigateWait: 5 });
+    await assert.rejects(() => b2.remove(PROFILE_A));
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

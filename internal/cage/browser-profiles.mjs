@@ -203,6 +203,7 @@ export class ProfileBrowser {
   dropReplaySession(entry, targetId) {
     const sessionId = entry.replaySessions?.get(targetId);
     entry.replaySessions?.delete(targetId);
+      entry.navTokens?.delete(targetId);
     if (sessionId) {
       // Detach before forgetting: dropping the cache alone leaks a live
       // DevTools session in Chromium on every failed replay, unbounded
@@ -432,7 +433,7 @@ export class ProfileBrowser {
         tab_count: tabIds.length,
         tab_ids: tabIds,
         active_tab_id: activeTabId,
-        active_url: activeTarget?.url || "",
+        active_url: (() => { const u = activeTarget?.url || ""; return u.length <= 4096 && /^(?:https?:\/\/|about:)/.test(u) ? u : ""; })(),
         route_id: entry.route || "",
         timezone: entry.timezone || "",
         language: entry.language || "",
@@ -579,6 +580,15 @@ export class ProfileBrowser {
             return !owner || owner === existing;
           });
           if (!adoptedIds.length) throw new Error("profile window gone");
+          for (const targetId of [...existing.targets]) {
+            if (!adoptedIds.includes(targetId)) {
+              existing.targets.delete(targetId);
+              existing.overrideErrors.delete(targetId);
+              existing.navigationErrors.delete(targetId);
+              existing.navTokens?.delete(targetId);
+              this.dropReplaySession(existing, targetId);
+            }
+          }
           for (const targetId of adoptedIds) {
             existing.targets.add(targetId);
             this.targets.set(targetId, existing);
@@ -652,6 +662,7 @@ export class ProfileBrowser {
           tab_count: existing.targets.size,
           route_id: existing.route,
           cookie_save_error: existing.cookieSaveError || "",
+          cookie_save_error_code: existing.cookieSaveErrorCode || "",
           session_override_error: this.sessionOverrideError(existing),
           navigation_error: this.navigationError(existing),
           dropped_partitioned_cookies: existing.droppedPartitionedCookies || 0,
@@ -802,6 +813,7 @@ export class ProfileBrowser {
         route_id: route,
         cookie_count: entry.cookieCount,
         cookie_save_error: entry.cookieSaveError || "",
+        cookie_save_error_code: entry.cookieSaveErrorCode || "",
         session_override_error: this.sessionOverrideError(entry),
         navigation_error: this.navigationError(entry),
         downloads_isolated: downloadsIsolated,
@@ -913,7 +925,7 @@ export class ProfileBrowser {
         ? "Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留"
         : "Cookie 保存失败，登录状态可能未保留";
       entry.cookieSaveErrorCode = String(error?.code || "").slice(0, 64);
-      if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(entry.id, entry.cookieSaveErrorCode);
+      if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(entry.id, entry.cookieSaveErrorCode); else this.cookieSaveErrorCodes.delete(entry.id);
       this.cookieSaveErrors.delete(entry.id);
       this.cookieSaveErrors.set(entry.id, entry.cookieSaveError);
       // Bounded: error-only records for profiles never reopened would
@@ -1033,6 +1045,7 @@ export class ProfileBrowser {
     entry.overrideErrors.clear();
     entry.navigationErrors.clear();
     entry.replaySessions?.clear();
+    entry.navTokens?.clear();
     entry.proxy?.close();
     if (saveError) {
       throw new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
@@ -1059,15 +1072,17 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法删除档案");
     return this.enqueue(id, async () => {
+      // Validate download base before destroying identity: a rejected
+      // remove must leave cookies/profile intact for retry.
+      if (this.downloadBase) {
+        const { lstat } = await import("node:fs/promises");
+        const baseStat = await lstat(this.downloadBase).catch((e) => { if (e?.code === "ENOENT") return null; throw e; });
+        if (baseStat && (baseStat.isSymbolicLink() || !baseStat.isDirectory())) throw new Error("下载目录不安全，已拒绝删除");
+      }
       await this.closeLocked(id, { persistCookies: false });
       await this.wipeCookieFile(id);
       this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
-      if (this.downloadBase) {
-        const { lstat } = await import("node:fs/promises");
-        const baseStat = await lstat(this.downloadBase).catch(() => null);
-        if (baseStat && (baseStat.isSymbolicLink() || !baseStat.isDirectory())) throw new Error("下载目录不安全，已拒绝删除");
-        await removeAndVerify(join(this.downloadBase, "profile-" + id), { recursive: true, force: true });
-      }
+      if (this.downloadBase) await removeAndVerify(join(this.downloadBase, "profile-" + id), { recursive: true, force: true });
     });
   }
 
