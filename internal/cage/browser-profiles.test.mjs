@@ -1515,10 +1515,7 @@ test("wave15: reuse download reverify happens before activation; deny failure su
     const before = activations;
     await assert.rejects(() => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate));
     assert.equal(activations, before);
-    const entry = browser.profiles.get(PROFILE_A);
-    assert.equal(entry.downloadsIsolated, false);
-    assert.equal(entry.downloadsDenied, false);
-    assert.ok(entry.downloadsReason);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "deny failure must close live window (wave24)");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -1826,6 +1823,59 @@ test("wave23: failed insurance persist stays throttled on later tab closes", asy
     assert.equal(saves, 1, `failed persist must not defeat throttle, saves=${saves}`);
     assert.ok(entry.cookieSaveError, "save error still recorded");
     assert.ok(entry.persistTimer, "bounded retry still scheduled");
+    await browser.shutdown().catch(() => {});
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("wave24: foreign-owned page in context blocks close confirmation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave24a-"));
+  try {
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    browser.ownership.claim("victim", "login:x");
+    liveTargets.set("victim", entry.browserContextId);
+    liveTargets.delete(opened.tab_id);
+    faults.dispose = true;
+    await assert.rejects(browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped while foreign page live");
+    assert.equal(liveTargets.has("victim"), true, "foreign tab must not be closed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave24: reuse deny failure closes live window instead of leaving it downloadable", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave24b-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    rmSync(join(dir, "d", "profile-" + PROFILE_A), { recursive: true, force: true });
+    symlinkSync(dir, join(dir, "d", "profile-" + PROFILE_A));
+    faults.denyDownloads = true;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`), /下载隔离失效/);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "live window retained after deny failure");
+    assert.equal(liveTargets.has(opened.tab_id), false, "tab still live after deny failure");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave24: tab close during persist backoff does not leading-persist", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wave24c-"));
+  try {
+    let saves = 0;
+    const cookies = { directory: root, load: async () => [], save: async () => { saves++; throw new Error("no space"); } };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookies, { navigateWait: 5, persistThrottleMs: 10 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    for (let i = 0; i < 3; i++) { entry.targets.add("extra-" + i); browser.targets.set("extra-" + i, entry); }
+    saves = 0;
+    await browser.targetClosed("extra-0"); // leading persist fails, retry scheduled
+    assert.equal(saves, 1);
+    assert.ok(entry.persistTimer);
+    entry.lastPersistAt = Date.now() - 1000; // throttle window passed, backoff timer still pending
+    await browser.targetClosed("extra-1");
+    assert.equal(saves, 1, `backoff bypassed by tab close, saves=${saves}`);
     await browser.shutdown().catch(() => {});
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -547,7 +547,17 @@ export class ProfileBrowser {
           const infos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
           gone = !infos.some((t) => t.type === "page" && t.browserContextId === existing.browserContextId);
         } catch {}
-        if (!gone) throw new Error("浏览器档案下载隔离失效且无法禁止下载，已保留档案，请重试");
+        if (!gone) {
+          // Old allowAndName may still be in effect on the live window
+          // and the swapped path resolves at download time: retaining
+          // the window leaves it downloadable into the link target.
+          // Close it (persisting cookies) before reporting failure.
+          try { await this.closeLocked(id); }
+          catch (closeError) {
+            throw new Error("浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试");
+          }
+          throw new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试");
+        }
         existing.downloadsIsolated = false; existing.downloadsDenied = true;
        }
        try {
@@ -1059,7 +1069,7 @@ export class ProfileBrowser {
         // full getCookies+encrypt+write of the same jar. Leading write
         // immediate, window closes coalesce into one trailing write.
         const now = Date.now();
-        if (!entry.lastPersistAt || now - entry.lastPersistAt >= this.persistThrottleMs) {
+        if (!entry.persistTimer && (!entry.lastPersistAt || now - entry.lastPersistAt >= this.persistThrottleMs)) {
           entry.lastPersistAt = now;
           await this.persistCookies(entry).catch(() => {
             // Insurance snapshot failed: retry after the window instead of
@@ -1115,10 +1125,14 @@ export class ProfileBrowser {
         let residual = [...entry.targets];
         try {
           const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
-          residual = targetInfos
-            .filter((target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)))
+          // Blocker != closable: a foreign-owned page inside this
+          // context shares its storage partition, so it blocks close
+          // confirmation, but must never be closed by us.
+          const blockers = targetInfos.filter((target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)));
+          residual = blockers
+            .filter((target) => !this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id))
             .map((target) => target.targetId);
-          if (!residual.length) {
+          if (!blockers.length) {
             confirmedClosed = true;
             break;
           }
@@ -1142,7 +1156,7 @@ export class ProfileBrowser {
           confirmedClosed = !targetInfos.some(
             // Page targets only: a leftover service worker is not a
             // window; the orphan dispose retry below owns the context.
-            (target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) && (!this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id)),
+            (target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)),
           );
         } catch (verifyError) {
           console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);

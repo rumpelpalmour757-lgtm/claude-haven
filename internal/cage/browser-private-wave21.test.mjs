@@ -31,3 +31,21 @@ test("wave21: prune requested during in-flight prune reruns", async () => {
   await Promise.all([first, second]);
   assert.equal(disposed, 1, "second prune was coalesced away");
 });
+test("wave24: concurrent prune during dispose failure burns one retry", async () => {
+  let disposed = 0; let release;
+  const gate = new Promise(r => release = r);
+  const cdp = async (method) => {
+    if (method === "Target.getTargets") { await gate; return { targetInfos: [] }; }
+    if (method === "Target.disposeBrowserContext") { disposed++; throw new Error("dispose failed"); }
+    return {};
+  };
+  const b = new PrivateBrowser(cdp, "/tmp");
+  b.context = "ctx1";
+  const first = b.prune();
+  await new Promise(r => setTimeout(r, 10));
+  const second = b.prune();
+  release();
+  await Promise.all([first, second]);
+  assert.equal(disposed, 1, `dispose retry budget burned, disposed=${disposed}`);
+  assert.equal(b.context, "ctx1");
+});

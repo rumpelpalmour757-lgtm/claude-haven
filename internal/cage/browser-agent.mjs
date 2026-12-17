@@ -1370,7 +1370,19 @@ const server = http.createServer(async (req, res) => {
       const id = input.id || activeId;
       if (!targets.has(id)) throw new Error("Tab no longer exists");
       switch (req.url) {
-        case "/cookies": return browserCookies(cdp, session, { ...targets.get(id), url: publicURL(targets.get(id)) }, input);
+        case "/cookies": {
+          const tab = targets.get(id);
+          const run = () => {
+            const current = targets.get(id);
+            if (!current || current.profileId !== tab.profileId) throw new Error("Tab no longer exists");
+            return browserCookies(cdp, session, { ...current, url: publicURL(current) }, input);
+          };
+          // Profile cookie writes must serialize with close/shutdown
+          // snapshots on the per-profile queue, else a delete landing
+          // inside the snapshot window is written back into the jar
+          // and resurrects on reopen.
+          return tab.profileId ? profileBrowser.enqueue(tab.profileId, run) : run();
+        }
         case "/copy-context": {
           if (!/^[a-f0-9]{32}$/.test(input.context || "") || id !== activeId)
             throw new Error("Copy target changed");

@@ -69,6 +69,9 @@ type accountNetworks struct {
 	mu    sync.Mutex
 	links map[string]*accountNetworkLink
 	lanes map[string]*accountNetworkLane
+	// stopGen increments on every stop; ensure captures it under the
+	// lane and refuses to install a link a concurrent stop targeted.
+	stopGen map[string]uint64
 }
 
 type accountNetworkLane struct {
@@ -341,6 +344,9 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 		return err
 	}
 	defer releaseLane()
+	m.mu.Lock()
+	ensureGen := m.stopGen[key]
+	m.mu.Unlock()
 	gate, err := cage.OpenGateClient(s.instanceDir())
 	if err != nil {
 		return err
@@ -500,6 +506,20 @@ func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner s
 			}
 			link.pid = sig.pid
 			m.mu.Lock()
+			if m.stopGen[key] != ensureGen {
+				// A stop raced this ensure and already returned (or is
+				// queued): installing would leak the egress link.
+				link.stopping = true
+				if m.links == nil {
+					m.links = map[string]*accountNetworkLink{}
+				}
+				if m.links[key] == nil {
+					m.links[key] = link
+				}
+				m.mu.Unlock()
+				cancel()
+				return errors.New("account network stopped during ensure")
+			}
 			if m.links == nil {
 				m.links = map[string]*accountNetworkLink{}
 			}
@@ -874,6 +894,10 @@ func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	// queued ensures froze the whole account table. Cancellation does
 	// not need the lane; the lane only confirms port drain, bounded.
 	m.mu.Lock()
+	if m.stopGen == nil {
+		m.stopGen = map[string]uint64{}
+	}
+	m.stopGen[key]++
 	link := m.links[key]
 	if link != nil && link.owner != "" && link.owner != owner {
 		link = nil // never tear down the other owner's link
@@ -896,6 +920,21 @@ func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 		return
 	}
 	defer releaseLane()
+	// Re-read: ensure may have installed a fresh link while stop
+	// waited for the lane; cancelling only the snapshot leaked it.
+	m.mu.Lock()
+	var fresh *accountNetworkLink
+	if cur := m.links[key]; cur != nil && cur != link && (cur.owner == "" || cur.owner == owner) {
+		cur.stopping = true
+		fresh = cur
+	}
+	m.mu.Unlock()
+	if fresh != nil && fresh.cancel != nil {
+		fresh.cancel()
+		if link == nil {
+			link = fresh
+		}
+	}
 	if link != nil && link.done != nil {
 		select {
 		case <-link.done:

@@ -43,7 +43,7 @@ export class PrivateBrowser {
         // A prune requested while this snapshot was in flight (tab closed
         // mid-snapshot) must rerun, not coalesce into the stale snapshot
         // that still saw the tab alive.
-        do { this.pruneAgain = false; await this.pruneInner(); } while (this.pruneAgain);
+        do { this.pruneAgain = false; const live = await this.pruneInner(); if (!live) this.pruneAgain = false; } while (this.pruneAgain);
       }).finally(() => { this.pruneQueued = null; });
     } else {
       this.pruneAgain = true;
@@ -128,7 +128,7 @@ export class PrivateBrowser {
     // private session (same leftover wave20 fixed for profiles).
     const livePrivate = new Set(targetInfos.filter(tab => tab.browserContextId === context && tab.type === "page").map(tab => tab.targetId));
     for (const id of trackedBefore) if (!livePrivate.has(id)) { this.ownership.releaseId(id, "private"); this.targetIds.delete(id); }
-    if (livePrivate.size || this.targetIds.size) { this.disposeFailures = 0; return; }
+    if (livePrivate.size || this.targetIds.size) { this.disposeFailures = 0; return true; }
     try {
       await this.cdp("Target.disposeBrowserContext", { browserContextId: context });
       this.dropContext(context);

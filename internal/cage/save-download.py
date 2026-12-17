@@ -170,6 +170,10 @@ def copy_to_workspace(source, size, workspace, name):
             # component at 255 bytes, so an untruncated long name failed
             # ENAMETOOLONG on every retry. Truncate root (UTF-8 safe),
             # leaving room for the " (999)" collision suffix.
+            if len(extension.encode('utf-8', 'surrogateescape')) > 32:
+                # Not a real extension: cap it too, else budget goes
+                # negative and the name stays ENAMETOOLONG forever.
+                root, extension = name, ''
             budget = 240 - len(extension.encode('utf-8', 'surrogateescape'))
             encoded = root.encode('utf-8', 'surrogateescape')
             if len(encoded) > budget:
