@@ -342,22 +342,37 @@ export class AccountLoginCookies {
       await chmod(filename, 0o600).catch(() => {});
       return existing;
     } catch (error) { if (error.code !== "ENOENT") throw error; }
+    // A missing key with jars on disk is a key problem, not a fresh
+    // install: silently minting a new key makes every healthy jar fail
+    // GCM auth and get quarantined as corrupt (wave34). Refuse and keep
+    // jars in place so restoring the original .key recovers identity.
+    const names = await readdir(this.directory).catch(() => []);
+    if (names.some((name) => /^[a-f0-9]{24}$/.test(name))) {
+      const error = new Error("Cookie jar key is missing; refusing to touch saved jars");
+      error.code = "cookie_key_missing";
+      throw error;
+    }
     // Clear plaintext key temps left by a crash between write and link.
-    for (const name of await readdir(this.directory).catch(() => [])) {
+    for (const name of names) {
       if (/^\.key\.[a-f0-9-]{36}$/.test(name)) await unlink(join(this.directory, name)).catch(() => {});
     }
-    const key = randomBytes(32), temporary = filename + "." + randomUUID();
-    const handle = await open(temporary, "wx", 0o600);
-    try { await handle.writeFile(key); await handle.sync(); } finally { await handle.close(); }
-    try {
-      await link(temporary, filename);
-      const dir = await open(this.directory, "r").catch(() => null);
-      if (dir) { await dir.sync().catch(() => {}); await dir.close(); }
-      return key;
-    } catch (error) {
-      if (error.code !== "EEXIST") throw error;
-      return check(await readFile(filename));
-    } finally { await unlink(temporary).catch(() => {}); }
+    // Bounded retry: another instance/process may clear our temp before
+    // link() (per-instance queue cannot stop that); recreate and retry
+    // instead of failing the save/load with ENOENT (wave34).
+    for (let attempt = 0; ; attempt++) {
+      const key = randomBytes(32), temporary = filename + "." + randomUUID();
+      const handle = await open(temporary, "wx", 0o600);
+      try { await handle.writeFile(key); await handle.sync(); } finally { await handle.close(); }
+      try {
+        await link(temporary, filename);
+        const dir = await open(this.directory, "r").catch(() => null);
+        if (dir) { await dir.sync().catch(() => {}); await dir.close(); }
+        return key;
+      } catch (error) {
+        if (error.code === "EEXIST") return check(await readFile(filename));
+        if (error.code !== "ENOENT" || attempt >= 4) throw error;
+      } finally { await unlink(temporary).catch(() => {}); }
+    }
   }
 
   async load(account) {

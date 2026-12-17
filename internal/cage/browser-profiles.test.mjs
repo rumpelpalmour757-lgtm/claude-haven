@@ -2202,6 +2202,24 @@ test("wave31: failed close does not cancel pending cookie persist retry", async 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("wave34: persist retry still runs when entry has zero tracked targets", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave34-"));
+  try {
+    const { cdp, contextCookies } = createMockCDP();
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5, persistThrottleMs: 30 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+    // Last tab closed and close failed: entry retained with zero targets.
+    entry.targets.clear();
+    browser.schedulePersistRetry(entry, entry.persistGeneration || 0, 20);
+    await new Promise((r) => setTimeout(r, 150));
+    const jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.map((c) => c.name), ["sid"], "retry was dropped by zero-target guard");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("wave31: non-canonical partition topLevelSite does not poison jar", async () => {
   const dir = mkdtempSync(join(tmpdir(), "nc-wave31d-"));
   try {

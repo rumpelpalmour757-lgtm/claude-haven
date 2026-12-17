@@ -291,3 +291,24 @@ test('wave33: concurrent first saves on a fresh directory all succeed', async ()
     assert.equal((await readdir(dir)).filter(name => name === '.key').length, 1);
   }
 });
+
+test('wave34: missing key does not quarantine healthy jar or cascade on save', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, readdir, rename } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave34-key-'));
+  const jar = new AccountLoginCookies(dir);
+  const a = 'a'.repeat(24), b = 'b'.repeat(24);
+  await jar.save(a, [{ name: 's', value: 'a', domain: 'example.test', path: '/' }]);
+  await jar.save(b, [{ name: 's', value: 'b', domain: 'example.test', path: '/' }]);
+  await rename(join(dir, '.key'), join(dir, '.key.bak'));
+  await assert.rejects(jar.load(a), (e) => e.code === 'cookie_key_missing');
+  await assert.rejects(jar.save(a, []), (e) => e.code === 'cookie_key_missing');
+  const names = await readdir(dir);
+  assert.ok(names.includes(a) && names.includes(b), 'healthy jars must stay in place');
+  assert.ok(!names.some(name => name.includes('.corrupt-')), 'healthy jars must not be quarantined');
+  await rename(join(dir, '.key.bak'), join(dir, '.key'));
+  assert.equal((await jar.load(a))[0].value, 'a');
+  assert.equal((await jar.load(b))[0].value, 'b');
+});

@@ -1041,7 +1041,10 @@ export class ProfileBrowser {
     entry.persistTimer = setTimeout(() => {
       entry.persistTimer = null;
       void this.enqueue(entry.id, async () => {
-        if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation || !entry.targets.size) return;
+        // Zero tracked targets is not proof the context is gone: last-tab
+        // close failure retains the entry, and persist reads cookies by
+        // browserContextId. Identity+generation guards suffice (wave34).
+        if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation) return;
         entry.lastPersistAt = Date.now();
         await this.persistCookies(entry).catch(() => {
           // Keep lastPersistAt at the failed attempt: clearing it let the
