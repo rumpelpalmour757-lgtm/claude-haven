@@ -899,3 +899,46 @@ test("failed reuse activation with changed region settings surfaces that tabs st
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("concurrent region replays on one tab cannot let a stale failure overwrite a later success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp: baseCdp } = createMockCDP();
+    // The first replay's timezone call hangs and then rejects (a dying
+    // session); a second replay on a fresh session succeeds meanwhile.
+    // applySession is reached concurrently in production: the agent
+    // applies overrides when it attaches to a tab, while profile reuse
+    // replays updated settings to the same tab.
+    let releaseStale;
+    const staleGate = new Promise((resolve) => { releaseStale = resolve; });
+    const cdp = async (method, params, sessionId, timeout) => {
+      if (method === "Emulation.setTimezoneOverride" && sessionId === "sid-stale") {
+        await staleGate;
+        throw new Error("setTimezoneOverride failed (simulated stale session)");
+      }
+      return baseCdp(method, params, sessionId, timeout);
+    };
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const opened = await browser.open(
+      { id: PROFILE_A, timezone: "America/New_York", browser_language: "en-US", startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    const stale = browser.applySession(opened.tab_id, "sid-stale");
+    const fresh = browser.applySession(opened.tab_id, "sid-fresh");
+    // Give the fresh replay every chance to finish first, then let the
+    // stale one fail. Its late failure must not stick as a warning once
+    // the newer replay has applied the region successfully.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseStale();
+    await Promise.all([stale, fresh]);
+    assert.equal(
+      browser.list().find((item) => item.id === PROFILE_A).session_override_error,
+      "",
+      "stale replay failure must not overwrite the later successful replay",
+    );
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

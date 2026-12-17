@@ -116,6 +116,7 @@ export class ProfileBrowser {
     this.contexts = new Map();
     this.targets = new Map();
     this.queues = new Map();
+    this.applyChains = new Map();
     this.cookieSaveErrors = new Map();
     this.shuttingDown = false;
   }
@@ -174,7 +175,31 @@ export class ProfileBrowser {
     return entry.navigationErrors?.values().next().value || "";
   }
 
+  // Serialize region replays per tab: the agent applies overrides when it
+  // attaches to a tab while profile reuse replays updated settings to the
+  // same tab, and those calls are not ordered against each other. Without
+  // serialization a stale replay that finishes last can physically land
+  // old overrides after the newer replay, or record its failure over the
+  // newer success (and vice versa, clear a real failure). A queued replay
+  // reads the entry's settings when it runs, so it applies the latest.
   async applySession(targetId, sessionId) {
+    const previous = this.applyChains.get(targetId) || Promise.resolve();
+    const run = previous.then(
+      () => this.applySessionLocked(targetId, sessionId),
+      () => this.applySessionLocked(targetId, sessionId),
+    );
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    this.applyChains.set(targetId, tail);
+    void tail.then(() => {
+      if (this.applyChains.get(targetId) === tail) this.applyChains.delete(targetId);
+    });
+    return run;
+  }
+
+  async applySessionLocked(targetId, sessionId) {
     const entry = this.targets.get(targetId);
     if (!entry) return;
     // A rejected override (CDP timeout, detached session, invalid value)
