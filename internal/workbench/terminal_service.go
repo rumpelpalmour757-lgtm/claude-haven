@@ -453,7 +453,8 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 		}
 		if err == nil && !login && input.loginDraft == nil {
 			if ccsLauncher(command) {
-				// New or reopened: a pinned profile does not run CCS.
+				// New or reopened: a pinned independent environment does
+				// not run CCS (checkCCSLaunch).
 				err = s.checkCCSLaunch()
 			} else {
 				// A reopened, switched or handed-off conversation keeps its
@@ -585,8 +586,10 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 
 func validClaudeGuestID(id string) bool { return id == "default" || validClaudeID(id) }
 
-// CCS runs its own provider profiles and never carries a Cage account, so
-// it runs only in a profile that is not pinned (checkCCSLaunch).
+// CCS runs its own provider profiles and never carries a Cage account.
+// checkCCSLaunch refuses it only in a pinned independent account
+// environment; the main profile's account pool, pinned or not, and an
+// unpinned environment keep CCS (coordinator ruling 6).
 func ccsLauncher(command string) bool {
 	parts, valid := mobileLaunchArgs(command, claudeSelection{})
 	return valid == nil && len(parts) == 2 && parts[0] == "ccs"

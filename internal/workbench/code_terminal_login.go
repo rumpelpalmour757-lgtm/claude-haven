@@ -244,21 +244,38 @@ func (s *Server) stopEnvironmentLoginConflict(ctx context.Context, record *mobil
 }
 
 // A check that did not start the login found another identity in the
-// session's directory. It stops the session, as before. It withdraws the
-// bound account only when it stopped the session that is still current (the
-// check read the login this session runs on now, not one a reconnect or a
-// newer terminal has since left behind) and read the account's own login
-// directory, and no reading that started after it confirmed the account. An
-// outdated reading therefore never withdraws an owner that has logged in
-// again since. It reports whether the session was sealed; the caller drains
-// its PTY without locks.
+// session's directory. The reading may be outdated: the owner can log in to
+// its own directory again while the check runs, and nothing else has read
+// that login yet. When the session runs in its bound account's own login
+// directory, that directory is read once more first. A fresh reading of the
+// owner confirms it, and nothing is stopped or withdrawn: the session runs
+// on the owner's login, and the monitor keeps checking it. A fresh foreign
+// reading, or a failed one, stops the session as before, and withdraws the
+// bound account only when the stopped session is still current (the check
+// read the login this session runs on now, not one a reconnect or a newer
+// terminal has since left behind) and runs in the account's own directory.
+// A reading that started after the one withdrawing it still wins
+// (confirmedSince). It reports whether the session was sealed; the caller
+// drains its PTY without locks.
 func (s *Server) stopForeignLogin(ctx context.Context, record *mobileRecord, terminal *terminalSession, guest string, since uint64) bool {
+	own := record.Account.ID != "" && s.accountGuestID(record.Account.ID) == guest
+	if own {
+		// No lock is held while the guest answers.
+		again := s.claudeAccounts.beginIdentityRead()
+		reading, err := s.probeCodeLogin(ctx, guest, record.Account.ID)
+		if err == nil && ctx.Err() == nil && reading.subject() != "" {
+			if s.confirmBoundReading(record.Account, guest, reading, again) {
+				return false
+			}
+			since = again
+		}
+	}
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
 	if !s.markChangedLoginClosedLocked(ctx, record, terminal, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。") {
 		return false
 	}
-	if record.Account.ID != "" && s.accountGuestID(record.Account.ID) == guest {
+	if own {
 		s.markEnvironmentLoginChanged(record.Account.ID, since)
 	}
 	return true

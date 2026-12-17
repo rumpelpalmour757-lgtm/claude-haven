@@ -651,7 +651,9 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 			// slot would otherwise keep the owner from logging in again,
 			// from the panel or a Code terminal. A login that is still
 			// running keeps its slot until it ends; its completion check
-			// arrives here again (and cancel releases it as well).
+			// arrives here again (and cancel releases it as well); until
+			// then the refusal says so.
+			err = environmentLoginRefusedPending{}
 			if s.op.TryLock() {
 				if !s.claudeLoginActive(id) {
 					list.PendingLogin, list.PendingProxyNode = "", ""
