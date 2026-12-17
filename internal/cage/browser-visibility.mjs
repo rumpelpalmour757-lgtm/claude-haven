@@ -54,7 +54,12 @@ export class BrowserVisibility {
   }
 
   activate(targetId) {
+    // Coalesce a queued (not yet running) activate for the same target:
+    // popup floods otherwise pile unbounded O(tab) replays behind a
+    // stalled window manager.
+    if (this.activateQueued && this.activateQueuedTarget === targetId && this.tailKind === "activate") return this.activateQueued;
     const result = this.queue.catch(() => {}).then(async () => {
+      if (this.activateQueued === result) { this.activateQueued = null; this.activateQueuedTarget = null; }
       await this.window("Target.activateTarget", { targetId });
       if (this.visible || !await this.canHide()) {
         const { windowId, bounds } = await this.window("Browser.getWindowForTarget", { targetId });
@@ -64,6 +69,8 @@ export class BrowserVisibility {
       }
     });
     this.tailKind = "activate";
+    this.activateQueued = result;
+    this.activateQueuedTarget = targetId;
     this.queue = result;
     return result;
   }

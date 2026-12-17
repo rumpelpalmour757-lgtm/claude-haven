@@ -1450,3 +1450,74 @@ test("wave12: targetClosed releases claim; reuse does not adopt foreign tab", as
     assert.equal(browser.ownership.ownerOf(opened.tab_id), undefined);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave15: refused closeTarget must not tombstone a still-live tab; reuse retry works", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave15-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    let refuseClose = false;
+    const wrapped = async (method, params, sessionId, timeout) => {
+      if (method === "Target.closeTarget" && refuseClose) return { success: false };
+      return cdp(method, params, sessionId, timeout);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    faults.dispose = true;
+    refuseClose = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(browser.destroyedIds.has(opened.tab_id), false);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.tab_id, opened.tab_id);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave15: bare route rejected; orphan cap eviction releases claim; wipe removes crash temp files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave15b-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, route: PROFILE_A, startup_urls: ["https://example.com/"] }, activate), /账号出口无效/);
+    // Orphan cap eviction must release the evicted context's claim.
+    for (let i = 0; i < 70; i++) {
+      browser.ownership.claim("orphan-ctx-" + i, "profile:x", { kind: "context" });
+      browser.addOrphanContext("orphan-ctx-" + i);
+    }
+    assert.equal(browser.orphanContexts.size, 64);
+    assert.equal(browser.ownership.claims.size, 64);
+    // Crash-residual cookie temp files must be wiped by rotate/remove path.
+    mkdirSync(join(dir, "c"), { recursive: true });
+    writeFileSync(join(dir, "c", PROFILE_A), "jar");
+    writeFileSync(join(dir, "c", PROFILE_A + ".123e4567-e89b-12d3-a456-426614174000"), "temp");
+    writeFileSync(join(dir, "c", PROFILE_B + ".123e4567-e89b-12d3-a456-426614174000"), "other");
+    await browser.wipeCookieFile(PROFILE_A);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), false);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A + ".123e4567-e89b-12d3-a456-426614174000")), false);
+    assert.equal(existsSync(join(dir, "c", PROFILE_B + ".123e4567-e89b-12d3-a456-426614174000")), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave15: reuse download reverify happens before activation; deny failure surfaces", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave15c-"));
+  try {
+    const { cdp, faults, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    let activations = 0;
+    const activate = async (t) => { activations++; return `sid-${t.targetId}`; };
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    // Swap leaf for symlink, make deny fail: reuse must fail before activating.
+    rmSync(join(dir, "d", "profile-" + PROFILE_A), { recursive: true, force: true });
+    symlinkSync(dir, join(dir, "d", "profile-" + PROFILE_A));
+    faults.denyDownloads = true;
+    const before = activations;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate));
+    assert.equal(activations, before);
+    const entry = browser.profiles.get(PROFILE_A);
+    assert.equal(entry.downloadsIsolated, false);
+    assert.equal(entry.downloadsDenied, false);
+    assert.ok(entry.downloadsReason);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

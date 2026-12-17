@@ -354,6 +354,8 @@ export class PhoneBrowser {
         clearTimeout(s.timer);
       }
       if (this.sessionById.get(id) === profile) this.sessionById.delete(id);
+      const lane = this.lanes.get(profile);
+      if (lane && lane.pending === 0 && !this.sessions.has(profile)) this.lanes.delete(profile);
     });
     try {
       signal?.throwIfAborted();

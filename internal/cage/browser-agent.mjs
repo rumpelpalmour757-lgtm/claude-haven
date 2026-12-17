@@ -129,19 +129,25 @@ const closingTargets = new Map();
 const agentDestroyedIds = new Map();
 const knownNonPageIds = new Map();
 const pendingDestroyed = new Set();
-let destroyedChain = Promise.resolve();
 function notifyDestroyed(targetId) {
   if (typeof targetId !== "string" || !targetId || targetId.length > 256) return;
-  if (pendingDestroyed.size > 4096 && !pendingDestroyed.has(targetId)) return; // bounded; shutdown/reconcile covers overflow
   // Destroy notices must not be dropped by the mutate cap (closing >32
-  // tabs leaked contexts/proxies and lost cookie saves). Coalesce ids on
-  // a dedicated chain; profile/login serialize internally.
+  // tabs leaked contexts/proxies and lost cookie saves). Dispatch
+  // immediately without awaiting completion: profile targetClosed
+  // enqueues synchronously on its per-profile lane and login deletes
+  // its tables synchronously, so per-owner order is preserved while a
+  // slow cookie save in one profile cannot head-of-line block another
+  // profile's last-tab close (context/proxy release + persist).
   if (pendingDestroyed.has(targetId)) return;
+  if (pendingDestroyed.size > 4096) {
+    // Overflow: dispatch anyway for ids an owner tracks (dropping a
+    // last-tab notice leaks the entry until reopen/shutdown); unknown
+    // ids are cheap no-ops but unbounded floods are shed.
+    if (!profileBrowser.targets.has(targetId) && !loginBrowser.targets.has(targetId)) return;
+  }
   pendingDestroyed.add(targetId);
-  destroyedChain = destroyedChain.then(async () => {
-    pendingDestroyed.delete(targetId);
-    await Promise.allSettled([loginBrowser.targetClosed(targetId), profileBrowser.targetClosed(targetId)]);
-  }).catch(() => {});
+  void Promise.allSettled([loginBrowser.targetClosed(targetId), profileBrowser.targetClosed(targetId)])
+    .finally(() => pendingDestroyed.delete(targetId));
 }
 function rememberAgentDestroyed(id) {
   if (!id) return;

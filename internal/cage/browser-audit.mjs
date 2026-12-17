@@ -25,10 +25,15 @@ async function openSettingsTarget(cdp, url, timeout = settingsReadTimeout) {
 // Read settings in a background blank page in the user profile, excluded from
 // Cage's tab strip. Chromium's hidden-target path skips the profile's renderer
 // preferences and reads UI-locale defaults even in the default context.
+function capExclusions(exclusions) {
+  // Failed-close exclusions are retained for safety, but unbounded
+  // retention leaks per audit round; keep the most recent 512.
+  while (exclusions.size > 512) exclusions.delete(exclusions.keys().next().value);
+}
 async function readBrowserSettings(cdp, exclusions, expectedTimezone, device, ownership) {
   const url = `about:blank#cage-settings-${randomUUID()}`;
   // Target events can arrive before the createTarget reply.
-  exclusions.add(url);
+  exclusions.add(url); capExclusions(exclusions);
   let targetId; let claimed=false; const owner="audit:settings:"+randomUUID();
   try {
     ({ targetId } = await openSettingsTarget(cdp, url, settingsReadTimeout));
@@ -78,7 +83,7 @@ export async function auditBrowser(
   if (!browserContextId || typeof browserContextId !== "string") throw new Error("浏览器诊断未完成");
   const auditOwner = "audit:" + randomUUID();
   ownership?.claim(browserContextId, auditOwner, { kind: "context", hidden: true });
-  exclusions.add(browserContextId);
+  exclusions.add(browserContextId); capExclusions(exclusions);
   let targetId; let claimed=false;
   try {
     ({ targetId } = await cdp("Target.createTarget", {

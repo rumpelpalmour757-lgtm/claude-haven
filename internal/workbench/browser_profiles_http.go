@@ -513,14 +513,15 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.browserProfiles.mu.Lock()
+	unlockLane := s.browserProfiles.lockLane(id)
+	defer unlockLane()
 	if r.Context().Err() != nil {
-		s.browserProfiles.mu.Unlock()
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
 		return
 	}
-	defer s.browserProfiles.mu.Unlock()
+	s.browserProfiles.mu.Lock()
 	store, err := s.loadBrowserProfiles()
+	s.browserProfiles.mu.Unlock()
 	if err != nil {
 		requestError(w, err)
 		return
@@ -531,13 +532,20 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := store.Profiles[idx]
-	if in.ProxyNodeID != p.ProxyNodeID {
+	policyChanged := (p.ExitPolicy == nil) != (in.ExitPolicy == nil) ||
+		(p.ExitPolicy != nil && in.ExitPolicy != nil && p.ExitPolicy.Normalized() != in.ExitPolicy.Normalized())
+	if in.ProxyNodeID != p.ProxyNodeID || policyChanged {
 		runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
-		if !runtimeOK || runtimeMap[id].Running {
-			http.Error(w, "浏览器环境运行中不能更换出口节点，请先关闭后再修改", http.StatusConflict)
+		// Guest environment down means nothing can be running; only a
+		// ready-but-unqueryable guest is "unknown" and must fail closed.
+		s.mu.Lock()
+		envReady := s.ready
+		s.mu.Unlock()
+		if (envReady && !runtimeOK) || runtimeMap[id].Running {
+			http.Error(w, "浏览器环境运行中不能更换出口节点或出口策略，请先关闭后再修改", http.StatusConflict)
 			return
 		}
-		if p.ProxyNodeID != "" {
+		if in.ProxyNodeID != p.ProxyNodeID && p.ProxyNodeID != "" {
 			s.stopAccountNetworkLinkKind(id, "profile")
 		}
 	}
@@ -599,8 +607,19 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	p.StartupURLs = urls
 	p.Fingerprint = fp
 	p.UpdatedAt = time.Now().UTC()
-	store.Profiles[idx] = p
-	if err := s.saveBrowserProfiles(store); err != nil {
+	s.browserProfiles.mu.Lock()
+	fresh, loadErr := s.loadBrowserProfiles()
+	if loadErr == nil {
+		if freshIdx := fresh.findIndex(id); freshIdx >= 0 {
+			p.LastOpenedAt = fresh.Profiles[freshIdx].LastOpenedAt
+			fresh.Profiles[freshIdx] = p
+			loadErr = s.saveBrowserProfiles(fresh)
+		} else {
+			loadErr = errors.New("profile gone")
+		}
+	}
+	s.browserProfiles.mu.Unlock()
+	if loadErr != nil {
 		requestError(w, errors.New("宿主档案保存失败，请重试"))
 		return
 	}
@@ -732,16 +751,18 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Hold the profile lock across open so concurrent close/delete/update
-	// cannot tear down the egress link or resurrect a deleted profile.
-	s.browserProfiles.mu.Lock()
+	// Hold this profile's lane across open so concurrent close/delete/
+	// update of the SAME profile cannot tear down the egress link or
+	// resurrect a deleted profile; other profiles proceed in parallel.
+	unlockLane := s.browserProfiles.lockLane(id)
+	defer unlockLane()
 	if r.Context().Err() != nil {
-		s.browserProfiles.mu.Unlock()
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
 		return
 	}
-	defer s.browserProfiles.mu.Unlock()
+	s.browserProfiles.mu.Lock()
 	store, err := s.loadBrowserProfiles()
+	s.browserProfiles.mu.Unlock()
 	if err != nil {
 		requestError(w, err)
 		return
@@ -818,7 +839,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	rawRuntime, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-open", reqBody)
 	if err != nil {
 		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
-		if routeID != "" && !wasRunning && !hadNetworkLink {
+		if routeID != "" && !hadNetworkLink {
 			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, err)
@@ -835,13 +856,14 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return validGuestRuntime(openRuntime.guestProfileRuntime, true)
 	}() {
 		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
-		if routeID != "" && !wasRunning && !hadNetworkLink {
+		if routeID != "" && !hadNetworkLink {
 			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, errors.New("客机返回的浏览器档案状态无效，请重试"))
 		return
 	}
 	now := time.Now().UTC()
+	s.browserProfiles.mu.Lock()
 	if freshStore, loadErr := s.loadBrowserProfiles(); loadErr == nil {
 		if freshIdx := freshStore.findIndex(id); freshIdx >= 0 {
 			freshStore.Profiles[freshIdx].LastOpenedAt = &now
@@ -849,6 +871,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			p = freshStore.Profiles[freshIdx]
 		}
 	}
+	s.browserProfiles.mu.Unlock()
 	runtimeState := openRuntime
 	jsonReply(w, map[string]any{
 		"profile": p,
@@ -862,14 +885,15 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
 		return
 	}
-	s.browserProfiles.mu.Lock()
+	unlockLane := s.browserProfiles.lockLane(id)
+	defer unlockLane()
 	if r.Context().Err() != nil {
-		s.browserProfiles.mu.Unlock()
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
 		return
 	}
-	defer s.browserProfiles.mu.Unlock()
+	s.browserProfiles.mu.Lock()
 	store, storeErr := s.loadBrowserProfiles()
+	s.browserProfiles.mu.Unlock()
 	if storeErr != nil {
 		requestError(w, storeErr)
 		return
@@ -945,16 +969,17 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Validate the host record before touching the guest, and hold the
-	// profile lock across the whole operation so the record cannot change
+	// profile lane across the whole operation so the record cannot change
 	// underneath the guest-side wipe.
-	s.browserProfiles.mu.Lock()
+	unlockLane := s.browserProfiles.lockLane(id)
+	defer unlockLane()
 	if r.Context().Err() != nil {
-		s.browserProfiles.mu.Unlock()
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
 		return
 	}
-	defer s.browserProfiles.mu.Unlock()
+	s.browserProfiles.mu.Lock()
 	store, err := s.loadBrowserProfiles()
+	s.browserProfiles.mu.Unlock()
 	if err != nil {
 		requestError(w, err)
 		return
@@ -992,8 +1017,19 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	p.Fingerprint = nextFP
 	p.RotationCount++
 	p.UpdatedAt = time.Now().UTC()
-	store.Profiles[idx] = p
-	if err := s.saveBrowserProfiles(store); err != nil {
+	s.browserProfiles.mu.Lock()
+	fresh, loadErr := s.loadBrowserProfiles()
+	if loadErr == nil {
+		if freshIdx := fresh.findIndex(id); freshIdx >= 0 {
+			p.LastOpenedAt = fresh.Profiles[freshIdx].LastOpenedAt
+			fresh.Profiles[freshIdx] = p
+			loadErr = s.saveBrowserProfiles(fresh)
+		} else {
+			loadErr = errors.New("profile gone")
+		}
+	}
+	s.browserProfiles.mu.Unlock()
+	if loadErr != nil {
 		requestError(w, errors.New("客机 Cookie 已清除，但宿主档案保存失败，请重试轮换"))
 		return
 	}
@@ -1011,14 +1047,15 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.browserProfiles.mu.Lock()
+	unlockLane := s.browserProfiles.lockLane(id)
+	defer unlockLane()
 	if r.Context().Err() != nil {
-		s.browserProfiles.mu.Unlock()
 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
 		return
 	}
-	defer s.browserProfiles.mu.Unlock()
+	s.browserProfiles.mu.Lock()
 	store, err := s.loadBrowserProfiles()
+	s.browserProfiles.mu.Unlock()
 	if err != nil {
 		requestError(w, err)
 		return
@@ -1041,8 +1078,16 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	s.stopAccountNetworkLinkKind(id, "profile")
 
-	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
-	if err := s.saveBrowserProfiles(store); err != nil {
+	s.browserProfiles.mu.Lock()
+	fresh, loadErr := s.loadBrowserProfiles()
+	if loadErr == nil {
+		if freshIdx := fresh.findIndex(id); freshIdx >= 0 {
+			fresh.Profiles = append(fresh.Profiles[:freshIdx], fresh.Profiles[freshIdx+1:]...)
+			loadErr = s.saveBrowserProfiles(fresh)
+		}
+	}
+	s.browserProfiles.mu.Unlock()
+	if loadErr != nil {
 		requestError(w, errors.New("客机数据已清除，但宿主档案保存失败，请重试删除"))
 		return
 	}

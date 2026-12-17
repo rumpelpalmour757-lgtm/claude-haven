@@ -55,7 +55,22 @@ var browserProfileDisplayPresets = [][2]int{
 }
 
 type browserProfileManager struct {
-	mu sync.Mutex
+	// mu guards only short store load-modify-save sections. Per-profile
+	// lanes (striped, bounded) serialize one profile's whole operation
+	// across guest/network calls, so a slow open/close of profile A no
+	// longer freezes list/create/close of every other profile.
+	mu    sync.Mutex
+	lanes [64]sync.Mutex
+}
+
+func (m *browserProfileManager) lockLane(id string) func() {
+	h := 0
+	for i := 0; i < len(id); i++ {
+		h = h*31 + int(id[i])
+	}
+	lane := &m.lanes[(h&63+64)%64]
+	lane.Lock()
+	return lane.Unlock
 }
 
 // BrowserProfileFingerprint holds per-profile browser fingerprint and hardware

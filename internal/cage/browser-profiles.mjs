@@ -483,7 +483,7 @@ export class ProfileBrowser {
       throw new Error("账号出口无效");
     }
     const route = typeof spec?.route === "string" && spec.route ? spec.route : "";
-    if (route && route !== id && route !== "prof-" + id) throw new Error("账号出口无效");
+    if (route && route !== "prof-" + id) throw new Error("账号出口无效"); // bare id is the account namespace; profiles must use prof-
     if (spec?.startup_urls !== undefined && spec.startup_urls !== null && !Array.isArray(spec.startup_urls)) {
       throw new Error("启动页面无效");
     }
@@ -518,6 +518,19 @@ export class ProfileBrowser {
          existing.viewport || null,
        ]);
        const nextRegion = JSON.stringify([timezone, language, locale, viewport]);
+       // Re-verify download isolation BEFORE activating/replaying: if the
+       // leaf was swapped and even deny cannot be enforced, fail here
+       // instead of handing the user a live window on the old path.
+       existing.downloadsIsolated = false; existing.downloadsDenied = false;
+       try {
+        const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
+        existing.downloadsIsolated = downloads.downloadsIsolated;
+        existing.downloadsDenied = downloads.downloadsDenied;
+        existing.downloadsReason = downloads.downloadsReason || "";
+       } catch (error) {
+        existing.downloadsReason = "deny_failed";
+        throw new Error("浏览器档案下载隔离失效且无法禁止下载，已保留档案，请重试");
+       }
        try {
         existing.name = name;
         existing.number = number;
@@ -636,11 +649,6 @@ export class ProfileBrowser {
             }
           }
         }
-        existing.downloadsIsolated = false; existing.downloadsDenied = false;
-        const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
-        existing.downloadsIsolated = downloads.downloadsIsolated;
-        existing.downloadsDenied = downloads.downloadsDenied;
-        existing.downloadsReason = downloads.downloadsReason || "";
         return {
           id,
           running: true,
@@ -1016,6 +1024,7 @@ export class ProfileBrowser {
     // registered so the caller can retry.
     let confirmedClosed = false;
     let disposeFailed = false;
+    const residualIds = new Set();
     try {
       await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout);
       confirmedClosed = true;
@@ -1040,10 +1049,15 @@ export class ProfileBrowser {
           console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
           break;
         }
-        const closedResidual = await Promise.allSettled(
+        for (const targetId of residual) residualIds.add(targetId);
+        // A fulfilled closeTarget is not proof the tab died (success:false
+        // or a beforeunload veto leaves it live): tombstoning it here would
+        // make every later reuse skip the still-live tab and fail forever.
+        // Tombstones are written below only after getTargets confirms the
+        // residual tabs are actually gone.
+        await Promise.allSettled(
           residual.map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
         );
-        closedResidual.forEach((result, i) => { if (result.status === "fulfilled") this.rememberDestroyed(residual[i]); });
       }
       if (!confirmedClosed) {
         try {
@@ -1062,6 +1076,10 @@ export class ProfileBrowser {
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
       );
     }
+    // Closure is confirmed: now tombstone residual tabs (including
+    // untracked ones entry.targets never held) so a late tab-state
+    // snapshot cannot resurrect them.
+    for (const targetId of residualIds) this.rememberDestroyed(targetId);
     if (disposeFailed) {
       // Tabs are gone but the context storage partition may live on:
       // retry dispose once, else register orphan for shutdown/open retry.
@@ -1093,6 +1111,15 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const file = join(this.cookies.directory, id);
     await removeAndVerify(file, { force: true });
+    // Crash-residual save temp files (<id>.<uuid>) hold the same encrypted
+    // jar; rotate/remove must not leave the old identity on disk.
+    const { readdir } = await import("node:fs/promises");
+    const names = await readdir(this.cookies.directory).catch((e) => { if (e?.code === "ENOENT") return []; throw e; });
+    for (const name of names) {
+      if (name.startsWith(id + ".") && /^[a-f0-9-]{36}$/.test(name.slice(id.length + 1))) {
+        await removeAndVerify(join(this.cookies.directory, name), { force: true });
+      }
+    }
   }
 
   async rotate(id) {
@@ -1127,7 +1154,12 @@ export class ProfileBrowser {
     this.orphanContexts.delete(ctx);
     this.orphanContexts.add(ctx);
     while (this.orphanContexts.size > 64) {
-      this.orphanContexts.delete(this.orphanContexts.keys().next().value);
+      const evicted = this.orphanContexts.keys().next().value;
+      this.orphanContexts.delete(evicted);
+      // Evicted orphans are never retried; release the claim or claims
+      // grow without bound under a persistent dispose failure.
+      const owner = this.ownership.ownerOf(evicted);
+      if (owner) this.ownership.releaseId(evicted, owner);
       this.droppedOrphans = (this.droppedOrphans || 0) + 1;
     }
   }

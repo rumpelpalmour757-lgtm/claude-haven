@@ -245,7 +245,7 @@ export class LoginBrowser {
           this.finishingContexts.set(profile.browserContextId, { count: 1, expires: Infinity });
           this.capFinishingContexts(profile.browserContextId);
           if (this.orphanProfiles.size < 64) this.orphanProfiles.set(profile.browserContextId, profile);
-          else console.error("Login orphan context dropped (cap): redaction tombstone retained");
+          else { this.ownership.release(profile.contextToken); console.error("Login orphan context dropped (cap): redaction tombstone retained"); }
         }
       } else {
         proxy?.close();
@@ -381,6 +381,7 @@ export class LoginBrowser {
         // for retry instead of dropping every reference. Rebuild the
         // tombstone unconditionally: it may have been evicted mid-finish.
         if (this.orphanProfiles.size < 64 || this.orphanProfiles.has(profile.browserContextId)) this.orphanProfiles.set(profile.browserContextId, profile);
+        else this.ownership.release(profile.contextToken); // dropped orphan never retried; do not leak the claim
         this.finishingContexts.delete(profile.browserContextId);
         this.finishingContexts.set(profile.browserContextId, { count: Math.max(1, cur?.count || 1), expires: Infinity });
         this.capFinishingContexts(profile.browserContextId);
