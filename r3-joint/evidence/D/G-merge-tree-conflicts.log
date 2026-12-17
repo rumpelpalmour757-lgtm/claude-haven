@@ -1,0 +1,12 @@
+﻿started=2026-12-17T13:16:08.5545644+08:00 P=dcb61338128cb08f00f7bf5856239973442608fa G=ba24d15f17d77fcd9d37ad05a3c1b3786666753d command=git -C <wsl-user>-haven merge-tree --write-tree --name-only dcb6133 ba24d15
+54fdafca59362f8ecbe92e5ba6d6828e67278878
+README.md
+internal/cage/browser-profiles.mjs
+
+Auto-merging README.md
+CONFLICT (content): Merge conflict in README.md
+Auto-merging internal/cage/browser-profiles.mjs
+CONFLICT (content): Merge conflict in internal/cage/browser-profiles.mjs
+Auto-merging internal/cage/browser-profiles.test.mjs
+exit=1
+finished=2026-12-17T13:16:08.7173305+08:00

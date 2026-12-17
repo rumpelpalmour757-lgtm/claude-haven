@@ -1,0 +1,16 @@
+{
+  "cases": 64,
+  "failures": 24,
+  "skips": 0,
+  "elapsed_ms": 74672,
+  "by_version": {
+    "target": {
+      "cases": 32,
+      "failures": 0
+    },
+    "pr22": {
+      "cases": 32,
+      "failures": 24
+    }
+  }
+}

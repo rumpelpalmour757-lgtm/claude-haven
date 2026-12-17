@@ -1,0 +1,36 @@
+Batch A command ledger (all commands run in WSL Ubuntu-24.04, Python 3.12.3; host evidence root <home>\OneDrive\...\default-workspace\r3-joint\evidence\A, WSL root <home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A)
+
+[0] Environment
+wsl -l -v
+wsl -d Ubuntu-24.04 -e bash -lc 'uname -a; python3 --version; git --version; pwd'
+exit=0; Python 3.12.3, git 2.43.0, cwd=<home>/OneDrive/<docs>/deepseek-harness/default-workspace
+
+[1] Isolated source extraction (two files only, same relative path)
+git -C ~/r3/base show 8c552b1a10fd3d20bd894a5322255b8cd3133def:internal/cage/desktop-downloads.py > .../copies/target/internal/cage/desktop-downloads.py
+git -C ~/r3/base show ba24d15f17d77fcd9d37ad05a3c1b3786666753d:internal/cage/desktop-downloads.py > .../copies/pr22/internal/cage/desktop-downloads.py
+sha256sum ...
+exit=0; TARGET sha256=8c3b6342ceafa4cad1ba78fc8a9d460fccd03c47117158f47193515dc3041ba3; PR22 sha256=bd935db5b0cd099cf2b30562e7449c374fd0c6e4b48d2ba3bb8ec594b52209f4; check_downloads.py sha256=3d84a0e8fee6529a3b49efa0e29fd64fc0f4b5c7fd2f1a27035b1618a767e9c9
+
+[2] Supplied checker (cd r3-joint/tools)
+python3 -I check_downloads.py "$TARGET"    exit=0 elapsed_ms=620  -> source preservation 6/6
+python3 -I check_downloads.py "$PR22"      exit=1 elapsed_ms=456  -> source preservation 1/6
+
+[3] Independent key case
+python3 -I tests/independent_a_tests.py restart51 --target .../copies/target --pr22 .../copies/pr22
+exit=1 (1 PR22 failure detected) elapsed_ms=12265; cases=2 failures=1 skips=0
+
+[4] Boundary matrix
+python3 -I tests/independent_a_tests.py boundary --target .../copies/target --pr22 .../copies/pr22
+exit=0 elapsed_ms=74672; cases=64 failures=24 skips=0 (all in PR22)
+
+[5] A/B interleave and constructed path reuse
+python3 -I tests/independent_a_tests.py cross --target .../copies/target --pr22 .../copies/pr22
+exit=0 elapsed_ms=5374; cases=6 failures=2 non-constructed + 2 constructed path-reuse deletions; skips=0
+
+[6] Process interruption (self-created children only, SIGKILL)
+python3 -I tests/independent_a_tests.py kill --target .../copies/target --pr22 .../copies/pr22
+exit=0 elapsed_ms=8334; cases=6 failures=0 wrong-product; skips=0; 1 PR22 source loss after recovery in cleanup case
+
+[7] Patch and summaries
+python3 -I tests/make_patch.py         exit=0; 934 diff lines, test files only
+python3 -I tests/summarize.py          exit=0

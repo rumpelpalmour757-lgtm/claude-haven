@@ -1,0 +1,12 @@
+joint-b-BASE 5e531deb10578b24c197db1633a593fdfacdf45e
+joint-b-N dcb61338128cb08f00f7bf5856239973442608fa
+joint-b-P 7bbe10bc571fef2539b32fc22a303a8ae3adae64
+--- correct N (2fcdf) dropAccountNetwork hits ---
+internal/workbench/account_network.go:602:			if err := s.dropAccountNetwork(ctx, id); err != nil {
+internal/workbench/account_network.go:671:				if err := s.dropAccountNetwork(ctx, a.ID); err != nil {
+internal/workbench/account_network.go:737:// dropAccountNetwork stops the relay of id and removes its namespace from
+internal/workbench/account_network.go:744:func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
+internal/workbench/browser_profiles_http.go:307:			if err := s.dropAccountNetwork(ctx, id); err != nil {
+internal/workbench/browser_profiles_http.go:636:		if err := s.dropAccountNetwork(ctx, id); err != nil {
+--- correct P (dcb613) dropAccountNetwork hits ---
+CORRECTED: old worktree joint-b-N=dcb61338128cb08f00f7bf5856239973442608fa (correct P), old joint-b-P=7bbe10bc571fef2539b32fc22a303a8ae3adae64 (correct N); test SHAs were correct, only labels were swapped.

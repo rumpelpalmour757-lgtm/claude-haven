@@ -1,0 +1,15 @@
+﻿started=2026-12-17T13:11:44.7724943+08:00 repo=<wsl-user>-haven P=dcb61338128cb08f00f7bf5856239973442608fa G=686b1cebd10cb4d41b6fe955bc874b4600226a73
+=== cat-file G ===
+git -C <wsl-user>-haven cat-file -t 686b1cebd10cb4d41b6fe955bc874b4600226a73
+exit=128 duration_ms=230
+=== fetch G ===
+git -C <wsl-user>-haven fetch --no-tags origin 686b1cebd10cb4d41b6fe955bc874b4600226a73
+exit=128 duration_ms=3940
+=== merge-tree P G ===
+git -C <wsl-user>-haven merge-tree --write-tree dcb61338128cb08f00f7bf5856239973442608fa 686b1cebd10cb4d41b6fe955bc874b4600226a73
+exit=1 duration_ms=102
+=== merge-tree P C81 (ancestor control, not G) ===
+git -C <wsl-user>-haven merge-tree --write-tree dcb61338128cb08f00f7bf5856239973442608fa 81f053b5b395cad28b8f83c7320b469bb040cedb
+f7bdc990a5391d9a3e587f3b2d0ac1df18945c01
+exit=0 duration_ms=104
+finished=2026-12-17T13:11:49.3638829+08:00

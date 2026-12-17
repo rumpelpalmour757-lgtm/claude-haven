@@ -1,0 +1,27 @@
+包内只放任务说明和 3 份独立检查脚本，不含产品源码。脚本会加载指定副本中的代码。请先核对代码，在隔离环境运行。三个脚本无需真实账号、网络登录或管理员权限。
+
+第一批仅需两个版本的 internal/cage/desktop-downloads.py。可以只取这个文件，保留相同相对路径。用 Linux 和 Python 3.12，分别把 TARGET 和 PR22 设为两个副本的根目录，在本包目录运行并各自记录退出码。
+
+python3 -I check_downloads.py "$TARGET"
+python3 -I check_downloads.py "$PR22"
+
+脚本打印的 desktop-downloads.py SHA-256 应分别为
+8c3b6342ceafa4cad1ba78fc8a9d460fccd03c47117158f47193515dc3041ba3
+bd935db5b0cd099cf2b30562e7449c374fd0c6e4b48d2ba3bb8ec594b52209f4
+
+代码位置
+https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/blob/8c552b1a10fd3d20bd894a5322255b8cd3133def/internal/cage/desktop-downloads.py
+https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven/blob/ba24d15f17d77fcd9d37ad05a3c1b3786666753d/internal/cage/desktop-downloads.py
+
+第二批使用 Gemini 本地候选副本。此前受测版本为 686b1cebd10cb4d41b6fe955bc874b4600226a73，未在远端查到。只有在拿到对应文件或新的兼容候选版后才跑。RETURN 为该副本根目录，准备 Linux、Node.js 24、Python 3.12。
+
+node check_sources.mjs "$RETURN"
+python3 -I check_save.py "$RETURN"
+
+此前受测文件 SHA-256
+internal/cage/browser-downloads.mjs  3285c6cafbde3dcfaf8cb20ca7bfd81be112e220dac1197d1f3efdcf2fb4f24d
+internal/cage/save-download.py  2c177584d4a51310ad2f47ce11fe203c9abdaa37a4fe477ad850049c794fcebd
+
+check_sources.mjs 检查模拟重启后的选源和丢弃。check_save.py 只检查打开了哪份文件，不会发布成品。缺少 open_staged_source 等接口属于版本不匹配。若新版本采用了不同接口，保留旧测试并另写适配测试，不能把缺少接口当成误删。
+
+每份脚本的测试目录在退出时自动清理。需要长期保存的脱敏证据应在退出前另行记录。退出码 1 既可能是断言未通过，也可能是测试无法运行，按实际输出区分。

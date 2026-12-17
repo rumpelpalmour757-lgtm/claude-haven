@@ -1,0 +1,86 @@
+export const sessionKey = tab => tab.cli_session_id ? `session:${tab.cli_session_id}` : tab.id;
+
+// Mirrors the host limit, which counts only terminals whose process is still running.
+export const TERMINAL_LIMIT = 12;
+export const liveTerminalCount = tabs => tabs.filter(tab => tab.kind === "terminal" && !tab.closed).length;
+
+// Distribute each stream once in input order, even when a project uses
+// multiple folders. Shared folders can occur in more than one project.
+export function indexProjectSessions(tabs, sessions, projects, groups = []) {
+  const byPath = new Map(), owners = new Map(), unassigned = [];
+  const byRoot = new Map(), byName = new Map();
+  for (const group of groups) {
+    if (!byRoot.has(group.workspace)) byRoot.set(group.workspace, group);
+    for (const folder of [group.workspace, ...group.folders])
+      if (!byName.has(folder)) byName.set(folder, group);
+  }
+  for (const path of projects) {
+    if (byPath.has(path)) continue;
+    const folders = byRoot.get(path)?.folders || [path];
+    const bucket = { folders, nameGroup: byName.get(path), terminals: [], history: [] };
+    byPath.set(path, bucket);
+    for (const folder of new Set(folders)) {
+      if (!owners.has(folder)) owners.set(folder, []);
+      owners.get(folder).push(bucket);
+    }
+  }
+  for (const tab of tabs) {
+    if (tab.kind !== "terminal") continue;
+    const targets = owners.get(tab.workspace);
+    if (!targets) unassigned.push(tab);
+    else for (const bucket of targets) bucket.terminals.push(tab);
+  }
+  for (const session of sessions)
+    for (const bucket of owners.get(session.workspace) || []) bucket.history.push(session);
+  return { byPath, unassigned };
+}
+
+export function unassignedTerminalTabs(tabs, projects, groups) {
+  return indexProjectSessions(tabs, [], projects, groups).unassigned;
+}
+
+export const SESSION_PREVIEW_LIMIT = 5;
+
+// A collapsed project shows its first rows, plus the open one wherever it sits:
+// a finished turn drops its row back to its first-seen place, and the terminal
+// a notification opened must still be findable in its project.
+export function previewSessionRows(rows, active, showAll, limit = SESSION_PREVIEW_LIMIT) {
+  return showAll ? rows : rows.filter((row, index) => index < limit || (active && row.id === active));
+}
+
+export function projectSessionRows(tabs, sessions, saved, manualOrder, baseline) {
+  // Index catalog lookups once. Large projects otherwise rescan every session
+  // for each tab, row, and manual rank. Maps keep the first match, preserving
+  // the find()/indexOf() semantics used before.
+  const sessionsByID = new Map();
+  for (const session of sessions) if (!sessionsByID.has(session.id)) sessionsByID.set(session.id, session);
+  const live = tabs.filter(tab => !tab.closed || !sessionsByID.has(tab.cli_session_id));
+  const liveBySession = new Map();
+  for (const tab of live) if (!liveBySession.has(tab.cli_session_id)) liveBySession.set(tab.cli_session_id, tab);
+  const rows = [
+    ...sessions.map(session => liveBySession.get(session.id) || ({
+      id: `session:${session.id}`, kind: "terminal", workspace: session.workspace,
+      title: session.title, cli_session_id: session.id, historySession: session,
+      claudeAccountNumber: session.claudeAccountNumber,
+    })),
+    ...live.filter(tab => !sessionsByID.has(tab.cli_session_id)),
+  ].map(tab => {
+    const session = sessionsByID.get(tab.cli_session_id);
+    return { ...tab, claudeAccountNumber: session?.account_id ? session.claudeAccountNumber : tab.claudeAccountNumber,
+      sessionActive: Boolean(session?.active),
+      sessionPaused: Boolean(session?.paused),
+      sessionRunningElsewhere: Boolean(tab.historySession && session?.running && !session.paused),
+      sessionClaudeDesktop: Boolean(tab.historySession && session?.running && session?.claude_desktop),
+      sessionPinned: Boolean(session ? session.pinned : saved[tab.id]?.pinned) };
+  });
+  for (const row of rows) if (!baseline.has(sessionKey(row))) baseline.set(sessionKey(row), baseline.size);
+  if (Array.isArray(manualOrder)) {
+    const ranks = new Map();
+    manualOrder.forEach((key, index) => { if (!ranks.has(key)) ranks.set(key, index); });
+    const rank = row => ranks.get(sessionKey(row)) ?? manualOrder.length;
+    rows.sort((a, b) => rank(a) - rank(b) || baseline.get(sessionKey(a)) - baseline.get(sessionKey(b)));
+  } else rows.sort((a, b) =>
+    Number(b.sessionActive) - Number(a.sessionActive) || Number(b.sessionPinned) - Number(a.sessionPinned) ||
+    baseline.get(sessionKey(a)) - baseline.get(sessionKey(b)));
+  return rows;
+}

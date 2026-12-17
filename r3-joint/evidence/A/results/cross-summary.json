@@ -1,0 +1,305 @@
+{
+  "cases": 6,
+  "failures": 2,
+  "constructed_cases": 2,
+  "skips": 0,
+  "elapsed_ms": 5374,
+  "results": [
+    {
+      "version": "target",
+      "paused_role": "A",
+      "publisher_role": "B",
+      "A": {
+        "cancel_stage_exists": true,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "retry_source_sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "product_shared": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "product_spare": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087"
+        },
+        "record_cancel": "canceled",
+        "record_retry": "saved"
+      },
+      "B": {
+        "cancel_stage_exists": true,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135",
+        "retry_source_sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135",
+        "product_shared": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+        },
+        "product_spare": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "record_cancel": "saved",
+        "record_retry": "failed"
+      },
+      "pause_hook_entered": false,
+      "publisher_retry": {
+        "ok": true
+      },
+      "publisher_error": null,
+      "paused_retry": {
+        "ok": true
+      },
+      "paused_retry_error": null,
+      "payload_sha256": {
+        "A": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "B": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+      },
+      "payload_sizes_equal": true,
+      "payload_content_differs": true,
+      "publisher_product_intact": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/cross-Apaused-target-74f6a215",
+      "first_unrecoverable_step": null
+    },
+    {
+      "version": "target",
+      "paused_role": "B",
+      "publisher_role": "A",
+      "A": {
+        "cancel_stage_exists": true,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "retry_source_sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "product_shared": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087"
+        },
+        "product_spare": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "record_cancel": "saved",
+        "record_retry": "failed"
+      },
+      "B": {
+        "cancel_stage_exists": true,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135",
+        "retry_source_sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135",
+        "product_shared": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "product_spare": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+        },
+        "record_cancel": "canceled",
+        "record_retry": "saved"
+      },
+      "pause_hook_entered": false,
+      "publisher_retry": {
+        "ok": true
+      },
+      "publisher_error": null,
+      "paused_retry": {
+        "ok": true
+      },
+      "paused_retry_error": null,
+      "payload_sha256": {
+        "A": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "B": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+      },
+      "payload_sizes_equal": true,
+      "payload_content_differs": true,
+      "publisher_product_intact": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/cross-Bpaused-target-316efc77",
+      "first_unrecoverable_step": null
+    },
+    {
+      "version": "target",
+      "constructed": true,
+      "note": "B overwrote A exact staging path; not reachable through normal separate accounts",
+      "pause_hook_entered": false,
+      "before": {
+        "exists": true,
+        "sha256": "a6525326125ac07355b735918fb73231fb2105e4c4927741e87e8d6e21e16505"
+      },
+      "after_B_replace": {
+        "exists": true,
+        "sha256": "487ffaa1eef8a5679538ebe0aa0b683f5b3cfb042b607b499c134dc42d8e29d5"
+      },
+      "after_A_cleanup": {
+        "exists": true,
+        "sha256": "487ffaa1eef8a5679538ebe0aa0b683f5b3cfb042b607b499c134dc42d8e29d5"
+      },
+      "a_sha256": "a6525326125ac07355b735918fb73231fb2105e4c4927741e87e8d6e21e16505",
+      "b_sha256": "487ffaa1eef8a5679538ebe0aa0b683f5b3cfb042b607b499c134dc42d8e29d5",
+      "first_unrecoverable_step": null,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/path-reuse-target-11f5d4c2"
+    },
+    {
+      "version": "pr22",
+      "paused_role": "A",
+      "publisher_role": "B",
+      "A": {
+        "cancel_stage_exists": false,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": null,
+        "retry_source_sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "product_shared": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "product_spare": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087"
+        },
+        "record_cancel": "canceled",
+        "record_retry": "saved"
+      },
+      "B": {
+        "cancel_stage_exists": true,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135",
+        "retry_source_sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135",
+        "product_shared": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+        },
+        "product_spare": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "record_cancel": "saved",
+        "record_retry": "failed"
+      },
+      "pause_hook_entered": true,
+      "publisher_retry": {
+        "ok": true
+      },
+      "publisher_error": null,
+      "paused_retry": {
+        "ok": true
+      },
+      "paused_retry_error": null,
+      "payload_sha256": {
+        "A": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "B": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+      },
+      "payload_sizes_equal": true,
+      "payload_content_differs": true,
+      "publisher_product_intact": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/cross-Apaused-pr22-8b78a72b",
+      "first_unrecoverable_step": "cancel cleanup removed paused role staging dir; publisher file left intact"
+    },
+    {
+      "version": "pr22",
+      "paused_role": "B",
+      "publisher_role": "A",
+      "A": {
+        "cancel_stage_exists": true,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "retry_source_sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "product_shared": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087"
+        },
+        "product_spare": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "record_cancel": "saved",
+        "record_retry": "failed"
+      },
+      "B": {
+        "cancel_stage_exists": false,
+        "retry_stage_exists": true,
+        "cancel_stage_sha256": null,
+        "retry_source_sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135",
+        "product_shared": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "product_spare": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+        },
+        "record_cancel": "canceled",
+        "record_retry": "saved"
+      },
+      "pause_hook_entered": true,
+      "publisher_retry": {
+        "ok": true
+      },
+      "publisher_error": null,
+      "paused_retry": {
+        "ok": true
+      },
+      "paused_retry_error": null,
+      "payload_sha256": {
+        "A": "596fb433212488f3f699550911848fa635bbea7bc804340da1992d1af283d087",
+        "B": "28ff4c0c3eef6405aae0666d35c1a2d41adea6187b3071ecb4543e53558fc135"
+      },
+      "payload_sizes_equal": true,
+      "payload_content_differs": true,
+      "publisher_product_intact": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/cross-Bpaused-pr22-9ff86520",
+      "first_unrecoverable_step": "cancel cleanup removed paused role staging dir; publisher file left intact"
+    },
+    {
+      "version": "pr22",
+      "constructed": true,
+      "note": "B overwrote A exact staging path; not reachable through normal separate accounts",
+      "pause_hook_entered": true,
+      "before": {
+        "exists": true,
+        "sha256": "a6525326125ac07355b735918fb73231fb2105e4c4927741e87e8d6e21e16505"
+      },
+      "after_B_replace": {
+        "exists": true,
+        "sha256": "487ffaa1eef8a5679538ebe0aa0b683f5b3cfb042b607b499c134dc42d8e29d5"
+      },
+      "after_A_cleanup": {
+        "exists": false,
+        "sha256": null
+      },
+      "a_sha256": "a6525326125ac07355b735918fb73231fb2105e4c4927741e87e8d6e21e16505",
+      "b_sha256": "487ffaa1eef8a5679538ebe0aa0b683f5b3cfb042b607b499c134dc42d8e29d5",
+      "first_unrecoverable_step": "A cleanup deleted replaced path",
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/path-reuse-pr22-c7e3044b"
+    }
+  ]
+}

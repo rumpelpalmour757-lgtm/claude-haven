@@ -1,0 +1,56 @@
+{
+  "comment": "Native bridge actions the workbench may call through native(action). Every action is dispatched by all three shells (desktop/Cage.swift, desktop/windows/MainWindow.cs, desktop/linux/cage-desktop.c). A platform that lacks one is listed under unsupported as {\"action\": {\"platform\": \"reason\"}}, platform being macos, windows or linux. Checked by scripts/check-native-actions.mjs.",
+  "actions": [
+    "accountDevice",
+    "accountEnvironments",
+    "appReference",
+    "appUpdate",
+    "appearance",
+    "browserDownloadAction",
+    "chooseFolder",
+    "chooseUploadFiles",
+    "clipboardRead",
+    "clipboardReadContent",
+    "clipboardRevision",
+    "clipboardSyncCancel",
+    "clipboardSyncRead",
+    "clipboardSyncRelease",
+    "clipboardSyncWrite",
+    "clipboardWrite",
+    "desktopFileAction",
+    "exportDiagnostics",
+    "exportTheme",
+    "focusWindow",
+    "importTheme",
+    "listAccountEnvironments",
+    "notificationStatus",
+    "openAccountEnvironment",
+    "openNotificationSettings",
+    "quitNow",
+    "reconnect",
+    "refreshLanguage",
+    "refreshSession",
+    "remoteInput",
+    "requestNotificationPermission",
+    "saveBrowserDownload",
+    "saveRecoveryKey",
+    "shareLocalProject",
+    "showNotification",
+    "uploadHostFiles",
+    "workbenchReady"
+  ],
+  "unsupported": {
+    "accountEnvironments": {
+      "macos": "The account environment picker is limited to the private Windows pilot.",
+      "linux": "The account environment picker is limited to the private Windows pilot."
+    },
+    "listAccountEnvironments": {
+      "macos": "Only the Windows launcher owns the independent environment catalog.",
+      "linux": "Only the Windows launcher owns the independent environment catalog."
+    },
+    "openAccountEnvironment": {
+      "macos": "Only the Windows launcher can resolve a catalog shortcut.",
+      "linux": "Only the Windows launcher can resolve a catalog shortcut."
+    }
+  }
+}

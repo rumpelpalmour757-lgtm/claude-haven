@@ -1,0 +1,7 @@
+=== RUN   TestJointBReplyLostKeepsLink
+    r3_joint_reply_lost_link_test.go:28: status=400 body=清理多环境浏览器数据失败：服务返回 HTTP 500，尚未取得可识别的具体原因。在设置中导出诊断包，并附上出错时正在执行的操作。
+    r3_joint_reply_lost_link_test.go:29: A_before=5e2c9d4e46f439f4e199217307d6223fc78caa8080285c855ca3b0216a6d2636 A_after=ABSENT A_listed=true A_link=true
+    r3_joint_reply_lost_link_test.go:30: B_before=497bb937bbca474b46aa47bf2efb0a427561de0ed6c9f542e089c0e38fc8e141 B_after=497bb937bbca474b46aa47bf2efb0a427561de0ed6c9f542e089c0e38fc8e141 B_listed=true B_link=true
+--- PASS: TestJointBReplyLostKeepsLink (0.00s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.032s

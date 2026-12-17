@@ -1,0 +1,17 @@
+name: Haven Windows installer and guest checks
+on:
+  push:
+    branches: [private/desktop-integration]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: private-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      ref: ${{ github.sha }}
+      release: false
+      artifact_name: Haven-Windows-x64

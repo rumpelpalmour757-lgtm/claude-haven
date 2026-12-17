@@ -1,0 +1,469 @@
+{
+  "cases": 6,
+  "failures": 0,
+  "skips": 0,
+  "elapsed_ms": 8334,
+  "note": "SIGKILL cases reported separately from pure simulation; failures counted by mismatches below",
+  "missing_source_after_restart": 1,
+  "wrong_product": 0,
+  "results": [
+    {
+      "version": "target",
+      "killpoint": "stage",
+      "marker_seen": true,
+      "source_sha256_before": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "before_kill": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 267,
+          "sha256": "8e39a83644b2251f28ccfb45bff448904a88bb54e4de4f50a4b82f3235fe343c"
+        }
+      },
+      "source_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_sha256_after_kill": null,
+      "product_exists_after_kill": false,
+      "recovery": {
+        "loaded": {
+          "state": "failed",
+          "complete": true,
+          "retryable": true
+        },
+        "retry": {
+          "ok": true
+        },
+        "settled": true,
+        "cancel_setup": "ok",
+        "cancel": "completed"
+      },
+      "final": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "00000000-0000-0000-0000-000000000064",
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 599,
+          "sha256": "6ae3c270897d975d680bdac7216982eac28a9687c0f7d9bd4a47fdaa9bf761ab"
+        },
+        "record_state": "saved",
+        "cancel_stage_exists": true
+      },
+      "copier_calls": 1,
+      "duplicate_export": false,
+      "product_matches_source_after_recovery": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/kill-stage-target-e40fc7d4"
+    },
+    {
+      "version": "target",
+      "killpoint": "product",
+      "marker_seen": true,
+      "source_sha256_before": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "before_kill": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 222,
+          "sha256": "46d6170cdb38ce84272fb91d1489fb9cd82902a91c087db7787857574c576478"
+        }
+      },
+      "source_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_exists_after_kill": true,
+      "recovery": {
+        "loaded": {
+          "state": "failed",
+          "complete": true,
+          "retryable": true
+        },
+        "retry": {
+          "ok": true
+        },
+        "settled": true,
+        "cancel_setup": "ok",
+        "cancel": "completed"
+      },
+      "final": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "00000000-0000-0000-0000-000000000064",
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 601,
+          "sha256": "1cb6cc5c9f8f8d17781af892a38e3540c0cdf83530f30dc727ddefebf0addbe6"
+        },
+        "record_state": "saved",
+        "cancel_stage_exists": true
+      },
+      "copier_calls": 2,
+      "duplicate_export": true,
+      "product_matches_source_after_recovery": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/kill-product-target-486ef96b"
+    },
+    {
+      "version": "target",
+      "killpoint": "cleanup",
+      "marker_seen": true,
+      "source_sha256_before": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "before_kill": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 10471,
+          "sha256": "b9e68141428c2b931b3957f76fa0029bd46a091d47d8e5555427e57732e44be3"
+        }
+      },
+      "source_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_sha256_after_kill": null,
+      "product_exists_after_kill": false,
+      "recovery": {
+        "loaded": {
+          "state": "failed",
+          "complete": true,
+          "retryable": true
+        },
+        "retry": {
+          "ok": true
+        },
+        "settled": true,
+        "cancel_setup": "ok",
+        "cancel": "completed"
+      },
+      "final": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "00000000-0000-0000-0000-000000000064",
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 8585,
+          "sha256": "e0a8d9242fb8032dc74b537071e35def38951fc81979dc7c11983d6051959c72"
+        },
+        "record_state": null,
+        "cancel_stage_exists": true
+      },
+      "copier_calls": 1,
+      "duplicate_export": false,
+      "product_matches_source_after_recovery": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/kill-cleanup-target-1c51f84b"
+    },
+    {
+      "version": "pr22",
+      "killpoint": "stage",
+      "marker_seen": true,
+      "source_sha256_before": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "before_kill": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 267,
+          "sha256": "8e39a83644b2251f28ccfb45bff448904a88bb54e4de4f50a4b82f3235fe343c"
+        }
+      },
+      "source_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_sha256_after_kill": null,
+      "product_exists_after_kill": false,
+      "recovery": {
+        "loaded": {
+          "state": "failed",
+          "complete": true,
+          "retryable": true
+        },
+        "retry": {
+          "ok": true
+        },
+        "settled": true,
+        "cancel_setup": "ok",
+        "cancel": "completed"
+      },
+      "final": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 597,
+          "sha256": "1575c19b85234ad4ad0893705ce0b083ba86b6dd4db561c1c2b7a58109d64911"
+        },
+        "record_state": "saved",
+        "cancel_stage_exists": false
+      },
+      "copier_calls": 1,
+      "duplicate_export": false,
+      "product_matches_source_after_recovery": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/kill-stage-pr22-e0f5081d"
+    },
+    {
+      "version": "pr22",
+      "killpoint": "product",
+      "marker_seen": true,
+      "source_sha256_before": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "before_kill": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 222,
+          "sha256": "46d6170cdb38ce84272fb91d1489fb9cd82902a91c087db7787857574c576478"
+        }
+      },
+      "source_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_exists_after_kill": true,
+      "recovery": {
+        "loaded": {
+          "state": "failed",
+          "complete": true,
+          "retryable": true
+        },
+        "retry": {
+          "ok": true
+        },
+        "settled": true,
+        "cancel_setup": "ok",
+        "cancel": "completed"
+      },
+      "final": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 599,
+          "sha256": "37ee666a02635a4773b20793a815d8b5355e7c39b0fc5d7762dd4efa62030988"
+        },
+        "record_state": "saved",
+        "cancel_stage_exists": false
+      },
+      "copier_calls": 2,
+      "duplicate_export": true,
+      "product_matches_source_after_recovery": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/kill-product-pr22-c860a884"
+    },
+    {
+      "version": "pr22",
+      "killpoint": "cleanup",
+      "marker_seen": true,
+      "source_sha256_before": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "before_kill": {
+        "source": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "staging_entries": [
+          "00000000-0000-0000-0000-000000000001",
+          "state.json"
+        ],
+        "product": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 10471,
+          "sha256": "b9e68141428c2b931b3957f76fa0029bd46a091d47d8e5555427e57732e44be3"
+        }
+      },
+      "source_sha256_after_kill": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef",
+      "product_sha256_after_kill": null,
+      "product_exists_after_kill": false,
+      "recovery": {
+        "loaded": {
+          "state": "failed",
+          "complete": true,
+          "retryable": true
+        },
+        "retry": {
+          "ok": true
+        },
+        "settled": true,
+        "cancel_setup": "ok",
+        "cancel": "completed"
+      },
+      "final": {
+        "source": {
+          "exists": false,
+          "is_file": false,
+          "size": null,
+          "sha256": null
+        },
+        "staging_entries": [
+          "state.json"
+        ],
+        "product": {
+          "exists": true,
+          "is_file": true,
+          "size": 64,
+          "sha256": "a32fa8d20b9c71355eabd67a532233ae6c4ca5c73809b0d438736c7f39f3e2ef"
+        },
+        "manifest": {
+          "exists": true,
+          "is_file": true,
+          "size": 8585,
+          "sha256": "e0a8d9242fb8032dc74b537071e35def38951fc81979dc7c11983d6051959c72"
+        },
+        "record_state": null,
+        "cancel_stage_exists": false
+      },
+      "copier_calls": 1,
+      "duplicate_export": false,
+      "product_matches_source_after_recovery": true,
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/kill-cleanup-pr22-1462f27c"
+    }
+  ]
+}

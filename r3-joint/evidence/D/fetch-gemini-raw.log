@@ -1,0 +1,11 @@
+﻿G_EXPECTED=686b1cebd10cb4d41b6fe955bc874b4600226a73
+command=git -C <wsl-user>-haven fetch --no-tags origin 686b1cebd10cb4d41b6fe955bc874b4600226a73
+started=2026-12-17T13:12:14.2587884+08:00
+git.exe : fatal: remote error: upload-pack: not our ref 686b1cebd10cb4d41b6fe955bc874b4600226a73
+At line:1 char:285
++ ... 3'; $out = (& git -C <wsl-user>-haven fetch --no-tags origin $g 2>&1 | Ou ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (fatal: remote e...c874b4600226a73:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+exit=128
+finished=2026-12-17T13:12:14.2671340+08:00

@@ -1,0 +1,31 @@
+name: Idle policy and isolated Linux guest
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, private/desktop-integration]
+    paths:
+      - '.github/workflows/idle-vm.yml'
+      - 'ui/src/idle/**'
+      - 'scripts/vm-idle/**'
+permissions:
+  contents: read
+jobs:
+  linux-guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test ui/src/idle/*.test.mjs scripts/vm-idle/qemu.test.mjs
+      - name: Install the distribution kernel and emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends linux-image-virtual qemu-system-x86 busybox-static cpio
+      - name: Boot a disposable guest and check work, pause and wake
+        run: |
+          bash scripts/vm-idle/build-guest.sh "$RUNNER_TEMP/guest"
+          node scripts/vm-idle/qemu.mjs "$RUNNER_TEMP/guest"

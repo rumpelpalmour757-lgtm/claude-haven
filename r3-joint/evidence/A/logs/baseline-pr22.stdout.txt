@@ -1,0 +1,8 @@
+desktop-downloads.py sha256 bd935db5b0cd099cf2b30562e7449c374fd0c6e4b48d2ba3bb8ec594b52209f4
+valid                     retained=True retryable_before=True listed_after=True
+truncated                 retained=False retryable_before=False listed_after=False
+missing                   retained=False retryable_before=False listed_after=False
+oversize                  retained=False retryable_before=False listed_after=False
+history-51                retained=False retryable_before=True listed_after=False
+history-51-write-failure  retained=False retryable_before=True listed_after=False
+source preservation 1/6

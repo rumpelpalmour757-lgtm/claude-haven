@@ -1,0 +1,24 @@
+﻿started=2026-12-17T13:12:29.4730816+08:00 host=Windows PowerShell process git=git version 2.54.0.windows.1 node_windows=v22.19.0 python_windows=Python 3.12.10 python_wsl=Python 3.12.3 node_wsl=v22.19.0 expected_node=24 (not present; used 22.19.0 as permitted) expected_python=3.12 (Windows 3.12.10, WSL Ubuntu 3.12.3)
+sha256 055e1270316eee641fa37b73bc2e4aeba7cb3ba4a59a2ffcc3e75dd86e1e39f9 <home>\OneDrive/<docs>\deepseek-harness\default-workspace\r3-joint\tools\check_sources.mjs
+sha256 399a3027ee75939829fe90d804be5828a1e202ade03f65acddc59eaf3aee0e84 <home>\OneDrive/<docs>\deepseek-harness\default-workspace\r3-joint\tools\check_save.py
+sha256 b826f155bf7c831be6ce340be16c585986f60ac0cf449bfa4422ab7a742bc892 <home>\OneDrive/<docs>\deepseek-harness\default-workspace\r3-joint\evidence\D\tests\r3-browser-source-selection.test.mjs
+sha256 15bb91c32757a148c758cf1b830dad0972f77f2e4039260a78b54bca495d0bec <home>\OneDrive/<docs>\deepseek-harness\default-workspace\r3-joint\evidence\D\tests\r3_python_source_interface_test.py
+sha256 ee4293609194ee7b97569e7c5c7cfe73d37d59dba82bbd2523922af92b133074 <home>\OneDrive/<docs>\deepseek-harness\default-workspace\r3-scripts\r3-download-acceptance.test.mjs
+worktree P-dcb6133 dcb61338128cb08f00f7bf5856239973442608fa
+sha256 47880d6fa3fdb2684d9f1cad8df13af1970a208bdf52ad0f18806421fb96d3c8 internal/cage/browser-downloads.mjs (P-dcb6133)
+sha256 d8848807ce443889e10508e7376808b126fade76ff1345e445071db4fab107fe internal/cage/save-download.py (P-dcb6133)
+sha256 cc72769466afb328f3b1a644677f0fb295864479279c6ba98878eaf8d44bbf63 internal/cage/browser-profiles.mjs (P-dcb6133)
+worktree C-81f053b 81f053b5b395cad28b8f83c7320b469bb040cedb
+sha256 47880d6fa3fdb2684d9f1cad8df13af1970a208bdf52ad0f18806421fb96d3c8 internal/cage/browser-downloads.mjs (C-81f053b)
+sha256 d8848807ce443889e10508e7376808b126fade76ff1345e445071db4fab107fe internal/cage/save-download.py (C-81f053b)
+sha256 b6b05831eabebd2d4fa02843aa92c247834e308f36d9336894043df398f8e518 internal/cage/browser-profiles.mjs (C-81f053b)
+worktree MAIN-b51629 b516291f98568bb664dceef5e000d6a6deaa6501
+sha256 47880d6fa3fdb2684d9f1cad8df13af1970a208bdf52ad0f18806421fb96d3c8 internal/cage/browser-downloads.mjs (MAIN-b51629)
+sha256 d8848807ce443889e10508e7376808b126fade76ff1345e445071db4fab107fe internal/cage/save-download.py (MAIN-b51629)
+sha256 fa7f1ebf05ec615b3958f54c06f92a27e8d26e60861ca794b60216552bec9048 internal/cage/browser-profiles.mjs (MAIN-b51629)
+finished=2026-12-17T13:12:30.8092009+08:00
+G_CORRECTION=2026-12-17T13:17:20.6415066+08:00 worktree G-ba24d15 ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+sha256 47880d6fa3fdb2684d9f1cad8df13af1970a208bdf52ad0f18806421fb96d3c8 internal/cage/browser-downloads.mjs (G-ba24d15)
+sha256 3602ec69067a9ed87d0682637b75b3e592483c54ff21799c77392a2edd638e0e internal/cage/save-download.py (G-ba24d15)
+sha256 bc1772cafe6d389da799133651f846d0afb0dd015fa2bad9042ae4f16180b362 internal/cage/browser-profiles.mjs (G-ba24d15)
+sha256 38e9c32a5d0ac726445089a92c17a160b36a20155690e943840b809ebc09e888 <home>\OneDrive/<docs>\deepseek-harness\default-workspace\r3-joint\evidence\D\tests\r3-G-source-selection.test.mjs

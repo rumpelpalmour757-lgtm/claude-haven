@@ -1,0 +1,112 @@
+﻿started=2026-12-17T13:14:55.1669401+08:00 G=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+=== rev-parse origin/gemini/haven-0.2.6-optimizations ===
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+exit=0
+=== cat-file -t G ===
+commit
+exit=0
+=== fetch branch ===
+git.exe : From https://github.com/rumpelpalmour757-lgtm/<wsl-user>-haven
+At line:1 char:795
++ ... og; $out = (& git -C <wsl-user>-haven fetch --no-tags origin gemini/haven ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (From https://gi...tm/<wsl-user>-haven:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+ * branch            gemini/haven-0.2.6-optimizations -> FETCH_HEAD
+exit=0
+=== worktree add <home>\OneDrive/<docs>\deepseek-harness\default-workspace\r3-joint\evidence\D\worktrees\G-ba24d15 ===
+git.exe : Preparing worktree (detached HEAD ba24d15)
+At line:1 char:1203
++ ...  }; $out = (& git -C <wsl-user>-haven worktree add --detach $wt $g 2>&1 | ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Preparing workt...d HEAD ba24d15):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Updating files:  21% (749/3475)
+Updating files:  22% (765/3475)
+Updating files:  23% (800/3475)
+Updating files:  24% (834/3475)
+Updating files:  25% (869/3475)
+Updating files:  26% (904/3475)
+Updating files:  27% (939/3475)
+Updating files:  28% (973/3475)
+Updating files:  29% (1008/3475)
+Updating files:  30% (1043/3475)
+Updating files:  31% (1078/3475)
+Updating files:  32% (1112/3475)
+Updating files:  33% (1147/3475)
+Updating files:  34% (1182/3475)
+Updating files:  35% (1217/3475)
+Updating files:  36% (1251/3475)
+Updating files:  37% (1286/3475)
+Updating files:  38% (1321/3475)
+Updating files:  39% (1356/3475)
+Updating files:  40% (1390/3475)
+Updating files:  41% (1425/3475)
+Updating files:  42% (1460/3475)
+Updating files:  43% (1495/3475)
+Updating files:  44% (1529/3475)
+Updating files:  44% (1560/3475)
+Updating files:  45% (1564/3475)
+Updating files:  46% (1599/3475)
+Updating files:  47% (1634/3475)
+Updating files:  48% (1668/3475)
+Updating files:  49% (1703/3475)
+Updating files:  50% (1738/3475)
+Updating files:  51% (1773/3475)
+Updating files:  52% (1807/3475)
+Updating files:  53% (1842/3475)
+Updating files:  54% (1877/3475)
+Updating files:  55% (1912/3475)
+Updating files:  56% (1946/3475)
+Updating files:  57% (1981/3475)
+Updating files:  58% (2016/3475)
+Updating files:  59% (2051/3475)
+Updating files:  60% (2085/3475)
+Updating files:  61% (2120/3475)
+Updating files:  62% (2155/3475)
+Updating files:  63% (2190/3475)
+Updating files:  64% (2224/3475)
+Updating files:  65% (2259/3475)
+Updating files:  65% (2285/3475)
+Updating files:  66% (2294/3475)
+Updating files:  67% (2329/3475)
+Updating files:  68% (2363/3475)
+Updating files:  69% (2398/3475)
+Updating files:  70% (2433/3475)
+Updating files:  71% (2468/3475)
+Updating files:  72% (2502/3475)
+Updating files:  73% (2537/3475)
+Updating files:  74% (2572/3475)
+Updating files:  75% (2607/3475)
+Updating files:  76% (2641/3475)
+Updating files:  77% (2676/3475)
+Updating files:  78% (2711/3475)
+Updating files:  79% (2746/3475)
+Updating files:  80% (2780/3475)
+Updating files:  81% (2815/3475)
+Updating files:  82% (2850/3475)
+Updating files:  83% (2885/3475)
+Updating files:  84% (2919/3475)
+Updating files:  85% (2954/3475)
+Updating files:  86% (2989/3475)
+Updating files:  87% (3024/3475)
+Updating files:  88% (3058/3475)
+Updating files:  89% (3093/3475)
+Updating files:  90% (3128/3475)
+Updating files:  91% (3163/3475)
+Updating files:  91% (3174/3475)
+Updating files:  92% (3197/3475)
+Updating files:  93% (3232/3475)
+Updating files:  94% (3267/3475)
+Updating files:  95% (3302/3475)
+Updating files:  96% (3336/3475)
+Updating files:  97% (3371/3475)
+Updating files:  98% (3406/3475)
+Updating files:  99% (3441/3475)
+Updating files: 100% (3475/3475)
+Updating files: 100% (3475/3475), done.
+HEAD is now at ba24d15 fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+exit=0
+finished=2026-12-17T13:15:06.9247700+08:00

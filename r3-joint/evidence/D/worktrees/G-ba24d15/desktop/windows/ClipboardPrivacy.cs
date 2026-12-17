@@ -1,0 +1,83 @@
+using System.Text.Json;
+
+namespace Cage.Windows;
+
+// Native ownership and the sequence number are enough to identify our copy.
+// No password, recovery key or digest is kept for comparison at expiry.
+internal sealed class ClipboardPrivacy(IPrivateClipboard clipboard)
+{
+    internal const int LifetimeSeconds = 30;
+    internal const string Private = "ClaudeHaven.PrivateClipboard.v1";
+    internal const string Exclude = "ExcludeClipboardContentFromMonitorProcessing";
+    internal const string History = "CanIncludeInClipboardHistory";
+    internal const string Cloud = "CanUploadToCloudClipboard";
+
+    private (nint Owner, uint Revision, long Deadline)? lease;
+
+    internal static bool IsSensitive(JsonElement request) =>
+        request.TryGetProperty("sensitive", out var flag) && flag.ValueKind == JsonValueKind.True;
+
+    internal bool CanRead(JsonElement request, nint window, uint revision) =>
+        request.TryGetProperty("explicit", out var paste) && paste.ValueKind == JsonValueKind.True &&
+        window != 0 && window == clipboard.Foreground && revision != 0 &&
+        !clipboard.Has(Private) && !clipboard.Has(Exclude) &&
+        !clipboard.OptedOut(History) && !clipboard.OptedOut(Cloud) &&
+        revision == clipboard.Revision;
+
+    internal static object Redacted(uint revision) => new { revision, sensitive = true };
+
+    // Publish all formats while the clipboard is locked. The marker is visible
+    // to other processes, including a separately launched account window.
+    internal void Copy(nint window, string text, bool secret, long now)
+    {
+        if (window == 0 || text.Length == 0 || text.Contains('\0') || text.Length > 2 * 1024 * 1024)
+            throw new InvalidDataException("无法复制此内容");
+        if (!clipboard.Open(window)) throw new System.Runtime.InteropServices.ExternalException("剪贴板正在使用，请重试");
+        try
+        {
+            clipboard.Clear();
+            lease = null;
+            clipboard.SetZero(Private);
+            clipboard.SetZero(Exclude);
+            clipboard.SetZero(History);
+            clipboard.SetZero(Cloud);
+            clipboard.SetText(text);
+        }
+        finally { clipboard.Close(); }
+        // Observe the published revision. A competing copy in the meantime
+        // cannot be cleared because it does not belong to our top-level HWND.
+        if (secret && clipboard.Owner == window && clipboard.Has(Private))
+            lease = (window, clipboard.Revision, now + LifetimeSeconds * 1000L);
+    }
+
+    // Run on the UI thread. Check and clear under the same Win32 lock so a
+    // competing copy, even of identical text, can never be cleared by mistake.
+    internal bool Expire(long now, bool exiting = false)
+    {
+        if (lease is not { } entry) return true;
+        if (!exiting && now < entry.Deadline || !clipboard.Open(entry.Owner)) return false;
+        try
+        {
+            if (entry.Revision != 0 && entry.Revision == clipboard.Revision &&
+                entry.Owner == clipboard.Owner && clipboard.Has(Private))
+                clipboard.Clear();
+            lease = null;
+            return true;
+        }
+        finally { clipboard.Close(); }
+    }
+}
+
+internal interface IPrivateClipboard
+{
+    nint Foreground { get; }
+    nint Owner { get; }
+    uint Revision { get; }
+    bool Open(nint window);
+    void Close();
+    void Clear();
+    bool Has(string format);
+    bool OptedOut(string format);
+    void SetZero(string format);
+    void SetText(string text);
+}

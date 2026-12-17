@@ -1,0 +1,20 @@
+清理失败 409 不是测试桩强行注入，结论复核（joint-b，标签更正后）
+
+1. 工作树实际 SHA
+- 旧目录 joint-b-N = dcb61338128cb08f00f7bf5856239973442608fa = 正确标签 P
+- 旧目录 joint-b-P = 7bbe10bc571fef2539b32fc22a303a8ae3adae64 = 正确标签 N
+- 因此原报告中的“BASE/N 返回 200”实为“BASE/P(dcb) 返回 200”；N(2fc) 的 drop-reject 两用例均 PASS，返回 409。测试跑的 SHA 正确，只错在标签。
+
+2. 测试注入了什么
+- r3_q1_drop_reject_test.go: r3q1FakeVMRunning() 向 state/lima/<instance>/cage-running.json 写入 {"pid":<test pid>,"started":""}，让 vmAlive() 判定环境正在运行。
+- 这是“环境运行中”这一前置状态注入；测试没有替换或 mock dropAccountNetwork，也没有让 guest() 直接返回 500。
+- r3q1Server() 只替换 browserControl 的 HTTP transport 用于 /profile-delete；它预置 accountNetworks.links[id] 以便观察链路是否被删除。
+
+3. 生产代码路径（N=2fc）
+- internal/workbench/account_network.go:744 dropAccountNetwork(ctx,id)：validClaudeID -> 删除内存 link 并 cancel -> `_, err := s.guest(ctx, "if test -e /run/netns/net-"+id+"; then sudo ip netns del net-"+id+"; fi")` -> return err。
+- internal/workbench/runtime.go:106 guest(ctx,script) -> s.link().Run(ctx,script)；测试中未配置真实 guest link，因此该生产路径返回错误。
+- internal/workbench/browser_profiles_http.go:307（update）与 :636（delete）调用 dropAccountNetwork，失败时 http.Error(..., 409) 并 return，宿主记录/设置不落盘。
+
+4. 结论
+- BASE 与 P(dcb613) 的 deleteBrowserProfile/updateBrowserProfile 不含 dropAccountNetwork；清理拒绝用例返回 200 是因为分支没有实现该行为，不是测试工具注入错误。
+- N(2fcdf) 返回 409、客机文件已删、链路已断，是生产 dropAccountNetwork 在测试前置状态下真实失败的结果；不属于注入误判。

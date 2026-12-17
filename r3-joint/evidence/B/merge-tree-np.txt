@@ -1,0 +1,12 @@
+67b648abc4e4feea99ea69fe6261ca617448e86b
+100644 b6e5960819c6f88fa37e2664475f6c2e95eb38cb 1	README.md
+100644 6d5249b59e9a8fded08476db603b682e5dd91796 2	README.md
+100644 0c7fce447f294e61ad3122f5a0c8c636586c38ff 3	README.md
+100644 55eaa09da1bb39ef1b90d3f3930344c625ba2d64 1	internal/workbench/browser_profiles_http.go
+100644 e56c307ad48b0dbb3f47ccaa433e298084db1b74 2	internal/workbench/browser_profiles_http.go
+100644 c90ac80965dc8377b9d1440e82f37b4aa4cb3527 3	internal/workbench/browser_profiles_http.go
+
+Auto-merging README.md
+CONFLICT (content): Merge conflict in README.md
+Auto-merging internal/workbench/browser_profiles_http.go
+CONFLICT (content): Merge conflict in internal/workbench/browser_profiles_http.go

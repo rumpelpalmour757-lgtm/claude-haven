@@ -1,0 +1,467 @@
+{
+  "cases": 2,
+  "failures": 1,
+  "skips": 0,
+  "elapsed_ms": 12265,
+  "results": [
+    {
+      "version": "target",
+      "source_sha256_before": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37",
+      "product_sha256_after": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37",
+      "product_matches_source": true,
+      "source_retained_after_write_failure": true,
+      "source_retained_after_restart": true,
+      "listed_after_restart": true,
+      "retryable_after_restart": true,
+      "listed_final": false,
+      "first_unrecoverable_step": null,
+      "steps": {
+        "S0_before": {
+          "source": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37"
+          },
+          "staging_entries": [
+            "00000000-0000-0000-0000-000000000001",
+            "state.json"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 51,
+            "visible": true,
+            "record": {
+              "state": "failed",
+              "retryable": true,
+              "error": null
+            },
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          }
+        },
+        "S1_writeback_failure": {
+          "source": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37"
+          },
+          "staging_entries": [
+            "00000000-0000-0000-0000-000000000001",
+            "state.json",
+            "state.tmp"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 50,
+            "visible": false,
+            "record": null,
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          },
+          "persist_error": "OSError(28, 'simulated write-back failure')"
+        },
+        "S2_restart_fault_active": {
+          "source": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37"
+          },
+          "staging_entries": [
+            "00000000-0000-0000-0000-000000000001",
+            "state.json",
+            "state.tmp"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 51,
+            "visible": true,
+            "record": {
+              "state": "saving",
+              "retryable": false,
+              "error": null
+            },
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          },
+          "publish": {
+            "loaded_record": {
+              "state": "failed",
+              "complete": true,
+              "retryable": true
+            },
+            "resolve_open_error": "ValueError('文件尚未保存完成，请稍后重试')",
+            "retry_error": "OSError(28, 'simulated write-back failure')",
+            "settled": false
+          }
+        },
+        "S3_fault_cleared_retry": {
+          "source": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37"
+          },
+          "staging_entries": [
+            "00000000-0000-0000-0000-000000000001",
+            "state.json"
+          ],
+          "product": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37"
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 8550,
+            "sha256": "9d42653f956d0a7156e33e48cd1f9871a512421c4b5d2f3a278818c8f763daad"
+          },
+          "list": {
+            "count": 50,
+            "visible": false,
+            "record": null,
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          },
+          "publish": {
+            "loaded_record": {
+              "state": "failed",
+              "complete": true,
+              "retryable": true
+            },
+            "resolve_open_error": "ValueError('文件尚未保存完成，请稍后重试')",
+            "retry": {
+              "ok": true
+            },
+            "settled": true
+          }
+        },
+        "S4_restart_verify": {
+          "source": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37"
+          },
+          "staging_entries": [
+            "00000000-0000-0000-0000-000000000001",
+            "state.json"
+          ],
+          "product": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "49109ce9cb3c9fb2b2f3789997c71cef6272d14989e3ef510529f2b7f0a05a37"
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 8550,
+            "sha256": "9d42653f956d0a7156e33e48cd1f9871a512421c4b5d2f3a278818c8f763daad"
+          },
+          "list": {
+            "count": 50,
+            "visible": false,
+            "record": null,
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          }
+        }
+      },
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/restart51-target-6bd9e48c"
+    },
+    {
+      "version": "pr22",
+      "source_sha256_before": "d1f77d5ea78a5a32f6fd48527a6dd72a5c3cff2bf13b67d0c4913161d176e95e",
+      "product_sha256_after": null,
+      "product_matches_source": false,
+      "source_retained_after_write_failure": false,
+      "source_retained_after_restart": false,
+      "listed_after_restart": true,
+      "retryable_after_restart": false,
+      "listed_final": true,
+      "first_unrecoverable_step": "S1 persist(): eviction called _remove_staging_dir() before state.tmp replace",
+      "steps": {
+        "S0_before": {
+          "source": {
+            "exists": true,
+            "is_file": true,
+            "size": 64,
+            "sha256": "d1f77d5ea78a5a32f6fd48527a6dd72a5c3cff2bf13b67d0c4913161d176e95e"
+          },
+          "staging_entries": [
+            "00000000-0000-0000-0000-000000000001",
+            "state.json"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 51,
+            "visible": true,
+            "record": {
+              "state": "failed",
+              "retryable": true,
+              "error": null
+            },
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          }
+        },
+        "S1_writeback_failure": {
+          "source": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "staging_entries": [
+            "state.json",
+            "state.tmp"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 50,
+            "visible": false,
+            "record": null,
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          },
+          "persist_error": "OSError(28, 'simulated write-back failure')"
+        },
+        "S2_restart_fault_active": {
+          "source": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "staging_entries": [
+            "state.json",
+            "state.tmp"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 51,
+            "visible": true,
+            "record": {
+              "state": "failed",
+              "retryable": false,
+              "error": null
+            },
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          },
+          "publish": {
+            "loaded_record": {
+              "state": "failed",
+              "complete": true,
+              "retryable": false
+            },
+            "resolve_open_error": "ValueError('文件尚未保存完成，请稍后重试')",
+            "retry_error": "ValueError('完整下载源文件不可用，请重新下载')",
+            "settled": true
+          }
+        },
+        "S3_fault_cleared_retry": {
+          "source": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "staging_entries": [
+            "state.json",
+            "state.tmp"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 51,
+            "visible": true,
+            "record": {
+              "state": "failed",
+              "retryable": false,
+              "error": null
+            },
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          },
+          "publish": {
+            "loaded_record": {
+              "state": "failed",
+              "complete": true,
+              "retryable": false
+            },
+            "resolve_open_error": "ValueError('文件尚未保存完成，请稍后重试')",
+            "retry_error": "ValueError('完整下载源文件不可用，请重新下载')"
+          }
+        },
+        "S4_restart_verify": {
+          "source": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "staging_entries": [
+            "state.json",
+            "state.tmp"
+          ],
+          "product": {
+            "exists": false,
+            "is_file": false,
+            "size": null,
+            "sha256": null
+          },
+          "manifest": {
+            "exists": true,
+            "is_file": true,
+            "size": 10473,
+            "sha256": "11e37e53af976e2bae2db42c33f689208d9a0517860483ef0aeb0bc19b82cb82"
+          },
+          "list": {
+            "count": 51,
+            "visible": true,
+            "record": {
+              "state": "failed",
+              "retryable": false,
+              "error": null
+            },
+            "ids": [
+              "00000000-0000-0000-0000-000000000033",
+              "00000000-0000-0000-0000-000000000032",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000030",
+              "00000000-0000-0000-0000-00000000002f"
+            ]
+          }
+        }
+      },
+      "fixture": "<home>/OneDrive/<docs>/deepseek-harness/default-workspace/r3-joint/evidence/A/work/restart51-pr22-84d0f7a3"
+    }
+  ]
+}

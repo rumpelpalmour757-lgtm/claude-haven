@@ -1,0 +1,25 @@
+=== RUN   TestR3Q1DeleteSuccessBaseline
+--- PASS: TestR3Q1DeleteSuccessBaseline (0.01s)
+=== RUN   TestR3Q1DeleteGuestRefusesWindowClose
+    r3_q1_delete_consistency_test.go:287: window-refuse status=400 body=清理多环境浏览器数据失败：服务返回 HTTP 500，尚未取得可识别的具体原因。在设置中导出诊断包，并附上出错时正在执行的操作。
+--- PASS: TestR3Q1DeleteGuestRefusesWindowClose (0.00s)
+=== RUN   TestR3Q1DeleteReplyLostAfterWipe
+    r3_q1_delete_consistency_test.go:326: reply-lost status=400 body=清理多环境浏览器数据失败：服务返回 HTTP 500，尚未取得可识别的具体原因。在设置中导出诊断包，并附上出错时正在执行的操作。
+--- PASS: TestR3Q1DeleteReplyLostAfterWipe (0.00s)
+=== RUN   TestR3Q1DeleteSaveFailsAfterGuestWipe
+    r3_q1_delete_consistency_test.go:382: save-fail status=400 body=private storage must be a real directory
+--- PASS: TestR3Q1DeleteSaveFailsAfterGuestWipe (0.00s)
+=== RUN   TestR3Q1DeleteSaveFailThenRetryClears
+--- PASS: TestR3Q1DeleteSaveFailThenRetryClears (0.01s)
+=== RUN   TestR3Q1UpdateSaveFailsThenRetryAppliesOnce
+    r3_q1_delete_consistency_test.go:465: update save-fail status=400 body=private storage must be a real directory
+--- PASS: TestR3Q1UpdateSaveFailsThenRetryAppliesOnce (0.01s)
+=== RUN   TestR3Q1DeleteConnectionCleanupRejected
+    r3_q1_drop_reject_test.go:52: status = 200, want 409; body={"id":"a1b2c3d4e5f6a1b2c3d4e5f6","ok":true}
+--- FAIL: TestR3Q1DeleteConnectionCleanupRejected (0.01s)
+=== RUN   TestR3Q1UpdateConnectionCleanupRejectedKeepsSettings
+    r3_q1_drop_reject_test.go:116: status = 200, want 409; body={"id":"a1b2c3d4e5f6a1b2c3d4e5f6","number":1,"name":"环境 #1","group":"默认分组","notes":"备注-新","auto_timezone":true,"auto_language":true,"fingerprint":{"display_width":1920,"display_height":1080,"browser_width":1440,"browser_height":900,"display_scale":2,"graphics_backend":"auto","webgl":"native","canvas":"native","webrtc_policy":"disable_non_proxied_udp","audio_model":"","audio_description":"","hostname_hint":"","extension_suffix":"0123456789abcdef"},"created_at":"0001-01-01T00:00:00Z","updated_at":"2026-12-17T05:18:14.005922738Z"}
+--- FAIL: TestR3Q1UpdateConnectionCleanupRejectedKeepsSettings (0.01s)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.078s
+FAIL

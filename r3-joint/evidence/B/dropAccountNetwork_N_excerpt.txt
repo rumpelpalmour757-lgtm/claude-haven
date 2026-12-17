@@ -1,0 +1,30 @@
+func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
+	if !validClaudeID(id) {
+		return errUnsupportedAccountNetwork
+	}
+	m := &s.accountNetworks
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if link := m.links[id]; link != nil {
+		delete(m.links, id)
+		if link.cancel != nil {
+			link.cancel()
+		}
+	}
+	ns := "net-" + id
+	_, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
+	return err
+}
+
+func (s *Server) stopAccountNetworkLink(id string) {
+	m := &s.accountNetworks
+	m.mu.Lock()
+	link := m.links[id]
+	if link != nil {
+		delete(m.links, id)
+	}
+	m.mu.Unlock()
+	if link != nil && link.cancel != nil {
+		link.cancel()
+	}
+}
