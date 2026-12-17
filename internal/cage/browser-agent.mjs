@@ -222,6 +222,7 @@ const browserClipboard = new BrowserClipboard(cdp, ({ id, text, context }) => {
 }, { source: clipboardSource });
 async function clipboardSource() {
   const { browserContextId } = await cdp("Target.createBrowserContext", { disposeOnDetach: true });
+  if (!browserContextId || typeof browserContextId !== "string") throw new Error("duplicate browser context");
   auditExclusions.add(browserContextId);
   try {
     const origin = "http://127.0.0.1:18500";
@@ -324,7 +325,7 @@ async function auditCDP(method, params, ...args) {
   auditCreations.add(creating);
   try {
     const result = await cdp(method, params, ...args);
-    auditExclusions.add(result.targetId);
+    if (result?.targetId && typeof result.targetId === "string") auditExclusions.add(result.targetId);
     return result;
   } finally {
     auditCreations.delete(creating);
@@ -818,8 +819,8 @@ function writeEvent(stream, payload) {
   // Snapshot semantics: a consumer that cannot keep up must not buffer
   // unboundedly in this process. Drop the slow stream; the host
   // reconnects and receives a fresh snapshot.
-  if ((stream.writableLength || 0) + payload.length > 1024 * 1024) { events.delete(stream); stream.destroy?.(); return; }
-  stream.write(payload);
+  if ((stream.writableLength || 0) + Buffer.byteLength(payload) > 1024 * 1024) { events.delete(stream); stream.destroy?.(); return false; }
+  stream.write(payload); return true;
 }
 function broadcastState(focus = false, desktopFocus = false) {
   const payload =
@@ -850,13 +851,13 @@ async function resizeDisplay(width, height, density) {
     // A display that restarted no longer has this mode and is set up again,
     // instead of keeping its default size behind a successful reply.
     try {
-      await runFile("/usr/bin/xrandr", ["--output", "VNC-0", "--mode", name]);
+      await runFile("/usr/bin/xrandr", ["--output", "VNC-0", "--mode", name], { timeout: 10000 });
       return result;
     } catch {
       displaySize = "";
     }
   }
-  const { stdout } = await runFile("/usr/bin/xrandr", ["--query"]);
+  const { stdout } = await runFile("/usr/bin/xrandr", ["--query"], { timeout: 10000 });
   if (!stdout.includes(name)) {
     const rate = (((width + 32) * (height + 8) * 60) / 1000000).toFixed(3);
     await runFile("/usr/bin/xrandr", [
@@ -874,9 +875,9 @@ async function resizeDisplay(width, height, density) {
       "+HSync",
       "-VSync",
     ]);
-    await runFile("/usr/bin/xrandr", ["--addmode", "VNC-0", name]);
+    await runFile("/usr/bin/xrandr", ["--addmode", "VNC-0", name], { timeout: 10000 });
   }
-  await runFile("/usr/bin/xrandr", ["--output", "VNC-0", "--mode", name]);
+  await runFile("/usr/bin/xrandr", ["--output", "VNC-0", "--mode", name], { timeout: 10000 });
   displaySize = name;
   for (const old of stdout.matchAll(/^\s+((?:mode|cage)-\d+x\d+)/gm))
     if (old[1] !== name) {
@@ -1032,7 +1033,9 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const payload = "event: desktop-update\ndata: {}\n\n";
-      for (const stream of events) writeEvent(stream, payload);
+      let delivered = 0;
+      for (const stream of events) if (writeEvent(stream, payload)) delivered++;
+      if (!delivered) { res.writeHead(409); res.end('{"error":"no workbench connected"}'); return; }
       res.end('{"ok":true}');
       return;
     }

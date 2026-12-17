@@ -148,3 +148,15 @@ test("wave7: duplicate session for another tab rejected, generation never resets
   const gens=[...state.documents.values()];
   assert.equal(new Set(gens).size,gens.length);
 });
+
+test("wave8: malformed isolated world id never installs in main world", async () => {
+  const calls=[];
+  const clip=new BrowserClipboard(async(method,params)=>{calls.push(method);
+    if(method==="Page.getFrameTree")return{frameTree:{frame:{id:"f1"}}};
+    if(method==="Page.createIsolatedWorld")return{};
+    return{};
+  },()=>{});
+  await assert.rejects(()=>clip.attach("s8","tab-8"));
+  assert.equal(calls.includes("Runtime.addBinding"),false);
+  assert.equal(clip.sessions.has("s8"),false);
+});

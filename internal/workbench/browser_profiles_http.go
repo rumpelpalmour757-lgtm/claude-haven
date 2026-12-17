@@ -55,7 +55,13 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 
 func stripQueryParam(raw, key string) string {
 	q := strings.Index(raw, "?")
-	if q < 0 { return raw }
+	if q < 0 {
+		if i := strings.Index(raw, "#"); i >= 0 {
+			stripped := stripQueryParam(raw[:i]+"?"+raw[i+1:], key)
+			return strings.Replace(stripped, "?", "#", 1)
+		}
+		return raw
+	}
 	base, rest := raw[:q], raw[q+1:]
 	frag := ""
 	if i := strings.Index(rest, "#"); i >= 0 { frag, rest = rest[i:], rest[:i] }
@@ -100,7 +106,7 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 	if item.TabIDs != nil && item.TabCount != len(item.TabIDs) {
 		// Display list is authoritative for clamping; a mismatched count
 		// must not poison the whole table.
-		if item.TabCount > 256 || len(item.TabIDs) == 256 { item.TabCount = len(item.TabIDs) }
+		item.TabCount = len(item.TabIDs)
 	}
 	if item.TabCount > 256 { item.TabCount = 256 }
 	if item.ActiveTabID != "" && item.TabIDs != nil {
@@ -109,7 +115,7 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
 		if !found { item.ActiveTabID = "" }
 	}
 	if item.ActiveURL != "" {
-		for _, key := range []string{"code", "state", "token", "access_token", "id_token", "refresh_token", "auth_code", "session_token", "oauth_token"} {
+		for _, key := range []string{"code", "state", "token", "access_token", "id_token", "refresh_token", "auth_code", "session_token", "oauth_token", "authorization_code", "api_key", "accessToken", "session_id"} {
 			item.ActiveURL = stripQueryParam(item.ActiveURL, key)
 		}
 	}

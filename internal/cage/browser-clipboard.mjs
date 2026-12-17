@@ -75,14 +75,14 @@ export class BrowserClipboard {
       const skipped = [];
       for (const frameId of frameTree ? frames(frameTree) : []) {
         try { await this.#world(sessionId, state, frameId); }
-        catch { skipped.push({ frameId, reason: "Document changed during input observer installation" }); }
+        catch (error) { if (error?.message === "malformed isolated world") throw error; skipped.push({ frameId, reason: "Document changed during input observer installation" }); }
       }
       await this.cdp("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true,
         filter: [{ type: "iframe" }, { exclude: true }] }, sessionId);
       if (this.copyContexts.has(state.tabId)) await this.#applyContext(sessionId, state, this.copyContexts.get(state.tabId));
       return { skipped };
     } catch (error) {
-      this.sessions.delete(sessionId);
+      if (this.sessions.get(sessionId) === state) this.sessions.delete(sessionId);
       throw error;
     }
   }
@@ -93,6 +93,7 @@ export class BrowserClipboard {
     const document = state.documents.get(frameId) || 0;
     const current = () => this.sessions.get(sessionId) === state && (state.documents.get(frameId) || 0) === document;
     const { executionContextId } = await this.cdp("Page.createIsolatedWorld", { frameId, worldName: state.world }, sessionId);
+    if (!Number.isSafeInteger(executionContextId) || executionContextId < 0 || (state.contexts.has(executionContextId) && state.contexts.get(executionContextId) !== frameId)) throw new Error("malformed isolated world");
     if (!current()) return;
     await this.cdp("Runtime.addBinding", { name: state.binding, executionContextId }, sessionId);
     if (!current()) return;

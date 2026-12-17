@@ -289,3 +289,42 @@ test("wave7: shared-context finish, concurrent finish, dispose failure keep reda
   const orphanPopup=browser.tab({targetId:"late3",browserContextId:ctx2,url:"https://claude.ai/oauth/callback?code=SECRET9",title:"x"});
   assert.equal(JSON.stringify(orphanPopup).includes("SECRET9"),false);
 });
+
+test("wave8: tombstone eviction protects active, open dispose failure orphans, private prune malformed", async () => {
+  const { PrivateBrowser } = await import("./browser-private.mjs");
+  let ctx=0, tab=0, disposeFails=false, loadFails=false;
+  const browser=new LoginBrowser(async(method)=>{
+    if(method==="Target.createBrowserContext")return{browserContextId:"ctx-8-"+(++ctx)};
+    if(method==="Target.createTarget")return{targetId:"tab-8-"+(++tab)};
+    if(method==="Storage.getCookies")return{cookies:[]};
+    if(method==="Target.disposeBrowserContext"&&disposeFails)throw new Error("dispose fail");
+    return{};
+  },{load:async()=>{if(loadFails)throw new Error("load fail");return[];},save:async()=>{}});
+  // active tombstone must survive eviction pressure
+  browser.finishingContexts.set("ctx-active",{count:1,expires:Infinity});
+  for(let i=0;i<600;i++)browser.finishingContexts.set("ctx-old-"+i,{count:0,expires:Date.now()-1000});
+  // trigger eviction path via a real finish
+  const account="c".repeat(24);
+  await browser.open("2".repeat(24),"https://example.com/",async()=>"sid",{private:false,account,route:account,external:true});
+  await browser.open("3".repeat(24),"https://claude.ai/login",async()=>"sid",{private:false,account,route:account});
+  await browser.finish("3".repeat(24));
+  assert.equal(browser.finishingContexts.has("ctx-active"),true);
+  await browser.finish("2".repeat(24));
+  // open early failure + dispose failure leaves orphan + tombstone
+  loadFails=true; disposeFails=true;
+  await assert.rejects(()=>browser.open("4".repeat(24),"https://claude.ai/login",async()=>"sid",{private:false,account:"d".repeat(24)}));
+  assert.ok(browser.orphanProfiles.size>=1);
+  const orphanCtx=[...browser.orphanProfiles.keys()].at(-1);
+  const popup=browser.tab({targetId:"late8",browserContextId:orphanCtx,url:"https://claude.ai/oauth/callback?code=SECRET8W",title:"x"});
+  assert.equal(JSON.stringify(popup).includes("SECRET8W"),false);
+  // private prune: malformed snapshot must not dispose live context; dispose failure clears
+  let disposed=0;
+  const priv=new PrivateBrowser(async(method)=>{
+    if(method==="Target.getTargets")return{targetInfos:[{}]};
+    if(method==="Target.disposeBrowserContext"){disposed++;throw new Error("no");}
+    return{};
+  },"/tmp");
+  priv.context="priv-ctx";
+  await priv.prune();
+  assert.equal(disposed,0); assert.equal(priv.context,"priv-ctx");
+});

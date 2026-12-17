@@ -191,8 +191,13 @@ export class LoginBrowser {
         if (!privateLogin && profileKey && this.accountProfiles.get(profileKey) === profile) {
           this.accountProfiles.delete(profileKey);
         }
-        await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }).catch(() => {});
-        proxy?.close();
+        try { await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }); proxy?.close(); }
+        catch {
+          // Context may live on with injected cookies: tombstone + orphan.
+          this.finishingContexts.set(profile.browserContextId, { count: 1, expires: Infinity });
+          if (this.orphanProfiles.size < 64) this.orphanProfiles.set(profile.browserContextId, profile);
+          else console.error("Login orphan context dropped (cap): redaction tombstone retained");
+        }
       } else {
         proxy?.close();
       }
@@ -263,7 +268,11 @@ export class LoginBrowser {
       // late login popups for a bounded window after finish.
       cur.expires = dispose ? Infinity : Math.max(cur.expires, Date.now() + 10 * 60_000);
       this.finishingContexts.set(profile.browserContextId, cur);
-      while (this.finishingContexts.size > 512) this.finishingContexts.delete(this.finishingContexts.keys().next().value);
+      // Evict only expired idle tombstones; never an active/infinite one.
+      for (const [id, t] of this.finishingContexts) {
+        if (this.finishingContexts.size <= 512) break;
+        if (t.count <= 0 && t.expires !== Infinity && t.expires <= Date.now()) this.finishingContexts.delete(id);
+      }
     }
     if (dispose) this.accountProfiles.delete(entry.profileKey);
     for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }
@@ -288,6 +297,7 @@ export class LoginBrowser {
       }
     } catch (error) {
       saveError = error;
+      console.error(`Login cookie save failed (login ${login}): ${formatCDPDiagnostic(error)}`);
     }
     let disposeError = null;
     if (dispose) {
@@ -301,13 +311,13 @@ export class LoginBrowser {
       if (disposeError) {
         // Context may live on with login cookies: keep tombstone + profile
         // for retry instead of dropping every reference.
-        this.orphanProfiles.set(profile.browserContextId, profile);
+        if (this.orphanProfiles.size < 64 || this.orphanProfiles.has(profile.browserContextId)) this.orphanProfiles.set(profile.browserContextId, profile);
         if (cur) { cur.count = Math.max(1, cur.count); cur.expires = Infinity; }
       } else if (cur) {
         cur.count--;
         if (cur.count <= 0 && cur.expires !== Infinity) {
           const delay = Math.max(0, cur.expires - Date.now());
-          const timer = setTimeout(() => { if (this.finishingContexts.get(profile.browserContextId) === cur && cur.count <= 0) this.finishingContexts.delete(profile.browserContextId); }, delay);
+          const timer = setTimeout(() => { if (this.finishingContexts.get(profile.browserContextId) === cur && cur.count <= 0 && Date.now() >= cur.expires) this.finishingContexts.delete(profile.browserContextId); }, delay);
           timer.unref?.();
         } else if (cur.count <= 0) this.finishingContexts.delete(profile.browserContextId);
       }
@@ -336,6 +346,10 @@ export class LoginBrowser {
         failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
       }
     });
+    for (const [ctx, profile] of [...this.orphanProfiles]) {
+      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }); this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); profile.proxy?.close(); }
+      catch (error) { failures.push({ id: ctx, error: String(error?.message || error) }); }
+    }
     return { closed: ids.filter((id) => !failures.some((f) => f.id === id)), failures };
   }
 }
