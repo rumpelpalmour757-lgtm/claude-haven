@@ -32,6 +32,7 @@ import {
   beginOperation,
   createAccountController,
   operationCurrent,
+  registerActiveAccountSession,
   staleRecoveryNotice,
   staleResetNotice,
   visibleMissedRecovery,
@@ -64,7 +65,15 @@ export function AccountProvider({ children }) {
   const controller = useRef(null);
   if (!controller.current) {
     controller.current = createAccountController({
-      api, setAccount, setError, setRecovery, setMissedRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
+      api,
+      getConnectionId: () => getClientContext().connection_id,
+      setAccount,
+      setError,
+      setRecovery,
+      setMissedRecovery,
+      setDeviceCheck,
+      setDeviceNotice,
+      setLogoutNotice,
     });
   }
   const { state: statusState, refresh, act } = controller.current;
@@ -117,14 +126,25 @@ export function AccountProvider({ children }) {
         if (live) setError(e.message);
       }
     };
-    const { locked } = controller.current;
+    const { locked, expired, setActive } = controller.current;
+    setActive(true);
+    const unregisterSession = registerActiveAccountSession(() => ({
+      connectionId: getClientContext().connection_id,
+      epoch: statusState.epoch,
+      generation: statusState.generation,
+      binding: statusState.binding,
+      unlocked: statusState.unlocked,
+    }));
     start();
     window.addEventListener("cage-account-locked", locked);
+    window.addEventListener("cage-session-expired", expired);
     return () => {
       live = false;
-      statusState.sequence++;
+      unregisterSession();
+      setActive(false);
       clearTimeout(timer);
       window.removeEventListener("cage-account-locked", locked);
+      window.removeEventListener("cage-session-expired", expired);
     };
   }, []);
   const formScope = accountFormScope(statusState, account);
@@ -307,9 +327,10 @@ function AccountSignInForm({
         {!creating && deviceSupport?.supported && credentialPresent(deviceSupport.device_status?.biometric) && account.devices?.biometric && (
           <button type="button" className="quiet-button account-submit" disabled={formBusy}
             onClick={async () => {
+              const operation = beginFormOperation("biometric-unlock");
               setBusy(true); setError("");
               try { await deviceAction("unlock", "biometric"); }
-              catch (e) { if (live.current) setError(e.message); }
+              catch (e) { if (live.current && isFormOperationCurrent(operation)) setError(e.message); }
               finally { if (live.current) setBusy(false); }
             }}>
             <Fingerprint size={18} />{tr("使用 Touch ID 解锁")}
@@ -391,7 +412,7 @@ export function AccountGate({ children }) {
         onBack={() => setRecoveringScope(null)}
         onReset={(scope) => {
           setRecoveringScope((prev) => (prev === scope ? null : prev));
-          setError("");
+          if (scope === scopeRef.current) setError("");
         }}
       />
     );
@@ -529,7 +550,7 @@ function RecoveryKeyScreen() {
 
 function AccountRecovery({ formScope, onBack, onReset }) {
   const tr = useTranslation();
-  const { account, act } = useAccount();
+  const { account, act, beginFormOperation, isFormOperationCurrent } = useAccount();
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -547,19 +568,20 @@ function AccountRecovery({ formScope, onBack, onReset }) {
         if (busy) return;
         if (password !== confirmation) { setError("两次密码不一致"); return; }
         const startedScope = formScope;
+        const operation = beginFormOperation("recovery-reset");
         setBusy(true); setError("");
         try {
           await act("recovery-reset", { recovery_key: code, password, confirm_password: confirmation });
           onReset(startedScope);
         }
-        catch (e) { if (live.current) setError(e.message); }
+        catch (e) { if (live.current && isFormOperationCurrent(operation)) setError(e.message); }
         finally { if (live.current) setBusy(false); }
       }}><fieldset disabled={busy}>
         <label className="account-field">{tr("已保存的恢复密钥")}<textarea aria-label={tr("已保存的恢复密钥")} autoFocus required value={code} onChange={(event) => setCode(event.target.value)} rows={4} maxLength={256} autoComplete="off" spellCheck={false} /></label>
         <PasswordField label={tr("新密码")} value={password} onChange={setPassword} autoComplete="new-password" />
         <PasswordField label={tr("确认新密码")} value={confirmation} onChange={setConfirmation} autoComplete="new-password" />
         <p className="field-help">{tr("重置后会换发恢复密钥，旧密钥失效。Cage 的记住我和快捷解锁会关闭。")}</p>
-        {error && <p className="account-error" role="alert">{tr(error)}</p>}
+        {error && <p className="account-error" role="alert">{localizeBackendMessage(error, tr)}</p>}
         <button className="primary account-submit" disabled={!code.trim() || !password || !confirmation}>{busy ? tr("正在重置…") : tr("重置密码")}</button>
       </fieldset></form> : <p className="field-help" role="status">{tr("此账户尚未设置恢复密钥。请使用原密码或已开启的快捷登录进入，再到「设置 → 账户」补设。若所有解锁方式均不可用，当前无法恢复加密资料；现有数据会保留。")}</p>}
       <button className="text-button account-submit" disabled={busy} onClick={onBack}>{tr("返回密码登录")}</button>

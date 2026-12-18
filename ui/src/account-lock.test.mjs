@@ -50,7 +50,7 @@ const provider = (initial = { unlocked: true }) => {
     return calls.splice(index, 1)[0];
   };
   return {
-    act, refresh: controller.refresh, locked: controller.locked, next, views, state: controller.state,
+    act, controller, refresh: controller.refresh, locked: controller.locked, next, views, state: controller.state,
     get account() { return account; },
     get lockNotice() { return lockNotice; },
     get statusNotice() { return statusNotice; },
@@ -401,4 +401,155 @@ test("refresh treats 401 as session end and 423 as locked account without confla
   await assert.rejects(expiredRead, /会话已失效/);
   assert.equal(view.account, null);
   assert.equal(accountState.accountFormScope(view.state, view.account), null);
+});
+
+for (const action of ["create", "unlock", "recovery-reset"]) {
+  test(`final 401 during ${action} invalidates in-flight refresh and never rebounds unlocked workspace`, async () => {
+    const startView = action === "create"
+      ? { exists: false, unlocked: false, device_binding: "binding-a", username: "" }
+      : { exists: true, unlocked: false, device_binding: "binding-a", recovery_ready: true, username: "" };
+    const view = provider(null);
+    const init = view.refresh();
+    view.next("/account").resolve(startView);
+    await init;
+
+    // 1. Start operation, hold reply
+    const op = view.controller.act(action);
+    const opCall = view.next(`/account/${action}`);
+    // 2. Start /account read while operation in flight, hold reply
+    const staleRead = view.refresh().catch(() => {});
+    const staleCall = view.next("/account");
+    // 3. Operation fails with final 401
+    opCall.reject(Object.assign(new Error("会话已失效"), { status: 401 }));
+    await assert.rejects(op, /会话已失效/);
+    assert.equal(view.account, null, "401 must immediately clear account");
+    assert.equal(accountState.accountFormScope(view.state, view.account), null);
+    // 4. Stale refresh arrives with unlocked=true -> must be ignored!
+    staleCall.resolve({ ...startView, exists: true, unlocked: true, username: "user-a" });
+    await staleRead;
+    assert.equal(view.account, null, "stale refresh must never re-expose unlocked workspace after 401");
+    // 5. Fresh valid refresh recovers cleanly
+    const fresh = view.refresh();
+    view.next("/account").resolve({ exists: true, unlocked: true, device_binding: "binding-b", username: "user-b" });
+    await fresh;
+    assert.equal(view.account?.unlocked, true);
+    assert.equal(view.account?.device_binding, "binding-b");
+  });
+}
+
+test("attributed 423 events ignore stale account/session/connection while locking current session immediately", async () => {
+  let conn = "conn-1";
+  const view = provider(null);
+  // Build controller with explicit getConnectionId to exercise real event provenance
+  const calls = [];
+  let account = null;
+  const ctrl = createAccountController({
+    api: (path) => {
+      const call = { path, ...deferred() };
+      calls.push(call);
+      return call.promise;
+    },
+    getConnectionId: () => conn,
+    setAccount: (next) => { account = typeof next === "function" ? next(account) : next; },
+    setError: () => {},
+    setRecovery: () => {},
+    setMissedRecovery: () => {},
+    setDeviceCheck: () => {},
+    setDeviceNotice: () => {},
+    setLogoutNotice: () => {},
+  });
+  const nextCall = (path) => {
+    const i = calls.findIndex((c) => c.path === path);
+    assert.notEqual(i, -1, `missing ${path}`);
+    return calls.splice(i, 1)[0];
+  };
+  const prime = async (v) => {
+    const r = ctrl.refresh();
+    nextCall("/account").resolve(v);
+    await r;
+  };
+  const lockedA = { exists: true, unlocked: false, device_binding: "binding-a", username: "" };
+  const unlockedA = { exists: true, unlocked: true, device_binding: "binding-a", username: "user-a" };
+  const unlockedB = { exists: true, unlocked: true, device_binding: "binding-b", username: "user-b" };
+
+  await prime(lockedA);
+  const snapA = { connectionId: "conn-1", hasSessionSnapshot: true, generation: ctrl.state.generation, binding: ctrl.state.binding };
+
+  // Switch to B unlocked on SAME connection -> stale 423 from A must NOT lock B
+  await prime(unlockedB);
+  ctrl.locked({ detail: { ...snapA, source: "api", path: "/account/unlock" } });
+  assert.equal(account?.unlocked, true);
+  assert.equal(account?.device_binding, "binding-b");
+  assert.equal(calls.length, 0, "stale 423 must not trigger refresh");
+
+  // Switch B -> A unlocked (A->B->A) -> stale 423 from A's first generation must NOT lock A2
+  await prime(unlockedA);
+  ctrl.locked({ detail: { ...snapA, source: "upload", path: "/input/files/browser/u1" } });
+  assert.equal(account?.unlocked, true);
+  assert.equal(account?.device_binding, "binding-a");
+
+  // Current valid A2 receives real 423 -> IMMEDIATELY locks A2
+  const snapA2 = { connectionId: "conn-1", hasSessionSnapshot: true, generation: ctrl.state.generation, binding: ctrl.state.binding };
+  ctrl.locked({ detail: { ...snapA2, source: "api", path: "/projects" } });
+  assert.equal(account?.unlocked, false);
+  nextCall("/account").resolve(lockedA);
+  await settled();
+
+  // Switch connection -> stale event from conn-1 ignored on conn-2
+  conn = "conn-2";
+  await prime(unlockedB);
+  ctrl.locked({ detail: { connectionId: "conn-1", hasSessionSnapshot: false, source: "api", path: "/projects" } });
+  assert.equal(account?.unlocked, true);
+
+  // Unattributed event with no detail conservatively locks
+  ctrl.locked();
+  assert.equal(account?.unlocked, false);
+  nextCall("/account").resolve({ ...unlockedB, unlocked: false, username: "" });
+  await settled();
+  assert.ok(view.state);
+});
+
+test("late 401 from pre-unlock operation on same account does not wipe newly unlocked session", async () => {
+  const calls = [];
+  let account = null;
+  const ctrl = createAccountController({
+    api: (path) => {
+      const d = deferred();
+      calls.push({ path, ...d });
+      return d.promise;
+    },
+    getConnectionId: () => "conn-1",
+    setAccount: (next) => { account = typeof next === "function" ? next(account) : next; },
+    setError: () => {},
+    setRecovery: () => {},
+    setMissedRecovery: () => {},
+    setDeviceCheck: () => {},
+    setDeviceNotice: () => {},
+    setLogoutNotice: () => {},
+  });
+  const lockedA = { exists: true, unlocked: false, device_binding: "binding-a", username: "" };
+  const unlockedA = { exists: true, unlocked: true, device_binding: "binding-a", username: "user-a" };
+
+  // Start locked as A
+  const p0 = ctrl.refresh();
+  calls.shift().resolve(lockedA);
+  await p0;
+  assert.equal(account?.unlocked, false);
+
+  // Old unlock attempt starts while A is locked (gen=1)
+  const staleUnlock = ctrl.act("unlock", { password: "old" }).catch((e) => e);
+  const unlockReq = calls.shift();
+
+  // Meanwhile, same account A unlocks cleanly via newer session refresh (gen=2)
+  const p1 = ctrl.refresh();
+  calls.shift().resolve(unlockedA);
+  await p1;
+  assert.equal(account?.unlocked, true);
+
+  // Now the old unlock attempt returns a late 401 -> MUST NOT expire newly unlocked A!
+  const err401 = Object.assign(new Error("expired"), { status: 401 });
+  unlockReq.reject(err401);
+  await staleUnlock;
+  assert.equal(account?.unlocked, true);
+  assert.equal(account?.device_binding, "binding-a");
 });

@@ -7,7 +7,24 @@
 // are the last status the provider applied, never what a write reply claims.
 // covered says a lock, suspend or logout has covered the workspace and no
 // status has been applied since.
-export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding: undefined, unlocked: false, covered: false });
+export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, generation: 0, binding: undefined, unlocked: false, covered: false });
+
+// Tracks the mounted AccountProvider's current session snapshot so api.js can
+// attach request-start provenance to global account events (423/401) without
+// introducing circular imports or DOM dependencies into account-lock.mjs.
+const activeSessionGetters = [];
+export function registerActiveAccountSession(getter) {
+  if (typeof getter !== "function") return () => {};
+  activeSessionGetters.push(getter);
+  return () => {
+    const index = activeSessionGetters.lastIndexOf(getter);
+    if (index !== -1) activeSessionGetters.splice(index, 1);
+  };
+}
+export function getActiveAccountSession() {
+  const getter = activeSessionGetters[activeSessionGetters.length - 1];
+  return getter ? getter() : null;
+}
 
 // Lock, suspend and logout hide the workspace and any recovery key page until
 // the controller answers.
@@ -42,11 +59,15 @@ export function beginRead(state) {
 
 // Records a status the provider applied (null once the session has ended).
 // Returns true when it makes earlier account writes stale.
+// generation additionally advances on false->true unlock transitions so a
+// stale 423 from before unlock/re-login cannot lock a newly opened session.
 export function observeStatus(state, view) {
   const binding = view ? view.device_binding ?? "" : null;
   const unlocked = Boolean(view?.unlocked);
+  const unlockedChanged = unlocked !== state.unlocked;
   const changed = binding !== state.binding || (state.unlocked && !unlocked);
   if (changed) state.epoch += 1;
+  if (changed || unlockedChanged) state.generation += 1;
   state.binding = binding;
   state.unlocked = unlocked;
   return changed;
@@ -54,7 +75,7 @@ export function observeStatus(state, view) {
 
 // An account write remembers which account, session state and action it was
 // started for. Its reply may be used only while that still holds.
-export const beginOperation = (state, action) => ({ epoch: state.epoch, binding: state.binding, action });
+export const beginOperation = (state, action) => ({ epoch: state.epoch, generation: state.generation, binding: state.binding, action });
 export const operationCurrent = (state, operation) =>
   operation.epoch === state.epoch && state.locks === 0 && operation.binding === state.binding;
 
@@ -101,6 +122,7 @@ export async function lockAccount({ state, request, cover, reconcile }) {
   state.locks += 1;
   state.sequence += 1;
   state.epoch += 1;
+  state.generation += 1;
   cover();
   let value;
   try {
@@ -138,6 +160,7 @@ const staleNotice = (action) => (action === "recovery-reset" ? staleResetNotice 
 // same code.
 export function createAccountController({
   api,
+  getConnectionId = () => "",
   setAccount,
   setError,
   setRecovery,
@@ -147,6 +170,7 @@ export function createAccountController({
   setLogoutNotice,
 }) {
   const state = newStatusState();
+  let active = true;
   // A recovery key whose reply was current but which no status read begun
   // after the reply has confirmed yet. It lives only here, in memory.
   let pending = null;
@@ -161,9 +185,48 @@ export function createAccountController({
     setRecovery(null);
   };
   const apply = (view) => {
+    if (!active) return;
     if (observeStatus(state, view)) invalidate();
     state.covered = false;
     setAccount(view);
+  };
+  const eventDetail = (eventOrDetail) => {
+    if (!eventOrDetail || typeof eventOrDetail !== "object") return null;
+    if ("detail" in eventOrDetail) {
+      return eventOrDetail.detail && typeof eventOrDetail.detail === "object" ? eventOrDetail.detail : null;
+    }
+    return "hasSessionSnapshot" in eventOrDetail || "connectionId" in eventOrDetail ? eventOrDetail : null;
+  };
+  const eventMatchesCurrent = (detail) => {
+    if (!detail) return true; // Conservative fallback for unattributed events.
+    const currentConnection = getConnectionId();
+    if (detail.connectionId !== undefined && currentConnection && detail.connectionId !== currentConnection) {
+      return false;
+    }
+    if (detail.hasSessionSnapshot) {
+      return detail.generation === state.generation && detail.binding === state.binding;
+    }
+    return true;
+  };
+  // Final session expiration (401 / failed renewal): immediately invalidates
+  // every in-flight status read so an older unlocked=true refresh cannot
+  // rebound after the session ends, and clears stale account/form/notice state.
+  const expireSession = (message = "") => {
+    if (!active) return;
+    state.sequence += 1;
+    state.covered = false;
+    const changed = observeStatus(state, null);
+    if (!changed) {
+      state.epoch += 1;
+      state.generation += 1;
+    }
+    invalidate();
+    setAccount(null);
+    setRecovery(null);
+    setDeviceCheck(null);
+    setDeviceNotice("");
+    setLogoutNotice("");
+    if (message) setError(message);
   };
   // Shows a pending key once a status read begun after its reply finds the
   // same account, still in the state the action leaves it in.
@@ -184,29 +247,29 @@ export function createAccountController({
     const applicable = beginRead(state);
     try {
       const value = await api("/account");
-      if (applicable()) {
+      if (active && applicable()) {
         apply(value);
         setError("");
         confirm(value);
       }
       return value;
     } catch (e) {
-      if (applicable()) {
-        if (e.status === 401) {
-          if (observeStatus(state, null)) invalidate();
-          setAccount(null);
-          setRecovery(null);
-          setDeviceCheck(null);
-        } else if (e.status === 423) {
+      if (active && applicable()) {
+        if (e?.status === 401 || e?.sessionExpired) {
+          expireSession(e.message);
+        } else if (e?.status === 423) {
           if (state.unlocked) {
             state.unlocked = false;
             state.epoch += 1;
+            state.generation += 1;
             invalidate();
           }
           setDeviceCheck(null);
           setAccount(lockedView);
+          setError(e.message);
+        } else {
+          setError(e.message);
         }
-        setError(e.message);
       }
       throw e;
     }
@@ -284,7 +347,21 @@ export function createAccountController({
     }
     const operation = beginOperation(state, action);
     const current = ++state.sequence;
-    const value = await api(`/account/${action}`, input);
+    let value;
+    try {
+      value = await api(`/account/${action}`, input);
+    } catch (error) {
+      if (
+        active &&
+        (error?.status === 401 || error?.sessionExpired) &&
+        operationCurrent(state, operation) &&
+        operation.generation === state.generation
+      ) {
+        expireSession(error.message);
+      }
+      throw error;
+    }
+    if (!active) return value;
     const { recovery_key: recoveryKey, ...view } = value;
     if (!recoveryKey) {
       if (state.sequence === current && operationCurrent(state, operation)) apply(view);
@@ -312,15 +389,31 @@ export function createAccountController({
   // auto-unlock using the previous account's cached Keychain status. An open
   // account becoming locked makes earlier writes stale; another 423 on the
   // lock screen does not, so a password reset there still completes.
-  const locked = () => {
+  // Stale 423 events carrying an older session generation, binding or
+  // connection are ignored so they cannot falsely lock another account.
+  const locked = (eventOrDetail) => {
+    if (!active) return;
+    const detail = eventDetail(eventOrDetail);
+    if (!eventMatchesCurrent(detail)) return;
     if (state.unlocked) {
       state.unlocked = false;
       state.epoch += 1;
+      state.generation += 1;
       invalidate();
     }
     setDeviceCheck(null);
     setAccount(lockedView);
-    refresh().catch(() => {});
+    if (detail?.path !== "/account") refresh().catch(() => {});
   };
-  return { state, refresh, act, locked };
+  const expired = (eventOrDetail) => {
+    if (!active) return;
+    const detail = eventDetail(eventOrDetail);
+    if (!eventMatchesCurrent(detail)) return;
+    expireSession(detail?.message || "");
+  };
+  const setActive = (next) => {
+    active = Boolean(next);
+    if (!active) state.sequence += 1;
+  };
+  return { state, refresh, act, locked, expired, setActive };
 }
