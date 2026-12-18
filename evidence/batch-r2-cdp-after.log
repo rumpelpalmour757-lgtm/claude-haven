@@ -1,0 +1,2 @@
+[PASS] smoke_401_unlock {"t0Gate":true,"t1Inputs":0,"t1WsVisible":false,"t2WsVisible":false,"exposedFrames":0,"actionHitsAtT3":0,"t4WsVisible":true,"t4Binding":"synth-B"}
+[PASS] smoke_423_AB {"expectedBinding":"synth-B","t2Ws":true,"t2Binding":"synth-B","t2Input":"KEEP_ME_TYPING","t2ActiveId":"ws-input","t4Ws":true,"t4Input":"KEEP_ME_TYPING"}

@@ -1,0 +1,9 @@
+versions.json sha256=f393efe0eed809734d696a3da453b6a0f9d4dd92d41b0a4d44e8dce0f776aa65
+scope.tsv sha256=761b5b8a809a6ec34f14e7d01491e0090864449094e5220f094cb91f07cb3a35
+plan.jsonl sha256=7f0e2453bfc677c781a01ab84b2a846673758785a863a1c45011732fc7a6f21d
+pr19-account-lock-test.log sha256=dbfa4bc7bf5dd8f47ea88abed1f728ba1694aa8ed9c57f558f9c4863b1f6263a exit=0 pass=29 fail=0
+pr19-npm-test.log sha256=85c5721643e3c821747eb42af5b62004343451bf58ad629e9ccd561607d0f424 exit=0 pass=501 fail=0
+pr19-lint.log sha256=e50391cb3f6b16a6479974dcf01f40770ac92d3420ffda3eacf880661ff28360 exit=0
+pr18-npm-test.log sha256=d03d7dd49c73d88520cc67e463ff5de77b7422a9109a2b0f766801882dee53c9 exit=0 pass=431 fail=0
+pr18-lint.log sha256=91832ad5b47f22682a758c95ce1e6adef759003fb4a9f1bd08bf69ac8b156c82 exit=0
+verify-selftest.json sha256=6d06c7d49be5fca6af424fb0aeab1732fdc5edcf6d1fb4ff1cb38e3ce077d333 exit=0 tampers_rejected=5/5

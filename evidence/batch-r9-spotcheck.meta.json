@@ -1,0 +1,15 @@
+{
+  "batch_id": "batch-r9-spotcheck",
+  "round": 9,
+  "phase": "candidate",
+  "log_path": "evidence/batch-r9-spotcheck.log",
+  "log_sha256": "5f54c486d5379cd443b5689561dd109da28cce12e75cb57d95c788621ca99135",
+  "counts": {
+    "pass": 107,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

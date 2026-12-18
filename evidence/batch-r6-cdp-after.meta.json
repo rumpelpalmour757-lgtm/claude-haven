@@ -1,0 +1,16 @@
+{
+  "batch_id": "batch-r6-cdp-after",
+  "round": 6,
+  "mode": "a2_profiles",
+  "phase": "candidate",
+  "log_path": "evidence/batch-r6-cdp-after.log",
+  "log_sha256": "c18fd9f4c11f4147aa08e6ac280f7b97185295d3629ad29c9288f2d076bb9162",
+  "counts": {
+    "pass": 8,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

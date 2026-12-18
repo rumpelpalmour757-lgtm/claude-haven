@@ -1,0 +1,8 @@
+[PASS] R6-CDP-01-WIDE-1280-CLOSE-CONFIRMED (1023.3ms) {"toasts":["已关闭环境并加密保存 Cookie"],"overflowX":0}
+[FAIL] R6-CDP-02-RUNNING-OMITTED-NO-FALSE-SAVED (430.5ms) {"toasts":["已关闭环境并加密保存 Cookie"],"alerts":[]}
+[FAIL] R6-CDP-03-COOKIE-SAVE-ERROR-NO-PATH-LEAK (469.8ms) {"noLeak":true,"noFalseSaved":false,"mentionsDisk":false,"toasts":["已关闭环境并加密保存 Cookie"]}
+[PASS] R6-CDP-04-LIST-CARD-TOAST-CONSISTENCY (426.2ms) {"noLeak":true,"cardHasNotice":true,"listHasNotice":true}
+[FAIL] R6-CDP-05-NARROW-640-LONG-ZH (293.3ms) {"viewport":640,"overflowX":0,"visibleButtons":15}
+[FAIL] R6-CDP-06-ZOOM-150-SCALE (348ms) {"dpr":1.5,"overflowX":0,"hasUnavail":false}
+[PASS] R6-CDP-07-KEYBOARD-TAB-ENTER (241ms) {"focused":{"tag":"BUTTON","text":"模糊 IP"},"afterTab":"BUTTON"}
+[FAIL] R6-CDP-08-REPEAT-DOUBLE-CLICK-CLOSE (551.7ms) {"closeCalls":3}

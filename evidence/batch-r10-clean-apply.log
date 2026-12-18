@@ -1,0 +1,18 @@
+[PASS] A1:git-apply-check exit=0 ms=61 :: 
+[PASS] A1:git-apply exit=0 ms=110 :: 
+[PASS] A1:account-lock.test.mjs exit=0 ms=441 :: # pass 34 | # fail 0 | # cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 356.0857
+[PASS] A1:npm-test exit=0 ms=9015 :: # pass 506 | # fail 0 | # cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 7143.0406
+[PASS] A1:npm-lint exit=0 ms=6542 :: > cage-workbench@0.2.6 lint | > node ./node_modules/eslint/bin/eslint.js src
+[PASS] A1:npm-build exit=0 ms=6014 :: - Using dynamic import() to code-split the application | - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeS | plitting | - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m | [32m✓ built in 1.05s[39m | Verified 36 frontend build resources.
+[PASS] A1:r3-fresh-seed exit=0 ms=191 ::   "round": 3, |   "total": 11, |   "pass": 11, |   "fail": 0, |   "error": 0 | }
+[PASS] A1:r4-fresh-seed exit=0 ms=179 ::   "round": 4, |   "total": 15, |   "pass": 15, |   "fail": 0, |   "error": 0 | }
+[PASS] A1:cdp-smoke-fresh-seed exit=0 ms=9401 ::   "phase": "candidate", |   "total": 2, |   "pass": 2, |   "fail": 0, |   "consoleErrors": 0 | }
+[PASS] A2:git-apply-check exit=0 ms=103 :: 
+[PASS] A2:git-apply exit=0 ms=101 :: 
+[PASS] A2:browser-profile-notices.test.mjs exit=0 ms=313 :: # pass 20 | # fail 0 | # cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 168.4172
+[PASS] A2:npm-test exit=0 ms=8271 :: # pass 451 | # fail 0 | # cancelled 0 | # skipped 0 | # todo 0 | # duration_ms 7190.7783
+[PASS] A2:npm-lint exit=0 ms=4018 :: > cage-workbench@0.2.5 lint | > node ./node_modules/eslint/bin/eslint.js src
+[PASS] A2:npm-build exit=0 ms=5480 :: - Using dynamic import() to code-split the application | - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeS | plitting | - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m | [32m✓ built in 873ms[39m | Verified 36 frontend build resources.
+[PASS] A2:r6-driver-fresh-seed exit=0 ms=109 ::   "batch": "r10-a2-drv", |   "phase": "candidate", |   "total": 32, |   "pass": 32, |   "fail": 0 | }
+[PASS] A2:r6-cdp-fresh-seed exit=0 ms=8857 ::   "phase": "candidate", |   "total": 8, |   "pass": 8, |   "fail": 0, |   "consoleErrors": 0 | }
+[PASS] A3:readonly-integrity head=4a97141a3abaf4bc02fc527aca965766313ee589 dirty=''

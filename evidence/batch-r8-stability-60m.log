@@ -1,0 +1,13 @@
+STABILITY_60M status=PASS sustained_samples=120 ops=11503 heapGrowthMB=0.59 listenerDelta=0 exceptions=0
+WIN-01 t=300s heap=3.34MB(max 4.46) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1155 p50=0.1ms p95=0.24ms
+WIN-02 t=600s heap=3.44MB(max 4.73) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1156 p50=0.08ms p95=0.18ms
+WIN-03 t=900s heap=3.48MB(max 4.53) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1146 p50=0.09ms p95=0.18ms
+WIN-04 t=1200s heap=3.5MB(max 4.09) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1168 p50=0.05ms p95=0.1ms
+WIN-05 t=1500s heap=3.67MB(max 4.14) listeners=158 timers=1/0 inflight=0 detachedProxy=25 reqs=1168 p50=0.04ms p95=0.11ms
+WIN-06 t=1800s heap=3.6MB(max 4.99) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1164 p50=0.04ms p95=0.14ms
+WIN-07 t=2100s heap=3.64MB(max 4.37) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1165 p50=0.04ms p95=0.14ms
+WIN-08 t=2400s heap=3.66MB(max 3.91) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1166 p50=0.04ms p95=0.13ms
+WIN-09 t=2700s heap=3.67MB(max 4.1) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1167 p50=0.04ms p95=0.1ms
+WIN-10 t=3000s heap=3.67MB(max 4.38) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1164 p50=0.05ms p95=0.13ms
+WIN-11 t=3300s heap=3.68MB(max 4.87) listeners=156 timers=1/0 inflight=0 detachedProxy=23 reqs=1153 p50=0.07ms p95=0.14ms
+WIN-12 t=3600s heap=3.69MB(max 5) listeners=156 timers=1/0 inflight=0 detachedProxy=22 reqs=1147 p50=0.08ms p95=0.13ms

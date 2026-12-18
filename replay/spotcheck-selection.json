@@ -1,0 +1,789 @@
+{
+  "plan_sha256": "7f0e2453bfc677c781a01ab84b2a846673758785a863a1c45011732fc7a6f21d",
+  "frozen_manifest_sha256": "a910ab5d95126f20a0e8fd932ff1e67bcbf90e210a8d5f4892b7d745ee8268a6",
+  "seed": 2026121802,
+  "domain_summary": {
+    "401_renew": {
+      "eligible_passing": 21025,
+      "selected": 20,
+      "lowest_score": "000555eed0be9ef7cbfeeef3477910bf9b3a6f536ff56aa18365680fb54d4fd2",
+      "highest_selected_score": "00234e9893dda457b65e0a201b3a96f6e7e3d14c4bd9939eaedd4696640ab4e6"
+    },
+    "423_event_source": {
+      "eligible_passing": 21032,
+      "selected": 20,
+      "lowest_score": "0001fd9a6aeee80f09d78bf8ccd5298c4095db3e1bc790b8955dd6b91d7cebab",
+      "highest_selected_score": "004be15463a48dfcbcf27285f1939a1e99d0cf7fa101d500f3be501bca92aed5"
+    },
+    "session_switch_forms": {
+      "eligible_passing": 21004,
+      "selected": 20,
+      "lowest_score": "000b06d323df8443048f51964406daaab7d5a7a853479aa95fff363673bec59d",
+      "highest_selected_score": "004b0a38f69f1269000f957b928cc306f5231e46c3f2a3408fa780b0e8046c0a"
+    },
+    "profile_notices_errors": {
+      "eligible_passing": 21063,
+      "selected": 20,
+      "lowest_score": "0000ce7a0051704740e88afc11853ba0650a6c1c00ca7923582353ee7fd46804",
+      "highest_selected_score": "0037561d3aea841816e1fa017a8e7abf7de9fbb2f1f84a10466ace8154c7c202"
+    },
+    "upload_window_receipts": {
+      "eligible_passing": 16544,
+      "selected": 20,
+      "lowest_score": "00036313479e1ecf6b0e629339127415659c13ccf8b65e93943317a2ef1880bb",
+      "highest_selected_score": "003282b764d1237cd581e57d79a594bb41db9482d2dcd5a85ccf4b4d2c9ad26c"
+    }
+  },
+  "total_selected": 107,
+  "items": [
+    {
+      "run_id": "batch-r8-stress-100k-D1-19944",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "000555eed0be9ef7cbfeeef3477910bf9b3a6f536ff56aa18365680fb54d4fd2"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-00229",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "00065dd95369cb330a220a64ce20e7a6dd71a519e7d67e747860bede835fbf11"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-07225",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "0006f6cb73049b5fa0faa425ff81c00bca3fba52db9fdf13f9780949e164c72b"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-16978",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "00071d9ddf374b09f0ffe3bd95a2177997a721d30a61feca070f7909e00e4136"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-04563",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "0008d483551953ff7e348ba64932b75f9451ec2f3e3a52198448a7f8eaf91dd9"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-06314",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "0009482d0cfb44ca78e30a085a72cac48a0a2843ee13a54fd8d7c4f1064eceab"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-05951",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "000a0eed9f5fd490be02d27503a480efb7308a2d321e735f80bc10a63119fde7"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-11329",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "000b0f5d2f26e43ed1c19078729c20acc9596c94dcf7e2f7044afc0d62f4a71c"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-03785",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "000b3ce64f8763e995a272d67b6f871c365ffa1535819ead78461b201a30e913"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-07022",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "000c6295a2b1128a4973523d97262e1b8475e53bd2929e031f53ae074b9ad249"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-07866",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "0013514e14d4d8106fbc20e339ade04d4f5b4703e87cea3f6885344fe47e2a8f"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-04315",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "0016d10cd1841da92f8e79571e6884e839598c5b4ee21ec7af8ebcc84e3cb9e3"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-05474",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "0017a97bf6484f4d5cdedbc22ed9e1b98e5710cb6e09bb84533f2c759f467513"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-15292",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "001a34de5db38d62bbbf340235b7d9cf18a6a9508f8c7918e47aed2b9f50d0c9"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-04866",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "001a5ec8747e8deea57f102d20b620191bfe9e00091d881c78bbeaa147ab30f2"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-00857",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "001cde65f7b4645b7e80559348dcac5828762118997343c02cc3d8728b8057ad"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-19979",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "001e13933a9e86ca2a650e72e4e1dacd05599224708f665f9193169225beba92"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-19875",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "001f5e1053287572076e4acbc2c52e5cb8b3a6b87b7e4cfd2e38d7f5ce928d08"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-14905",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "002158cd48cb3c88bf3cc2e225b923738f7c740109598fbec8a628fb1dee4355"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D1-08710",
+      "domain": "401_renew",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:401_renew",
+      "score": "00234e9893dda457b65e0a201b3a96f6e7e3d14c4bd9939eaedd4696640ab4e6"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-19059",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "0001fd9a6aeee80f09d78bf8ccd5298c4095db3e1bc790b8955dd6b91d7cebab"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-19792",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "000afe0a1654364f96bbd44398a641dede0321aa5c4aba87c1d046c00349bb97"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-12075",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "001800cbf5e0cce80bc3c5735920a3611c8c05f2b4e33b999296912f86893429"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-13798",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00222db6bc922b7e84a8b1097561adfbda4695cac670cfa7e23dc9485ca1317b"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-20516",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00242ea0cb338ce6de600c9c620ce05dcccc6e01a5b88432b9b1587bee7fa331"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-13342",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "003066c061932c328919aa86affcc8ad7afc70d4554aa4b7f786f851170a7913"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-12933",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00317dd3c4e1a3647d417c3728c1b90c536e5899fdb5150c0436a1765298e269"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-05489",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "0033f5aaaec9623e75987ff0b493ecdfc7a467099c31fe4f5933bdfaff097fa8"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-14468",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00390910a7f466ec401c46b390669257619637aeb848d85f4f727a95c144c4a4"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-20999",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "0039b4de9bb7997cb81bbfbd077897ffe0aa50e4ece2b610e454450ec9482418"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-01206",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "003e29cefd0d17c7d0358577d04eb2aa1c6b5cb56a53043cbdff03f0f5800112"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-16081",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "003f8a6242313ec6b8ce669ec6afdfa8433e955cbee29aecc02c4cd3f06fe3af"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-16049",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "003fb391a0226048104188f125af3962fae78ae7e94d5d1846607acba2250536"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-16299",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00406ff0a2ec60d802bf87fdfd31bc3fd590545d5f6d07a00235a9c3718c3aa8"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-17407",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00417a49a078af8845aa89cf45189b856333f40f6ba716b38552c2fce54fc61f"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-11563",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00438b5baa3a162a3d704b246e7c804962e541317bb5e3117ba0ebea4c76c27d"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-12432",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00472410172978e72091c1dd4f287ddb19b2c79ff16ab356e03ea6626cc2f450"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-11403",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "00472c0ec25d9a5ad0f2be39a23068b0b94df3b66398d9b9c28b0678b314c500"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-09204",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "004b07c80b4b369002c51def18053591d273e3f2823159bdae450b1be8984d2f"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D2-05368",
+      "domain": "423_event_source",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:423_event_source",
+      "score": "004be15463a48dfcbcf27285f1939a1e99d0cf7fa101d500f3be501bca92aed5"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-03168",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "000b06d323df8443048f51964406daaab7d5a7a853479aa95fff363673bec59d"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-19886",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "000c5c128c94094ba3cb09a949455f01a11eaa516e646843adf929df379b024d"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-14554",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "000e95b0110ec426a0bf21aef62a3b70ffdfcec860bca4ee5ca4106934623a12"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-05477",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "000fdbbc7b0a4c8e652f16b85a35f1eee3c03b2ae1464ee9b38d7c695a8ca80e"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-15300",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "001a4a2e1cde887f84df61fb516f03d1710fccecd4376e80f52a7361b1403d03"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-01061",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "001c6dbafee1c5a9207d53549afe88c6418a5ab1c075be170be9a1a1d960a7b8"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-18914",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "001dd0247d26f61aa29b5a8b22c97a42b0f3cf29194317d5b3def932389ebc4c"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-02509",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "00218fdc99a6adfcec44f019e6001d3a1b7f1f26ed48e99eb9f42c7af9439f8a"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-19261",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "00244a008c18d52d0e457869db90f3c530311cb25b4376a9bbf5a72c680e4fff"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-15611",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "00253ea8ac7c2cd00e581df106499db50e2e349a830de254c72310c6803c27bc"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-07635",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "002d9a98ae7f36ceda2abb1d30359f0a4e7d8e8ef9c399b288f747af7b59a122"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-10808",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "0030810e64058668650234d03c5b1585112e8f9813886fcd6668d1f921c926b6"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-15799",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "0035e86a98edbc26a22a0c4b4f56e944e5a357981d7710a958e1ae5d064ae85a"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-00340",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "003b064384d104224c34a5d33c40266f81678410a77eebe8c4909e9c0fc1e125"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-06275",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "003b641ff9efcf4eaa1f52540a6a6981cda7df106d1238a2dece49a3dc2a1b41"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-18360",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "0040408244a576e347af9139e5679012c4ef1049adae0649bb8cc9d9d5335bc7"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-18943",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "0045e4ec5f0549cfac107a44c57c48f6c43ed5cc2bb6980ed8accba3b1b726b6"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-05573",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "0046426c688fa3d1a1d54a02e66b2352358f8bcefe39cc63a9b5939546a783e6"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-09318",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "004783a76092d61d43e4cfad0d57ce2ccc245414a4b9a1c9afc87ddacbe6bec6"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D3-08753",
+      "domain": "session_switch_forms",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:session_switch_forms",
+      "score": "004b0a38f69f1269000f957b928cc306f5231e46c3f2a3408fa780b0e8046c0a"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-19597",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "0000ce7a0051704740e88afc11853ba0650a6c1c00ca7923582353ee7fd46804"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-00146",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "00035ab5abf971859ea264fb810302ba987c713f13017cbeae1b4247f90ed313"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-11685",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "000c4debd659278bf1a17d0374dd5c8f27624eff180124c9ad79a6c2845630ee"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-00646",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "000d5045f16387004fe174bc10e133df081b876a7bfbb66a74dd5432d18f323e"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-06458",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "000f8d1749ab7a6788d8d11f23e8107d0482913545d960efe6d734038c2ff3b2"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-02519",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "00161d1448c2bade550aaf0aca9421804084c82a7030ed4d721e9188f7d7c08e"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-07625",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "001c6de2fde59fcbc00b5330280583e9e5e39c4bf4632491357637822118bb41"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-02726",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "001dc485632f6988877b84d509dd08592bf8c1554916ca1fa8cacdd0ceb55ffa"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-17867",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "002136d9ab72fd99aefe24ff6335f5d310b8074fc7b07efb9fe5b96e5c09e62f"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-18614",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "0023c35019813868ee2a59979dadb42a6debd66ef6a4ecb28c928cd9e951c486"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-08530",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "0024edebb73af71ede250f8ce6540c8914fb4e913e6934cfba5902e6c7602691"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-19980",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "0029ba889e6dcb2b52ed987edacc1f6943d4b27a1a7aef8e4dcd04c0f9f7e3ba"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-01092",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "002a09c9bb028ba66673bc8d970282a4d61a1d0cbc67d5f5ece83a5317d63f72"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-08375",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "002ab8ca2e8ba6a01d5cb6d25e554823ddfc8b3659617b5e4794ffc36603c811"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-17858",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "002ca330c3d7f4465b9290f32f78ed6dfe94327a642b7d25fa2ae9be06c4c845"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-14679",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "002dd69f0c91f08e915672f98d207a4489245578df2fe3d7a24371df1898a2e3"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-02625",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "002e5b7958e27aa9826d1f127e036217a8ffd76ac3c079f02e330fd92bd50721"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-04427",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "00343fd0df4305f0010a76a57f937235d7fa4903f2a0321ac436302c7dafb68e"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-10711",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "00375001481b23d4336ff68ed73b981521a0dab50d51f261f0ee2195c7c1125a"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D4-17022",
+      "domain": "profile_notices_errors",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:profile_notices_errors",
+      "score": "0037561d3aea841816e1fa017a8e7abf7de9fbb2f1f84a10466ace8154c7c202"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-05375",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "00036313479e1ecf6b0e629339127415659c13ccf8b65e93943317a2ef1880bb"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-00373",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "00096ae38e0b2041094dd9ffb7fca1f4d6699cb7c16a46c61f476763823987b4"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-09970",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "00137db8f09ee667a9598664426f3430a040361b052970576c385f343e7127c2"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-03125",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "0013ac27c690aa5d8abebcb0cc0c7b9eec1f0dda510b81d30a69290cd5f8b06d"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-04366",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "001700bbf4a92d6ac2524736a491661bb46bcb17a0edcdaabc23044db4afa583"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-06494",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "001a27bda741443b100fb889555f4eb47b655d146f91b54c33e79ab8c1565e0a"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-19307",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "001aae6838b983d6dcbb4934177fb8a55a1c28039b2501e4a48e0e3096fa71e4"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-03788",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "001db468d3d8adf6e1c9060272284751127dc972713644a859fa34b07b4061a2"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-03111",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "001f1f871b75e4cf52303f2c4a8faea34a0eeeaf6c8df40aa6e1b7c8ffed63fc"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-00693",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "00238ea4485f8b82fa7647444578c68fa7d5f66fe27ba58855eaa478a7f6a948"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-05681",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "0026344c5044b497d1e22d50ea7628a3e862d29c7222d9a5dfa6af3663ad14c5"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-02608",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "002764f1ec01e4c4c556136959be5c454eb10211c4247dd0bc1d10f9a05d1b47"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-06311",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "00284a9d2ec3836ead33e581209c2f24eb668b4023e40f7da514c3a72f374af3"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-12747",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "00287d861d50610fc7ada214b5d8abb8e689ec58765d43e47b264a22c76b38e9"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-01454",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "002b83ae3734fcfac8c76a46d92822435a6e9330e2c221e2ae7d1a98f0ee7216"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-16082",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "002c3973ce5164a392f2bcbb9332e2e028bdfb8087914e910e4674c2df2db532"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-07996",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "002e5b625645ca6e1c8784a6b6ee8d332e97cddc5cdcba99b3f938ae33a2c12d"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-19447",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "002ee167ead4fcb6492232b7557f5e654be9caea4f65c14911e032549ec5a058"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-02306",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "002f25008bb6e43660fd3c66aec06fe2989ebd938d51940c8cc5bd539b5b552d"
+    },
+    {
+      "run_id": "batch-r8-stress-100k-D5-20205",
+      "domain": "upload_window_receipts",
+      "original_status": "pass",
+      "reason": "lowest_sha256_pass:upload_window_receipts",
+      "score": "003282b764d1237cd581e57d79a594bb41db9482d2dcd5a85ccf4b4d2c9ad26c"
+    },
+    {
+      "run_id": "batch-r7-a3-G2-BLOCKED",
+      "domain": "upload_window_receipts",
+      "original_status": "blocked",
+      "reason": "all_blocked",
+      "score": "0b0d015380167d5ff5bfcd70383ef9cdf3fabcd2a0717755c944b1b68e723a03"
+    },
+    {
+      "run_id": "batch-r3-before-0001",
+      "domain": "401_renew",
+      "original_status": "fail",
+      "reason": "root_a1_401_rebound",
+      "score": "39c033f2b5b30575e699b7d8a86ae835af87ac9cd2e29428ab3fde4811ca3fe2"
+    },
+    {
+      "run_id": "batch-r4-before-0001",
+      "domain": "423_event_source",
+      "original_status": "fail",
+      "reason": "root_a1_423_false_lock",
+      "score": "20c96c50463c5edb9415aa2cb800d54fd1b63f19e90a2b64bbb94b917ae5476e"
+    },
+    {
+      "run_id": "batch-r6-before-0002",
+      "domain": "profile_notices_errors",
+      "original_status": "fail",
+      "reason": "root_a2_running_omitted",
+      "score": "ae89862a173a884e74d5fb2bd7314b088cb2594ad193c698461a523c634df69b"
+    },
+    {
+      "run_id": "batch-r6-before-0025",
+      "domain": "profile_notices_errors",
+      "original_status": "fail",
+      "reason": "root_a2_path_spaces_leak",
+      "score": "b02905e8590b0df860e7759788570c5f9bc9712adf398a7b93fc523187ef25e9"
+    },
+    {
+      "run_id": "batch-r7-a3-A3-WEB-03-UPLOAD-OK-FALSE",
+      "domain": "upload_window_receipts",
+      "original_status": "fail",
+      "reason": "root_a3_upload_ok_false",
+      "score": "4b53a3f56807dc6ee29646dad3606e28ed73f7e9c869bdc14836dce0a60ca165"
+    },
+    {
+      "run_id": "batch-r7-a3-A3-NATIVE-07-SWITCH-A-TO-B-WHILE-PICKER-OPEN",
+      "domain": "upload_window_receipts",
+      "original_status": "fail",
+      "reason": "root_a3_native_switch_ab",
+      "score": "9f2a8f61efb05f294e42ad9f7d727fc30a47b0ffbe741ea2bf09196cfc961691"
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+[REPLAY] run_id=batch-r8-stress-100k-D4-02519 domain=profile_notices_errors idx=2518 seed=2026121802 status=pass obs={"kind":"closed_unconfirmed_cookie","claimConsistent":true,"runningOmittedSafe":true,"noLeaks":true,"mode":"online"}

@@ -1,0 +1,12 @@
+[FAIL | control_ok=true] NEG-1 (neg_control, 7096.6ms) {"finalLocked":true,"exposedFrames":1}
+[FAIL | control_ok=true] NEG-2 (neg_control, 12117.2ms) {"coverPresent":true,"activeId":"ws-action-btn","actionHits":1}
+[FAIL | control_ok=true] NEG-3 (neg_control, 1.7ms) {"binding":"synth-B","unlocked":false}
+[FAIL | control_ok=true] NEG-4 (neg_control, 0.9ms) {"unlocked":true,"cover":false}
+[FAIL | control_ok=true] NEG-5 (neg_control, 0.6ms) {"kind":"closed_and_cookie_saved","message":"已关闭环境并加密保存 Cookie"}
+[FAIL | control_ok=true] NEG-6 (neg_control, 0ms) {"receiptBody":{"code":507,"error":"storage_full"},"baselineCallsFinish":true,"baselineClaimsDelivered":true}
+[FAIL | control_ok=true] NEG-7 (neg_control, 0.1ms) {"buggyCleaned":"写入 [PATH] Files\\My App\\secret file.db 失败","leakedTail":true}
+[PASS | control_ok=true] POS-1 (candidate, 0.4ms) {"unlocked":true}
+[PASS | control_ok=true] POS-2 (candidate, 0.4ms) {"scopeBefore":"1:synth-A:existing","scopeAfter":"1:synth-A:existing"}
+[PASS | control_ok=true] POS-3 (candidate, 0.2ms) {"unlocked":false}
+[PASS | control_ok=true] POS-4 (candidate, 0.2ms) {"binding":"synth-C","unlocked":true}
+[PASS | control_ok=true] POS-5 (candidate, 0.4ms) {"guestReceived":1,"finishCount":1,"cancelCount":0,"claimedDelivered":true,"modalOpen":true,"fileInputDisabled":true,"alerts":[],"onStatuses":["所选文件已交给应用，请在应用中确认上传结果"],"exceptions":0}

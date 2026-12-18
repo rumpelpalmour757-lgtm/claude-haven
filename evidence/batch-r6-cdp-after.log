@@ -1,0 +1,8 @@
+[PASS] R6-CDP-01-WIDE-1280-CLOSE-CONFIRMED (778.3ms) {"toasts":["已关闭环境并加密保存 Cookie"],"overflowX":0}
+[PASS] R6-CDP-02-RUNNING-OMITTED-NO-FALSE-SAVED (429.5ms) {"toasts":["关闭请求已受理，但最新状态缺少有效的运行标志，暂无法确认环境是否已关闭及 Cookie 是否已加密保存。请点击刷新核对状态。"],"alerts":["关闭结果未确认：关闭请求已受理，但最新状态缺少有效的运行标志，暂无法确认环境是否已关闭及 Cookie 是否已加密保存。请点击刷新核对状态。"]}
+[PASS] R6-CDP-03-COOKIE-SAVE-ERROR-NO-PATH-LEAK (472.9ms) {"noLeak":true,"noFalseSaved":true,"mentionsDisk":true,"toasts":["环境窗口已关闭，但客机磁盘空间不足，Cookie 保存失败，登录状态可能未保留。请在设置中查看客机磁盘用量并清理缓存后再重新登录。"]}
+[PASS] R6-CDP-04-LIST-CARD-TOAST-CONSISTENCY (405.7ms) {"noLeak":true,"cardHasNotice":true,"listHasNotice":true}
+[PASS] R6-CDP-05-NARROW-640-LONG-ZH (249.2ms) {"viewport":640,"overflowX":0,"visibleButtons":15}
+[PASS] R6-CDP-06-ZOOM-150-SCALE (431.7ms) {"dpr":1.5,"overflowX":0,"hasUnavail":true}
+[PASS] R6-CDP-07-KEYBOARD-TAB-ENTER (234.3ms) {"focused":{"tag":"BUTTON","text":"模糊 IP"},"afterTab":"BUTTON"}
+[PASS] R6-CDP-08-REPEAT-DOUBLE-CLICK-CLOSE (548.6ms) {"closeCalls":1}

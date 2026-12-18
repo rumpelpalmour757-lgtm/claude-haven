@@ -1,0 +1,376 @@
+{
+  "schema_version": "haven-v2-upload-cases-1.0",
+  "generated_by": "antigravity",
+  "baseline_commit": "4a97141a3abaf4bc02fc527aca965766313ee589",
+  "g2_candidate_received": false,
+  "gemini_upload_cases_received": false,
+  "note": "All samples are strictly synthetic. No real files, real clipboard, or external hosts are accessed. Separate assertions verify guest_received, target_app_delivered, and external_site_processed.",
+  "cases": [
+    {
+      "case_id": "A3-WEB-01-EMPTY",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-01",
+      "file_marker": "none",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "fault_point": "empty_file_list",
+      "receipt_sequence": [],
+      "user_action": "select_empty_file_list",
+      "expected_status": "idle_not_started",
+      "allowed_actions": ["select_file", "cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-02-OK-NO-ID",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-02",
+      "file_marker": "synth-report.txt",
+      "content_sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "fault_point": "none_positive_no_id_in_receipt",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": { "ok": true, "received": 12 } },
+        { "stage": "finish", "status": 200, "body": { "ok": true } }
+      ],
+      "user_action": "select_valid_single_file",
+      "expected_status": "completed",
+      "allowed_actions": ["dismissed"],
+      "expected_finish_count": 1,
+      "expected_delivery_count": 1
+    },
+    {
+      "case_id": "A3-WEB-03-UPLOAD-OK-FALSE",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-03",
+      "file_marker": "synth-fail1.txt",
+      "content_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "fault_point": "upload_returns_200_ok_false",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": { "ok": false } }
+      ],
+      "user_action": "select_single_file",
+      "expected_status": "failed",
+      "allowed_actions": ["cancel", "retry_new_request"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-04-FINISH-FALSE",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-04",
+      "file_marker": "synth-fail2.txt",
+      "content_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "fault_point": "finish_returns_200_false",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": { "ok": true, "received": 10 } },
+        { "stage": "finish", "status": 200, "body": false }
+      ],
+      "user_action": "select_single_file",
+      "expected_status": "failed",
+      "allowed_actions": ["cancel", "retry_new_request"],
+      "expected_finish_count": 1,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-05-UPLOAD-STRING-ERROR",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-05",
+      "file_marker": "synth-fail3.txt",
+      "content_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "fault_point": "upload_returns_200_error_string",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": { "error": "disk_full" } }
+      ],
+      "user_action": "select_single_file",
+      "expected_status": "failed",
+      "allowed_actions": ["cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-06-UPLOAD-NULL",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-06",
+      "file_marker": "synth-fail4.txt",
+      "content_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+      "fault_point": "upload_returns_200_null",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": null }
+      ],
+      "user_action": "select_single_file",
+      "expected_status": "failed_or_unconfirmed",
+      "allowed_actions": ["cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-07-ERROR-CODE-BODY",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-07",
+      "file_marker": "synth-fail5.txt",
+      "content_sha256": "5555555555555555555555555555555555555555555555555555555555555555",
+      "fault_point": "upload_returns_200_numeric_error_code",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": { "code": 507, "message": "storage_full" } }
+      ],
+      "user_action": "select_single_file",
+      "expected_status": "failed",
+      "allowed_actions": ["cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-08-MISSING-RECEIVED",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-08",
+      "file_marker": "synth-missing-recv.txt",
+      "content_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+      "fault_point": "upload_200_empty_object_missing_received",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": {} }
+      ],
+      "user_action": "select_single_file",
+      "expected_status": "unconfirmed",
+      "allowed_actions": ["verify_target", "cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-09-SAMENAME-MISSING-SIZE",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-09",
+      "file_marker": "dup.txt,dup.txt",
+      "content_sha256": "7777777777777777777777777777777777777777777777777777777777777777",
+      "fault_point": "same_filename_missing_size_in_receipt",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "body": { "name": "dup.txt" } },
+        { "stage": "upload", "status": 200, "body": { "name": "dup.txt" } }
+      ],
+      "user_action": "select_two_same_name_files",
+      "expected_status": "unconfirmed",
+      "allowed_actions": ["verify_target", "cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-10-DISCONNECT-LATE-RECEIPT",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-10",
+      "file_marker": "synth-late.txt",
+      "content_sha256": "8888888888888888888888888888888888888888888888888888888888888888",
+      "fault_point": "network_drop_after_server_received_no_blind_retransmit",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 0, "network_error_after_receive": true }
+      ],
+      "user_action": "select_single_file_network_drop",
+      "expected_status": "unconfirmed_no_auto_retry",
+      "allowed_actions": ["verify_target", "cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-11-HTTP-500",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-web-11",
+      "file_marker": "synth-500.txt",
+      "content_sha256": "9999999999999999999999999999999999999999999999999999999999999999",
+      "fault_point": "upload_http_500",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 500, "body": "server error" }
+      ],
+      "user_action": "select_single_file",
+      "expected_status": "failed_and_canceled",
+      "allowed_actions": ["dismissed"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-WEB-12-SWITCH-A-TO-B-MID-UPLOAD",
+      "entrypoint": "web_file_picker",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A->B",
+      "request_id": "req-web-A->req-web-B",
+      "file_marker": "synth-cross-web.txt",
+      "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "fault_point": "switch_request_A_to_B_during_upload_and_finish",
+      "receipt_sequence": [
+        { "stage": "upload", "status": 200, "delayed": true, "body": { "ok": true, "received": 10 } }
+      ],
+      "user_action": "start_A_then_switch_to_B",
+      "expected_status": "A_aborted_B_clean_no_cross_delivery",
+      "allowed_actions": ["select_file_on_B"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-NATIVE-01-OK",
+      "entrypoint": "native_choose_host_files",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-nat-01",
+      "file_marker": "synth-native-ok.pdf",
+      "content_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "fault_point": "none_positive_native",
+      "receipt_sequence": [
+        { "stage": "chooseUploadFiles", "body": { "fileSelection": "sel-01", "count": 1 } },
+        { "stage": "uploadHostFiles", "body": { "ok": true, "paths": ["/tmp/synth-native-ok.pdf"] } },
+        { "stage": "finish", "status": 200, "body": { "ok": true } }
+      ],
+      "user_action": "click_native_choose_button",
+      "expected_status": "completed",
+      "allowed_actions": ["dismissed"],
+      "expected_finish_count": 1,
+      "expected_delivery_count": 1
+    },
+    {
+      "case_id": "A3-NATIVE-02-CANCELED",
+      "entrypoint": "native_choose_host_files",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-nat-02",
+      "file_marker": "none",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "fault_point": "native_picker_canceled",
+      "receipt_sequence": [
+        { "stage": "chooseUploadFiles", "body": { "canceled": true } }
+      ],
+      "user_action": "click_native_choose_and_cancel",
+      "expected_status": "canceled",
+      "allowed_actions": ["dismissed"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-NATIVE-03-UPLOAD-OK-FALSE",
+      "entrypoint": "native_choose_host_files",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-nat-03",
+      "file_marker": "synth-nat-fail.pdf",
+      "content_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "fault_point": "uploadHostFiles_returns_ok_false",
+      "receipt_sequence": [
+        { "stage": "chooseUploadFiles", "body": { "fileSelection": "sel-03", "count": 1 } },
+        { "stage": "uploadHostFiles", "body": { "ok": false, "error": "rejected" } }
+      ],
+      "user_action": "click_native_choose_button",
+      "expected_status": "failed",
+      "allowed_actions": ["cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-NATIVE-04-FINISH-FALSE",
+      "entrypoint": "native_choose_host_files",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-nat-04",
+      "file_marker": "synth-nat-finfalse.pdf",
+      "content_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "fault_point": "finish_returns_false_after_native_upload",
+      "receipt_sequence": [
+        { "stage": "chooseUploadFiles", "body": { "fileSelection": "sel-04", "count": 1 } },
+        { "stage": "uploadHostFiles", "body": { "ok": true, "paths": ["/tmp/f.pdf"] } },
+        { "stage": "finish", "status": 200, "body": false }
+      ],
+      "user_action": "click_native_choose_button",
+      "expected_status": "failed",
+      "allowed_actions": ["cancel"],
+      "expected_finish_count": 1,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-NATIVE-05-UPLOAD-NULL",
+      "entrypoint": "native_choose_host_files",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-nat-05",
+      "file_marker": "synth-nat-null.pdf",
+      "content_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "fault_point": "uploadHostFiles_returns_null",
+      "receipt_sequence": [
+        { "stage": "chooseUploadFiles", "body": { "fileSelection": "sel-05", "count": 1 } },
+        { "stage": "uploadHostFiles", "body": null }
+      ],
+      "user_action": "click_native_choose_button",
+      "expected_status": "failed_or_unconfirmed",
+      "allowed_actions": ["cancel"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-NATIVE-06-DOUBLE-CLICK-REENTRANCY",
+      "entrypoint": "native_choose_host_files",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-nat-06",
+      "file_marker": "synth-nat-dbl.pdf",
+      "content_sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "fault_point": "double_click_while_native_picker_open",
+      "receipt_sequence": [
+        { "stage": "chooseUploadFiles_1", "delayed": true },
+        { "stage": "chooseUploadFiles_2", "reject": "请先完成当前文件窗口" }
+      ],
+      "user_action": "double_click_native_choose_button",
+      "expected_status": "second_click_disabled_first_not_canceled",
+      "allowed_actions": ["wait_first_picker"],
+      "expected_finish_count": 1,
+      "expected_delivery_count": 1
+    },
+    {
+      "case_id": "A3-NATIVE-07-SWITCH-A-TO-B-WHILE-PICKER-OPEN",
+      "entrypoint": "native_choose_host_files",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A->B",
+      "request_id": "req-nat-A->req-nat-B",
+      "file_marker": "synth-cross-nat.pdf",
+      "content_sha256": "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+      "fault_point": "switch_A_to_B_before_chooseUploadFiles_resolves",
+      "receipt_sequence": [
+        { "stage": "chooseUploadFiles", "delayed": true, "body": { "fileSelection": "sel-A", "count": 1 } }
+      ],
+      "user_action": "click_native_on_A_switch_to_B_resolve_A",
+      "expected_status": "A_ignored_zero_upload_zero_finish_B_clean",
+      "allowed_actions": ["choose_on_B"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    },
+    {
+      "case_id": "A3-STATIC-08-BATCH-UPLOAD-ACTION-TEXT",
+      "entrypoint": "static_and_runtime_symbol_check",
+      "target": "browser",
+      "account_session_alias": "synth-acct-A/sess-1",
+      "request_id": "req-sym-01",
+      "file_marker": "none",
+      "content_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "fault_point": "check_BATCH_UPLOAD_ACTION_TEXT_undefined_crash",
+      "receipt_sequence": [],
+      "user_action": "mount_and_exercise_all_3_error_paths",
+      "expected_status": "no_ReferenceError_on_mount_or_error",
+      "allowed_actions": ["mount", "error_display"],
+      "expected_finish_count": 0,
+      "expected_delivery_count": 0
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+[PASS] R4-423-SAMECONN-A-TO-B (5.65ms) observed={"t0Binding":"synth-binding-A","t1Unlocked":true,"t2Unlocked":true,"t2Binding":"synth-binding-B","coveredFrames":0,"spuriousFetches":0,"dispatched423":1}

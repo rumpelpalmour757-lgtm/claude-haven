@@ -1,0 +1,48 @@
+{
+  "schema": "haven-v2-progress-1",
+  "updated_at_utc": "2026-12-17T19:59:22Z",
+  "current_round": 10,
+  "material_complete": true,
+  "verify_evidence_exit_code": 0,
+  "completed_rounds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "total_run_rows": 106602,
+  "dedup_metrics": {
+    "total_first_acceptance_dedup": 106278,
+    "by_domain": {
+      "401_renew": 21175,
+      "423_event_source": 21416,
+      "session_switch_forms": 21506,
+      "profile_notices_errors": 21040,
+      "upload_window_receipts": 21021
+    },
+    "real_controller_or_component": 85246,
+    "state_switch_rounds": 11060,
+    "real_browser_engine_rounds": 1068,
+    "numbered_60_matrix": 60,
+    "stability_30s_samples": 120,
+    "neg_controls_proved_red": [
+      "NEG-1",
+      "NEG-2",
+      "NEG-3",
+      "NEG-4",
+      "NEG-5",
+      "NEG-6",
+      "NEG-7"
+    ]
+  },
+  "remaining_errors": [],
+  "blocked_items": [
+    "R7-A3-G2-CANDIDATE (Gemini G2 upload patch & Gemini upload-cases.json not received)"
+  ]
+}

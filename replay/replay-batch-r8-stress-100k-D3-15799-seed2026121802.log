@@ -1,0 +1,1 @@
+[REPLAY] run_id=batch-r8-stress-100k-D3-15799 domain=session_switch_forms idx=15798 seed=2026121802 status=pass obs={"scope0":"1:synth-A:existing","scope3":null,"gen0":1,"gen3":5,"cover3":false,"unlocked":true}

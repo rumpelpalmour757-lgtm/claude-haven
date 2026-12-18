@@ -1,0 +1,16 @@
+{
+  "batch_id": "batch-r2-cdp-before",
+  "round": 2,
+  "mode": "smoke",
+  "phase": "before",
+  "log_path": "evidence/batch-r2-cdp-before.log",
+  "log_sha256": "3c3dbc64b8fa2f4d368d2b46ceaac7ff1a597eced4bed432669d309945019a03",
+  "counts": {
+    "pass": 0,
+    "fail": 2,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

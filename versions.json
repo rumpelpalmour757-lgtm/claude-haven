@@ -1,0 +1,80 @@
+{
+  "schema": "haven-v2-versions-1",
+  "generated_at_utc": "2026-12-17T19:59:22Z",
+  "timezone": "Asia/Shanghai (UTC+08:00)",
+  "os": "Windows 11 (x64)",
+  "repository": "https://github.com/rumpelpalmour757-lgtm/claude-haven",
+  "toolchains": {
+    "node": "v24.22.3",
+    "python": "3.12",
+    "vite": "8.3.5",
+    "react": "19.3.1",
+    "eslint": "10.14.0",
+    "browser_engine": "Playwright Chromium 1248 (headless CDP)",
+    "native_bridge_mode": "Controllable local window.cageNativeBridge simulation (real WebView2/WKWebView shell unavailable in headless CI)"
+  },
+  "fixed_commits": {
+    "A1_pr19_base": {
+      "branch": "gemini/r3-account-forms",
+      "commit": "0a9f2a3d609cd27f724a75d500eb4ce5c84e4707"
+    },
+    "A1_pr13_upstream": {
+      "branch": "claude/ui-lock-cover",
+      "commit": "7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f"
+    },
+    "A2_A3_pr18_wave26_control": {
+      "branch": "fix/browser-profiles-audit(wave26)",
+      "commit": "d2ed0397c0188b0ab472b9334acc5ecad5c06a97"
+    },
+    "A2_A3_pr18_wave32_target": {
+      "branch": "fix/browser-profiles-audit(wave32)",
+      "commit": "4a97141a3abaf4bc02fc527aca965766313ee589"
+    },
+    "pr18_main_control": {
+      "branch": "main",
+      "commit": "b516291f98568bb664dceef5e000d6a6deaa6501"
+    },
+    "pr21_backend_test_control": {
+      "branch": "antigravity/r3-account-scope-regression",
+      "commit": "725d8febb345224f141dc175485d8d67dc81438e"
+    },
+    "pr21_upstream": {
+      "branch": "claude/r3-account-isolation",
+      "commit": "d3e6f7f5f0eb4d7831a836f415ed587068993f33"
+    }
+  },
+  "external_patches_received": {
+    "gemini_04_0001_pr19": "not_received",
+    "gemini_04_profile_notices": "not_received",
+    "gemini_g2_upload_patch": "not_received (R7-A3-G2-CANDIDATE marked blocked)",
+    "gemini_upload_cases_json": "not_received"
+  },
+  "delivered_patches": {
+    "A1": {
+      "path": "patches/a1-pr19-account-events.patch",
+      "base_commit": "0a9f2a3d609cd27f724a75d500eb4ce5c84e4707",
+      "sha256": "881d48ebcf9cd5085a5e7e4679530f5e8008b4bb3dad8c8830303b5a4e6c0d5c",
+      "bytes": 28413,
+      "apply_order": 1,
+      "previous_candidate_sha256": "eb6b4681f591cde7d126614024942b1a57673a10e4e92affd26e7b9041a44d03 (fixed F-A1-05 same-account late-401 caught by R8 105K stress)"
+    },
+    "A2": {
+      "path": "patches/a2-pr18-profile-notices.patch",
+      "base_commit": "4a97141a3abaf4bc02fc527aca965766313ee589",
+      "sha256": "400f5598418a281a22351727000c54c33422fd361574fab77ec3c837789dd4d9",
+      "bytes": 118605,
+      "apply_order": 1,
+      "previous_candidate_sha256": "32b26fd24267e4c368cc1576c26260256d42f60b60e6e0e9a2d8a8b0d50dfdd1 (fixed E11 broken gap-fragment sanitization caught by R6 driver)"
+    },
+    "A3": {
+      "path": "none (strictly read-only independent verification)",
+      "base_commit": "4a97141a3abaf4bc02fc527aca965766313ee589"
+    }
+  },
+  "frozen_plan_sha256": "7f0e2453bfc677c781a01ab84b2a846673758785a863a1c45011732fc7a6f21d",
+  "seeds": [
+    2026121801,
+    2026121802,
+    2026121803
+  ]
+}

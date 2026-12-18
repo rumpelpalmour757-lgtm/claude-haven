@@ -1,0 +1,1 @@
+[FAIL] A3-WEB-03-UPLOAD-OK-FALSE (web_file_picker, 682.9ms) {"guestReceived":1,"finishCount":1,"cancelCount":0,"claimedDelivered":true,"modalOpen":true,"fileInputDisabled":true,"alerts":[],"onStatuses":["所选文件已交给应用，请在应用中确认上传结果"],"exceptions":0}

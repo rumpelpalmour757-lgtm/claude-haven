@@ -1,0 +1,72 @@
+{
+  "batch_id": "batch-r8-stress-100k",
+  "seeds": [
+    2026121801,
+    2026121802,
+    2026121803
+  ],
+  "wall_sec": 5.09,
+  "totals": {
+    "pass": 100536,
+    "fail": 4464,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  },
+  "domains": {
+    "401_renew": {
+      "count": 21000,
+      "pass": 21000,
+      "fail": 0,
+      "duration_sec": 0.82,
+      "shard": "evidence/shards/runs-r8-d1-401.jsonl"
+    },
+    "423_event_source": {
+      "count": 21000,
+      "pass": 21000,
+      "fail": 0,
+      "duration_sec": 0.62,
+      "shard": "evidence/shards/runs-r8-d2-423.jsonl"
+    },
+    "session_switch_forms": {
+      "count": 21000,
+      "pass": 21000,
+      "fail": 0,
+      "duration_sec": 0.64,
+      "shard": "evidence/shards/runs-r8-d3-forms.jsonl"
+    },
+    "profile_notices_errors": {
+      "count": 21000,
+      "pass": 21000,
+      "fail": 0,
+      "duration_sec": 0.82,
+      "shard": "evidence/shards/runs-r8-d4-profiles.jsonl"
+    },
+    "upload_window_receipts": {
+      "count": 21000,
+      "pass": 16536,
+      "fail": 4464,
+      "duration_sec": 1.04,
+      "shard": "evidence/shards/runs-r8-d5-uploads.jsonl"
+    }
+  },
+  "three_factor_cross_matrices": {
+    "account_gen_x_event_source_x_reply_order": {
+      "covered": 420,
+      "possible": 420
+    },
+    "close_result_x_guest_state_x_refresh_timing": {
+      "covered": 700,
+      "possible": 700
+    },
+    "target_switch_x_stale_receipt_x_user_click": {
+      "covered": 525,
+      "possible": 525
+    }
+  },
+  "real_controller_and_events_count": 63000,
+  "real_profile_module_count": 21000,
+  "real_component_a3_count": 21000,
+  "state_switch_stress_rounds": 10000
+}

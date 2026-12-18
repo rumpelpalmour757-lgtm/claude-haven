@@ -1,0 +1,15 @@
+{
+  "batch_id": "batch-r6-before",
+  "round": 6,
+  "phase": "before",
+  "log_path": "evidence/batch-r6-before.log",
+  "log_sha256": "7a7db38549a546e3cb6b47df53be0075561e1579b5837500cb4cd47638efc19a",
+  "counts": {
+    "pass": 2,
+    "fail": 30,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

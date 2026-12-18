@@ -1,0 +1,15 @@
+{
+  "batch_id": "batch-r3-after-v2",
+  "round": 3,
+  "phase": "candidate",
+  "log_path": "evidence/batch-r3-after-v2.log",
+  "log_sha256": "4110c92b33c96409367bf0a644d28847433d30f90c1ba41b725a3fd4347ad821",
+  "counts": {
+    "pass": 11,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

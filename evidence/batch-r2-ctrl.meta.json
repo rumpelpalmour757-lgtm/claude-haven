@@ -1,0 +1,15 @@
+{
+  "batch_id": "batch-r2-ctrl",
+  "round": 2,
+  "phase": "candidate",
+  "log_path": "evidence/batch-r2-ctrl.log",
+  "log_sha256": "2b390d11994519c5128809b5b0f2d39e546212b1d51570525d9011c07651d2f9",
+  "counts": {
+    "pass": 1,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

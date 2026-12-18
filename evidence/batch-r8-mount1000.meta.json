@@ -1,0 +1,16 @@
+{
+  "batch_id": "batch-r8-mount1000",
+  "round": 8,
+  "mode": "mount1000",
+  "phase": "candidate",
+  "log_path": "evidence/batch-r8-mount1000.log",
+  "log_sha256": "1e3cf3eb0b4655137e4ddc0c7d23adda9f0307c523a83be1b136b32c16f66266",
+  "counts": {
+    "pass": 4,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

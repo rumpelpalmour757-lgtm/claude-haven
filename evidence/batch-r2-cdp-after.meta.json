@@ -1,0 +1,16 @@
+{
+  "batch_id": "batch-r2-cdp-after",
+  "round": 2,
+  "mode": "smoke",
+  "phase": "candidate",
+  "log_path": "evidence/batch-r2-cdp-after.log",
+  "log_sha256": "c8a756cf99f6fd12ba0b69e2a03bd0e14050195faf1fbb45e09cb96ae5282c02",
+  "counts": {
+    "pass": 2,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

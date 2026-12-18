@@ -1,0 +1,4 @@
+[PASS] mount_unmount_1 (136.6ms) {"n":1,"refreshesFired":1,"baseListeners":156,"afterListeners":156,"listenerDelta":0,"heapMB":2.47}
+[PASS] mount_unmount_10 (135.8ms) {"n":10,"refreshesFired":1,"baseListeners":156,"afterListeners":156,"listenerDelta":0,"heapMB":2.57}
+[PASS] mount_unmount_100 (155.1ms) {"n":100,"refreshesFired":1,"baseListeners":156,"afterListeners":156,"listenerDelta":0,"heapMB":2.61}
+[PASS] mount_unmount_1000 (486.5ms) {"n":1000,"refreshesFired":1,"baseListeners":156,"afterListeners":156,"listenerDelta":0,"heapMB":2.9}

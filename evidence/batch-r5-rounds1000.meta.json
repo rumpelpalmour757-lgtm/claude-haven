@@ -1,0 +1,16 @@
+{
+  "batch_id": "batch-r5-rounds1000",
+  "round": 5,
+  "mode": "rounds1000",
+  "phase": "candidate",
+  "log_path": "evidence/batch-r5-rounds1000.log",
+  "log_sha256": "11e4e703c5c13776e7fda77ea9d87223244f053ea9bbe8190f2a6f308402ca11",
+  "counts": {
+    "pass": 1000,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

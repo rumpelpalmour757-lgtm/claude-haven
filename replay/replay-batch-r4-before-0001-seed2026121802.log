@@ -1,0 +1,1 @@
+[FAIL] R4-423-SAMECONN-A-TO-B (3.81ms) observed={"t0Binding":"synth-binding-A","t1Unlocked":true,"t2Unlocked":false,"t2Binding":"synth-binding-B","coveredFrames":1,"spuriousFetches":1,"dispatched423":1}

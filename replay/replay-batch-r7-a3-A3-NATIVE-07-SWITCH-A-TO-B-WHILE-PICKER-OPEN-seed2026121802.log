@@ -1,0 +1,1 @@
+[FAIL] A3-NATIVE-07-SWITCH-A-TO-B-WHILE-PICKER-OPEN (native_choose_host_files, 413.3ms) {"nativeUploadCount":1,"finishCount":1,"cancelCount":0,"hasProgress":true,"modalOpen":true,"onStatuses":["所选文件已交给应用，请在应用中确认上传结果"]}

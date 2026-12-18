@@ -1,0 +1,634 @@
+diff --git a/ui/src/account-lock.mjs b/ui/src/account-lock.mjs
+index 032b243..7e3c3a3 100644
+--- a/ui/src/account-lock.mjs
++++ b/ui/src/account-lock.mjs
+@@ -7,7 +7,24 @@
+ // are the last status the provider applied, never what a write reply claims.
+ // covered says a lock, suspend or logout has covered the workspace and no
+ // status has been applied since.
+-export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding: undefined, unlocked: false, covered: false });
++export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, generation: 0, binding: undefined, unlocked: false, covered: false });
++
++// Tracks the mounted AccountProvider's current session snapshot so api.js can
++// attach request-start provenance to global account events (423/401) without
++// introducing circular imports or DOM dependencies into account-lock.mjs.
++const activeSessionGetters = [];
++export function registerActiveAccountSession(getter) {
++  if (typeof getter !== "function") return () => {};
++  activeSessionGetters.push(getter);
++  return () => {
++    const index = activeSessionGetters.lastIndexOf(getter);
++    if (index !== -1) activeSessionGetters.splice(index, 1);
++  };
++}
++export function getActiveAccountSession() {
++  const getter = activeSessionGetters[activeSessionGetters.length - 1];
++  return getter ? getter() : null;
++}
+ 
+ // Lock, suspend and logout hide the workspace and any recovery key page until
+ // the controller answers.
+@@ -42,11 +59,15 @@ export function beginRead(state) {
+ 
+ // Records a status the provider applied (null once the session has ended).
+ // Returns true when it makes earlier account writes stale.
++// generation additionally advances on false->true unlock transitions so a
++// stale 423 from before unlock/re-login cannot lock a newly opened session.
+ export function observeStatus(state, view) {
+   const binding = view ? view.device_binding ?? "" : null;
+   const unlocked = Boolean(view?.unlocked);
++  const unlockedChanged = unlocked !== state.unlocked;
+   const changed = binding !== state.binding || (state.unlocked && !unlocked);
+   if (changed) state.epoch += 1;
++  if (changed || unlockedChanged) state.generation += 1;
+   state.binding = binding;
+   state.unlocked = unlocked;
+   return changed;
+@@ -54,7 +75,7 @@ export function observeStatus(state, view) {
+ 
+ // An account write remembers which account, session state and action it was
+ // started for. Its reply may be used only while that still holds.
+-export const beginOperation = (state, action) => ({ epoch: state.epoch, binding: state.binding, action });
++export const beginOperation = (state, action) => ({ epoch: state.epoch, generation: state.generation, binding: state.binding, action });
+ export const operationCurrent = (state, operation) =>
+   operation.epoch === state.epoch && state.locks === 0 && operation.binding === state.binding;
+ 
+@@ -101,6 +122,7 @@ export async function lockAccount({ state, request, cover, reconcile }) {
+   state.locks += 1;
+   state.sequence += 1;
+   state.epoch += 1;
++  state.generation += 1;
+   cover();
+   let value;
+   try {
+@@ -138,6 +160,7 @@ const staleNotice = (action) => (action === "recovery-reset" ? staleResetNotice
+ // same code.
+ export function createAccountController({
+   api,
++  getConnectionId = () => "",
+   setAccount,
+   setError,
+   setRecovery,
+@@ -147,6 +170,7 @@ export function createAccountController({
+   setLogoutNotice,
+ }) {
+   const state = newStatusState();
++  let active = true;
+   // A recovery key whose reply was current but which no status read begun
+   // after the reply has confirmed yet. It lives only here, in memory.
+   let pending = null;
+@@ -161,10 +185,49 @@ export function createAccountController({
+     setRecovery(null);
+   };
+   const apply = (view) => {
++    if (!active) return;
+     if (observeStatus(state, view)) invalidate();
+     state.covered = false;
+     setAccount(view);
+   };
++  const eventDetail = (eventOrDetail) => {
++    if (!eventOrDetail || typeof eventOrDetail !== "object") return null;
++    if ("detail" in eventOrDetail) {
++      return eventOrDetail.detail && typeof eventOrDetail.detail === "object" ? eventOrDetail.detail : null;
++    }
++    return "hasSessionSnapshot" in eventOrDetail || "connectionId" in eventOrDetail ? eventOrDetail : null;
++  };
++  const eventMatchesCurrent = (detail) => {
++    if (!detail) return true; // Conservative fallback for unattributed events.
++    const currentConnection = getConnectionId();
++    if (detail.connectionId !== undefined && currentConnection && detail.connectionId !== currentConnection) {
++      return false;
++    }
++    if (detail.hasSessionSnapshot) {
++      return detail.generation === state.generation && detail.binding === state.binding;
++    }
++    return true;
++  };
++  // Final session expiration (401 / failed renewal): immediately invalidates
++  // every in-flight status read so an older unlocked=true refresh cannot
++  // rebound after the session ends, and clears stale account/form/notice state.
++  const expireSession = (message = "") => {
++    if (!active) return;
++    state.sequence += 1;
++    state.covered = false;
++    const changed = observeStatus(state, null);
++    if (!changed) {
++      state.epoch += 1;
++      state.generation += 1;
++    }
++    invalidate();
++    setAccount(null);
++    setRecovery(null);
++    setDeviceCheck(null);
++    setDeviceNotice("");
++    setLogoutNotice("");
++    if (message) setError(message);
++  };
+   // Shows a pending key once a status read begun after its reply finds the
+   // same account, still in the state the action leaves it in.
+   const confirm = (view) => {
+@@ -184,29 +247,29 @@ export function createAccountController({
+     const applicable = beginRead(state);
+     try {
+       const value = await api("/account");
+-      if (applicable()) {
++      if (active && applicable()) {
+         apply(value);
+         setError("");
+         confirm(value);
+       }
+       return value;
+     } catch (e) {
+-      if (applicable()) {
+-        if (e.status === 401) {
+-          if (observeStatus(state, null)) invalidate();
+-          setAccount(null);
+-          setRecovery(null);
+-          setDeviceCheck(null);
+-        } else if (e.status === 423) {
++      if (active && applicable()) {
++        if (e?.status === 401 || e?.sessionExpired) {
++          expireSession(e.message);
++        } else if (e?.status === 423) {
+           if (state.unlocked) {
+             state.unlocked = false;
+             state.epoch += 1;
++            state.generation += 1;
+             invalidate();
+           }
+           setDeviceCheck(null);
+           setAccount(lockedView);
++          setError(e.message);
++        } else {
++          setError(e.message);
+         }
+-        setError(e.message);
+       }
+       throw e;
+     }
+@@ -284,7 +347,21 @@ export function createAccountController({
+     }
+     const operation = beginOperation(state, action);
+     const current = ++state.sequence;
+-    const value = await api(`/account/${action}`, input);
++    let value;
++    try {
++      value = await api(`/account/${action}`, input);
++    } catch (error) {
++      if (
++        active &&
++        (error?.status === 401 || error?.sessionExpired) &&
++        operationCurrent(state, operation) &&
++        operation.generation === state.generation
++      ) {
++        expireSession(error.message);
++      }
++      throw error;
++    }
++    if (!active) return value;
+     const { recovery_key: recoveryKey, ...view } = value;
+     if (!recoveryKey) {
+       if (state.sequence === current && operationCurrent(state, operation)) apply(view);
+@@ -312,15 +389,31 @@ export function createAccountController({
+   // auto-unlock using the previous account's cached Keychain status. An open
+   // account becoming locked makes earlier writes stale; another 423 on the
+   // lock screen does not, so a password reset there still completes.
+-  const locked = () => {
++  // Stale 423 events carrying an older session generation, binding or
++  // connection are ignored so they cannot falsely lock another account.
++  const locked = (eventOrDetail) => {
++    if (!active) return;
++    const detail = eventDetail(eventOrDetail);
++    if (!eventMatchesCurrent(detail)) return;
+     if (state.unlocked) {
+       state.unlocked = false;
+       state.epoch += 1;
++      state.generation += 1;
+       invalidate();
+     }
+     setDeviceCheck(null);
+     setAccount(lockedView);
+-    refresh().catch(() => {});
++    if (detail?.path !== "/account") refresh().catch(() => {});
++  };
++  const expired = (eventOrDetail) => {
++    if (!active) return;
++    const detail = eventDetail(eventOrDetail);
++    if (!eventMatchesCurrent(detail)) return;
++    expireSession(detail?.message || "");
++  };
++  const setActive = (next) => {
++    active = Boolean(next);
++    if (!active) state.sequence += 1;
+   };
+-  return { state, refresh, act, locked };
++  return { state, refresh, act, locked, expired, setActive };
+ }
+diff --git a/ui/src/account-lock.test.mjs b/ui/src/account-lock.test.mjs
+index dd685be..07dbc85 100644
+--- a/ui/src/account-lock.test.mjs
++++ b/ui/src/account-lock.test.mjs
+@@ -50,7 +50,7 @@ const provider = (initial = { unlocked: true }) => {
+     return calls.splice(index, 1)[0];
+   };
+   return {
+-    act, refresh: controller.refresh, locked: controller.locked, next, views, state: controller.state,
++    act, controller, refresh: controller.refresh, locked: controller.locked, next, views, state: controller.state,
+     get account() { return account; },
+     get lockNotice() { return lockNotice; },
+     get statusNotice() { return statusNotice; },
+@@ -402,3 +402,154 @@ test("refresh treats 401 as session end and 423 as locked account without confla
+   assert.equal(view.account, null);
+   assert.equal(accountState.accountFormScope(view.state, view.account), null);
+ });
++
++for (const action of ["create", "unlock", "recovery-reset"]) {
++  test(`final 401 during ${action} invalidates in-flight refresh and never rebounds unlocked workspace`, async () => {
++    const startView = action === "create"
++      ? { exists: false, unlocked: false, device_binding: "binding-a", username: "" }
++      : { exists: true, unlocked: false, device_binding: "binding-a", recovery_ready: true, username: "" };
++    const view = provider(null);
++    const init = view.refresh();
++    view.next("/account").resolve(startView);
++    await init;
++
++    // 1. Start operation, hold reply
++    const op = view.controller.act(action);
++    const opCall = view.next(`/account/${action}`);
++    // 2. Start /account read while operation in flight, hold reply
++    const staleRead = view.refresh().catch(() => {});
++    const staleCall = view.next("/account");
++    // 3. Operation fails with final 401
++    opCall.reject(Object.assign(new Error("会话已失效"), { status: 401 }));
++    await assert.rejects(op, /会话已失效/);
++    assert.equal(view.account, null, "401 must immediately clear account");
++    assert.equal(accountState.accountFormScope(view.state, view.account), null);
++    // 4. Stale refresh arrives with unlocked=true -> must be ignored!
++    staleCall.resolve({ ...startView, exists: true, unlocked: true, username: "user-a" });
++    await staleRead;
++    assert.equal(view.account, null, "stale refresh must never re-expose unlocked workspace after 401");
++    // 5. Fresh valid refresh recovers cleanly
++    const fresh = view.refresh();
++    view.next("/account").resolve({ exists: true, unlocked: true, device_binding: "binding-b", username: "user-b" });
++    await fresh;
++    assert.equal(view.account?.unlocked, true);
++    assert.equal(view.account?.device_binding, "binding-b");
++  });
++}
++
++test("attributed 423 events ignore stale account/session/connection while locking current session immediately", async () => {
++  let conn = "conn-1";
++  const view = provider(null);
++  // Build controller with explicit getConnectionId to exercise real event provenance
++  const calls = [];
++  let account = null;
++  const ctrl = createAccountController({
++    api: (path) => {
++      const call = { path, ...deferred() };
++      calls.push(call);
++      return call.promise;
++    },
++    getConnectionId: () => conn,
++    setAccount: (next) => { account = typeof next === "function" ? next(account) : next; },
++    setError: () => {},
++    setRecovery: () => {},
++    setMissedRecovery: () => {},
++    setDeviceCheck: () => {},
++    setDeviceNotice: () => {},
++    setLogoutNotice: () => {},
++  });
++  const nextCall = (path) => {
++    const i = calls.findIndex((c) => c.path === path);
++    assert.notEqual(i, -1, `missing ${path}`);
++    return calls.splice(i, 1)[0];
++  };
++  const prime = async (v) => {
++    const r = ctrl.refresh();
++    nextCall("/account").resolve(v);
++    await r;
++  };
++  const lockedA = { exists: true, unlocked: false, device_binding: "binding-a", username: "" };
++  const unlockedA = { exists: true, unlocked: true, device_binding: "binding-a", username: "user-a" };
++  const unlockedB = { exists: true, unlocked: true, device_binding: "binding-b", username: "user-b" };
++
++  await prime(lockedA);
++  const snapA = { connectionId: "conn-1", hasSessionSnapshot: true, generation: ctrl.state.generation, binding: ctrl.state.binding };
++
++  // Switch to B unlocked on SAME connection -> stale 423 from A must NOT lock B
++  await prime(unlockedB);
++  ctrl.locked({ detail: { ...snapA, source: "api", path: "/account/unlock" } });
++  assert.equal(account?.unlocked, true);
++  assert.equal(account?.device_binding, "binding-b");
++  assert.equal(calls.length, 0, "stale 423 must not trigger refresh");
++
++  // Switch B -> A unlocked (A->B->A) -> stale 423 from A's first generation must NOT lock A2
++  await prime(unlockedA);
++  ctrl.locked({ detail: { ...snapA, source: "upload", path: "/input/files/browser/u1" } });
++  assert.equal(account?.unlocked, true);
++  assert.equal(account?.device_binding, "binding-a");
++
++  // Current valid A2 receives real 423 -> IMMEDIATELY locks A2
++  const snapA2 = { connectionId: "conn-1", hasSessionSnapshot: true, generation: ctrl.state.generation, binding: ctrl.state.binding };
++  ctrl.locked({ detail: { ...snapA2, source: "api", path: "/projects" } });
++  assert.equal(account?.unlocked, false);
++  nextCall("/account").resolve(lockedA);
++  await settled();
++
++  // Switch connection -> stale event from conn-1 ignored on conn-2
++  conn = "conn-2";
++  await prime(unlockedB);
++  ctrl.locked({ detail: { connectionId: "conn-1", hasSessionSnapshot: false, source: "api", path: "/projects" } });
++  assert.equal(account?.unlocked, true);
++
++  // Unattributed event with no detail conservatively locks
++  ctrl.locked();
++  assert.equal(account?.unlocked, false);
++  nextCall("/account").resolve({ ...unlockedB, unlocked: false, username: "" });
++  await settled();
++  assert.ok(view.state);
++});
++
++test("late 401 from pre-unlock operation on same account does not wipe newly unlocked session", async () => {
++  const calls = [];
++  let account = null;
++  const ctrl = createAccountController({
++    api: (path) => {
++      const d = deferred();
++      calls.push({ path, ...d });
++      return d.promise;
++    },
++    getConnectionId: () => "conn-1",
++    setAccount: (next) => { account = typeof next === "function" ? next(account) : next; },
++    setError: () => {},
++    setRecovery: () => {},
++    setMissedRecovery: () => {},
++    setDeviceCheck: () => {},
++    setDeviceNotice: () => {},
++    setLogoutNotice: () => {},
++  });
++  const lockedA = { exists: true, unlocked: false, device_binding: "binding-a", username: "" };
++  const unlockedA = { exists: true, unlocked: true, device_binding: "binding-a", username: "user-a" };
++
++  // Start locked as A
++  const p0 = ctrl.refresh();
++  calls.shift().resolve(lockedA);
++  await p0;
++  assert.equal(account?.unlocked, false);
++
++  // Old unlock attempt starts while A is locked (gen=1)
++  const staleUnlock = ctrl.act("unlock", { password: "old" }).catch((e) => e);
++  const unlockReq = calls.shift();
++
++  // Meanwhile, same account A unlocks cleanly via newer session refresh (gen=2)
++  const p1 = ctrl.refresh();
++  calls.shift().resolve(unlockedA);
++  await p1;
++  assert.equal(account?.unlocked, true);
++
++  // Now the old unlock attempt returns a late 401 -> MUST NOT expire newly unlocked A!
++  const err401 = Object.assign(new Error("expired"), { status: 401 });
++  unlockReq.reject(err401);
++  await staleUnlock;
++  assert.equal(account?.unlocked, true);
++  assert.equal(account?.device_binding, "binding-a");
++});
+diff --git a/ui/src/account.jsx b/ui/src/account.jsx
+index f3c96c7..aa3de19 100644
+--- a/ui/src/account.jsx
++++ b/ui/src/account.jsx
+@@ -32,6 +32,7 @@ import {
+   beginOperation,
+   createAccountController,
+   operationCurrent,
++  registerActiveAccountSession,
+   staleRecoveryNotice,
+   staleResetNotice,
+   visibleMissedRecovery,
+@@ -64,7 +65,15 @@ export function AccountProvider({ children }) {
+   const controller = useRef(null);
+   if (!controller.current) {
+     controller.current = createAccountController({
+-      api, setAccount, setError, setRecovery, setMissedRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
++      api,
++      getConnectionId: () => getClientContext().connection_id,
++      setAccount,
++      setError,
++      setRecovery,
++      setMissedRecovery,
++      setDeviceCheck,
++      setDeviceNotice,
++      setLogoutNotice,
+     });
+   }
+   const { state: statusState, refresh, act } = controller.current;
+@@ -117,14 +126,25 @@ export function AccountProvider({ children }) {
+         if (live) setError(e.message);
+       }
+     };
+-    const { locked } = controller.current;
++    const { locked, expired, setActive } = controller.current;
++    setActive(true);
++    const unregisterSession = registerActiveAccountSession(() => ({
++      connectionId: getClientContext().connection_id,
++      epoch: statusState.epoch,
++      generation: statusState.generation,
++      binding: statusState.binding,
++      unlocked: statusState.unlocked,
++    }));
+     start();
+     window.addEventListener("cage-account-locked", locked);
++    window.addEventListener("cage-session-expired", expired);
+     return () => {
+       live = false;
+-      statusState.sequence++;
++      unregisterSession();
++      setActive(false);
+       clearTimeout(timer);
+       window.removeEventListener("cage-account-locked", locked);
++      window.removeEventListener("cage-session-expired", expired);
+     };
+   }, []);
+   const formScope = accountFormScope(statusState, account);
+@@ -307,9 +327,10 @@ function AccountSignInForm({
+         {!creating && deviceSupport?.supported && credentialPresent(deviceSupport.device_status?.biometric) && account.devices?.biometric && (
+           <button type="button" className="quiet-button account-submit" disabled={formBusy}
+             onClick={async () => {
++              const operation = beginFormOperation("biometric-unlock");
+               setBusy(true); setError("");
+               try { await deviceAction("unlock", "biometric"); }
+-              catch (e) { if (live.current) setError(e.message); }
++              catch (e) { if (live.current && isFormOperationCurrent(operation)) setError(e.message); }
+               finally { if (live.current) setBusy(false); }
+             }}>
+             <Fingerprint size={18} />{tr("使用 Touch ID 解锁")}
+@@ -391,7 +412,7 @@ export function AccountGate({ children }) {
+         onBack={() => setRecoveringScope(null)}
+         onReset={(scope) => {
+           setRecoveringScope((prev) => (prev === scope ? null : prev));
+-          setError("");
++          if (scope === scopeRef.current) setError("");
+         }}
+       />
+     );
+@@ -529,7 +550,7 @@ function RecoveryKeyScreen() {
+ 
+ function AccountRecovery({ formScope, onBack, onReset }) {
+   const tr = useTranslation();
+-  const { account, act } = useAccount();
++  const { account, act, beginFormOperation, isFormOperationCurrent } = useAccount();
+   const [code, setCode] = useState("");
+   const [password, setPassword] = useState("");
+   const [confirmation, setConfirmation] = useState("");
+@@ -547,19 +568,20 @@ function AccountRecovery({ formScope, onBack, onReset }) {
+         if (busy) return;
+         if (password !== confirmation) { setError("两次密码不一致"); return; }
+         const startedScope = formScope;
++        const operation = beginFormOperation("recovery-reset");
+         setBusy(true); setError("");
+         try {
+           await act("recovery-reset", { recovery_key: code, password, confirm_password: confirmation });
+           onReset(startedScope);
+         }
+-        catch (e) { if (live.current) setError(e.message); }
++        catch (e) { if (live.current && isFormOperationCurrent(operation)) setError(e.message); }
+         finally { if (live.current) setBusy(false); }
+       }}><fieldset disabled={busy}>
+         <label className="account-field">{tr("已保存的恢复密钥")}<textarea aria-label={tr("已保存的恢复密钥")} autoFocus required value={code} onChange={(event) => setCode(event.target.value)} rows={4} maxLength={256} autoComplete="off" spellCheck={false} /></label>
+         <PasswordField label={tr("新密码")} value={password} onChange={setPassword} autoComplete="new-password" />
+         <PasswordField label={tr("确认新密码")} value={confirmation} onChange={setConfirmation} autoComplete="new-password" />
+         <p className="field-help">{tr("重置后会换发恢复密钥，旧密钥失效。Cage 的记住我和快捷解锁会关闭。")}</p>
+-        {error && <p className="account-error" role="alert">{tr(error)}</p>}
++        {error && <p className="account-error" role="alert">{localizeBackendMessage(error, tr)}</p>}
+         <button className="primary account-submit" disabled={!code.trim() || !password || !confirmation}>{busy ? tr("正在重置…") : tr("重置密码")}</button>
+       </fieldset></form> : <p className="field-help" role="status">{tr("此账户尚未设置恢复密钥。请使用原密码或已开启的快捷登录进入，再到「设置 → 账户」补设。若所有解锁方式均不可用，当前无法恢复加密资料；现有数据会保留。")}</p>}
+       <button className="text-button account-submit" disabled={busy} onClick={onBack}>{tr("返回密码登录")}</button>
+diff --git a/ui/src/api.js b/ui/src/api.js
+index f69ba39..78c6876 100644
+--- a/ui/src/api.js
++++ b/ui/src/api.js
+@@ -1,9 +1,35 @@
+ import { reportDiagnostic } from "./diagnostics.mjs";
+ import { httpErrorMessage, connectionErrorMessage, operationName, nativeFailureMessage, errorText, localizeFailure } from "./error-message.mjs";
+ import { assertConnection, connectionHeaders, getClientContext, isProjectSharesPath } from "./client-context.mjs";
++import { getActiveAccountSession } from "./account-lock.mjs";
+ import { installAgentNativeConsumer } from "./agent-native.js";
+ import { translate } from "./message-catalog.mjs";
+ 
++function captureAccountEventMeta(connection, source, path) {
++  const snap = getActiveAccountSession();
++  const hasSessionSnapshot = Boolean(snap && (!snap.connectionId || snap.connectionId === connection));
++  return {
++    connectionId: connection,
++    source,
++    path,
++    hasSessionSnapshot,
++    epoch: hasSessionSnapshot ? snap.epoch : undefined,
++    generation: hasSessionSnapshot ? snap.generation : undefined,
++    binding: hasSessionSnapshot ? snap.binding : undefined,
++  };
++}
++
++function dispatchAccountEvent(name, meta, extra = {}) {
++  if (meta.connectionId !== getClientContext().connection_id) return;
++  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
++    const detail = { ...meta, ...extra };
++    const event = typeof CustomEvent === "function"
++      ? new CustomEvent(name, { detail })
++      : Object.assign(new Event(name), { detail });
++    window.dispatchEvent(event);
++  }
++}
++
+ let sessionRenewal;
+ class WorkbenchUnreachable extends Error {}
+ async function responseError(response, path, method = "GET") {
+@@ -43,6 +69,7 @@ async function renewSession() {
+ }
+ export async function api(path, body, method, headers = {}, { signal } = {}) {
+   const connection = getClientContext().connection_id;
++  const eventMeta = captureAccountEventMeta(connection, "api", path);
+   const options = {
+     method: method || (body === undefined ? "GET" : "POST"),
+     headers: { ...connectionHeaders(path), ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
+@@ -63,10 +90,26 @@ export async function api(path, body, method, headers = {}, { signal } = {}) {
+   // Authentication fails before a handler runs, so retrying this rejected
+   // request once does not repeat an accepted mutation.
+   if (response.status === 401 && path !== "/session" && nativeAvailable()) {
+-    await renewSession();
++    try {
++      await renewSession();
++    } catch (renewError) {
++      if (signal?.aborted) throw signal.reason;
++      if (!renewError.status) renewError.status = 401;
++      renewError.sessionExpired = true;
++      dispatchAccountEvent("cage-session-expired", eventMeta, { message: renewError.message });
++      throw renewError;
++    }
+     response = await send();
+   }
+-  if (response.status === 423 && !path.startsWith("/client/")) window.dispatchEvent(new Event("cage-account-locked"));
++  if (response.status === 401 && path !== "/session") {
++    const error = await responseError(response, path, options.method);
++    error.sessionExpired = true;
++    dispatchAccountEvent("cage-session-expired", eventMeta, { message: error.message });
++    throw error;
++  }
++  if (response.status === 423 && !path.startsWith("/client/") && path !== "/account") {
++    dispatchAccountEvent("cage-account-locked", eventMeta);
++  }
+   if (!response.ok) throw await responseError(response, path, options.method);
+   let value;
+   try { value = await response.json(); }
+@@ -81,6 +124,7 @@ export async function api(path, body, method, headers = {}, { signal } = {}) {
+ export async function uploadFile(path, file, { signal, onProgress } = {}) {
+   const headers = connectionHeaders(path);
+   const connection = getClientContext().connection_id;
++  const eventMeta = captureAccountEventMeta(connection, "upload", path);
+   const send = () => new Promise((resolve, reject) => {
+     if (signal?.aborted) { reject(new DOMException(translate("上传已取消"), "AbortError")); return; }
+     const request = new XMLHttpRequest();
+@@ -94,7 +138,9 @@ export async function uploadFile(path, file, { signal, onProgress } = {}) {
+     request.onabort = () => { cleanup(); reject(new DOMException(translate("上传已取消"), "AbortError")); };
+     request.onload = () => {
+       cleanup();
+-      if (request.status === 423) window.dispatchEvent(new Event("cage-account-locked"));
++      if (request.status === 423 && !path.startsWith("/client/")) {
++        dispatchAccountEvent("cage-account-locked", eventMeta);
++      }
+       if (request.status !== 200) {
+         const error = new Error(httpErrorMessage(path, request.status, request.responseText, request.getResponseHeader("Content-Type") || "", "POST", translate));
+         error.status = request.status; reject(error); return;
+@@ -109,9 +155,30 @@ export async function uploadFile(path, file, { signal, onProgress } = {}) {
+   });
+   try { return await send(); }
+   catch (error) {
+-    if (error.status !== 401 || !nativeAvailable() || signal?.aborted) throw error;
+-    await renewSession();
+-    return send();
++    if (error.status !== 401 || signal?.aborted) throw error;
++    if (!nativeAvailable()) {
++      error.sessionExpired = true;
++      dispatchAccountEvent("cage-session-expired", eventMeta, { message: error.message });
++      throw error;
++    }
++    try {
++      await renewSession();
++    } catch (renewError) {
++      if (signal?.aborted) throw signal.reason;
++      if (!renewError.status) renewError.status = 401;
++      renewError.sessionExpired = true;
++      dispatchAccountEvent("cage-session-expired", eventMeta, { message: renewError.message });
++      throw renewError;
++    }
++    try {
++      return await send();
++    } catch (retryError) {
++      if (retryError.status === 401 && !signal?.aborted) {
++        retryError.sessionExpired = true;
++        dispatchAccountEvent("cage-session-expired", eventMeta, { message: retryError.message });
++      }
++      throw retryError;
++    }
+   }
+ }
+ const nativeBridge = () =>

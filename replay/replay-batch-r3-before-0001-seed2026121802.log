@@ -1,0 +1,1 @@
+[FAIL] R3-401-CREATE-REBOUND (6.22ms) observed={"actStatus":401,"t0Unlocked":false,"t1Null":false,"t1Scope":"1:synth-binding-A:new","t2Null":false,"t2Unlocked":true,"exposedAfter401":true,"t4Binding":"synth-binding-B","t4Unlocked":true}

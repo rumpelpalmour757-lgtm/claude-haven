@@ -1,0 +1,7 @@
+[DOMAIN 1] 401_renew: total=21000 pass=21000 fail=0 duration=0.82s shard=evidence/shards/runs-r8-d1-401.jsonl
+[DOMAIN 2] 423_event_source: total=21000 pass=21000 fail=0 duration=0.62s shard=evidence/shards/runs-r8-d2-423.jsonl
+[DOMAIN 3] session_switch_forms: total=21000 pass=21000 fail=0 duration=0.64s shard=evidence/shards/runs-r8-d3-forms.jsonl
+[DOMAIN 4] profile_notices_errors: total=21000 pass=21000 fail=0 duration=0.82s shard=evidence/shards/runs-r8-d4-profiles.jsonl
+[DOMAIN 5] upload_window_receipts: total=21000 pass=16536 fail=4464 duration=1.04s shard=evidence/shards/runs-r8-d5-uploads.jsonl
+[3-FACTOR-CROSS] {"account_gen_x_event_source_x_reply_order":{"covered":420,"possible":420},"close_result_x_guest_state_x_refresh_timing":{"covered":700,"possible":700},"target_switch_x_stale_receipt_x_user_click":{"covered":525,"possible":525}}
+[TOTAL] scenarios=105000 pass=100536 fail=4464 wall_sec=5.09 seeds=2026121801,2026121802,2026121803

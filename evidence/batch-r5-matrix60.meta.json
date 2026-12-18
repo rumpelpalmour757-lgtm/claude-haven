@@ -1,0 +1,16 @@
+{
+  "batch_id": "batch-r5-matrix60",
+  "round": 5,
+  "mode": "matrix60",
+  "phase": "candidate",
+  "log_path": "evidence/batch-r5-matrix60.log",
+  "log_sha256": "d90b322a789a29bd1c03b5b556775d291578a0f374879bbc8347afa76f6b2bd7",
+  "counts": {
+    "pass": 60,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

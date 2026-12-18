@@ -1,0 +1,15 @@
+{
+  "batch_id": "batch-r4-after-v2",
+  "round": 4,
+  "phase": "candidate",
+  "log_path": "evidence/batch-r4-after-v2.log",
+  "log_sha256": "ea2676cca805d4a8462ae9d4dc0192ee9844a3a27e573eec0b956370debe81fe",
+  "counts": {
+    "pass": 15,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

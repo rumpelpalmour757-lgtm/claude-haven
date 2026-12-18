@@ -1,0 +1,12 @@
+[PASS] R5-B-0061 (switch_A_B, 3.18ms) {"binding":"synth-A","wsVisible":true}
+[PASS] R5-B-0062 (stale_423_no_lock, 47.09ms) {"wsVisible":true,"binding":"synth-B"}
+[PASS] R5-B-0063 (real_423_locks, 8.19ms) {"wsVisible":false,"gateVisible":true}
+[PASS] R5-B-0064 (final_401_clears, 39.86ms) {"wsVisible":false,"inputs":0}
+[PASS] R5-B-0065 (rapid_double_click_enter, 35.26ms) {"wsVisible":true}
+[PASS] R5-B-0066 (ime_and_focus, 18.72ms) {"hasText":true,"activeId":"ws-input"}
+[PASS] R5-B-0067 (route_and_remount, 0.99ms) {"wsVisible":true}
+[PASS] R5-B-0068 (conn_switch_423, 36.1ms) {"wsVisible":true,"binding":"synth-B"}
+[PASS] R5-B-0069 (switch_A_B, 3.49ms) {"binding":"synth-B","wsVisible":true}
+[PASS] R5-B-0070 (stale_423_no_lock, 35.99ms) {"wsVisible":true,"binding":"synth-B"}
+[PASS] R5-B-1060 (conn_switch_423, 45.41ms) {"wsVisible":true,"binding":"synth-B"}
+SUMMARY rounds=1000 pass=1000 fail=0 consoleErrors=0

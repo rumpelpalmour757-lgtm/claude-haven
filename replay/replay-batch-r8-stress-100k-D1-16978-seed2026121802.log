@@ -1,0 +1,1 @@
+[REPLAY] run_id=batch-r8-stress-100k-D1-16978 domain=401_renew idx=16977 seed=2026121802 status=pass obs={"clearedAfter401":true,"noRebound":true,"recovered":true,"acctAfterStale":null}

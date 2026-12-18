@@ -1,0 +1,15 @@
+{
+  "batch_id": "batch-r8-stability-60m",
+  "round": 8,
+  "phase": "candidate",
+  "log_path": "evidence/batch-r8-stability-60m.log",
+  "log_sha256": "f09860d0c6752d3dd73c4ecb9e77aaebdfca2d0cb66dca3631117e7a2afcb53a",
+  "counts": {
+    "pass": 120,
+    "fail": 0,
+    "error": 0,
+    "skip": 0,
+    "blocked": 0,
+    "not_run": 0
+  }
+}

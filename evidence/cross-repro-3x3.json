@@ -1,0 +1,393 @@
+{
+  "seeds": [
+    2026121801,
+    2026121802,
+    2026121803
+  ],
+  "results": [
+    {
+      "defect_id": "F-A1-01-401-REBOUND",
+      "area": "A1",
+      "deterministic_note": "Pure deterministic protocol state transitions (no RNG in product code); 3 distinct preconditions x 3 canonical seeds verify zero order/seed variance.",
+      "attempts": 9,
+      "before_reproduced": "9/9",
+      "after_reproduced": "0/9",
+      "cells": [
+        {
+          "precondition": "unlock",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "unlock",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "unlock",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "create",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "create",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "create",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "recovery-reset",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "recovery-reset",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "recovery-reset",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        }
+      ]
+    },
+    {
+      "defect_id": "F-A1-02-423-STALE-LOCK",
+      "area": "A1",
+      "deterministic_note": "Pure deterministic protocol state transitions (no RNG in product code); 3 distinct preconditions x 3 canonical seeds verify zero order/seed variance.",
+      "attempts": 9,
+      "before_reproduced": "9/9",
+      "after_reproduced": "0/9",
+      "cells": [
+        {
+          "precondition": "A_to_B",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "A_to_B",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "A_to_B",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "A_to_B_to_A",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "A_to_B_to_A",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "A_to_B_to_A",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "relogin_A",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "relogin_A",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "relogin_A",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        }
+      ]
+    },
+    {
+      "defect_id": "F-A1-05-SAME-ACCT-LATE-401",
+      "area": "A1",
+      "deterministic_note": "Pure deterministic protocol state transitions (no RNG in product code); 3 distinct preconditions x 3 canonical seeds verify zero order/seed variance.",
+      "attempts": 9,
+      "before_reproduced": "0/9",
+      "after_reproduced": "0/9",
+      "cells": [
+        {
+          "precondition": "unlock",
+          "seed": 2026121801,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "unlock",
+          "seed": 2026121802,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "unlock",
+          "seed": 2026121803,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "create",
+          "seed": 2026121801,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "create",
+          "seed": 2026121802,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "create",
+          "seed": 2026121803,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "recovery-reset",
+          "seed": 2026121801,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "recovery-reset",
+          "seed": 2026121802,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "recovery-reset",
+          "seed": 2026121803,
+          "beforeReproduced": false,
+          "afterReproduced": false
+        }
+      ]
+    },
+    {
+      "defect_id": "F-A2-01-FALSE-COOKIE-SAVED",
+      "area": "A2",
+      "deterministic_note": "Pure deterministic protocol state transitions (no RNG in product code); 3 distinct preconditions x 3 canonical seeds verify zero order/seed variance.",
+      "attempts": 9,
+      "before_reproduced": "9/9",
+      "after_reproduced": "0/9",
+      "cells": [
+        {
+          "precondition": "running_omitted",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "running_omitted",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "running_omitted",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "still_running",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "still_running",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "still_running",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "cookie_save_error_enospc",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "cookie_save_error_enospc",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "cookie_save_error_enospc",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        }
+      ]
+    },
+    {
+      "defect_id": "F-A2-02-SPACE-PATH-LEAK",
+      "area": "A2",
+      "deterministic_note": "Pure deterministic protocol state transitions (no RNG in product code); 3 distinct preconditions x 3 canonical seeds verify zero order/seed variance.",
+      "attempts": 9,
+      "before_reproduced": "9/9",
+      "after_reproduced": "0/9",
+      "cells": [
+        {
+          "precondition": "win_space_path",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "win_space_path",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "win_space_path",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "unix_space_path",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "unix_space_path",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "unix_space_path",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "url_token_creds",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "url_token_creds",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        },
+        {
+          "precondition": "url_token_creds",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": false
+        }
+      ]
+    },
+    {
+      "defect_id": "F-A3-01-IGNORES-RECEIPT-BODY",
+      "area": "A3 (Read-Only Baseline 4a97141)",
+      "deterministic_note": "Deterministic in pr18-a3 browser-uploads.jsx:46-80; reproduced across 3 distinct error-body preconditions (ok:false, error string, code:507) x 3 seeds in R7 CDP + R8 D5.",
+      "attempts": 9,
+      "before_reproduced": "9/9",
+      "after_reproduced": "N/A (A3 read-only; G2 patch not received — handoff to Gemini)",
+      "cells": [
+        {
+          "precondition": "A3-WEB-03-UPLOAD-OK-FALSE",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-03-UPLOAD-OK-FALSE",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-03-UPLOAD-OK-FALSE",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-05-UPLOAD-STRING-ERROR",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-05-UPLOAD-STRING-ERROR",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-05-UPLOAD-STRING-ERROR",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-07-ERROR-CODE-BODY",
+          "seed": 2026121801,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-07-ERROR-CODE-BODY",
+          "seed": 2026121802,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        },
+        {
+          "precondition": "A3-WEB-07-ERROR-CODE-BODY",
+          "seed": 2026121803,
+          "beforeReproduced": true,
+          "afterReproduced": null
+        }
+      ]
+    }
+  ]
+}

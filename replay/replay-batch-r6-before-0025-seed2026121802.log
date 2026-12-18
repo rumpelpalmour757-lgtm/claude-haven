@@ -1,0 +1,1 @@
+[FAIL] R6-A2-ERRORS-AND-SANITIZATION:E09_windows_path_with_spaces_full_strip (0.15ms) display="写入 C:\\Program Files\\My App\\secret file.db 失败"
