@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Copy,
   Eye,
   EyeOff,
   Globe2,
+  Info,
   Layers,
   LayoutGrid,
   List,
@@ -17,11 +18,149 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
+  X,
 } from "lucide-react";
 import { api } from "./api";
 import { Modal } from "./views";
 import { useTranslation } from "./interface-language.mjs";
+import {
+  CLOSE_OUTCOME_KINDS,
+  describePanelRuntimeState,
+  describeProfileEffectiveRegion,
+  describeProfileRuntimeNotices,
+  evaluateProfileCloseResult,
+  formatProfileNoticesToast,
+  mergeProfileRuntimeSnapshot,
+  sanitizeProfileErrorText,
+} from "./browser-profile-notices.mjs";
 import "./browser-profiles.css";
+
+const NOTICE_STYLES = {
+  bannerRow: {
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+  },
+  bannerWarning: {
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    borderColor: "color-mix(in srgb, var(--warning) 45%, var(--line))",
+    background: "color-mix(in srgb, var(--warning) 11%, var(--paper))",
+    color: "var(--warning)",
+  },
+  bannerBody: {
+    display: "flex",
+    alignItems: "center",
+    gap: "8px",
+    minWidth: 0,
+    flex: "1 1 240px",
+  },
+  icon: {
+    flex: "none",
+  },
+  heroWarningPill: {
+    borderColor: "color-mix(in srgb, var(--warning) 45%, var(--line))",
+    background: "color-mix(in srgb, var(--warning) 10%, var(--paper))",
+    color: "var(--warning)",
+  },
+  heroWarningDot: {
+    background: "var(--warning)",
+  },
+  stateUnknown: {
+    color: "var(--warning)",
+    fontWeight: 500,
+  },
+  stateUnknownDot: {
+    background: "var(--warning)",
+  },
+  effectiveLine: {
+    fontSize: "0.77rem",
+    fontFamily: "var(--font-mono)",
+    color: "var(--muted)",
+    lineHeight: 1.4,
+  },
+  effectiveLineWarn: {
+    fontSize: "0.77rem",
+    fontFamily: "var(--font-mono)",
+    color: "var(--warning)",
+    fontWeight: 500,
+    lineHeight: 1.4,
+  },
+  noticeStack: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "6px",
+  },
+  noticeStackCompact: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "5px",
+    marginTop: "6px",
+  },
+  noticeBase: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "7px",
+    padding: "7px 9px",
+    borderRadius: "var(--radius-sm)",
+    border: "1px solid var(--line)",
+    fontSize: "0.8rem",
+    lineHeight: 1.45,
+  },
+  noticeCompact: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "6px",
+    padding: "5px 8px",
+    borderRadius: "var(--radius-xs)",
+    border: "1px solid var(--line)",
+    fontSize: "0.77rem",
+    lineHeight: 1.4,
+  },
+  noticeSeverity: {
+    error: {
+      borderColor: "color-mix(in srgb, var(--danger) 42%, var(--line))",
+      background: "color-mix(in srgb, var(--danger) 9%, var(--paper))",
+      color: "var(--danger)",
+    },
+    warning: {
+      borderColor: "color-mix(in srgb, var(--warning) 45%, var(--line))",
+      background: "color-mix(in srgb, var(--warning) 10%, var(--paper))",
+      color: "var(--warning)",
+    },
+    info: {
+      borderColor: "color-mix(in srgb, var(--accent) 35%, var(--line))",
+      background: "var(--accent-soft)",
+      color: "var(--strong)",
+    },
+    success: {
+      borderColor: "color-mix(in srgb, var(--success) 40%, var(--line))",
+      background: "color-mix(in srgb, var(--success) 10%, var(--paper))",
+      color: "var(--success)",
+    },
+  },
+  noticeText: {
+    minWidth: 0,
+    flex: 1,
+    wordBreak: "break-word",
+  },
+  noticeDismiss: {
+    flex: "none",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "20px",
+    height: "20px",
+    padding: 0,
+    border: 0,
+    borderRadius: "var(--radius-xs)",
+    background: "transparent",
+    color: "inherit",
+    opacity: 0.75,
+    cursor: "pointer",
+  },
+};
+
+const CONFIG_ONLY_FP_TITLE = "仅保存于档案配置，尚未在客机浏览器中应用";
 
 const DEFAULT_GROUP = "默认分组";
 const SUGGESTED_GROUPS = ["默认分组", "跨境店铺", "社媒矩阵", "AI 多账号", "开发测试"];
@@ -730,18 +869,92 @@ export function BrowserProfilesPanel({
   const [editorTarget, setEditorTarget] = useState(null);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState("");
-  const [actingId, setActingId] = useState("");
+  const [actingIds, setActingIds] = useState(() => new Set());
+  const [profileNotices, setProfileNotices] = useState({});
+  const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
+  const actingIdsRef = useRef(new Set());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const beginProfileAction = useCallback((id) => {
+    if (!id || actingIdsRef.current.has(id)) return false;
+    actingIdsRef.current.add(id);
+    if (mountedRef.current) {
+      setActingIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+    }
+    return true;
+  }, []);
+
+  const endProfileAction = useCallback((id) => {
+    if (!id) return;
+    actingIdsRef.current.delete(id);
+    if (!mountedRef.current) return;
+    setActingIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const setProfileNotice = useCallback((id, notice) => {
+    if (!id || !mountedRef.current) return;
+    setProfileNotices((prev) => {
+      if (!notice) {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      }
+      return { ...prev, [id]: notice };
+    });
+  }, []);
 
   const refresh = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+    const seq = ++refreshSeqRef.current;
+    if (!silent && mountedRef.current) setLoading(true);
     try {
       const next = await api("/browser-profiles");
+      if (!mountedRef.current || seq !== refreshSeqRef.current) {
+        return { ok: false, stale: true, data: next, error: null };
+      }
       setData(next);
       setLoadError("");
+      if (Array.isArray(next?.profiles)) {
+        const liveIds = new Set(next.profiles.map((item) => item?.id).filter(Boolean));
+        setProfileNotices((prev) => {
+          let changed = false;
+          const kept = {};
+          for (const [id, notice] of Object.entries(prev)) {
+            if (liveIds.has(id)) kept[id] = notice;
+            else changed = true;
+          }
+          return changed ? kept : prev;
+        });
+      }
+      return { ok: true, stale: false, data: next, error: null };
     } catch (error) {
-      setLoadError(error.message || tr("无法读取多环境列表"));
+      if (!mountedRef.current || seq !== refreshSeqRef.current) {
+        return { ok: false, stale: true, data: null, error };
+      }
+      setLoadError(
+        sanitizeProfileErrorText(error, { fallback: tr("无法读取多环境列表") }),
+      );
+      return { ok: false, stale: false, data: null, error };
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && mountedRef.current && seq === refreshSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [tr]);
 
@@ -752,7 +965,7 @@ export function BrowserProfilesPanel({
   useEffect(() => {
     if (!status?.ready) return undefined;
     const timer = setInterval(() => {
-      if (!document.hidden) void refresh(true);
+      if (!document.hidden && actingIdsRef.current.size === 0) void refresh(true);
     }, 8000);
     return () => clearInterval(timer);
   }, [refresh, status?.ready]);
@@ -778,9 +991,14 @@ export function BrowserProfilesPanel({
     });
   };
 
-  const profiles = useMemo(() => data?.profiles || [], [data]);
+  const profiles = useMemo(() => (Array.isArray(data?.profiles) ? data.profiles : []), [data]);
   const groups = useMemo(() => data?.groups || [DEFAULT_GROUP], [data]);
-  const vmReady = Boolean(data?.ready ?? status?.ready);
+  const panelRuntime = useMemo(
+    () => describePanelRuntimeState(data, status, tr),
+    [data, status, tr],
+  );
+  const vmReady = panelRuntime.vmReady;
+  const runtimeUnavailable = panelRuntime.runtimeUnavailable;
 
   const groupCounts = useMemo(() => {
     const counts = { ALL: profiles.length };
@@ -814,10 +1032,6 @@ export function BrowserProfilesPanel({
     });
   }, [profiles, selectedGroup, query]);
 
-  const runningCount = useMemo(
-    () => profiles.filter((p) => p.running).length,
-    [profiles],
-  );
   const dedicatedProxyCount = useMemo(
     () => profiles.filter((p) => Boolean(p.proxy_node_id)).length,
     [profiles],
@@ -829,17 +1043,19 @@ export function BrowserProfilesPanel({
     try {
       if (id) {
         await api(`/browser-profiles/${id}`, payload, "POST");
-        onNotify?.(tr("已更新环境配置"));
+        if (mountedRef.current) onNotify?.(tr("已更新环境配置"));
       } else {
         await api("/browser-profiles", payload, "POST");
-        onNotify?.(tr("已创建新的隔离浏览器环境"));
+        if (mountedRef.current) onNotify?.(tr("已创建新的隔离浏览器环境"));
       }
-      setEditorTarget(null);
+      if (mountedRef.current) setEditorTarget(null);
       await refresh(true);
     } catch (error) {
-      setModalError(error.message || tr("保存环境失败"));
+      if (mountedRef.current) {
+        setModalError(sanitizeProfileErrorText(error, { fallback: tr("保存环境失败") }));
+      }
     } finally {
-      setSaving(false);
+      if (mountedRef.current) setSaving(false);
     }
   };
 
@@ -848,82 +1064,249 @@ export function BrowserProfilesPanel({
       onNotify?.(tr("请先启动隔离环境，再打开浏览器档案"));
       return;
     }
-    setActingId(profile.id);
+    if (!beginProfileAction(profile.id)) return;
     try {
       const result = await api(`/browser-profiles/${profile.id}/open`, {}, "POST");
-      await refresh(true);
-      onOpened?.(result);
+      const refreshResult = await refresh(true);
+      const refreshedProfile =
+        refreshResult.ok && Array.isArray(refreshResult.data?.profiles)
+          ? refreshResult.data.profiles.find((item) => item?.id === profile.id) || null
+          : null;
+      const mergedProfile = mergeProfileRuntimeSnapshot(refreshedProfile || profile, result?.runtime);
+      const openNotices = describeProfileRuntimeNotices(mergedProfile, {
+        runtimeUnavailable: Boolean(refreshResult.data?.runtime_unavailable === true),
+      });
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, null);
+        const toast = formatProfileNoticesToast(profile.name, openNotices);
+        if (toast) onNotify?.(toast);
+        onOpened?.(result);
+      }
     } catch (error) {
-      onNotify?.(error.message || tr("打开浏览器环境失败"));
+      const message = sanitizeProfileErrorText(error, {
+        fallback: tr("打开浏览器环境失败"),
+      });
+      await refresh(true);
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, {
+          key: "open:error",
+          severity: "error",
+          title: "打开环境失败",
+          message,
+        });
+        onNotify?.(message);
+      }
     } finally {
-      setActingId("");
+      endProfileAction(profile.id);
     }
   };
 
   const handleClose = async (profile) => {
-    setActingId(profile.id);
+    if (!beginProfileAction(profile.id)) return;
+    const wasRunning =
+      !runtimeUnavailable && typeof profile.running === "boolean"
+        ? profile.running
+        : undefined;
     try {
-      await api(`/browser-profiles/${profile.id}/close`, {}, "POST");
-      onNotify?.(tr("已关闭环境并加密保存 Cookie"));
-      await refresh(true);
-    } catch (error) {
-      onNotify?.(error.message || tr("关闭环境失败"));
+      let closeReceipt = null;
+      let closeError = null;
+      try {
+        closeReceipt = await api(`/browser-profiles/${profile.id}/close`, {}, "POST");
+      } catch (error) {
+        closeError = error;
+      }
+      const refreshResult = await refresh(true);
+      const outcome = evaluateProfileCloseResult({
+        profileId: profile.id,
+        wasRunning,
+        closeReceipt,
+        closeError,
+        refreshData: refreshResult.data,
+        refreshError: refreshResult.error,
+        refreshStale: refreshResult.stale,
+        localize: tr,
+      });
+      if (mountedRef.current) {
+        if (outcome.kind === CLOSE_OUTCOME_KINDS.CLOSED_AND_COOKIE_SAVED) {
+          setProfileNotice(profile.id, null);
+        } else {
+          setProfileNotice(profile.id, {
+            key: `close:${outcome.kind}`,
+            kind: outcome.kind,
+            severity: outcome.severity,
+            title: outcome.title,
+            message: outcome.message,
+            code: outcome.code,
+          });
+        }
+        onNotify?.(outcome.message);
+      }
     } finally {
-      setActingId("");
+      endProfileAction(profile.id);
     }
   };
 
   const handleClone = async (profile) => {
-    setActingId(profile.id);
+    if (!beginProfileAction(profile.id)) return;
     try {
       await api(`/browser-profiles/${profile.id}/clone`, {}, "POST");
-      onNotify?.(tr("已克隆环境并生成独立新指纹"));
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, null);
+        onNotify?.(tr("已克隆环境并生成独立新指纹"));
+      }
       await refresh(true);
     } catch (error) {
-      onNotify?.(error.message || tr("克隆环境失败"));
+      const message = sanitizeProfileErrorText(error, {
+        fallback: tr("克隆环境失败"),
+      });
+      await refresh(true);
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, {
+          key: "clone:error",
+          severity: "error",
+          title: "克隆环境失败",
+          message,
+        });
+        onNotify?.(message);
+      }
     } finally {
-      setActingId("");
+      endProfileAction(profile.id);
     }
   };
 
   const handleRotate = async (profile) => {
+    if (actingIdsRef.current.has(profile.id)) return;
     const ok = await onConfirm?.({
       title: tr("一键换机 · {0}", profile.name),
-      message: tr("将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？"),
-      confirmLabel: tr("确认换机"),
+      body: tr("将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？"),
+      confirm: tr("确认换机"),
       danger: true,
     });
-    if (!ok) return;
-    setActingId(profile.id);
+    if (!ok || !beginProfileAction(profile.id)) return;
     try {
       await api(`/browser-profiles/${profile.id}/rotate`, {}, "POST");
-      onNotify?.(tr("已完成一键换机，环境 Cookie 已清空并分配新指纹"));
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, null);
+        onNotify?.(tr("已完成一键换机，环境 Cookie 已清空并分配新指纹"));
+      }
       await refresh(true);
     } catch (error) {
-      onNotify?.(error.message || tr("一键换机失败"));
+      const message = sanitizeProfileErrorText(error, {
+        fallback: tr("一键换机失败"),
+      });
+      await refresh(true);
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, {
+          key: "rotate:error",
+          severity: "error",
+          title: "一键换机失败",
+          message,
+        });
+        onNotify?.(message);
+      }
     } finally {
-      setActingId("");
+      endProfileAction(profile.id);
     }
   };
 
   const handleDelete = async (profile) => {
+    if (actingIdsRef.current.has(profile.id)) return;
     const ok = await onConfirm?.({
       title: tr("删除浏览器环境 · {0}", profile.name),
-      message: tr("删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。"),
-      confirmLabel: tr("删除环境"),
+      body: tr("删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。"),
+      confirm: tr("删除环境"),
       danger: true,
     });
-    if (!ok) return;
-    setActingId(profile.id);
+    if (!ok || !beginProfileAction(profile.id)) return;
     try {
       await api(`/browser-profiles/${profile.id}`, undefined, "DELETE");
-      onNotify?.(tr("已删除浏览器环境"));
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, null);
+        onNotify?.(tr("已删除浏览器环境"));
+      }
       await refresh(true);
     } catch (error) {
-      onNotify?.(error.message || tr("删除环境失败"));
+      const message = sanitizeProfileErrorText(error, {
+        fallback: tr("删除环境失败"),
+      });
+      await refresh(true);
+      if (mountedRef.current) {
+        setProfileNotice(profile.id, {
+          key: "delete:error",
+          severity: "error",
+          title: "删除环境失败",
+          message,
+        });
+        onNotify?.(message);
+      }
     } finally {
-      setActingId("");
+      endProfileAction(profile.id);
     }
+  };
+
+  const renderProfileStateBadge = (profile, compact = false) => {
+    if (runtimeUnavailable || typeof profile.running !== "boolean") {
+      return (
+        <span className="bp-state" style={NOTICE_STYLES.stateUnknown}>
+          <i aria-hidden="true" style={NOTICE_STYLES.stateUnknownDot} />
+          运行态未确认
+        </span>
+      );
+    }
+    return (
+      <span className={`bp-state ${profile.running ? "running" : "idle"}`}>
+        <i aria-hidden="true" />
+        {profile.running
+          ? compact
+            ? tr("运行中 ({0})", profile.tab_count || 1)
+            : tr("运行中 · {0} 标签", profile.tab_count || 1)
+          : tr("已停止")}
+      </span>
+    );
+  };
+
+  const renderProfileNotices = (profile, notices, compact = false) => {
+    if (!notices.length) return null;
+    return (
+      <div style={compact ? NOTICE_STYLES.noticeStackCompact : NOTICE_STYLES.noticeStack}>
+        {notices.map((notice) => {
+          const severityStyle =
+            NOTICE_STYLES.noticeSeverity[notice.severity] || NOTICE_STYLES.noticeSeverity.warning;
+          const isAlert = notice.severity === "error" || notice.severity === "warning";
+          return (
+            <div
+              key={notice.key || notice.message}
+              role={isAlert ? "alert" : "status"}
+              style={{
+                ...(compact ? NOTICE_STYLES.noticeCompact : NOTICE_STYLES.noticeBase),
+                ...severityStyle,
+              }}
+            >
+              {isAlert ? (
+                <AlertTriangle size={compact ? 13 : 14} aria-hidden="true" style={{ ...NOTICE_STYLES.icon, marginTop: "2px" }} />
+              ) : (
+                <Info size={compact ? 13 : 14} aria-hidden="true" style={{ ...NOTICE_STYLES.icon, marginTop: "2px" }} />
+              )}
+              <div style={NOTICE_STYLES.noticeText}>
+                {notice.title && <strong>{notice.title}：</strong>}
+                <span>{notice.message}</span>
+              </div>
+              {notice.transient && (
+                <button
+                  type="button"
+                  aria-label={tr("关闭")}
+                  title={tr("关闭")}
+                  style={NOTICE_STYLES.noticeDismiss}
+                  onClick={() => setProfileNotice(profile.id, null)}
+                >
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
   };
 
   const renderProxySummary = (profile) => {
@@ -963,9 +1346,16 @@ export function BrowserProfilesPanel({
       <section className="bp-hero">
         <div className="bp-hero-info">
           <div className="bp-hero-badges">
-            <span className={`bp-status-pill ${vmReady ? "online" : "offline"}`}>
-              <i className="bp-dot" aria-hidden="true" />
-              {vmReady ? tr("VM 隔离就绪 · EgressGate 门禁已开启") : tr("隔离环境未启动（可提前编排档案）")}
+            <span
+              className={`bp-status-pill ${panelRuntime.mode === "online" ? "online" : "offline"}`}
+              style={runtimeUnavailable ? NOTICE_STYLES.heroWarningPill : undefined}
+            >
+              <i
+                className="bp-dot"
+                aria-hidden="true"
+                style={runtimeUnavailable ? NOTICE_STYLES.heroWarningDot : undefined}
+              />
+              {panelRuntime.badgeText}
             </span>
             {data?.default_exit?.country_code && (
               <span className="bp-exit-chip">
@@ -980,8 +1370,8 @@ export function BrowserProfilesPanel({
               <strong>{profiles.length}</strong>
               <span>{tr("环境总数")}</span>
             </div>
-            <div className="bp-stat">
-              <strong>{runningCount}</strong>
+            <div className="bp-stat" title={panelRuntime.runningCountKnown ? undefined : "运行态暂不可用，运行数量未确认"}>
+              <strong>{panelRuntime.runningCountLabel}</strong>
               <span>{tr("运行中")}</span>
             </div>
             <div className="bp-stat">
@@ -1005,7 +1395,7 @@ export function BrowserProfilesPanel({
             <button
               type="button"
               className="bp-btn bp-btn-ghost"
-              onClick={() => onOpenSettings("proxy")}
+              onClick={() => onOpenSettings("network")}
             >
               <Globe2 size={15} aria-hidden="true" />
               {tr("代理节点")}
@@ -1096,14 +1486,58 @@ export function BrowserProfilesPanel({
         </div>
       </section>
 
-      {loadError && (
-        <div className="bp-inline-error" role="alert">
-          <AlertTriangle size={15} aria-hidden="true" />
-          <span>{loadError}</span>
+      {panelRuntime.banner && (
+        <div className="bp-inline-error" role="alert" style={NOTICE_STYLES.bannerWarning}>
+          <div style={NOTICE_STYLES.bannerBody}>
+            <AlertTriangle size={15} aria-hidden="true" style={NOTICE_STYLES.icon} />
+            <span>{panelRuntime.banner}</span>
+          </div>
+          <button
+            type="button"
+            className="bp-btn bp-btn-ghost bp-btn-sm"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw size={13} aria-hidden="true" className={loading ? "spin" : undefined} />
+            {tr("重试")}
+          </button>
         </div>
       )}
 
-      {!loading && filteredProfiles.length === 0 ? (
+      {loadError && (
+        <div className="bp-inline-error" role="alert" style={NOTICE_STYLES.bannerRow}>
+          <div style={NOTICE_STYLES.bannerBody}>
+            <AlertTriangle size={15} aria-hidden="true" style={NOTICE_STYLES.icon} />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            className="bp-btn bp-btn-ghost bp-btn-sm"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw size={13} aria-hidden="true" className={loading ? "spin" : undefined} />
+            {tr("重试")}
+          </button>
+        </div>
+      )}
+
+      {!loading && data === null && loadError ? (
+        <div className="bp-empty" role="status">
+          <AlertTriangle size={34} aria-hidden="true" />
+          <h3>{tr("无法读取多环境列表")}</h3>
+          <p>{loadError}</p>
+          <button
+            type="button"
+            className="bp-btn bp-btn-primary"
+            disabled={loading}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            {tr("重试")}
+          </button>
+        </div>
+      ) : !loading && data !== null && filteredProfiles.length === 0 ? (
         <div className="bp-empty">
           <Layers size={34} aria-hidden="true" />
           <h3>{profiles.length === 0 ? tr("还没有浏览器环境档案") : tr("没有匹配筛选条件的环境")}</h3>
@@ -1126,7 +1560,7 @@ export function BrowserProfilesPanel({
             </button>
           )}
         </div>
-      ) : viewMode === "list" ? (
+      ) : data === null ? null : viewMode === "list" ? (
         <div className="bp-table-wrap">
           <table className="bp-table">
             <thead>
@@ -1140,10 +1574,16 @@ export function BrowserProfilesPanel({
             </thead>
             <tbody>
               {filteredProfiles.map((p) => {
-                const isActing = actingId === p.id;
+                const isActing = actingIds.has(p.id);
+                const isConfirmedRunning = !runtimeUnavailable && p.running === true;
                 const fp = p.fingerprint || {};
+                const region = describeProfileEffectiveRegion(p, { runtimeUnavailable });
+                const notices = describeProfileRuntimeNotices(p, {
+                  runtimeUnavailable,
+                  actionNotice: profileNotices[p.id] || null,
+                });
                 return (
-                  <tr key={p.id} className={p.running ? "is-running" : ""}>
+                  <tr key={p.id} className={isConfirmedRunning ? "is-running" : ""}>
                     <td>
                       <div className="bp-row-name">
                         <span className="bp-num">#{p.number}</span>
@@ -1159,20 +1599,26 @@ export function BrowserProfilesPanel({
                           </div>
                         </div>
                       </div>
+                      {renderProfileNotices(p, notices, true)}
                     </td>
-                    <td>
-                      <span className={`bp-state ${p.running ? "running" : "idle"}`}>
-                        <i aria-hidden="true" />
-                        {p.running ? tr("运行中 ({0})", p.tab_count || 1) : tr("已停止")}
-                      </span>
-                    </td>
+                    <td>{renderProfileStateBadge(p, true)}</td>
                     <td>{renderProxySummary(p)}</td>
                     <td>
                       <div className="bp-fp-mini">
-                        <span>{fp.browser_width || 1440}×{fp.browser_height || 900}</span>
-                        <span>{p.auto_timezone ? tr("TZ:自动") : p.timezone || "TZ"}</span>
-                        <span>WebGL:{fp.webgl || "native"}</span>
-                        <span>Canvas:{fp.canvas || "native"}</span>
+                        <span>配置:{fp.browser_width || 1440}×{fp.browser_height || 900}</span>
+                        <span>配置时区:{region.configuredTimezone}</span>
+                        <span>配置语言:{region.configuredLanguage}</span>
+                        <span title={CONFIG_ONLY_FP_TITLE}>配置WebGL:{fp.webgl || "native"}</span>
+                        <span title={CONFIG_ONLY_FP_TITLE}>配置Canvas:{fp.canvas || "native"}</span>
+                      </div>
+                      <div
+                        style={
+                          region.overrideWarning || region.hasMismatch || region.runtimeState === "unknown"
+                            ? NOTICE_STYLES.effectiveLineWarn
+                            : NOTICE_STYLES.effectiveLine
+                        }
+                      >
+                        {region.compactEffectiveLabel}
                       </div>
                     </td>
                     <td>
@@ -1184,9 +1630,9 @@ export function BrowserProfilesPanel({
                           onClick={() => void handleOpen(p)}
                         >
                           <Play size={13} aria-hidden="true" />
-                          {p.running ? tr("切换") : tr("打开")}
+                          {isActing ? tr("处理中…") : isConfirmedRunning ? tr("切换") : tr("打开")}
                         </button>
-                        {p.running && (
+                        {isConfirmedRunning && (
                           <button
                             type="button"
                             className="bp-btn bp-btn-ghost bp-btn-sm"
@@ -1201,6 +1647,7 @@ export function BrowserProfilesPanel({
                           type="button"
                           className="icon-button"
                           title={tr("克隆环境")}
+                          aria-label={tr("克隆环境")}
                           disabled={busy || isActing}
                           onClick={() => void handleClone(p)}
                         >
@@ -1210,6 +1657,7 @@ export function BrowserProfilesPanel({
                           type="button"
                           className="icon-button"
                           title={tr("一键换机")}
+                          aria-label={tr("一键换机")}
                           disabled={busy || isActing}
                           onClick={() => void handleRotate(p)}
                         >
@@ -1219,6 +1667,7 @@ export function BrowserProfilesPanel({
                           type="button"
                           className="icon-button"
                           title={tr("编辑指纹与代理")}
+                          aria-label={tr("编辑指纹与代理")}
                           disabled={busy || isActing}
                           onClick={() => {
                             setModalError("");
@@ -1231,6 +1680,7 @@ export function BrowserProfilesPanel({
                           type="button"
                           className="icon-button bp-danger-icon"
                           title={tr("删除环境")}
+                          aria-label={tr("删除环境")}
                           disabled={busy || isActing}
                           onClick={() => void handleDelete(p)}
                         >
@@ -1247,19 +1697,22 @@ export function BrowserProfilesPanel({
       ) : (
         <div className="bp-grid">
           {filteredProfiles.map((p) => {
-            const isActing = actingId === p.id;
+            const isActing = actingIds.has(p.id);
+            const isConfirmedRunning = !runtimeUnavailable && p.running === true;
             const fp = p.fingerprint || {};
+            const region = describeProfileEffectiveRegion(p, { runtimeUnavailable });
+            const notices = describeProfileRuntimeNotices(p, {
+              runtimeUnavailable,
+              actionNotice: profileNotices[p.id] || null,
+            });
             return (
-              <article key={p.id} className={`bp-card ${p.running ? "is-running" : ""}`}>
+              <article key={p.id} className={`bp-card ${isConfirmedRunning ? "is-running" : ""}`}>
                 <header className="bp-card-head">
                   <div className="bp-card-title">
                     <span className="bp-num">#{p.number}</span>
                     <h3>{p.name}</h3>
                   </div>
-                  <span className={`bp-state ${p.running ? "running" : "idle"}`}>
-                    <i aria-hidden="true" />
-                    {p.running ? tr("运行中 · {0} 标签", p.tab_count || 1) : tr("已停止")}
-                  </span>
+                  {renderProfileStateBadge(p, false)}
                 </header>
 
                 <div className="bp-card-meta">
@@ -1281,16 +1734,33 @@ export function BrowserProfilesPanel({
 
                 <div className="bp-card-fp">
                   <span>
-                    {fp.browser_width || 1440}×{fp.browser_height || 900} @{fp.display_scale || 2}x
+                    配置视口:{fp.browser_width || 1440}×{fp.browser_height || 900} @{fp.display_scale || 2}x
                   </span>
-                  <span>{p.auto_timezone ? tr("时区:自动") : p.timezone || tr("默认时区")}</span>
-                  <span>{p.auto_language ? tr("语言:自动") : p.browser_language || tr("默认语言")}</span>
-                  <span>WebGL:{fp.webgl || "native"}</span>
-                  <span>Canvas:{fp.canvas || "native"}</span>
-                  {fp.audio_description && <span className="bp-fp-audio">{fp.audio_description}</span>}
+                  <span>配置时区:{region.configuredTimezone}</span>
+                  <span>配置语言:{region.configuredLanguage}</span>
+                  {region.configuredLocale && <span>配置区域:{region.configuredLocale}</span>}
+                  <span title={CONFIG_ONLY_FP_TITLE}>配置WebGL:{fp.webgl || "native"}</span>
+                  <span title={CONFIG_ONLY_FP_TITLE}>配置Canvas:{fp.canvas || "native"}</span>
+                  {fp.audio_description && (
+                    <span className="bp-fp-audio" title={CONFIG_ONLY_FP_TITLE}>
+                      配置音频:{fp.audio_description}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  style={
+                    region.overrideWarning || region.hasMismatch || region.runtimeState === "unknown"
+                      ? NOTICE_STYLES.effectiveLineWarn
+                      : NOTICE_STYLES.effectiveLine
+                  }
+                >
+                  {region.effectiveLabel}
                 </div>
 
                 {p.notes && <p className="bp-card-notes">{p.notes}</p>}
+
+                {renderProfileNotices(p, notices, false)}
 
                 <footer className="bp-card-actions">
                   <div className="bp-card-primary">
@@ -1301,9 +1771,9 @@ export function BrowserProfilesPanel({
                       onClick={() => void handleOpen(p)}
                     >
                       <Play size={13} aria-hidden="true" />
-                      {isActing ? tr("处理中…") : p.running ? tr("切入窗口") : tr("打开环境")}
+                      {isActing ? tr("处理中…") : isConfirmedRunning ? tr("切入窗口") : tr("打开环境")}
                     </button>
-                    {p.running && (
+                    {isConfirmedRunning && (
                       <button
                         type="button"
                         className="bp-btn bp-btn-ghost bp-btn-sm"
