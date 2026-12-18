@@ -1,6 +1,6 @@
 import net from "node:net";
-import { join } from "node:path";
-import { access, chmod, lstat, mkdir, open, rm } from "node:fs/promises";
+import { isAbsolute, join, resolve, sep } from "node:path";
+import { access, chmod, lstat, mkdir, open, realpath, rm } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { formatCDPDiagnostic, routeProxy } from "./browser-login.mjs";
 import { OwnershipRegistry } from "./browser-ownership.mjs";
@@ -102,12 +102,20 @@ async function removeAndVerify(path, options) {
 // optional per-node network namespace proxy bridge, and honest CDP region
 // overrides without ever enabling DevTools runtime domain on user pages.
 export class ProfileBrowser {
-  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000 } = {}) {
+  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000, shutdownTimeoutMs = 45000 } = {}) {
     this.ownership = ownership || new OwnershipRegistry();
     this.persistThrottleMs = persistThrottleMs;
+    // Host SIGTERM deadline is 60s (browser-agent); summary must return
+    // inside it even if a queued op hangs with no CDP timeout (wave43).
+    this.shutdownTimeoutMs = Number.isFinite(shutdownTimeoutMs) && shutdownTimeoutMs > 0 ? shutdownTimeoutMs : 45000;
     this.cdp = cdp;
     this.cookies = cookies;
-    this.downloadBase = downloadBase;
+    // Normalize once: trailing "/"/"/." made lstat/open follow a
+    // symlinked base the leaf check meant to reject, ".." made the
+    // checked directory differ from the join()ed download path, and a
+    // relative base is resolved by Chromium against its own cwd, not
+    // the agent's. Non-absolute fails closed to no base -> deny.
+    this.downloadBase = typeof downloadBase === "string" && isAbsolute(downloadBase) ? resolve(downloadBase) : "";
     this.commandTimeout = commandTimeout;
     this.navigateTimeout = navigateTimeout;
     this.navigateWait = navigateWait;
@@ -117,6 +125,11 @@ export class ProfileBrowser {
     this.queues = new Map();
     this.applyChains = new Map();
     this.cookieSaveErrors = new Map();
+    // Monotonic save-error sequence: shutdown baseline compared error
+    // strings, but the message is fixed text, so a drain-time re-failure
+    // with the same string read as the pre-existing record (wave43).
+    this.cookieSaveErrorSeq = new Map();
+    this.cookieSaveErrorCounter = 0;
     this.orphanContexts = new Set();
     this.cookieSaveErrorCodes = new Map();
     this.queuePending = new Map();
@@ -146,6 +159,10 @@ export class ProfileBrowser {
     // the user was told it failed forks host/guest state.
     const guarded = () => {
       if (stale?.()) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+      // After the shutdown deadline summary is final: queued-but-not-
+      // started work must not persist/close after it (wave43). Work
+      // already running cannot be cancelled; caller exits on summary.
+      if (this.shutdownDeadlineExceeded) { const e = new Error("浏览器退出超时，操作已放弃"); e.code = "shutdown_deadline"; throw e; }
       return operation();
     };
     const run = previous.then(guarded, guarded);
@@ -261,6 +278,39 @@ export class ProfileBrowser {
     return "";
   }
 
+  // Every existing component of downloadBase must be a real directory:
+  // checking only the last component let a symlinked ancestor route
+  // downloads (and remove's recursive delete) into the link target
+  // while reporting isolation (wave43). Missing components stop the
+  // walk: nothing below them can exist yet, mkdir creates them 0700.
+  async assertDownloadBaseAncestors() {
+    const parts = this.downloadBase.split(sep).filter(Boolean);
+    let current = sep;
+    for (const part of parts) {
+      current = join(current, part);
+      let stat;
+      try { stat = await lstat(current); }
+      catch (error) { if (error?.code === "ENOENT") return; throw error; }
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new Error("profile download base ancestor is not a real directory");
+      }
+    }
+  }
+
+  // closeLocked also throws after a confirmed close when cookie save
+  // failed (entry already gone): reporting "close also failed, window
+  // may still download" then is false and swallows the save loss.
+  denyCloseError(id, closeError) {
+    if (!this.profiles.has(id)) {
+      const closed = new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口；且 Cookie 保存失败，登录状态可能未保留，请重试");
+      if (closeError?.code) closed.code = closeError.code;
+      return closed;
+    }
+    const retained = new Error("浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试");
+    retained.code = "downloads_deny_failed";
+    return retained;
+  }
+
   // Verify (or re-verify on reuse) download isolation for a context.
   // Both the base and the leaf must be real directories: a symlinked
   // base routes every profile's downloads into the link target while
@@ -286,6 +336,9 @@ export class ProfileBrowser {
     if (this.downloadBase) {
       const profileDownloads = join(this.downloadBase, "profile-" + id);
       try {
+        // Before mkdir: creating directories inside a link target is
+        // already the escape, even if we deny afterwards.
+        await this.assertDownloadBaseAncestors();
         await mkdir(this.downloadBase, { recursive: true, mode: 0o700 });
         const baseStat = await lstat(this.downloadBase);
         if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
@@ -301,6 +354,11 @@ export class ProfileBrowser {
           throw new Error("profile download path is not a real directory");
         }
         await chmod(profileDownloads, 0o700);
+        // Race backstop: a component swapped after the walk must not
+        // resolve elsewhere at allow time.
+        if (await realpath(this.downloadBase) !== this.downloadBase || await realpath(profileDownloads) !== profileDownloads) {
+          throw new Error("profile download path resolves through a symlink");
+        }
         requireVoid(await this.cdp(
           "Browser.setDownloadBehavior",
           { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
@@ -573,9 +631,7 @@ export class ProfileBrowser {
           // the window leaves it downloadable into the link target.
           // Close it (persisting cookies) before reporting failure.
           try { await this.closeLocked(id); }
-          catch (closeError) {
-            throw new Error("浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试");
-          }
+          catch (closeError) { throw this.denyCloseError(id, closeError); }
           throw new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试");
         }
         existing.downloadsIsolated = false; existing.downloadsDenied = true;
@@ -736,8 +792,13 @@ export class ProfileBrowser {
         // Leaf/base can be swapped during the long activate/replay/
         // navigate window after the first verify; re-verify so the
         // returned isolation state is true at handoff, not at check time.
+        // Deny-first like the first re-verify: FS checks with the old
+        // allowAndName live let a download escape through a swapped
+        // leaf before deny lands; pre-clear so concurrent list() does
+        // not claim isolation during the verify either (wave43).
+        existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "";
         try {
-          const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
+          const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId, { denyFirst: true });
           existing.downloadsIsolated = downloads.downloadsIsolated;
           existing.downloadsDenied = downloads.downloadsDenied;
           existing.downloadsReason = downloads.downloadsReason || "";
@@ -761,8 +822,8 @@ export class ProfileBrowser {
           cookie_count: existing.cookieCount || 0,
           cookie_save_error: existing.cookieSaveError || "",
           cookie_save_error_code: existing.cookieSaveErrorCode || "",
-          session_override_error: this.sessionOverrideError(existing),
-          navigation_error: this.navigationError(existing),
+          session_override_error: this.sessionOverrideError(existing, new Set(liveTracked)),
+          navigation_error: this.navigationError(existing, new Set(liveTracked)),
           dropped_partitioned_cookies: existing.droppedPartitionedCookies || 0,
           downloads_isolated: existing.downloadsIsolated,
           downloads_denied: Boolean(existing.downloadsDenied),
@@ -782,7 +843,7 @@ export class ProfileBrowser {
           // can still download through the swapped path.
           existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "deny_failed";
           try { await this.closeLocked(id); }
-          catch { throw new Error("浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试"); }
+          catch (closeError) { throw this.denyCloseError(id, closeError); }
           throw new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试");
         }
         if (error?.code === "browser_stale") {
@@ -838,7 +899,7 @@ export class ProfileBrowser {
           // If closeLocked below retains the entry, a retry must already
           // be armed or login state freezes unpersisted; a successful
           // close clears the timer via persistGeneration (wave40).
-          this.schedulePersistRetry(existing, existing.persistGeneration || 0, this.persistThrottleMs);
+          this.schedulePersistRetry(existing, existing.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
         });
         await this.closeLocked(id, { persistCookies: false });
        }
@@ -921,6 +982,7 @@ export class ProfileBrowser {
         entry.cookieSaveError = rebuildSaveError;
         entry.cookieSaveErrorCode = rebuildSaveErrorCode;
         this.cookieSaveErrors.set(id, entry.cookieSaveError);
+        this.cookieSaveErrorSeq.set(id, ++this.cookieSaveErrorCounter);
         if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(id, entry.cookieSaveErrorCode);
       }
 
@@ -977,10 +1039,20 @@ export class ProfileBrowser {
       // navigate must not return downloads_isolated=true. A deny failure
       // throws into the rollback below, which closes the window.
       {
-        const downloads = await this.ensureDownloadIsolation(id, browserContextId);
-        entry.downloadsIsolated = downloads.downloadsIsolated;
-        entry.downloadsDenied = downloads.downloadsDenied;
-        entry.downloadsReason = downloads.downloadsReason || "";
+        // Deny-first + pre-clear like reuse: if deny and the rollback
+        // close both fail, the retained entry must not claim isolation
+        // while its allowAndName points at a swapped leaf (wave43).
+        entry.downloadsIsolated = false; entry.downloadsDenied = false; entry.downloadsReason = "";
+        try {
+          const downloads = await this.ensureDownloadIsolation(id, browserContextId, { denyFirst: true });
+          entry.downloadsIsolated = downloads.downloadsIsolated;
+          entry.downloadsDenied = downloads.downloadsDenied;
+          entry.downloadsReason = downloads.downloadsReason || "";
+        } catch (error) {
+          entry.downloadsReason = "deny_failed";
+          if (!error.code) error.code = "downloads_deny_failed";
+          throw error;
+        }
       }
       // Same handoff re-checks as reuse (wave41): stale flip or tab
       // close during the final verify must not land success / clear the
@@ -995,7 +1067,7 @@ export class ProfileBrowser {
 
       // Only a successful open supersedes the prior save warning; a
       // failed reopen must not erase it.
-      if (!rebuildSaveError) { this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); }
+      if (!rebuildSaveError) { this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); this.cookieSaveErrorSeq.delete(id); }
       return {
         id,
         running: true,
@@ -1005,8 +1077,8 @@ export class ProfileBrowser {
         cookie_count: entry.cookieCount,
         cookie_save_error: entry.cookieSaveError || "",
         cookie_save_error_code: entry.cookieSaveErrorCode || "",
-        session_override_error: this.sessionOverrideError(entry),
-        navigation_error: this.navigationError(entry),
+        session_override_error: this.sessionOverrideError(entry, new Set(liveTracked)),
+        navigation_error: this.navigationError(entry, new Set(liveTracked)),
         dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
         downloads_isolated: entry.downloadsIsolated,
         downloads_denied: entry.downloadsDenied,
@@ -1019,15 +1091,28 @@ export class ProfileBrowser {
         // login state and race that cleanup (wave41).
         throw error;
       }
+      // All tracked tabs already tombstoned (user closed during final
+      // verify, deny also failed): queued targetClosed persists
+      // cookies; persist:false rollback would discard login state.
+      const freshEntry = this.profiles.get(id);
+      if (freshEntry && freshEntry.targets.size && [...freshEntry.targets].every((t) => this.destroyedIds.has(t))) {
+        const closed = new Error("浏览器档案窗口已关闭，请重试");
+        closed.code = "window_closed_during_open";
+        throw closed;
+      }
       console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
       if (this.profiles.has(id)) {
         const cleaned = await this.closeLocked(id, { persistCookies: false }).then(() => true, () => false);
-        if (!cleaned) throw new Error("浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试");
+        if (!cleaned) {
+          const retained = new Error("浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试");
+          if (error?.code) retained.code = error.code;
+          throw retained;
+        }
       } else {
         // Only dispose a context we claimed: a duplicate id belongs to
         // another owner and disposing it would kill the victim.
         if (contextToken && browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
-          await this.cdp("Target.disposeBrowserContext", { browserContextId }).then(
+          await this.cdp("Target.disposeBrowserContext", { browserContextId }, undefined, this.commandTimeout).then(
             (result) => { requireVoid(result, "Target.disposeBrowserContext"); this.ownership.release(contextToken); },
             () => { this.addOrphanContext(browserContextId); });
         }
@@ -1124,7 +1209,7 @@ export class ProfileBrowser {
       // Explicit mutation already landed in the live context; without a
       // retry the jar stays frozen (deleted cookies resurrect / new
       // logins lost on crash) until some unrelated tab close (wave40).
-      this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
+      this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
       throw error;
     }
   }
@@ -1146,8 +1231,12 @@ export class ProfileBrowser {
       entry.cookieCount = serialized.length;
       entry.cookieSaveError = "";
       entry.cookieSaveErrorCode = "";
+      // Success ends the episode: a pending timer kept as insurance
+      // must not carry the old attempt budget into the next failure.
+      entry.persistRetryAttempt = 0;
       this.cookieSaveErrors.delete(entry.id);
       this.cookieSaveErrorCodes.delete(entry.id);
+      this.cookieSaveErrorSeq.delete(entry.id);
     } catch (error) {
       entry.cookieSaveError = error?.code === "ENOSPC" || error?.code === "EDQUOT"
         ? "Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留"
@@ -1156,24 +1245,33 @@ export class ProfileBrowser {
       if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(entry.id, entry.cookieSaveErrorCode); else this.cookieSaveErrorCodes.delete(entry.id);
       this.cookieSaveErrors.delete(entry.id);
       this.cookieSaveErrors.set(entry.id, entry.cookieSaveError);
+      this.cookieSaveErrorSeq.set(entry.id, ++this.cookieSaveErrorCounter);
       // Bounded: error-only records for profiles never reopened would
       // otherwise grow list() without limit. Keep the most recent 128.
       while (this.cookieSaveErrors.size > 128) {
         const evicted = this.cookieSaveErrors.keys().next().value;
         this.cookieSaveErrors.delete(evicted);
         this.cookieSaveErrorCodes.delete(evicted);
+        this.cookieSaveErrorSeq.delete(evicted);
       }
       console.error(`Profile cookie save failed: ${formatCDPDiagnostic(error)}`);
       throw error;
     }
   }
 
-  schedulePersistRetry(entry, generation, delay, attempt = 0) {
+  schedulePersistRetry(entry, generation, delay, attempt = 0, { reset = false } = {}) {
     // Shutdown is terminal: a retry armed by a failed shutdown close
     // would fire after shutdown returns and race Browser.close/exit,
     // persisting after the summary is final (wave39).
     if (this.shuttingDown) return;
-    if (entry.persistTimer) return;
+    // A new failure event (explicit mutation / close / rebuild) must
+    // not inherit the old chain's remaining budget: attempt lived only
+    // in the timer closure, so a mutation landing in the last pending
+    // window got one retry then capped forever (wave43). Reset the
+    // counter on the entry, keep the pending fire time (backoff and
+    // trailing-throttle semantics unchanged).
+    if (entry.persistTimer) { if (reset) entry.persistRetryAttempt = 0; return; }
+    entry.persistRetryAttempt = attempt;
     // Bounded retries with backoff: a persistent failure (ENOSPC, malformed
     // getCookies) previously retried every throttle interval forever,
     // hammering a full disk and the profile queue. The save error stays
@@ -1192,8 +1290,9 @@ export class ProfileBrowser {
           // Keep lastPersistAt at the failed attempt: clearing it let the
           // next tab close persist immediately, defeating throttle/backoff
           // and hammering a full disk on every close.
-          const backoff = Math.min(30000, this.persistThrottleMs * 2 ** attempt);
-          this.schedulePersistRetry(entry, generation, backoff, attempt + 1);
+          const effective = entry.persistRetryAttempt ?? attempt;
+          const backoff = Math.min(30000, this.persistThrottleMs * 2 ** effective);
+          this.schedulePersistRetry(entry, generation, backoff, effective + 1);
         });
       }, { force: true }).catch(() => {});
     }, delay);
@@ -1301,7 +1400,7 @@ export class ProfileBrowser {
     if (foreignBlocker) {
       // Entry retained with a save error and no pending timer: schedule
       // the bounded retry instead of freezing login state (wave35).
-      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
+      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
       throw new Error(
         "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
@@ -1359,7 +1458,7 @@ export class ProfileBrowser {
       }
     }
     if (!confirmedClosed) {
-      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
+      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
       throw new Error(
         "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
@@ -1431,7 +1530,10 @@ export class ProfileBrowser {
       // the jar after the user was told it failed.
       this.throwIfStale(stale);
       await this.wipeCookieFile(id);
-      this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
+      // Stale flipping during the wipe must not land success (wave41
+      // handoff rule); retry is idempotent.
+      this.throwIfStale(stale);
+      this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); this.cookieSaveErrorSeq.delete(id);
     }, { stale });
   }
 
@@ -1446,6 +1548,10 @@ export class ProfileBrowser {
       // "nothing to delete" instead of re-resolving the path later.
       let baseHandle = null;
       if (this.downloadBase) {
+        // Ancestor symlink: fd pin would pin the victim inode and the
+        // recursive delete would follow it. Reject before any wipe.
+        try { await this.assertDownloadBaseAncestors(); }
+        catch { throw new Error("下载目录不安全，已拒绝删除"); }
         try {
           baseHandle = await open(this.downloadBase, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | (fsConstants.O_NOFOLLOW || 0));
         } catch (e) {
@@ -1458,7 +1564,10 @@ export class ProfileBrowser {
         await this.closeLocked(id, { persistCookies: false });
         this.throwIfStale(stale);
         await this.wipeCookieFile(id);
-        this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id);
+        // Second destructive segment (downloads) gets its own gate:
+        // stale flipping during the wipe must not start it (wave43).
+        this.throwIfStale(stale);
+        this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); this.cookieSaveErrorSeq.delete(id);
         if (baseHandle) {
           // /proc/self/fd pins the validated inode; leaf/nested symlinks
           // are unlinked, not followed, by rm. Fall back to a dev/ino
@@ -1477,6 +1586,7 @@ export class ProfileBrowser {
             await removeAndVerify(join(this.downloadBase, leaf), { recursive: true, force: true });
           }
         }
+        this.throwIfStale(stale);
       } finally {
         await baseHandle?.close().catch(() => {});
       }
@@ -1534,19 +1644,41 @@ export class ProfileBrowser {
     // that never entered the snapshot (created and closed by queued
     // work): without it their lost login state summary as clean and
     // the caller exits zero (wave42).
-    const saveErrorBaseline = new Map(this.cookieSaveErrors);
+    const saveErrorBaseline = new Map(this.cookieSaveErrorSeq);
+    // Overall deadline (wave43): batch close, queue drain and orphan
+    // retry each waited unbounded, so one hung op (save/load/activate
+    // with no timeout, or late work arriving forever) meant summary
+    // never returned and the host kill lost every profile's report.
+    // On expiry, queued-not-started work is abandoned via the enqueue
+    // guard; running work cannot be cancelled, caller exits on summary.
+    const deadlineAt = Date.now() + this.shutdownTimeoutMs;
+    let timedOut = false;
+    const waitBounded = async (promise) => {
+      const remaining = deadlineAt - Date.now();
+      if (remaining <= 0) { timedOut = true; return null; }
+      let timer;
+      const result = await Promise.race([
+        promise,
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), remaining); }),
+      ]);
+      clearTimeout(timer);
+      if (result === null) timedOut = true;
+      return result;
+    };
     for (;;) {
       const ids = [...this.profiles.keys()].filter((id) => !attempted.has(id));
       if (ids.length) {
         for (const id of ids) attempted.add(id);
-        const results = await Promise.allSettled(
+        const results = await waitBounded(Promise.allSettled(
           ids.map((id) => this.enqueue(id, () => this.closeLocked(id, { persistCookies: true }), { force: true })),
-        );
+        ));
+        if (timedOut) break;
         ids.forEach((id, index) => resultsById.set(id, results[index]));
         continue;
       }
       if (this.queues.size) {
-        await Promise.allSettled([...this.queues.values()]);
+        await waitBounded(Promise.allSettled([...this.queues.values()]));
+        if (timedOut) break;
         continue;
       }
       break;
@@ -1558,12 +1690,15 @@ export class ProfileBrowser {
     // with queues still pending under staggered late arrivals (wave39).
     // Self-perpetuating sources are already cut off (persist retries
     // do not arm during shutdown), so this drains external work only.
-    for (;;) {
-      await this.retryOrphanContexts();
-      if (!this.queues.size) break;
-      while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
-      if (!this.orphanContexts.size) break;
+    if (!timedOut) {
+      for (;;) {
+        await waitBounded(this.retryOrphanContexts());
+        if (timedOut || !this.queues.size) break;
+        while (this.queues.size && !timedOut) await waitBounded(Promise.allSettled([...this.queues.values()]));
+        if (timedOut || !this.orphanContexts.size) break;
+      }
     }
+    if (timedOut) this.shutdownDeadlineExceeded = true;
     // Report a summary instead of swallowing failures into an
     // id-less log line: the caller (SIGTERM handler) can log which
     // profiles lost login state and exit non-zero. Still never throws,
@@ -1587,8 +1722,18 @@ export class ProfileBrowser {
       }
     }
     for (const [id, error] of this.cookieSaveErrors) {
-      if (!resultsById.has(id) && saveErrorBaseline.get(id) !== error) {
+      if (!resultsById.has(id) && saveErrorBaseline.get(id) !== this.cookieSaveErrorSeq.get(id)) {
         failures.push({ id, error });
+      }
+    }
+    if (timedOut) {
+      const stuck = new Set([...this.profiles.keys(), ...this.queues.keys(), ...attempted]);
+      for (const id of stuck) {
+        if (this.profiles.has(id) || this.queues.has(id)) {
+          if (!failures.some((f) => f.id === id)) {
+            failures.push({ id, error: "shutdown timed out before profile close/persist completed" });
+          }
+        }
       }
     }
     for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });

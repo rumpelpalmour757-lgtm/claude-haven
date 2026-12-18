@@ -2727,18 +2727,18 @@ test("wave41: stale flipping during final isolation re-verify must not land succ
     };
     const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
     const activate = async (t) => `sid-${t.targetId}`;
-    // Fresh open: deny #1 initial ensure, #2 final re-verify (wave40).
-    flipAt = 2;
+    // Fresh open: deny #1 initial ensure, #2 final deny-first, #3 final ensure (wave43).
+    flipAt = 3;
     await assert.rejects(
       browser.open({ id: PROFILE_A, startup_urls: [] }, activate, { stale: () => stale }),
       (e) => e.code === "browser_stale",
       "stale fresh open landed success after host timeout",
     );
     assert.equal(browser.profiles.has(PROFILE_A), false, "stale fresh open retained window");
-    // Reuse: denyFirst + first ensure + final re-verify = 3 denies.
+    // Reuse: first denyFirst+ensure, final denyFirst+ensure = 4 denies.
     stale = false; flipAt = 0;
     const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, activate);
-    denyCount = 0; flipAt = 3;
+    denyCount = 0; flipAt = 4;
     await assert.rejects(
       browser.open({ id: PROFILE_A, startup_urls: [] }, activate, { stale: () => stale }),
       (e) => e.code === "browser_stale",
@@ -2766,7 +2766,7 @@ test("wave41: tab closed during final re-verify is not reported running with dea
     browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
     const activate = async (t) => `sid-${t.targetId}`;
     // Fresh open: user closes the only tab during final re-verify.
-    killAt = 2;
+    killAt = 3;
     await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate), /窗口已关闭|请重试/);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(browser.profiles.has(PROFILE_A), false, "queued destroy notice did not clean up fresh entry");
@@ -2776,7 +2776,7 @@ test("wave41: tab closed during final re-verify is not reported running with dea
     const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, activate);
     const entry = browser.profiles.get(PROFILE_A);
     contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
-    denyCount = 0; killAt = 3;
+    denyCount = 0; killAt = 4;
     await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate), /窗口已关闭|请重试/);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(browser.profiles.has(PROFILE_A), false, "queued destroy notice did not close profile");
@@ -2822,5 +2822,175 @@ test("wave42: shutdown summary reports save failure of profile created and close
     assert.equal(browser.profiles.has(PROFILE_A), false);
     assert.equal(summary.closed.includes(PROFILE_A), false, `save-failed drain profile reported closed: ${JSON.stringify(summary)}`);
     assert.ok(summary.failures.some((f) => f.id === PROFILE_A), `failures missing drain profile: ${JSON.stringify(summary)}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave43: shutdown summary returns by deadline despite hung queue", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave43-shutdown-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, shutdownTimeoutMs: 100 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    await browser.open({ id: PROFILE_B, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    void browser.enqueue(PROFILE_A, () => gate, { force: true });
+    const summary = await Promise.race([
+      browser.shutdown(),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("summary never returned")), 1500)),
+    ]);
+    assert.equal(browser.profiles.has(PROFILE_B), false, "idle profile B not closed");
+    assert.ok(summary.failures.some((f) => f.id === PROFILE_A && /timed out|超时/.test(f.error)), JSON.stringify(summary));
+    assert.equal(summary.closed.includes(PROFILE_A), false);
+    const savesAtReturn = calls.filter((c) => c.method === "Storage.getCookies").length;
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(calls.filter((c) => c.method === "Storage.getCookies").length, savesAtReturn, "queued close persisted after deadline summary");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave43: explicit mutation failure resets persist retry budget", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave43-retry-"));
+  try {
+    let saves = 0, fail = true;
+    const cookies = { directory: dir, load: async () => [], save: async () => { saves++; if (fail) throw new Error("no space"); } };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookies, { navigateWait: 5, persistThrottleMs: 20 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    browser.schedulePersistRetry(entry, entry.persistGeneration || 0, 40, 4);
+    saves = 0;
+    await assert.rejects(browser.enqueue(PROFILE_A, () => browser.persistCookiesLocked(PROFILE_A)));
+    await new Promise((r) => setTimeout(r, 90));
+    fail = false;
+    await new Promise((r) => setTimeout(r, 250));
+    assert.ok(saves >= 3, `explicit mutation never retried after recovery, saves=${saves}`);
+    assert.equal(entry.cookieSaveError || "", "");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave43: ancestor symlink / unnormalized / relative downloadBase fail closed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave43-dl-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    const shared = join(dir, "shared"); mkdirSync(shared);
+    symlinkSync(shared, join(dir, "link"));
+    const { cdp, calls } = createMockCDP();
+    const activate = async (t) => `sid-${t.targetId}`;
+    const b1 = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "link", "downloads"), navigateWait: 5 });
+    const opened = await b1.open({ id: PROFILE_A, startup_urls: [] }, activate);
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    assert.equal(existsSync(join(shared, "downloads")), false, "leaf created through ancestor symlink");
+    mkdirSync(join(shared, "downloads", "profile-" + PROFILE_A), { recursive: true });
+    writeFileSync(join(shared, "downloads", "profile-" + PROFILE_A, "keep.txt"), "keep");
+    await cookieStore.save(PROFILE_A, [{ name: "sid", value: "v", domain: "a.example" }]);
+    await assert.rejects(() => b1.remove(PROFILE_A));
+    assert.equal(existsSync(join(shared, "downloads", "profile-" + PROFILE_A, "keep.txt")), true, "remove deleted through ancestor symlink");
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), true, "remove wiped cookies before rejecting unsafe base");
+    for (const suffix of ["/", "/."]) {
+      const b2 = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "link") + suffix, navigateWait: 5 });
+      const o = await b2.open({ id: PROFILE_B, startup_urls: [] }, activate);
+      assert.equal(o.downloads_denied, true, `suffix ${suffix} bypassed symlink check`);
+      await b2.close(PROFILE_B);
+    }
+    const b3 = new ProfileBrowser(cdp, cookieStore, { downloadBase: "rel-dl", navigateWait: 5 });
+    const o3 = await b3.open({ id: PROFILE_B, startup_urls: [] }, activate);
+    assert.equal(o3.downloads_denied, true);
+    assert.equal(calls.some((c) => c.params?.downloadPath && !c.params.downloadPath.startsWith("/")), false);
+    await b3.close(PROFILE_B);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave43: fresh final deny failure retained window reports honestly; final verify denies first", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave43-deny-"));
+  try {
+    const base = join(dir, "downloads"); const shared = join(dir, "shared"); mkdirSync(shared);
+    const leaf = join(base, "profile-" + PROFILE_A);
+    const { cdp, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: base, navigateWait: 5 });
+    // Swap during activate, deny succeeds: deny-first + ensure deny = 2 denies.
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => {
+      rmSync(leaf, { recursive: true, force: true }); symlinkSync(shared, leaf);
+      return `sid-${t.targetId}`;
+    });
+    assert.equal(opened.downloads_denied, true);
+    const denies = calls.filter((c) => c.method === "Browser.setDownloadBehavior" && c.params.behavior === "deny").length;
+    assert.equal(denies, 2, `final re-verify not deny-first, denies=${denies}`);
+    await browser.close(PROFILE_A);
+    // Swap during activate, deny + rollback close both fail: retained
+    // window must not claim isolation.
+    rmSync(leaf, { force: true });
+    faults.denyDownloads = true; faults.dispose = true; faults.closeTarget = true;
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => {
+        rmSync(leaf, { recursive: true, force: true }); symlinkSync(shared, leaf);
+        return `sid-${t.targetId}`;
+      }),
+      (e) => /已保留档案/.test(e.message) && e.code === "downloads_deny_failed",
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    const listed = browser.list().find((i) => i.id === PROFILE_A);
+    assert.equal(listed.downloads_isolated, false, "retained downloadable window claims isolation");
+    assert.equal(listed.downloads_denied, false);
+    assert.equal(listed.downloads_reason, "deny_failed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave43: reuse deny failure with window closed but save failed reports closed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave43-deny2-"));
+  try {
+    const base = join(dir, "downloads"); const shared = join(dir, "shared"); mkdirSync(shared);
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: base, navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const leaf = join(base, "profile-" + PROFILE_A);
+    rmSync(leaf, { recursive: true, force: true }); symlinkSync(shared, leaf);
+    faults.denyDownloads = true; faults.malformedGetCookies = true;
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`),
+      (e) => /已关闭窗口/.test(e.message) && /Cookie 保存失败/.test(e.message),
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave43: remove stale flipping during wipe must not delete downloads or land success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave43-stale-"));
+  try {
+    const base = join(dir, "downloads");
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: base, navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    writeFileSync(join(base, "profile-" + PROFILE_A, "keep.txt"), "keep");
+    let stale = false;
+    const origWipe = browser.wipeCookieFile.bind(browser);
+    browser.wipeCookieFile = async (id) => { await origWipe(id); stale = true; };
+    await assert.rejects(browser.remove(PROFILE_A, { stale: () => stale }), (e) => e.code === "browser_stale");
+    assert.equal(existsSync(join(base, "profile-" + PROFILE_A, "keep.txt")), true, "downloads deleted after stale flip during wipe");
+    browser.wipeCookieFile = origWipe;
+    await browser.remove(PROFILE_A);
+    assert.equal(existsSync(join(base, "profile-" + PROFILE_A)), false);
+    // Rotate: stale flipping during wipe must not land success either.
+    await browser.open({ id: PROFILE_B, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    stale = false;
+    browser.wipeCookieFile = async (id) => { await origWipe(id); stale = true; };
+    await assert.rejects(browser.rotate(PROFILE_B, { stale: () => stale }), (e) => e.code === "browser_stale");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave43: open rollback dispose carries command timeout", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave43-dispose-"));
+  try {
+    const { cdp } = createMockCDP();
+    const seen = [];
+    const wrapped = async (m, p, s, timeout) => { seen.push({ m, timeout }); return cdp(m, p, s, timeout); };
+    const cookies = { directory: dir, load: async () => { throw new Error("load failed"); }, save: async () => {} };
+    const browser = new ProfileBrowser(wrapped, cookies, { navigateWait: 5, commandTimeout: 4321 });
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`));
+    const dispose = seen.find((c) => c.m === "Target.disposeBrowserContext");
+    assert.ok(dispose, "rollback dispose not called");
+    assert.equal(dispose.timeout, 4321, "rollback dispose has no CDP timeout");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
