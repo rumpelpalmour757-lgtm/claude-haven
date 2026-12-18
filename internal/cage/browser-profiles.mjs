@@ -155,6 +155,11 @@ export class ProfileBrowser {
     // tracking tables (no second destroy notice will ever clean it).
     // CDP target ids are not reused, so this cannot false-positive.
     this.destroyedIds = new Map();
+    // Tabs adopted via an opener are user popups, never a startup
+    // createTarget reply: a faulty reply naming one bypassed the
+    // duplicate check and navigated the startup URL into the popup
+    // (wave48). Bounded like destroyedIds.
+    this.popupTargetIds = new Set();
     this.shuttingDown = false;
   }
 
@@ -268,6 +273,10 @@ export class ProfileBrowser {
       return raw;
     }
     if (raw.targetId) {
+      if (raw.openerId && !this.targets.has(raw.targetId)) {
+        this.popupTargetIds.add(raw.targetId);
+        while (this.popupTargetIds.size > 512) this.popupTargetIds.delete(this.popupTargetIds.keys().next().value);
+      }
       this.targets.set(raw.targetId, entry);
       entry.targets.add(raw.targetId);
     }
@@ -1079,7 +1088,7 @@ export class ProfileBrowser {
         );
         const targetId = requireId(createdTarget?.targetId, "Target.createTarget");
         const existingOwner = this.targets.get(targetId);
-        if ((existingOwner && (existingOwner !== entry || knownBeforeCreate.has(targetId))) || this.destroyedIds.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
+        if ((existingOwner && (existingOwner !== entry || knownBeforeCreate.has(targetId))) || this.destroyedIds.has(targetId) || this.popupTargetIds.has(targetId)) throw new Error("Target.createTarget returned duplicate id");
         this.ownership.claim(targetId, "profile:" + id);
         this.ownership.claim(targetId, "profile:" + id);
         entry.targets.add(targetId);
@@ -1845,11 +1854,21 @@ export class ProfileBrowser {
     // Self-perpetuating sources are already cut off (persist retries
     // do not arm during shutdown), so this drains external work only.
     if (!timedOut) {
+      // Orphans added during a force flight (late close whose queue
+      // already drained) were lost: the break only checked queues,
+      // so they got zero shutdown dispose attempts (wave48). Loop
+      // until a flight ends with no orphan that was not in it.
+      let attemptedOrphans = new Set();
       for (;;) {
+        const flightOrphans = new Set(this.orphanContexts);
         await waitBounded(this.retryOrphanContexts({ force: true }));
-        if (timedOut || !this.queues.size) break;
+        if (timedOut) break;
+        const freshOrphans = [...this.orphanContexts].some((ctx) => !flightOrphans.has(ctx) && !attemptedOrphans.has(ctx));
+        attemptedOrphans = flightOrphans;
+        if (!this.queues.size && !freshOrphans) break;
         while (this.queues.size && !timedOut) await waitBounded(Promise.allSettled([...this.queues.values()]));
-        if (timedOut || !this.orphanContexts.size) break;
+        if (timedOut) break;
+        if (!this.orphanContexts.size && !this.queues.size) break;
       }
     }
     this.shutdownSummaryFinal = true;

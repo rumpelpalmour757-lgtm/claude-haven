@@ -688,3 +688,76 @@ test("wave46: login shutdown is idempotent, second call keeps failure summary", 
   const second = await browser.shutdown();
   assert.deepEqual(second.failures, first.failures, "second login shutdown washed failures clean");
 });
+
+test("wave48: login shutdown waits in-flight open, open does not succeed after shutdown begins", async () => {
+  const account = "a".repeat(24);
+  let releaseContext;
+  const gate = new Promise((resolve) => { releaseContext = resolve; });
+  const disposed = [];
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") { await gate; return { browserContextId: "ctx-inflight" }; }
+    if (method === "Target.createTarget") return { targetId: "tab-inflight" };
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  const opening = browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+  const openingRejected = assert.rejects(opening, /未能打开/);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  let shutdownSettled = false;
+  const shutting = browser.shutdown().then((summary) => { shutdownSettled = true; return summary; });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(shutdownSettled, false, "shutdown returned clean while open still in flight");
+  releaseContext();
+  await openingRejected;
+  const summary = await shutting;
+  assert.equal(browser.logins.size, 0);
+  assert.deepEqual(disposed, ["ctx-inflight"], "aborted open context not disposed");
+  assert.equal(summary.failures.length, 0, JSON.stringify(summary));
+});
+
+test("wave48: login navigate errorText is not reported as open success", async () => {
+  const account = "b".repeat(24);
+  const disposed = [];
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-naverr" };
+    if (method === "Target.createTarget") return { targetId: "tab-naverr" };
+    if (method === "Page.navigate") return { frameId: "f1", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account }), /未能打开/);
+  assert.equal(browser.logins.size, 0, "login entry retained after navigate errorText");
+  assert.deepEqual(disposed, ["ctx-naverr"]);
+});
+
+test("wave48: login orphan cap drop is counted and reported in shutdown summary", async () => {
+  const account = "c".repeat(24);
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-dropped" };
+    if (method === "Target.disposeBrowserContext") throw new Error("dispose failed (simulated)");
+    return {};
+  }, { load: async () => { throw new Error("load failed (simulated)"); }, save: async () => {} });
+  for (let i = 0; i < 64; i++) browser.orphanProfiles.set("ctx-cap-" + i, { browserContextId: "ctx-cap-" + i, contextToken: null, proxy: null });
+  await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account, route: account }), /未能打开/);
+  assert.equal(browser.droppedOrphans, 1, "cap-dropped login orphan not counted");
+  const summary = await browser.shutdown();
+  assert.ok(summary.failures.some((f) => /dropped/.test(f.error)), "dropped orphan washed clean in summary: " + JSON.stringify(summary.failures.slice(-2)));
+});
+
+test("wave48: login open retries retained orphan contexts", async () => {
+  const account = "d".repeat(24);
+  const disposed = [];
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-new" };
+    if (method === "Target.createTarget") return { targetId: "tab-new" };
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
+    if (method === "Storage.getCookies") return { cookies: [] };
+    return {};
+  }, { load: async () => [], save: async () => {} });
+  browser.orphanProfiles.set("ctx-old", { browserContextId: "ctx-old", contextToken: null, proxy: null });
+  await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+  assert.equal(browser.orphanProfiles.has("ctx-old"), false, "retained login orphan never retried on open");
+  assert.ok(disposed.includes("ctx-old"));
+  await browser.finish(account);
+});

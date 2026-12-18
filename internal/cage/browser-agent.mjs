@@ -1507,7 +1507,13 @@ const server = http.createServer(async (req, res) => {
   } catch (error) {
     if (error.code === "ENOSPC" || error.code === "EDQUOT") {
       res.writeHead(507);
-      res.end(JSON.stringify({ code: "disk_full", error: "客机磁盘空间不足" }));
+      // Preserve the already-closed semantics (wave48): rewriting
+      // every ENOSPC to a bare disk message hid that the window was
+      // closed, so the host never stopped the egress link and repeat
+      // closes could never stop it either. Fixed guest texts only;
+      // no raw paths.
+      const closed = typeof error.message === "string" && error.message.includes("已关闭");
+      res.end(JSON.stringify({ code: "disk_full", error: closed ? error.message : "客机磁盘空间不足" }));
       return;
     }
     // This catch serves every route, not only /audit. A CDP command that

@@ -3374,3 +3374,62 @@ test("wave48: force orphan retry is not swallowed by an in-flight non-force flig
     assert.equal(browser.orphanContexts.size, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave48: createTarget reply naming an adopted popup fails closed, popup not navigated", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave48-popup-"));
+  try {
+    const { cdp } = createMockCDP();
+    let browser;
+    let creates = 0;
+    const navigated = [];
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Page.navigate") navigated.push(params.url);
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.createTarget") {
+        creates++;
+        if (creates === 2) {
+          // User popup from the first tab is adopted during the second
+          // createTarget flight; a faulty reply then names the popup.
+          const first = [...browser.profiles.get(PROFILE_A).targets][0];
+          browser.tab({ targetId: "popup-1", openerId: first, browserContextId: params.browserContextId, type: "page", url: "https://popup.example/" });
+          return { targetId: "popup-1" };
+        }
+      }
+      return result;
+    };
+    browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/", "https://b.example/"] }, async (tab) => `sid-${tab.targetId}`),
+      /未能打开|已保留/,
+    );
+    assert.equal(navigated.includes("https://b.example/"), false, "startup URL navigated into user popup");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave48: shutdown orphan flight does not lose orphans added during the flight", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave48-orphan-"));
+  try {
+    let releaseA;
+    const gateA = new Promise((resolve) => { releaseA = resolve; });
+    const disposed = [];
+    const browser = new ProfileBrowser(async (method, params) => {
+      if (method === "Target.disposeBrowserContext") {
+        disposed.push(params.browserContextId);
+        if (params.browserContextId === "ctx-a") await gateA;
+        return {};
+      }
+      return {};
+    }, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    browser.orphanContexts.add("ctx-a");
+    const shutting = browser.shutdown();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Late close adds a new orphan while the force flight is running;
+    // its queue has already drained, so the old break condition
+    // (queues empty) never gave it a shutdown dispose attempt.
+    browser.addOrphanContext("ctx-b");
+    releaseA();
+    const summary = await shutting;
+    assert.ok(disposed.includes("ctx-b"), "orphan added during shutdown flight never retried: " + disposed.join(","));
+    assert.equal(summary.failures.some((f) => f.id === "ctx-b"), false, JSON.stringify(summary));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

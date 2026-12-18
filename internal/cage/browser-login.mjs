@@ -87,6 +87,8 @@ export class LoginBrowser {
     this.cookieSaveErrors = new Map();
     this.cookieSaveErrorCodes = new Map();
     this.inflightFinishes = new Set();
+    this.inflightOpens = new Set();
+    this.droppedOrphans = 0;
     this.cookies = cookies;
     this.cdp = cdp;
     this.commandTimeout = commandTimeout;
@@ -184,7 +186,35 @@ export class LoginBrowser {
     return { ...raw, login: true, resumeAuthorization, incognito: entry?.private ?? previous?.incognito, url: origin, title: "账号授权" };
   }
 
-  async open(login, address, activate, { private: privateLogin = true, route, account, external = false } = {}) {
+  open(login, address, activate, options = {}) {
+    // Register synchronously (wave48): shutdown only waited finishes
+    // and registered logins, so an open still creating its context
+    // raced Browser.close/exit and could return success after a
+    // clean shutdown summary.
+    const run = this.openInner(login, address, activate, options);
+    this.inflightOpens.add(run);
+    void run.then(() => this.inflightOpens.delete(run), () => this.inflightOpens.delete(run));
+    return run;
+  }
+
+  async retryOrphans() {
+    if (!this.orphanProfiles.size || this.orphanRetryPromise) return this.orphanRetryPromise;
+    const timeout = Math.min(this.commandTimeout || 12000, 2000);
+    const flight = (async () => {
+      await Promise.allSettled([...this.orphanProfiles].map(async ([ctx, profile]) => {
+        try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); }
+        catch (error) { if (error?.message !== `Failed to find context with id ${ctx}`) return; }
+        if (this.orphanProfiles.get(ctx) === profile) {
+          this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx);
+          this.ownership.release(profile.contextToken); profile.proxy?.close();
+        }
+      }));
+    })();
+    this.orphanRetryPromise = flight;
+    try { await flight; } finally { if (this.orphanRetryPromise === flight) this.orphanRetryPromise = null; }
+  }
+
+  async openInner(login, address, activate, { private: privateLogin = true, route, account, external = false } = {}) {
     if (this.shuttingDown) throw new Error("浏览器正在退出");
     if (typeof login !== "string" || !/^[a-f0-9-]{16,64}$/.test(login)) throw new Error("登录任务无效");
     const url = new URL(address);
@@ -197,10 +227,15 @@ export class LoginBrowser {
     if (route && !/^[a-f0-9]{24}$/.test(route)) throw new Error("账号出口无效");
     if (route && account && route !== account) throw new Error("账号出口无效");
     let stage = "finish-previous";
-    let profile, proxy, createdProfile = false;
+    let profile, proxy, createdProfile = false, entryRegistered = false;
+    const assertNotShuttingDown = () => { if (this.shuttingDown) throw new Error("浏览器正在退出"); };
     const profileKey = key ? (route || "shared") + ":" + key : "";
     try {
+      // Retained orphans had no wakeup outside shutdown (wave48): a
+      // login context with cookies + proxy sat until process exit.
+      await this.retryOrphans();
       await this.finish(login);
+      assertNotShuttingDown();
       // A different login id sharing this profileKey may still be finishing
       // (saving cookies / disposing); opening now would load the stale jar
       // and the late save would overwrite the new context's state.
@@ -233,9 +268,11 @@ export class LoginBrowser {
         }
         if (!privateLogin && profileKey) this.accountProfiles.set(profileKey, profile);
       }
+      assertNotShuttingDown();
       if (profile) profile.users++;
       const entry = { login, key, profileKey, external, private: privateLogin, profile, targets: new Set() };
       this.logins.set(login, entry);
+      entryRegistered = true;
       if (profile) { if (!this.contexts.has(profile.browserContextId)) this.contexts.set(profile.browserContextId, new Set()); this.contexts.get(profile.browserContextId).add(entry); }
       if (!external) {
         entry.expiry = setTimeout(() => this.finish(login).catch(() => {}), 15 * 60_000);
@@ -253,14 +290,27 @@ export class LoginBrowser {
       }
       entry.targets.add(targetId);
       this.targets.set(targetId, entry);
+      assertNotShuttingDown();
       stage = "activate-target";
       const sessionId = await activate({ targetId, ...context, type: "page", url: url.href });
       stage = "navigate";
-      await this.navigate(url.href, sessionId);
+      const navigation = await this.navigate(url.href, sessionId);
+      // errorText / tab closed during activate+navigate / shutdown
+      // beginning mid-open must not return a dead or untracked id
+      // as success (wave48; resumeAuthorization already checked).
+      if (navigation?.errorText) throw new Error("授权页面未能打开");
+      assertNotShuttingDown();
+      if (this.logins.get(login) !== entry || !entry.targets.has(targetId) || this.destroyedIds.has(targetId)) {
+        throw new Error("授权页面已关闭");
+      }
       return { id: targetId, incognito: privateLogin };
     } catch (error) {
       console.error(`Login browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
-      if (this.logins.has(login)) {
+      if (entryRegistered && !this.logins.has(login)) {
+        // targetClosed/expiry already finished this entry (saved +
+        // disposed); rolling back again could dispose a shared
+        // context other logins still use.
+      } else if (this.logins.has(login)) {
         await this.finish(login).catch(() => {});
       } else if (createdProfile && profile) {
         if (!privateLogin && profileKey && this.accountProfiles.get(profileKey) === profile) {
@@ -279,7 +329,7 @@ export class LoginBrowser {
             this.finishingContexts.set(profile.browserContextId, { count: 1, expires: Infinity });
             this.capFinishingContexts(profile.browserContextId);
             if (this.orphanProfiles.size < 64) this.orphanProfiles.set(profile.browserContextId, profile);
-            else { this.ownership.release(profile.contextToken); console.error("Login orphan context dropped (cap): redaction tombstone retained"); }
+            else { this.ownership.release(profile.contextToken); proxy?.close(); this.droppedOrphans++; console.error("Login orphan context dropped (cap): redaction tombstone retained"); }
           }
         }
       } else {
@@ -426,7 +476,7 @@ export class LoginBrowser {
         // for retry instead of dropping every reference. Rebuild the
         // tombstone unconditionally: it may have been evicted mid-finish.
         if (this.orphanProfiles.size < 64 || this.orphanProfiles.has(profile.browserContextId)) this.orphanProfiles.set(profile.browserContextId, profile);
-        else this.ownership.release(profile.contextToken); // dropped orphan never retried; do not leak the claim
+        else { this.ownership.release(profile.contextToken); this.droppedOrphans++; } // dropped orphan never retried; do not leak the claim, count it for the summary
         this.finishingContexts.delete(profile.browserContextId);
         this.finishingContexts.set(profile.browserContextId, { count: Math.max(1, cur?.count || 1), expires: Infinity });
         this.capFinishingContexts(profile.browserContextId);
@@ -492,7 +542,13 @@ export class LoginBrowser {
     // races dispose against the other's getCookies. Loop until both the
     // inflight set and the login table are empty (destroyed-chain finishes
     // can start during any await).
-    while (!timedOut && (this.inflightFinishes.size || this.logins.size)) {
+    while (!timedOut && (this.inflightOpens.size || this.inflightFinishes.size || this.logins.size)) {
+      if (this.inflightOpens.size) {
+        // Open re-checks shuttingDown at each stage and rolls back;
+        // waiting here keeps its cleanup inside the summary.
+        await waitBounded(Promise.allSettled([...this.inflightOpens]));
+        continue;
+      }
       if (this.inflightFinishes.size) {
         const settled = await waitBounded(Promise.allSettled([...this.inflightFinishes]));
         if (settled) inflightResults.push(...settled);
@@ -518,6 +574,7 @@ export class LoginBrowser {
         if (!failures.some((f) => f.id === id)) failures.push({ id, error: "shutdown timed out before login finish completed" });
       }
       if (!ids.length && !this.logins.size) failures.push({ id: "login-shutdown", error: "shutdown timed out before login finish completed" });
+      if (this.inflightOpens.size && !failures.some((f) => f.id === "login-shutdown")) failures.push({ id: "login-shutdown", error: "shutdown timed out before in-flight login open completed" });
     }
     for (const [ctx, profile] of [...this.orphanProfiles]) {
       // Deadline-bound like the finish loop (wave45): this loop only
@@ -536,6 +593,7 @@ export class LoginBrowser {
         this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); this.ownership.release(profile.contextToken); profile.proxy?.close();
       } else failures.push({ id: ctx, error: String(result.reason?.message || result.reason) });
     }
+    if (this.droppedOrphans) failures.push({ id: "dropped-orphans", error: `${this.droppedOrphans} orphan login context(s) dropped (cap) without dispose` });
     return { closed: ids.filter((id) => !failures.some((f) => f.id === id)), failures };
   }
 }
