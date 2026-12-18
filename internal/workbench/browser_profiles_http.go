@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"net/url"
 	"slices"
@@ -765,18 +766,36 @@ func validGuestOK(data []byte) bool {
 	return json.Unmarshal(data, &payload) == nil && payload.OK != nil && *payload.OK
 }
 
+// guestCloseConfirmed reports whether a guest profile-close reply proves
+// the window is gone: ok:true, or the closed-but-save-failed error.
+// Anything else (close failure, timeout, malformed) is not proof.
+func guestCloseConfirmed(data []byte, err error) bool {
+	if err != nil {
+		return strings.Contains(err.Error(), "已关闭")
+	}
+	return validGuestOK(data)
+}
+
 // compensateFailedProfileOpen closes a guest window that may have opened
 // despite a host-side error/validation failure, so it cannot keep running
 // without its egress link. Only for profiles not running before the attempt.
-func (s *Server) compensateFailedProfileOpen(r *http.Request, token, id string, wasRunning bool, routeID string) {
+// Returns whether closure was confirmed; callers must keep the egress
+// link when it was not, or the still-running window falls back to the
+// default exit with no warning (wave46).
+func (s *Server) compensateFailedProfileOpen(r *http.Request, token, id string, wasRunning bool, routeID string) bool {
 	// No dedicated egress: closing a possibly-live window protects nothing.
 	if wasRunning || routeID == "" {
-		return
+		return true
 	}
 	payload, _ := json.Marshal(map[string]string{"id": id})
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
 	defer cancel()
-	_, _ = s.guestAPI(ctx, token, http.MethodPost, "/profile-close", payload)
+	data, err := s.guestAPI(ctx, token, http.MethodPost, "/profile-close", payload)
+	if !guestCloseConfirmed(data, err) {
+		log.Printf("compensate close unconfirmed for profile %s; keeping egress link", id)
+		return false
+	}
+	return true
 }
 
 func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
@@ -891,8 +910,8 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	defer releaseTabOpen()
 	rawRuntime, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-open", reqBody)
 	if err != nil {
-		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
-		if routeID != "" && !hadNetworkLink && !wasRunning {
+		confirmedClosed := s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
+		if confirmedClosed && routeID != "" && !hadNetworkLink && !wasRunning {
 			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, err)
@@ -908,8 +927,8 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		sanitizeGuestRuntime(&openRuntime.guestProfileRuntime)
 		return validGuestRuntime(openRuntime.guestProfileRuntime, true)
 	}() {
-		s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
-		if routeID != "" && !hadNetworkLink && !wasRunning {
+		confirmedClosed := s.compensateFailedProfileOpen(r, token, p.ID, wasRunning, routeID)
+		if confirmedClosed && routeID != "" && !hadNetworkLink && !wasRunning {
 			s.stopAccountNetworkLinkKind(p.ID, "profile")
 		}
 		requestError(w, errors.New("客机返回的浏览器档案状态无效，请重试"))

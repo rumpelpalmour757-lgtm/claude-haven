@@ -3,6 +3,7 @@ package workbench
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -298,5 +299,25 @@ func TestWave14ProfileRouteKeySeparate(t *testing.T) {
 	sanitizeGuestRuntime(&item)
 	if item.RouteID != "prof-"+id {
 		t.Fatal("prof route cleared")
+	}
+}
+
+// wave46: compensation close must only report confirmed-closed when the
+// guest proves it; otherwise the caller must keep the egress link.
+func TestGuestCloseConfirmedWave46(t *testing.T) {
+	if !guestCloseConfirmed([]byte(`{"ok":true}`), nil) {
+		t.Fatal("ok reply not confirmed")
+	}
+	if guestCloseConfirmed([]byte(`{"ok":false}`), nil) {
+		t.Fatal("ok:false read as confirmed")
+	}
+	if guestCloseConfirmed(nil, errors.New("浏览器档案关闭失败，旧窗口可能仍在运行")) {
+		t.Fatal("close failure read as confirmed")
+	}
+	if !guestCloseConfirmed(nil, errors.New("浏览器档案已关闭，但 Cookie 保存失败")) {
+		t.Fatal("closed-but-save-failed not confirmed")
+	}
+	if guestCloseConfirmed([]byte(`garbage`), nil) {
+		t.Fatal("garbage reply read as confirmed")
 	}
 }

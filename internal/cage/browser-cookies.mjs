@@ -78,7 +78,21 @@ function siteCookie(input, url) {
 // getCookies output and must not fail the whole jar save (wave27).
 const cookieDomainPattern = /^\.?[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
 function validCookieDomain(domain) {
-  if (cookieDomainPattern.test(domain)) return true;
+  if (typeof domain !== "string" || domain.length > 1024) return false;
+  if (cookieDomainPattern.test(domain)) {
+    // Regex alone accepted non-hosts (.999.999.999.999, .example.123,
+    // single-label/public-suffix .com, dotted .127.0.0.1) and
+    // non-canonical IP forms (.1.2.3, 0177.0.0.1) that Chromium cannot
+    // rebuild: whole-batch setCookies rejected, profile bricked, or
+    // save reported success then load silently dropped it (wave46).
+    // Round-trip like the url form; lowercase compare keeps wave42
+    // uppercase canonicalization, underscore intranet hosts parse
+    // verbatim and stay legal (wave27).
+    const host = domain.startsWith(".") ? domain.slice(1) : domain;
+    if (domain.startsWith(".") && (!host.includes(".") || net.isIP(host))) return false;
+    try { return new URL("https://" + host + "/").hostname === host.toLowerCase(); }
+    catch { return false; }
+  }
   // Zone ids ([fe80::1%25eth0]) pass net.isIP but cannot be recreated
   // through Storage.setCookies; reject instead of poisoning the jar.
   return domain.startsWith("[") && domain.endsWith("]") && !domain.includes("%") && net.isIP(domain.slice(1, -1)) === 6;
@@ -103,9 +117,7 @@ function validPartitionSite(raw) {
     // Round-trip alone accepts "*.example.com", "..", "-" and port 0,
     // none of which Chromium emits as a site (wave32).
     if (parsed.port === "0") return false;
-    return parsed.hostname.startsWith("[")
-      ? validCookieDomain(parsed.hostname)
-      : !parsed.hostname.startsWith(".") && cookieDomainPattern.test(parsed.hostname);
+    return !parsed.hostname.startsWith(".") && validCookieDomain(parsed.hostname);
   } catch { return false; }
 }
 export function serializeCookies(cookies) {

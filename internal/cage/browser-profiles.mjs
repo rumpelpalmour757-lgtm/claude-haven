@@ -147,6 +147,7 @@ export class ProfileBrowser {
     this.cookieSaveErrorSeq = new Map();
     this.cookieSaveErrorCounter = 0;
     this.orphanContexts = new Set();
+    this.orphanAttemptedAt = new Map();
     this.cookieSaveErrorCodes = new Map();
     this.queuePending = new Map();
     // Tombstones for destroyed target ids: a late tab-state snapshot
@@ -952,6 +953,7 @@ export class ProfileBrowser {
 
     let stage = "init";
     let proxy = null;
+    const freshCreated = new Set();
     let browserContextId = "";
     let contextToken = null;
     try {
@@ -1030,6 +1032,14 @@ export class ProfileBrowser {
       let firstTargetId = "";
       for (let i = 0; i < urls.length; i++) {
         this.throwIfStale(stale);
+        // User closed the first startup tab during activate/navigate:
+        // creating later startup tabs resurrects a window they just
+        // closed (wave46). Single-tab path already converged (wave41).
+        if (i > 0 && firstTargetId && this.destroyedIds.has(firstTargetId)) {
+          const closed = new Error("浏览器档案窗口已关闭，请重试");
+          closed.code = "window_closed_during_open";
+          throw closed;
+        }
         stage = "create-target";
         // Snapshot tracked ids before the call: the targetCreated
         // discovery event can arrive before the createTarget reply, and
@@ -1053,6 +1063,7 @@ export class ProfileBrowser {
         this.ownership.claim(targetId, "profile:" + id);
         entry.targets.add(targetId);
         this.targets.set(targetId, entry);
+        freshCreated.add(targetId);
         if (i === 0) firstTargetId = targetId;
 
         this.throwIfStale(stale);
@@ -1127,9 +1138,27 @@ export class ProfileBrowser {
       };
     } catch (error) {
       if (error?.code === "window_closed_during_open") {
-        // Queued targetClosed persists cookies and closes the entry;
-        // rollback closeLocked({persistCookies:false}) would discard
-        // login state and race that cleanup (wave41).
+        // Queued targetClosed persists cookies and closes the entry
+        // when every tracked tab is gone; rollback
+        // closeLocked({persistCookies:false}) would discard login
+        // state and race that cleanup (wave41). But multi-startup
+        // residual tabs created by this open survive that notice
+        // (entry.targets non-empty), leaving a partial startup set
+        //frozen as the window (wave46): close it inline with persist,
+        // unless a user popup was adopted into the entry.
+        const entry = this.profiles.get(id);
+        const residual = entry ? [...entry.targets].filter((t) => !this.destroyedIds.has(t)) : [];
+        if (entry && residual.length && residual.every((t) => freshCreated.has(t))) {
+          const cleaned = await this.closeLocked(id, { persistCookies: true }).then(() => true, () => false);
+          if (!cleaned && this.profiles.has(id)) {
+            const retained = this.profiles.get(id);
+            retained.downloadsIsolated = false; retained.downloadsDenied = false;
+            if (retained.downloadsReason !== "deny_failed") retained.downloadsReason = "verify_stale";
+            const failure = new Error("浏览器档案窗口已关闭，但残留窗口清理失败，已保留档案，请重试");
+            failure.code = "window_closed_during_open";
+            throw failure;
+          }
+        }
         throw error;
       }
       // All tracked tabs already tombstoned (user closed during final
@@ -1411,7 +1440,19 @@ export class ProfileBrowser {
   async closeLocked(id, { persistCookies = true } = {}) {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
-    if (!entry) return;
+    if (!entry) {
+      // Already closed but its cookie save failed: repeat close
+      // reported clean success ("已加密保存") while the error record
+      // stayed (wave46). Rotate/remove pass persistCookies:false and
+      // clear the record themselves.
+      if (persistCookies && this.cookieSaveErrors.has(id)) {
+        const failure = new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
+        const code = this.cookieSaveErrorCodes.get(id);
+        if (code) failure.code = code;
+        throw failure;
+      }
+      return;
+    }
     // Do NOT cancel pending persist retries yet: if close fails the
     // entry stays live and cancelling here silently kills the bounded
     // retry/trailing snapshot, freezing login state unpersisted until
@@ -1659,6 +1700,7 @@ export class ProfileBrowser {
     while (this.orphanContexts.size > 64) {
       const evicted = this.orphanContexts.keys().next().value;
       this.orphanContexts.delete(evicted);
+      this.orphanAttemptedAt.delete(evicted);
       // Evicted orphans are never retried; release the claim or claims
       // grow without bound under a persistent dispose failure.
       const owner = this.ownership.ownerOf(evicted);
@@ -1667,23 +1709,27 @@ export class ProfileBrowser {
     }
   }
 
-  async retryOrphanContexts() {
+  async retryOrphanContexts({ force = false } = {}) {
     // Coalesce concurrent retries (parallel opens of other profiles each
     // retry at openLocked): without an in-flight gate N opens fan out N
     // disposes per orphan and each open waits on the duplicate timeout.
     if (this.orphanRetryPromise) return this.orphanRetryPromise;
     const timeout = Math.min(this.commandTimeout || 12000, 2000);
+    // Snapshot + per-ctx cooldown (wave46): the old flight kept
+    // absorbing late orphans (unbounded rounds) and left no failure
+    // memory, so every sequential open re-fired up to 64 disposes and
+    // waited the full timeout before starting. New orphans still try
+    // immediately; shutdown forces past the cooldown.
+    const now = Date.now();
+    const pending = [...this.orphanContexts].filter(
+      (ctx) => force || now - (this.orphanAttemptedAt.get(ctx) || 0) >= 30000);
+    if (!pending.length) return;
+    for (const ctx of pending) this.orphanAttemptedAt.set(ctx, now);
     const flight = (async () => {
-      const attempted = new Set();
-      for (;;) {
-        const pending = [...this.orphanContexts].filter((ctx) => !attempted.has(ctx));
-        if (!pending.length) break;
-        for (const ctx of pending) attempted.add(ctx);
-        await Promise.allSettled(pending.map(async (ctx) => {
-          try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); }
-          catch (error) { if (isUnknownContext(error, ctx)) { this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } }
-        }));
-      }
+      await Promise.allSettled(pending.map(async (ctx) => {
+        try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); this.orphanContexts.delete(ctx); this.orphanAttemptedAt.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); }
+        catch (error) { if (isUnknownContext(error, ctx)) { this.orphanContexts.delete(ctx); this.orphanAttemptedAt.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } }
+      }));
     })();
     this.orphanRetryPromise = flight;
     try { await flight; } finally { if (this.orphanRetryPromise === flight) this.orphanRetryPromise = null; }
@@ -1761,7 +1807,7 @@ export class ProfileBrowser {
     // do not arm during shutdown), so this drains external work only.
     if (!timedOut) {
       for (;;) {
-        await waitBounded(this.retryOrphanContexts());
+        await waitBounded(this.retryOrphanContexts({ force: true }));
         if (timedOut || !this.queues.size) break;
         while (this.queues.size && !timedOut) await waitBounded(Promise.allSettled([...this.queues.values()]));
         if (timedOut || !this.orphanContexts.size) break;

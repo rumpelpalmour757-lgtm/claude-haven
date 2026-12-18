@@ -16,7 +16,7 @@ test("login redirects and popups stay private, closing one login leaves the othe
       return { targetId: "tab-" + params.browserContextId };
     }
     if (method === "Page.navigate") assert.equal(sessionId, "prepared-page");
-    if (method === "Target.disposeBrowserContext") closed.push(params.browserContextId);
+    if (method === "Target.disposeBrowserContext") { closed.push(params.browserContextId); return {}; }
   });
   const page = { url: "https://claude.ai/oauth/authorize?state=secret", title: "secret" };
   assert.equal(browser.tab(page), page);
@@ -52,8 +52,8 @@ test("regular account cookies survive a browser restart without entering other l
       }
       if (action==="Target.createTarget") return {targetId:"tab-"+sequence};
       if (action==="Storage.getCookies") return {cookies:contexts.get(params.browserContextId)};
-      if (action==="Storage.setCookies") contexts.set(params.browserContextId,params.cookies.map(c => ({...c, domain:c.domain || new URL(c.url).hostname})));
-      if (action==="Target.disposeBrowserContext") contexts.delete(params.browserContextId);
+      if (action==="Storage.setCookies") { contexts.set(params.browserContextId,params.cookies.map(c => ({...c, domain:c.domain || new URL(c.url).hostname}))); return {}; }
+      if (action==="Target.disposeBrowserContext") { contexts.delete(params.browserContextId); return {}; }
     };
     return {browser:new LoginBrowser(cdp,new AccountLoginCookies(root)),contexts};
   }
@@ -631,4 +631,60 @@ test("wave45: login shutdown orphan dispose bounded by deadline", async () => {
   ]);
   assert.ok(summary.failures.some((f) => f.id === "ctx-orphan-1"), JSON.stringify(summary));
   assert.ok(summary.failures.some((f) => f.id === "ctx-orphan-2"), JSON.stringify(summary));
+});
+
+test("wave46: login dispose malformed void reply is not success (rollback/finish/shutdown orphan)", async () => {
+  const account = "e".repeat(24);
+  // Rollback: load fails, dispose replies undefined -> orphan + tombstone.
+  {
+    const browser = new LoginBrowser(async (method) => {
+      if (method === "Target.createBrowserContext") return { browserContextId: "ctx-malformed" };
+      if (method === "Target.createTarget") return { targetId: "tab-malformed" };
+      if (method === "Target.disposeBrowserContext") return undefined;
+      return {};
+    }, { load: async () => { throw new Error("load failed (simulated)"); }, save: async () => {} });
+    await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account }), /未能打开/);
+    assert.equal(browser.orphanProfiles.size, 1, "malformed rollback dispose not registered as orphan");
+    assert.equal(browser.finishingContexts.has("ctx-malformed"), true, "malformed rollback dispose not tombstoned");
+  }
+  // Finish: dispose replies {success:false} -> finish rejects, orphan kept.
+  {
+    const browser = new LoginBrowser(async (method, params) => {
+      if (method === "Target.createBrowserContext") return { browserContextId: "ctx-finish" };
+      if (method === "Target.createTarget") return { targetId: "tab-finish" };
+      if (method === "Storage.getCookies") return { cookies: [] };
+      if (method === "Target.disposeBrowserContext") return { success: false };
+      return {};
+    }, { load: async () => [], save: async () => {} });
+    await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+    await assert.rejects(browser.finish(account), /malformed/);
+    assert.equal(browser.orphanProfiles.size, 1, "malformed finish dispose not kept as orphan");
+  }
+  // Shutdown orphan: malformed reply -> failure, orphan retained.
+  {
+    const browser = new LoginBrowser(async (method) => {
+      if (method === "Target.disposeBrowserContext") return { success: false };
+      return {};
+    }, { load: async () => [], save: async () => {} });
+    browser.orphanProfiles.set("ctx-shutdown", { browserContextId: "ctx-shutdown", contextToken: null, proxy: null });
+    const summary = await browser.shutdown();
+    assert.ok(summary.failures.some((f) => f.id === "ctx-shutdown"), JSON.stringify(summary));
+    assert.equal(browser.orphanProfiles.has("ctx-shutdown"), true, "malformed shutdown dispose dropped orphan");
+  }
+});
+
+test("wave46: login shutdown is idempotent, second call keeps failure summary", async () => {
+  const account = "d".repeat(24);
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-idem" };
+    if (method === "Target.createTarget") return { targetId: "tab-idem" };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.disposeBrowserContext") return {};
+    return {};
+  }, { load: async () => [], save: async () => { throw new Error("save boom"); } });
+  await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+  const first = await browser.shutdown();
+  assert.ok(first.failures.length, JSON.stringify(first));
+  const second = await browser.shutdown();
+  assert.deepEqual(second.failures, first.failures, "second login shutdown washed failures clean");
 });

@@ -486,3 +486,29 @@ test('wave45: load drops opaque partitioned cookies instead of washing them firs
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
 });
+
+test('wave46: malformed cookie domain shapes rejected on save, isolated on load', async () => {
+  const { serializeCookies, AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const bad = ['.999.999.999.999', '.example.123', '.1.2.3', '.2130706433', '.0x7f.0.0.1',
+    '.com', '.localhost', '.127.0.0.1', '0177.0.0.1', 'a'.repeat(1100) + '.test'];
+  for (const domain of bad) {
+    assert.throws(
+      () => serializeCookies([{ name: 'n', value: '1', domain, path: '/' }]),
+      /malformed/, `domain ${domain.slice(0, 40)} accepted on save`);
+  }
+  for (const domain of ['EXAMPLE.test', '.EXAMPLE.test', 'my_host.test', 'localhost', '127.0.0.1', '[::1]']) {
+    assert.equal(serializeCookies([{ name: 'n', value: '1', domain, path: '/' }]).cookies.length, 1,
+      `legit domain ${domain} rejected`);
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'wave46-domain-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'e'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    ...bad.map((domain, i) => ({ name: `bad-${i}`, value: '1', domain, path: '/' })),
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
+});

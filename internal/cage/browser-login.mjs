@@ -60,6 +60,19 @@ const cdpMethodPattern = /\b(Target|Page|Browser|Storage|Runtime|Emulation|Input
 
 // Rewrite fixed CDP Domain.method tokens so diagnostic host redaction keeps
 // the exact failing protocol method instead of collapsing it to "[host]".
+// Void CDP methods resolve {} on success; a reply with no result
+// (agent resolves undefined) or {success:false} is malformed, not
+// proof the command landed. Profile side enforced this since wave40;
+// login dispose/setCookies read it as success, dropping orphan +
+// tombstone for a context that may still live with login cookies
+// (wave46).
+export function requireVoid(result, what) {
+  if (!result || typeof result !== "object" || Array.isArray(result) || result.success === false) {
+    throw new Error(`${what} response malformed`);
+  }
+  return result;
+}
+
 export function formatCDPDiagnostic(error) {
   const message = String(error?.message || error || "unknown error");
   return message.replace(cdpMethodPattern, "$1/$2");
@@ -216,7 +229,7 @@ export class LoginBrowser {
         if (!privateLogin && key) {
           stage = "load-cookies";
           const cookies = await this.cookies.load(key);
-          if (cookies.length) await this.cdp("Storage.setCookies", { browserContextId, cookies }, undefined, this.commandTimeout);
+          if (cookies.length) requireVoid(await this.cdp("Storage.setCookies", { browserContextId, cookies }, undefined, this.commandTimeout), "Storage.setCookies");
         }
         if (!privateLogin && profileKey) this.accountProfiles.set(profileKey, profile);
       }
@@ -253,7 +266,7 @@ export class LoginBrowser {
         if (!privateLogin && profileKey && this.accountProfiles.get(profileKey) === profile) {
           this.accountProfiles.delete(profileKey);
         }
-        try { await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }); this.ownership.release(profile.contextToken); proxy?.close(); }
+        try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext"); this.ownership.release(profile.contextToken); proxy?.close(); }
         catch (disposeError) {
           if (disposeError?.message === `Failed to find context with id ${profile.browserContextId}`) {
             // Already gone (wave45, same heal as finish/shutdown):
@@ -393,7 +406,7 @@ export class LoginBrowser {
     }
     let disposeError = null;
     if (dispose) {
-      try { await this.cdp("Target.disposeBrowserContext", {browserContextId:profile.browserContextId}); }
+      try { requireVoid(await this.cdp("Target.disposeBrowserContext", {browserContextId:profile.browserContextId}, undefined, this.commandTimeout), "Target.disposeBrowserContext"); }
       catch (error) { if (error?.message !== `Failed to find context with id ${profile.browserContextId}`) disposeError = error; }
       profile.proxy?.close();
     } else await Promise.all([...entry.targets].map(targetId=>this.cdp("Target.closeTarget", {targetId}).catch(()=>{})));
@@ -435,7 +448,16 @@ export class LoginBrowser {
     return [...this.cookieSaveErrors].map(([id, error]) => ({ id, cookie_save_error: error, cookie_save_error_code: this.cookieSaveErrorCodes.get(id) || "" }));
   }
 
-  async shutdown() {
+  shutdown() {
+    // Idempotent like profiles (wave45/46): SIGTERM re-entry between
+    // summary and exit recomputed from drained state and washed
+    // recorded failures into a clean summary / exit 0, and concurrent
+    // calls double-disposed orphans.
+    if (!this.shutdownPromise) this.shutdownPromise = this.shutdownOnce();
+    return this.shutdownPromise;
+  }
+
+  async shutdownOnce() {
     this.shuttingDown = true;
     // Overall deadline like profiles (wave44): serial finish with
     // per-call CDP timeouts (or a hung save) otherwise blew the host
@@ -497,7 +519,7 @@ export class LoginBrowser {
       // orphan failure; its late settle must not mutate the summary.
       if (timedOut) { failures.push({ id: ctx, error: "orphan login context dispose failed" }); continue; }
       const settled = await waitBounded(Promise.allSettled([
-        this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, this.commandTimeout),
+        (async () => requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, this.commandTimeout), "Target.disposeBrowserContext"))(),
       ]));
       if (!settled) { failures.push({ id: ctx, error: "orphan login context dispose failed" }); continue; }
       const [result] = settled;

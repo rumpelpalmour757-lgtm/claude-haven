@@ -3167,3 +3167,92 @@ test("wave45: shutdown is idempotent, second call keeps save-failure summary", a
       `second shutdown washed failure clean: ${JSON.stringify(second)}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave46: fresh multi-startup first tab closed must not create later tabs or leave residual window", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave46-fresh-"));
+  try {
+    const urls = ["https://example.com/", "https://example.org/"];
+    // S1: first tab closed during its activate.
+    {
+      const { cdp, liveTargets, calls } = createMockCDP();
+      let browser;
+      browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "a")), { navigateWait: 5 });
+      let first = true;
+      const activate = async (t) => {
+        if (first) { first = false; liveTargets.delete(t.targetId); void browser.targetClosed(t.targetId); }
+        return `sid-${t.targetId}`;
+      };
+      await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: urls }, activate), /窗口已关闭/);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(calls.filter((c) => c.method === "Target.createTarget").length, 1,
+        "later startup tab created after user closed first tab");
+      assert.equal(browser.profiles.has(PROFILE_A), false, "residual profile kept");
+      assert.equal(liveTargets.size, 0, "residual live tab left");
+    }
+    // S2: first tab closed during final re-verify, both tabs already built;
+    // residual startup tab must be closed (cookies persisted), not固化.
+    {
+      const { cdp, liveTargets, contextCookies } = createMockCDP();
+      let denyCount = 0; let browser;
+      const wrapped = async (m, p, s) => {
+        const result = await cdp(m, p, s);
+        if (m === "Browser.setDownloadBehavior" && p.behavior === "deny" && ++denyCount === 3) {
+          const [tabId] = [...liveTargets.keys()];
+          liveTargets.delete(tabId);
+          void browser.targetClosed(tabId);
+        }
+        return result;
+      };
+      browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "b")), { navigateWait: 5 });
+      const activate = async (t) => {
+        contextCookies.set(t.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+        return `sid-${t.targetId}`;
+      };
+      await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: urls }, activate), /窗口已关闭/);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(browser.profiles.has(PROFILE_A), false, "residual startup window kept after final-verify close");
+      assert.equal(liveTargets.size, 0, "residual startup tab still live");
+      const jar = await new AccountLoginCookies(join(dir, "b")).load(PROFILE_A);
+      assert.equal(jar.length, 1, "cookie persist lost closing residual startup window");
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave46: orphan retry cools down across opens and flight is snapshot-bounded", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave46-orphan-"));
+  try {
+    const { cdp } = createMockCDP();
+    let disposeCalls = 0;
+    const wrapped = async (m, p, s, t) => {
+      if (m === "Target.disposeBrowserContext") {
+        disposeCalls++;
+        if (p.browserContextId === "ctx-a") browser.addOrphanContext("ctx-late");
+        throw new Error("dispose wedged (simulated)");
+      }
+      return cdp(m, p, s, t);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    browser.addOrphanContext("ctx-a");
+    await browser.retryOrphanContexts();
+    assert.equal(disposeCalls, 1, "late orphan extended the flight");
+    await browser.retryOrphanContexts();
+    assert.equal(disposeCalls, 2, "only the late (never-attempted) orphan should retry; ctx-a in cooldown");
+    await browser.retryOrphanContexts();
+    assert.equal(disposeCalls, 2, "sequential retries re-fired cooled-down orphans");
+    await browser.retryOrphanContexts({ force: true });
+    assert.equal(disposeCalls, 4, "force (shutdown) must bypass cooldown");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave46: repeat close after save-failed close reports save failure, not success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave46-close-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    browser.cookieSaveErrors.set(PROFILE_A, "浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
+    await assert.rejects(browser.close(PROFILE_A), /已关闭，但 Cookie 保存失败/);
+    assert.equal(browser.cookieSaveErrors.has(PROFILE_A), true, "save error record dropped");
+    // Never-opened id stays idempotent success.
+    await browser.close(PROFILE_B);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
