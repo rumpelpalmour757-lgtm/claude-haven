@@ -16,7 +16,7 @@ test("login redirects and popups stay private, closing one login leaves the othe
       return { targetId: "tab-" + params.browserContextId };
     }
     if (method === "Page.navigate") assert.equal(sessionId, "prepared-page");
-    if (method === "Target.disposeBrowserContext") { closed.push(params.browserContextId); return {}; }
+    if (method === "Target.disposeBrowserContext") { closed.push(params.browserContextId); return { frameId: "frame-1" }; }
   });
   const page = { url: "https://claude.ai/oauth/authorize?state=secret", title: "secret" };
   assert.equal(browser.tab(page), page);
@@ -52,8 +52,8 @@ test("regular account cookies survive a browser restart without entering other l
       }
       if (action==="Target.createTarget") return {targetId:"tab-"+sequence};
       if (action==="Storage.getCookies") return {cookies:contexts.get(params.browserContextId)};
-      if (action==="Storage.setCookies") { contexts.set(params.browserContextId,params.cookies.map(c => ({...c, domain:c.domain || new URL(c.url).hostname}))); return {}; }
-      if (action==="Target.disposeBrowserContext") { contexts.delete(params.browserContextId); return {}; }
+      if (action==="Storage.setCookies") { contexts.set(params.browserContextId,params.cookies.map(c => ({...c, domain:c.domain || new URL(c.url).hostname}))); return { frameId: "frame-1" }; }
+      if (action==="Target.disposeBrowserContext") { contexts.delete(params.browserContextId); return { frameId: "frame-1" }; }
     };
     return {browser:new LoginBrowser(cdp,new AccountLoginCookies(root)),contexts};
   }
@@ -206,7 +206,7 @@ test("a signed-in Claude homepage can resume its own Code authorization in the s
     if (method === "Target.createBrowserContext") return { browserContextId: "context-" + targets };
     if (method === "Target.createTarget") return { targetId: "tab-" + ++targets };
     if (method === "Page.navigate") navigations.push([session, params.url]);
-    return {};
+    return { frameId: "frame-1" };
   });
   const id = "a".repeat(24);
   const url = "https://claude.com/cai/oauth/authorize?state=fixture";
@@ -228,7 +228,7 @@ test("wave5: account/external context popup without opener is claimed and redact
   const browser = new LoginBrowser(async (method) => {
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx-account" };
     if (method === "Target.createTarget") return { targetId: "tab-1" };
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   const account = "a".repeat(24);
   await browser.open("b".repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account });
@@ -245,7 +245,7 @@ test("wave6: popup during finish and external-opener popup stay redacted", async
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx-" + (++ctx) };
     if (method === "Target.createTarget") return { targetId: "tab-" + (++tab) };
     if (method === "Storage.getCookies") { await gate; return { cookies: [] }; }
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   const account = "a".repeat(24);
   await browser.open("b".repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account });
@@ -270,7 +270,7 @@ test("wave7: shared-context finish, concurrent finish, dispose failure keep reda
     if(method==="Target.createTarget")return{targetId:"tab-"+(++tab)};
     if(method==="Storage.getCookies")return{cookies:[]};
     if(method==="Target.disposeBrowserContext"&&disposeFails)throw new Error("dispose fail");
-    return{};
+    return{frameId:"frame-1"};
   },{load:async()=>[],save:async()=>{}});
   const account="a".repeat(24);
   await browser.open("e".repeat(24),"https://example.com/",async()=>"sid",{private:false,account,route:account,external:true});
@@ -298,7 +298,7 @@ test("wave8: tombstone eviction protects active, open dispose failure orphans, p
     if(method==="Target.createTarget")return{targetId:"tab-8-"+(++tab)};
     if(method==="Storage.getCookies")return{cookies:[]};
     if(method==="Target.disposeBrowserContext"&&disposeFails)throw new Error("dispose fail");
-    return{};
+    return{frameId:"frame-1"};
   },{load:async()=>{if(loadFails)throw new Error("load fail");return[];},save:async()=>{}});
   // active tombstone must survive eviction pressure
   browser.finishingContexts.set("ctx-active",{count:1,expires:Infinity});
@@ -322,7 +322,7 @@ test("wave8: tombstone eviction protects active, open dispose failure orphans, p
   const priv=new PrivateBrowser(async(method)=>{
     if(method==="Target.getTargets")return{targetInfos:[{}]};
     if(method==="Target.disposeBrowserContext"){disposed++;throw new Error("no");}
-    return{};
+    return{frameId:"frame-1"};
   },"/tmp");
   priv.context="priv-ctx";
   await priv.prune();
@@ -334,8 +334,8 @@ test("wave9: private prune missing context id, dispose failure retains, tombston
   let disposed=0, failDispose=true, infos=[{type:"page",targetId:"live1"}];
   const priv=new PrivateBrowser(async(method)=>{
     if(method==="Target.getTargets")return{targetInfos:infos};
-    if(method==="Target.disposeBrowserContext"){disposed++;if(failDispose)throw new Error("no");return{};}
-    return{};
+    if(method==="Target.disposeBrowserContext"){disposed++;if(failDispose)throw new Error("no");return{frameId:"frame-1"};}
+    return{frameId:"frame-1"};
   },"/tmp");
   priv.context="priv9";
   await priv.prune();
@@ -352,7 +352,7 @@ test("wave9: private prune missing context id, dispose failure retains, tombston
     if(method==="Target.createBrowserContext")return{browserContextId:"ctx9-"+(++ctx)};
     if(method==="Target.createTarget")return{targetId:"tab9-"+(++tab)};
     if(method==="Storage.getCookies")return{cookies:[]};
-    return{};
+    return{frameId:"frame-1"};
   },{load:async()=>[],save:async()=>{}});
   browser.finishingContexts.set("ctx9-active",{count:1,expires:Infinity});
   for(let i=0;i<600;i++)browser.finishingContexts.set("ctx9-old-"+i,{count:0,expires:Date.now()+600000});
@@ -368,8 +368,8 @@ test("wave10: private prune default-context page, wedge recovery, tombstone hard
   let disposed = 0;
   const priv = new PrivateBrowser(async (method) => {
     if (method === "Target.getTargets") return { targetInfos: [{ type: "page", targetId: "normal1" }, { type: "page", targetId: "normal2", browserContextId: "" }] };
-    if (method === "Target.disposeBrowserContext") { disposed++; return {}; }
-    return {};
+    if (method === "Target.disposeBrowserContext") { disposed++; return { frameId: "frame-1" }; }
+    return { frameId: "frame-1" };
   }, "/tmp");
   priv.context = "priv10";
   await priv.prune();
@@ -378,8 +378,8 @@ test("wave10: private prune default-context page, wedge recovery, tombstone hard
   // the context would carry cookies/storage into the next private session.
   const priv2 = new PrivateBrowser(async (method) => {
     if (method === "Target.getTargets") return { targetInfos: [{ type: "service_worker", targetId: "sw1", browserContextId: "priv10b" }] };
-    if (method === "Target.disposeBrowserContext") { disposed++; return {}; }
-    return {};
+    if (method === "Target.disposeBrowserContext") { disposed++; return { frameId: "frame-1" }; }
+    return { frameId: "frame-1" };
   }, "/tmp");
   priv2.context = "priv10b";
   await priv2.prune();
@@ -388,7 +388,7 @@ test("wave10: private prune default-context page, wedge recovery, tombstone hard
   const priv3 = new PrivateBrowser(async (method) => {
     if (method === "Target.getTargets") return { targetInfos: [] };
     if (method === "Target.disposeBrowserContext") throw new Error("context does not exist");
-    return {};
+    return { frameId: "frame-1" };
   }, "/tmp");
   priv3.context = "priv10c";
   for (let i = 0; i < 5; i++) await priv3.prune();
@@ -399,7 +399,7 @@ test("wave10: private prune default-context page, wedge recovery, tombstone hard
     if (method === "Target.createBrowserContext") return { browserContextId: "flood-" + (++ctx) };
     if (method === "Storage.setCookies") throw new Error("inject fail");
     if (method === "Target.disposeBrowserContext") throw new Error("dispose fail");
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [{ name: "a", value: "b", domain: "example.com" }], save: async () => {} });
   for (let i = 0; i < 600; i++) {
     await browser.open(String(i).padStart(24, "0"), "https://claude.ai/login", async () => "sid", { private: false, account: "f".repeat(24) }).catch(() => {});
@@ -415,7 +415,7 @@ test("wave11: login save failure retained, shutdown waits in-flight finish, tomb
     if (method === "Target.createTarget") return { targetId: "tab-save" };
     if (method === "Storage.getCookies") return { cookies: [] };
     if (method === "Target.disposeBrowserContext") throw new Error("dispose fail");
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => { await saveGate; const e = new Error("ENOSPC /tmp/x"); e.code = "ENOSPC"; throw e; } });
   await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
   const finishing = browser.finish(account).catch(e => e);
@@ -443,7 +443,7 @@ test("wave12: login tab adopt veto still redacts; foreign route rejected", async
   const browser = new LoginBrowser(async (method) => {
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx12" };
     if (method === "Target.createTarget") return { targetId: "tab12" };
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
   browser.ownership.claim("victim", "profile:a");
@@ -478,7 +478,7 @@ test("wave18: private finish does not delete shared account profile registry", a
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx-" + (++seq) };
     if (method === "Target.createTarget") return { targetId: "tab-" + seq + "-" + Math.random() };
     if (method === "Storage.getCookies") return { cookies: [] };
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   const account = "f".repeat(24);
   await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
@@ -502,7 +502,7 @@ test("wave19: private unknown snapshot never discards live context; concurrent p
       return { targetInfos: [] };
     }
     if (method === "Target.disposeBrowserContext") { disposed++; throw new Error("dispose fail"); }
-    return {};
+    return { frameId: "frame-1" };
   }, "/tmp");
   priv.context = "priv19";
   priv.targetIds.add("live19");
@@ -527,7 +527,7 @@ test("wave19: login open waits for finish chains started while waiting", async (
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx19-" + (++ctx) };
     if (method === "Target.createTarget") return { targetId: "tab19-" + (++tab) };
     if (method === "Storage.getCookies") return { cookies: [] };
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   const account = "a".repeat(24);
   const key = "shared:" + account;
@@ -557,8 +557,8 @@ test("wave32: login jar rejects malformed cookies and keeps last good jar", asyn
       if (method === "Storage.getCookies") return { cookies: [
         { name: "__Host-x", value: "v", domain: ".example.com", path: "/nested", secure: false,
           sameSite: "None", expires: "tomorrow", evil: { nested: 1 } }] };
-      if (method === "Target.disposeBrowserContext") return {};
-      return {};
+      if (method === "Target.disposeBrowserContext") return { frameId: "frame-1" };
+      return { frameId: "frame-1" };
     }, store);
     await browser.open(key, "https://claude.ai/oauth/authorize", async () => "sid", { private: false, account: key });
     await assert.rejects(browser.finish(key), /malformed|保存失败/);
@@ -592,7 +592,7 @@ test("wave44: login shutdown deadline returns summary; unknown-context orphan se
     if (method === "Target.createTarget") return { targetId: "tab-hang" };
     if (method === "Storage.getCookies") return { cookies: [] };
     if (method === "Target.disposeBrowserContext") throw new Error(`Failed to find context with id ${params.browserContextId}`);
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => { await saveGate; } }, { shutdownTimeoutMs: 100 });
   await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
   const summary = await Promise.race([
@@ -611,7 +611,7 @@ test("wave45: login open rollback unknown-context self-heals, no orphan/tombston
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx-gone" };
     if (method === "Target.createTarget") return { targetId: "tab-gone" };
     if (method === "Target.disposeBrowserContext") throw new Error(`Failed to find context with id ${params.browserContextId}`);
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => { throw new Error("load failed (simulated)"); }, save: async () => {} });
   await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account }), /未能打开/);
   assert.equal(browser.orphanProfiles.size, 0, "dead context registered as login orphan");
@@ -621,7 +621,7 @@ test("wave45: login open rollback unknown-context self-heals, no orphan/tombston
 test("wave45: login shutdown orphan dispose bounded by deadline", async () => {
   const browser = new LoginBrowser(async (method) => {
     if (method === "Target.disposeBrowserContext") return new Promise(() => {});
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} }, { shutdownTimeoutMs: 80 });
   browser.orphanProfiles.set("ctx-orphan-1", { browserContextId: "ctx-orphan-1", contextToken: null, proxy: null });
   browser.orphanProfiles.set("ctx-orphan-2", { browserContextId: "ctx-orphan-2", contextToken: null, proxy: null });
@@ -641,7 +641,7 @@ test("wave46: login dispose malformed void reply is not success (rollback/finish
       if (method === "Target.createBrowserContext") return { browserContextId: "ctx-malformed" };
       if (method === "Target.createTarget") return { targetId: "tab-malformed" };
       if (method === "Target.disposeBrowserContext") return undefined;
-      return {};
+      return { frameId: "frame-1" };
     }, { load: async () => { throw new Error("load failed (simulated)"); }, save: async () => {} });
     await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account }), /未能打开/);
     assert.equal(browser.orphanProfiles.size, 1, "malformed rollback dispose not registered as orphan");
@@ -654,7 +654,7 @@ test("wave46: login dispose malformed void reply is not success (rollback/finish
       if (method === "Target.createTarget") return { targetId: "tab-finish" };
       if (method === "Storage.getCookies") return { cookies: [] };
       if (method === "Target.disposeBrowserContext") return { success: false };
-      return {};
+      return { frameId: "frame-1" };
     }, { load: async () => [], save: async () => {} });
     await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
     await assert.rejects(browser.finish(account), /malformed/);
@@ -664,7 +664,7 @@ test("wave46: login dispose malformed void reply is not success (rollback/finish
   {
     const browser = new LoginBrowser(async (method) => {
       if (method === "Target.disposeBrowserContext") return { success: false };
-      return {};
+      return { frameId: "frame-1" };
     }, { load: async () => [], save: async () => {} });
     browser.orphanProfiles.set("ctx-shutdown", { browserContextId: "ctx-shutdown", contextToken: null, proxy: null });
     const summary = await browser.shutdown();
@@ -679,8 +679,8 @@ test("wave46: login shutdown is idempotent, second call keeps failure summary", 
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx-idem" };
     if (method === "Target.createTarget") return { targetId: "tab-idem" };
     if (method === "Storage.getCookies") return { cookies: [] };
-    if (method === "Target.disposeBrowserContext") return {};
-    return {};
+    if (method === "Target.disposeBrowserContext") return { frameId: "frame-1" };
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => { throw new Error("save boom"); } });
   await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
   const first = await browser.shutdown();
@@ -697,8 +697,8 @@ test("wave48: login shutdown waits in-flight open, open does not succeed after s
   const browser = new LoginBrowser(async (method, params) => {
     if (method === "Target.createBrowserContext") { await gate; return { browserContextId: "ctx-inflight" }; }
     if (method === "Target.createTarget") return { targetId: "tab-inflight" };
-    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
-    return {};
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return { frameId: "frame-1" }; }
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   const opening = browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
   const openingRejected = assert.rejects(opening, /未能打开/);
@@ -723,8 +723,8 @@ test("wave48: login navigate errorText is not reported as open success", async (
     if (method === "Target.createTarget") return { targetId: "tab-naverr" };
     if (method === "Page.navigate") return { frameId: "f1", errorText: "net::ERR_NAME_NOT_RESOLVED" };
     if (method === "Storage.getCookies") return { cookies: [] };
-    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
-    return {};
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return { frameId: "frame-1" }; }
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account }), /未能打开/);
   assert.equal(browser.logins.size, 0, "login entry retained after navigate errorText");
@@ -736,7 +736,7 @@ test("wave48: login orphan cap drop is counted and reported in shutdown summary"
   const browser = new LoginBrowser(async (method) => {
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx-dropped" };
     if (method === "Target.disposeBrowserContext") throw new Error("dispose failed (simulated)");
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => { throw new Error("load failed (simulated)"); }, save: async () => {} });
   for (let i = 0; i < 64; i++) browser.orphanProfiles.set("ctx-cap-" + i, { browserContextId: "ctx-cap-" + i, contextToken: null, proxy: null });
   await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account, route: account }), /未能打开/);
@@ -751,13 +751,44 @@ test("wave48: login open retries retained orphan contexts", async () => {
   const browser = new LoginBrowser(async (method, params) => {
     if (method === "Target.createBrowserContext") return { browserContextId: "ctx-new" };
     if (method === "Target.createTarget") return { targetId: "tab-new" };
-    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return { frameId: "frame-1" }; }
     if (method === "Storage.getCookies") return { cookies: [] };
-    return {};
+    return { frameId: "frame-1" };
   }, { load: async () => [], save: async () => {} });
   browser.orphanProfiles.set("ctx-old", { browserContextId: "ctx-old", contextToken: null, proxy: null });
   await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
   assert.equal(browser.orphanProfiles.has("ctx-old"), false, "retained login orphan never retried on open");
   assert.ok(disposed.includes("ctx-old"));
   await browser.finish(account);
+});
+
+test("wave49: login orphan retry cools down after failure, new orphan still tried", async () => {
+  let disposeCalls = 0;
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.disposeBrowserContext") { disposeCalls++; throw new Error("dispose failed (simulated)"); }
+    return { frameId: "frame-1" };
+  }, { load: async () => [], save: async () => {} });
+  browser.orphanProfiles.set("ctx-stuck", { browserContextId: "ctx-stuck", contextToken: null, proxy: null });
+  await browser.retryOrphans();
+  await browser.retryOrphans();
+  assert.equal(disposeCalls, 1, "failing login orphan re-fired on every retry/open");
+  browser.orphanProfiles.set("ctx-fresh", { browserContextId: "ctx-fresh", contextToken: null, proxy: null });
+  await browser.retryOrphans();
+  assert.equal(disposeCalls, 2, "fresh login orphan not tried during other's cooldown");
+});
+
+test("wave49: login download/malformed navigate reply fails open, not blank success", async () => {
+  for (const reply of [{ frameId: "f", isDownload: true }, {}, { frameId: 123 }]) {
+    const account = "e".repeat(24);
+    const browser = new LoginBrowser(async (method) => {
+      if (method === "Target.createBrowserContext") return { browserContextId: "ctx-nav" };
+      if (method === "Target.createTarget") return { targetId: "tab-nav" };
+      if (method === "Page.navigate") return reply;
+      if (method === "Storage.getCookies") return { cookies: [] };
+      return { frameId: "frame-1" };
+    }, { load: async () => [], save: async () => {} });
+    await assert.rejects(
+      browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account }),
+      /未能打开/, "navigate reply " + JSON.stringify(reply) + " reported success");
+  }
 });

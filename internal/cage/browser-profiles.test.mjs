@@ -3433,3 +3433,69 @@ test("wave48: shutdown orphan flight does not lose orphans added during the flig
     assert.equal(summary.failures.some((f) => f.id === "ctx-b"), false, JSON.stringify(summary));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave49: download-type startup navigation records navigation_error, not clean success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave49-dlnav-"));
+  try {
+    const { cdp } = createMockCDP();
+    const wrapped = async (m, p, s) => m === "Page.navigate" ? { frameId: "f1", isDownload: true } : cdp(m, p, s);
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/file"] }, async (t) => `sid-${t.targetId}`);
+    assert.notEqual(opened.navigation_error, "", "isDownload navigation reported clean");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave49: close captures cookie set during foreign pre-check window", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave49-closewin-"));
+  try {
+    const { cdp, contextCookies } = createMockCDP();
+    let browser; let armed = false;
+    const wrapped = async (m, p, s) => {
+      if (armed && m === "Target.getTargets") {
+        armed = false;
+        const ctx = browser.profiles.get(PROFILE_A).browserContextId;
+        contextCookies.set(ctx, [{ name: "fresh", value: "2", domain: "example.com", path: "/" }]);
+      }
+      return cdp(m, p, s);
+    };
+    const store = new AccountLoginCookies(join(dir, "c"));
+    browser = new ProfileBrowser(wrapped, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    armed = true;
+    await browser.close(PROFILE_A);
+    const saved = await store.load(PROFILE_A);
+    assert.ok(saved.some((c) => c.name === "fresh"), "cookie set in pre-check window lost: " + JSON.stringify(saved));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave49: shutdown summary does not fake-close save failures evicted past cap", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave49-evict-"));
+  try {
+    const browser = new ProfileBrowser(async (m) => {
+      if (m === "Storage.getCookies") return { cookies: [] };
+      if (m === "Target.getTargets") return { targetInfos: [] };
+      return {};
+    }, { directory: join(dir, "b"), load: async () => [], save: async () => { throw new Error("disk full (simulated)"); } }, { navigateWait: 5 });
+    for (let i = 0; i < 129; i++) {
+      const id = i.toString(16).padStart(24, "0");
+      browser.profiles.set(id, { id, browserContextId: "ctx-" + i, targets: new Set(), overrideErrors: new Map(), navigationErrors: new Map(), persistGeneration: 0, proxy: null });
+      browser.contexts.set("ctx-" + i, id);
+    }
+    const summary = await browser.shutdown();
+    assert.equal(summary.closed.length, 0, "evicted save failures fake-closed: " + JSON.stringify(summary.closed));
+    assert.equal(summary.failures.length, 129, "failures under-reported: " + summary.failures.length);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave49: filesystem-root download base fails closed, never chmodded/allowed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave49-rootbase-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, downloadBase: "/" });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    assert.equal(opened.downloads_isolated, false, "root download base reported isolated");
+    assert.equal(calls.some((c) => c.method === "Browser.setDownloadBehavior" && c.params.behavior === "allowAndName"), false);
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

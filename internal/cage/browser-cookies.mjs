@@ -596,6 +596,18 @@ export class AccountLoginCookies {
   }
 
   async save(account, cookies) {
+    // Per-account serial (wave49): concurrent saves raced their
+    // renames, so a slow older snapshot could overwrite a newer
+    // rotation while both reported success. Call order wins.
+    const queues = this.saveQueues ||= new Map();
+    const run = (queues.get(account) || Promise.resolve()).then(() => this.saveLocked(account, cookies));
+    const tail = run.catch(() => {});
+    queues.set(account, tail);
+    void tail.then(() => { if (queues.get(account) === tail) queues.delete(account); });
+    return run;
+  }
+
+  async saveLocked(account, cookies) {
     const file = await this.file(account);
     const iv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", await this.key(), iv);
     cipher.setAAD(Buffer.from(account));

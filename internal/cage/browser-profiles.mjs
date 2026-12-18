@@ -1,5 +1,5 @@
 import net from "node:net";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { isAbsolute, join, parse, resolve, sep } from "node:path";
 import { access, chmod, lstat, mkdir, open, realpath, rm } from "node:fs/promises";
 import { constants as fsConstants } from "node:fs";
 import { formatCDPDiagnostic, routeProxy } from "./browser-login.mjs";
@@ -127,7 +127,9 @@ export class ProfileBrowser {
     // checked directory differ from the join()ed download path, and a
     // relative base is resolved by Chromium against its own cwd, not
     // the agent's. Non-absolute fails closed to no base -> deny.
-    this.downloadBase = typeof downloadBase === "string" && isAbsolute(downloadBase) ? resolve(downloadBase) : "";
+    // Filesystem root as base would chmod("/") in ensure (wave49):
+    // fail closed like a relative base.
+    this.downloadBase = typeof downloadBase === "string" && isAbsolute(downloadBase) && resolve(downloadBase) !== parse(resolve(downloadBase)).root ? resolve(downloadBase) : "";
     // Configured-but-invalid (relative/non-string) must not read as
     // "not configured": remove() would skip download deletion and
     // report success leaving data behind (wave44).
@@ -333,6 +335,15 @@ export class ProfileBrowser {
       if (index < parts.length - 1 && process.platform !== "win32"
         && (stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0) {
         throw new Error("profile download base ancestor is group/other-writable");
+      }
+      // Mode bits do not stop the ancestor OWNER: a 0755 ancestor owned
+      // by another uid can rename the 0700 base away and swap in a
+      // symlink after allow, sticky or not (wave49). Only root/self
+      // ancestors keep the allow honest.
+      if (index < parts.length - 1 && process.platform !== "win32"
+        && typeof process.getuid === "function"
+        && stat.uid !== 0 && stat.uid !== process.getuid()) {
+        throw new Error("profile download base ancestor is owned by another user");
       }
     }
   }
@@ -1301,6 +1312,7 @@ export class ProfileBrowser {
       void navigation.then(
         (late) => {
           if (late?.errorText) record(String(late.errorText).slice(0, 120));
+          else if (late?.isDownload === true) record("启动地址返回了下载内容");
           else if (typeof late?.frameId !== "string" || !late.frameId) record("");
           else if (entry.navTokens?.get(targetId) === navToken) { entry.navigationErrors.delete(targetId); entry.navigationUrls?.delete(targetId); }
         },
@@ -1311,6 +1323,10 @@ export class ProfileBrowser {
       );
     } else if (result?.errorText) {
       record(String(result.errorText).slice(0, 120));
+    } else if (result?.isDownload === true) {
+      // Download-type startup URL: page stays on about:blank, no errorText.
+      // Clean success here also starved reuse nav-retry (wave49).
+      record("启动地址返回了下载内容");
     } else if (typeof result?.frameId !== "string" || !result.frameId) {
       record("");
     } else if (entry.navTokens?.get(targetId) === navToken) {
@@ -1500,12 +1516,13 @@ export class ProfileBrowser {
     // closure is confirmed below; a retry queued meanwhile is dropped
     // by its entry-identity guard once the entry is gone.
     let saveError = null;
-    if (persistCookies) {
+    const persistForClose = async () => {
+      if (!persistCookies) return;
       // Dispose destroys the cookie source: one retry before giving up.
       await this.persistCookies(entry).catch(async () => {
         await this.persistCookies(entry).catch((error) => { saveError = error; });
       });
-    }
+    };
     // The old window must be confirmed gone before tracking records are
     // dropped; otherwise rotate/remove could report success while the old
     // identity is still running. On failure the entry (and its proxy) stay
@@ -1538,6 +1555,8 @@ export class ProfileBrowser {
       foreignBlocker = true;
     }
     if (foreignBlocker) {
+      // Insurance snapshot before retaining (entry stays live, retryable).
+      await persistForClose();
       // Entry retained with a save error and no pending timer: schedule
       // the bounded retry instead of freezing login state (wave35).
       if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
@@ -1546,6 +1565,11 @@ export class ProfileBrowser {
           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
       );
     }
+    // Persist AFTER the pre-check, tight against dispose: snapshotting
+    // before the (up to commandTimeout) pre-check silently lost cookies
+    // the page set/rotated in that window and still reported success
+    // (wave49). The dispose flight itself remains a residual window.
+    await persistForClose();
     try {
       requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext");
       confirmedClosed = true;
@@ -1883,7 +1907,11 @@ export class ProfileBrowser {
     // and stays a failure: the login state really was lost.
     const failures = [];
     for (const [id, result] of resultsById) {
-      if (result.status === "rejected" && (this.profiles.has(id) || this.cookieSaveErrors.has(id))) {
+      // Closed-but-save-failed rejection is itself proof of loss even
+      // when its cookieSaveErrors record was evicted past the 128 cap;
+      // judging only by map presence fake-closed it (wave49).
+      if (result.status === "rejected" && (this.profiles.has(id) || this.cookieSaveErrors.has(id)
+        || String(result.reason?.message || "").startsWith("浏览器档案已关闭，但 Cookie 保存失败"))) {
         console.error(`Profile shutdown close failed (profile ${id}): ${formatCDPDiagnostic(result.reason)}`);
         failures.push({ id, error: String(result.reason?.message || result.reason) });
       } else if (this.cookieSaveErrors.has(id)) {

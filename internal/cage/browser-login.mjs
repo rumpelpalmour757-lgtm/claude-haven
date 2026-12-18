@@ -101,6 +101,7 @@ export class LoginBrowser {
     this.destroyedIds = new Map();
     this.finishingContexts = new Map(); // ctx -> {count, expires} refcounted tombstones
     this.orphanProfiles = new Map();
+    this.orphanAttemptedAt = new Map();
     this.shuttingDown = false;
   }
 
@@ -199,13 +200,22 @@ export class LoginBrowser {
 
   async retryOrphans() {
     if (!this.orphanProfiles.size || this.orphanRetryPromise) return this.orphanRetryPromise;
+    // Per-ctx cooldown like profiles (wave46/49): wave48 hung retry on
+    // every login open, so one stuck orphan re-fired (and could stall
+    // open by the dispose timeout) on every sequential login. Fresh
+    // orphans have no stamp and are tried immediately; shutdown has
+    // its own loop and is not cooled down.
+    const now = Date.now();
+    const pending = [...this.orphanProfiles].filter(([ctx]) => now - (this.orphanAttemptedAt.get(ctx) || 0) >= 30000);
+    if (!pending.length) return;
+    for (const [ctx] of pending) this.orphanAttemptedAt.set(ctx, now);
     const timeout = Math.min(this.commandTimeout || 12000, 2000);
     const flight = (async () => {
-      await Promise.allSettled([...this.orphanProfiles].map(async ([ctx, profile]) => {
+      await Promise.allSettled(pending.map(async ([ctx, profile]) => {
         try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); }
         catch (error) { if (error?.message !== `Failed to find context with id ${ctx}`) return; }
         if (this.orphanProfiles.get(ctx) === profile) {
-          this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx);
+          this.orphanProfiles.delete(ctx); this.orphanAttemptedAt.delete(ctx); this.finishingContexts.delete(ctx);
           this.ownership.release(profile.contextToken); profile.proxy?.close();
         }
       }));
@@ -298,7 +308,12 @@ export class LoginBrowser {
       // errorText / tab closed during activate+navigate / shutdown
       // beginning mid-open must not return a dead or untracked id
       // as success (wave48; resumeAuthorization already checked).
-      if (navigation?.errorText) throw new Error("授权页面未能打开");
+      // Immediate reply must prove a page navigation: errorText,
+      // isDownload (blank page + attachment), or malformed frameId
+      // previously returned success on a blank tab (wave49).
+      // Deferred (undefined) keeps the slow-proxy handoff.
+      if (navigation !== undefined && (navigation?.errorText || navigation?.isDownload === true
+        || typeof navigation?.frameId !== "string" || !navigation.frameId)) throw new Error("授权页面未能打开");
       assertNotShuttingDown();
       if (this.logins.get(login) !== entry || !entry.targets.has(targetId) || this.destroyedIds.has(targetId)) {
         throw new Error("授权页面已关闭");
@@ -364,9 +379,14 @@ export class LoginBrowser {
       clearTimeout(waitTimer);
     }
     if (deferred) {
-      void navigation.catch(error => {
+      void navigation.then((late) => {
+        if (late?.errorText || late?.isDownload === true || typeof late?.frameId !== "string" || !late.frameId) {
+          console.error("Login browser navigation failed after handoff (stage=navigate): download or malformed reply");
+        }
+      }, error => {
         console.error(`Login browser navigation failed after handoff (stage=navigate): ${formatCDPDiagnostic(error)}`);
       });
+      return undefined;
     }
     return result;
   }
@@ -375,7 +395,8 @@ export class LoginBrowser {
     const request = this.targets.get(id)?.authorization;
     if (!request || request.targetId !== id) throw new Error("授权页面已关闭");
     const result = await this.navigate(request.url, await session(id));
-    if (result?.errorText) throw new Error("授权页面未能打开");
+    if (result !== undefined && (result?.errorText || result?.isDownload === true
+      || typeof result?.frameId !== "string" || !result.frameId)) throw new Error("授权页面未能打开");
   }
 
   async targetClosed(id) {

@@ -654,3 +654,23 @@ test('wave48: non-string account id rejected, not coerced', async () => {
   await assert.rejects(jar.file(['a'.repeat(24)]), /无效/);
   await assert.rejects(jar.file(new String('a'.repeat(24))), /无效/);
 });
+
+test('wave49: concurrent jar saves land in call order, old snapshot cannot win', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'nc-wave49-save-'));
+  try {
+    const jar = new AccountLoginCookies(join(dir, 'c'));
+    const account = 'a'.repeat(24);
+    await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/' }]);
+    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/' }];
+    const first = jar.save(account, big);
+    await new Promise((r) => setTimeout(r, 20));
+    const second = jar.save(account, [{ name: 'sid', value: 'rotated', url: 'https://example.test/', path: '/' }]);
+    await Promise.all([first, second]);
+    const loaded = await jar.load(account);
+    assert.equal(loaded[0]?.value, 'rotated', 'older concurrent save overwrote newer rotation');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
