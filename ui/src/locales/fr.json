@@ -3840,5 +3840,6 @@
   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
   "隔离环境": "Isolated Profile",
   "多环境工作台": "Profiles Workbench",
-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
+  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
+  "本机工作区还没有恢复密钥。换电脑、重装系统或重置系统账户后将无法打开，建议设置密码并保存恢复密钥。": "Cet espace de travail local n’a pas encore de clé de récupération. Après un changement d’ordinateur, une réinstallation du système ou une réinitialisation de votre compte système, il ne pourra plus être ouvert. Nous vous conseillons de définir un mot de passe et d’enregistrer une clé de récupération."
 }
