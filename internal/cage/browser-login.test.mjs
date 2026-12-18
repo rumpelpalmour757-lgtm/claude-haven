@@ -51,6 +51,7 @@ test("regular account cookies survive a browser restart without entering other l
         const id=String(++sequence); contexts.set(id,[]); return {browserContextId:id};
       }
       if (action==="Target.createTarget") return {targetId:"tab-"+sequence};
+      if (action==="Page.navigate") return {frameId:"frame-"+sequence};
       if (action==="Storage.getCookies") return {cookies:contexts.get(params.browserContextId)};
       if (action==="Storage.setCookies") { contexts.set(params.browserContextId,params.cookies.map(c => ({...c, domain:c.domain || new URL(c.url).hostname}))); return { frameId: "frame-1" }; }
       if (action==="Target.disposeBrowserContext") { contexts.delete(params.browserContextId); return { frameId: "frame-1" }; }
@@ -852,4 +853,104 @@ test("wave51: login finish waits an in-flight resumeAuthorization before saving/
   assert.equal(navigations.length, 1, "resume navigated after finish began");
   await finishing;
   assert.deepEqual(disposed, ["ctx-resume2"]);
+});
+
+function slowLogin(t, { slowSession = "opening", shutdownTimeoutMs = 2000 } = {}) {
+  const account = "a".repeat(24);
+  const events = [];
+  let release, reject;
+  const gate = new Promise((resolve, fail) => { release = resolve; reject = fail; });
+  // Keep the loop live while navigate() uses its unref'd handoff timer.
+  const watchdog = setTimeout(release, 3000);
+  t.after(() => { clearTimeout(watchdog); release(); });
+  const browser = new LoginBrowser(async (method, params, session) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx" };
+    if (method === "Target.createTarget") return { targetId: "tab" };
+    if (method === "Page.navigate") {
+      if (session === slowSession) {
+        await gate;
+        events.push("committed");
+      }
+      return { frameId: "frame" };
+    }
+    if (method === "Storage.getCookies") { events.push("read"); return { cookies: [] }; }
+    if (method === "Target.disposeBrowserContext") events.push("disposed");
+    return {};
+  }, { load: async () => [], save: async () => { events.push("saved"); } },
+  { navigateWait: 5, shutdownTimeoutMs });
+  const open = () => browser.open(account, "https://claude.ai/oauth/authorize?state=fixture",
+    async () => "opening", { private: false, account });
+  return { browser, account, open, events, release, reject };
+}
+
+test("finish waits for a login navigation handed off by open before taking the cookie snapshot", async t => {
+  const { browser, account, open, events, release } = slowLogin(t);
+  await open();
+  const finishing = browser.finish(account);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, []);
+  release();
+  await finishing;
+  assert.deepEqual(events, ["committed", "read", "saved", "disposed"]);
+  assert.equal(browser.ownership.claims.size, 0);
+});
+
+test("shutdown drains a login navigation even after resumeAuthorization has handed off", async t => {
+  const { browser, account, open, events, release } = slowLogin(t, { slowSession: "resuming" });
+  await open();
+  await browser.resumeAuthorization("tab", async () => "resuming");
+  const shutting = browser.shutdown();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, []);
+  release();
+  assert.deepEqual(await shutting, { closed: [account], failures: [] });
+  assert.deepEqual(events, ["committed", "read", "saved", "disposed"]);
+});
+
+test("shutdown reports a stalled login navigation at its deadline and preserves the summary", async t => {
+  const { browser, account, open, events, release } = slowLogin(t, { shutdownTimeoutMs: 40 });
+  await open();
+  const summary = await browser.shutdown();
+  assert.deepEqual(summary.closed, []);
+  assert.ok(summary.failures.some(f => f.id === account && /timed out/.test(f.error)));
+  assert.deepEqual(events, []);
+  release();
+  await Promise.allSettled([...browser.inflightFinishes]);
+  assert.deepEqual(events, ["committed", "read", "saved", "disposed"]);
+  assert.equal((await browser.shutdown()).failures.length, 1);
+});
+
+test("a login finished during activation never dispatches navigation", async () => {
+  const account = "b".repeat(24);
+  const commands = [];
+  const browser = new LoginBrowser(async method => {
+    commands.push(method);
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx" };
+    if (method === "Target.createTarget") return { targetId: "tab" };
+    return { frameId: "frame" };
+  });
+  await assert.rejects(browser.open(account, "https://claude.ai/login", async () => {
+    await browser.finish(account);
+    return "stale";
+  }), /未能打开/);
+  assert.ok(!commands.includes("Page.navigate"));
+  assert.equal(commands.filter(command => command === "Target.disposeBrowserContext").length, 1);
+});
+
+test("an unsuccessful deferred login leaves the prior session intact", async t => {
+  const { browser, account, open, events, reject } = slowLogin(t);
+  await open();
+  const finishing = browser.finish(account);
+  reject(new Error("simulated navigation failure"));
+  await finishing;
+  assert.deepEqual(events, ["disposed"]);
+});
+
+test("a delayed failure cannot supersede a newer successful authorization", async t => {
+  const { browser, account, open, events, reject } = slowLogin(t);
+  await open();
+  await browser.resumeAuthorization("tab", async () => "retry");
+  reject(new Error("superseded"));
+  await browser.finish(account);
+  assert.deepEqual(events, ["read", "saved", "disposed"]);
 });

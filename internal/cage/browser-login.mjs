@@ -238,7 +238,7 @@ export class LoginBrowser {
     if (route && !/^[a-f0-9]{24}$/.test(route)) throw new Error("账号出口无效");
     if (route && account && route !== account) throw new Error("账号出口无效");
     let stage = "finish-previous";
-    let profile, proxy, createdProfile = false, entryRegistered = false;
+    let profile, proxy, createdProfile = false, registeredEntry;
     const assertNotShuttingDown = () => { if (this.shuttingDown) throw new Error("浏览器正在退出"); };
     const profileKey = key ? (route || "shared") + ":" + key : "";
     try {
@@ -281,9 +281,10 @@ export class LoginBrowser {
       }
       assertNotShuttingDown();
       if (profile) profile.users++;
-      const entry = { login, key, profileKey, external, private: privateLogin, profile, targets: new Set() };
+      const entry = { login, key, profileKey, external, private: privateLogin, profile,
+        targets: new Set(), navigations: new Set(), canSave: false };
       this.logins.set(login, entry);
-      entryRegistered = true;
+      registeredEntry = entry;
       if (profile) { if (!this.contexts.has(profile.browserContextId)) this.contexts.set(profile.browserContextId, new Set()); this.contexts.get(profile.browserContextId).add(entry); }
       if (!external) {
         entry.expiry = setTimeout(() => this.finish(login).catch(() => {}), 15 * 60_000);
@@ -305,7 +306,8 @@ export class LoginBrowser {
       stage = "activate-target";
       const sessionId = await activate({ targetId, ...context, type: "page", url: url.href });
       stage = "navigate";
-      const navigation = await this.navigate(url.href, sessionId);
+      this.assertLive(entry, targetId);
+      const navigation = await this.navigate(url.href, sessionId, entry);
       // errorText / tab closed during activate+navigate / shutdown
       // beginning mid-open must not return a dead or untracked id
       // as success (wave48; resumeAuthorization already checked).
@@ -315,14 +317,11 @@ export class LoginBrowser {
       // Deferred (undefined) keeps the slow-proxy handoff.
       if (navigation !== undefined && (navigation?.errorText || navigation?.isDownload === true
         || typeof navigation?.frameId !== "string" || !navigation.frameId)) throw new Error("授权页面未能打开");
-      assertNotShuttingDown();
-      if (this.logins.get(login) !== entry || !entry.targets.has(targetId) || this.destroyedIds.has(targetId)) {
-        throw new Error("授权页面已关闭");
-      }
+      this.assertLive(entry, targetId);
       return { id: targetId, incognito: privateLogin };
     } catch (error) {
       console.error(`Login browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
-      if (entryRegistered && !this.logins.has(login)) {
+      if (registeredEntry && this.logins.get(login) !== registeredEntry) {
         // targetClosed/expiry already finished this entry (saved +
         // disposed); rolling back again could dispose a shared
         // context other logins still use.
@@ -357,12 +356,35 @@ export class LoginBrowser {
     }
   }
 
-  async navigate(url, sessionId) {
+  assertLive(entry, id) {
+    if (this.shuttingDown) throw new Error("浏览器正在退出");
+    if (entry.finishing || this.logins.get(entry.login) !== entry ||
+        this.targets.get(id) !== entry || !entry.targets.has(id) || this.destroyedIds.has(id)) {
+      throw new Error("授权页面已关闭");
+    }
+  }
+
+  async navigate(url, sessionId, entry) {
     // Page.navigate waits for response headers/commit, which on a slow proxy
     // can exceed a short command timeout. Once the prepared tab is active and
     // navigation has been dispatched, wait briefly for immediate CDP errors
     // without destroying the tab if the remote server is still responding.
     const navigation = Promise.resolve(this.cdp("Page.navigate", { url }, sessionId, this.navigateTimeout));
+    // The handoff timer only ends the caller's wait. Keep the actual CDP
+    // command attached to this login until it settles, even after handoff.
+    if (entry) {
+      entry.navigations.add(navigation);
+      entry.latestNavigation = navigation;
+      entry.canSave = false;
+      const settled = result => {
+        entry.navigations.delete(navigation);
+        if (entry.latestNavigation !== navigation) return;
+        entry.latestNavigation = null;
+        entry.canSave = !result?.errorText && !result?.isDownload &&
+          typeof result?.frameId === "string" && result.frameId.length > 0;
+      };
+      void navigation.then(settled, () => settled(null));
+    }
     let deferred = false;
     let waitTimer, result;
     try {
@@ -409,21 +431,14 @@ export class LoginBrowser {
   async resumeAuthorizationInner(id, session, entry) {
     const request = entry?.authorization;
     if (!request || request.targetId !== id) throw new Error("授权页面已关闭");
-    const assertLive = () => {
-      if (this.shuttingDown) throw new Error("浏览器正在退出");
-      if (entry.finishing || this.logins.get(entry.login) !== entry ||
-          this.targets.get(id) !== entry || this.destroyedIds.has(id)) {
-        throw new Error("授权页面已关闭");
-      }
-    };
-    assertLive();
+    this.assertLive(entry, id);
     const sessionId = await session(id);
     // Finish/shutdown may have begun while session() attached:
     // abandon the not-yet-dispatched navigation instead of sending
     // it into a context being saved/disposed.
-    assertLive();
-    const result = await this.navigate(request.url, sessionId);
-    assertLive();
+    this.assertLive(entry, id);
+    const result = await this.navigate(request.url, sessionId, entry);
+    this.assertLive(entry, id);
     if (result !== undefined && (result?.errorText || result?.isDownload === true
       || typeof result?.frameId !== "string" || !result.frameId)) throw new Error("授权页面未能打开");
   }
@@ -464,6 +479,10 @@ export class LoginBrowser {
     // Resume never calls finish, so no deadlock.
     const resumes = [...this.inflightResumes].filter((r) => r.entry === entry).map((r) => r.run);
     if (resumes.length) await Promise.allSettled(resumes);
+    // finish() marks this exact entry before queuing, so no further
+    // navigation can start. Never await open() here: its rollback calls
+    // finish(). Shutdown bounds this drain with its existing deadline.
+    if (entry.navigations.size) await Promise.allSettled(entry.navigations);
     this.logins.delete(login);
     clearTimeout(entry.expiry);
     const profile = entry.profile;
@@ -486,7 +505,7 @@ export class LoginBrowser {
     for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }
     let saveError = null;
     try {
-      if (profile && !entry.private) {
+      if (profile && !entry.private && entry.canSave) {
         const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId}, undefined, this.commandTimeout);
         if (!Array.isArray(cookies)) throw new Error("Storage.getCookies response malformed");
         // Same whitelist validation as profiles: malformed/future fields
@@ -494,7 +513,7 @@ export class LoginBrowser {
         // no rotate path to recover (wave32).
         await this.cookies.save(entry.key, serializeCookies(cookies).cookies);
       }
-      if (profile && !entry.private) {
+      if (profile && !entry.private && entry.canSave) {
         const key = entry.key || login;
         this.cookieSaveErrors.delete(key); this.cookieSaveErrorCodes.delete(key);
       }
