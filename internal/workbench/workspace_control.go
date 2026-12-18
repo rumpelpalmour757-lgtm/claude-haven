@@ -321,7 +321,7 @@ func (b *workspaceControlBridge) handlePreferences(w http.ResponseWriter, r *htt
 	if patch.BrowserHomeURL != nil {
 		raw := strings.TrimSpace(*patch.BrowserHomeURL)
 		parsed, err := url.Parse(raw)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || len(raw) > 2048 {
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || !validURLPort(parsed) || len(raw) > 2048 {
 			http.Error(w, "browser_home_url must be a valid http or https URL", http.StatusBadRequest)
 			return
 		}

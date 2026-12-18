@@ -2994,3 +2994,109 @@ test("wave43: open rollback dispose carries command timeout", async () => {
     assert.equal(dispose.timeout, 4321, "rollback dispose has no CDP timeout");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave44: stale after region replay completed must not false-warn", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave44-replay-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    let stale = false;
+    const wrappedActivate = async (t) => `sid-${t.targetId}`;
+    // Flip stale when the new timezone override lands (replay itself has
+    // no stale check, so it completes; the post-replay check throws).
+    const origCdp = browser.cdp;
+    browser.cdp = async (m, p, s, timeout) => {
+      const r = await origCdp(m, p, s, timeout);
+      if (m === "Emulation.setTimezoneOverride" && p.timezoneId === "Europe/London") stale = true;
+      return r;
+    };
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, timezone: "Europe/London", startup_urls: [] }, wrappedActivate, { stale: () => stale }),
+      (e) => e.code === "browser_stale",
+    );
+    assert.ok(calls.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === "Europe/London"));
+    const listed = browser.list().find((i) => i.id === PROFILE_A);
+    assert.equal(listed.session_override_error, "", "replay completed but false region warning recorded");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave44: unknown-context dispose is terminal, orphan self-heals", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave44-orphan-"));
+  try {
+    const { cdp } = createMockCDP();
+    const wrapped = async (m, p, s, timeout) => {
+      if (m === "Target.disposeBrowserContext") throw new Error(`Failed to find context with id ${p.browserContextId}`);
+      return cdp(m, p, s, timeout);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.orphanContexts.size, 0, "unknown-context registered as permanent orphan");
+    const summary = await browser.shutdown();
+    assert.equal(summary.failures.some((f) => /orphan/.test(f.error)), false, JSON.stringify(summary));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave44: malformed startup_urls / spec fields throw instead of silent fallback", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave44-spec-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: ["https://example.com:99999/shop"] }, activate), /启动页面无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: Array(9).fill("https://example.com/") }, activate), /启动页面无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [], timezone: 123 }, activate), /区域设置无效|时区无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [], browser_language: 456 }, activate), /区域设置无效|语言无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [], viewport: { width: "wide", height: 900 } }, activate), /视口无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [], webrtc_policy: "blocked-please" }, activate), /WebRTC|webrtc/i);
+    assert.equal(calls.some((c) => c.method === "Page.navigate" && /bing/.test(c.params.url)), false, "silently opened Bing");
+    assert.equal(browser.profiles.size, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave44: pre-final failure retained window must not claim isolation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave44-prefinal-"));
+  try {
+    const base = join(dir, "downloads"); const shared = join(dir, "shared"); mkdirSync(shared);
+    const leaf = join(base, "profile-" + PROFILE_A);
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: base, navigateWait: 5 });
+    faults.dispose = true; faults.closeTarget = true;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, async () => {
+      rmSync(leaf, { recursive: true, force: true }); symlinkSync(shared, leaf);
+      throw new Error("activate failed (simulated)");
+    }));
+    assert.equal(browser.profiles.has(PROFILE_A), true, "window not retained");
+    const listed = browser.list().find((i) => i.id === PROFILE_A);
+    assert.equal(listed.downloads_isolated, false, "retained pre-final window claims isolation");
+    assert.equal(listed.downloads_denied, false);
+    assert.equal(listed.downloads_reason, "verify_stale");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave44: relative downloadBase remove refuses instead of fake success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave44-rel-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    await cookieStore.save(PROFILE_A, [{ name: "sid", value: "v", domain: "a.example" }]);
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: "rel-dl", navigateWait: 5 });
+    await assert.rejects(browser.remove(PROFILE_A), /下载目录/);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), true, "cookies wiped before rejecting invalid base");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave44: late work after normal shutdown summary must not run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave44-late-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    await browser.shutdown();
+    let ran = false;
+    await assert.rejects(browser.enqueue(PROFILE_A, async () => { ran = true; }, { force: true }));
+    assert.equal(ran, false, "late op ran after summary final");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

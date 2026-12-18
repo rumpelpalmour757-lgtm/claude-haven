@@ -613,6 +613,30 @@ func normalizeProfileNotes(raw string) (string, error) {
 	return notes, nil
 }
 
+// Go url.Parse accepts out-of-range numeric ports the guest's JS URL
+// rejects, so a saved startup/home URL was silently dropped guest-side
+// and Bing opened instead (wave44). Zone hosts (%25eth0) likewise.
+func validURLPort(parsed *url.URL) bool {
+	if parsed == nil || strings.Contains(parsed.Host, "%") {
+		return false
+	}
+	port := parsed.Port()
+	if port == "" {
+		return true
+	}
+	value := 0
+	for _, c := range port {
+		if c < '0' || c > '9' {
+			return false
+		}
+		value = value*10 + int(c-'0')
+		if value > 65535 {
+			return false
+		}
+	}
+	return value >= 1
+}
+
 func normalizeStartupURLs(raw []string) ([]string, error) {
 	if len(raw) == 0 {
 		return nil, nil
@@ -624,7 +648,7 @@ func normalizeStartupURLs(raw []string) ([]string, error) {
 			continue
 		}
 		parsed, err := url.Parse(value)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil || !validURLPort(parsed) {
 			return nil, errors.New("启动页仅支持不含账号密码的 http:// 或 https:// 网址")
 		}
 		if len(value) > 2048 {

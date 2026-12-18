@@ -81,6 +81,13 @@ function requireVoid(result, what) {
   return result;
 }
 
+// Chromium's terminal reply for dispose of an already-gone context:
+// retrying can never succeed, so it is proof of disposal, not an
+// orphan to retain forever (wave44). Anchored exact match only.
+function isUnknownContext(error, ctx) {
+  return error?.message === `Failed to find context with id ${ctx}`;
+}
+
 function requireId(value, what) {
   if (typeof value !== "string" || !value) throw new Error(`${what} response malformed`);
   return value;
@@ -116,6 +123,10 @@ export class ProfileBrowser {
     // relative base is resolved by Chromium against its own cwd, not
     // the agent's. Non-absolute fails closed to no base -> deny.
     this.downloadBase = typeof downloadBase === "string" && isAbsolute(downloadBase) ? resolve(downloadBase) : "";
+    // Configured-but-invalid (relative/non-string) must not read as
+    // "not configured": remove() would skip download deletion and
+    // report success leaving data behind (wave44).
+    this.downloadBaseInvalid = Boolean(downloadBase) && !this.downloadBase;
     this.commandTimeout = commandTimeout;
     this.navigateTimeout = navigateTimeout;
     this.navigateWait = navigateWait;
@@ -162,7 +173,7 @@ export class ProfileBrowser {
       // After the shutdown deadline summary is final: queued-but-not-
       // started work must not persist/close after it (wave43). Work
       // already running cannot be cancelled; caller exits on summary.
-      if (this.shutdownDeadlineExceeded) { const e = new Error("浏览器退出超时，操作已放弃"); e.code = "shutdown_deadline"; throw e; }
+      if (this.shutdownSummaryFinal) { const e = new Error("浏览器退出超时，操作已放弃"); e.code = "shutdown_deadline"; throw e; }
       return operation();
     };
     const run = previous.then(guarded, guarded);
@@ -572,7 +583,15 @@ export class ProfileBrowser {
 
     const name = typeof spec?.name === "string" && spec.name.trim() ? spec.name.trim().slice(0, 64) : `环境 #${spec?.number || 1}`;
     const number = Number.isInteger(spec?.number) && spec.number > 0 ? spec.number : 0;
-    const timezone = typeof spec?.timezone === "string" && spec.timezone.length <= 128 ? spec.timezone.trim() : "";
+    // Non-empty malformed spec fields must throw, not silently fall
+    // back (host/guest version skew would degrade region/viewport/
+    // webrtc with no trace; wave44). Empty/null = legitimately unset.
+    if (spec?.timezone != null && (typeof spec.timezone !== "string" || spec.timezone.length > 128)) throw new Error("区域设置无效（时区）");
+    if (spec?.browser_language != null && typeof spec.browser_language !== "string") throw new Error("区域设置无效（语言）");
+    if (spec?.locale != null && typeof spec.locale !== "string") throw new Error("区域设置无效（语言）");
+    if (spec?.viewport != null && !validViewport(spec.viewport)) throw new Error("视口无效");
+    if (spec?.webrtc_policy != null && spec.webrtc_policy !== "" && spec.webrtc_policy !== "disabled" && spec.webrtc_policy !== "disable_non_proxied_udp") throw new Error("WebRTC 策略无效");
+    const timezone = typeof spec?.timezone === "string" ? spec.timezone.trim() : "";
     const rawLanguage = typeof spec?.browser_language === "string" ? spec.browser_language.trim() : "";
     const language = langPattern.test(rawLanguage) ? rawLanguage : "";
     const locale = validLocale(spec?.locale);
@@ -587,9 +606,14 @@ export class ProfileBrowser {
       spec?.webrtc_policy === "disabled" || spec?.webrtc_policy === "disable_non_proxied_udp"
         ? spec.webrtc_policy
         : "";
-    const urls = Array.isArray(spec?.startup_urls)
-      ? spec.startup_urls.map(validProfileURL).filter(Boolean).slice(0, 8)
-      : [];
+    // A configured startup page the guest cannot parse (bad port the
+    // host let through, javascript:, non-string) or >8 entries used
+    // to be silently dropped/truncated and Bing opened instead with
+    // no error field (wave44).
+    if (Array.isArray(spec?.startup_urls) && (spec.startup_urls.length > 8 || spec.startup_urls.some((u) => !validProfileURL(u)))) {
+      throw new Error("启动页面无效");
+    }
+    const urls = Array.isArray(spec?.startup_urls) ? spec.startup_urls.map(validProfileURL) : [];
     if (!urls.length) urls.push("https://www.bing.com/");
 
     const existing = this.profiles.get(id);
@@ -637,6 +661,7 @@ export class ProfileBrowser {
         existing.downloadsIsolated = false; existing.downloadsDenied = true;
        }
        let settingsRewritten = false;
+       const regionReplayed = new Set();
        try {
         // Stale can flip during the long download-isolation verify;
         // do not mutate settings/activate after host told user it failed.
@@ -732,6 +757,7 @@ export class ProfileBrowser {
         // be reached keeps its stale region, so record that as an
         // override error instead of failing the whole reuse.
         await this.applySession(firstTab, sessionId);
+        regionReplayed.add(firstTab);
         // The navigation warning tells the user to retry opening the
         // profile; make that retry real: re-navigate the startup page
         // once so a recovered network clears the warning instead of it
@@ -773,11 +799,13 @@ export class ProfileBrowser {
               existing.replaySessions?.set(targetId, replaySessionId);
             }
             await this.applySession(targetId, replaySessionId);
+            regionReplayed.add(targetId);
             // A failed replay may mean the cached session died; drop it
             // so the next reuse attaches fresh instead of retrying a
             // dead session forever.
             if (existing.overrideErrors.has(targetId)) this.dropReplaySession(existing, targetId);
           } catch (error) {
+            regionReplayed.add(targetId);
             console.error(`Profile settings replay failed: ${formatCDPDiagnostic(error)}`);
             this.dropReplaySession(existing, targetId);
             if (existing.targets.has(targetId)) {
@@ -847,12 +875,18 @@ export class ProfileBrowser {
           throw new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试");
         }
         if (error?.code === "browser_stale") {
+          existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "verify_stale";
           // Settings were already rewritten above; if the region
           // changed but replay was cut short, surface the gap instead
           // of list() reporting the new region as applied (wave31).
-          if (settingsRewritten && previousRegion !== nextRegion && this.profiles.get(id) === existing) {
+          // Only tabs replay did not reach: stale flipping after a
+          // completed replay false-warned tabs already on the new
+          // region, and the generation bump blocked agent replays
+          // from clearing it (wave44).
+          const unreplayed = [...existing.targets].filter((targetId) => !regionReplayed.has(targetId));
+          if (settingsRewritten && previousRegion !== nextRegion && unreplayed.length && this.profiles.get(id) === existing) {
             existing.regionGeneration = (existing.regionGeneration || 0) + 1;
-            for (const targetId of existing.targets) {
+            for (const targetId of unreplayed) {
               existing.overrideErrors.set(
                 targetId,
                 "区域设置未生效（档案激活失败，新设置尚未应用到打开的标签页），页面可能显示旧的时区/语言/视口，请重试打开档案",
@@ -879,9 +913,11 @@ export class ProfileBrowser {
           console.error(`Profile reuse verification failed: ${formatCDPDiagnostic(verifyError)}`);
         }
         if (!confirmedGone) {
-          if (previousRegion !== nextRegion) {
+          existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "verify_stale";
+          const unreplayed = [...existing.targets].filter((targetId) => !regionReplayed.has(targetId));
+          if (previousRegion !== nextRegion && unreplayed.length) {
             existing.regionGeneration = (existing.regionGeneration || 0) + 1;
-            for (const targetId of existing.targets) {
+            for (const targetId of unreplayed) {
               existing.overrideErrors.set(
                 targetId,
                 "区域设置未生效（档案激活失败，新设置尚未应用到打开的标签页），页面可能显示旧的时区/语言/视口，请重试打开档案",
@@ -1102,6 +1138,12 @@ export class ProfileBrowser {
       }
       console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
       if (this.profiles.has(id)) {
+        // Pre-final failure retained window: initial verify's isolated
+        // flag is stale by rollback time (leaf may have been swapped
+        // during activate/navigate); do not claim it (wave44).
+        const retainedEntry = this.profiles.get(id);
+        retainedEntry.downloadsIsolated = false; retainedEntry.downloadsDenied = false;
+        if (retainedEntry.downloadsReason !== "deny_failed") retainedEntry.downloadsReason = "verify_stale";
         const cleaned = await this.closeLocked(id, { persistCookies: false }).then(() => true, () => false);
         if (!cleaned) {
           const retained = new Error("浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试");
@@ -1114,7 +1156,7 @@ export class ProfileBrowser {
         if (contextToken && browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
           await this.cdp("Target.disposeBrowserContext", { browserContextId }, undefined, this.commandTimeout).then(
             (result) => { requireVoid(result, "Target.disposeBrowserContext"); this.ownership.release(contextToken); },
-            () => { this.addOrphanContext(browserContextId); });
+            (disposeError) => { if (isUnknownContext(disposeError, browserContextId)) this.ownership.release(contextToken); else this.addOrphanContext(browserContextId); });
         }
         proxy?.close();
       }
@@ -1474,7 +1516,7 @@ export class ProfileBrowser {
       // Tabs are gone but the context storage partition may live on:
       // retry dispose once, else register orphan for shutdown/open retry.
       try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext"); }
-      catch { this.addOrphanContext(entry.browserContextId); }
+      catch (disposeError) { if (!isUnknownContext(disposeError, entry.browserContextId)) this.addOrphanContext(entry.browserContextId); }
     }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
@@ -1541,6 +1583,7 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法删除档案");
     return this.enqueue(id, async () => {
+      if (this.downloadBaseInvalid) throw new Error("下载目录配置无效，已拒绝删除");
       // Pin the download base by fd before destroying identity: a
       // rejected remove must leave cookies/profile intact for retry,
       // and deleting by path after the long close followed a base
@@ -1620,7 +1663,8 @@ export class ProfileBrowser {
         if (!pending.length) break;
         for (const ctx of pending) attempted.add(ctx);
         await Promise.allSettled(pending.map(async (ctx) => {
-          try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } catch {}
+          try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); }
+          catch (error) { if (isUnknownContext(error, ctx)) { this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } }
         }));
       }
     })();
@@ -1698,7 +1742,7 @@ export class ProfileBrowser {
         if (timedOut || !this.orphanContexts.size) break;
       }
     }
-    if (timedOut) this.shutdownDeadlineExceeded = true;
+    this.shutdownSummaryFinal = true;
     // Report a summary instead of swallowing failures into an
     // id-less log line: the caller (SIGTERM handler) can log which
     // profiles lost login state and exit non-zero. Still never throws,

@@ -68,7 +68,8 @@ export function formatCDPDiagnostic(error) {
 // A login controls only its own targets. Even in a regular profile, redirects
 // and popup URLs must never expose codes or state to the controller.
 export class LoginBrowser {
-  constructor(cdp, cookies, { commandTimeout = 12000, navigateTimeout = 30000, navigateWait = 3000, ownership } = {}) {
+  constructor(cdp, cookies, { commandTimeout = 12000, navigateTimeout = 30000, navigateWait = 3000, ownership, shutdownTimeoutMs = 45000 } = {}) {
+    this.shutdownTimeoutMs = Number.isFinite(shutdownTimeoutMs) && shutdownTimeoutMs > 0 ? shutdownTimeoutMs : 45000;
     this.ownership = ownership || new OwnershipRegistry();
     this.cookieSaveErrors = new Map();
     this.cookieSaveErrorCodes = new Map();
@@ -386,7 +387,7 @@ export class LoginBrowser {
     let disposeError = null;
     if (dispose) {
       try { await this.cdp("Target.disposeBrowserContext", {browserContextId:profile.browserContextId}); }
-      catch (error) { disposeError = error; }
+      catch (error) { if (error?.message !== `Failed to find context with id ${profile.browserContextId}`) disposeError = error; }
       profile.proxy?.close();
     } else await Promise.all([...entry.targets].map(targetId=>this.cdp("Target.closeTarget", {targetId}).catch(()=>{})));
     const finishedTargetIds = [...entry.targets]; entry.targets.clear();
@@ -429,6 +430,20 @@ export class LoginBrowser {
 
   async shutdown() {
     this.shuttingDown = true;
+    // Overall deadline like profiles (wave44): serial finish with
+    // per-call CDP timeouts (or a hung save) otherwise blew the host
+    // 60s SIGTERM budget and the hard kill lost every summary.
+    const deadlineAt = Date.now() + this.shutdownTimeoutMs;
+    let timedOut = false;
+    const waitBounded = async (promise) => {
+      const remaining = deadlineAt - Date.now();
+      if (remaining <= 0) { timedOut = true; return null; }
+      let timer;
+      const result = await Promise.race([promise, new Promise((resolve) => { timer = setTimeout(() => resolve(null), remaining); })]);
+      clearTimeout(timer);
+      if (result === null) timedOut = true;
+      return result;
+    };
     // In-flight finish (last tab closed) already removed its login
     // record; without waiting, SIGTERM exit truncates its cookie save.
     // Loop: a finish started by the destroyed chain during our await
@@ -440,15 +455,16 @@ export class LoginBrowser {
     // races dispose against the other's getCookies. Loop until both the
     // inflight set and the login table are empty (destroyed-chain finishes
     // can start during any await).
-    while (this.inflightFinishes.size || this.logins.size) {
+    while (!timedOut && (this.inflightFinishes.size || this.logins.size)) {
       if (this.inflightFinishes.size) {
-        inflightResults.push(...await Promise.allSettled([...this.inflightFinishes]));
+        const settled = await waitBounded(Promise.allSettled([...this.inflightFinishes]));
+        if (settled) inflightResults.push(...settled);
         continue;
       }
       const login = this.logins.keys().next().value;
       ids.push(login);
-      try { results.push({ status: "fulfilled", value: await this.finish(login) }); }
-      catch (reason) { results.push({ status: "rejected", reason }); }
+      const settled = await waitBounded(Promise.allSettled([this.finish(login)]));
+      if (settled) results.push(settled[0]);
     }
     const failures = [];
     inflightResults.forEach((result) => {
@@ -460,9 +476,19 @@ export class LoginBrowser {
         failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
       }
     });
+    if (timedOut) {
+      for (const id of new Set([...ids, ...this.logins.keys()])) {
+        if (!failures.some((f) => f.id === id)) failures.push({ id, error: "shutdown timed out before login finish completed" });
+      }
+      if (!ids.length && !this.logins.size) failures.push({ id: "login-shutdown", error: "shutdown timed out before login finish completed" });
+    }
     for (const [ctx, profile] of [...this.orphanProfiles]) {
+      if (timedOut) { failures.push({ id: ctx, error: "orphan login context dispose failed" }); continue; }
       try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }); this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); this.ownership.release(profile.contextToken); profile.proxy?.close(); }
-      catch (error) { failures.push({ id: ctx, error: String(error?.message || error) }); }
+      catch (error) {
+        if (error?.message === `Failed to find context with id ${ctx}`) { this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); this.ownership.release(profile.contextToken); profile.proxy?.close(); }
+        else failures.push({ id: ctx, error: String(error?.message || error) });
+      }
     }
     return { closed: ids.filter((id) => !failures.some((f) => f.id === id)), failures };
   }

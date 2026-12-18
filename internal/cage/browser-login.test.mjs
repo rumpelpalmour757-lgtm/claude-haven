@@ -583,3 +583,24 @@ test("wave32: bad key does not quarantine jars; loose permissions are tightened"
     assert.equal((await stat(jarDir)).mode & 0o777, 0o700, "directory mode not tightened");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test("wave44: login shutdown deadline returns summary; unknown-context orphan self-heals", async () => {
+  const account = "e".repeat(24);
+  let releaseSave; const saveGate = new Promise(r => { releaseSave = r; });
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-hang" };
+    if (method === "Target.createTarget") return { targetId: "tab-hang" };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.disposeBrowserContext") throw new Error(`Failed to find context with id ${params.browserContextId}`);
+    return {};
+  }, { load: async () => [], save: async () => { await saveGate; } }, { shutdownTimeoutMs: 100 });
+  await browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account });
+  const summary = await Promise.race([
+    browser.shutdown(),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("login summary never returned")), 1500)),
+  ]);
+  assert.ok(summary.failures.some(f => /timed out|超时/.test(f.error)), JSON.stringify(summary));
+  releaseSave();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(browser.orphanProfiles.size, 0, "unknown-context login orphan retained");
+});
