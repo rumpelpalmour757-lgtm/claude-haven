@@ -16,6 +16,9 @@ internal sealed class AccountPipe : IDisposable
     private const string Variable = "NATIVECAGE_ACCOUNT_PIPE";
     private const string Prefix = "NativeCage-Account-";
     private const int Limit = 32;
+    // A zero-byte pipe quota can leave a Windows write pending until the
+    // other message loop has actually posted its next read.
+    private const int BufferSize = 4096;
     private readonly PipeStream pipe;
     private readonly SemaphoreSlim writing = new(1, 1);
 
@@ -48,7 +51,7 @@ internal sealed class AccountPipe : IDisposable
             PipeAccessRights.FullControl, AccessControlType.Deny));
         security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
         var server = NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 0, 0, security);
+            PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, BufferSize, BufferSize, security);
         start.Environment[Variable] = FormattableString.Invariant($"{Environment.ProcessId}:{name}");
         return new AccountPipe(server);
     }

@@ -94,8 +94,11 @@ internal static class AccountPipeTests
             Check(rules.OfType<PipeAccessRule>().Any(rule => rule.AccessControlType == AccessControlType.Deny &&
                 ((SecurityIdentifier)rule.IdentityReference).IsWellKnown(WellKnownSidType.NetworkSid)),
                 "Remote network logons were not excluded");
+            // Exercise the streaming contract even with no kernel buffering.
+            // Never make the test wait for a write before it starts reading.
+            var rejected = Reject<InvalidDataException>(pending.Read(token));
             await raw.WriteAsync(bad, token);
-            await Reject<InvalidDataException>(pending.Read(token));
+            await rejected;
         }
         using var waiting = AccountPipe.Create(other);
         await Reject<OperationCanceledException>(waiting.Accept(self, new CancellationToken(canceled: true)));
