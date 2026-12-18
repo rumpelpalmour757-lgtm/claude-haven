@@ -2395,3 +2395,26 @@ test("wave35: persistCookiesLocked writes jar after explicit cookie mutation", a
     assert.deepEqual(await cookieStore.load(PROFILE_A), []);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave38: extra startup tabs open in background, first tab keeps focus", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave38-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const focuses = [];
+    const opened = await browser.open(
+      { id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/", "https://example.net/"] },
+      async (t) => { focuses.push(t.focus); return `sid-${t.targetId}`; },
+    );
+    const creates = calls.filter((c) => c.method === "Target.createTarget").map((c) => c.params);
+    assert.equal(creates.length, 3);
+    assert.equal(creates[0].newWindow, true);
+    assert.notEqual(creates[0].background, true, "first tab must be foreground");
+    // CDP createTarget defaults to foreground: without background:true tabs
+    // 2..N steal focus from tab 1 while tab_id/active stays on tab 1.
+    assert.deepEqual(creates.slice(1).map((p) => p.background), [true, true]);
+    assert.deepEqual(creates.slice(1).map((p) => p.newWindow), [false, false]);
+    assert.deepEqual(focuses, [true, false, false]);
+    assert.equal(opened.tab_count, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

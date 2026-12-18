@@ -855,7 +855,10 @@ export class ProfileBrowser {
         const knownBeforeCreate = new Set(this.targets.keys());
         const createdTarget = await this.cdp(
           "Target.createTarget",
-          { browserContextId, url: "about:blank", newWindow: i === 0 },
+          // CDP defaults to foreground: extra startup tabs must open in
+          // background or they steal focus from the first tab, while the
+          // returned tab_id / activate focus stay on the first (wave38).
+          { browserContextId, url: "about:blank", newWindow: i === 0, background: i > 0 },
           undefined,
           this.commandTimeout,
         );
