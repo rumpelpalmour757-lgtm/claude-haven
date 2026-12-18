@@ -88,6 +88,7 @@ export class LoginBrowser {
     this.cookieSaveErrorCodes = new Map();
     this.inflightFinishes = new Set();
     this.inflightOpens = new Set();
+    this.inflightResumes = new Set();
     this.droppedOrphans = 0;
     this.cookies = cookies;
     this.cdp = cdp;
@@ -391,10 +392,38 @@ export class LoginBrowser {
     return result;
   }
 
-  async resumeAuthorization(id, session) {
-    const request = this.targets.get(id)?.authorization;
+  resumeAuthorization(id, session) {
+    // Register synchronously (wave51, like open wave48): resume was
+    // the only untracked async entry, so finish/shutdown saved
+    // cookies and disposed the context under it, then the resume
+    // still dispatched the OAuth navigation and reported success
+    // after a clean shutdown summary.
+    const entry = this.targets.get(id);
+    const run = this.resumeAuthorizationInner(id, session, entry);
+    const record = { entry, run };
+    this.inflightResumes.add(record);
+    void run.then(() => this.inflightResumes.delete(record), () => this.inflightResumes.delete(record));
+    return run;
+  }
+
+  async resumeAuthorizationInner(id, session, entry) {
+    const request = entry?.authorization;
     if (!request || request.targetId !== id) throw new Error("授权页面已关闭");
-    const result = await this.navigate(request.url, await session(id));
+    const assertLive = () => {
+      if (this.shuttingDown) throw new Error("浏览器正在退出");
+      if (entry.finishing || this.logins.get(entry.login) !== entry ||
+          this.targets.get(id) !== entry || this.destroyedIds.has(id)) {
+        throw new Error("授权页面已关闭");
+      }
+    };
+    assertLive();
+    const sessionId = await session(id);
+    // Finish/shutdown may have begun while session() attached:
+    // abandon the not-yet-dispatched navigation instead of sending
+    // it into a context being saved/disposed.
+    assertLive();
+    const result = await this.navigate(request.url, sessionId);
+    assertLive();
     if (result !== undefined && (result?.errorText || result?.isDownload === true
       || typeof result?.frameId !== "string" || !result.frameId)) throw new Error("授权页面未能打开");
   }
@@ -413,6 +442,7 @@ export class LoginBrowser {
     // Logins sharing one account profile must finish serially: parallel
     // finish races dispose against the other's getCookies.
     const entry = this.logins.get(login);
+    if (entry) entry.finishing = true;
     const key = entry?.profileKey || login;
     this.finishChains ||= new Map();
     const prior = this.finishChains.get(key) || Promise.resolve();
@@ -428,6 +458,12 @@ export class LoginBrowser {
   async finishInner(login) {
     const entry = this.logins.get(login);
     if (!entry) return;
+    // A resume already dispatched must settle before getCookies, or
+    // the OAuth cookies it sets land after the save and are lost;
+    // a resume still gated aborts on entry.finishing (wave51).
+    // Resume never calls finish, so no deadlock.
+    const resumes = [...this.inflightResumes].filter((r) => r.entry === entry).map((r) => r.run);
+    if (resumes.length) await Promise.allSettled(resumes);
     this.logins.delete(login);
     clearTimeout(entry.expiry);
     const profile = entry.profile;
@@ -563,11 +599,17 @@ export class LoginBrowser {
     // races dispose against the other's getCookies. Loop until both the
     // inflight set and the login table are empty (destroyed-chain finishes
     // can start during any await).
-    while (!timedOut && (this.inflightOpens.size || this.inflightFinishes.size || this.logins.size)) {
+    while (!timedOut && (this.inflightOpens.size || this.inflightResumes.size || this.inflightFinishes.size || this.logins.size)) {
       if (this.inflightOpens.size) {
         // Open re-checks shuttingDown at each stage and rolls back;
         // waiting here keeps its cleanup inside the summary.
         await waitBounded(Promise.allSettled([...this.inflightOpens]));
+        continue;
+      }
+      if (this.inflightResumes.size) {
+        // Gated resumes abort on shuttingDown; dispatched ones settle
+        // before their login is finished/saved (wave51).
+        await waitBounded(Promise.allSettled([...this.inflightResumes].map((r) => r.run)));
         continue;
       }
       if (this.inflightFinishes.size) {
@@ -596,6 +638,7 @@ export class LoginBrowser {
       }
       if (!ids.length && !this.logins.size) failures.push({ id: "login-shutdown", error: "shutdown timed out before login finish completed" });
       if (this.inflightOpens.size && !failures.some((f) => f.id === "login-shutdown")) failures.push({ id: "login-shutdown", error: "shutdown timed out before in-flight login open completed" });
+      if (this.inflightResumes.size && !failures.some((f) => f.id === "login-shutdown")) failures.push({ id: "login-shutdown", error: "shutdown timed out before in-flight resumeAuthorization completed" });
     }
     for (const [ctx, profile] of [...this.orphanProfiles]) {
       // Deadline-bound like the finish loop (wave45): this loop only

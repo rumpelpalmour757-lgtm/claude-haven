@@ -792,3 +792,64 @@ test("wave49: login download/malformed navigate reply fails open, not blank succ
       /未能打开/, "navigate reply " + JSON.stringify(reply) + " reported success");
   }
 });
+
+test("wave51: login shutdown does not finish clean under an in-flight resumeAuthorization", async () => {
+  const navigations = [], disposed = [];
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-resume" };
+    if (method === "Target.createTarget") return { targetId: "tab-1" };
+    if (method === "Page.navigate") { navigations.push(params.url); return { frameId: "frame-1" }; }
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return { frameId: "frame-1" }; }
+    return { frameId: "frame-1" };
+  }, { load: async () => [], save: async () => {} });
+  const account = "a".repeat(24);
+  await browser.open(account, "https://claude.com/cai/oauth/authorize?state=fixture",
+    async () => "original", { private: false, account });
+  let releaseSession;
+  const gate = new Promise((resolve) => { releaseSession = resolve; });
+  const resuming = browser.resumeAuthorization("tab-1", async () => { await gate; return "original"; });
+  const resumeRejected = assert.rejects(resuming, /已关闭|正在退出/);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  let shutdownSettled = false;
+  const shutting = browser.shutdown().then((summary) => { shutdownSettled = true; return summary; });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(shutdownSettled, false, "shutdown returned clean while resume still in flight");
+  assert.deepEqual(disposed, [], "context disposed under in-flight resume");
+  releaseSession();
+  await resumeRejected;
+  assert.equal(navigations.length, 1, "resume navigated after shutdown began");
+  const summary = await shutting;
+  assert.equal(summary.failures.length, 0, JSON.stringify(summary));
+  assert.deepEqual(disposed, ["ctx-resume"]);
+});
+
+test("wave51: login finish waits an in-flight resumeAuthorization before saving/disposing", async () => {
+  const navigations = [], disposed = [];
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-resume2" };
+    if (method === "Target.createTarget") return { targetId: "tab-2" };
+    if (method === "Page.navigate") { navigations.push(params.url); return { frameId: "frame-1" }; }
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return { frameId: "frame-1" }; }
+    return { frameId: "frame-1" };
+  }, { load: async () => [], save: async () => {} });
+  const account = "b".repeat(24);
+  await browser.open(account, "https://claude.com/cai/oauth/authorize?state=fixture",
+    async () => "original", { private: false, account });
+  let releaseSession;
+  const gate = new Promise((resolve) => { releaseSession = resolve; });
+  const resuming = browser.resumeAuthorization("tab-2", async () => { await gate; return "original"; });
+  const resumeRejected = assert.rejects(resuming, /已关闭|正在退出/);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  let finishSettled = false;
+  const finishing = browser.finish(account).then(() => { finishSettled = true; });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(finishSettled, false, "finish completed under in-flight resume");
+  assert.deepEqual(disposed, [], "context disposed under in-flight resume");
+  releaseSession();
+  await resumeRejected;
+  assert.equal(navigations.length, 1, "resume navigated after finish began");
+  await finishing;
+  assert.deepEqual(disposed, ["ctx-resume2"]);
+});

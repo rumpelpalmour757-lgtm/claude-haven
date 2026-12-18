@@ -3544,3 +3544,59 @@ test("wave50: close re-persists cookies set during residual-close after dispose 
     assert.ok(saved.some((c) => c.name === "fresh"), "cookie set during residual close lost: " + JSON.stringify(saved));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave51: reuse nav retry uses the new spec startup urls by slot, not the stale failed urls", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave51-"));
+  try {
+    const { cdp, calls, liveTargets } = createMockCDP();
+    let navCount = 0;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Page.navigate" && ++navCount <= 2) return { frameId: "f", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open(
+      { id: PROFILE_A, startup_urls: ["https://old-a.example/", "https://old-b.example/"] }, activate);
+    assert.match(opened.navigation_error, /启动页面未能打开/);
+    const tabs = [...liveTargets.keys()];
+    calls.length = 0;
+    // User fixed the startup pages; retry must navigate the new urls,
+    // each failed tab to its own slot, not resurrect the old ones.
+    const reused = await browser.open(
+      { id: PROFILE_A, startup_urls: ["https://new-a.example/", "https://new-b.example/"] }, activate);
+    const navs = calls.filter((c) => c.method === "Page.navigate");
+    assert.deepEqual(navs.map((c) => [c.sessionId, c.params.url]),
+      [[`sid-${tabs[0]}`, "https://new-a.example/"], [`sid-${tabs[1]}`, "https://new-b.example/"]]);
+    assert.equal(reused.navigation_error, "");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave51: reuse nav retry of a background tab runs after its region replay", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave51-"));
+  try {
+    const { cdp, calls, liveTargets } = createMockCDP();
+    let navCount = 0;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Page.navigate" && ++navCount === 1) return { frameId: "f", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open(
+      { id: PROFILE_A, timezone: "America/New_York", startup_urls: ["https://bad.example/", "https://good.example/"] }, activate);
+    const tabs = [...liveTargets.keys()];
+    calls.length = 0;
+    // Background failed tab (tabs[0]) retried before its replay loaded
+    // the page under the old timezone, then overrides landed on top
+    // without a reload.
+    await browser.open(
+      { id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://bad.example/", "https://good.example/"] }, activate);
+    const replayAt = calls.findIndex((c) => c.method === "Emulation.setTimezoneOverride" && c.sessionId === `sid-${tabs[0]}` && c.params.timezoneId === "Asia/Tokyo");
+    const navAt = calls.findIndex((c) => c.method === "Page.navigate" && c.sessionId === `sid-${tabs[0]}`);
+    assert.ok(replayAt >= 0 && navAt >= 0, JSON.stringify(calls.map((c) => [c.method, c.sessionId])));
+    assert.ok(replayAt < navAt, "background retry navigated before region replay");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

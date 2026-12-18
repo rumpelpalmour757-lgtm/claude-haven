@@ -811,31 +811,6 @@ export class ProfileBrowser {
         // override error instead of failing the whole reuse.
         await this.applySession(firstTab, sessionId);
         regionReplayed.add(firstTab);
-        // The navigation warning tells the user to retry opening the
-        // profile; make that retry real: re-navigate the startup page
-        // once so a recovered network clears the warning instead of it
-        // sticking forever (manual navigation never cleared it either).
-        if (existing.navigationErrors.size && urls.length) {
-          // Retry each failed tab on its own startup URL; navigating the
-          // last tab to urls[0] hijacked a healthy page and left the
-          // failed tab's warning stuck forever.
-          for (const targetId of [...existing.navigationErrors.keys()]) {
-            if (!existing.targets.has(targetId)) { existing.navigationErrors.delete(targetId); existing.navigationUrls?.delete(targetId); continue; }
-            const url = existing.navigationUrls?.get(targetId) || urls[0];
-            let tabSession = targetId === firstTab ? sessionId : existing.replaySessions?.get(targetId);
-            if (!tabSession) {
-              try {
-                const attached = await this.cdp("Target.attachToTarget", { targetId, flatten: true }, undefined, this.commandTimeout);
-                tabSession = requireId(attached?.sessionId, "Target.attachToTarget");
-                existing.replaySessions?.set(targetId, tabSession);
-              } catch { continue; }
-            }
-            this.throwIfStale(stale);
-            existing.navigationErrors.delete(targetId);
-            existing.navigationUrls?.delete(targetId);
-            await this.navigate(url, tabSession, existing, targetId);
-          }
-        }
         for (const targetId of [...existing.targets]) {
           if (targetId === firstTab) continue;
           this.throwIfStale(stale);
@@ -867,6 +842,46 @@ export class ProfileBrowser {
                 "区域设置未生效（后台标签页未能更新），页面可能显示旧的时区/语言/视口，请重试打开档案",
               );
             }
+          }
+        }
+        // After every tab's region replay (wave51: background retry
+        // before replay loaded under the old timezone/locale).
+        // The navigation warning tells the user to retry opening the
+        // profile; make that retry real: re-navigate the startup page
+        // once so a recovered network clears the warning instead of it
+        // sticking forever (manual navigation never cleared it either).
+        if (existing.navigationErrors.size && urls.length) {
+          // Retry each failed tab on its own startup URL; navigating the
+          // last tab to urls[0] hijacked a healthy page and left the
+          // failed tab's warning stuck forever.
+          for (const targetId of [...existing.navigationErrors.keys()]) {
+            if (!existing.targets.has(targetId)) { existing.navigationErrors.delete(targetId); existing.navigationUrls?.delete(targetId); continue; }
+            // Retry the CURRENT spec's url for this tab's startup slot:
+            // the recorded url is stale the moment the user edits the
+            // startup pages (the natural remedy for a dead page), and
+            // resurrecting it looped the warning forever / navigated
+            // back to a removed site with the profile's cookies
+            // (wave51). Slot deleted from the list: clear, don't nav.
+            const recorded = existing.navigationUrls?.get(targetId);
+            const index = recorded && typeof recorded === "object" ? recorded.index : undefined;
+            if (Number.isInteger(index) && index >= urls.length) {
+              existing.navigationErrors.delete(targetId);
+              existing.navigationUrls?.delete(targetId);
+              continue;
+            }
+            const url = Number.isInteger(index) ? urls[index] : urls[0];
+            let tabSession = targetId === firstTab ? sessionId : existing.replaySessions?.get(targetId);
+            if (!tabSession) {
+              try {
+                const attached = await this.cdp("Target.attachToTarget", { targetId, flatten: true }, undefined, this.commandTimeout);
+                tabSession = requireId(attached?.sessionId, "Target.attachToTarget");
+                existing.replaySessions?.set(targetId, tabSession);
+              } catch { continue; }
+            }
+            this.throwIfStale(stale);
+            existing.navigationErrors.delete(targetId);
+            existing.navigationUrls?.delete(targetId);
+            await this.navigate(url, tabSession, existing, targetId, index);
           }
         }
         this.throwIfStale(stale);
@@ -1131,7 +1146,7 @@ export class ProfileBrowser {
         await this.applySession(targetId, sessionId);
         this.throwIfStale(stale);
         stage = "navigate";
-        await this.navigate(urls[i], sessionId, entry, targetId);
+        await this.navigate(urls[i], sessionId, entry, targetId, i);
       }
       this.throwIfStale(stale);
       // Same handoff re-verify as reuse: swap during create/activate/
@@ -1267,7 +1282,7 @@ export class ProfileBrowser {
     }
   }
 
-  async navigate(url, sessionId, entry, targetId) {
+  async navigate(url, sessionId, entry, targetId, index) {
     entry.navTokens = entry.navTokens || new Map();
     // Entry-monotonic token: per-target tokens are pruned on close, and
     // recounting from 1 would let a late callback from the previous
@@ -1289,7 +1304,7 @@ export class ProfileBrowser {
         targetId,
         `启动页面未能打开${detail ? `（${detail}）` : ""}，请检查网络或出口后重试`,
       );
-      (entry.navigationUrls ||= new Map()).set(targetId, url);
+      (entry.navigationUrls ||= new Map()).set(targetId, { url, index });
     };
     let deferred = false;
     let waitTimer;
