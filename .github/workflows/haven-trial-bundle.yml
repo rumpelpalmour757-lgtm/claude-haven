@@ -1,0 +1,78 @@
+name: Verify and bundle Haven Windows trial 143f3e8
+on:
+  push:
+    branches: [codex/windows-vm-readiness]
+    paths: ['.github/workflows/haven-trial-bundle.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  bundle:
+    if: github.repository == 'rumpelpalmour757-lgtm/claude-haven'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify candidate origin before downloading
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $run = gh api repos/$env:GITHUB_REPOSITORY/actions/runs/50339237074 | ConvertFrom-Json
+          if ($run.head_sha -ne '143f3e8d9299bd3789880d92f3bee518e04c44a7' -or $run.conclusion -ne 'success') { throw 'Candidate did not pass' }
+          $zip = gh api repos/$env:GITHUB_REPOSITORY/actions/artifacts/17249280920 | ConvertFrom-Json
+          if ($zip.workflow_run.id -ne $run.id -or $zip.expired -or $zip.digest -ne 'sha256:a6b85098c1c529a12476c9d273876818447c1e2378a46182ba38f27f1c26596f') { throw 'Candidate archive changed' }
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: '17249280920'
+          github-token: ${{ github.token }}
+          run-id: '50339237074'
+          merge-multiple: true
+          path: trial
+      - name: Verify every listed file and test the read-only installer check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sums = @(Get-ChildItem trial -Recurse -File -Filter SHA256SUMS)
+          if ($sums.Count -ne 1) { throw 'Missing or ambiguous checksum file' }
+          $dir = $sums[0].Directory.FullName
+          $names = @{}
+          foreach ($line in [IO.File]::ReadAllLines($sums[0].FullName)) {
+              if ($line -cnotmatch '^([a-f0-9]{64})  ([A-Za-z0-9][A-Za-z0-9_+.~-]*)$') { throw 'Invalid checksum entry' }
+              $name, $sha = $Matches[2], $Matches[1]
+              if ($names.ContainsKey($name)) { throw 'Duplicate checksum entry' }
+              $names[$name] = $sha
+              $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dir $name)).Hash
+              if ($actual -ne $sha) { throw "Invalid file: $name" }
+              Write-Host "Verified $name $sha"
+          }
+          $installer = 'NativeCage-0.2.6-windows-amd64-setup-unsigned.exe'
+          if (!$names.ContainsKey($installer) -or !($names.Keys -like 'qemu-*-windows-full-source.tar.gz') -or !($names.Keys -like 'mihomo-*-source.tar.gz')) { throw 'Installer or corresponding sources missing' }
+          if (@(Get-ChildItem trial -Recurse -File).Count -ne ($names.Count + 1)) { throw 'Unexpected file' }
+          Copy-Item scripts/vm-check/Haven-Windows-Check.cmd $dir
+          Copy-Item scripts/vm-check/README.md $dir
+          $guide = @(
+            'Haven VM · Windows x64 单账号测试版 143f3e8'
+            '这是未签名的测试包。请在备用测试机上使用，保留系统防护，不要覆盖旧工作区。'
+            '1. 完整解压到本机文件夹。先双击 Haven-Windows-Check.cmd，它只检查环境与校验值。'
+            '2. 如果校验通过、硬件虚拟化和 Windows 虚拟机监控程序平台已启用，可打开下面的安装程序。'
+            $installer
+            ('安装程序 SHA-256  ' + $names[$installer])
+            '3. 安装完成后，运行安装目录里的“双击自检.exe”。'
+            '4. 自检通过后，点“独立账号环境”新建空环境。首次启动需要联网下载系统镜像和工具。'
+            '5. 只用测试账号，先不接入真实工作目录。详细步骤和验收项目见 README.md。'
+            '压缩包内的 tar.gz 是配套源码，无需解压或运行。'
+          )
+          $guide | Set-Content -Encoding utf8BOM (Join-Path $dir '先读我.txt')
+          $report = & (Join-Path $dir 'Haven-Windows-Check.cmd') --batch | Out-String
+          if ($LASTEXITCODE -ne 0 -or $report -notmatch '与同目录清单一致') { throw 'Preflight did not recognize the signed-off checksums' }
+          "bundle_dir=$dir" >> $env:GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Haven-VM-Windows-x64-143f3e8
+          path: ${{ env.bundle_dir }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 10
