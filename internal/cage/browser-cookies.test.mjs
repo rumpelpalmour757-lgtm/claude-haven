@@ -716,3 +716,20 @@ test('wave50: load quarantine cannot move a jar saved concurrently', async () =>
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('wave52: set edit verifies old cookie actually deleted, no-op delete not success', async () => {
+  let jar = [cookie('sub.example.test', { name: 'added', value: 'old', path: '/' })];
+  const cdp = async (method, params) => {
+    if (method === 'Storage.getCookies') return { cookies: jar.map(c => ({ ...c })) };
+    if (method === 'Storage.setCookies') {
+      jar = jar.concat(params.cookies.map(p => ({ ...p, session: true, expires: -1 })));
+      return {};
+    }
+    if (method === 'Network.deleteCookies') return {}; // no-op: old entry survives
+    throw new Error(method);
+  };
+  const list = await browserCookies(cdp, async () => 'sid', tab, { mode: 'list', scope: 'all' });
+  await assert.rejects(browserCookies(cdp, async () => 'sid', tab,
+    { mode: 'set', scope: 'site', cookieKey: list.cookies[0].key, cookie: fresh({ path: '/new' }) }),
+    /未能删除原来的 Cookie/);
+});

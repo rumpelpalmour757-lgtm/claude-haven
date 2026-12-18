@@ -3600,3 +3600,95 @@ test("wave51: reuse nav retry of a background tab runs after its region replay",
     await browser.close(PROFILE_A);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave52: close re-persist success after residual close clears earlier saveError", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave52-"));
+  try {
+    const { cdp } = createMockCDP();
+    let disposeCalls = 0;
+    const wrapped = async (m, p, s) => {
+      if (m === "Target.disposeBrowserContext" && ++disposeCalls === 1) throw new Error("dispose failed (simulated)");
+      return cdp(m, p, s);
+    };
+    let saves = 0; const saved = [];
+    const store = { directory: join(dir, "c"), load: async () => [], delete: async () => {},
+      save: async (id, cookies) => { if (++saves <= 2) throw new Error("disk full (simulated)"); saved.push(cookies); } };
+    const browser = new ProfileBrowser(wrapped, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    await browser.close(PROFILE_A); // re-persist (3rd save) succeeds: must not report save failure
+    assert.ok(saved.length >= 1, "re-persist never landed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave52: download-type startup url is not re-downloaded on reuse with same spec", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave52-"));
+  try {
+    const { cdp } = createMockCDP();
+    let navCount = 0;
+    const wrapped = async (m, p, s) => m === "Page.navigate" ? (navCount++, { frameId: "f", isDownload: true }) : cdp(m, p, s);
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/file.zip"] }, activate);
+    assert.match(opened.navigation_error, /下载/);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/file.zip"] }, activate);
+    assert.equal(navCount, 1, "reuse re-downloaded the same startup url");
+    assert.match(reused.navigation_error, /下载/, "warning must stay while startup page is a download");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave52: deferred navigate late failure after manual navigation records no warning", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave52-"));
+  try {
+    const { cdp, calls, liveTargets } = createMockCDP();
+    let resolveNav;
+    const wrapped = async (m, p, s) => m === "Page.navigate"
+      ? new Promise((resolve) => { resolveNav = resolve; }) : cdp(m, p, s);
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://slow.example/"] }, activate);
+    const [targetId] = [...liveTargets.keys()];
+    const entry = browser.profiles.get(PROFILE_A);
+    browser.tab({ targetId, browserContextId: entry.browserContextId, type: "page", url: "https://user.example/page" });
+    resolveNav({ frameId: "f", errorText: "net::ERR_ABORTED" });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(browser.list().find((i) => i.id === PROFILE_A).navigation_error || "", "",
+      "late failure after manual navigation must not warn / hijack on reuse");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave52: rotate force-disposes own orphan context instead of leaving it for cooldown retry", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave52-"));
+  try {
+    const { cdp, calls, faults } = createMockCDP();
+    const store = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.dispose = true;
+    await browser.close(PROFILE_A);
+    assert.equal(browser.orphanContexts.size, 1);
+    faults.dispose = false; // dispose recovers: rotate must attempt it now, not wait out cooldown/open
+    calls.length = 0;
+    await browser.rotate(PROFILE_A);
+    assert.ok(calls.some((c) => c.method === "Target.disposeBrowserContext"),
+      "rotate made no dispose attempt on own orphan");
+    assert.equal(browser.orphanContexts.size, 0, "orphan identity left live after rotate");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave52: deny-failed closed-window paths keep downloads_deny_failed code", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave52-"));
+  try {
+    const base = join(dir, "downloads"); const shared = join(dir, "shared"); mkdirSync(shared);
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: base, navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const leaf = join(base, "profile-" + PROFILE_A);
+    rmSync(leaf, { recursive: true, force: true }); symlinkSync(shared, leaf);
+    faults.denyDownloads = true;
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`),
+      (e) => /已关闭窗口/.test(e.message) && e.code === "downloads_deny_failed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

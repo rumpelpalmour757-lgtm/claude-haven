@@ -369,6 +369,11 @@ export async function browserCookies(cdp, session, tab, input) {
     if (original && key(original) !== target) {
       try { await remove(original); }
       catch (error) { throw new Error("已保存新的 Cookie，但未能删除原来的 Cookie；请刷新列表后手动删除", { cause: error }); }
+      // Verify by readback like delete/clear/undo: a void reply is not
+      // proof, and a surviving original gets persisted to the jar and
+      // resurrects on restart (wave52).
+      if ((await all()).some(cookie => key(cookie) === key(original)))
+        throw new Error("已保存新的 Cookie，但未能删除原来的 Cookie；请刷新列表后手动删除");
     }
     cookies = await read();
   } else if (mode === "clear") {

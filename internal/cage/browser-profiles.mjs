@@ -281,6 +281,21 @@ export class ProfileBrowser {
       return raw;
     }
     if (raw.targetId) {
+      // User navigated the tab elsewhere (real http(s) url different
+      // from the startup navigation): a deferred Page.navigate failure
+      // landing afterwards must not record a warning that reuse then
+      // "retries" by hijacking the user's page back to the startup
+      // url (wave52). Same for an already-recorded warning.
+      if (typeof raw.url === "string" && /^https?:\/\//.test(raw.url)) {
+        const pending = entry.navPending?.get(raw.targetId);
+        const recorded = entry.navigationUrls?.get(raw.targetId);
+        if ((pending && pending.url !== raw.url) || (recorded && recorded.url !== raw.url)) {
+          entry.navTokens?.delete(raw.targetId);
+          entry.navPending?.delete(raw.targetId);
+          entry.navigationErrors?.delete(raw.targetId);
+          entry.navigationUrls?.delete(raw.targetId);
+        }
+      }
       if (raw.openerId && !this.targets.has(raw.targetId)) {
         this.popupTargetIds.add(raw.targetId);
         while (this.popupTargetIds.size > 512) this.popupTargetIds.delete(this.popupTargetIds.keys().next().value);
@@ -709,7 +724,7 @@ export class ProfileBrowser {
           // Close it (persisting cookies) before reporting failure.
           try { await this.closeLocked(id); }
           catch (closeError) { throw this.denyCloseError(id, closeError); }
-          throw new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试");
+          { const closed = new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试"); closed.code = "downloads_deny_failed"; throw closed; }
         }
         existing.downloadsIsolated = false; existing.downloadsDenied = true;
        }
@@ -870,6 +885,12 @@ export class ProfileBrowser {
               continue;
             }
             const url = Number.isInteger(index) ? urls[index] : urls[0];
+            // Download-type startup URL fails deterministically: retrying
+            // the unchanged url re-downloads on every reuse (unbounded
+            // GUID files / one-time links re-consumed). Keep the warning,
+            // skip the navigation; a changed slot url retries normally
+            // (wave52).
+            if (recorded?.kind === "download" && recorded.url === url) continue;
             let tabSession = targetId === firstTab ? sessionId : existing.replaySessions?.get(targetId);
             if (!tabSession) {
               try {
@@ -940,7 +961,7 @@ export class ProfileBrowser {
           existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "deny_failed";
           try { await this.closeLocked(id); }
           catch (closeError) { throw this.denyCloseError(id, closeError); }
-          throw new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试");
+          { const closed = new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试"); closed.code = "downloads_deny_failed"; throw closed; }
         }
         if (error?.code === "browser_stale") {
           existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "verify_stale";
@@ -1277,7 +1298,10 @@ export class ProfileBrowser {
         } finally { if (!proxyTransferred) proxy?.close(); }
       }
       const failure = new Error(error?.code === "ENOSPC" || error?.code === "EDQUOT" ? "客机磁盘空间不足，浏览器档案未能打开" : "浏览器档案未能打开");
+      // Fresh-open deny failure carried only the raw CDP code (usually
+      // none), losing the host audit classification (wave52).
       if (error?.code) failure.code = error.code;
+      else if (stage === "deny-downloads") failure.code = "downloads_deny_failed";
       throw failure;
     }
   }
@@ -1290,6 +1314,7 @@ export class ProfileBrowser {
     entry.navSeq = (entry.navSeq || 0) + 1;
     const navToken = entry.navSeq;
     entry.navTokens.set(targetId, navToken);
+    (entry.navPending ||= new Map()).set(targetId, { token: navToken, url });
     const navigation = Promise.resolve(this.cdp("Page.navigate", { url }, sessionId, this.navigateTimeout));
     // Page.navigate resolves with errorText when the page itself fails to
     // load (dead route proxy, DNS failure): the tab sits on an error page
@@ -1297,14 +1322,14 @@ export class ProfileBrowser {
     // tab and surface it in open()/list(), keeping the live window for the
     // user to retry from. Only record against a tab still tracked, so a
     // failure landing after the tab closed leaves no stale warning.
-    const record = (detail) => {
+    const record = (detail, kind = "") => {
       if (entry?.navTokens?.get(targetId) !== navToken) return;
       if (!entry?.targets.has(targetId) || this.profiles.get(entry.id) !== entry) return;
       entry.navigationErrors.set(
         targetId,
         `启动页面未能打开${detail ? `（${detail}）` : ""}，请检查网络或出口后重试`,
       );
-      (entry.navigationUrls ||= new Map()).set(targetId, { url, index });
+      (entry.navigationUrls ||= new Map()).set(targetId, { url, index, kind });
     };
     let deferred = false;
     let waitTimer;
@@ -1330,16 +1355,19 @@ export class ProfileBrowser {
       return;
     } finally {
       clearTimeout(waitTimer);
+      if (!deferred && entry.navPending?.get(targetId)?.token === navToken) entry.navPending.delete(targetId);
     }
     if (deferred) {
       void navigation.then(
         (late) => {
+          if (entry.navPending?.get(targetId)?.token === navToken) entry.navPending.delete(targetId);
           if (late?.errorText) record(String(late.errorText).slice(0, 120));
-          else if (late?.isDownload === true) record("启动地址返回了下载内容");
+          else if (late?.isDownload === true) record("启动地址返回了下载内容", "download");
           else if (typeof late?.frameId !== "string" || !late.frameId) record("");
           else if (entry.navTokens?.get(targetId) === navToken) { entry.navigationErrors.delete(targetId); entry.navigationUrls?.delete(targetId); }
         },
         (error) => {
+          if (entry.navPending?.get(targetId)?.token === navToken) entry.navPending.delete(targetId);
           console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
           record("");
         },
@@ -1349,7 +1377,7 @@ export class ProfileBrowser {
     } else if (result?.isDownload === true) {
       // Download-type startup URL: page stays on about:blank, no errorText.
       // Clean success here also starved reuse nav-retry (wave49).
-      record("启动地址返回了下载内容");
+      record("启动地址返回了下载内容", "download");
     } else if (typeof result?.frameId !== "string" || !result.frameId) {
       record("");
     } else if (entry.navTokens?.get(targetId) === navToken) {
@@ -1542,6 +1570,10 @@ export class ProfileBrowser {
     const persistForClose = async () => {
       if (!persistCookies) return;
       // Dispose destroys the cookie source: one retry before giving up.
+      // A later successful persist (residual-close re-persist, wave50)
+      // must clear an earlier failure: the jar landed, reporting save
+      // failure then misleads the user and fails shutdown (wave52).
+      saveError = null;
       await this.persistCookies(entry).catch(async () => {
         await this.persistCookies(entry).catch((error) => { saveError = error; });
       });
@@ -1686,6 +1718,7 @@ export class ProfileBrowser {
     entry.navigationUrls?.clear();
     entry.replaySessions?.clear();
     entry.navTokens?.clear();
+    entry.navPending?.clear();
     // Orphaned context keeps its proxy (transferred above, wave50);
     // closing here freed the port for another profile to rebind.
     if (!this.orphanContexts.has(entry.browserContextId)) entry.proxy?.close();
@@ -1725,11 +1758,33 @@ export class ProfileBrowser {
     if (stale?.()) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
   }
 
+  // Rotate/remove destroy the identity: an orphaned context of this
+  // profile is a live copy of that identity (storage partition, route
+  // proxy, ownership claim) that closeLocked no longer sees once the
+  // entry is gone, and the 30s-cooldown open retry may skip it while a
+  // second context is built beside it. Force-dispose own orphans here
+  // (wave52); a survivor stays tracked for open/shutdown retry and
+  // shutdown failure reporting (established orphan model, wave6) --
+  // blocking rotate/remove forever on a persistently failing dispose
+  // would trap the identity instead of destroying it.
+  async disposeOwnOrphans(id) {
+    const own = [...this.orphanContexts].filter(
+      (ctx) => this.ownership.ownerOf(ctx) === "profile:" + id);
+    if (!own.length) return;
+    const timeout = Math.min(this.commandTimeout || 12000, 2000);
+    await Promise.allSettled(own.map(async (ctx) => {
+      const done = () => { this.orphanContexts.delete(ctx); this.orphanAttemptedAt.delete(ctx); this.orphanProxies.get(ctx)?.close(); this.orphanProxies.delete(ctx); const o = this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); };
+      try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); done(); }
+      catch (error) { if (isUnknownContext(error, ctx)) done(); }
+    }));
+  }
+
   async rotate(id, { stale } = {}) {
     if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法轮换档案");
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
+      await this.disposeOwnOrphans(id);
       // Stale can flip during the long close; re-check before the
       // destructive wipe so a host-timed-out rotate does not delete
       // the jar after the user was told it failed.
@@ -1768,6 +1823,7 @@ export class ProfileBrowser {
       }
       try {
         await this.closeLocked(id, { persistCookies: false });
+        await this.disposeOwnOrphans(id);
         this.throwIfStale(stale);
         await this.wipeCookieFile(id);
         // Second destructive segment (downloads) gets its own gate:
