@@ -3100,3 +3100,70 @@ test("wave44: late work after normal shutdown summary must not run", async () =>
     assert.equal(ran, false, "late op ran after summary final");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave45: rollback dispose malformed reply registers orphan, keeps original error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave45-rollback-"));
+  try {
+    const { cdp } = createMockCDP();
+    const wrapped = async (m, p, s, timeout) => {
+      if (m === "Target.disposeBrowserContext") return undefined;
+      return cdp(m, p, s, timeout);
+    };
+    const enospc = new Error("load failed"); enospc.code = "ENOSPC";
+    const cookies = { directory: dir, load: async () => { throw enospc; }, save: async () => {} };
+    const browser = new ProfileBrowser(wrapped, cookies, { navigateWait: 5 });
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`),
+      (e) => /未能打开/.test(e.message) && e.code === "ENOSPC");
+    assert.equal(browser.orphanContexts.size, 1, "malformed rollback dispose orphan not registered");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave45: foreign pre-check failure must not dispose-kill foreign page", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave45-foreign-"));
+  try {
+    const { cdp, liveTargets, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    browser.ownership.claim("victim", "login:x");
+    liveTargets.set("victim", entry.browserContextId);
+    liveTargets.delete(opened.tab_id);
+    faults.getTargets = true;
+    const disposeBefore = calls.filter((c) => c.method === "Target.disposeBrowserContext").length;
+    await assert.rejects(browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(liveTargets.has("victim"), true, "foreign tab killed when pre-check failed");
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped on unverified close");
+    assert.equal(calls.filter((c) => c.method === "Target.disposeBrowserContext").length, disposeBefore,
+      "dispose issued despite failed foreign pre-check");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave45: malformed viewport scale/type throws instead of silent degrade", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave45-viewport-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [], viewport: { width: 1920, height: 1080, scale: 99 } }, activate), /视口无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [], viewport: { width: 1920, height: 1080, scale: "bad" } }, activate), /视口无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [], viewport: { width: "1920", height: 1080 } }, activate), /视口无效/);
+    assert.equal(browser.profiles.size, 0);
+    await browser.open({ id: PROFILE_A, startup_urls: [], viewport: { width: 1920, height: 1080, scale: 2 } }, activate);
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave45: shutdown is idempotent, second call keeps save-failure summary", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave45-shutdown-"));
+  try {
+    const { cdp } = createMockCDP();
+    const cookies = { directory: dir, load: async () => [], save: async () => { throw new Error("save failed"); } };
+    const browser = new ProfileBrowser(cdp, cookies, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const first = await browser.shutdown();
+    assert.ok(first.failures.some((f) => f.id === PROFILE_A), JSON.stringify(first));
+    const second = await browser.shutdown();
+    assert.ok(second.failures.some((f) => f.id === PROFILE_A),
+      `second shutdown washed failure clean: ${JSON.stringify(second)}`);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

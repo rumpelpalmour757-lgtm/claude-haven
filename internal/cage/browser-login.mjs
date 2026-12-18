@@ -254,13 +254,20 @@ export class LoginBrowser {
           this.accountProfiles.delete(profileKey);
         }
         try { await this.cdp("Target.disposeBrowserContext", { browserContextId: profile.browserContextId }); this.ownership.release(profile.contextToken); proxy?.close(); }
-        catch {
-          // Context may live on with injected cookies: tombstone + orphan.
-          this.finishingContexts.delete(profile.browserContextId);
-          this.finishingContexts.set(profile.browserContextId, { count: 1, expires: Infinity });
-          this.capFinishingContexts(profile.browserContextId);
-          if (this.orphanProfiles.size < 64) this.orphanProfiles.set(profile.browserContextId, profile);
-          else { this.ownership.release(profile.contextToken); console.error("Login orphan context dropped (cap): redaction tombstone retained"); }
+        catch (disposeError) {
+          if (disposeError?.message === `Failed to find context with id ${profile.browserContextId}`) {
+            // Already gone (wave45, same heal as finish/shutdown):
+            // registering a dead context burned an orphan slot and
+            // leaked the proxy until shutdown.
+            this.ownership.release(profile.contextToken); proxy?.close();
+          } else {
+            // Context may live on with injected cookies: tombstone + orphan.
+            this.finishingContexts.delete(profile.browserContextId);
+            this.finishingContexts.set(profile.browserContextId, { count: 1, expires: Infinity });
+            this.capFinishingContexts(profile.browserContextId);
+            if (this.orphanProfiles.size < 64) this.orphanProfiles.set(profile.browserContextId, profile);
+            else { this.ownership.release(profile.contextToken); console.error("Login orphan context dropped (cap): redaction tombstone retained"); }
+          }
         }
       } else {
         proxy?.close();
@@ -483,12 +490,21 @@ export class LoginBrowser {
       if (!ids.length && !this.logins.size) failures.push({ id: "login-shutdown", error: "shutdown timed out before login finish completed" });
     }
     for (const [ctx, profile] of [...this.orphanProfiles]) {
+      // Deadline-bound like the finish loop (wave45): this loop only
+      // read the timedOut flag waitBounded sets, so up to 64 serial
+      // hung disposes blew the host SIGTERM budget and the summary
+      // was hard-killed. A dispose that loses the race stays an
+      // orphan failure; its late settle must not mutate the summary.
       if (timedOut) { failures.push({ id: ctx, error: "orphan login context dispose failed" }); continue; }
-      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }); this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); this.ownership.release(profile.contextToken); profile.proxy?.close(); }
-      catch (error) {
-        if (error?.message === `Failed to find context with id ${ctx}`) { this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); this.ownership.release(profile.contextToken); profile.proxy?.close(); }
-        else failures.push({ id: ctx, error: String(error?.message || error) });
-      }
+      const settled = await waitBounded(Promise.allSettled([
+        this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, this.commandTimeout),
+      ]));
+      if (!settled) { failures.push({ id: ctx, error: "orphan login context dispose failed" }); continue; }
+      const [result] = settled;
+      if (result.status === "fulfilled" ||
+          result.reason?.message === `Failed to find context with id ${ctx}`) {
+        this.orphanProfiles.delete(ctx); this.finishingContexts.delete(ctx); this.ownership.release(profile.contextToken); profile.proxy?.close();
+      } else failures.push({ id: ctx, error: String(result.reason?.message || result.reason) });
     }
     return { closed: ids.filter((id) => !failures.some((f) => f.id === id)), failures };
   }

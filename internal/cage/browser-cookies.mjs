@@ -321,6 +321,11 @@ export async function browserCookies(cdp, session, tab, input) {
 // setCookies and brick the profile until rotate.
 function validStoredCookie(cookie) {
   if (!cookie || typeof cookie !== "object" || Array.isArray(cookie)) return false;
+  // Opaque partitioned cookies cannot be rebuilt via setCookies and
+  // save-side drops them (wave32); load-side kept them and the
+  // whitelist rebuild stripped the flag, resurrecting a third-party
+  // embed cookie as first-party (wave45). Any present value drops.
+  if (cookie.partitionKeyOpaque !== undefined) return false;
   if (typeof cookie.name !== "string" || !cookie.name || cookie.name.trim() !== cookie.name ||
       cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
       typeof cookie.value !== "string" || cookie.value.trim() !== cookie.value ||

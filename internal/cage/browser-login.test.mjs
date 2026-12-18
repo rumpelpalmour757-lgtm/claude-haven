@@ -604,3 +604,31 @@ test("wave44: login shutdown deadline returns summary; unknown-context orphan se
   await new Promise(r => setTimeout(r, 50));
   assert.equal(browser.orphanProfiles.size, 0, "unknown-context login orphan retained");
 });
+
+test("wave45: login open rollback unknown-context self-heals, no orphan/tombstone", async () => {
+  const account = "f".repeat(24);
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-gone" };
+    if (method === "Target.createTarget") return { targetId: "tab-gone" };
+    if (method === "Target.disposeBrowserContext") throw new Error(`Failed to find context with id ${params.browserContextId}`);
+    return {};
+  }, { load: async () => { throw new Error("load failed (simulated)"); }, save: async () => {} });
+  await assert.rejects(browser.open(account, "https://claude.ai/login", async () => "sid", { private: false, account }), /未能打开/);
+  assert.equal(browser.orphanProfiles.size, 0, "dead context registered as login orphan");
+  assert.equal(browser.finishingContexts.has("ctx-gone"), false, "dead context tombstoned forever");
+});
+
+test("wave45: login shutdown orphan dispose bounded by deadline", async () => {
+  const browser = new LoginBrowser(async (method) => {
+    if (method === "Target.disposeBrowserContext") return new Promise(() => {});
+    return {};
+  }, { load: async () => [], save: async () => {} }, { shutdownTimeoutMs: 80 });
+  browser.orphanProfiles.set("ctx-orphan-1", { browserContextId: "ctx-orphan-1", contextToken: null, proxy: null });
+  browser.orphanProfiles.set("ctx-orphan-2", { browserContextId: "ctx-orphan-2", contextToken: null, proxy: null });
+  const summary = await Promise.race([
+    browser.shutdown(),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("login orphan shutdown never returned")), 1500)),
+  ]);
+  assert.ok(summary.failures.some((f) => f.id === "ctx-orphan-1"), JSON.stringify(summary));
+  assert.ok(summary.failures.some((f) => f.id === "ctx-orphan-2"), JSON.stringify(summary));
+});

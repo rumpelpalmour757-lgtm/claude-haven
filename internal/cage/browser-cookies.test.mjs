@@ -468,3 +468,21 @@ test('wave42: serialize canonicalizes host so saved cookies survive load', async
   await jar.save(account, cookies);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['upper', 'dotupper', 'v6', 'v6u']);
 });
+
+test('wave45: load drops opaque partitioned cookies instead of washing them first-party', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave45-opaque-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'd'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    { name: 'opaque-only', value: '1', url: 'https://example.test/', path: '/', partitionKeyOpaque: true },
+    { name: 'opaque-part', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'None',
+      partitionKey: { topLevelSite: 'https://example.test' }, partitionKeyOpaque: true },
+    { name: 'opaque-bad-type', value: '1', url: 'https://example.test/', path: '/', partitionKeyOpaque: 'yes' },
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
+});

@@ -27,12 +27,17 @@ function validProfileURL(raw) {
 const profileRouteProxy = routeProxy;
 
 function validViewport(raw) {
-  const width = Number(raw?.width);
-  const height = Number(raw?.height);
-  const scale = Number(raw?.scale);
+  // Strict types (wave45): Number() coercion accepted "1920" and an
+  // out-of-range/non-numeric scale silently degraded to 1, so a
+  // version-skewed host config opened at the wrong scale with no
+  // error anywhere. Absent scale legitimately defaults to 1.
+  if (!raw || typeof raw !== "object") return null;
+  const { width, height, scale } = raw;
   if (!Number.isInteger(width) || width < 200 || width > 7680) return null;
   if (!Number.isInteger(height) || height < 200 || height > 4320) return null;
-  return { width, height, scale: scale >= 0.5 && scale <= 4 ? scale : 1 };
+  if (scale !== undefined && scale !== null &&
+      (typeof scale !== "number" || !Number.isFinite(scale) || scale < 0.5 || scale > 4)) return null;
+  return { width, height, scale: scale ?? 1 };
 }
 
 // Host locale arrives as a POSIX locale (en_US.UTF-8); CDP wants BCP 47.
@@ -1153,12 +1158,21 @@ export class ProfileBrowser {
       } else {
         // Only dispose a context we claimed: a duplicate id belongs to
         // another owner and disposing it would kill the victim.
-        if (contextToken && browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
-          await this.cdp("Target.disposeBrowserContext", { browserContextId }, undefined, this.commandTimeout).then(
-            (result) => { requireVoid(result, "Target.disposeBrowserContext"); this.ownership.release(contextToken); },
-            (disposeError) => { if (isUnknownContext(disposeError, browserContextId)) this.ownership.release(contextToken); else this.addOrphanContext(browserContextId); });
-        }
-        proxy?.close();
+        try {
+          if (contextToken && browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
+            try {
+              requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext");
+              this.ownership.release(contextToken);
+            } catch (disposeError) {
+              // Malformed void reply included (wave45): the two-arg
+              // .then(onF, onR) form never routed requireVoid's throw
+              // to onR, so the orphan went unregistered, the proxy
+              // leaked and the original open error was replaced.
+              if (isUnknownContext(disposeError, browserContextId)) this.ownership.release(contextToken);
+              else this.addOrphanContext(browserContextId);
+            }
+          }
+        } finally { proxy?.close(); }
       }
       const failure = new Error(error?.code === "ENOSPC" || error?.code === "EDQUOT" ? "客机磁盘空间不足，浏览器档案未能打开" : "浏览器档案未能打开");
       if (error?.code) failure.code = error.code;
@@ -1423,9 +1437,11 @@ export class ProfileBrowser {
     // gate the success path: check for a foreign blocker BEFORE
     // disposing, and fail closed (entry retained, nothing closed)
     // instead of killing another owner's page and reporting success.
-    // A getTargets error is not evidence of a foreign page; log it and
-    // fall through to dispose rather than bricking every close on a
-    // verification outage.
+    // A getTargets error is not evidence of NO foreign page either
+    // (wave45): falling through to dispose killed the foreign page
+    // and reported success. Fail closed like every other verify in
+    // this file; the entry is retained and close is retryable,
+    // killing another owner's page is not.
     let foreignBlocker = false;
     try {
       const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
@@ -1438,6 +1454,7 @@ export class ProfileBrowser {
       );
     } catch (verifyError) {
       console.error(`Profile close pre-check failed: ${formatCDPDiagnostic(verifyError)}`);
+      foreignBlocker = true;
     }
     if (foreignBlocker) {
       // Entry retained with a save error and no pending timer: schedule
@@ -1672,7 +1689,15 @@ export class ProfileBrowser {
     try { await flight; } finally { if (this.orphanRetryPromise === flight) this.orphanRetryPromise = null; }
   }
 
-  async shutdown() {
+  shutdown() {
+    // Idempotent (wave45): a second call (SIGTERM re-entry between
+    // summary and exit) recomputed from drained state and washed
+    // recorded save failures into a clean summary / exit 0.
+    if (!this.shutdownPromise) this.shutdownPromise = this.shutdownOnce();
+    return this.shutdownPromise;
+  }
+
+  async shutdownOnce() {
     this.shuttingDown = true;
     // Close every known profile first, each on its own queue: draining
     // all queues before snapshotting let one hung queued op (a
