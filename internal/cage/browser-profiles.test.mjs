@@ -2714,3 +2714,74 @@ test("wave40: previous stamp does not resurrect ownership-tombstoned tab", async
     assert.equal(browser.tab({ targetId: "T", type: "page", browserContextId: entry.browserContextId }, prev).profileId, undefined);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave41: stale flipping during final isolation re-verify must not land success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave41-stale-"));
+  try {
+    const { cdp } = createMockCDP();
+    let denyCount = 0; let flipAt = 0; let stale = false;
+    const wrapped = async (m, p, s) => {
+      const result = await cdp(m, p, s);
+      if (m === "Browser.setDownloadBehavior" && p.behavior === "deny" && ++denyCount === flipAt) stale = true;
+      return result;
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    // Fresh open: deny #1 initial ensure, #2 final re-verify (wave40).
+    flipAt = 2;
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: [] }, activate, { stale: () => stale }),
+      (e) => e.code === "browser_stale",
+      "stale fresh open landed success after host timeout",
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false, "stale fresh open retained window");
+    // Reuse: denyFirst + first ensure + final re-verify = 3 denies.
+    stale = false; flipAt = 0;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, activate);
+    denyCount = 0; flipAt = 3;
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: [] }, activate, { stale: () => stale }),
+      (e) => e.code === "browser_stale",
+      "stale reuse landed success after host timeout",
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), true, "stale reuse must retain live window");
+    assert.equal(browser.profiles.get(PROFILE_A).targets.has(opened.tab_id), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave41: tab closed during final re-verify is not reported running with dead tab_id", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave41-dead-"));
+  try {
+    const { cdp, liveTargets, contextCookies } = createMockCDP();
+    let denyCount = 0; let killAt = 0; let browser;
+    const wrapped = async (m, p, s) => {
+      const result = await cdp(m, p, s);
+      if (m === "Browser.setDownloadBehavior" && p.behavior === "deny" && ++denyCount === killAt) {
+        const [tabId] = [...liveTargets.keys()];
+        liveTargets.delete(tabId);
+        void browser.targetClosed(tabId);
+      }
+      return result;
+    };
+    browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    // Fresh open: user closes the only tab during final re-verify.
+    killAt = 2;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate), /窗口已关闭|请重试/);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(browser.profiles.has(PROFILE_A), false, "queued destroy notice did not clean up fresh entry");
+    // Reuse: same during reuse final re-verify; queued targetClosed must
+    // persist cookies (login state) instead of a persist:false rollback.
+    killAt = 0;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, activate);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+    denyCount = 0; killAt = 3;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate), /窗口已关闭|请重试/);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(browser.profiles.has(PROFILE_A), false, "queued destroy notice did not close profile");
+    const jar = await new AccountLoginCookies(join(dir, "c")).load(PROFILE_A);
+    assert.equal(jar.length, 1, "cookie persist lost when tab closed during reuse");
+    assert.notEqual(opened.tab_id, "");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

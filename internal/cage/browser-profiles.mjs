@@ -737,11 +737,21 @@ export class ProfileBrowser {
           existing.downloadsDenied = downloads.downloadsDenied;
           existing.downloadsReason = downloads.downloadsReason || "";
         } catch (error) { error.code = "downloads_deny_failed"; throw error; }
+        // Handoff re-checks after the final verify await (wave41): stale
+        // flipping or the user closing the tab during that window must
+        // not land a success reply (dead tab_id / host-guest fork).
+        this.throwIfStale(stale);
+        const liveTracked = [...existing.targets].filter((targetId) => !this.destroyedIds.has(targetId));
+        if (!liveTracked.includes(firstTab)) {
+          const closed = new Error("浏览器档案窗口已关闭，请重试");
+          closed.code = "window_closed_during_open";
+          throw closed;
+        }
         return {
           id,
           running: true,
           tab_id: firstTab,
-          tab_count: existing.targets.size,
+          tab_count: liveTracked.length,
           route_id: existing.route,
           cookie_count: existing.cookieCount || 0,
           cookie_save_error: existing.cookieSaveError || "",
@@ -755,6 +765,12 @@ export class ProfileBrowser {
           reused: true,
         };
        } catch (error) {
+        if (error?.code === "window_closed_during_open") {
+          // User closed the tab: do not rebuild (resurrect) it and do not
+          // closeLocked here; the queued targetClosed persists cookies
+          // and closes the profile (wave41).
+          throw error;
+        }
         if (error?.code === "downloads_deny_failed") {
           // Final re-verify found isolation broken and deny unenforceable
           // on a live window: close it instead of retaining a window that
@@ -961,6 +977,16 @@ export class ProfileBrowser {
         entry.downloadsDenied = downloads.downloadsDenied;
         entry.downloadsReason = downloads.downloadsReason || "";
       }
+      // Same handoff re-checks as reuse (wave41): stale flip or tab
+      // close during the final verify must not land success / clear the
+      // prior save warning.
+      this.throwIfStale(stale);
+      const liveTracked = [...entry.targets].filter((targetId) => !this.destroyedIds.has(targetId));
+      if (!liveTracked.includes(firstTargetId)) {
+        const closed = new Error("浏览器档案窗口已关闭，请重试");
+        closed.code = "window_closed_during_open";
+        throw closed;
+      }
 
       // Only a successful open supersedes the prior save warning; a
       // failed reopen must not erase it.
@@ -969,7 +995,7 @@ export class ProfileBrowser {
         id,
         running: true,
         tab_id: firstTargetId,
-        tab_count: entry.targets.size,
+        tab_count: liveTracked.length,
         route_id: route,
         cookie_count: entry.cookieCount,
         cookie_save_error: entry.cookieSaveError || "",
@@ -982,6 +1008,12 @@ export class ProfileBrowser {
         downloads_reason: entry.downloadsReason || "",
       };
     } catch (error) {
+      if (error?.code === "window_closed_during_open") {
+        // Queued targetClosed persists cookies and closes the entry;
+        // rollback closeLocked({persistCookies:false}) would discard
+        // login state and race that cleanup (wave41).
+        throw error;
+      }
       console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
       if (this.profiles.has(id)) {
         const cleaned = await this.closeLocked(id, { persistCookies: false }).then(() => true, () => false);

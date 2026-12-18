@@ -325,7 +325,13 @@ function validStoredCookie(cookie) {
   if (hasUrl) {
     try {
       const parsed = new URL(cookie.url);
-      if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname) return false;
+      // Canonical serializeCookies form only (wave41): protocol//host/
+      // with no credentials, port, path or query. Wildcard/credential/
+      // port-0/non-root urls parse fine but are not what save emits, and
+      // one such stored entry rejects the whole-batch setCookies.
+      if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname ||
+          parsed.port || cookie.url !== `${parsed.protocol}//${parsed.host}/`) return false;
+      if (!validCookieDomain(parsed.hostname) || parsed.hostname.startsWith(".")) return false;
     } catch { return false; }
   }
   if (cookie.path !== undefined && (typeof cookie.path !== "string" ||

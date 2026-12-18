@@ -376,3 +376,26 @@ test('wave37: load isolates stored cookies save-side validation would reject', a
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good', '__Host-good']);
 });
+
+test('wave41: load isolates non-canonical stored cookie urls', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave41-url-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'f'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    { name: 'ipv6', value: '1', url: 'http://[::1]/', path: '/' },
+    { name: 'under_score', value: '1', url: 'https://my_host.test/', path: '/' },
+    { name: 'wild', value: '1', url: 'https://*.example.test/', path: '/' },
+    { name: 'creds', value: '1', url: 'https://user:pass@example.test/', path: '/' },
+    { name: 'port0', value: '1', url: 'https://example.test:0/', path: '/' },
+    { name: 'port', value: '1', url: 'https://example.test:8443/', path: '/' },
+    { name: 'deep', value: '1', url: 'https://example.test/login', path: '/' },
+    { name: 'query', value: '1', url: 'https://example.test/?x=1', path: '/' },
+    { name: 'upper', value: '1', url: 'https://EXAMPLE.test/', path: '/' },
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good', 'ipv6', 'under_score']);
+});
