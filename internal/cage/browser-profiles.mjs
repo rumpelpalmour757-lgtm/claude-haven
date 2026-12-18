@@ -67,6 +67,15 @@ function targetInfosOf(result) {
   return result.targetInfos;
 }
 
+// Void CDP methods resolve {} on success; a reply with no result at all
+// (agent resolves undefined) is malformed, not proof the command landed:
+// reading it as success reported downloads isolated/denied, region
+// applied, cookies restored and contexts disposed when none was proven.
+function requireVoid(result, what) {
+  if (!result || typeof result !== "object") throw new Error(`${what} response malformed`);
+  return result;
+}
+
 function requireId(value, what) {
   if (typeof value !== "string" || !value) throw new Error(`${what} response malformed`);
   return value;
@@ -140,11 +149,15 @@ export class ProfileBrowser {
       () => {},
     );
     this.queues.set(id, tail);
-    void tail.then(() => {
+    // Release the slot on run itself, registered before the caller can
+    // await it: hanging it off tail freed the slot a microtask after the
+    // waiter resumed, so a just-drained queue still rejected profile_busy.
+    const releaseSlot = () => {
       const left = (this.queuePending.get(id) || 1) - 1;
       if (left <= 0) this.queuePending.delete(id); else this.queuePending.set(id, left);
       if (this.queues.get(id) === tail) this.queues.delete(id);
-    });
+    };
+    void run.then(releaseSlot, releaseSlot);
     return run;
   }
 
@@ -203,6 +216,7 @@ export class ProfileBrowser {
       const owner = raw.targetId ? this.ownership.ownerOf(raw.targetId) : undefined;
       if (previous?.profileId && previous.targetId === raw.targetId && prevEntry &&
           (!raw.browserContextId || raw.browserContextId === prevEntry.browserContextId) &&
+          (!raw.targetId || !this.ownership.isTombstoned(raw.targetId)) &&
           (!owner || owner === "profile:" + previous.profileId || owner === "agent:normal")) {
         return {
           ...raw,
@@ -248,7 +262,20 @@ export class ProfileBrowser {
   // reporting isolation, and a leaf swapped after open must be caught
   // on reuse instead of replaying the cached flag. Throws only when
   // even deny cannot be enforced.
-  async ensureDownloadIsolation(id, browserContextId) {
+  async ensureDownloadIsolation(id, browserContextId, { denyFirst = false } = {}) {
+    // Reuse re-verify: the old allowAndName stays in effect during the
+    // filesystem checks, and a leaf swapped for a symlink resolves at
+    // download time, so a page download in that window escapes before
+    // deny lands. Deny first, then verify, then re-allow. A deny that
+    // cannot be enforced throws to the caller's gone/close handling.
+    if (denyFirst) {
+      requireVoid(await this.cdp(
+        "Browser.setDownloadBehavior",
+        { behavior: "deny", browserContextId, eventsEnabled: true },
+        undefined,
+        this.commandTimeout,
+      ), "Browser.setDownloadBehavior");
+    }
     let isolated = false;
     let reason = this.downloadBase ? "" : "no_download_base";
     if (this.downloadBase) {
@@ -259,18 +286,22 @@ export class ProfileBrowser {
         if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
           throw new Error("profile download base is not a real directory");
         }
+        // mkdir mode does not tighten a pre-existing base: a 0777 base
+        // lets other local users rename a 0700 leaf away and swap in a
+        // symlink, so the leaf mode alone is not isolation.
+        await chmod(this.downloadBase, 0o700);
         await mkdir(profileDownloads, { recursive: true, mode: 0o700 });
         const stat = await lstat(profileDownloads);
         if (stat.isSymbolicLink() || !stat.isDirectory()) {
           throw new Error("profile download path is not a real directory");
         }
         await chmod(profileDownloads, 0o700);
-        await this.cdp(
+        requireVoid(await this.cdp(
           "Browser.setDownloadBehavior",
           { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
           undefined,
           this.commandTimeout,
-        );
+        ), "Browser.setDownloadBehavior");
         isolated = true;
       } catch (error) {
         reason = String(error?.code || "isolation_failed").slice(0, 64);
@@ -278,12 +309,12 @@ export class ProfileBrowser {
       }
     }
     if (isolated) return { downloadsIsolated: true, downloadsDenied: false, downloadsReason: "" };
-    await this.cdp(
+    requireVoid(await this.cdp(
       "Browser.setDownloadBehavior",
       { behavior: "deny", browserContextId, eventsEnabled: true },
       undefined,
       this.commandTimeout,
-    );
+    ), "Browser.setDownloadBehavior");
     return { downloadsIsolated: false, downloadsDenied: true, downloadsReason: reason };
   }
 
@@ -336,7 +367,7 @@ export class ProfileBrowser {
     const failed = [];
     const attempt = async (label, method, params) => {
       try {
-        await this.cdp(method, params, sessionId, this.commandTimeout);
+        requireVoid(await this.cdp(method, params, sessionId, this.commandTimeout), method);
       } catch (error) {
         failed.push(label);
         console.error(`Profile ${method} failed: ${formatCDPDiagnostic(error)}`);
@@ -517,7 +548,7 @@ export class ProfileBrowser {
        // instead of handing the user a live window on the old path.
        existing.downloadsIsolated = false; existing.downloadsDenied = false;
        try {
-        const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
+        const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId, { denyFirst: true });
         existing.downloadsIsolated = downloads.downloadsIsolated;
         existing.downloadsDenied = downloads.downloadsDenied;
         existing.downloadsReason = downloads.downloadsReason || "";
@@ -529,7 +560,7 @@ export class ProfileBrowser {
         let gone = false;
         try {
           const infos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
-          gone = !infos.some((t) => t.type === "page" && t.browserContextId === existing.browserContextId);
+          gone = !infos.some((t) => t.type === "page" && (t.browserContextId === existing.browserContextId || (!t.browserContextId && existing.targets.has(t.targetId))));
         } catch {}
         if (!gone) {
           // Old allowAndName may still be in effect on the live window
@@ -570,8 +601,11 @@ export class ProfileBrowser {
         const trackedBefore = [...existing.targets];
         try {
           const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          // browserContextId is optional in CDP targetInfo: a tracked tab
+          // reported without it is still this profile's live window, not
+          // proof it is gone (same fallback close/confirm-gone use).
           const liveIds = targetInfos
-            .filter((target) => target.type === "page" && target.browserContextId === existing.browserContextId)
+            .filter((target) => target.type === "page" && (target.browserContextId === existing.browserContextId || (!target.browserContextId && existing.targets.has(target.targetId))))
             .map((target) => target.targetId);
           if (!liveIds.length) throw new Error("profile window gone");
           for (const targetId of trackedBefore) {
@@ -694,12 +728,22 @@ export class ProfileBrowser {
           }
         }
         this.throwIfStale(stale);
+        // Leaf/base can be swapped during the long activate/replay/
+        // navigate window after the first verify; re-verify so the
+        // returned isolation state is true at handoff, not at check time.
+        try {
+          const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
+          existing.downloadsIsolated = downloads.downloadsIsolated;
+          existing.downloadsDenied = downloads.downloadsDenied;
+          existing.downloadsReason = downloads.downloadsReason || "";
+        } catch (error) { error.code = "downloads_deny_failed"; throw error; }
         return {
           id,
           running: true,
           tab_id: firstTab,
           tab_count: existing.targets.size,
           route_id: existing.route,
+          cookie_count: existing.cookieCount || 0,
           cookie_save_error: existing.cookieSaveError || "",
           cookie_save_error_code: existing.cookieSaveErrorCode || "",
           session_override_error: this.sessionOverrideError(existing),
@@ -707,9 +751,19 @@ export class ProfileBrowser {
           dropped_partitioned_cookies: existing.droppedPartitionedCookies || 0,
           downloads_isolated: existing.downloadsIsolated,
           downloads_denied: Boolean(existing.downloadsDenied),
+          downloads_reason: existing.downloadsReason || "",
           reused: true,
         };
        } catch (error) {
+        if (error?.code === "downloads_deny_failed") {
+          // Final re-verify found isolation broken and deny unenforceable
+          // on a live window: close it instead of retaining a window that
+          // can still download through the swapped path.
+          existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "deny_failed";
+          try { await this.closeLocked(id); }
+          catch { throw new Error("浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试"); }
+          throw new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试");
+        }
         if (error?.code === "browser_stale") {
           // Settings were already rewritten above; if the region
           // changed but replay was cut short, surface the gap instead
@@ -758,7 +812,13 @@ export class ProfileBrowser {
         // The context may still be alive even though its pages are gone;
         // try to persist cookies before disposing instead of discarding
         // login state set since the last save.
-        await this.persistCookies(existing).catch(() => { rebuildSaveError = existing.cookieSaveError; rebuildSaveErrorCode = existing.cookieSaveErrorCode || ""; });
+        await this.persistCookies(existing).catch(() => {
+          rebuildSaveError = existing.cookieSaveError; rebuildSaveErrorCode = existing.cookieSaveErrorCode || "";
+          // If closeLocked below retains the entry, a retry must already
+          // be armed or login state freezes unpersisted; a successful
+          // close clears the timer via persistGeneration (wave40).
+          this.schedulePersistRetry(existing, existing.persistGeneration || 0, this.persistThrottleMs);
+        });
         await this.closeLocked(id, { persistCookies: false });
        }
       } else {
@@ -801,7 +861,7 @@ export class ProfileBrowser {
       const restored = await this.cookies.load(id);
       if (!Array.isArray(restored)) throw new Error("cookie load malformed");
       if (restored.length) {
-        await this.cdp("Storage.setCookies", { browserContextId, cookies: restored }, undefined, this.commandTimeout);
+        requireVoid(await this.cdp("Storage.setCookies", { browserContextId, cookies: restored }, undefined, this.commandTimeout), "Storage.setCookies");
       }
 
       const entry = {
@@ -892,6 +952,15 @@ export class ProfileBrowser {
         await this.navigate(urls[i], sessionId, entry, targetId);
       }
       this.throwIfStale(stale);
+      // Same handoff re-verify as reuse: swap during create/activate/
+      // navigate must not return downloads_isolated=true. A deny failure
+      // throws into the rollback below, which closes the window.
+      {
+        const downloads = await this.ensureDownloadIsolation(id, browserContextId);
+        entry.downloadsIsolated = downloads.downloadsIsolated;
+        entry.downloadsDenied = downloads.downloadsDenied;
+        entry.downloadsReason = downloads.downloadsReason || "";
+      }
 
       // Only a successful open supersedes the prior save warning; a
       // failed reopen must not erase it.
@@ -907,8 +976,10 @@ export class ProfileBrowser {
         cookie_save_error_code: entry.cookieSaveErrorCode || "",
         session_override_error: this.sessionOverrideError(entry),
         navigation_error: this.navigationError(entry),
-        downloads_isolated: downloadsIsolated,
-        downloads_denied: downloadsDenied,
+        dropped_partitioned_cookies: entry.droppedPartitionedCookies || 0,
+        downloads_isolated: entry.downloadsIsolated,
+        downloads_denied: entry.downloadsDenied,
+        downloads_reason: entry.downloadsReason || "",
       };
     } catch (error) {
       console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
@@ -920,7 +991,7 @@ export class ProfileBrowser {
         // another owner and disposing it would kill the victim.
         if (contextToken && browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
           await this.cdp("Target.disposeBrowserContext", { browserContextId }).then(
-            () => this.ownership.release(contextToken),
+            (result) => { requireVoid(result, "Target.disposeBrowserContext"); this.ownership.release(contextToken); },
             () => { this.addOrphanContext(browserContextId); });
         }
         proxy?.close();
@@ -1010,7 +1081,15 @@ export class ProfileBrowser {
     const entry = this.profiles.get(id);
     if (!entry) throw new Error("浏览器档案无效");
     entry.lastPersistAt = Date.now();
-    await this.persistCookies(entry);
+    try {
+      await this.persistCookies(entry);
+    } catch (error) {
+      // Explicit mutation already landed in the live context; without a
+      // retry the jar stays frozen (deleted cookies resurrect / new
+      // logins lost on crash) until some unrelated tab close (wave40).
+      this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs);
+      throw error;
+    }
   }
 
   async persistCookies(entry) {
@@ -1192,7 +1271,7 @@ export class ProfileBrowser {
       );
     }
     try {
-      await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout);
+      requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext");
       confirmedClosed = true;
     } catch (disposeError) {
       disposeFailed = true;
@@ -1258,7 +1337,7 @@ export class ProfileBrowser {
     if (disposeFailed) {
       // Tabs are gone but the context storage partition may live on:
       // retry dispose once, else register orphan for shutdown/open retry.
-      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout); }
+      try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext"); }
       catch { this.addOrphanContext(entry.browserContextId); }
     }
     this.profiles.delete(id);
@@ -1382,10 +1461,24 @@ export class ProfileBrowser {
   }
 
   async retryOrphanContexts() {
+    // Coalesce concurrent retries (parallel opens of other profiles each
+    // retry at openLocked): without an in-flight gate N opens fan out N
+    // disposes per orphan and each open waits on the duplicate timeout.
+    if (this.orphanRetryPromise) return this.orphanRetryPromise;
     const timeout = Math.min(this.commandTimeout || 12000, 2000);
-    await Promise.allSettled([...this.orphanContexts].map(async (ctx) => {
-      try { await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout); this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } catch {}
-    }));
+    const flight = (async () => {
+      const attempted = new Set();
+      for (;;) {
+        const pending = [...this.orphanContexts].filter((ctx) => !attempted.has(ctx));
+        if (!pending.length) break;
+        for (const ctx of pending) attempted.add(ctx);
+        await Promise.allSettled(pending.map(async (ctx) => {
+          try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); this.orphanContexts.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } catch {}
+        }));
+      }
+    })();
+    this.orphanRetryPromise = flight;
+    try { await flight; } finally { if (this.orphanRetryPromise === flight) this.orphanRetryPromise = null; }
   }
 
   async shutdown() {
@@ -1443,6 +1536,12 @@ export class ProfileBrowser {
       if (result.status === "rejected" && (this.profiles.has(id) || this.cookieSaveErrors.has(id))) {
         console.error(`Profile shutdown close failed (profile ${id}): ${formatCDPDiagnostic(result.reason)}`);
         failures.push({ id, error: String(result.reason?.message || result.reason) });
+      } else if (this.cookieSaveErrors.has(id)) {
+        // Batch close was a fulfilled no-op because a queued destroy
+        // notice closed the profile first and its persist failed: the
+        // rejection belonged to that discarded caller, but login state
+        // was still lost and must not summary as clean closed (wave40).
+        failures.push({ id, error: this.cookieSaveErrors.get(id) });
       }
     }
     for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });
