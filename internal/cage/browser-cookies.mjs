@@ -542,7 +542,24 @@ export class AccountLoginCookies {
     }
   }
 
+  // One per-account queue for every jar operation (wave49 saves,
+  // wave50 load/delete): load's quarantine rename could move a jar
+  // a concurrent save had just landed, and a wipe bypassing the
+  // queue let queued saves resurrect the deleted identity.
+  enqueueJar(account, operation) {
+    const queues = this.saveQueues ||= new Map();
+    const run = (queues.get(account) || Promise.resolve()).then(operation);
+    const tail = run.catch(() => {});
+    queues.set(account, tail);
+    void tail.then(() => { if (queues.get(account) === tail) queues.delete(account); });
+    return run;
+  }
+
   async load(account) {
+    return this.enqueueJar(account, () => this.loadLocked(account));
+  }
+
+  async loadLocked(account) {
     const file = await this.file(account);
     let envelope;
     try { envelope = await readFile(file); }
@@ -599,12 +616,22 @@ export class AccountLoginCookies {
     // Per-account serial (wave49): concurrent saves raced their
     // renames, so a slow older snapshot could overwrite a newer
     // rotation while both reported success. Call order wins.
-    const queues = this.saveQueues ||= new Map();
-    const run = (queues.get(account) || Promise.resolve()).then(() => this.saveLocked(account, cookies));
-    const tail = run.catch(() => {});
-    queues.set(account, tail);
-    void tail.then(() => { if (queues.get(account) === tail) queues.delete(account); });
-    return run;
+    return this.enqueueJar(account, () => this.saveLocked(account, cookies));
+  }
+
+  // Queued wipe (wave50): jar + crash-temp + quarantined copies,
+  // behind any in-flight save so nothing lands after the delete.
+  async delete(account) {
+    return this.enqueueJar(account, async () => {
+      const file = await this.file(account);
+      await unlink(file).catch((e) => { if (e?.code !== "ENOENT") throw e; });
+      const names = await readdir(this.directory).catch((e) => { if (e?.code === "ENOENT") return []; throw e; });
+      for (const name of names) {
+        if (name.startsWith(account + ".") && (/^[a-f0-9-]{36}$/.test(name.slice(account.length + 1)) || /^corrupt-\d+$/.test(name.slice(account.length + 1)))) {
+          await unlink(join(this.directory, name)).catch((e) => { if (e?.code !== "ENOENT") throw e; });
+        }
+      }
+    });
   }
 
   async saveLocked(account, cookies) {

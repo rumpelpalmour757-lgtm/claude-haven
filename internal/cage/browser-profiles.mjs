@@ -149,6 +149,12 @@ export class ProfileBrowser {
     this.cookieSaveErrorSeq = new Map();
     this.cookieSaveErrorCounter = 0;
     this.orphanContexts = new Set();
+    // Route proxy of an orphaned context, kept alive until dispose is
+    // confirmed (wave50, same model as login orphans): closing it
+    // while the context lives frees the loopback port, another
+    // profile's proxy can rebind it, and the orphan's residual
+    // traffic egresses through the wrong route.
+    this.orphanProxies = new Map();
     this.orphanAttemptedAt = new Map();
     this.cookieSaveErrorCodes = new Map();
     this.queuePending = new Map();
@@ -1237,6 +1243,7 @@ export class ProfileBrowser {
       } else {
         // Only dispose a context we claimed: a duplicate id belongs to
         // another owner and disposing it would kill the victim.
+        let proxyTransferred = false;
         try {
           if (contextToken && browserContextId && !this.contexts.has(browserContextId) && !this.orphanContexts.has(browserContextId)) {
             try {
@@ -1247,11 +1254,12 @@ export class ProfileBrowser {
               // .then(onF, onR) form never routed requireVoid's throw
               // to onR, so the orphan went unregistered, the proxy
               // leaked and the original open error was replaced.
+              // Orphan keeps the proxy until dispose confirms (wave50).
               if (isUnknownContext(disposeError, browserContextId)) this.ownership.release(contextToken);
-              else this.addOrphanContext(browserContextId);
+              else { this.addOrphanContext(browserContextId, proxy); proxyTransferred = Boolean(proxy); }
             }
           }
-        } finally { proxy?.close(); }
+        } finally { if (!proxyTransferred) proxy?.close(); }
       }
       const failure = new Error(error?.code === "ENOSPC" || error?.code === "EDQUOT" ? "客机磁盘空间不足，浏览器档案未能打开" : "浏览器档案未能打开");
       if (error?.code) failure.code = error.code;
@@ -1635,10 +1643,17 @@ export class ProfileBrowser {
     // snapshot cannot resurrect them.
     for (const targetId of residualIds) this.rememberDestroyed(targetId);
     if (disposeFailed) {
+      // The residual-close loop kept pages alive for up to rounds of
+      // commandTimeout after the pre-dispose snapshot; cookies set or
+      // rotated in that window were silently lost on clean success
+      // (wave50, wave49's window on the dispose-failure branch).
+      // Context is still alive here, so snapshot again before the
+      // second dispose destroys the source.
+      await persistForClose();
       // Tabs are gone but the context storage partition may live on:
       // retry dispose once, else register orphan for shutdown/open retry.
       try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext"); }
-      catch (disposeError) { if (!isUnknownContext(disposeError, entry.browserContextId)) this.addOrphanContext(entry.browserContextId); }
+      catch (disposeError) { if (!isUnknownContext(disposeError, entry.browserContextId)) this.addOrphanContext(entry.browserContextId, entry.proxy); }
     }
     this.profiles.delete(id);
     this.contexts.delete(entry.browserContextId);
@@ -1656,7 +1671,9 @@ export class ProfileBrowser {
     entry.navigationUrls?.clear();
     entry.replaySessions?.clear();
     entry.navTokens?.clear();
-    entry.proxy?.close();
+    // Orphaned context keeps its proxy (transferred above, wave50);
+    // closing here freed the port for another profile to rebind.
+    if (!this.orphanContexts.has(entry.browserContextId)) entry.proxy?.close();
     if (saveError) {
       const failure = new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
       if (saveError?.code) failure.code = saveError.code;
@@ -1666,6 +1683,15 @@ export class ProfileBrowser {
 
   async wipeCookieFile(id) {
     if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
+    // Queued jar delete (wave50): wiping by path bypassed the
+    // per-account save queue, so a save queued before rotate/remove
+    // landed after the wipe and resurrected the old identity.
+    if (typeof this.cookies.delete === "function") {
+      await this.cookies.delete(id);
+      const stillThere = await access(join(this.cookies.directory, id)).then(() => true, () => false);
+      if (stillThere) throw new Error("浏览器档案数据删除失败，旧数据仍在");
+      return;
+    }
     const file = join(this.cookies.directory, id);
     await removeAndVerify(file, { force: true });
     // Crash-residual save temp files (<id>.<uuid>) and quarantined
@@ -1758,13 +1784,18 @@ export class ProfileBrowser {
     }, { stale });
   }
 
-  addOrphanContext(ctx) {
+  addOrphanContext(ctx, proxy = null) {
     this.orphanContexts.delete(ctx);
     this.orphanContexts.add(ctx);
+    if (proxy) this.orphanProxies.set(ctx, proxy);
     while (this.orphanContexts.size > 64) {
       const evicted = this.orphanContexts.keys().next().value;
       this.orphanContexts.delete(evicted);
       this.orphanAttemptedAt.delete(evicted);
+      // Cap eviction abandons the context; its proxy cannot be kept
+      // unbounded either (counted in droppedOrphans below).
+      this.orphanProxies.get(evicted)?.close();
+      this.orphanProxies.delete(evicted);
       // Evicted orphans are never retried; release the claim or claims
       // grow without bound under a persistent dispose failure.
       const owner = this.ownership.ownerOf(evicted);
@@ -1799,8 +1830,9 @@ export class ProfileBrowser {
     for (const ctx of pending) this.orphanAttemptedAt.set(ctx, now);
     const flight = (async () => {
       await Promise.allSettled(pending.map(async (ctx) => {
-        try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); this.orphanContexts.delete(ctx); this.orphanAttemptedAt.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); }
-        catch (error) { if (isUnknownContext(error, ctx)) { this.orphanContexts.delete(ctx); this.orphanAttemptedAt.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); } }
+        const done = () => { this.orphanContexts.delete(ctx); this.orphanAttemptedAt.delete(ctx); this.orphanProxies.get(ctx)?.close(); this.orphanProxies.delete(ctx); const o=this.ownership.ownerOf(ctx); if (o) this.ownership.releaseId(ctx, o); };
+        try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); done(); }
+        catch (error) { if (isUnknownContext(error, ctx)) done(); }
       }));
     })();
     this.orphanRetryPromise = flight;

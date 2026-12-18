@@ -3499,3 +3499,48 @@ test("wave49: filesystem-root download base fails closed, never chmodded/allowed
     await browser.close(PROFILE_A);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave50: orphan context keeps its route proxy until dispose is confirmed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave50-orphanproxy-"));
+  try {
+    let disposeFails = true;
+    const browser = new ProfileBrowser(async (m) => {
+      if (m === "Storage.getCookies") return { cookies: [] };
+      if (m === "Target.getTargets") return { targetInfos: [] };
+      if (m === "Target.disposeBrowserContext" && disposeFails) throw new Error("dispose failed (simulated)");
+      return {};
+    }, { directory: join(dir, "b"), load: async () => [], save: async () => {} }, { navigateWait: 5 });
+    let proxyClosed = false;
+    browser.profiles.set(PROFILE_A, { id: PROFILE_A, browserContextId: "ctx-orphan", targets: new Set(), overrideErrors: new Map(), navigationErrors: new Map(), persistGeneration: 0, proxy: { close: () => { proxyClosed = true; } } });
+    browser.contexts.set("ctx-orphan", PROFILE_A);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.orphanContexts.has("ctx-orphan"), true, "failed dispose must register orphan");
+    assert.equal(proxyClosed, false, "proxy closed while orphan context still alive: freed port can be rebound by another profile and hijack egress");
+    disposeFails = false;
+    await browser.retryOrphanContexts({ force: true });
+    assert.equal(browser.orphanContexts.size, 0, "orphan not cleared after confirmed dispose");
+    assert.equal(proxyClosed, true, "proxy leaked after orphan dispose confirmed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave50: close re-persists cookies set during residual-close after dispose failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave50-residual-"));
+  try {
+    const { cdp, contextCookies } = createMockCDP();
+    let browser; let disposeCalls = 0;
+    const wrapped = async (m, p, s) => {
+      if (m === "Target.disposeBrowserContext" && ++disposeCalls === 1) throw new Error("dispose failed (simulated)");
+      if (m === "Target.closeTarget") {
+        const ctx = browser.profiles.get(PROFILE_A).browserContextId;
+        contextCookies.set(ctx, [{ name: "fresh", value: "2", domain: "example.com", path: "/" }]);
+      }
+      return cdp(m, p, s);
+    };
+    const store = new AccountLoginCookies(join(dir, "c"));
+    browser = new ProfileBrowser(wrapped, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    await browser.close(PROFILE_A);
+    const saved = await store.load(PROFILE_A);
+    assert.ok(saved.some((c) => c.name === "fresh"), "cookie set during residual close lost: " + JSON.stringify(saved));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

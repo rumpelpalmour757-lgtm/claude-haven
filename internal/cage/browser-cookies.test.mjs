@@ -674,3 +674,45 @@ test('wave49: concurrent jar saves land in call order, old snapshot cannot win',
     assert.equal(loaded[0]?.value, 'rotated', 'older concurrent save overwrote newer rotation');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('wave50: jar delete queues behind in-flight saves, wiped identity cannot resurrect', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtempSync, rmSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'nc-wave50-wipe-'));
+  try {
+    const jar = new AccountLoginCookies(join(dir, 'c'));
+    const account = 'b'.repeat(24);
+    await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/' }]);
+    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/' }];
+    const first = jar.save(account, big);
+    await new Promise((r) => setTimeout(r, 20));
+    const second = jar.save(account, [{ name: 'sid', value: 'old-identity', url: 'https://example.test/', path: '/' }]);
+    await jar.delete(account);
+    await Promise.allSettled([first, second]);
+    assert.deepEqual(await jar.load(account), [], 'queued save resurrected wiped jar');
+    assert.equal(existsSync(join(dir, 'c', account)), false, 'jar file back on disk after delete');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('wave50: load quarantine cannot move a jar saved concurrently', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'nc-wave50-loadq-'));
+  try {
+    const jar = new AccountLoginCookies(join(dir, 'c'));
+    for (let i = 0; i < 20; i++) {
+      const account = i.toString(16).padStart(24, '0');
+      await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/' }]);
+      writeFileSync(join(dir, 'c', account), 'corrupt-not-encrypted');
+      const loading = jar.load(account);
+      const saving = jar.save(account, [{ name: 'sid', value: 'rotated', url: 'https://example.test/', path: '/' }]);
+      await Promise.allSettled([loading, saving]);
+      const loaded = await jar.load(account);
+      assert.equal(loaded[0]?.value, 'rotated', `concurrent save lost to quarantine (iter ${i})`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
