@@ -10,7 +10,7 @@ const idPattern = /^[a-f0-9]{24}$/;
 const langPattern = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
 
 function validProfileURL(raw) {
-  if (typeof raw !== "string" || !raw) return "";
+  if (typeof raw !== "string" || !raw || raw.length > 2048) return "";
   try {
     const parsed = new URL(raw);
     if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) {
@@ -44,7 +44,7 @@ function validViewport(raw) {
 function validLocale(raw) {
   if (typeof raw !== "string") return "";
   const candidate = raw.trim().replace(/\.UTF-8$/i, "").replace(/_/g, "-");
-  return langPattern.test(candidate) ? candidate : "";
+  return candidate.length <= 35 && langPattern.test(candidate) ? candidate : "";
 }
 
 // A truncated/malformed CDP response must never be read as proof: a
@@ -289,9 +289,17 @@ export class ProfileBrowser {
       if (typeof raw.url === "string" && /^https?:\/\//.test(raw.url)) {
         const pending = entry.navPending?.get(raw.targetId);
         const recorded = entry.navigationUrls?.get(raw.targetId);
-        if ((pending && pending.url !== raw.url) || (recorded && recorded.url !== raw.url)) {
-          entry.navTokens?.delete(raw.targetId);
-          entry.navPending?.delete(raw.targetId);
+        if (pending && pending.url !== raw.url) {
+          // A different URL mid-navigation is as often a redirect
+          // (http->https, login bounce) as manual navigation: keep the
+          // token and mark superseded. record() suppresses only the
+          // ERR_ABORTED a superseding navigation produces; a real late
+          // failure (timeout/refused after redirect commit) must still
+          // warn instead of vanishing (wave53).
+          (entry.navSuperseded ||= new Map()).set(raw.targetId, pending.token);
+        }
+        if (recorded && recorded.url !== raw.url) {
+          if (!pending) entry.navTokens?.delete(raw.targetId);
           entry.navigationErrors?.delete(raw.targetId);
           entry.navigationUrls?.delete(raw.targetId);
         }
@@ -625,10 +633,18 @@ export class ProfileBrowser {
     // after shutdown has snapshotted what to close and persist. Work
     // already enqueued before shutdown began is awaited and then closed.
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法打开档案");
-    return this.enqueue(id, () => this.openLocked(spec, activateTab, stale), { stale });
+    // Snapshot live tracked tabs at request time: if the user closes
+    // them all while this open queues/verifies, that is a deliberate
+    // close to honour, not a dead window to rebuild (wave53; wave41
+    // only covered the final re-verify window).
+    const entryAtRequest = this.profiles.get(id);
+    const tabsAtRequest = entryAtRequest
+      ? [...entryAtRequest.targets].filter((targetId) => !this.destroyedIds.has(targetId))
+      : [];
+    return this.enqueue(id, () => this.openLocked(spec, activateTab, stale, tabsAtRequest), { stale });
   }
 
-  async openLocked(spec, activateTab, stale) {
+  async openLocked(spec, activateTab, stale, tabsAtRequest = []) {
     if (this.orphanContexts.size) await this.retryOrphanContexts();
     let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
     const id = typeof spec?.id === "string" ? spec.id : "";
@@ -642,13 +658,22 @@ export class ProfileBrowser {
       throw new Error("启动页面无效");
     }
 
-    const name = typeof spec?.name === "string" && spec.name.trim() ? spec.name.trim().slice(0, 64) : `环境 #${spec?.number || 1}`;
+    // name/number were the last spec fields silently falling back
+    // (wave44 rule): a string number reported name "环境 #7" with
+    // number 0, and an unvalidated number interpolated into the
+    // fallback name bypassed the 64-char cap unbounded (wave53).
+    if (spec?.name != null && typeof spec.name !== "string") throw new Error("浏览器档案名称无效");
+    if (spec?.number != null && spec.number !== 0 &&
+        (!Number.isInteger(spec.number) || spec.number < 0 || spec.number > 999999)) {
+      throw new Error("浏览器档案编号无效");
+    }
     const number = Number.isInteger(spec?.number) && spec.number > 0 ? spec.number : 0;
+    const name = typeof spec?.name === "string" && spec.name.trim() ? spec.name.trim().slice(0, 64) : `环境 #${number || 1}`;
     // Non-empty malformed spec fields must throw, not silently fall
     // back (host/guest version skew would degrade region/viewport/
     // webrtc with no trace; wave44). Empty/null = legitimately unset.
     if (spec?.timezone != null && (typeof spec.timezone !== "string" || spec.timezone.length > 128)) throw new Error("区域设置无效（时区）");
-    if (spec?.browser_language != null && typeof spec.browser_language !== "string") throw new Error("区域设置无效（语言）");
+    if (spec?.browser_language != null && (typeof spec.browser_language !== "string" || spec.browser_language.length > 35)) throw new Error("区域设置无效（语言）");
     if (spec?.locale != null && typeof spec.locale !== "string") throw new Error("区域设置无效（语言）");
     if (spec?.viewport != null && !validViewport(spec.viewport)) throw new Error("视口无效");
     if (spec?.webrtc_policy != null && spec.webrtc_policy !== "" && spec.webrtc_policy !== "disabled" && spec.webrtc_policy !== "disable_non_proxied_udp") throw new Error("WebRTC 策略无效");
@@ -891,6 +916,12 @@ export class ProfileBrowser {
             // skip the navigation; a changed slot url retries normally
             // (wave52).
             if (recorded?.kind === "download" && recorded.url === url) continue;
+            // Region replay just failed for this tab (session dropped):
+            // retrying would attach a fresh session with no timezone/
+            // language/viewport overrides and load under the host
+            // region, then clear the warning (wave53). Keep the
+            // warning; next reuse replays first, then retries.
+            if (existing.overrideErrors.has(targetId)) continue;
             let tabSession = targetId === firstTab ? sessionId : existing.replaySessions?.get(targetId);
             if (!tabSession) {
               try {
@@ -1014,6 +1045,20 @@ export class ProfileBrowser {
             }
           }
           throw new Error("浏览器档案激活失败，旧窗口可能仍在运行，已保留档案，请重试");
+        }
+        if (tabsAtRequest.length && tabsAtRequest.every((targetId) => this.destroyedIds.has(targetId))) {
+          // Every tab live at request time was closed during this
+          // open: honour the close instead of rebuilding a window the
+          // user just shut (wave53). Persist first; the queued
+          // targetClosed may no-op once mappings are pruned, so clean
+          // up here rather than leaving a zombie entry.
+          await this.persistCookies(existing).catch(() => {
+            this.schedulePersistRetry(existing, existing.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
+          });
+          await this.closeLocked(id, { persistCookies: false });
+          const closed = new Error("浏览器档案窗口已关闭，请重试");
+          closed.code = "window_closed_during_open";
+          throw closed;
         }
         console.error(`Profile reuse failed, window confirmed gone, rebuilding: ${formatCDPDiagnostic(error)}`);
         // The context may still be alive even though its pages are gone;
@@ -1324,6 +1369,10 @@ export class ProfileBrowser {
     // failure landing after the tab closed leaves no stale warning.
     const record = (detail, kind = "") => {
       if (entry?.navTokens?.get(targetId) !== navToken) return;
+      // Superseded by a different URL (manual nav or redirect): only
+      // ERR_ABORTED is the superseding navigation's own artefact.
+      // Real failures still record (wave53).
+      if (entry.navSuperseded?.get(targetId) === navToken && /ERR_ABORTED/.test(detail)) return;
       if (!entry?.targets.has(targetId) || this.profiles.get(entry.id) !== entry) return;
       entry.navigationErrors.set(
         targetId,
@@ -1360,16 +1409,19 @@ export class ProfileBrowser {
     if (deferred) {
       void navigation.then(
         (late) => {
+          const clearSuperseded = () => { if (entry.navSuperseded?.get(targetId) === navToken) entry.navSuperseded.delete(targetId); };
           if (entry.navPending?.get(targetId)?.token === navToken) entry.navPending.delete(targetId);
           if (late?.errorText) record(String(late.errorText).slice(0, 120));
           else if (late?.isDownload === true) record("启动地址返回了下载内容", "download");
           else if (typeof late?.frameId !== "string" || !late.frameId) record("");
           else if (entry.navTokens?.get(targetId) === navToken) { entry.navigationErrors.delete(targetId); entry.navigationUrls?.delete(targetId); }
+          clearSuperseded();
         },
         (error) => {
           if (entry.navPending?.get(targetId)?.token === navToken) entry.navPending.delete(targetId);
           console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
           record("");
+          if (entry.navSuperseded?.get(targetId) === navToken) entry.navSuperseded.delete(targetId);
         },
       );
     } else if (result?.errorText) {
@@ -1397,12 +1449,23 @@ export class ProfileBrowser {
     entry.lastPersistAt = Date.now();
     try {
       await this.persistCookies(entry);
-    } catch (error) {
-      // Explicit mutation already landed in the live context; without a
-      // retry the jar stays frozen (deleted cookies resurrect / new
-      // logins lost on crash) until some unrelated tab close (wave40).
-      this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
-      throw error;
+    } catch (firstError) {
+      // One immediate retry: a transient save failure (malformed
+      // getCookies reply, momentary ENOSPC) used to be rescued by the
+      // agent handler's catch-path second persist, which then still
+      // threw the stale first error -- a landed, persisted mutation
+      // reported as failed, and the user's retry collided with the
+      // already-changed cookie (wave53).
+      try {
+        await this.persistCookies(entry);
+      } catch (error) {
+        // Explicit mutation already landed in the live context; without
+        // a retry the jar stays frozen (deleted cookies resurrect /
+        // new logins lost on crash) until some unrelated tab close
+        // (wave40).
+        this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
+        throw error;
+      }
     }
   }
 

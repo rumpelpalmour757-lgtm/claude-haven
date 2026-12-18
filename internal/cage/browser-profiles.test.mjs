@@ -3692,3 +3692,115 @@ test("wave52: deny-failed closed-window paths keep downloads_deny_failed code", 
       (e) => /已关闭窗口/.test(e.message) && e.code === "downloads_deny_failed");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave53: redirect snapshot then late real navigate failure still records warning", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave53-"));
+  try {
+    const { cdp, liveTargets } = createMockCDP();
+    let resolveNav;
+    const wrapped = async (m, p, s) => m === "Page.navigate"
+      ? new Promise((resolve) => { resolveNav = resolve; }) : cdp(m, p, s);
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["http://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const [targetId] = [...liveTargets.keys()];
+    const entry = browser.profiles.get(PROFILE_A);
+    // Redirect commit (http->https/login) is not manual navigation.
+    browser.tab({ targetId, browserContextId: entry.browserContextId, type: "page", url: "https://example.com/login" });
+    resolveNav({ frameId: "f", errorText: "net::ERR_TIMED_OUT" });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.match(browser.list().find((i) => i.id === PROFILE_A).navigation_error || "", /ERR_TIMED_OUT/,
+      "redirect snapshot swallowed a real late navigate failure");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave53: reuse nav-retry skips tab whose region replay failed, keeps warning", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave53-"));
+  try {
+    const { cdp, calls, liveTargets, faults } = createMockCDP();
+    let navCount = 0;
+    const wrapped = async (m, p, s) => {
+      if (m === "Page.navigate" && ++navCount === 1) return { frameId: "f", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+      return cdp(m, p, s);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await browser.open({ id: PROFILE_A, timezone: "America/New_York", startup_urls: ["https://bad.example/", "https://good.example/"] }, activate);
+    const tabs = [...liveTargets.keys()];
+    faults.timezoneOverride = true; // replay fails for background tab tabs[0]
+    calls.length = 0;
+    const reused = await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://bad.example/", "https://good.example/"] }, activate);
+    assert.equal(calls.some((c) => c.method === "Page.navigate" && c.sessionId === `sid-${tabs[0]}`), false,
+      "nav-retry navigated on a fresh session without region overrides");
+    assert.match(reused.navigation_error, /启动页面未能打开/, "warning must stay until region replay succeeds");
+    faults.timezoneOverride = false;
+    const again = await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://bad.example/", "https://good.example/"] }, activate);
+    assert.equal(again.navigation_error, "", "retry after replay recovery must clear warning");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave53: closing all tabs during early reuse verify does not resurrect profile", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave53-"));
+  try {
+    const { cdp, liveTargets, contextCookies } = createMockCDP();
+    let denyCount = 0; let killAt = 0; let browser;
+    const wrapped = async (m, p, s) => {
+      const result = await cdp(m, p, s);
+      if (m === "Browser.setDownloadBehavior" && p.behavior === "deny" && ++denyCount === killAt) {
+        const [tabId] = [...liveTargets.keys()];
+        liveTargets.delete(tabId);
+        void browser.targetClosed(tabId);
+      }
+      return result;
+    };
+    browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, activate);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+    denyCount = 0; killAt = 1; // first deny-first of reuse, before live-tab check
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate),
+      (e) => e.code === "window_closed_during_open");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(browser.profiles.has(PROFILE_A), false, "user-closed profile was rebuilt/resurrected");
+    const jar = await new AccountLoginCookies(join(dir, "c")).load(PROFILE_A);
+    assert.equal(jar.length, 1, "cookies must persist before honouring the close");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave53: malformed name/number spec fields throw instead of silent inconsistent fallback", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave53-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await assert.rejects(browser.open({ id: PROFILE_A, name: 12345, number: "7", startup_urls: [] }, activate), /名称无效|编号无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, name: "", number: "9".repeat(60000), startup_urls: [] }, activate), /编号无效/);
+    await assert.rejects(browser.open({ id: PROFILE_A, name: null, number: -3, startup_urls: [] }, activate), /编号无效/);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, activate);
+    assert.equal(opened.running, true);
+    assert.equal(browser.profiles.get(PROFILE_A).name, "环境 #1");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave53: persistCookiesLocked transient save failure retried once, success not reported as failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave53-"));
+  try {
+    const { cdp, contextCookies } = createMockCDP();
+    let saves = 0; const saved = [];
+    const store = { directory: join(dir, "c"), load: async () => [], delete: async () => {},
+      save: async (id, cookies) => { if (++saves === 1) { const e = new Error("disk full (simulated)"); e.code = "ENOSPC"; throw e; } saved.push(cookies); } };
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+    saves = 0;
+    await browser.enqueue(PROFILE_A, () => browser.persistCookiesLocked(PROFILE_A));
+    assert.equal(saved.length, 1, "retry save never landed");
+    assert.equal(entry.cookieSaveError || "", "", "stale save error kept after successful retry");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
