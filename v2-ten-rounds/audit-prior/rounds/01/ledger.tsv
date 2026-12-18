@@ -1,0 +1,2 @@
+轮次｜版本组合｜测试编号｜执行环境｜计划数｜唯一场景数｜实际执行数｜通过数｜失败数｜执行错误数｜跳过原因｜受阻数｜未执行数｜复跑次数｜总墙钟｜单项均值｜问题编号｜证据｜未覆盖｜下一命令
+01｜固定清单+9组full.diff+旧DeepSeek证据分支｜R1-AUDIT-PRIOR｜Windows/WSL只读审计；未执行Go/Node产品测试｜352｜352｜352｜352｜0｜0｜产品测试未在本审计执行；Node24与mihomo缺失｜2｜全部产品用例｜0｜解析与逐文件分段<10min｜无逐项计时｜AUDIT-V2-01｜README.md；full-diff-coverage.tsv；evidence/diff-sections/；evidence/diff-file-index.json；evidence/diff-coverage-summary.json；findings/AUDIT-V2-01.md｜V2固定版Go/Node/Python行为；真实mihomo；Node24；GUI/E2E；PR与回归新号复验｜lead round2合并call-order-network.md；各执行agent按四要素复验

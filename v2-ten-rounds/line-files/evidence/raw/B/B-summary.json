@@ -1,0 +1,98 @@
+[
+  {
+    "version": "G_baseline",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  },
+  {
+    "version": "G",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  },
+  {
+    "version": "W24",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  },
+  {
+    "version": "W25",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  },
+  {
+    "version": "W26",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  },
+  {
+    "version": "W29",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  },
+  {
+    "version": "W32",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  },
+  {
+    "version": "main",
+    "total": 24,
+    "passed": 12,
+    "failed": 12,
+    "fail_kinds": [
+      "same-name-distinct-content",
+      "duplicate-in-profiles",
+      "duplicate-in-root",
+      "ambiguous-150-plus-151"
+    ]
+  }
+]

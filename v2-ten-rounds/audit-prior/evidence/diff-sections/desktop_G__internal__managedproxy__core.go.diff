@@ -1,0 +1,12 @@
+diff --git a/internal/managedproxy/core.go b/internal/managedproxy/core.go
+index abaa7f3..ec694ca 100644
+--- a/internal/managedproxy/core.go
++++ b/internal/managedproxy/core.go
+@@ -132,6 +132,7 @@ func Validate(ctx context.Context, profile string, s Store) error {
+ 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+ 	defer cancel()
+ 	cmd := exec.CommandContext(ctx, core, "-t", "-d", dir, "-f", f.Name())
++	host.HideCommandWindow(cmd)
+ 	cmd.Env = coreEnvironment(dir)
+ 	output := diagnostics.New(profile).Stream("proxy-validation", "error")
+ 	defer output.Close()

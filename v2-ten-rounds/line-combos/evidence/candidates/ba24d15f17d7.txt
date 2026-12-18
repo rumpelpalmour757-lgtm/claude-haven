@@ -1,0 +1,15 @@
+commit=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+subject=fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+author=rumpelpalmour757-lgtm <231823327+rumpelpalmour757-lgtm@users.noreply.github.com>
+author_date=2026-12-16 14:41:19 +0800
+commit_date=2026-12-16 14:41:19 +0800
+parents=8cfd420a70d9d15d7ee04b74141942802c8e965b
+--- stat vs first parent ---
+ .github/workflows/linux-build.yml       | 2 +-
+ .github/workflows/macos-build.yml       | 2 +-
+ .github/workflows/macos-intel-build.yml | 2 +-
+ scripts/prepare-release-assets.mjs      | 2 +-
+ scripts/prepare-release-assets.test.mjs | 4 ++++
+ 5 files changed, 8 insertions(+), 4 deletions(-)
+--- merge-base with main ---
+1b0ef86e0612b49cc7ea3e36f43c133b313b777a

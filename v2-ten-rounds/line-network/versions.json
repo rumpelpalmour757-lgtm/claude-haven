@@ -1,0 +1,44 @@
+﻿{
+  "captured_local": "2026-12-18T04:10:00+08:00",
+  "repository": "https://github.com/rumpelpalmour757-lgtm/claude-haven.git",
+  "fixed_versions": {
+    "W24": "aaa96e84c8b3322805498896b4d6cc0f2ab1bcd9",
+    "W25": "f5f7815b502ffd070f0ffeebbf00d87f56f1d441",
+    "W26": "d2ed0397c0188b0ab472b9334acc5ecad5c06a97",
+    "W32": "4a97141a3abaf4bc02fc527aca965766313ee589"
+  },
+  "worktrees": {
+    "W24": "<home>/r3/v2-net-w24",
+    "W25": "<home>/r3/v2-net-w25",
+    "W26": "<home>/r3/v2-net-w26",
+    "W32": "<home>/r3/v2-net-w32"
+  },
+  "core": {
+    "name": "mihomo",
+    "version": "v1.19.33",
+    "platform": "linux-amd64-compatible",
+    "source_url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.33/mihomo-linux-amd64-compatible-v1.19.33.gz",
+    "source_archive_url": "https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.33.tar.gz",
+    "binary_sha256": "817f50b3ac6a8b1c4360c5cf2961906057f3a883d970ebbcb0028a01632b620f",
+    "compressed_sha256": "386508bfb1c72c43b6a0eda73708ecdce82546581b0ebcb16366c53757c622b6",
+    "source_sha256": "e7c596b37ff27ec487d19b1920f73e0c97a78067ea35766530ee9659ade72711"
+  },
+  "tools": {
+    "node": "v22.19.0",
+    "git": "2.43.0",
+    "go_ci_expected": "1.26.10",
+    "wsl": "Ubuntu-24.04.4 LTS"
+  },
+  "tests": {
+    "historical_ci_jobs": {
+      "W24": "https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50066167163/job/154350976918",
+      "W25": "https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50083954409/job/154412710809",
+      "W26": "https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50090322926/job/154435957260",
+      "W32": "https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50105009769/job/154487835143"
+    },
+    "full_suite_command": "node scripts/test-proxy-core.mjs _output/linux-deps/mihomo --lifecycle",
+    "timeline_test": "cases/protocol_core_timeline_test.go",
+    "random_seed": "not-applicable"
+  }
+}
+

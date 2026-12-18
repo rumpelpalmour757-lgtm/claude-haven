@@ -1,0 +1,8 @@
+timestamp=2026-12-17T18:17:06Z
+worktree=<home>/r3/v2-combo-work/p18
+head=4a97141a3abaf4bc02fc527aca965766313ee589
+package=./internal/workbench regex=
+stub=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf path=internal/workbench/web/index.html
+--- go vet/build package ---
+build_exit=0
+--- go test ---

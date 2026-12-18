@@ -1,0 +1,94 @@
+--- exported functions in browser-downloads.mjs ---
+11:export class DownloadManager {
+12:  constructor({ directory, save, changed = () => {}, cancel = () => {} }) {
+25:  sourceExists(id) {
+31:  isRecoverable(record) {
+35:  restore() {
+75:  prune() {
+94:  persist() {
+113:  publish(record, persist = true) {
+123:  begin(id, name) {
+144:  progress({ guid, state, receivedBytes, totalBytes }) {
+162:  retry(id) {
+177:  touch(record) {
+182:  discard(id) {
+205:  enqueue(record) {
+241:  snapshot() {
+245:  sourceFile(id) {
+--- save-download.py argv/schema ---
+4:import json
+22:def checked_download(source_name, name):
+23:    if not re.fullmatch(r'[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}', source_name):
+38:    (rb'MThd', '.mid'),
+116:        stem = encoded[:max_stem_bytes].decode('utf-8', errors='ignore').rstrip('.')
+131:        for pattern, candidate in SIGNATURES:
+133:                extension = _zip_extension(directory_fd, filename) if candidate == '.zip' else candidate
+138:def copy_to_workspace(source, size, workspace, name):
+155:                chunk = os.read(source, min(remaining, 1024 * 1024))
+163:            if os.fstat(source).st_size != size or os.read(source, 1):
+183:                candidate = name if number == 0 else f'{root} ({number}){extension}'
+186:                    os.link(temporary, candidate, src_dir_fd=destination, dst_dir_fd=destination, follow_symlinks=False)
+187:                    published = {'ok': True, 'path': os.path.join(workspace, 'Downloads', candidate), 'name': candidate, 'bytes': size}
+207:def remove_source_if_unchanged(directory, name, expected):
+208:    """Do not remove a replacement created after the source was opened."""
+213:    identity = lambda st: (st.st_dev, st.st_ino, st.st_uid, st.st_size, st.st_mtime_ns)
+214:    if not stat.S_ISREG(current.st_mode) or identity(current) != identity(expected):
+220:def error_message(error):
+221:    if isinstance(error, ValueError):
+222:        return str(error)
+223:    if isinstance(error, OSError):
+224:        if error.errno == errno.ENAMETOOLONG:
+226:        if error.errno == errno.ENOSPC:
+228:        if error.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+230:        if error.errno in (errno.ELOOP, errno.ENOTDIR):
+232:        if error.errno == errno.ENOENT:
+238:    source_name, name = sys.argv[1:] if len(sys.argv) == 3 else ('', '')
+239:    checked_download(source_name, name)
+240:    with open('/etc/workbench/browser-control.json') as config:
+241:        workspace = json.load(config)['workspace']
+243:    source = None
+245:        browser_uid = pwd.getpwnam('cage-browser').pw_uid
+246:        if os.fstat(directory).st_uid != browser_uid:
+248:        source = os.open(source_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+249:        source_stat = os.fstat(source)
+250:        if not stat.S_ISREG(source_stat.st_mode) or source_stat.st_uid != browser_uid:
+259:                os.setgroups([user.pw_gid])
+260:                os.setgid(user.pw_gid)
+261:                os.setuid(user.pw_uid)
+262:                result = copy_to_workspace(source, source_stat.st_size, workspace, name)
+263:            except Exception as error:
+264:                result = {'ok': False, 'error': error_message(error)}
+266:                pipe.write(json.dumps(result, ensure_ascii=False).encode())
+271:        _, status = os.waitpid(child, 0)
+274:        result = json.loads(data)
+276:            print(json.dumps({'ok': False, 'error': result.get('error', '下载保存未完成')}, ensure_ascii=False))
+279:            cleaned = remove_source_if_unchanged(directory, source_name, source_stat)
+284:        print(json.dumps(result, ensure_ascii=False))
+287:        if source is not None:
+288:            os.close(source)
+295:    except Exception as error:
+296:        print(json.dumps({'ok': False, 'error': error_message(error)}, ensure_ascii=False))
+--- call sites of save-download.py / browser-downloads ---
+<home>/r3/v2-combo-work/p18/internal/cage/save-download.test.py:14:spec = importlib.util.spec_from_file_location('save_download', Path(__file__).with_name('save-download.py'))
+<home>/r3/v2-combo-work/p18/internal/cage/browser-agent.mjs:24:import { DownloadManager } from "./browser-downloads.mjs";
+<home>/r3/v2-combo-work/p18/internal/cage/browser-downloads.test.mjs:7:import { DownloadManager } from "./browser-downloads.mjs";
+<home>/r3/v2-combo-work/p18/internal/cage/guest.go:160://go:embed browser-downloads.mjs
+<home>/r3/v2-combo-work/p18/internal/cage/guest.go:169://go:embed save-download.py
+<home>/r3/v2-combo-work/p18/internal/cage/guest.go:170:var saveDownload string
+<home>/r3/v2-combo-work/p18/internal/cage/guest.go:212:		"sudo tee /usr/local/libexec/save-download >/dev/null <<'CAGE_DESKTOP_DOWNLOAD_COPY'\n" + saveDownload + "\nCAGE_DESKTOP_DOWNLOAD_COPY\nsudo chmod 0755 /usr/local/libexec/save-download\n"
+<home>/r3/v2-combo-work/p18/internal/cage/guest.go:226:	return "sudo rm -f /usr/local/lib/tailnet-client.mjs\n" + deviceObservationScript() + "sudo tee /usr/local/lib/wait-services.py >/dev/null <<'CAGE_WAIT_SERVICES'\n" + guestWaitServices + "\nCAGE_WAIT_SERVICES\n" + toolInstallFunctions() + "\n" + "sudo tee /usr/local/lib/browser-homepage.mjs >/dev/null <<'CAGE_BROWSER_HOMEPAGE'\n" + browserHomepage + "\nCAGE_BROWSER_HOMEPAGE\nsudo tee /usr/local/lib/browser-visibility.mjs >/dev/null <<'CAGE_BROWSER_VISIBILITY'\n" + browserVisibility + "\nCAGE_BROWSER_VISIBILITY\nsudo tee /usr/local/lib/browser-wheel.mjs >/dev/null <<'CAGE_BROWSER_WHEEL'\n" + browserWheel + "\nCAGE_BROWSER_WHEEL\nsudo tee /usr/local/lib/display-density.mjs >/dev/null <<'CAGE_DISPLAY_DENSITY'\n" + displayDensity + "\nCAGE_DISPLAY_DENSITY\n" + displayGovernorScript() + PhoneDesktopProvisionScript() + phoneBrowserScript() + "\nsudo tee /usr/local/lib/browser-extensions.mjs >/dev/null <<'CAGE_BROWSER_EXTENSIONS'\n" + browserExtensions + "\nCAGE_BROWSER_EXTENSIONS\n" + "\nsudo tee /usr/local/lib/browser-history.mjs >/dev/null <<'CAGE_BROWSER_HISTORY'\n" + browserHistory + "\nCAGE_BROWSER_HISTORY\n" + "\nsudo tee /usr/local/lib/browser-extension-archive.py >/dev/null <<'CAGE_EXTENSION_ARCHIVE'\n" + browserExtensionArchive + "\nCAGE_EXTENSION_ARCHIVE\n" + "\nsudo tee /usr/local/lib/browser-ownership.mjs >/dev/null <<'CAGE_BROWSER_OWNERSHIP'\n" + browserOwnership + "\nCAGE_BROWSER_OWNERSHIP\n" + "sudo tee /usr/local/lib/browser-private.mjs >/dev/null <<'CAGE_BROWSER_PRIVATE'\n" + browserPrivate + "\nCAGE_BROWSER_PRIVATE\n" + "\nsudo tee /usr/local/lib/browser-cookies.mjs >/dev/null <<'CAGE_BROWSER_COOKIES'\n" + browserCookies + "\nCAGE_BROWSER_COOKIES\n" + "\nsudo tee /usr/local/lib/browser-profiles.mjs >/dev/null <<'CAGE_BROWSER_PROFILES'\n" + browserProfiles + "\nCAGE_BROWSER_PROFILES\n" + "\nsudo tee /usr/local/lib/browser-vault.mjs >/dev/null <<'CAGE_BROWSER_VAULT'\n" + browserVault + "\nCAGE_BROWSER_VAULT\n" + guestMemory + "\n" + GuestDiskGrowScript + "\n" + guestDiagnostics() + guestAudioInputScript() + guestAudio + "\n" + guestOpenScript() + splitExtensionScript() + browserClipboardScript() + imageInputScript() + "\nsudo tee /usr/local/lib/browser-uploads.mjs >/dev/null <<'CAGE_BROWSER_UPLOADS'\n" + browserUploads + "\nCAGE_BROWSER_UPLOADS\n" + guestServices + "\nsudo tee /usr/local/lib/browser-downloads.mjs >/dev/null <<'CAGE_BROWSER_DOWNLOADS'\n" + browserDownloads + "\nCAGE_BROWSER_DOWNLOADS\n" + "\nsudo tee /usr/local/libexec/editor-migrate >/dev/null <<'CAGE_EDITOR_MIGRATE'\n" + editorMigrate + "\nCAGE_EDITOR_MIGRATE\nsudo chmod 0755 /usr/local/libexec/editor-migrate\n" + "\nsudo tee /usr/local/libexec/apply-theme >/dev/null <<'CAGE_APPLY_THEME'\n" + GuestThemeScript + "\nCAGE_APPLY_THEME\nsudo chmod 0755 /usr/local/libexec/apply-theme\n" + "\nif [ -f /usr/local/libexec/claude-desktop-session ]; then sudo tee /usr/local/libexec/claude-desktop-session >/dev/null <<'CAGE_CLAUDE_SESSION'\n" + claudeDesktopSession + "\nCAGE_CLAUDE_SESSION\nsudo chmod 0755 /usr/local/libexec/claude-desktop-session\nfi\n" + "\nsudo tee /usr/local/lib/browser-audit.mjs >/dev/null <<'CAGE_BROWSER_AUDIT'\n" + browserAudit + "\nCAGE_BROWSER_AUDIT\n" + "\nsudo tee /usr/local/lib/browser-opening-gate.mjs >/dev/null <<'CAGE_BROWSER_OPENING_GATE'\n" + browserOpeningGate + "\nCAGE_BROWSER_OPENING_GATE\n" + "sudo tee /usr/local/lib/browser-agent.mjs >/dev/null <<'CAGE_BROWSER_AGENT'\n" + browserAgent + "\nCAGE_BROWSER_AGENT\n" + "sudo tee /usr/local/libexec/save-download >/dev/null <<'CAGE_DOWNLOAD_HELPER'\n" + saveDownload + "\nCAGE_DOWNLOAD_HELPER\nsudo chmod 0755 /usr/local/libexec/save-download\nprintf 'cage-browser ALL=(root) NOPASSWD: /usr/local/libexec/save-download *\\n' | sudo tee /etc/sudoers.d/save-download >/dev/null\nsudo chmod 0440 /etc/sudoers.d/save-download\n" + "\nsudo python3 - \"$cage_novnc_root\" <<'CAGE_NOVNC_PATCH'\n" + novncPatch + "\nCAGE_NOVNC_PATCH\n" + "\nsudo tee \"$cage_novnc_root/cage-clipboard.js\" >/dev/null <<'CAGE_CLIPBOARD_JS'\n" + clipboardJS + "\nCAGE_CLIPBOARD_JS\n" + `sudo python3 - <<'PYCODE'
+<home>/r3/v2-combo-work/p18/internal/cage/desktop-downloads.test.py:23:copy = load('copy_download', 'save-download.py')
+<home>/r3/v2-combo-work/p18/internal/workbench/desktop_import.go:47:			files, err := os.ReadDir(filepath.Join(from, "browser-downloads"))
+<home>/r3/v2-combo-work/p18/internal/workbench/browser_files_test.go:193:		if err := saveDownloadedStream(path, reader, 100); err == nil {
+<home>/r3/v2-combo-work/p18/internal/workbench/browser_files_test.go:202:	if err := saveDownloadedStream(path, bytes.NewReader(data), int64(len(data))); err != nil {
+<home>/r3/v2-combo-work/p18/internal/workbench/browser_file_desktop.go:26:	return filepath.Join(profile, "browser-downloads", id+".json")
+<home>/r3/v2-combo-work/p18/internal/workbench/browser_file_desktop.go:54:	directory := filepath.Join(profile, "browser-downloads")
+<home>/r3/v2-combo-work/p18/internal/workbench/browser_file_desktop.go:86:	entries, err := os.ReadDir(filepath.Join(profile, "browser-downloads"))
+<home>/r3/v2-combo-work/p18/internal/workbench/browser_file_desktop.go:180:		if err = saveDownloadedStream(destination, response.Body, response.ContentLength); err != nil {
+<home>/r3/v2-combo-work/p18/internal/workbench/browser_file_desktop.go:201:func saveDownloadedStream(destination string, source io.Reader, size int64) error {
+<home>/r3/v2-combo-work/p18/ui/src/main.jsx:68:import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
+<home>/r3/v2-combo-work/p18/ui/src/pane-headers.jsx:7:import { BrowserDownloads } from "./browser-downloads";
+<home>/r3/v2-combo-work/p18/ui/src/browser-downloads.jsx:74:          .then(() => saveDownload(item))
+<home>/r3/v2-combo-work/p18/ui/src/browser-downloads.jsx:201:async function saveDownload(item) {
+<home>/r3/v2-combo-work/p18/ui/src/browser-downloads.jsx:422:                                await saveDownload(item);
+<home>/r3/v2-combo-work/p18/ui/scripts/browser-files-cdp-smoke.mjs:9:import { DownloadManager } from "../../internal/cage/browser-downloads.mjs";

@@ -1,0 +1,28 @@
+diff --git a/internal/workbench/account_test.go b/internal/workbench/account_test.go
+index 8b72edb..08c093a 100644
+--- a/internal/workbench/account_test.go
++++ b/internal/workbench/account_test.go
+@@ -287,6 +287,23 @@ func TestLogoutWriteFailureStillSealsCurrentProcess(t *testing.T) {
+ 	}
+ }
+ 
++func TestManualLockWriteFailureStillLocksCurrentProcess(t *testing.T) {
++	s := testServer(t)
++	s.account.path = t.TempDir() // Cannot replace an existing directory with a regular file.
++	epoch, _ := s.account.access()
++	s.agentNativeQueue.items = []*agentNativeItem{{Status: "running"}}
++	w := request(s, "POST", "/api/account/lock", s.origin, "{}", true)
++	if w.Code < 400 || !strings.Contains(w.Body.String(), "未能保存锁定状态") {
++		t.Fatalf("durability failure not reported: %d %s", w.Code, w.Body.String())
++	}
++	if epoch.Err() == nil || s.account.view().Unlocked || s.account.vaultLease != "" || s.agentNativeQueue.items[0].Status != "failed" {
++		t.Fatal("failed lock left the account unlocked")
++	}
++	if got := request(s, "GET", "/api/settings", "", "", true); got.Code != http.StatusLocked {
++		t.Fatalf("current cookie bypassed lock: %d", got.Code)
++	}
++}
++
+ func TestLogoutThroughGatewayDoesNotRelockNewSession(t *testing.T) {
+ 	s, c, id := authenticatedDesktop(t)
+ 	c.account = newTestAccount(t)

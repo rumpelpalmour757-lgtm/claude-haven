@@ -1,0 +1,417 @@
+diff --git a/internal/cage/browser-profiles.mjs b/internal/cage/browser-profiles.mjs
+index 7551e51..6b95d91 100644
+--- a/internal/cage/browser-profiles.mjs
++++ b/internal/cage/browser-profiles.mjs
+@@ -4,6 +4,7 @@ import { access, chmod, lstat, mkdir, open, rm } from "node:fs/promises";
+ import { constants as fsConstants } from "node:fs";
+ import { formatCDPDiagnostic, routeProxy } from "./browser-login.mjs";
+ import { OwnershipRegistry } from "./browser-ownership.mjs";
++import { serializeCookies } from "./browser-cookies.mjs";
+ 
+ const idPattern = /^[a-f0-9]{24}$/;
+ const langPattern = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+@@ -25,63 +26,6 @@ function validProfileURL(raw) {
+ // profile's isolated network namespace socket. Never falls back to direct egress.
+ const profileRouteProxy = routeProxy;
+ 
+-// Partitioned (CHIPS) cookies whose partition key is opaque cannot be
+-// re-created through Storage.setCookies, so they are dropped on save and
+-// counted; embedded third-party login state therefore does not survive a
+-// profile restart. The count is surfaced in list()/open() results instead
+-// of being silently discarded.
+-const cookieDomainPattern = /^\.?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+-function serializeCookies(cookies) {
+-  for (const cookie of cookies) {
+-    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
+-        typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
+-        !cookieDomainPattern.test(cookie.domain)) {
+-      throw new Error("Storage.getCookies response malformed");
+-    }
+-    // Optional fields are validated too: a malformed expires/path/sameSite
+-    // written verbatim poisons the jar, and the next open's whole-batch
+-    // Storage.setCookies is rejected, bricking the profile until rotate
+-    // wipes the identity. Reject the save instead, keeping the last good
+-    // jar (same fail-closed rule as the domain check above).
+-    const bad =
+-      (cookie.path !== undefined && typeof cookie.path !== "string") ||
+-      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
+-      ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
+-        (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
+-      ) ||
+-      (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) ||
+-      (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) ||
+-      (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
+-      (cookie.sourcePort !== undefined &&
+-        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
+-      (cookie.partitionKey !== undefined &&
+-        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" ||
+-          typeof cookie.partitionKey.topLevelSite !== "string" ||
+-          (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
+-            typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
+-    if (bad) throw new Error("Storage.getCookies response malformed");
+-  }
+-  const droppedPartitioned = cookies.filter((cookie) => cookie.partitionKeyOpaque).length;
+-  const serialized = cookies
+-    .filter((cookie) => !cookie.partitionKeyOpaque)
+-    .map((cookie) => {
+-      // Whitelist CookieParam fields: unknown fields from a future or
+-      // malformed reply are stripped, never persisted verbatim.
+-      const params = { name: cookie.name, value: cookie.value };
+-      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort", "partitionKey"]) {
+-        if (cookie[field] !== undefined) params[field] = cookie[field];
+-      }
+-      if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
+-      if (cookie.domain.startsWith(".")) {
+-        params.domain = cookie.domain;
+-      } else {
+-        params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
+-      }
+-      return params;
+-    });
+-  return { cookies: serialized, droppedPartitioned };
+-}
+-
+ function validViewport(raw) {
+   const width = Number(raw?.width);
+   const height = Number(raw?.height);
+@@ -231,6 +175,10 @@ export class ProfileBrowser {
+   }
+ 
+   tab(raw, previous) {
++    // Defense in depth: callers filter to pages, but tab() itself must
++    // never adopt a service worker/iframe into a profile (its destroy
++    // notice bypasses profile cleanup and inflates tab counts).
++    if (raw.type !== undefined && raw.type !== "page") return raw;
+     if (raw.targetId && this.destroyedIds.has(raw.targetId)) {
+       this.rememberDestroyed(raw.targetId); // LRU refresh on hit
+       return raw;
+@@ -273,6 +221,7 @@ export class ProfileBrowser {
+   }
+ 
+   sessionOverrideError(entry, liveTabIds) {
++    if (entry.regionInputError) return entry.regionInputError;
+     for (const [targetId, error] of entry.overrideErrors || []) {
+       if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) return error;
+     }
+@@ -339,42 +288,35 @@ export class ProfileBrowser {
+   // newer success (and vice versa, clear a real failure). A queued replay
+   // reads the entry's settings when it runs, so it applies the latest.
+   async applySession(targetId, sessionId) {
+-    // Coalesce to 1 running + 1 queued-latest: a queued replay reads the
+-    // latest settings when it runs, so intermediate replays are redundant
+-    // and must not pile up unbounded CDP work behind a slow tab.
++    // Coalesce to 1 running + 1 queued-latest sharing one promise: a
++    // queued replay reads the latest settings when it runs, so overflow
++    // callers await the same round instead of piling up waiter closures
++    // behind a hung tab (wave32).
+     const generation = this.targets.get(targetId)?.regionGeneration || 0;
+     let chain = this.applyChains.get(targetId);
+     if (!chain) { chain = { running: false, queued: null }; this.applyChains.set(targetId, chain); }
+-    return new Promise((resolve, reject) => {
+-      const waiter = { sessionId, generation, resolve, reject };
+-      if (chain.running) {
+-        // Overflow waiters share the queued round (latest session wins
+-        // below) instead of rejecting: a redundant replay must not fail
+-        // the open that awaited it.
+-        if (chain.queued) { chain.queued.waiters.push(waiter); }
+-        else chain.queued = { waiters: [waiter] };
+-        // Latest session/generation wins for the queued round.
+-        chain.queued.sessionId = sessionId;
+-        chain.queued.generation = generation;
+-        return;
++    if (chain.running && chain.queued) {
++      chain.queued.sessionId = sessionId;
++      chain.queued.generation = generation;
++      return chain.queued.promise;
++    }
++    let resolveRound, rejectRound;
++    const promise = new Promise((resolve, reject) => { resolveRound = resolve; rejectRound = reject; });
++    const round = { sessionId, generation, promise, resolve: resolveRound, reject: rejectRound };
++    if (chain.running) { chain.queued = round; return promise; }
++    chain.running = true;
++    chain.queued = round;
++    void (async () => {
++      while (chain.queued) {
++        const current = chain.queued;
++        chain.queued = null;
++        try { current.resolve(await this.applySessionLocked(targetId, current.sessionId, current.generation)); }
++        catch (error) { current.reject(error); }
+       }
+-      chain.running = true;
+-      chain.queued = { sessionId, generation, waiters: [waiter] };
+-      void (async () => {
+-        while (chain.queued) {
+-          const round = chain.queued;
+-          chain.queued = null;
+-          try {
+-            const value = await this.applySessionLocked(targetId, round.sessionId, round.generation);
+-            for (const w of round.waiters) w.resolve(value);
+-          } catch (error) {
+-            for (const w of round.waiters) w.reject(error);
+-          }
+-        }
+-        chain.running = false;
+-        if (this.applyChains.get(targetId) === chain) this.applyChains.delete(targetId);
+-      })();
+-    });
++      chain.running = false;
++      if (this.applyChains.get(targetId) === chain) this.applyChains.delete(targetId);
++    })();
++    return promise;
+   }
+ 
+   async applySessionLocked(targetId, sessionId, generation) {
+@@ -455,6 +397,7 @@ export class ProfileBrowser {
+         route_id: entry.route || "",
+         timezone: entry.timezone || "",
+         language: entry.language || "",
++        locale: entry.language || entry.locale || "",
+         cookie_count: entry.cookieCount || 0,
+         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
+         cookie_save_error_code: entry.cookieSaveErrorCode || this.cookieSaveErrorCodes.get(entry.id) || "",
+@@ -509,10 +452,10 @@ export class ProfileBrowser {
+     // after shutdown has snapshotted what to close and persist. Work
+     // already enqueued before shutdown began is awaited and then closed.
+     if (this.shuttingDown) throw new Error("浏览器正在退出，无法打开档案");
+-    return this.enqueue(id, () => this.openLocked(spec, activateTab), { stale });
++    return this.enqueue(id, () => this.openLocked(spec, activateTab, stale), { stale });
+   }
+ 
+-  async openLocked(spec, activateTab) {
++  async openLocked(spec, activateTab, stale) {
+     if (this.orphanContexts.size) await this.retryOrphanContexts();
+     let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
+     const id = typeof spec?.id === "string" ? spec.id : "";
+@@ -532,6 +475,12 @@ export class ProfileBrowser {
+     const rawLanguage = typeof spec?.browser_language === "string" ? spec.browser_language.trim() : "";
+     const language = langPattern.test(rawLanguage) ? rawLanguage : "";
+     const locale = validLocale(spec?.locale);
++    // Non-empty but invalid language/locale used to silently fall back
++    // to the host language while list reported the config as applied.
++    const regionInputError =
++      (rawLanguage && !language) || (typeof spec?.locale === "string" && spec.locale.trim() && !locale)
++        ? "区域设置未生效（语言）：配置的语言/区域格式无效，已回退宿主机语言"
++        : "";
+     const viewport = validViewport(spec?.viewport);
+     const webrtcPolicy =
+       spec?.webrtc_policy === "disabled" || spec?.webrtc_policy === "disable_non_proxied_udp"
+@@ -588,15 +537,21 @@ export class ProfileBrowser {
+         }
+         existing.downloadsIsolated = false; existing.downloadsDenied = true;
+        }
++       let settingsRewritten = false;
+        try {
++        // Stale can flip during the long download-isolation verify;
++        // do not mutate settings/activate after host told user it failed.
++        this.throwIfStale(stale);
+         existing.name = name;
+         existing.number = number;
+         existing.timezone = timezone;
+         existing.language = language;
+         existing.locale = locale;
++        existing.regionInputError = regionInputError;
+         existing.viewport = viewport;
+         existing.webrtcPolicy = webrtcPolicy;
+         if (previousRegion !== nextRegion) existing.regionGeneration = (existing.regionGeneration || 0) + 1;
++        settingsRewritten = true;
+         let firstTab = [...existing.targets].at(-1);
+         // The last tracked tab may have died without its destroy notice
+         // reaching us while other tabs in the context are still alive.
+@@ -656,10 +611,15 @@ export class ProfileBrowser {
+           if (verifyError?.message === "profile window gone") throw verifyError;
+           console.error(`Profile reuse live-tab check failed: ${formatCDPDiagnostic(verifyError)}`);
+         }
++        // Stale can flip during getTargets; do not activate/replay/
++        // navigate for a request the host already told the user failed
++        // (wave31; wave28 covered only the fresh-open path).
++        this.throwIfStale(stale);
+         const sessionId = requireId(
+           await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true }),
+           "activateTab",
+         );
++        this.throwIfStale(stale);
+         // Replay region/viewport overrides so updated settings take effect
+         // on the already-running profile instead of only being recorded.
+         // Every live tab needs the replay, not just the activated one:
+@@ -689,6 +649,7 @@ export class ProfileBrowser {
+                 existing.replaySessions?.set(targetId, tabSession);
+               } catch { continue; }
+             }
++            this.throwIfStale(stale);
+             existing.navigationErrors.delete(targetId);
+             existing.navigationUrls?.delete(targetId);
+             await this.navigate(url, tabSession, existing, targetId);
+@@ -696,6 +657,7 @@ export class ProfileBrowser {
+         }
+         for (const targetId of [...existing.targets]) {
+           if (targetId === firstTab) continue;
++          this.throwIfStale(stale);
+           try {
+             let replaySessionId = existing.replaySessions?.get(targetId);
+             if (!replaySessionId) {
+@@ -724,6 +686,7 @@ export class ProfileBrowser {
+             }
+           }
+         }
++        this.throwIfStale(stale);
+         return {
+           id,
+           running: true,
+@@ -740,6 +703,21 @@ export class ProfileBrowser {
+           reused: true,
+         };
+        } catch (error) {
++        if (error?.code === "browser_stale") {
++          // Settings were already rewritten above; if the region
++          // changed but replay was cut short, surface the gap instead
++          // of list() reporting the new region as applied (wave31).
++          if (settingsRewritten && previousRegion !== nextRegion && this.profiles.get(id) === existing) {
++            existing.regionGeneration = (existing.regionGeneration || 0) + 1;
++            for (const targetId of existing.targets) {
++              existing.overrideErrors.set(
++                targetId,
++                "区域设置未生效（档案激活失败，新设置尚未应用到打开的标签页），页面可能显示旧的时区/语言/视口，请重试打开档案",
++              );
++            }
++          }
++          throw error;
++        }
+         // Activation can fail transiently (timeout) while the window is
+         // still alive with unsaved content. Only rebuild when the old
+         // window is confirmed gone; otherwise keep the profile and fail
+@@ -777,6 +755,7 @@ export class ProfileBrowser {
+         await this.closeLocked(id, { persistCookies: false });
+        }
+       } else {
++        this.throwIfStale(stale);
+         await this.closeLocked(id);
+       }
+     }
+@@ -786,6 +765,7 @@ export class ProfileBrowser {
+     let browserContextId = "";
+     let contextToken = null;
+     try {
++      this.throwIfStale(stale);
+       if (route) {
+         stage = "route-proxy";
+         proxy = await profileRouteProxy(route);
+@@ -803,10 +783,9 @@ export class ProfileBrowser {
+       // other profiles (or login/private/audit) handed the same id must
+       // fail closed here, not share the context and cross-save cookies.
+       contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
+-      // Synchronous reservation before any await: concurrent opens of
+-      // other profiles (or login/private/audit) handed the same id must
+-      // fail closed here, not share the context and cross-save cookies.
+-      contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
++      // Stale check AFTER claim: flipping before claim leaked the live
++      // context (catch only disposes claimed contexts) (wave29).
++      this.throwIfStale(stale);
+ 
+       stage = "deny-downloads";
+       const { downloadsIsolated, downloadsDenied, downloadsReason } = await this.ensureDownloadIsolation(id, browserContextId);
+@@ -826,6 +805,7 @@ export class ProfileBrowser {
+         timezone,
+         language,
+         locale,
++        regionInputError,
+         viewport,
+         webrtcPolicy,
+         browserContextId,
+@@ -845,7 +825,6 @@ export class ProfileBrowser {
+         targets: new Set(),
+       };
+       entry.contextToken = contextToken;
+-      entry.contextToken = contextToken;
+       this.profiles.set(id, entry);
+       this.contexts.set(browserContextId, entry);
+       // A fresh window supersedes stale errors, except a save that failed
+@@ -859,6 +838,7 @@ export class ProfileBrowser {
+ 
+       let firstTargetId = "";
+       for (let i = 0; i < urls.length; i++) {
++        this.throwIfStale(stale);
+         stage = "create-target";
+         // Snapshot tracked ids before the call: the targetCreated
+         // discovery event can arrive before the createTarget reply, and
+@@ -881,6 +861,7 @@ export class ProfileBrowser {
+         this.targets.set(targetId, entry);
+         if (i === 0) firstTargetId = targetId;
+ 
++        this.throwIfStale(stale);
+         stage = "activate-target";
+         const sessionId = requireId(
+           await activateTab({
+@@ -892,10 +873,15 @@ export class ProfileBrowser {
+           }),
+           "activateTab",
+         );
++        // Stale flipping during activate/apply must not land the
++        // navigation or a success reply; catch rolls the window back.
++        this.throwIfStale(stale);
+         await this.applySession(targetId, sessionId);
++        this.throwIfStale(stale);
+         stage = "navigate";
+         await this.navigate(urls[i], sessionId, entry, targetId);
+       }
++      this.throwIfStale(stale);
+ 
+       // Only a successful open supersedes the prior save warning; a
+       // failed reopen must not erase it.
+@@ -1117,15 +1103,21 @@ export class ProfileBrowser {
+ 
+   async close(id, options = {}) {
+     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+-    return this.enqueue(id, () => this.closeLocked(id, options));
++    // Cleanup must not be dropped by the queue cap (internal force
++    // notices can fill it): same rule as targetClosed/shutdown.
++    return this.enqueue(id, () => this.closeLocked(id, options), { force: true });
+   }
+ 
+   async closeLocked(id, { persistCookies = true } = {}) {
+     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+     const entry = this.profiles.get(id);
+     if (!entry) return;
+-    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
+-    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
++    // Do NOT cancel pending persist retries yet: if close fails the
++    // entry stays live and cancelling here silently kills the bounded
++    // retry/trailing snapshot, freezing login state unpersisted until
++    // the next manual action (wave31). Cancellation happens after
++    // closure is confirmed below; a retry queued meanwhile is dropped
++    // by its entry-identity guard once the entry is gone.
+     let saveError = null;
+     if (persistCookies) {
+       // Dispose destroys the cookie source: one retry before giving up.
+@@ -1224,6 +1216,8 @@ export class ProfileBrowser {
+           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
+       );
+     }
++    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
++    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
+     // Closure is confirmed: now tombstone residual tabs (including
+     // untracked ones entry.targets never held) so a late tab-state
+     // snapshot cannot resurrect them.
+@@ -1252,7 +1246,9 @@ export class ProfileBrowser {
+     entry.navTokens?.clear();
+     entry.proxy?.close();
+     if (saveError) {
+-      throw new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
++      const failure = new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
++      if (saveError?.code) failure.code = saveError.code;
++      throw failure;
+     }
+   }
+ 
+@@ -1364,6 +1360,12 @@ export class ProfileBrowser {
+     while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
+     const ids = [...this.profiles.keys()];
+     const results = await Promise.allSettled(ids.map((id) => this.enqueue(id, () => this.closeLocked(id, { persistCookies: true }), { force: true })));
++    // Work enqueued during the close batch (late destroy notices, late
++    // close/cookie ops) must not run after shutdown returns and races
++    // Browser.close/exit or persists after the summary is final.
++    for (let round = 0; round < 10 && this.queues.size; round++) {
++      await Promise.allSettled([...this.queues.values()]);
++    }
+     // Report a summary instead of swallowing failures into an
+     // id-less log line: the caller (SIGTERM handler) can log which
+     // profiles lost login state and exit non-zero. Still never throws,

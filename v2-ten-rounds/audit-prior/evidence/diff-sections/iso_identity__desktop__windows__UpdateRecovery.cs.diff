@@ -1,0 +1,79 @@
+diff --git a/desktop/windows/UpdateRecovery.cs b/desktop/windows/UpdateRecovery.cs
+index ad611fe..41f983a 100644
+--- a/desktop/windows/UpdateRecovery.cs
++++ b/desktop/windows/UpdateRecovery.cs
+@@ -1,10 +1,6 @@
+ using System.ComponentModel;
+ using System.Diagnostics;
+-using System.Runtime.InteropServices;
+-using System.Security;
+ using System.Security.Cryptography;
+-using System.Security.Principal;
+-using Microsoft.Win32.SafeHandles;
+ 
+ namespace Cage.Windows;
+ 
+@@ -48,11 +44,7 @@ internal static class UpdateRecovery
+     // the launched process need not be the one showing the candidate. An App
+     // left running from the installation restarts the controller that rollback
+     // stopped and holds program files open. Only its exact launcher path is
+-    // matched; other Cage installations keep running. Several Windows accounts
+-    // can run one shared program folder, and an elevated updater could stop
+-    // their windows too: only this account's processes in this Windows session
+-    // are stopped. Another account's App keeps running, and the wait for the
+-    // folder to come free then stops the rollback before any file moves.
++    // matched; other Cage installations keep running.
+     public static async Task<bool> StopInstalledApps(string target)
+     {
+         var launcher = Path.Combine(target, "NativeCage.exe");
+@@ -60,7 +52,7 @@ internal static class UpdateRecovery
+         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(launcher)))
+             using (process)
+             {
+-                if (!string.Equals(ImagePath(process), launcher, StringComparison.OrdinalIgnoreCase) || !OwnedByCurrentUser(process)) continue;
++                if (!string.Equals(ImagePath(process), launcher, StringComparison.OrdinalIgnoreCase)) continue;
+                 try
+                 {
+                     process.Kill(); stopped = true;
+@@ -81,7 +73,7 @@ internal static class UpdateRecovery
+         while (RunningFrom(prefix) is { } running)
+         {
+             if (DateTime.UtcNow >= deadline)
+-                throw new IOException("新版 Claude Haven 的 " + running + " 仍在运行（也可能是其他 Windows 账号打开的），安装目录尚未改动。请退出所有账号中的 Claude Haven 后重试恢复");
++                throw new IOException("新版 Claude Haven 的 " + running + " 仍在运行，安装目录尚未改动。请退出 Claude Haven 后重试恢复");
+             await Task.Delay(250);
+         }
+     }
+@@ -119,32 +111,6 @@ internal static class UpdateRecovery
+         return null;
+     }
+ 
+-    [DllImport("kernel32.dll", SetLastError = true)]
+-    private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int processId);
+-    [DllImport("advapi32.dll", SetLastError = true)]
+-    private static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
+-
+-    // A process whose session or owner cannot be read is treated as another
+-    // account's: leaving it running only delays the rollback.
+-    internal static bool OwnedByCurrentUser(Process process)
+-    {
+-        try
+-        {
+-            using var self = Process.GetCurrentProcess();
+-            if (process.SessionId != self.SessionId) return false;
+-            using var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, process.Id);
+-            if (handle.IsInvalid || !OpenProcessToken(handle, 0x0008 /* TOKEN_QUERY */, out var token)) return false;
+-            using (token)
+-            {
+-                using var owner = new WindowsIdentity(token.DangerousGetHandle());
+-                using var current = WindowsIdentity.GetCurrent();
+-                return owner.User is { } user && current.User is { } me && user == me;
+-            }
+-        }
+-        catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException or
+-                                      UnauthorizedAccessException or SecurityException or NotSupportedException) { return false; }
+-    }
+-
+     private static string? ImagePath(Process process)
+     {
+         try { return process.MainModule?.FileName; }

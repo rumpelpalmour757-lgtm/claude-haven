@@ -1,0 +1,36 @@
+pair=network-pr19
+base_sha=7bbe10bc571fef2539b32fc22a303a8ae3adae64 (HEAD of network worktree; includes its prerequisites)
+application_order=network,pr19
+method=git am --3way <home>/v2-ten-rounds/line-combos/evidence/patches/am-pr19.patch
+patch_sha256=4f7eb7bc5a4443cba1d59d6ee4ff9f1c818fb73ac0977981e04f4898000f6aad
+--- git am --3way ---
+Applying: fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+Using index info to reconstruct a base tree...
+M	ui/src/account-lock.mjs
+M	ui/src/account-lock.test.mjs
+M	ui/src/account.jsx
+Falling back to patching base and 3-way merge...
+Auto-merging ui/src/account.jsx
+Auto-merging ui/src/account-lock.test.mjs
+CONFLICT (content): Merge conflict in ui/src/account-lock.test.mjs
+Auto-merging ui/src/account-lock.mjs
+error: Failed to merge in the changes.
+hint: Use 'git am --show-current-patch=diff' to see the failed patch
+Patch failed at 0001 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+When you have resolved this problem, run "git am --continue".
+If you prefer to skip this patch, run "git am --skip" instead.
+To restore the original branch and stop patching, run "git am --abort".
+am_exit=128
+--- conflicts/unmerged ---
+ui/src/account-lock.test.mjs
+--- log ---
+7bbe10b Remove an account's namespace whenever its exit ends
+9f2d9ee Authenticate account relays on every host OS
+baabcca Test that the relay sends its token on upstream requests
+stub_sha256=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf
+--- compile-only ./internal/workbench ---
+compile_exit=0
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.023s [no tests to run]
+--- targeted go tests ---
+test_exit=0
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.094s

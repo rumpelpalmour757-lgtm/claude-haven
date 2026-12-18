@@ -1,0 +1,198 @@
+timestamp=2026-12-17T17:52:50Z
+--- refs with patch/fix/desktop/gemini keywords ---
+refs/base/joint-b/heads/antigravity/r3-account-scope-regression 725d8febb345224f141dc175485d8d67dc81438e test(workbench): add independent regression tests for default account and isolated desktop scope
+refs/base/joint-b/heads/claude/ci-check-all cb9825531f56d138313719e9d25d7ac4529cf262 trial m7-host-tools-network
+refs/base/joint-b/heads/claude/ci-check-all2 4e475d1f2cde34ef3745179c3d2e13f29a3b3d78 Merge branch 'claude/ui-lock-cover' into claude/ci-check-all2
+refs/base/joint-b/heads/claude/ci-check-m4 9fd40f5fca9b46ad205aaa9ac35a62886a84e736 Lock the account in memory before saving a manual lock
+refs/base/joint-b/heads/claude/ci-check-medium 1c3e6a1ad72bd225fbecd2c5ad79d3a76eeab890 Merge branch 'claude/m7-host-tools-network' into claude/ci-check-medium
+refs/base/joint-b/heads/claude/m2-identity-conflict a7dbf0570dd61791bd310126d1391205267fb7d3 Keep the login when its owner cannot be read after auth login
+refs/base/joint-b/heads/claude/m4-lock-before-write d792c16927e652369d02fb6b70e8032d2746a61f Lock the account in memory before saving a manual lock
+refs/base/joint-b/heads/claude/m7-host-tools-network 78ba21935d6cd7917dbecf4fe6944022dbf5503d Say on the host plugin page that plugins do not use an account's dedicated exit
+refs/base/joint-b/heads/claude/r3-account-isolation d3e6f7f5f0eb4d7831a836f415ed587068993f33 Look for a Desktop only in the confinement helper's arguments
+refs/base/joint-b/heads/claude/r3-account-network 7bbe10bc571fef2539b32fc22a303a8ae3adae64 Remove an account's namespace whenever its exit ends
+refs/base/joint-b/heads/claude/r3-diag-logs-cont 31867c5323554cc9c736b8754622c6f0792e967f ci: allow dispatching the Apple Silicon build directly
+refs/base/joint-b/heads/claude/r3-files-owner 9e7af798d82623719d08dbb7fd7f542a9df8f9b2 fix: refuse confined same-user processes at a Desktop's file socket
+refs/base/joint-b/heads/claude/r3-lock-warning 7366e95b11591274067c7235e342dd4c01ae9c08 fix: let the controller's lock save state decide the lock screen notice (#9, #13)
+refs/base/joint-b/heads/claude/r3-resume-recovery 56265a5eb2bb2a2a8f7a3b982418b8720a178abe Restore account relays for namespaces still in use
+refs/base/joint-b/heads/claude/r3-ubuntu2404-launch 825ceaeccccebf2199ad73c077d4495f60d149cc fix: let the Linux desktop window start its WebKit sandbox on Ubuntu 24.04
+refs/base/joint-b/heads/claude/r3-ubuntu2404-launch-before d04d21b1565251b6845f1af4b36dfed7a69df8ea ci: launch the Linux desktop window on Ubuntu 24.04
+refs/base/joint-b/heads/claude/r3-update-helper-timeout 83170c0607a0723b283cd2601f63dcec41a0f4fc ci: allow dispatching the Windows build directly
+refs/base/joint-b/heads/claude/ui-lock-cover 7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f Cover a locked account the way the controller shows it
+refs/base/joint-b/heads/gemini/haven-0.2.6-optimizations ba24d15f17d77fcd9d37ad05a3c1b3786666753d fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+refs/base/joint-b/heads/gemini/r3-account-forms 0a9f2a3d609cd27f724a75d500eb4ce5c84e4707 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+refs/base/joint-b/heads/private/desktop-integration 8c552b1a10fd3d20bd894a5322255b8cd3133def Point desktop updates and origin tests at the renamed claude-haven repository
+refs/base/joint-b/heads/test/r3-combo-1920 30fefd51c3499404b7c17cc668615f73932a3e38 fix(ui): re-check visible and ended() when automatic terminal reconnect timer fires
+refs/base/joint-b/heads/test/r3-handoff 23631e914e1b8c18c055a21445c258bd917c7e64 r3-handoff v13: one account per environment (R3-ONEENV-*), NOID third entry, /proc fd results
+refs/base/joint-b/heads/test/r3-hist-c 5d51d6e3d804d57409cc51537d8711770cf26a8f test(r3-hist): reproduce account identity binding and per-account network findings (group C)
+refs/base/joint-b/heads/test/r3-hist-e 14418426e5411cf47846c832f85cc61506569449 test(r3-hist): reproduce relay credentials, desktop user, stale namespaces and logout findings (group E)
+refs/base/joint-b/heads/test/r3-links-files-duet a93099b806d4aff39a3bc6e3113f82d3dc604074 Extend v2 link and files tests for the per-Desktop account view (c40aae8)
+refs/base/joint-b/heads/test/r3-no-identity-launch 7d2c2481d5389851f90a60d3236bbf1b2153c2b1 test(r3): new-terminal entry of the launch without identity check after the environment's account is deleted
+refs/base/joint-b/heads/test/r3-p0-compat 2c2a3c0cf14b74bf83407755f06ea77bbbf30a66 r3-p0: platforms.md v4 (Apple Silicon kit smoke result)
+refs/base/joint-b/heads/test/r3-p0-noid-5e531de 048fa78b832d48b73ee5c4ff63eca89b8d91a44c [skip ci] test(r3): check the stand-in ssh recorder under concurrent calls
+refs/base/joint-b/heads/test/r3-p0-noid-d3e6f7f b844e14cc31f5d8583df839d816c5b47e16f3793 [skip ci] test(r3): check the stand-in ssh recorder under concurrent calls
+refs/base/joint-b/heads/test/r3-p0-proc 741bac6a12fcba23a7865bc1596ded623b8d26ce r3-p0: R3-LF9-PROC on real systemd (d3e6f7f, run 49905177560) evidence; platforms.md v5
+refs/base/joint-b/heads/test/r3-pr7-net-faults 1532d40804c8326c292dd0487c91a5bc25b5b3c5 Test account network faults and #7 login checks on 7bbe10b (test only)
+refs/base/joint-b/heads/test/r3-pr7-p0-noid-2419921 85532d361dbb49b3c454a6af836951d26408694d [p0-noid-macos] test(r3): check the stand-in ssh recorder under concurrent calls
+refs/base/joint-b/heads/test/r3-pr7-stale-login-check bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+refs/base/joint-b/heads/test/r3-pr7-xmod-on-isolation 2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+refs/base/joint-b/heads/test/r3-pr9-pr13-combo 02351cd041d45d651cf92bb5e7f43bd988d1edc3 Cover a locked account the way the controller shows it
+refs/base/remotes/origin/antigravity/r3-account-scope-regression 725d8febb345224f141dc175485d8d67dc81438e test(workbench): add independent regression tests for default account and isolated desktop scope
+refs/base/remotes/origin/claude/ci-check-all cb9825531f56d138313719e9d25d7ac4529cf262 trial m7-host-tools-network
+refs/base/remotes/origin/claude/ci-check-all2 4e475d1f2cde34ef3745179c3d2e13f29a3b3d78 Merge branch 'claude/ui-lock-cover' into claude/ci-check-all2
+refs/base/remotes/origin/claude/ci-check-m4 9fd40f5fca9b46ad205aaa9ac35a62886a84e736 Lock the account in memory before saving a manual lock
+refs/base/remotes/origin/claude/ci-check-medium 1c3e6a1ad72bd225fbecd2c5ad79d3a76eeab890 Merge branch 'claude/m7-host-tools-network' into claude/ci-check-medium
+refs/base/remotes/origin/claude/m2-identity-conflict a7dbf0570dd61791bd310126d1391205267fb7d3 Keep the login when its owner cannot be read after auth login
+refs/base/remotes/origin/claude/m4-lock-before-write d792c16927e652369d02fb6b70e8032d2746a61f Lock the account in memory before saving a manual lock
+refs/base/remotes/origin/claude/m7-host-tools-network 78ba21935d6cd7917dbecf4fe6944022dbf5503d Say on the host plugin page that plugins do not use an account's dedicated exit
+refs/base/remotes/origin/claude/r3-account-isolation d3e6f7f5f0eb4d7831a836f415ed587068993f33 Look for a Desktop only in the confinement helper's arguments
+refs/base/remotes/origin/claude/r3-account-network 7bbe10bc571fef2539b32fc22a303a8ae3adae64 Remove an account's namespace whenever its exit ends
+refs/base/remotes/origin/claude/r3-diag-logs-cont 31867c5323554cc9c736b8754622c6f0792e967f ci: allow dispatching the Apple Silicon build directly
+refs/base/remotes/origin/claude/r3-files-owner 9e7af798d82623719d08dbb7fd7f542a9df8f9b2 fix: refuse confined same-user processes at a Desktop's file socket
+refs/base/remotes/origin/claude/r3-lock-warning 7366e95b11591274067c7235e342dd4c01ae9c08 fix: let the controller's lock save state decide the lock screen notice (#9, #13)
+refs/base/remotes/origin/claude/r3-noid-identity 5ca05597f249dc524af96d3cc362ce5ece32513a fix: name the deletion only without the owner card, keep it in the Desktop watcher's notice, and say how a held owner is checked again
+refs/base/remotes/origin/claude/r3-resume-recovery 56265a5eb2bb2a2a8f7a3b982418b8720a178abe Restore account relays for namespaces still in use
+refs/base/remotes/origin/claude/r3-ubuntu2404-launch 825ceaeccccebf2199ad73c077d4495f60d149cc fix: let the Linux desktop window start its WebKit sandbox on Ubuntu 24.04
+refs/base/remotes/origin/claude/r3-ubuntu2404-launch-before d04d21b1565251b6845f1af4b36dfed7a69df8ea ci: launch the Linux desktop window on Ubuntu 24.04
+refs/base/remotes/origin/claude/r3-update-helper-timeout 83170c0607a0723b283cd2601f63dcec41a0f4fc ci: allow dispatching the Windows build directly
+refs/base/remotes/origin/claude/ui-lock-cover 7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f Cover a locked account the way the controller shows it
+refs/base/remotes/origin/gemini/haven-0.2.6-optimizations ba24d15f17d77fcd9d37ad05a3c1b3786666753d fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+refs/base/remotes/origin/gemini/r3-account-forms 0a9f2a3d609cd27f724a75d500eb4ce5c84e4707 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+refs/base/remotes/origin/private/desktop-integration 8c552b1a10fd3d20bd894a5322255b8cd3133def Point desktop updates and origin tests at the renamed claude-haven repository
+refs/base/remotes/origin/test/r3-combo-1920 30fefd51c3499404b7c17cc668615f73932a3e38 fix(ui): re-check visible and ended() when automatic terminal reconnect timer fires
+refs/base/remotes/origin/test/r3-handoff 23631e914e1b8c18c055a21445c258bd917c7e64 r3-handoff v13: one account per environment (R3-ONEENV-*), NOID third entry, /proc fd results
+refs/base/remotes/origin/test/r3-hist-c 5d51d6e3d804d57409cc51537d8711770cf26a8f test(r3-hist): reproduce account identity binding and per-account network findings (group C)
+refs/base/remotes/origin/test/r3-hist-e 14418426e5411cf47846c832f85cc61506569449 test(r3-hist): reproduce relay credentials, desktop user, stale namespaces and logout findings (group E)
+refs/base/remotes/origin/test/r3-joint-acceptance 926a2eaa6b3c79817240f8a31b4edfb86c5c7d48 test(r3-joint): independent acceptance reports, patches and evidence
+refs/base/remotes/origin/test/r3-links-files-duet a93099b806d4aff39a3bc6e3113f82d3dc604074 Extend v2 link and files tests for the per-Desktop account view (c40aae8)
+refs/base/remotes/origin/test/r3-no-identity-launch 7d2c2481d5389851f90a60d3236bbf1b2153c2b1 test(r3): new-terminal entry of the launch without identity check after the environment's account is deleted
+refs/base/remotes/origin/test/r3-p0-compat 2c2a3c0cf14b74bf83407755f06ea77bbbf30a66 r3-p0: platforms.md v4 (Apple Silicon kit smoke result)
+refs/base/remotes/origin/test/r3-p0-noid-5e531de 048fa78b832d48b73ee5c4ff63eca89b8d91a44c [skip ci] test(r3): check the stand-in ssh recorder under concurrent calls
+refs/base/remotes/origin/test/r3-p0-noid-d3e6f7f b844e14cc31f5d8583df839d816c5b47e16f3793 [skip ci] test(r3): check the stand-in ssh recorder under concurrent calls
+refs/base/remotes/origin/test/r3-p0-proc 741bac6a12fcba23a7865bc1596ded623b8d26ce r3-p0: R3-LF9-PROC on real systemd (d3e6f7f, run 49905177560) evidence; platforms.md v5
+refs/base/remotes/origin/test/r3-pr7-net-faults 1532d40804c8326c292dd0487c91a5bc25b5b3c5 Test account network faults and #7 login checks on 7bbe10b (test only)
+refs/base/remotes/origin/test/r3-pr7-p0-noid-2419921 85532d361dbb49b3c454a6af836951d26408694d [p0-noid-macos] test(r3): check the stand-in ssh recorder under concurrent calls
+refs/base/remotes/origin/test/r3-pr7-stale-login-check bd0b0d03aa8155d3b08de8ee5b672ca144c93dfb [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+refs/base/remotes/origin/test/r3-pr7-xmod-on-isolation 2521ea0ce0a6e5ca65f2fd92468a5dfc294c59df [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+refs/base/remotes/origin/test/r3-pr9-pr13-combo 02351cd041d45d651cf92bb5e7f43bd988d1edc3 Cover a locked account the way the controller shows it
+--- commits with patch-like subjects (all refs, recent 400) ---
+340e2db fix(browser-profiles): wave30 — malformed partitionKey no longer poisons cookie jar
+27752a2 fix(browser-profiles): wave27 — IPv6/underscore cookie domains no longer block jar save
+f5f7815 fix(browser-profiles): wave25 — malformed cookie fields no longer poison saved jar
+aaa96e8 fix: wave24 team audit — foreign blocker close, deny-fail close window, cookie queue, stop generation
+5ca0559 fix: name the deletion only without the owner card, keep it in the Desktop watcher's notice, and say how a held owner is checked again
+6527b25 test: pin hints that follow the owner's card, the Desktop watcher's stop reason and the held owner's refusal
+e7d0837 fix(browser-profiles): wave15 team audit — host lanes, destroyed dispatch, prof- route, leak caps
+1038590 test: pinned-environment launches, logins, CCS and Desktop after the owner account is deleted
+1cef79d fix(browser-profiles): wave7 team audit — login tombstone refcount, malformed targetInfo, orphan bound, SSE cap
+270525d fix(browser-profiles): wave5 team audit — ownership claim, destroy-notice delivery, host lock
+926a2ea test(r3-joint): independent acceptance reports, patches and evidence
+79e3c23 fix(browser-profiles): team audit fail-closed batch — malformed cookie/target/navigate replies, duplicate ids, download base/reuse reverify, stale region replay
+64c964c fix(browser-profiles): refuse symlinked profile download dir so downloads cannot escape isolation
+123f252 fix(browser-profiles): fail closed on malformed CDP responses instead of confirming closure or opening unisolated
+944b264 test: order the join reading and fast-path hints in the identity order
+741bac6 r3-p0: R3-LF9-PROC on real systemd (d3e6f7f, run 49905177560) evidence; platforms.md v5
+ae74538 r3-p0: proc probe: write .credentials.json stand-in only after the Desktops start
+2c2a3c0 r3-p0: platforms.md v4 (Apple Silicon kit smoke result)
+62294c3 r3-p0: name the bound main Desktop defect R3-LF9-BOUND in the matrix and evidence
+e5bec50 r3-p0: Agent 5 platforms.md v3 and Agent 4 compat baseline evidence on d3e6f7f
+b68abef fix: hold every Claude launch in a pinned environment to the pinned identity
+23c9bc8 test: launches without the pinned identity after the owner account is deleted
+b7e564a r3-p0-compat: capture why a Desktop start failed; no vacuous T17 refusals
+014d14e test(r3 P0-2): own-account and main Desktop compatibility harness
+13b1e85 test(r3): LF-9 lifecycle matrix for account Desktop runtime isolation
+eee2cbf test(r3 P0-1): legitimate launch paths for the no-identity fix
+cbaf8ed test(r3 P0-1): legitimate launch paths for the no-identity fix
+31867c5 ci: allow dispatching the Apple Silicon build directly
+94c6856 ci: allow dispatching the Windows build directly
+cfb8421 test(r3): verdicts for form scenarios; same-account, switch-back, offline and 423 cases; terminal T4-T6
+7565685 fix: report a failed rotation truthfully and rotate by birth after restarts
+32764bb Test that a terminal pane resumes a dropped live stream by itself
+2521ea0 [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+bd0b0d0 [no-identity] test(r3): launch without identity check after the environment's account is deleted, mobile and terminal entries
+7d2c248 test(r3): new-terminal entry of the launch without identity check after the environment's account is deleted
+3d9173e fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+506b6ad fix: let guest control requests give up while the transport blocks writes
+83170c0 ci: allow dispatching the Windows build directly
+f357685 test: guest control requests must end at their deadline when writes block
+767e964 test(r3): handoff v4 with the P0 no-identity launch after an account is deleted (test only)
+c4672fe fix: start the guest control session outside its lock
+4ff2f3c test: guest control session startup must not block callers past their deadline
+97c86f3 test(r3): new task skips the identity check after the environment's account is deleted
+1441842 test(r3-hist): reproduce relay credentials, desktop user, stale namespaces and logout findings (group E)
+825ceae fix: let the Linux desktop window start its WebKit sandbox on Ubuntu 24.04
+d04d21b ci: launch the Linux desktop window on Ubuntu 24.04
+41a4514 [full suite] test(r3 #7): run the late-login tests on the target branch head
+725d8fe test(workbench): add independent regression tests for default account and isolated desktop scope
+0a9f2a3 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+9f0d291 fix(browser-profiles): fail closed on unconfirmed close and unisolated downloads
+3291f9b Redact the short-form profile path and keep an empty process list as empty [skip ci]
+c4a52a9 Redact the short-form profile path and keep an empty process list as empty [skip ci]
+d3e6f7f Look for a Desktop only in the confinement helper's arguments
+a93099b Extend v2 link and files tests for the per-Desktop account view (c40aae8)
+1f84506 ci(test branch only): start the full #7 suite only on an explicit marker
+7366e95 fix: let the controller's lock save state decide the lock screen notice (#9, #13)
+fb19957 r3-perf: full-scale baseline run (100 start/exit, 100 switches, 100 window opens)
+d7178b0 test: let the controller's lock save state decide the lock screen notice (#9, #13)
+c40aae8 Give each case of the shared-network confinement test its own environment
+e56e5fa Refuse another account's commands on a Desktop's file channel
+ae793f6 Give every Desktop the same private view as an account's commands
+1492548 test(r3): separate confirmed save failures from lost connections; forms, 401 and terminal reconnect checks
+02351cd Cover a locked account the way the controller shows it
+d6b6a2e Show why a lock or logout failed after it covered the account menu
+1532d40 Test account network faults and #7 login checks on 7bbe10b (test only)
+9e7af79 fix: refuse confined same-user processes at a Desktop's file socket
+5d51d6e test(r3-hist): reproduce account identity binding and per-account network findings (group C)
+715a4f9 test: reproduce another account's terminal reaching a Desktop's file socket
+de34fdf test(r3): render check can act as the desktop gateway (L1) (test only, do not merge)
+b7c4a0c test(r3): add performance, stability and compatibility harness (test only)
+d61c5f6 fix: keep the lock and logout save-failure warning on the lock screen (#9, #13)
+9d3856a test(r3): reproduce #9/#13 lock and logout save failures (test only, do not merge)
+848d27f Drop privileges for good in the offline identity probe
+7ed593c Cover a locked account the way the controller shows it
+4f0b308 Show why a lock or logout failed after it covered the account menu
+a11cbb9 test: reproduce lost lock and logout save-failure warning (#9, #13)
+9e5735e Test that a terminal pane resumes a dropped live stream by itself
+8c10755 Merge remote-tracking branch 'origin/claude/m4-lock-before-write' into claude/r3-lock-warning
+74fc8d5 CI only: merge claude/ui-lock-cover (aad0782)
+9d1bf32 CI only: merge claude/m7-host-tools-network (78ba219)
+a9e124f CI only: merge claude/m4-lock-before-write (d792c16)
+3fceab5 CI only: merge claude/m2-identity-conflict (a7dbf05)
+aad0782 Drop recovery-key replies that return after a lock, logout or account change
+7b3afa0 CI only: merge claude/ui-lock-cover
+cdf0e1b Keep the workspace covered while a lock request is in flight
+4e475d1 Merge branch 'claude/ui-lock-cover' into claude/ci-check-all2
+820260e Merge branch 'claude/m7-host-tools-network' into claude/ci-check-all2
+1af0972 Merge branch 'claude/m4-lock-before-write' into claude/ci-check-all2
+c2ebd3a Merge branch 'claude/m2-identity-conflict' into claude/ci-check-all2
+cc695b5 Cover the workspace as soon as a lock is requested
+ba24d15 fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+8cfd420 fix(desktop): pin Windows Authenticode handle and add macOS/Linux sensitive clipboard parity
+971ce37 fix(desktop): fix Windows NativeInput P/Invoke overflow, UI-thread deadlock, shell hardening, and macOS/Linux bugs
+f9ee128 fix(ui): fix BrowserProfiles modals & proxy link, retainBrowser typo, audio capture race, terminal refs, and idle clock regression
+253eb23 fix(guest): fix ProfileBrowser focus crash, profile downloads, extension ZIP extraction, UTF-8 chunks, and IME/download leaks
+669b7d0 fix(workbench): fix Windows ConPTY deadlock, clipboard/paste isolation, panic redaction, proxy bypass, and I/O contention
+11b4646 fix(security): enforce ServeDesktop trusted-view boundary on gateway cookies and trusted-login
+cb98255 trial m7-host-tools-network
+3eecb77 trial m4-lock-before-write
+5773f5e trial m2-identity-conflict
+e7adb18 Drop a cleared account exit from the guest and block more metadata hosts
+8c552b1 Point desktop updates and origin tests at the renamed claude-haven repository
+b86b3da Keep the former Desktop unit name out of the installed comment
+b27e07e Sign out another identity after auth login in a fixed environment
+bc176da Mark files copied out of the guest as downloaded from the Internet
+1c3e6a1 Merge branch 'claude/m7-host-tools-network' into claude/ci-check-medium
+7e6278a Merge branch 'claude/m4-lock-before-write' into claude/ci-check-medium
+ca60459 Keep the Desktop file check after a failed read and cover the older unit name
+4466f11 Refuse Desktop file requests from processes of another Desktop unit
+d792c16 Lock the account in memory before saving a manual lock
+b32a747 Keep account cookies on their own exit and refuse link-local hosts on the desktop opener
+9fd40f5 Lock the account in memory before saving a manual lock
+aaebb25 Read installer directory security directly in the NSIS host and restore the desktop language index
+6eb9079 Restore the desktop language index and distinguish upstream documentation
+--- test/r3-combo-1920 diff ---
+30fefd51c3499404b7c17cc668615f73932a3e38 fix(ui): re-check visible and ended() when automatic terminal reconnect timer fires
+782c07db59a53979b33ff5cd4dfe3b7cf7b9bef9
+
+ ui/src/terminal-stream.mjs      |  1 +
+ ui/src/terminal-stream.test.mjs | 45 +++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 44 insertions(+), 2 deletions(-)

@@ -1,0 +1,5 @@
+commit=7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f object_check_exit=0
+7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f
+2026-12-16 15:51:01 +0000
+Claude
+Cover a locked account the way the controller shows it

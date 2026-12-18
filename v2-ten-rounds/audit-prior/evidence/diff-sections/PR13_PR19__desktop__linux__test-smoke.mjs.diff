@@ -1,0 +1,24 @@
+diff --git a/desktop/linux/test-smoke.mjs b/desktop/linux/test-smoke.mjs
+index cee057d..9ed3e43 100644
+--- a/desktop/linux/test-smoke.mjs
++++ b/desktop/linux/test-smoke.mjs
+@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
+ import { dirname, isAbsolute, join, resolve } from 'node:path';
+ import { randomBytes } from 'node:crypto';
+ import { spawn } from 'node:child_process';
++import { workbenchEntry } from './workbench-entry.mjs';
+ 
+ const [nativeArgument, outputArgument] = process.argv.slice(2);
+ if (!nativeArgument || !outputArgument || process.argv.length !== 4) {
+@@ -69,9 +70,8 @@ try {
+   if (policy.code !== 0) throw new Error('Native origin policy tests failed.');
+   const entry = parseBackend(await execute(backend, ['desktop', '--json']));
+   if (entry.status !== 'ready') throw new Error('Isolated backend was not ready.');
+-  const url = new URL(entry.url);
+-  if (url.protocol !== 'http:' || url.hostname !== 'localhost' || !url.hash || url.username || url.password)
+-    throw new Error('Backend returned an invalid loopback entry.');
++  // Same rule as the native client: http on 127.0.0.1, a session token, no credentials.
++  const url = workbenchEntry(entry.url);
+   const authenticate = await fetch(url.origin + '/api/session', {
+     method: 'POST', redirect: 'error',
+     headers: { 'Origin': url.origin, 'Content-Type': 'application/json' },

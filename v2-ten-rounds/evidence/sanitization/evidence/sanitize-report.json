@@ -1,0 +1,23 @@
+{
+  "payload": "<home>/OneDrive/\u6587\u6863/deepseek-harness/default-workspace/sanitize-evidence/r3-deepseek-evidence",
+  "changed_files": 13,
+  "changed_sample": [
+    "report/evidence/node-pr18-windows.log",
+    "report/evidence/pr13-pr19/snapshots/base.ui_src_locales_zh-TW.json",
+    "report/evidence/pr13-pr19/snapshots/pr13.ui_src_locales_zh-TW.json",
+    "report/evidence/pr13-pr19/snapshots/pr19.ui_src_locales_zh-TW.json",
+    "report/evidence/regression/logs/gh-job-p0-d3-linux.log",
+    "report/evidence/regression/logs/gh-job-p0-legit-linux.log",
+    "report/evidence/regression/logs/gh-job-perf-linux22.log",
+    "report/evidence/regression/logs/gh-job-stale-seeds-linux.log",
+    "report/evidence/regression/source-snapshots/files/tests/r3-links-files/run-files-terminal-v2.sh",
+    "report/evidence/regression/source-snapshots/files/tests/r3-links-files/run-links-matrix-v2.sh",
+    "report/evidence/regression/source-snapshots/install/desktop/windows.tests/AccountEnvironmentTests.cs",
+    "scripts/node-main.log",
+    "scripts/node-pr18.log"
+  ],
+  "skipped_binary": 0,
+  "remaining_leak_hits": 0,
+  "remaining_samples": [],
+  "checksums_regenerated": true
+}

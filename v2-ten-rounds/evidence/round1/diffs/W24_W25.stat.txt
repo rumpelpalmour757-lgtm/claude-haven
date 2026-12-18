@@ -1,0 +1,3 @@
+ internal/cage/browser-profiles.mjs      | 36 +++++++++++++++++++++++++++++----
+ internal/cage/browser-profiles.test.mjs | 23 +++++++++++++++++++++
+ 2 files changed, 55 insertions(+), 4 deletions(-)

@@ -1,0 +1,12 @@
+74:  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500 } = {}) {
+77:    this.downloadBase = downloadBase;
+92:      if (previous?.profileId) {
+95:          profileId: previous.profileId,
+109:      profileId: entry.id,
+204:      if (this.downloadBase) {
+205:        const profileDownloads = join(this.downloadBase, "profile-" + id);
+209:          { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
+272:      console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
+305:        console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
+376:    if (this.downloadBase) {
+377:      await rm(join(this.downloadBase, "profile-" + id), { recursive: true, force: true }).catch(() => {});

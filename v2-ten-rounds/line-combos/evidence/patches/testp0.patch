@@ -1,0 +1,37 @@
+diff --git a/tests/r3-one-env/README.md b/tests/r3-one-env/README.md
+new file mode 100644
+index 0000000..8e84a9d
+--- /dev/null
++++ b/tests/r3-one-env/README.md
+@@ -0,0 +1,31 @@
++# 一机一号：每个环境只用一个账号（R3 双 P0 专项，P0-2 新范围）
++
++统筹 2026-12-16 21:31 UTC 批准加入 P0-2 的测试范围。目的：在修复前版本 d3e6f7f 上，把所有可能让第二个账号进入同一个环境或来宾的入口都走一遍，确认每条都“失败即拒绝”，并且给用户一条说明原因的提示。
++
++## 怎么跑
++
++```
++tests/r3-one-env/run.sh <产品提交> <输出目录>
++```
++
++- 脚本在一个新的临时副本里检出产品提交，只放进 `zz_r3_one_env_test.go` 这一个测试文件，跑完一定删掉副本；测试分支不合进产品。
++- 不联网（GOPROXY=off）。先跑 `go test ./internal/workbench/ -run '^TestR3OneEnv' -count=1 -v`，再用竞态检测跑一遍并行登录的两项。
++- 输出：versions.txt（产品和测试的完整提交号、测试文件 SHA-256）、counts.txt（子测试计数）、go-test.log、go-test-race.log。
++- 文件头有 `//go:build !windows`：替身 ssh 依赖 Unix，Windows 上有意排除，不是失败也不是通过。
++
++## 证据类型和边界
++
++- 单元和模拟：Go 测试直接调用产品函数和 HTTP 处理器，只用虚构账号和临时目录。来宾端换成一个只记录命令、不执行命令的替身 ssh（本机没有 OpenSSH 客户端）。
++- 抓不到的：来宾端丢弃登录目录（claude-account.py）、来宾端按 ACCOUNT_SUBJECT 比对身份、VNC 输入和剪贴板转发、插件应用桌面、真 Claude Desktop 登录、真实并发的命令行进程。这些写成跳过，不算通过。
++
++## 修复前基准（d3e6f7f）
++
++- 产品 d3e6f7f5f0eb4d7831a836f415ed587068993f33，测试 30c1894038919dc16aedaf78c6118dc3d72a1713（未改动），测试文件 SHA-256 e32e2e1a84a60119132192de27036c4261afa238e325823825df61897a796618，2026-12-16 22:19 至 22:20 UTC，本机 Linux 容器。
++- 子测试 33 个：19 通过、11 失败、3 跳过；顶层失败。竞态检测 2 个子测试 2 通过，数据竞争 0。
++- 失败项和对应的交接条目见 test/r3-handoff 的 v13（R3-7-NOID 的 v13 补、R3-ONEENV-*）。
++- 证据：共享成果目录 haven-r3/p0/one-env/baseline-d3e6f7f/（SHA256SUMS 已核对）。
++
++## 修复后怎么判
++
++- 失败的 11 项要变成通过：要么拒绝并说明“此环境已绑定其他身份”或“每个环境只能用一个账号”，要么绑定环境主人的身份（带 ACCOUNT_SUBJECT）。
++- 已通过的 19 项不能变差；对照用的合法启动（主人本人、同一身份删除后再加回）必须仍然成功。不能靠把正常启动也拦掉来通过。

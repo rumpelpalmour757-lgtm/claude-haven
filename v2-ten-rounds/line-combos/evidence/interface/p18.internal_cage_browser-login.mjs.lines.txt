@@ -1,0 +1,17 @@
+92:  // failure flood must not grow the map without bound. Evict expired idle
+248:      console.error(`Login browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
+267:      const failure = new Error("授权页面未能打开");
+268:      if (error?.code === "ENOSPC" || error?.code === "EDQUOT") failure.code = error.code;
+269:      throw failure;
+297:        console.error(`Login browser navigation failed after handoff (stage=navigate): ${formatCDPDiagnostic(error)}`);
+384:      console.error(`Login cookie save failed (login ${login}): ${formatCDPDiagnostic(error)}`);
+415:    // Neither error masks the other: a dispose failure must not hide
+418:      const failure = new Error("登录 Cookie 保存失败，登录状态可能未保留；且登录环境清理失败");
+419:      if (saveError?.code) failure.code = saveError.code;
+420:      throw failure;
+453:    const failures = [];
+455:      if (result.status === "rejected") failures.push({ id: "inflight-finish", error: String(result.reason?.message || result.reason) });
+459:        console.error(`Login shutdown finish failed (login ${ids[index]}): ${formatCDPDiagnostic(result.reason)}`);
+460:        failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
+465:      catch (error) { failures.push({ id: ctx, error: String(error?.message || error) }); }
+467:    return { closed: ids.filter((id) => !failures.some((f) => f.id === id)), failures };

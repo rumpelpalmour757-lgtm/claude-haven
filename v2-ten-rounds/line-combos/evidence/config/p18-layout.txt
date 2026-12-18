@@ -1,0 +1,241 @@
+--- top level ---
+total 2092
+drwxr-xr-x 18 claude claude   4096 Dec 18 01:54 .
+drwxr-xr-x 15 claude claude   4096 Dec 18 01:54 ..
+-rw-r--r--  1 claude claude     58 Dec 18 01:54 .git
+-rw-r--r--  1 claude claude    993 Dec 18 01:54 .gitattributes
+drwxr-xr-x  5 claude claude   4096 Dec 18 01:54 .github
+-rw-r--r--  1 claude claude   1950 Dec 18 01:54 .gitignore
+-rw-r--r--  1 claude claude     78 Dec 18 01:54 .shellcheckrc
+-rw-r--r--  1 claude claude   1308 Dec 18 01:54 AGENT-USE.md
+-rw-r--r--  1 claude claude   1115 Dec 18 01:54 LICENSE
+-rw-r--r--  1 claude claude   7561 Dec 18 01:54 Makefile
+-rw-r--r--  1 claude claude   2269 Dec 18 01:54 NOTICE
+-rw-r--r--  1 claude claude  25163 Dec 18 01:54 README.am.md
+-rw-r--r--  1 claude claude  23083 Dec 18 01:54 README.ar.md
+-rw-r--r--  1 claude claude  26856 Dec 18 01:54 README.be.md
+-rw-r--r--  1 claude claude  18873 Dec 18 01:54 README.es.md
+-rw-r--r--  1 claude claude  24764 Dec 18 01:54 README.fa.md
+-rw-r--r--  1 claude claude  19918 Dec 18 01:54 README.fr.md
+-rw-r--r--  1 claude claude  19851 Dec 18 01:54 README.ko.md
+-rw-r--r--  1 claude claude   4787 Dec 18 01:54 README.md
+-rw-r--r--  1 claude claude  41906 Dec 18 01:54 README.my.md
+-rw-r--r--  1 claude claude  24775 Dec 18 01:54 README.prs.md
+-rw-r--r--  1 claude claude  23798 Dec 18 01:54 README.ps.md
+-rw-r--r--  1 claude claude  29324 Dec 18 01:54 README.ru.md
+-rw-r--r--  1 claude claude  18680 Dec 18 01:54 README.so.md
+-rw-r--r--  1 claude claude  24906 Dec 18 01:54 README.ti.md
+-rw-r--r--  1 claude claude  16031 Dec 18 01:54 README.zh-TW.md
+-rw-r--r--  1 claude claude 540066 Dec 18 01:54 REPLICA_MANIFEST.json
+-rw-r--r--  1 claude claude    854 Dec 18 01:54 SECURITY.md
+-rw-r--r--  1 claude claude 513081 Dec 18 01:54 THIRD_PARTY_LICENSES
+-rw-r--r--  1 claude claude      6 Dec 18 01:54 VERSION
+-rw-r--r--  1 claude claude  34027 Dec 18 01:54 agent-vm.setup.sh
+drwxr-xr-x  2 claude claude   4096 Dec 18 01:54 assets
+-rw-r--r--  1 claude claude    763 Dec 18 01:54 assets.go
+drwxr-xr-x  6 claude claude   4096 Dec 18 01:54 cmd
+drwxr-xr-x  4 claude claude   4096 Dec 18 01:54 deploy
+drwxr-xr-x  6 claude claude   4096 Dec 18 01:54 desktop
+drwxr-xr-x  4 claude claude   4096 Dec 18 01:54 docs
+-rw-r--r--  1 claude claude    105 Dec 18 01:54 global.json
+-rw-r--r--  1 claude claude   7313 Dec 18 01:54 go.mod
+-rw-r--r--  1 claude claude  44943 Dec 18 01:54 go.sum
+drwxr-xr-x 46 claude claude   4096 Dec 18 01:54 internal
+-rw-r--r--  1 claude claude 466008 Dec 18 01:54 logo.png
+drwxr-xr-x  7 claude claude   4096 Dec 18 01:54 mobile
+-rw-r--r--  1 claude claude    658 Dec 18 01:54 package.json
+drwxr-xr-x  6 claude claude   4096 Dec 18 01:54 packaging
+drwxr-xr-x  9 claude claude   4096 Dec 18 01:54 patches
+-rw-r--r--  1 claude claude   3939 Dec 18 01:54 runtime.example.sh
+drwxr-xr-x  3 claude claude  12288 Dec 18 01:54 scripts
+-rw-r--r--  1 claude claude   3315 Dec 18 01:54 setup_recovery_test.go
+-rw-r--r--  1 claude claude    549 Dec 18 01:54 setup_script_test.go
+drwxr-xr-x  4 claude claude   4096 Dec 18 01:54 tests
+drwxr-xr-x  7 claude claude   4096 Dec 18 01:54 third_party
+drwxr-xr-x  3 claude claude   4096 Dec 18 01:54 tools
+drwxr-xr-x  6 claude claude   4096 Dec 18 01:54 ui
+drwxr-xr-x  6 claude claude   4096 Dec 18 01:54 www
+--- package scripts ---
+{}
+--- test-like files ---
+third_party/vz/socket_descriptor_test.go
+third_party/sftp/request_test.go
+third_party/sftp/server_windows_test.go
+third_party/sftp/packet_test.go
+third_party/sftp/client_test.go
+third_party/sftp/server_test.go
+third_party/sftp/packet-manager_test.go
+third_party/sftp/client_integration_linux_test.go
+third_party/sftp/ls_formatting_test.go
+third_party/sftp/server_nowindows_test.go
+third_party/sftp/request-server_fuzz_test.go
+third_party/sftp/client_integration_test.go
+third_party/sftp/request-attrs_test.go
+third_party/sftp/attrs_atime_test.go
+third_party/sftp/sftp_test.go
+third_party/sftp/example_test.go
+third_party/sftp/request-server_test.go
+third_party/sftp/server_integration_test.go
+third_party/sftp/request-server_robust_test.go
+third_party/sftp/attrs_test.go
+third_party/sftp/allocator_test.go
+third_party/sftp/client_integration_darwin_test.go
+third_party/gvisor-tap-vsock/test-win-sshproxy/suite_test.go
+third_party/gvisor-tap-vsock/test-win-sshproxy/basic_test.go
+third_party/gvisor-tap-vsock/test-vfkit/vfkit_suite_test.go
+third_party/gvisor-tap-vsock/test-vfkit/basic_test.go
+third_party/gvisor-tap-vsock/test-qemu/suite_test.go
+third_party/gvisor-tap-vsock/test-qemu/efi_darwin_arm64_test.go
+third_party/gvisor-tap-vsock/test-qemu/port_forwarding_test.go
+third_party/gvisor-tap-vsock/test-qemu/basic_test.go
+setup_recovery_test.go
+cmd/cage-mobile-link/profile_relay_test.go
+cmd/cage-mobile-link/workbench_test.go
+cmd/cage/host_cli_test.go
+cmd/cage/update_linux_test.go
+cmd/cage/guest_os_test.go
+cmd/cage/cloud_image_check_test.go
+cmd/cage/relay_stop_test.go
+cmd/cage/help_test.go
+cmd/cage/main_windows_test.go
+cmd/cage/environment_dir_test.go
+cmd/cage/run_directory_test.go
+cmd/cage/install_cli_unix_test.go
+cmd/cage/stop_proxy_darwin_test.go
+cmd/cage/start_test.go
+cmd/cage/relay_env_test.go
+cmd/cage/network_hint_test.go
+cmd/cage/relay_windows_test.go
+cmd/cage/update_native_test.go
+cmd/cage/main_test.go
+cmd/cage-relay/main_test.go
+ui/src/proxy-route.test.mjs
+ui/src/audio-worklet.test.mjs
+ui/src/remote-display.test.mjs
+ui/src/error-message.test.mjs
+ui/src/account-desktop-state.test.mjs
+ui/src/plugin-floating-state.test.mjs
+ui/src/session-order.test.mjs
+ui/src/mobile-desktop-upload.test.mjs
+ui/src/shared-clipboard.test.mjs
+ui/src/audio-input-worklet.test.mjs
+ui/src/terminal-stream.test.mjs
+ui/src/desktop-file-routing.test.mjs
+ui/src/sidebar-width.test.mjs
+ui/src/quit.test.mjs
+ui/src/desktop-input-channel.test.mjs
+ui/src/token-usage.test.mjs
+ui/src/cli-session-state.test.mjs
+ui/src/mobile-session-recovery.test.mjs
+ui/src/audio-input.test.mjs
+ui/src/debian-mirrors.test.mjs
+ui/src/client-context.test.mjs
+ui/src/onboarding-state.test.mjs
+ui/src/agent-native.test.mjs
+ui/src/interface-language.test.mjs
+ui/src/proxy-server.test.mjs
+ui/src/platform.test.mjs
+ui/src/mobile-message-queue.test.mjs
+ui/src/terminal-clipboard.test.mjs
+ui/src/plugin-view-host.test.mjs
+ui/src/host-approval-state.test.mjs
+ui/src/mobile-transport.test.mjs
+ui/src/initialization-dns-state.test.mjs
+ui/src/plugin-desktop-app-state.test.mjs
+ui/src/api.test.mjs
+ui/src/remote-input.test.mjs
+ui/src/workspace-layout-state.test.mjs
+ui/src/browser-omnibox.test.mjs
+ui/src/mobile-desktop-scroll.test.mjs
+ui/src/workspace-state.test.mjs
+ui/src/mobile-language.test.mjs
+ui/src/cage-wheel.test.mjs
+ui/src/backend-message.test.mjs
+ui/src/browser-cookie-form.test.mjs
+ui/src/proxy-region.test.mjs
+ui/src/proxy-setup-guide.test.mjs
+ui/src/diagnostics.test.mjs
+ui/src/caret-poll.test.mjs
+ui/src/file-transfer.test.mjs
+ui/src/storage-controls.test.mjs
+ui/src/guest-keys.test.mjs
+ui/src/preference-store.test.mjs
+ui/src/terminal-splits.test.mjs
+ui/src/terminal-menu-state.test.mjs
+ui/src/notifications.test.mjs
+ui/src/plugin-i18n.test.mjs
+ui/src/workbench-shortcuts.test.mjs
+ui/src/safety-state.test.mjs
+ui/src/novnc-patch.test.mjs
+ui/src/appearance-state.test.mjs
+ui/scripts/overlay-display.test.mjs
+ui/scripts/desktop-toolbar-layout.test.mjs
+ui/scripts/plugin-desktop-layout.test.mjs
+ui/scripts/verify-build.test.mjs
+ui/scripts/cursor-fallback.test.mjs
+internal/guestos/inspect_lin_test.go
+internal/guestos/inspect_win_test.go
+internal/guestos/installation_test.go
+internal/guestos/host_source_test.go
+internal/guestos/inspect_linux_test.go
+internal/guestos/inspect_mac_test.go
+internal/cagecmd/commands_test.go
+internal/remotehost/ssh_config_agent_test.go
+internal/remotehost/local_session_test.go
+internal/remotehost/deploy_test.go
+internal/remotehost/agent_unix_test.go
+internal/remotehost/ssh_config_windows_test.go
+internal/remotehost/ssh_config_test.go
+internal/remotehost/ssh_config_unix_test.go
+internal/remotehost/agent_test.go
+internal/remotehost/connector_test.go
+internal/appupdate/network_test.go
+internal/appupdate/retry_test.go
+internal/appupdate/resume_test.go
+internal/appupdate/platform_test.go
+internal/appupdate/about_test.go
+internal/appupdate/waiting_test.go
+internal/appupdate/update_test.go
+internal/agentcli/environment_check_test.go
+internal/agentcli/stdin_test.go
+internal/agentcli/doctor_virtualization_test.go
+internal/agentcli/cli_test.go
+internal/cage/debian_mirrors_test.go
+internal/cage/browser-cookies.test.mjs
+internal/cage/browser-visibility.test.mjs
+internal/cage/browser-opening-gate.test.mjs
+internal/cage/guest_mise_test.go
+internal/cage/storage_runtime_test.go
+internal/cage/claude_desktop_stop_unix_test.go
+internal/cage/profile_test.go
+internal/cage/browser-clipboard.test.mjs
+internal/cage/claude_desktop_test.go
+internal/cage/gate_probe_test.go
+internal/cage/native_input_probe_unix_test.go
+internal/cage/native-input.test.mjs
+internal/cage/browser-history.test.mjs
+internal/cage/guest_readiness_test.go
+internal/cage/display-density.test.mjs
+internal/cage/guest_profile_test.go
+internal/cage/storage_launch_record_test.go
+--- make targets ---
+all: ncage
+ncage: cage-ui assets tailnet-assets
+cage: ncage
+cage-core:
+cage-ui:
+cage-linux:
+package-linux:
+check-linux:
+cage-windows:
+package-windows:
+limactl:
+assets:
+test: test-go
+test-go:
+test-vm: assets
+check-windows:
+test-third-party:
+fuzz:
+clean:
+tailnet-assets:

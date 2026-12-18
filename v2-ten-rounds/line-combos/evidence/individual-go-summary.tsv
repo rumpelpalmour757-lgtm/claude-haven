@@ -1,0 +1,2 @@
+main	./internal/workbench	build=0	test=0	go-main-__internal_workbench.log
+main	./internal/cage	build=0	test=0	go-main-__internal_cage.log

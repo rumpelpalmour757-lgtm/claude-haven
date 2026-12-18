@@ -1,0 +1,124 @@
+diff --git a/internal/workbench/account_network.go b/internal/workbench/account_network.go
+index b73a3f8..ee5b9ac 100644
+--- a/internal/workbench/account_network.go
++++ b/internal/workbench/account_network.go
+@@ -485,16 +485,12 @@ func (s *Server) routeAccountCommand(ctx context.Context, id, command string) (s
+ 		command = "export LOGIN_OWNER=" + a.ID + "; " + command
+ 	}
+ 	if a.ProxyNodeID == "" {
+-		return confinedAccountCommand(a, command)
++		return command, nil
+ 	}
+ 	return s.routeSelected(ctx, a, command)
+ }
+ 
+ func (s *Server) routeSelected(ctx context.Context, a claudeAccount, command string) (string, error) {
+-	scope, err := a.confinement()
+-	if err != nil {
+-		return "", err
+-	}
+ 	if err := s.ensureAccountNetwork(ctx, a.ID, a.ProxyNodeID); err != nil {
+ 		return "", err
+ 	}
+@@ -504,7 +500,7 @@ func (s *Server) routeSelected(ctx context.Context, a claudeAccount, command str
+ 		regionExports = " TZ=" + shellescape.Quote(tz)
+ 		setup = accountTimezoneEnvironment(tz)
+ 	}
+-	return wrapAccountNamespace("ip netns exec net-"+a.ID+" unshare -m", setup, "export ACCOUNT_BROWSER="+opener+" BROWSER="+opener+regionExports+"; "+command, scope), nil
++	return wrapAccountNamespace("ip netns exec net-"+a.ID+" unshare -m", setup, "export ACCOUNT_BROWSER="+opener+" BROWSER="+opener+regionExports+"; "+command), nil
+ }
+ 
+ // Every login shell resets TZ from the guest environment file. Inside the
+@@ -528,48 +524,23 @@ fi
+ unset environment account_environment`
+ }
+ 
+-// Each of these reaches a service that resolves names or starts programs
+-// outside the account's namespace: the host resolvers, the system and user
+-// buses, the user's service manager and container engines. The browser
+-// sockets of every account's route stay out of reach as well; nothing inside a
+-// namespace uses them. Every account command, on the shared network or its
+-// own exit, starts with these masks (see account_confine.go).
+ const accountNamespaceMaskSockets = `set -eu
+ mount --make-rprivate /
+-for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket \
+-    /run/docker.sock /var/run/docker.sock /run/podman/podman.sock; do
++for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket; do
+   if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
+-done
+-if [ -n "${SUDO_UID:-}" ]; then
+-  for endpoint in "/run/user/$SUDO_UID/bus" "/run/user/$SUDO_UID/systemd/private" \
+-      "/run/user/$SUDO_UID/docker.sock" "/run/user/$SUDO_UID/podman/podman.sock"; do
+-    if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
+-  done
+-fi
+-if [ -d /run/account-routes ]; then mount -t tmpfs -o mode=0755,size=16k tmpfs /run/account-routes; fi`
++done`
+ 
+ const accountNamespaceRunPayload = `script=$ROUTE_COMMAND; unset ROUTE_COMMAND SUDO_COMMAND SUDO_UID SUDO_GID SUDO_USER; exec /bin/bash -c "$script"`
+ 
+ // No shell supplied by the caller runs before setpriv drops root privileges.
+-// Used for an account's private mount namespace, on its own network
+-// (`ip netns exec net-<id> unshare -m`) or the shared one (`unshare -m`),
+-// which requires passwordless sudo in the guest. setup runs as root inside the
+-// new namespace before privileges are dropped; with a scope, the confinement
+-// helper then hides the other accounts and starts the privilege drop in a
+-// private PID namespace.
+-func wrapAccountNamespace(namespace, setup, command string, scope ...accountScope) string {
++// Used for persistent root-owned account namespaces (`ip netns exec net-<id>`)
++// which inherently require passwordless sudo / CAP_SYS_ADMIN in the guest.
++// setup runs as root inside the new namespace before privileges are dropped.
++func wrapAccountNamespace(namespace, setup, command string) string {
+ 	if setup != "" {
+ 		setup += "\n"
+ 	}
+-	// no-new-privs keeps sudo and setuid programs from leaving the namespace
+-	// again, as NoNewPrivileges already does for account desktops.
+-	drop := `setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
+-	enter := accountNamespaceMaskSockets + "\n" + setup + "exec " + drop
+-	if len(scope) > 0 {
+-		// The helper has already set the user's groups and the account's.
+-		drop = `setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --keep-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
+-		enter = accountNamespaceMaskSockets + "\n" + setup + scope[0].enter() + drop
+-	}
++	enter := accountNamespaceMaskSockets + "\n" + setup + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups /bin/bash -c '` + accountNamespaceRunPayload + `'`
+ 	return "exec env ROUTE_COMMAND=" + shellescape.Quote(command) + " sudo -n --preserve-env=ROUTE_COMMAND,HOME,USER,LOGNAME,TERM " + namespace + " /bin/bash -c " + shellescape.Quote(enter)
+ }
+ 
+@@ -579,15 +550,11 @@ func wrapAccountNamespace(namespace, setup, command string, scope ...accountScop
+ // (dropping back to the invoking UID via setpriv) when available, and falls
+ // back to unprivileged `unshare -Urnm` without setpriv in non-root guests
+ // where `unshare -nm` returns EPERM (#814). It never falls back to running
+-// unisolated. Like wrapAccountNamespace, the privileged path drops privileges
+-// with no-new-privs: sudo or a setuid program started by the probe could
+-// otherwise leave the masked namespace again. The probe uses the same flags,
+-// so a guest whose setpriv cannot set them falls back to the unprivileged
+-// namespace instead of failing in the privileged one.
++// unisolated.
+ func wrapOfflineAccountNamespace(command string) string {
+-	enterPrivileged := accountNamespaceMaskSockets + "\n" + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
++	enterPrivileged := accountNamespaceMaskSockets + "\n" + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups /bin/bash -c '` + accountNamespaceRunPayload + `'`
+ 	enterDirect := accountNamespaceMaskSockets + "\n" + accountNamespaceRunPayload
+-	probePrivileged := `set -eu; mount --make-rprivate /; exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs true`
++	probePrivileged := `set -eu; mount --make-rprivate /; exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups true`
+ 	return "ROUTE_COMMAND=" + shellescape.Quote(command) + "; export ROUTE_COMMAND\n" +
+ 		"if [ \"$(id -u)\" -eq 0 ] && unshare -nm /bin/bash -c 'set -eu; mount --make-rprivate /' 2>/dev/null; then\n" +
+ 		"  exec unshare -nm /bin/bash -c " + shellescape.Quote(enterDirect) + "\n" +
+@@ -676,17 +643,6 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput)
+ 			if err := s.checkAccountNetworkIdle(ctx, a.ID, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
+ 				return err
+ 			}
+-			if node == "" {
+-				// The guest's desktop opener takes an existing namespace as the
+-				// account still having its own exit and keeps sending its
+-				// sign-in there. Without a node the account is back on the
+-				// shared network, so the old relay and namespace must go.
+-				s.stopAccountNetworkLink(a.ID)
+-				ns := "net-" + a.ID
+-				if _, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi"); err != nil {
+-					return errors.New("无法移除该账号的专属网络，暂未更改出口")
+-				}
+-			}
+ 		}
+ 	}
+ 	a.ProxyNodeID = node

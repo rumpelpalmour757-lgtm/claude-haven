@@ -1,0 +1,109 @@
+diff --git a/ui/src/terminal-stream.mjs b/ui/src/terminal-stream.mjs
+index 4cdf856..1d28be4 100644
+--- a/ui/src/terminal-stream.mjs
++++ b/ui/src/terminal-stream.mjs
+@@ -15,6 +15,9 @@ function nextLiveControl(bytes, liveC1Lead) {
+ // Each visible pane owns one output stream. Keep its xterm on hide, but only
+ // park the position already submitted to the parser; queued network frames
+ // can safely be fetched again. At most one small write finishes after hiding.
++// A stream that ends while its terminal still runs (a dropped slow viewer, a
++// stalled input queue, a lost network or a restarting service) is resumed
++// from that position after a short, bounded backoff.
+ export function openTerminalStream({
+   url,
+   write,
+@@ -35,6 +38,23 @@ export function openTerminalStream({
+     drain = 0;
+   let historyMayContinue = false,
+     liveC1Lead = false;
++  let retry = null,
++    failures = 0;
++  const cancelRetry = () => {
++    clearTimeout(retry);
++    retry = null;
++  };
++  const scheduleRetry = () => {
++    cancelRetry();
++    if (!visible || ended()) return;
++    retry = setTimeout(
++      () => {
++        retry = null;
++        connect();
++      },
++      Math.min(1000 * 2 ** failures++, 5000),
++    );
++  };
+   const open = () => link?.ws.readyState === WebSocket.OPEN;
+   const notifyReady = () => {
+     if (
+@@ -47,6 +67,7 @@ export function openTerminalStream({
+     )
+       return;
+     link.ready = true;
++    failures = 0;
+     if (cursor?.lease && open())
+       link.ws.send(JSON.stringify({ type: "caught-up" }));
+     ready();
+@@ -101,6 +122,7 @@ export function openTerminalStream({
+     });
+   };
+   function drop(park) {
++    cancelRetry();
+     const old = link;
+     link = null;
+     backlog = [];
+@@ -117,6 +139,7 @@ export function openTerminalStream({
+     connection(false, park);
+   }
+   function connect() {
++    cancelRetry();
+     if (!visible || link) return;
+     const address = new URL(url());
+     address.searchParams.set("replay", "1");
+@@ -147,8 +170,10 @@ export function openTerminalStream({
+       if (link !== current) return;
+       connection(true, false);
+       // Legacy services can have no history and wait for the first keystroke.
+-      if (!seen) ready();
+-      else if (!cursor) {
++      if (!seen) {
++        failures = 0;
++        ready();
++      } else if (!cursor) {
+         initializeLegacy();
+         pump();
+       }
+@@ -211,6 +236,7 @@ export function openTerminalStream({
+         // A stalled renderer must not retain an unbounded JavaScript queue.
+         if (outstanding > 10 << 20) {
+           drop(true);
++          scheduleRetry();
+           return;
+         }
+         backlog.push({ data: bytes, at: 0, history: historical });
+@@ -219,7 +245,8 @@ export function openTerminalStream({
+     };
+     ws.onclose = () => {
+       if (link !== current) return;
+-      if (!current.completed && !ended()) {
++      const live = !current.completed && !ended();
++      if (live) {
+         link = null;
+         backlog = [];
+         outstanding = 0;
+@@ -227,6 +254,7 @@ export function openTerminalStream({
+       }
+       connection(false, false);
+       pump(); // A completed PTY may close before its final frame is painted.
++      if (live) scheduleRetry();
+     };
+   }
+   return {
+@@ -243,6 +271,7 @@ export function openTerminalStream({
+       visible = value;
+       if (value) connect();
+       else if (link) drop(true);
++      else cancelRetry();
+     },
+     reconnect() {
+       drop(false);

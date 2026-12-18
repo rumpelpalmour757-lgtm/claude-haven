@@ -1,0 +1,1938 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, existsSync, writeFileSync, mkdirSync, symlinkSync, statSync, chmodSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AccountLoginCookies } from "./browser-cookies.mjs";
+import { ProfileBrowser } from "./browser-profiles.mjs";
+
+const PROFILE_A = "a1b2c3d4e5f6a1b2c3d4e5f6";
+const PROFILE_B = "11223344556677889900aabb";
+
+function createMockCDP() {
+  let seq = 0;
+  const calls = [];
+  const contextCookies = new Map();
+  const liveTargets = new Map(); // targetId -> browserContextId
+  let firstContextId = "";
+  // Mutable fault switches for failure-simulation tests.
+  const faults = { dispose: false, closeTarget: false, getTargets: false, denyDownloads: false, timezoneOverride: false, navigateErrorText: false, navigateReject: false, failAttachFor: "", malformedGetTargets: false, malformedContext: false, malformedTarget: false, malformedGetCookies: false, malformedTargetInfoElement: false, duplicateContext: false, navigateMalformed: false };
+  const cdp = async (method, params = {}, sessionId) => {
+    calls.push({ method, params, sessionId });
+    if (method === "Target.createBrowserContext") {
+      if (faults.malformedContext) return {};
+      if (faults.duplicateContext) return { browserContextId: firstContextId };
+      const browserContextId = `ctx-${++seq}`;
+      firstContextId = browserContextId;
+      contextCookies.set(browserContextId, []);
+      return { browserContextId };
+    }
+    if (method === "Target.createTarget") {
+      const targetId = `target-${++seq}`;
+      liveTargets.set(targetId, params.browserContextId);
+      if (faults.malformedTarget) return {};
+      return { targetId };
+    }
+    if (method === "Target.closeTarget") {
+      if (faults.closeTarget) throw new Error("closeTarget failed (simulated)");
+      liveTargets.delete(params.targetId);
+      return {};
+    }
+    if (method === "Target.getTargets") {
+      if (faults.malformedGetTargets) return {};
+      if (faults.malformedTargetInfoElement) return { targetInfos: [{}] };
+      if (faults.getTargets) throw new Error("getTargets failed (simulated)");
+      return {
+        targetInfos: [...liveTargets].map(([targetId, browserContextId]) => ({
+          targetId,
+          browserContextId,
+          type: "page",
+        })),
+      };
+    }
+    if (method === "Target.attachToTarget") {
+      if (faults.failAttachFor && params.targetId === faults.failAttachFor) {
+        throw new Error("attachToTarget failed (simulated)");
+      }
+      return { sessionId: `sid-${params.targetId}` };
+    }
+    if (method === "Page.navigate" && faults.navigateReject) {
+      throw new Error("Page.navigate failed (simulated CDP rejection)");
+    }
+    if (method === "Page.navigate" && faults.navigateMalformed) {
+      return {};
+    }
+    if (method === "Page.navigate" && faults.navigateErrorText) {
+      return { frameId: "frame-1", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+    }
+    if (method === "Page.navigate") {
+      return { frameId: "frame-1" };
+    }
+    if (method === "Emulation.setTimezoneOverride" && faults.timezoneOverride) {
+      throw new Error("setTimezoneOverride failed (simulated)");
+    }
+    if (method === "Browser.setDownloadBehavior" && params.behavior === "deny" && faults.denyDownloads) {
+      throw new Error("setDownloadBehavior deny failed (simulated)");
+    }
+    if (method === "Storage.setCookies") {
+      contextCookies.set(
+        params.browserContextId,
+        (params.cookies || []).map((cookie) => ({
+          ...cookie,
+          domain: cookie.domain || new URL(cookie.url).hostname,
+        })),
+      );
+      return {};
+    }
+    if (method === "Storage.getCookies") {
+      if (faults.malformedGetCookies) return {};
+      return { cookies: contextCookies.get(params.browserContextId) || [] };
+    }
+    if (method === "Target.disposeBrowserContext") {
+      if (faults.dispose) throw new Error("disposeBrowserContext failed (simulated)");
+      contextCookies.delete(params.browserContextId);
+      for (const [targetId, ctx] of liveTargets) {
+        if (ctx === params.browserContextId) liveTargets.delete(targetId);
+      }
+      return {};
+    }
+    return {};
+  };
+  return { cdp, calls, contextCookies, liveTargets, faults };
+}
+
+test("ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const downloadBase = join(dir, "downloads");
+    const { cdp, calls, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase, navigateWait: 20 });
+
+    const opened = await browser.open(
+      {
+        id: PROFILE_A,
+        number: 1,
+        name: "US Store 01",
+        timezone: "America/New_York",
+        browser_language: "en-US",
+        startup_urls: ["https://example.com/shop"],
+      },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+
+    assert.equal(opened.id, PROFILE_A);
+    assert.equal(opened.running, true);
+    assert.equal(opened.tab_count, 1);
+
+    // Zero Runtime.enable calls on user pages
+    assert.equal(calls.some((c) => c.method === "Runtime.enable"), false);
+    assert.equal(
+      calls.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === "America/New_York"),
+      true,
+    );
+    assert.equal(
+      calls.some((c) => c.method === "Emulation.setLocaleOverride" && c.params.locale === "en-US"),
+      true,
+    );
+
+    // Tagging a tab preserves profile metadata
+    const tagged = browser.tab({ targetId: opened.tab_id, url: "https://example.com/shop" });
+    assert.equal(tagged.profileId, PROFILE_A);
+    assert.equal(tagged.profileName, "US Store 01");
+    assert.equal(tagged.profileNumber, 1);
+
+    // Simulate site cookies set in context, then close -> cookies encrypted on disk
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [
+      { name: "sid", value: "secret-123", domain: "example.com", path: "/", secure: true, httpOnly: true },
+    ]);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
+
+    // Reopening restores encrypted cookies
+    const restored = await cookieStore.load(PROFILE_A);
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].name, "sid");
+    assert.equal(restored[0].url, "https://example.com/");
+
+    // Rotate wipes encrypted cookies and disposes context
+    await browser.open(
+      { id: PROFILE_A, number: 1, name: "US Store 01", startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    await browser.rotate(PROFILE_A);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), false);
+    assert.deepEqual(await cookieStore.load(PROFILE_A), []);
+
+    // Invalid profile IDs and cross-profile tampering are rejected
+    await assert.rejects(
+      () => browser.open({ id: "bad-id" }, async () => "sid"),
+      /浏览器档案无效/,
+    );
+    assert.deepEqual(await cookieStore.load(PROFILE_B), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ProfileBrowser serializes concurrent opens and replays settings on reuse", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const spec = {
+      id: PROFILE_A,
+      number: 1,
+      timezone: "Asia/Tokyo",
+      browser_language: "ja-JP",
+      locale: "ja_JP.UTF-8",
+      viewport: { width: 1366, height: 768, scale: 1.5 },
+      webrtc_policy: "disabled",
+      startup_urls: ["https://example.com/"],
+    };
+    const [first, second] = await Promise.all([
+      browser.open(spec, async (tab) => `sid-${tab.targetId}`),
+      browser.open(spec, async (tab) => `sid-${tab.targetId}`),
+    ]);
+    // One context only; the second open reuses it instead of leaking one.
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1);
+    assert.equal(second.reused, true);
+    assert.equal(second.tab_id, first.tab_id);
+    assert.equal(
+      calls.some(
+        (c) =>
+          c.method === "Emulation.setDeviceMetricsOverride" &&
+          c.params.width === 1366 &&
+          c.params.height === 768 &&
+          c.params.deviceScaleFactor === 1.5,
+      ),
+      true,
+    );
+    // Reuse replays timezone/locale/viewport for updated settings.
+    const before = calls.length;
+    await browser.open({ ...spec, timezone: "Europe/London" }, async (tab) => `sid-${tab.targetId}`);
+    const replayed = calls.slice(before);
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === "Europe/London"),
+      true,
+    );
+    assert.equal(replayed.some((c) => c.method === "Emulation.setDeviceMetricsOverride"), true);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ProfileBrowser surfaces cookie save and wipe failures and unisolated downloads", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const { cdp, contextCookies } = createMockCDP();
+    const failingStore = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => {
+        throw new Error("disk full");
+      },
+    };
+    const browser = new ProfileBrowser(cdp, failingStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [
+      { name: "sid", value: "x", domain: "example.com", path: "/", secure: true },
+      { name: "embed", value: "y", domain: "example.com", path: "/", secure: true, partitionKeyOpaque: true },
+    ]);
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    assert.equal(browser.cookieSaveErrors.has(PROFILE_A), true);
+    // The profile is closed and untracked, but list() must still surface
+    // the save failure (e.g. last tab closed by the user, rejection
+    // discarded by the targetDestroyed handler) without reopening it.
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    const errorOnly = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.equal(errorOnly?.running, false);
+    assert.match(errorOnly?.cookie_save_error || "", /Cookie 保存失败/);
+    assert.equal(entry.droppedPartitionedCookies, 1);
+
+    // Wipe failure must throw instead of reporting a successful rotation.
+    writeFileSync(join(dir, "blocker"), "x");
+    const blocked = new ProfileBrowser(cdp, { directory: join(dir, "blocker", "nested"), load: async () => [], save: async () => {} });
+    await assert.rejects(() => blocked.rotate(PROFILE_A));
+
+    // Download isolation failure is marked, not hidden.
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies2"));
+    const downloads = new ProfileBrowser(cdp, cookieStore, {
+      downloadBase: join(dir, "blocker", "downloads"),
+      navigateWait: 5,
+    });
+    const opened = await downloads.open(
+      { id: PROFILE_B, startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    assert.equal(downloads.list(null, "")[0].downloads_isolated, false);
+    assert.equal(downloads.list(null, "")[0].downloads_denied, true);
+    await downloads.close(PROFILE_B);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rotate/remove fail closed when context dispose and tab close both fail, then retry succeeds", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const downloadBase = join(dir, "downloads");
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase, navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    writeFileSync(join(dir, "cookies", PROFILE_A), "old-identity");
+
+    // Both the context dispose and every tab close fail: the old window may
+    // still be running, so rotate must refuse, keep tracking it, and leave
+    // the old cookie jar and the other profile untouched.
+    faults.dispose = true;
+    faults.closeTarget = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(browser.contexts.has(browser.profiles.get(PROFILE_A).browserContextId), true);
+    assert.equal(browser.profiles.get(PROFILE_A).targets.size, 1);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
+    assert.equal(browser.profiles.has(PROFILE_B), true);
+    assert.equal(browser.list(null, "").find((i) => i.id === PROFILE_B).tab_count, 1);
+
+    // Remove is held to the same bar while the window cannot be confirmed gone.
+    await assert.rejects(() => browser.remove(PROFILE_A), /关闭失败/);
+    assert.equal(existsSync(join(downloadBase, "profile-" + PROFILE_A)), true);
+
+    // Fault cleared: retrying rotate now confirms closure and wipes identity.
+    faults.dispose = false;
+    faults.closeTarget = false;
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), false);
+    assert.equal(browser.profiles.has(PROFILE_B), true);
+
+    // Dispose failing alone is fine when tab close succeeds and getTargets
+    // confirms no target of the profile remains.
+    faults.dispose = true;
+    await browser.close(PROFILE_B);
+    assert.equal(browser.profiles.has(PROFILE_B), false);
+    assert.equal(liveTargets.size, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("download isolation failure denies downloads, and aborting startup when deny also fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    writeFileSync(join(dir, "blocker"), "x");
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, {
+      downloadBase: join(dir, "blocker", "downloads"),
+      navigateWait: 5,
+    });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+
+    // Isolation fails (mkdir under a file) but deny succeeds: profile opens
+    // with downloads denied for its context, never the shared directory.
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    const entry = browser.profiles.get(PROFILE_A);
+    assert.equal(
+      calls.some(
+        (c) =>
+          c.method === "Browser.setDownloadBehavior" &&
+          c.params.behavior === "deny" &&
+          c.params.browserContextId === entry.browserContextId,
+      ),
+      true,
+    );
+    await browser.close(PROFILE_A);
+
+    // Isolation and deny both fail: startup must abort before any tab is
+    // created, the context is disposed, and nothing stays registered.
+    faults.denyDownloads = true;
+    const targetsBefore = calls.filter((c) => c.method === "Target.createTarget").length;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(calls.filter((c) => c.method === "Target.createTarget").length, targetsBefore);
+    assert.equal(calls.some((c) => c.method === "Target.disposeBrowserContext"), true);
+
+    // Another profile with a working download directory is unaffected.
+    faults.denyDownloads = false;
+    const healthy = new ProfileBrowser(cdp, cookieStore, {
+      downloadBase: join(dir, "downloads"),
+      navigateWait: 5,
+    });
+    const openedB = await healthy.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(openedB.downloads_isolated, true);
+    assert.equal(openedB.downloads_denied, false);
+    await healthy.close(PROFILE_B);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("in-flight cookie persist cannot resurrect a rotated identity", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let releaseSave;
+    let saveCalls = 0;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async (id) => {
+        saveCalls++;
+        if (saveCalls === 1) await new Promise((resolve) => { releaseSave = resolve; });
+        const { mkdirSync, writeFileSync } = await import("node:fs");
+        mkdirSync(join(dir, "cookies"), { recursive: true });
+        writeFileSync(join(dir, "cookies", id), "old-identity");
+      },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    const opened = await browser.open(
+      { id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    const entry = browser.profiles.get(PROFILE_A);
+    const [tab1] = [...entry.targets];
+    const closing = browser.targetClosed(tab1); // persist starts, save hangs
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const rotating = browser.rotate(PROFILE_A);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseSave();
+    await closing;
+    await rotating;
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), false, "rotated cookie file must not resurrect");
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(opened.tab_count, 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("stale cookie save error clears on reopen and rotate; open reports it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let failSave = true;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => { if (failSave) throw new Error("disk full"); },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    assert.equal(browser.list(null, "")[0].cookie_save_error.length > 0, true);
+    failSave = false;
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(reopened.cookie_save_error, "");
+    assert.equal(browser.list(null, "").find((i) => i.id === PROFILE_A).cookie_save_error, "");
+    await browser.close(PROFILE_A);
+    // Rotate also clears a stale error record.
+    failSave = true;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    failSave = false;
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.list(null, "").some((i) => i.id === PROFILE_A), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("close confirms closure despite an untracked tab in the context", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    liveTargets.set("target-untracked", entry.browserContextId);
+    faults.dispose = true; // dispose fails; tab close + verification must still finish
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(liveTargets.size, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reuse falls back to a fresh window when the tracked tab is dead", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    liveTargets.clear(); // old window confirmed gone
+    let firstReuse = true;
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => {
+      if (tab.reuse && firstReuse) { firstReuse = false; throw new Error("tab gone"); }
+      return `sid-${tab.targetId}`;
+    });
+    assert.equal(reopened.running, true);
+    assert.equal(reopened.reused, undefined);
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 2);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("activation timeout with live window keeps profile, never rebuilds", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => {
+        if (tab.reuse) throw new Error("activate timeout");
+        return `sid-${tab.targetId}`;
+      }),
+      /激活失败|仍在运行/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), true, "live profile must be retained");
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1, "no rebuild");
+    assert.equal(calls.filter((c) => c.method === "Target.disposeBrowserContext").length, 0, "no dispose");
+    // Retry with a working activation reuses the same window.
+    const again = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(again.reused, true);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reuse activates a live tab when the last tracked tab died unnoticed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const opened = await browser.open(
+      { id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    const [liveTab, deadTab] = [...browser.profiles.get(PROFILE_A).targets];
+    // Last tracked tab is gone but its destroy notice never arrived; the
+    // other tab is still alive in the same context.
+    liveTargets.delete(deadTab);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => {
+      if (tab.targetId === deadTab) throw new Error("tab gone");
+      return `sid-${tab.targetId}`;
+    });
+    assert.equal(reused.reused, true);
+    assert.equal(reused.tab_id, liveTab);
+    assert.equal(reused.tab_count, 1, "dead tab pruned from tracking");
+    assert.equal(browser.profiles.get(PROFILE_A).targets.has(deadTab), false);
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1, "no rebuild");
+    assert.equal(opened.running, true);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("shutdown waits for in-flight cookie persist before closing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let releaseSave; let saves = 0;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => { saves++; if (saves === 1) await new Promise((r) => { releaseSave = r; }); },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/"] }, async (tab) => `sid-${tab.targetId}`);
+    const [tab1] = [...browser.profiles.get(PROFILE_A).targets];
+    const closing = browser.targetClosed(tab1);
+    await new Promise((r) => setTimeout(r, 20));
+    let shutdownDone = false;
+    const shutting = browser.shutdown().then(() => { shutdownDone = true; });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(shutdownDone, false, "shutdown must wait for background write");
+    releaseSave();
+    await closing; await shutting;
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("shutdown is terminal: opens and rotates started after it begins cannot resurrect a profile", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    let releaseSave; let saves = 0;
+    const store = {
+      directory: join(dir, "cookies"),
+      load: async () => [],
+      save: async () => { saves++; if (saves === 1) await new Promise((r) => { releaseSave = r; }); },
+    };
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    // Shutdown begins and blocks persisting A's cookies on close.
+    const shutting = browser.shutdown();
+    await new Promise((r) => setTimeout(r, 20));
+    // A request that was queued behind other work (e.g. an HTTP mutation
+    // still pending when SIGTERM arrived) must not reopen a profile that
+    // shutdown will never close or persist.
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`),
+      /退出/,
+    );
+    await assert.rejects(() => browser.rotate(PROFILE_A), /退出/);
+    releaseSave();
+    await shutting;
+    assert.equal(browser.profiles.size, 0, "no profile left running after shutdown");
+    assert.equal(calls.filter((c) => c.method === "Target.createBrowserContext").length, 1, "no new context after shutdown began");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("region override failure is surfaced instead of silently claiming the configured timezone", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = {
+      id: PROFILE_A,
+      timezone: "America/New_York",
+      browser_language: "en-US",
+      startup_urls: ["https://example.com/"],
+    };
+    // The timezone override is rejected (e.g. CDP timeout / detached
+    // session): the profile still opens, but it must not report the
+    // configured timezone as if it were in effect.
+    faults.timezoneOverride = true;
+    const opened = await browser.open(spec, activate);
+    assert.match(opened.session_override_error || "", /时区/);
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.match(listed.session_override_error || "", /时区/);
+    // A later successful replay on reuse clears the error.
+    faults.timezoneOverride = false;
+    const reused = await browser.open(spec, activate);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.session_override_error, "");
+    assert.equal(browser.list(null, "").find((item) => item.id === PROFILE_A).session_override_error, "");
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reuse pruning a silently dead tab also clears its stale region override error", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = {
+      id: PROFILE_A,
+      timezone: "America/New_York",
+      startup_urls: ["https://example.com/", "https://example.org/"],
+    };
+    // Both tabs fail the timezone override at open, so both carry an error.
+    faults.timezoneOverride = true;
+    const opened = await browser.open(spec, activate);
+    assert.match(opened.session_override_error || "", /时区/);
+    const [liveTab, deadTab] = [...browser.profiles.get(PROFILE_A).targets];
+    // The last tab dies without its destroy notice reaching us, so
+    // targetClosed() never clears its override error.
+    liveTargets.delete(deadTab);
+    faults.timezoneOverride = false;
+    // Reuse prunes the dead tab and replays overrides successfully on the
+    // live one: no tab is left with a failed override, so the warning
+    // must not stick forever from the dead tab's record.
+    const reused = await browser.open(spec, activate);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.tab_id, liveTab);
+    assert.equal(reused.session_override_error, "");
+    assert.equal(browser.list(null, "").find((item) => item.id === PROFILE_A).session_override_error, "");
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("startup navigation failure (Page.navigate errorText) is surfaced instead of reporting a clean open", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 50 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = { id: PROFILE_A, startup_urls: ["https://example.com/"] };
+    // CDP resolves Page.navigate with errorText when the page fails to
+    // load (dead route proxy, DNS failure): the tab sits on an error page,
+    // so open/list must say so instead of reporting a clean success.
+    faults.navigateErrorText = true;
+    const opened = await browser.open(spec, activate);
+    assert.equal(opened.running, true);
+    assert.match(opened.navigation_error || "", /启动页面未能打开/);
+    assert.match(opened.navigation_error || "", /ERR_NAME_NOT_RESOLVED/);
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.match(listed.navigation_error || "", /启动页面未能打开/);
+    // The live window is kept for the user to retry from; reuse still
+    // reports the failed startup page rather than clearing it silently.
+    const reused = await browser.open(spec, activate);
+    assert.equal(reused.reused, true);
+    assert.match(reused.navigation_error || "", /启动页面未能打开/);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.list(null, "").some((item) => item.id === PROFILE_A), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("startup navigation CDP rejection is surfaced, not fatal to the whole profile", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 50 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = { id: PROFILE_A, startup_urls: ["https://example.com/"] };
+    // Page.navigate can also reject outright (CDP timeout, session hiccup)
+    // before the wait elapses. That must behave like the errorText case:
+    // keep the live window and report navigation_error, instead of tearing
+    // the whole profile down (closeLocked with persistCookies:false) and
+    // reporting a generic open failure.
+    faults.navigateReject = true;
+    const opened = await browser.open(spec, activate);
+    assert.equal(opened.running, true);
+    assert.match(opened.navigation_error || "", /启动页面未能打开/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(liveTargets.size, 1);
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.match(listed.navigation_error || "", /启动页面未能打开/);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reuse with cleared region settings clears the tab's stale overrides", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open(
+      {
+        id: PROFILE_A,
+        timezone: "America/New_York",
+        browser_language: "en-US",
+        viewport: { width: 1366, height: 768, scale: 1 },
+        startup_urls: ["https://example.com/"],
+      },
+      activate,
+    );
+    // The user clears the profile's timezone/language/viewport (the host
+    // sends empty values) and reopens: reuse replays settings on the live
+    // tab, so it must clear the old overrides instead of leaving the tab
+    // spoofed while list() reports no configured region.
+    const before = calls.length;
+    const reused = await browser.open(
+      { id: PROFILE_A, timezone: "", browser_language: "", locale: "", viewport: null, startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.equal(reused.reused, true);
+    const replayed = calls.slice(before);
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === ""),
+      true,
+      "cleared timezone must clear the override",
+    );
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.setLocaleOverride" && c.params.locale === ""),
+      true,
+      "cleared language must clear the override",
+    );
+    assert.equal(
+      replayed.some((c) => c.method === "Emulation.clearDeviceMetricsOverride"),
+      true,
+      "cleared viewport must clear the override",
+    );
+    assert.equal(reused.session_override_error, "");
+    const listed = browser.list(null, "").find((item) => item.id === PROFILE_A);
+    assert.equal(listed.timezone, "");
+    assert.equal(listed.language, "");
+    // If clearing itself is rejected, the stale override may still be in
+    // effect: surface it like any other override failure.
+    await browser.open(
+      { id: PROFILE_A, timezone: "America/New_York", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    faults.timezoneOverride = true;
+    const failedClear = await browser.open(
+      { id: PROFILE_A, timezone: "", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.match(failedClear.session_override_error || "", /时区/);
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("reuse replays updated region settings to every live tab, not just the activated one", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open(
+      {
+        id: PROFILE_A,
+        timezone: "America/New_York",
+        browser_language: "en-US",
+        startup_urls: ["https://example.com/", "https://example.org/"],
+      },
+      activate,
+    );
+    const tabIds = [...browser.profiles.get(PROFILE_A).targets];
+    assert.equal(tabIds.length, 2);
+    // Settings change and the profile is reopened: reuse activates one
+    // tab, but the other live tab must not keep the old timezone/locale
+    // while list() reports the new ones.
+    const before = calls.length;
+    const reused = await browser.open(
+      { id: PROFILE_A, timezone: "Europe/London", browser_language: "en-GB", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.equal(reused.reused, true);
+    const replayed = calls.slice(before);
+    for (const tabId of tabIds) {
+      assert.equal(
+        replayed.some(
+          (c) =>
+            c.method === "Emulation.setTimezoneOverride" &&
+            c.params.timezoneId === "Europe/London" &&
+            c.sessionId === `sid-${tabId}`,
+        ),
+        true,
+        `tab ${tabId} must receive the updated timezone`,
+      );
+      assert.equal(
+        replayed.some(
+          (c) =>
+            c.method === "Emulation.setLocaleOverride" &&
+            c.params.locale === "en-GB" &&
+            c.sessionId === `sid-${tabId}`,
+        ),
+        true,
+        `tab ${tabId} must receive the updated locale`,
+      );
+    }
+    assert.equal(reused.session_override_error, "");
+
+    await browser.close(PROFILE_A);
+
+    // If one background tab cannot be reached for the replay, reuse still
+    // succeeds on the activated tab but the stale tab is surfaced instead
+    // of silently keeping the previous region.
+    await browser.open(
+      {
+        id: PROFILE_B,
+        timezone: "America/New_York",
+        startup_urls: ["https://example.com/", "https://example.org/"],
+      },
+      activate,
+    );
+    const bTabIds = [...browser.profiles.get(PROFILE_B).targets];
+    faults.failAttachFor = bTabIds[0]; // background tab; reuse activates the last one
+    const again = await browser.open(
+      { id: PROFILE_B, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] },
+      activate,
+    );
+    assert.equal(again.reused, true);
+    assert.match(again.session_override_error || "", /区域设置未生效/);
+    await browser.close(PROFILE_B);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("failed reuse activation with changed region settings surfaces that tabs still run the old region", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open(
+      { id: PROFILE_A, timezone: "America/New_York", browser_language: "en-US", startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    // Settings changed, but activation fails while the window is still
+    // alive: the live tab keeps the old timezone/locale, so list() must
+    // not report the new region as if it were applied.
+    await assert.rejects(
+      () => browser.open(
+        { id: PROFILE_A, timezone: "Europe/Paris", browser_language: "fr-FR", startup_urls: ["https://example.com/"] },
+        async (tab) => {
+          if (tab.reuse) throw new Error("activate timeout");
+          return `sid-${tab.targetId}`;
+        },
+      ),
+      /激活失败|仍在运行/,
+    );
+    const listed = browser.list().find((item) => item.id === PROFILE_A);
+    assert.equal(listed.timezone, "Europe/Paris");
+    assert.match(listed.session_override_error || "", /区域设置未生效/, "stale region on live tab must be surfaced");
+    // A successful retry replays the new settings and clears the warning.
+    const reused = await browser.open(
+      { id: PROFILE_A, timezone: "Europe/Paris", browser_language: "fr-FR", startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    assert.equal(reused.reused, true);
+    assert.equal(reused.session_override_error, "");
+    assert.equal(browser.list().find((item) => item.id === PROFILE_A).session_override_error, "");
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("concurrent region replays on one tab cannot let a stale failure overwrite a later success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp: baseCdp } = createMockCDP();
+    // The first replay's timezone call hangs and then rejects (a dying
+    // session); a second replay on a fresh session succeeds meanwhile.
+    // applySession is reached concurrently in production: the agent
+    // applies overrides when it attaches to a tab, while profile reuse
+    // replays updated settings to the same tab.
+    let releaseStale;
+    const staleGate = new Promise((resolve) => { releaseStale = resolve; });
+    const cdp = async (method, params, sessionId, timeout) => {
+      if (method === "Emulation.setTimezoneOverride" && sessionId === "sid-stale") {
+        await staleGate;
+        throw new Error("setTimezoneOverride failed (simulated stale session)");
+      }
+      return baseCdp(method, params, sessionId, timeout);
+    };
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const opened = await browser.open(
+      { id: PROFILE_A, timezone: "America/New_York", browser_language: "en-US", startup_urls: ["https://example.com/"] },
+      async (tab) => `sid-${tab.targetId}`,
+    );
+    const stale = browser.applySession(opened.tab_id, "sid-stale");
+    const fresh = browser.applySession(opened.tab_id, "sid-fresh");
+    // Give the fresh replay every chance to finish first, then let the
+    // stale one fail. Its late failure must not stick as a warning once
+    // the newer replay has applied the region successfully.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    releaseStale();
+    await Promise.all([stale, fresh]);
+    assert.equal(
+      browser.list().find((item) => item.id === PROFILE_A).session_override_error,
+      "",
+      "stale replay failure must not overwrite the later successful replay",
+    );
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("malformed CDP responses fail closed instead of confirming closure or opening unisolated", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    writeFileSync(join(dir, "cookies", PROFILE_A), "old-identity");
+
+    // Dispose fails and the verification query returns a truncated
+    // response (no targetInfos): absence of data is not proof the old
+    // window is gone, so rotate must refuse and keep tracking it instead
+    // of wiping the identity while the window may still be running.
+    faults.dispose = true;
+    faults.malformedGetTargets = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "profile stays tracked");
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true, "identity not wiped");
+    assert.equal(liveTargets.size, 1, "window was never confirmed closed");
+
+    // Verification data healthy again: retry confirms closure and rotates.
+    faults.malformedGetTargets = false;
+    faults.dispose = false;
+    await browser.rotate(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), false);
+
+    // A createBrowserContext response without an id must abort startup:
+    // continuing would open the tab in the default (unisolated) context
+    // while reporting an isolated profile.
+    faults.malformedContext = true;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    faults.malformedContext = false;
+
+    // A createTarget response without an id must abort startup instead
+    // of reporting a phantom tab as running.
+    faults.malformedTarget = true;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_B), false);
+    assert.equal(browser.contexts.size, 0, "no context left registered");
+    assert.equal(browser.targets.size, 0, "no phantom target left registered");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("download isolation refuses a symlinked profile directory and tightens existing permissions", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const downloadBase = join(dir, "downloads");
+    const shared = join(dir, "shared");
+    mkdirSync(shared, { recursive: true });
+    mkdirSync(downloadBase, { recursive: true });
+    // A pre-planted symlink at the profile download path must not let
+    // downloads escape the isolated directory while reporting isolated.
+    symlinkSync(shared, join(downloadBase, "profile-" + PROFILE_A));
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase, navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    assert.equal(calls.some((c) => c.method === "Browser.setDownloadBehavior" && c.params.behavior === "allowAndName"), false);
+    await browser.close(PROFILE_A);
+
+    // An existing real directory with loose permissions is tightened.
+    const loose = join(downloadBase, "profile-" + PROFILE_B);
+    mkdirSync(loose, { recursive: true });
+    chmodSync(loose, 0o777);
+    const openedB = await browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(openedB.downloads_isolated, true);
+    assert.equal(statSync(loose).mode & 0o777, 0o700);
+    await browser.close(PROFILE_B);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("team audit: malformed cookie/target/navigate replies and duplicate context fail closed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, contextCookies, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const entry = browser.profiles.get(PROFILE_A);
+    contextCookies.set(entry.browserContextId, [
+      { name: "sid", value: "keep", domain: "example.com", path: "/", secure: true },
+    ]);
+    // Malformed getCookies must not overwrite the saved jar with [].
+    await cookieStore.save(PROFILE_A, [{ name: "old", value: "1", url: "https://example.com/" }]);
+    faults.malformedGetCookies = true;
+    await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
+    assert.equal((await cookieStore.load(PROFILE_A)).length, 1);
+    faults.malformedGetCookies = false;
+
+    // targetInfos with malformed elements is not proof the window is gone.
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    faults.dispose = true;
+    faults.malformedTargetInfoElement = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    faults.dispose = false;
+    faults.malformedTargetInfoElement = false;
+    await browser.close(PROFILE_A);
+
+    // Duplicate browserContextId must abort the second profile, not share.
+    const first = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    faults.duplicateContext = true;
+    await assert.rejects(
+      () => browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate),
+      /未能打开/,
+    );
+    faults.duplicateContext = false;
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(browser.profiles.has(PROFILE_B), false);
+    await browser.close(PROFILE_A);
+
+    // Malformed Page.navigate (no frameId) surfaces navigation_error.
+    faults.navigateMalformed = true;
+    const nav = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.match(nav.navigation_error, /启动页面未能打开/);
+    faults.navigateMalformed = false;
+    await browser.close(PROFILE_A);
+    assert.ok(opened.tab_id && reopened.tab_id && first.tab_id);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("team audit: download base symlink and reuse swap are re-verified; tab opener cannot steal foreign tab", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const shared = join(dir, "shared");
+    mkdirSync(shared, { recursive: true });
+    const downloadBase = join(dir, "downloads");
+    symlinkSync(shared, downloadBase);
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase, navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(opened.downloads_isolated, false);
+    assert.equal(opened.downloads_denied, true);
+    await browser.close(PROFILE_A);
+
+    // Real base: open isolated, swap leaf for symlink, reuse must deny.
+    rmSync(downloadBase, { force: true });
+    mkdirSync(downloadBase, { recursive: true });
+    const ok = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(ok.downloads_isolated, true);
+    const leaf = join(downloadBase, "profile-" + PROFILE_A);
+    rmSync(leaf, { recursive: true, force: true });
+    symlinkSync(shared, leaf);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(reused.downloads_isolated, false);
+    assert.equal(reused.downloads_denied, true);
+
+    // A tab physically in another context must not be adopted via opener.
+    const entryA = browser.profiles.get(PROFILE_A);
+    const foreign = browser.tab({ targetId: "foreign-1", browserContextId: "ctx-other", openerId: ok.tab_id, type: "page" });
+    assert.equal(foreign.profileId, undefined);
+    assert.equal(entryA.targets.has("foreign-1"), false);
+
+    // list() must not surface a dead tab's stale override error.
+    entryA.overrideErrors.set("dead-tab", "stale warning");
+    const all = new Map([[ok.tab_id, { url: "https://example.com/" }]]);
+    const item = browser.list(all).find((i) => i.id === PROFILE_A);
+    assert.equal(item.session_override_error, "");
+    await browser.close(PROFILE_A);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("wave2: destroyed tab cannot resurrect, replay session detaches, shutdown reports failures, nav warning retries", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+
+    // Navigation failure then reuse retry re-navigates and clears warning.
+    faults.navigateErrorText = true;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.match(opened.navigation_error, /启动页面未能打开/);
+    faults.navigateErrorText = false;
+    const navBefore = calls.filter((c) => c.method === "Page.navigate").length;
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(calls.filter((c) => c.method === "Page.navigate").length, navBefore + 1);
+    assert.equal(reused.navigation_error, "");
+
+    // Destroyed tab: late tab() snapshot must not resurrect it.
+    const entry = browser.profiles.get(PROFILE_A);
+    const popup = "popup-dead-1";
+    browser.tab({ targetId: popup, browserContextId: entry.browserContextId, type: "page" });
+    liveTargets.set(popup, entry.browserContextId);
+    assert.equal(entry.targets.has(popup), true);
+    liveTargets.delete(popup);
+    await browser.targetClosed(popup);
+    assert.equal(entry.targets.has(popup), false);
+    const ghost = browser.tab({ targetId: popup, browserContextId: entry.browserContextId, type: "page" });
+    assert.equal(entry.targets.has(popup), false);
+    assert.equal(ghost.profileId, undefined);
+
+    // Background replay failure drops cached session WITH detach.
+    const bg = "bg-tab-1";
+    browser.tab({ targetId: bg, browserContextId: entry.browserContextId, type: "page" });
+    liveTargets.set(bg, entry.browserContextId);
+    // A later tab becomes the activated one, leaving bg in background.
+    browser.tab({ targetId: "fg-tab-1", browserContextId: entry.browserContextId, type: "page" });
+    liveTargets.set("fg-tab-1", entry.browserContextId);
+    faults.timezoneOverride = true;
+    await browser.open({ id: PROFILE_A, timezone: "America/New_York", startup_urls: ["https://example.com/"] }, activate);
+    faults.timezoneOverride = false;
+    assert.equal(calls.some((c) => c.method === "Target.detachFromTarget" && c.params.sessionId === `sid-${bg}`), true);
+    await browser.close(PROFILE_A);
+    assert.equal(entry.targets.size, 0);
+
+    // Shutdown summary: one save fails, other succeeds; failure named by id.
+    const b2 = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl2"), navigateWait: 5 });
+    await b2.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await b2.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    faults.malformedGetCookies = true;
+    const summary = await b2.shutdown();
+    faults.malformedGetCookies = false;
+    assert.ok(summary && Array.isArray(summary.failures));
+    assert.equal(summary.failures.length, 2);
+    assert.deepEqual(summary.failures.map((f) => f.id).sort(), [PROFILE_A, PROFILE_B].sort());
+
+    // cookieSaveErrors bounded.
+    for (let i = 0; i < 200; i++) b2.cookieSaveErrors.set(String(i).padStart(24, "0"), "x");
+    const b3entry = { id: PROFILE_A, browserContextId: "ctx-x", cookieSaveError: "" };
+    faults.malformedGetCookies = true;
+    await assert.rejects(() => b2.persistCookies(b3entry));
+    faults.malformedGetCookies = false;
+    assert.ok(b2.cookieSaveErrors.size <= 128, `size=${b2.cookieSaveErrors.size}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("wave3: strict spec types, unknown tombstone, apply coalesce, poison cookie, queue cap", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, calls, faults, liveTargets, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, route: 123 }, activate), /账号出口无效/);
+    await assert.rejects(() => browser.open({ id: PROFILE_A, startup_urls: "https://example.com/" }, activate), /启动页面无效/);
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const entry = browser.profiles.get(PROFILE_A);
+    // Unknown destroyed id gets tombstoned; late snapshot cannot adopt.
+    await browser.targetClosed("unknown-dead");
+    const ghost = browser.tab({ targetId: "unknown-dead", browserContextId: entry.browserContextId, type: "page" });
+    assert.equal(entry.targets.has("unknown-dead"), false);
+    assert.equal(ghost.profileId, undefined);
+    // Empty-context opener fallback must not adopt foreign tab.
+    const foreign = browser.tab({ targetId: "foreign-empty", browserContextId: "", openerId: opened.tab_id, type: "page" });
+    assert.equal(entry.targets.has("foreign-empty"), false);
+    assert.equal(foreign.profileId, undefined);
+    // Poison cookie domain fails save instead of storing evil host.
+    contextCookies.set(entry.browserContextId, [{ name: "x", value: "1", domain: "example.com@evil.example", secure: true }]);
+    await assert.rejects(() => browser.persistCookies(entry));
+    assert.match(entry.cookieSaveError, /Cookie 保存失败/);
+    contextCookies.set(entry.browserContextId, []);
+    // Apply coalesce: 50 concurrent replays -> at most 2 rounds x3 CDP.
+    const before = calls.filter((c) => c.method.startsWith("Emulation.")).length;
+    await Promise.all(Array.from({ length: 50 }, () => browser.applySession(opened.tab_id, `sid-${opened.tab_id}`)));
+    const rounds = calls.filter((c) => c.method.startsWith("Emulation.")).length - before;
+    assert.ok(rounds <= 6, `emulation calls=${rounds}`);
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave4: reuse adoption guards, error-code bound, remove symlink base", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const b = await browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    const entryA = browser.profiles.get(PROFILE_A);
+    // Stale snapshot: tombstoned popup + B's tab reported inside A's context.
+    await browser.targetClosed("dead-popup");
+    liveTargets.set("dead-popup", entryA.browserContextId);
+    liveTargets.set(b.tab_id, entryA.browserContextId);
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(entryA.targets.has("dead-popup"), false);
+    assert.equal(entryA.targets.has(b.tab_id), false);
+    assert.equal(browser.targets.get(b.tab_id).id, PROFILE_B);
+    liveTargets.delete("dead-popup");
+    // cookieSaveErrorCodes bounded with errors.
+    faults.malformedGetCookies = true;
+    for (let i = 0; i < 200; i++) {
+      const id = String(i).padStart(24, "0");
+      await assert.rejects(() => browser.persistCookies({ id, browserContextId: "ctx-x", cookieSaveError: "" }));
+    }
+    faults.malformedGetCookies = false;
+    assert.ok(browser.cookieSaveErrorCodes.size <= 128, `codes=${browser.cookieSaveErrorCodes.size}`);
+    // Restore the truthful context for B's tab before closing: a page
+    // genuinely reported inside A's context but owned by B now blocks
+    // close fail-closed (wave26), it is not dispose-killed.
+    liveTargets.set(b.tab_id, browser.profiles.get(PROFILE_B).browserContextId);
+    await browser.close(PROFILE_A); await browser.close(PROFILE_B);
+    // remove() must not traverse symlinked download base.
+    const victim = join(dir, "victim"); mkdirSync(join(victim, "profile-" + PROFILE_A), { recursive: true });
+    writeFileSync(join(victim, "profile-" + PROFILE_A, "keep.txt"), "keep");
+    const linkBase = join(dir, "linkbase"); symlinkSync(victim, linkBase);
+    const b2 = new ProfileBrowser(cdp, cookieStore, { downloadBase: linkBase, navigateWait: 5 });
+    await assert.rejects(() => b2.remove(PROFILE_A));
+    assert.equal(existsSync(join(victim, "profile-" + PROFILE_A, "keep.txt")), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave5: active_url sanitize, remove precheck, reuse evict, stale code, navTokens", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const b = await browser.open({ id: PROFILE_B, startup_urls: ["https://example.com/"] }, activate);
+    const entryA = browser.profiles.get(PROFILE_A);
+    // data:/oversized active_url must not poison host list validation.
+    const all = new Map([[a.tab_id, { url: "data:text/html,hi" }], [b.tab_id, { url: "https://example.com/" }]]);
+    assert.equal(browser.list(all, a.tab_id).find((x) => x.id === PROFILE_A).active_url, "");
+    all.set(a.tab_id, { url: "https://example.com/" + "x".repeat(5000) });
+    assert.equal(browser.list(all, a.tab_id).find((x) => x.id === PROFILE_A).active_url, "");
+    // Pre-polluted tombstone/foreign tabs are evicted on reuse, not retained.
+    await browser.targetClosed("dead-2");
+    entryA.targets.add("dead-2"); entryA.targets.add(b.tab_id);
+    liveTargets.set("dead-2", entryA.browserContextId);
+    liveTargets.set(b.tab_id, entryA.browserContextId);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(entryA.targets.has("dead-2"), false);
+    assert.equal(entryA.targets.has(b.tab_id), false);
+    assert.equal("cookie_save_error_code" in reused, true);
+    liveTargets.delete("dead-2");
+    // Stale ENOSPC code cleared by later codeless failure.
+    const fake = { id: PROFILE_B, browserContextId: "ctx-x", cookieSaveError: "", cookieSaveErrorCode: "" };
+    browser.cookieSaveErrorCodes.set(PROFILE_B, "ENOSPC");
+    faults.malformedGetCookies = true;
+    await assert.rejects(() => browser.persistCookies(fake));
+    faults.malformedGetCookies = false;
+    assert.equal(browser.cookieSaveErrorCodes.has(PROFILE_B), false);
+    // navTokens pruned on targetClosed.
+    entryA.navTokens = new Map([[a.tab_id, 3]]);
+    await browser.close(PROFILE_B);
+    await browser.targetClosed(a.tab_id);
+    assert.equal(entryA.navTokens?.size || 0, 0);
+    // remove() symlink-base rejection happens before cookie wipe.
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    await browser.close(PROFILE_A);
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
+    const victim = join(dir, "victim2"); mkdirSync(victim, { recursive: true });
+    const linkBase = join(dir, "linkbase2"); symlinkSync(victim, linkBase);
+    const b2 = new ProfileBrowser(cdp, cookieStore, { downloadBase: linkBase, navigateWait: 5 });
+    await assert.rejects(() => b2.remove(PROFILE_A));
+    assert.equal(existsSync(join(dir, "cookies", PROFILE_A)), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave6: route must equal id, active_url strips oauth params, orphan context retried", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults, liveTargets, liveContexts } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, route: PROFILE_B, startup_urls: ["https://example.com/"] }, activate));
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    const all = new Map([[a.tab_id, { url: "https://claude.ai/oauth/callback?code=secret&x=1" }]]);
+    const listed = browser.list(all, a.tab_id).find((x) => x.id === PROFILE_A);
+    assert.equal(JSON.stringify(listed.active_url).includes("secret"), false);
+    faults.dispose = true;
+    await browser.rotate(PROFILE_A);
+    faults.dispose = false;
+    // orphan context from failed dispose must be tracked and retried on shutdown/open
+    await browser.shutdown();
+    assert.equal(liveContexts?.size ?? browser.orphanContexts.size, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave9: shutdown reports orphan failure, navTokens pruned", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    entry.navTokens.set(a.tab_id, 1);
+    browser.tab({ targetId: "extra9", browserContextId: entry.browserContextId, type: "page", url: "https://example.com/" });
+    entry.navTokens.set("extra9", 1);
+    await browser.targetClosed("extra9");
+    assert.equal(entry.navTokens.has("extra9"), false);
+    faults.dispose = true;
+    await browser.close(PROFILE_A).catch(() => {});
+    const result = await browser.shutdown();
+    assert.ok(result.failures.length >= 1, "orphan dispose failure must be reported");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave10: nav token monotonic, waiter overflow shares, orphan drop counted", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-profiles-test-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "cookies"));
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    const a = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const t1 = entry.navTokens.get(a.tab_id);
+    entry.navTokens.delete(a.tab_id);
+    await browser.navigate("https://example.com/2", `sid-${a.tab_id}`, entry, a.tab_id);
+    assert.ok(entry.navTokens.get(a.tab_id) > t1, "nav token must not be reused after prune");
+    // Waiter overflow: many concurrent replays all settle, none profile_busy.
+    const results = await Promise.allSettled(Array.from({ length: 200 }, () => browser.applySession(a.tab_id, `sid-${a.tab_id}`)));
+    assert.equal(results.filter(r => r.status === "rejected").length, 0);
+    // Orphan cap drops are counted and reported at shutdown.
+    for (let i = 0; i < 100; i++) browser.addOrphanContext("orphan10-" + i);
+    assert.ok((browser.droppedOrphans || 0) >= 36, `droppedOrphans=${browser.droppedOrphans}`);
+    const result = await browser.shutdown();
+    assert.ok(result.failures.some(f => /dropped|丢弃/.test(f.error)), "shutdown must report dropped orphans");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave11: concurrent duplicate context rejected without disposing victim; non-last persist throttled", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wave11-"));
+  let loadGateResolve; const loadGate = new Promise(r => { loadGateResolve = r; });
+  let loads = 0, disposed = [], saves = 0;
+  const cookies = { directory: root, load: async () => { if (++loads === 1) await loadGate; return []; }, save: async () => { saves++; } };
+  const cdp = async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-shared" };
+    if (method === "Target.createTarget") return { targetId: "tab-" + Math.random() };
+    if (method === "Target.disposeBrowserContext") { disposed.push(params.browserContextId); return {}; }
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.getTargets") return { targetInfos: [] };
+    return {};
+  };
+  const browser = new ProfileBrowser(cdp, cookies, { persistThrottleMs: 60000 });
+  const spec = id => ({ id, name: id, startup_urls: ["https://example.com/"] });
+  const openA = browser.open(spec(PROFILE_A), async () => "sid-a");
+  await new Promise(r => setTimeout(r, 20));
+  const openB = browser.open(spec(PROFILE_B), async () => "sid-b").then(() => "ok", e => e);
+  await new Promise(r => setTimeout(r, 20));
+  loadGateResolve();
+  await openA;
+  const bResult = await openB;
+  assert.ok(bResult instanceof Error, "concurrent duplicate must reject");
+  assert.deepEqual(disposed, [], "must not dispose victim context");
+  // Throttle: add tabs, close non-last repeatedly -> at most 1 immediate save.
+  const entry = browser.profiles.get(PROFILE_A);
+  for (let i = 0; i < 10; i++) { entry.targets.add("extra-" + i); browser.targets.set("extra-" + i, entry); }
+  saves = 0;
+  for (let i = 0; i < 9; i++) await browser.targetClosed("extra-" + i);
+  assert.ok(saves <= 1, `non-last persist throttled, saves=${saves}`);
+  await browser.shutdown();
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("wave12: targetClosed releases claim; reuse does not adopt foreign tab", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave12-"));
+  try {
+    const { cdp, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    browser.ownership.claim("victim", "login:x");
+    liveTargets.set("victim", entry.browserContextId);
+    const again = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    assert.equal(again.tab_count, 1);
+    assert.equal(browser.targets.has("victim"), false);
+    // Last own tab closing must not dispose-kill the foreign victim
+    // still in the context (wave26): close fails closed, entry retained.
+    await assert.rejects(browser.targetClosed(opened.tab_id), /关闭失败/);
+    assert.equal(browser.ownership.ownerOf(opened.tab_id), undefined);
+    assert.equal(liveTargets.has("victim"), true, "foreign tab killed by last-tab close");
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped while foreign page live");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave15: refused closeTarget must not tombstone a still-live tab; reuse retry works", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave15-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    let refuseClose = false;
+    const wrapped = async (method, params, sessionId, timeout) => {
+      if (method === "Target.closeTarget" && refuseClose) return { success: false };
+      return cdp(method, params, sessionId, timeout);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    faults.dispose = true;
+    refuseClose = true;
+    await assert.rejects(() => browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true);
+    assert.equal(browser.destroyedIds.has(opened.tab_id), false);
+    const reused = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.tab_id, opened.tab_id);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave15: bare route rejected; orphan cap eviction releases claim; wipe removes crash temp files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave15b-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, route: PROFILE_A, startup_urls: ["https://example.com/"] }, activate), /账号出口无效/);
+    // Orphan cap eviction must release the evicted context's claim.
+    for (let i = 0; i < 70; i++) {
+      browser.ownership.claim("orphan-ctx-" + i, "profile:x", { kind: "context" });
+      browser.addOrphanContext("orphan-ctx-" + i);
+    }
+    assert.equal(browser.orphanContexts.size, 64);
+    assert.equal(browser.ownership.claims.size, 64);
+    // Crash-residual cookie temp files must be wiped by rotate/remove path.
+    mkdirSync(join(dir, "c"), { recursive: true });
+    writeFileSync(join(dir, "c", PROFILE_A), "jar");
+    writeFileSync(join(dir, "c", PROFILE_A + ".123e4567-e89b-12d3-a456-426614174000"), "temp");
+    writeFileSync(join(dir, "c", PROFILE_B + ".123e4567-e89b-12d3-a456-426614174000"), "other");
+    await browser.wipeCookieFile(PROFILE_A);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), false);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A + ".123e4567-e89b-12d3-a456-426614174000")), false);
+    assert.equal(existsSync(join(dir, "c", PROFILE_B + ".123e4567-e89b-12d3-a456-426614174000")), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave15: reuse download reverify happens before activation; deny failure surfaces", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave15c-"));
+  try {
+    const { cdp, faults, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    let activations = 0;
+    const activate = async (t) => { activations++; return `sid-${t.targetId}`; };
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate);
+    // Swap leaf for symlink, make deny fail: reuse must fail before activating.
+    rmSync(join(dir, "d", "profile-" + PROFILE_A), { recursive: true, force: true });
+    symlinkSync(dir, join(dir, "d", "profile-" + PROFILE_A));
+    faults.denyDownloads = true;
+    const before = activations;
+    await assert.rejects(() => browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, activate));
+    assert.equal(activations, before);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "deny failure must close live window (wave24)");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    mkdirSync(join(dir, "c"), { recursive: true });
+    writeFileSync(join(dir, "c", PROFILE_A), "jar");
+    // wave16 load() quarantines an undecryptable jar as <id>.corrupt-<ts>;
+    // rotate/remove must not leave that old identity on disk.
+    writeFileSync(join(dir, "c", PROFILE_A + ".corrupt-1797498333248"), "quarantined");
+    writeFileSync(join(dir, "c", PROFILE_B + ".corrupt-1797498333248"), "other");
+    await browser.wipeCookieFile(PROFILE_A);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), false);
+    assert.equal(existsSync(join(dir, "c", PROFILE_A + ".corrupt-1797498333248")), false, "quarantined jar left behind");
+    assert.equal(existsSync(join(dir, "c", PROFILE_B + ".corrupt-1797498333248")), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave17: reuse nav retry targets the failed tab, not the last tab", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp, calls, liveTargets } = createMockCDP();
+    let navCount = 0;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Page.navigate" && ++navCount === 1) return { frameId: "f", errorText: "net::ERR_NAME_NOT_RESOLVED" };
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const spec = { id: PROFILE_A, startup_urls: ["https://bad.example/", "https://good.example/"] };
+    const opened = await browser.open(spec, activate);
+    assert.match(opened.navigation_error, /启动页面未能打开/);
+    const tabs = [...liveTargets.keys()];
+    assert.equal(tabs.length, 2);
+    calls.length = 0;
+    const reused = await browser.open(spec, activate);
+    const navs = calls.filter((c) => c.method === "Page.navigate");
+    assert.equal(navs.length, 1);
+    assert.equal(navs[0].sessionId, `sid-${tabs[0]}`, "retry must navigate the failed tab");
+    assert.equal(navs[0].params.url, "https://bad.example/");
+    assert.equal(reused.navigation_error, "");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave17: trailing persist failure retries once", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, persistThrottleMs: 40 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/", "https://b.example/", "https://c.example/"] }, activate);
+    const tabs = [...liveTargets.keys()];
+    await browser.targetClosed(tabs[0]); // leading persist ok
+    faults.malformedGetCookies = true;
+    await browser.targetClosed(tabs[1]); // trailing scheduled, will fail
+    await new Promise((r) => setTimeout(r, 90));
+    const entry = browser.profiles.get(PROFILE_A);
+    assert.match(entry.cookieSaveError || "", /./, "trailing failure recorded");
+    faults.malformedGetCookies = false;
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(entry.cookieSaveError || "", "", "retry after trailing failure clears error");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave17: failed fresh reopen keeps prior cookie save warning", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave17-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    browser.cookieSaveErrors.set(PROFILE_A, "登录状态保存失败（旧警告）");
+    faults.malformedTarget = true;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate));
+    assert.equal(browser.cookieSaveErrors.get(PROFILE_A), "登录状态保存失败（旧警告）");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave18: persist retry is bounded with backoff, error retained", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave18-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    let getCookies = 0;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Storage.getCookies") getCookies++;
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, persistThrottleMs: 10 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/", "https://b.example/", "https://c.example/"] }, activate);
+    const tabs = [...liveTargets.keys()];
+    await browser.targetClosed(tabs[0]);
+    faults.malformedGetCookies = true;
+    getCookies = 0;
+    await browser.targetClosed(tabs[1]); // trailing persist will fail + retry
+    await new Promise((r) => setTimeout(r, 800));
+    const entry = browser.profiles.get(PROFILE_A);
+    assert.ok(entry.cookieSaveError, "error retained after cap");
+    assert.equal(entry.persistTimer, null, "no retry timer left after cap");
+    assert.ok(getCookies <= 8, `bounded attempts, got ${getCookies}`);
+    const settled = getCookies;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(getCookies, settled, "no further retries after cap");
+    faults.malformedGetCookies = false;
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave19: inner-queue stale rotate/open never land after host timeout", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave19-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    mkdirSync(join(dir, "c"), { recursive: true });
+    writeFileSync(join(dir, "c", PROFILE_A), "jar");
+    // Block the inner per-profile queue (as a stuck targetClosed persist
+    // would), queue rotate behind it, then let the deadline pass.
+    let release;
+    const blocker = browser.enqueue(PROFILE_A, () => new Promise((r) => { release = r; }), { force: true });
+    let stale = false;
+    await new Promise((r) => setTimeout(r, 5));
+    const rotating = browser.rotate(PROFILE_A, { stale: () => stale });
+    stale = true; // host timed out while rotate sat in the inner queue
+    release();
+    await blocker;
+    await assert.rejects(rotating, (e) => e.code === "browser_stale");
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), true, "stale rotate wiped the jar");
+    // Same for open: a late open must not create a window nobody closes.
+    let release2;
+    const blocker2 = browser.enqueue(PROFILE_A, () => new Promise((r) => { release2 = r; }), { force: true });
+    let stale2 = false;
+    await new Promise((r) => setTimeout(r, 5));
+    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`, { stale: () => stale2 });
+    stale2 = true;
+    release2();
+    await blocker2;
+    await assert.rejects(opening, (e) => e.code === "browser_stale");
+    assert.equal(browser.profiles.has(PROFILE_A), false, "stale open created a profile window");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave20: leftover service-worker target does not brick reuse rebuild when all pages are gone", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave20-"));
+  try {
+    const { cdp, liveTargets } = createMockCDP();
+    let swContextId = "";
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.getTargets" && swContextId) {
+        result.targetInfos.push({ targetId: "sw-1", browserContextId: swContextId, type: "service_worker" });
+      }
+      return result;
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate);
+    swContextId = browser.profiles.get(PROFILE_A).browserContextId;
+    // Page died without its destroy notice; only the service worker remains
+    // in the context. Reuse must rebuild, not fail forever.
+    liveTargets.delete(opened.tab_id);
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate);
+    assert.equal(reopened.running, true);
+    assert.notEqual(reopened.tab_id, opened.tab_id);
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave20: close confirms gone when only a service-worker target remains and dispose fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave20-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    let swContextId = "";
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.getTargets" && swContextId) {
+        result.targetInfos.push({ targetId: "sw-1", browserContextId: swContextId, type: "service_worker" });
+      }
+      return result;
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activate = async (tab) => `sid-${tab.targetId}`;
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, activate);
+    swContextId = browser.profiles.get(PROFILE_A).browserContextId;
+    liveTargets.delete(opened.tab_id);
+    faults.dispose = true;
+    // No window remains; the orphan-context dispose retry owns the leftover
+    // context. Close (and therefore rotate/remove) must not be blocked.
+    await browser.close(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(browser.orphanContexts.has(swContextId), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave21: remove does not follow a download base swapped for a symlink during close", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave21-"));
+  try {
+    const base = join(dir, "Downloads"); const victim = join(dir, "victim");
+    mkdirSync(join(base, "profile-" + PROFILE_A), { recursive: true });
+    mkdirSync(join(victim, "profile-" + PROFILE_A), { recursive: true });
+    writeFileSync(join(victim, "profile-" + PROFILE_A, "keep.txt"), "keep");
+    const { cdp } = createMockCDP();
+    let swapped = false;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext" && !swapped) {
+        swapped = true;
+        const { renameSync } = await import("node:fs");
+        renameSync(base, join(dir, "Downloads-real"));
+        symlinkSync(victim, base);
+      }
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, downloadBase: base });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    await browser.remove(PROFILE_A);
+    assert.equal(existsSync(join(victim, "profile-" + PROFILE_A, "keep.txt")), true, "victim file deleted through swapped symlink");
+    assert.equal(existsSync(join(dir, "Downloads-real", "profile-" + PROFILE_A)), false, "real profile downloads not deleted");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave21: rotate re-checks stale after close before wiping cookies", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave21-"));
+  try {
+    const { cdp } = createMockCDP();
+    let stale = false;
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.disposeBrowserContext") stale = true; // host timed out during close
+      return result;
+    };
+    const cookies = new AccountLoginCookies(join(dir, "c"));
+    const browser = new ProfileBrowser(wrapped, cookies, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    await cookies.save(PROFILE_A, [{ name: "sid", value: "v", domain: "a.example" }]);
+    await assert.rejects(browser.rotate(PROFILE_A, { stale: () => stale }), (e) => e.code === "browser_stale");
+    assert.equal(existsSync(join(dir, "c", PROFILE_A)), true, "cookie jar wiped after stale flip");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave22: targetCreated event before createTarget reply does not brick fresh open", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave22-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    let browser;
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.createTarget") {
+        // Discovery event can arrive before the createTarget reply:
+        // the agent classifies the new tab into this profile first.
+        const tagged = browser.tab({ targetId: result.targetId, browserContextId: params.browserContextId, type: "page", url: "about:blank" });
+        assert.equal(tagged.profileId, PROFILE_A);
+      }
+      return result;
+    };
+    browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    assert.equal(opened.running, true);
+    assert.equal(opened.tab_count, 1);
+    assert.equal(browser.profiles.get(PROFILE_A).targets.has(opened.tab_id), true);
+    assert.equal(calls.some((c) => c.method === "Target.disposeBrowserContext"), false, "fresh context disposed on event-first open");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave22: createTarget returning a pre-existing tab id still fails closed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave22-"));
+  try {
+    const { cdp } = createMockCDP();
+    let firstTargetId = "";
+    const wrapped = async (method, params, sessionId) => {
+      const result = await cdp(method, params, sessionId);
+      if (method === "Target.createTarget") {
+        if (!firstTargetId) firstTargetId = result.targetId;
+        else return { targetId: firstTargetId }; // duplicate of an already-tracked tab
+      }
+      return result;
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/", "https://b.example/"] }, async (tab) => `sid-${tab.targetId}`),
+      /未能打开/,
+    );
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave23: failed insurance persist stays throttled on later tab closes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wave23-"));
+  try {
+    let saves = 0;
+    const cookies = {
+      directory: root,
+      load: async () => [],
+      save: async () => { saves++; const e = new Error("no space"); e.code = "ENOSPC"; throw e; },
+    };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookies, { navigateWait: 5, persistThrottleMs: 60000 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    for (let i = 0; i < 10; i++) { entry.targets.add("extra-" + i); browser.targets.set("extra-" + i, entry); }
+    saves = 0;
+    for (let i = 0; i < 9; i++) await browser.targetClosed("extra-" + i);
+    assert.equal(saves, 1, `failed persist must not defeat throttle, saves=${saves}`);
+    assert.ok(entry.cookieSaveError, "save error still recorded");
+    assert.ok(entry.persistTimer, "bounded retry still scheduled");
+    await browser.shutdown().catch(() => {});
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("wave24: foreign-owned page in context blocks close confirmation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave24a-"));
+  try {
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    browser.ownership.claim("victim", "login:x");
+    liveTargets.set("victim", entry.browserContextId);
+    liveTargets.delete(opened.tab_id);
+    faults.dispose = true;
+    await assert.rejects(browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped while foreign page live");
+    assert.equal(liveTargets.has("victim"), true, "foreign tab must not be closed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave24: reuse deny failure closes live window instead of leaving it downloadable", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave24b-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "d"), navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    rmSync(join(dir, "d", "profile-" + PROFILE_A), { recursive: true, force: true });
+    symlinkSync(dir, join(dir, "d", "profile-" + PROFILE_A));
+    faults.denyDownloads = true;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`), /下载隔离失效/);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "live window retained after deny failure");
+    assert.equal(liveTargets.has(opened.tab_id), false, "tab still live after deny failure");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave24: tab close during persist backoff does not leading-persist", async () => {
+  const root = mkdtempSync(join(tmpdir(), "wave24c-"));
+  try {
+    let saves = 0;
+    const cookies = { directory: root, load: async () => [], save: async () => { saves++; throw new Error("no space"); } };
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookies, { navigateWait: 5, persistThrottleMs: 10 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    for (let i = 0; i < 3; i++) { entry.targets.add("extra-" + i); browser.targets.set("extra-" + i, entry); }
+    saves = 0;
+    await browser.targetClosed("extra-0"); // leading persist fails, retry scheduled
+    assert.equal(saves, 1);
+    assert.ok(entry.persistTimer);
+    entry.lastPersistAt = Date.now() - 1000; // throttle window passed, backoff timer still pending
+    await browser.targetClosed("extra-1");
+    assert.equal(saves, 1, `backoff bypassed by tab close, saves=${saves}`);
+    await browser.shutdown().catch(() => {});
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("wave25: malformed optional cookie fields do not poison the saved jar", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave25-"));
+  try {
+    const cookieStore = new AccountLoginCookies(join(dir, "c"));
+    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    const { cdp, contextCookies } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    // One malformed cookie (expires/path/sameSite wrong types) must not be
+    // written verbatim: the next open would fail Storage.setCookies as a
+    // whole batch and brick the profile until rotate wipes the identity.
+    contextCookies.set(entry.browserContextId, [
+      { name: "good", value: "1", domain: "example.com", path: "/" },
+      { name: "bad", value: "2", domain: "example.com", path: 123, expires: "soon", sameSite: "Bogus", httpOnly: "yes" },
+    ]);
+    await assert.rejects(browser.close(PROFILE_A), /Cookie 保存失败/);
+    const jar = await cookieStore.load(PROFILE_A);
+    assert.deepEqual(jar.map((c) => c.name), ["good"], "poisoned jar overwrote the last good save");
+    assert.equal(JSON.stringify(jar).includes("Bogus"), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave26: successful dispose must not kill a foreign-owned page in the context", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave26-"));
+  try {
+    const { cdp, liveTargets, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    // Same foreign-owned state as wave24, but dispose would SUCCEED:
+    // disposeBrowserContext closes every page in the context, so the
+    // success path must fail closed before disposing, exactly like the
+    // dispose-failure path refuses to close the foreign page.
+    browser.ownership.claim("victim", "login:x");
+    liveTargets.set("victim", entry.browserContextId);
+    liveTargets.delete(opened.tab_id);
+    const disposeCallsBefore = calls.filter((c) => c.method === "Target.disposeBrowserContext").length;
+    await assert.rejects(browser.rotate(PROFILE_A), /关闭失败/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped while foreign page live");
+    assert.equal(liveTargets.has("victim"), true, "foreign tab killed by successful dispose");
+    assert.equal(
+      calls.filter((c) => c.method === "Target.disposeBrowserContext").length,
+      disposeCallsBefore,
+      "dispose issued despite foreign-owned page in context",
+    );
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

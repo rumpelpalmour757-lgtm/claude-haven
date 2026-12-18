@@ -1,0 +1,13 @@
+diff --git a/scripts/test-windows-installer-options.ps1 b/scripts/test-windows-installer-options.ps1
+index f8f05c5..f8bf04f 100644
+--- a/scripts/test-windows-installer-options.ps1
++++ b/scripts/test-windows-installer-options.ps1
+@@ -58,6 +58,8 @@ SectionEnd
+     }
+     Check-InstallerOptions '/S /UPDATE /DESKTOPSHORTCUT=0 /STARTMENUSHORTCUT=1 /DIAGNOSTICS="D:\Test Folder\report.json" /D=D:\Cage Builds\Cage' 0 '^D:\\Cage Builds\\Cage\|0\|1\|1\|D:\\Test Folder\\report\.json\|$'
+     if ((Get-Content -LiteralPath "$report.directory" -Raw) -ne 'D:\Cage Builds\Cage') { throw 'Explicit install location ignored.' }
++    Check-InstallerOptions '/S /D=D:\Cage Builds\Cage\' 0 '^D:\\Cage Builds\\Cage\|1\|1\|0\|\|$'
++    if ((Get-Content -LiteralPath "$report.directory" -Raw) -ne 'D:\Cage Builds\Cage') { throw 'Trailing backslash on /D= was not stripped.' }
+     Check-InstallerOptions '/S /UPDATE' 0 '^\|1\|1\|1\|\|$'
+     if ((Get-Content -LiteralPath "$report.directory" -Raw) -ne 'D:\Previous App') { throw 'Registered upgrade location ignored.' }
+     Check-InstallerOptions '/S /STARTMENUSHORTCUT=0 /DESKTOPSHORTCUT=1' 0 '^\|1\|0\|0\|\|$'

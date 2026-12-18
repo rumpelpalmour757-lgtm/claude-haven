@@ -1,0 +1,13 @@
+diff --git a/internal/appupdate/catalog/nativecage_test.go b/internal/appupdate/catalog/nativecage_test.go
+index cef94a9..3ae4884 100644
+--- a/internal/appupdate/catalog/nativecage_test.go
++++ b/internal/appupdate/catalog/nativecage_test.go
+@@ -8,7 +8,7 @@ import (
+ 
+ // Exercise real selection, including the URL check, across the supported builds.
+ func TestPrivateUpdateNamesAndOrigins(t *testing.T) {
+-	const repo = "rumpelpalmour757-lgtm/claude-haven"
++	const repo = "rumpelpalmour757-lgtm/nativecage"
+ 	if ReleasesURL != "https://api.github.com/repos/"+repo+"/releases?per_page=100" {
+ 		t.Fatal(ReleasesURL)
+ 	}

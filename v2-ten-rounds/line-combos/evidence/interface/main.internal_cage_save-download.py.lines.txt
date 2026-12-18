@@ -1,0 +1,9 @@
+2:"""Publish one completed browser download into the fixed shared workspace."""
+22:def checked_download(source_name, name):
+29:# Pages often name downloads without a suffix (e.g. AI image exports); hosts
+79:            with zipfile.ZipFile(stream, 'r') as archive:
+80:                infos = archive.infolist()
+85:                    mime_info = archive.getinfo('mimetype')
+87:                        raw_mime = archive.read(mime_info).strip()
+143:    temporary = '.download-' + secrets.token_hex(12) + '.part'
+224:    checked_download(source_name, name)

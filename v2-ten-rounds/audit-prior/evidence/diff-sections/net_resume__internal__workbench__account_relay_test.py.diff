@@ -1,0 +1,71 @@
+diff --git a/internal/workbench/account_relay_test.py b/internal/workbench/account_relay_test.py
+index e64a54c..ac1c2fc 100644
+--- a/internal/workbench/account_relay_test.py
++++ b/internal/workbench/account_relay_test.py
+@@ -77,66 +77,5 @@ class AccountHostToolsTest(unittest.TestCase):
+                     process.wait(timeout=5)
+ 
+ 
+-DNS_CLIENT = """
+-import socket, struct, sys
+-query = bytes.fromhex(sys.argv[1])
+-with socket.create_connection(("127.0.0.1", 53), 3) as s:
+-    s.settimeout(10)
+-    s.sendall(struct.pack("!H", len(query)) + query)
+-    data = b""
+-    while len(data) < 2 or len(data) < 2 + struct.unpack("!H", data[:2])[0]:
+-        part = s.recv(4096)
+-        if not part:
+-            break
+-        data += part
+-print(data[2:].hex())
+-"""
+-
+-
+-@unittest.skipUnless(sys.platform == "linux" and os.geteuid() == 0 and shutil.which("ip"),
+-                     "requires Linux network namespaces and iproute2")
+-class RelayAuthorizationTest(unittest.TestCase):
+-    def test_upstream_requests_carry_the_token_from_standard_input(self):
+-        # The host end of the forward refuses requests without this token, so
+-        # other processes that open the guest's forward socket get nowhere.
+-        relay = Path(__file__).with_name("account-relay.py")
+-        token = "5" * 64
+-        query = bytes.fromhex("123401000001000000000000")
+-        answer = bytes.fromhex("123481800000000000000000")
+-        with tempfile.TemporaryDirectory() as directory:
+-            egress = Path(directory) / "egress.sock"
+-            with socket.socket(socket.AF_UNIX) as server:
+-                server.settimeout(10)
+-                server.bind(str(egress))
+-                server.listen()
+-                command = ["unshare", "-n", "sh", "-ec", 'ip link set lo up; exec "$@"', "--",
+-                           sys.executable, str(relay), str(egress), directory + "/browser.sock",
+-                           directory + "/tools.sock", "18962", "--stdin-auth"]
+-                with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+-                    try:
+-                        process.stdin.write(token.encode() + b"\n")
+-                        process.stdin.flush()
+-                        self.assertTrue(select.select([process.stdout], [], [], 5)[0], "relay startup timed out")
+-                        self.assertTrue(process.stdout.readline().startswith(b"ready "))
+-                        client = ["nsenter", "-t", str(process.pid), "-n", sys.executable, "-c",
+-                                  DNS_CLIENT, query.hex()]
+-                        with subprocess.Popen(client, stdout=subprocess.PIPE) as caller:
+-                            conn, _ = server.accept()
+-                            with conn, conn.makefile("rb") as request:
+-                                header = b""
+-                                while not header.endswith(b"\r\n\r\n"):
+-                                    line = request.readline()
+-                                    self.assertTrue(line, "request ended inside its header")
+-                                    header += line
+-                                self.assertTrue(header.startswith(b"POST /dns HTTP/1.1\r\n"), header)
+-                                self.assertEqual(header.count(b"Proxy-Authorization:"), 1, header)
+-                                self.assertIn(b"\r\nProxy-Authorization: Bearer " + token.encode() + b"\r\n", header)
+-                                self.assertEqual(request.read(len(query)), query)
+-                                conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n" + answer)
+-                            self.assertEqual(caller.communicate(timeout=10)[0].strip(), answer.hex().encode())
+-                    finally:
+-                        process.stdin.close()
+-                        process.wait(timeout=5)
+-
+ if __name__ == "__main__":
+     unittest.main()

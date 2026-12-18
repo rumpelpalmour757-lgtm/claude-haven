@@ -1,0 +1,8 @@
+﻿github.com
+  ✓ Logged in to github.com account rumpelpalmour757-lgtm (keyring)
+  - Active account: true
+  - Git operations protocol: https
+  - Token: gho_************************************
+  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'
+
+

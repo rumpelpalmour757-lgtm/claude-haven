@@ -1,0 +1,5 @@
+worktree	package	build	test	log	stub_sha256
+g22	./internal/workbench	ERROR	ERROR	(no log)	(none)
+g22	./internal/cage	ERROR	ERROR	(no log)	(none)
+pr13	./internal/workbench	ERROR	ERROR	(no log)	(none)
+pr13	./internal/cage	0	1	go-pr13-__internal_cage.log	75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf

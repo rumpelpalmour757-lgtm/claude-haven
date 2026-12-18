@@ -1,0 +1,91 @@
+diff --git a/internal/hostbridge/files.go b/internal/hostbridge/files.go
+index 69a17b4..48b21e9 100644
+--- a/internal/hostbridge/files.go
++++ b/internal/hostbridge/files.go
+@@ -509,10 +509,31 @@ func (c Command) editLocalFile(ctx context.Context, in editLocalFileInput) (edit
+ 	if in.OldText == "" {
+ 		return editLocalFileOutput{}, errors.New("old_text is empty")
+ 	}
+-	resolved, project, err := c.resolveFilePath(in.Path, true, false)
++	// Resolve path boundaries without reading file metadata or contents prior
++	// to approval so edit_local_file cannot act as a zero-approval oracle.
++	resolved, project, err := c.resolveFilePath(in.Path, false, false)
++	if err != nil {
++		return editLocalFileOutput{}, err
++	}
++	summary := fmt.Sprintf("edit %s (%d -> %d bytes)", resolved, len(in.OldText), len(in.NewText))
++	if err := c.approveFile(ctx, FileRequest{
++		Tool:    "edit_local_file",
++		Path:    resolved,
++		Project: project,
++		Summary: summary,
++		Bytes:   len(in.NewText),
++		Write:   true,
++	}); err != nil {
++		return editLocalFileOutput{}, err
++	}
++	// Re-resolve after approval in case the path changed while awaiting consent.
++	resolved, err = paths.Resolve(resolved)
+ 	if err != nil {
+ 		return editLocalFileOutput{}, err
+ 	}
++	if c.isProtected(resolved) {
++		return editLocalFileOutput{}, fmt.Errorf("access to protected directory is not allowed: %s", resolved)
++	}
+ 	info, err := os.Stat(resolved)
+ 	if err != nil {
+ 		return editLocalFileOutput{}, err
+@@ -542,17 +563,6 @@ func (c Command) editLocalFile(ctx context.Context, in editLocalFileInput) (edit
+ 	if in.ReplaceAll {
+ 		replacements = count
+ 	}
+-	summary := fmt.Sprintf("edit %s (%d replacement(s), %d -> %d bytes)", resolved, replacements, len(in.OldText), len(in.NewText))
+-	if err := c.approveFile(ctx, FileRequest{
+-		Tool:    "edit_local_file",
+-		Path:    resolved,
+-		Project: project,
+-		Summary: summary,
+-		Bytes:   len(in.NewText),
+-		Write:   true,
+-	}); err != nil {
+-		return editLocalFileOutput{}, err
+-	}
+ 	var updated string
+ 	if in.ReplaceAll {
+ 		updated = strings.ReplaceAll(text, in.OldText, in.NewText)
+@@ -608,9 +618,15 @@ func (c Command) listLocalDir(ctx context.Context, in listLocalDirInput) (listLo
+ 		for _, item := range items {
+ 			name := item.Name()
+ 			full := filepath.Join(dir, name)
++			isLink := item.Type()&(os.ModeSymlink|os.ModeIrregular) != 0
+ 			if c.isProtected(full) {
+ 				continue
+ 			}
++			if isLink {
++				if resolvedFull, err := paths.Resolve(full); err == nil && c.isProtected(resolvedFull) {
++					continue
++				}
++			}
+ 			if depth > 1 && !in.IncludeHidden && strings.HasPrefix(name, ".") {
+ 				continue
+ 			}
+@@ -636,7 +652,7 @@ func (c Command) listLocalDir(ctx context.Context, in listLocalDirInput) (listLo
+ 				}
+ 				entries = append(entries, entry)
+ 			}
+-			if isDir && depth < maxDepth && item.Type()&os.ModeSymlink == 0 {
++			if isDir && depth < maxDepth && !isLink {
+ 				if err := walk(full, depth+1); err != nil {
+ 					return err
+ 				}
+@@ -718,7 +734,9 @@ func (c Command) searchLocalFiles(ctx context.Context, in searchLocalFilesInput)
+ 			if c.isProtected(full) {
+ 				continue
+ 			}
+-			if item.Type()&os.ModeSymlink != 0 {
++			// Skip symlinks and Windows NTFS directory junctions (ModeIrregular)
++			// so search cannot cross into protected or external directories.
++			if item.Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+ 				continue
+ 			}
+ 			if item.IsDir() {

@@ -1,0 +1,6 @@
+run_id=compile-check
+start=2026-12-18T03:49:57,011244968+08:00
+node=v22.19.0
+go=go version go1.26.10 linux/amd64
+uname=Linux <host> 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+done=2026-12-18T03:51:08,602032943+08:00

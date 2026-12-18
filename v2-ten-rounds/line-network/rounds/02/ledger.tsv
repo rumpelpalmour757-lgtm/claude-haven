@@ -1,0 +1,2 @@
+轮次	版本组合	测试编号	执行环境	计划数	唯一场景数	实际执行数	通过数	失败数	执行错误数	跳过数	受阻数	未执行数	复跑次数	总墙钟时间	单项平均耗时	问题编号	证据相对路径	未覆盖项	下一轮首条命令
+02	W24/W25/W26/W32 managedproxy source	CALL-CHAIN	源码逐行阅读; gh api 只读 CI 日志	1	1	1	1	0	0	0	0	0	0	约 15 分钟	约 15 分钟	NET-001	cases/source-w25/core.go; cases/source-w25/store.go; cases/w25-protocol_core_test.go; cases/w25-test-proxy-core.mjs; evidence/ci-excerpts/*	未加入并发/乱序; 未验证 Windows socket 路径; 未完成状态断言反例库	sh run-matrix-batch.sh batch2 "w25 w24 w26"

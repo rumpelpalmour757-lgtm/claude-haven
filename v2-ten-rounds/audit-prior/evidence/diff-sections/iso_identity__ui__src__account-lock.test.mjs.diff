@@ -1,0 +1,162 @@
+diff --git a/ui/src/account-lock.test.mjs b/ui/src/account-lock.test.mjs
+deleted file mode 100644
+index 81ea797..0000000
+--- a/ui/src/account-lock.test.mjs
++++ /dev/null
+@@ -1,156 +0,0 @@
+-import assert from "node:assert/strict";
+-import test from "node:test";
+-import { coversWorkspace, createAccountController } from "./account-lock.mjs";
+-
+-const deferred = () => {
+-  let resolve, reject;
+-  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+-  return { promise, resolve, reject };
+-};
+-const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+-
+-// Runs the account status logic that AccountProvider uses, with a controlled
+-// mock API: every call waits until the test answers it.
+-const provider = () => {
+-  const calls = [];
+-  const views = [];
+-  let account = { unlocked: true };
+-  const setAccount = (next) => {
+-    account = typeof next === "function" ? next(account) : next;
+-    views.push(account?.unlocked ? "shown" : "covered");
+-  };
+-  const api = (path) => {
+-    const call = { path, ...deferred() };
+-    calls.push(call);
+-    return call.promise;
+-  };
+-  const ignore = () => {};
+-  const controller = createAccountController({
+-    api, setAccount, setError: ignore, setRecovery: ignore, setDeviceCheck: ignore,
+-    setDeviceNotice: ignore, setLogoutNotice: ignore, setMissedRecovery: ignore,
+-  });
+-  const act = (action) => {
+-    assert.ok(coversWorkspace(action));
+-    return controller.act(action);
+-  };
+-  const next = (path) => {
+-    const index = calls.findIndex((call) => call.path === path);
+-    assert.notEqual(index, -1, `no pending ${path}`);
+-    return calls.splice(index, 1)[0];
+-  };
+-  return { act, refresh: controller.refresh, next, views, get account() { return account; }, state: controller.state };
+-};
+-
+-for (const action of ["lock", "suspend"]) {
+-  test(`${action}: the workspace is covered before the request is sent`, async () => {
+-    const view = provider();
+-    const run = view.act(action);
+-    await settled();
+-    assert.equal(view.account.unlocked, false);
+-    view.next(`/account/${action}`).resolve({ unlocked: false });
+-    assert.deepEqual(await run, { unlocked: false });
+-    assert.deepEqual(view.views, ["covered", "covered"]);
+-  });
+-
+-  test(`${action}: an old status that returns during the request does not show the workspace`, async () => {
+-    const view = provider();
+-    const run = view.act(action);
+-    view.refresh().catch(() => {});
+-    await settled();
+-    view.next("/account").resolve({ unlocked: true });
+-    await settled();
+-    assert.equal(view.account.unlocked, false);
+-    view.next(`/account/${action}`).resolve({ unlocked: false });
+-    await run;
+-    assert.deepEqual(view.views, ["covered", "covered"]);
+-  });
+-
+-  test(`${action}: a status read started before the request is ignored when it returns later`, async () => {
+-    const view = provider();
+-    view.refresh().catch(() => {});
+-    const run = view.act(action);
+-    await settled();
+-    view.next(`/account/${action}`).resolve({ unlocked: false });
+-    await run;
+-    view.next("/account").resolve({ unlocked: true });
+-    await settled();
+-    assert.deepEqual(view.views, ["covered", "covered"]);
+-  });
+-
+-  test(`${action}: an old status, then a failed request while offline, keeps the workspace covered`, async () => {
+-    const view = provider();
+-    const run = view.act(action);
+-    view.refresh().catch(() => {});
+-    await settled();
+-    view.next("/account").resolve({ unlocked: true });
+-    await settled();
+-    view.next(`/account/${action}`).reject(new Error("保存失败"));
+-    await settled();
+-    view.next("/account").reject(new Error("offline"));
+-    await assert.rejects(run, /保存失败/);
+-    assert.equal(view.account.unlocked, false);
+-    assert.ok(!view.views.includes("shown"));
+-  });
+-
+-  test(`${action}: an old status that returns after the request failed is ignored; the later read decides`, async () => {
+-    const view = provider();
+-    const run = view.act(action);
+-    view.refresh().catch(() => {});
+-    await settled();
+-    view.next(`/account/${action}`).reject(new Error("网络中断"));
+-    await settled();
+-    const stale = view.next("/account");
+-    const reconcile = view.next("/account");
+-    stale.resolve({ unlocked: true });
+-    await settled();
+-    assert.equal(view.account.unlocked, false);
+-    reconcile.resolve({ unlocked: false });
+-    await assert.rejects(run, /网络中断/);
+-    assert.deepEqual(view.views, ["covered", "covered"]);
+-  });
+-
+-  test(`${action}: once back online the first fresh status read is applied`, async () => {
+-    for (const actual of [{ unlocked: false }, { unlocked: true }]) {
+-      const view = provider();
+-      const run = view.act(action);
+-      view.next(`/account/${action}`).reject(new Error("网络中断"));
+-      await settled();
+-      view.next("/account").reject(new Error("offline"));
+-      await assert.rejects(run, /网络中断/);
+-      assert.equal(view.account.unlocked, false);
+-      const poll = view.refresh();
+-      view.next("/account").resolve(actual);
+-      await poll;
+-      // The controller's answer decides; a lock that never took effect shows
+-      // the workspace again only once the controller says so.
+-      assert.equal(view.account.unlocked, actual.unlocked);
+-    }
+-  });
+-}
+-
+-test("repeated lock clicks: no status read shows the workspace until every request has ended", async () => {
+-  const view = provider();
+-  const first = view.act("lock");
+-  const second = view.act("suspend");
+-  view.refresh().catch(() => {});
+-  await settled();
+-  view.next("/account/lock").reject(new Error("保存失败"));
+-  await settled();
+-  // The first request's check runs while the second is still in flight.
+-  view.next("/account").resolve({ unlocked: true });
+-  view.next("/account").resolve({ unlocked: true });
+-  await assert.rejects(first, /保存失败/);
+-  assert.equal(view.account.unlocked, false);
+-  view.next("/account/suspend").resolve({ unlocked: false });
+-  await second;
+-  assert.ok(!view.views.includes("shown"));
+-  assert.equal(view.state.locks, 0);
+-});
+-
+-test("only lock, suspend and logout cover the workspace", () => {
+-  assert.ok(coversWorkspace("lock"));
+-  assert.ok(coversWorkspace("suspend"));
+-  // Logout covers too, so a reply begun before it cannot show the old account.
+-  assert.ok(coversWorkspace("logout"));
+-  for (const action of ["unlock", "recovery-reset", "recovery-generate", "create", "rename"]) assert.ok(!coversWorkspace(action));
+-});

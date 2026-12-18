@@ -1,0 +1,10 @@
+29:	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+30:	defer cancel()
+769:// despite a host-side error/validation failure, so it cannot keep running
+777:	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+778:	defer cancel()
+833:	// network link) before this open attempt: a failed re-open must not
+839:		// Query failure must not read as "not running": conservatively
+840:		// assume it may be running so a failed re-open never tears down
+992:		// active made open-failure compensation skip stopping the fresh
+1007:// host record would orphan the encrypted cookies and downloads in the

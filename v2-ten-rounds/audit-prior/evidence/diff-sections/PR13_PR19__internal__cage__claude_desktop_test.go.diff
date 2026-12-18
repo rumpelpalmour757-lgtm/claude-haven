@@ -1,0 +1,15 @@
+diff --git a/internal/cage/claude_desktop_test.go b/internal/cage/claude_desktop_test.go
+index affb217..6b3aa47 100644
+--- a/internal/cage/claude_desktop_test.go
++++ b/internal/cage/claude_desktop_test.go
+@@ -130,7 +130,9 @@ func TestAbsoluteDesktopOpenerUsesInstanceHandlers(t *testing.T) {
+ 				if err != nil || string(out) != "open\n"+url+"\n" {
+ 					t.Fatalf("instance handoff: %q %v", out, err)
+ 				}
+-			} else if err == nil || len(out) != 0 {
++			} else if err == nil || string(out) != "无法确认所属账户，请回到原桌面重试\n" {
++				// Another runtime directory cannot vouch for this instance:
++				// nothing opens and the link stays out of the message.
+ 				t.Fatalf("mismatched instance dispatched: %q %v", out, err)
+ 			}
+ 		}

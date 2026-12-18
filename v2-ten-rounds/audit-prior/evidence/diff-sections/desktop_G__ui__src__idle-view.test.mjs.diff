@@ -1,0 +1,17 @@
+diff --git a/ui/src/idle-view.test.mjs b/ui/src/idle-view.test.mjs
+index 8821ddc..ad8a217 100644
+--- a/ui/src/idle-view.test.mjs
++++ b/ui/src/idle-view.test.mjs
+@@ -76,6 +76,12 @@ test("late timers and a fresh session cannot inherit a previous idle interval",
+   assert.equal(sample(243001), false);
+   assert.equal(sample(244001), false);
+   assert.equal(sample(3), false);
++
++  // Clock regression directly while reduced must clear reduced state cleanly.
++  const regress = fixture();
++  for (let i = 0; i <= 120; i++) regress(i * 1000);
++  assert.equal(regress(120000), true);
++  assert.equal(regress(50000), false);
+ });
+ 
+ test("wake refresh, job and visible status stay responsive even with an old reduced flag", () => {

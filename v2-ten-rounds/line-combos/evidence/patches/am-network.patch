@@ -1,0 +1,205 @@
+From 7bbe10bc571fef2539b32fc22a303a8ae3adae64 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 16:04:29 +0000
+Subject: [PATCH] Remove an account's namespace whenever its exit ends
+
+The guest's link opener and desktops take an existing net-<id> namespace
+as the account having an exit of its own and keep its sign-ins and links
+there. Clearing a bound account's exit already removed the namespace, but
+deleting an account, undoing an unbound one, clearing a pending sign-in's
+exit, deleting a browser environment and clearing its exit only stopped
+the relay and left the namespace behind. Moving a sign-in or browser
+environment to another exit, or a bound account, left the old relay
+sending through the previous exit until something replaced it.
+
+Each of these paths now removes the namespace while the environment
+runs, through one helper that stops the relay and deletes the namespace
+under the networks' lock, so a relay being started for the same ID
+cannot slip in between. With the link gone, ensureAccountNetwork no
+longer returns early and its setup creates the namespace again when an
+exit is chosen later. Moving to another exit only stops the old relay.
+
+A removal the guest refuses keeps the exit, as for a bound account,
+rather than letting the guest and the controller disagree. Deleting an
+account, an unbound draft or a browser environment is refused too, with
+a message to reconnect or stop the environment: a stopped environment
+has no namespaces and needs no guest, so deletion is never stuck for
+good. Undoing a draft with an exit now checks, as deletion does, that no
+process still runs in its namespace. A browser environment's namespace
+is only removed when the environment is listed, since accounts share the
+guest's net-<id> names.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ internal/workbench/account_network.go       | 51 +++++++++++++++++++--
+ internal/workbench/browser_profiles_http.go | 26 +++++++++++
+ internal/workbench/claude_accounts_http.go  | 21 +++++++++
+ 3 files changed, 95 insertions(+), 3 deletions(-)
+
+diff --git a/internal/workbench/account_network.go b/internal/workbench/account_network.go
+index 687126ed58dc6c32bc1340a66fd9c3a837b0edfd..7fddfad01a47e0facbf8002c369b860d7140b3f0 100644
+--- a/internal/workbench/account_network.go
++++ b/internal/workbench/account_network.go
+@@ -590,6 +590,23 @@ func (s *Server) setLoginDraftNode(id, node string) error {
+ 	if s.claudeLoginActive(id) {
+ 		return errors.New("已有授权正在进行，请先完成或取消")
+ 	}
++	if list.PendingProxyNode != "" {
++		if node == "" && s.accountDesktopsSupported() && s.vmRunning() {
++			// As for a bound account: back on the shared network, the
++			// sign-in's namespace would keep its links on the old exit.
++			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
++			defer cancel()
++			if err := s.checkAccountNetworkIdle(ctx, id, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
++				return err
++			}
++			if err := s.dropAccountNetwork(ctx, id); err != nil {
++				return errors.New("无法移除该账号的专属网络，暂未更改出口")
++			}
++		}
++		// Nothing more leaves through the previous exit. The next sign-in
++		// step starts a relay on the new one.
++		s.stopAccountNetworkLink(id)
++	}
+ 	list.PendingProxyNode = node
+ 	return s.saveClaudeAccounts(list)
+ }
+@@ -651,14 +668,17 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput)
+ 				// account still having its own exit and keeps sending its
+ 				// sign-in there. Without a node the account is back on the
+ 				// shared network, so the old relay and namespace must go.
+-				s.stopAccountNetworkLink(a.ID)
+-				ns := "net-" + a.ID
+-				if _, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi"); err != nil {
++				if err := s.dropAccountNetwork(ctx, a.ID); err != nil {
+ 					return errors.New("无法移除该账号的专属网络，暂未更改出口")
+ 				}
+ 			}
+ 		}
+ 	}
++	if a.ProxyNodeID != "" && node != a.ProxyNodeID {
++		// Nothing more leaves through the previous exit. The namespace stays
++		// for the new one, whose relay starts when the account next needs it.
++		s.stopAccountNetworkLink(a.ID)
++	}
+ 	a.ProxyNodeID = node
+ 	a.DesktopDedicatedNetwork = false
+ 	return nil
+@@ -714,6 +734,31 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
+ 	return nil
+ }
+ 
++// dropAccountNetwork stops the relay of id and removes its namespace from
++// the guest. The guest's link opener and desktops take an existing net-<id>
++// as an exit of the account's own, so one left behind keeps its sign-ins
++// and links on an exit it no longer has. ensureAccountNetwork sets the
++// namespace up again when an exit is chosen later: with the link gone it
++// no longer returns early. The networks' lock is held throughout, so a
++// relay being started for id cannot slip in between.
++func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
++	if !validClaudeID(id) {
++		return errUnsupportedAccountNetwork
++	}
++	m := &s.accountNetworks
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	if link := m.links[id]; link != nil {
++		delete(m.links, id)
++		if link.cancel != nil {
++			link.cancel()
++		}
++	}
++	ns := "net-" + id
++	_, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
++	return err
++}
++
+ func (s *Server) stopAccountNetworkLink(id string) {
+ 	m := &s.accountNetworks
+ 	m.mu.Lock()
+diff --git a/internal/workbench/browser_profiles_http.go b/internal/workbench/browser_profiles_http.go
+index 55eaa09da1bb39ef1b90d3f3930344c625ba2d64..c90ac80965dc8377b9d1440e82f37b4aa4cb3527 100644
+--- a/internal/workbench/browser_profiles_http.go
++++ b/internal/workbench/browser_profiles_http.go
+@@ -298,6 +298,21 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		requestError(w, err)
+ 		return
+ 	}
++	if p.ProxyNodeID != "" && in.ProxyNodeID != p.ProxyNodeID {
++		if in.ProxyNodeID == "" && s.accountDesktopsSupported() && s.vmRunning() {
++			// The guest takes an existing namespace as an exit of the
++			// environment's own; back on the shared network it must go.
++			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
++			defer cancel()
++			if err := s.dropAccountNetwork(ctx, id); err != nil {
++				http.Error(w, "无法移除该浏览器环境的专属网络，暂未更改出口", http.StatusConflict)
++				return
++			}
++		}
++		// Nothing more leaves through the previous exit; the next open
++		// starts a relay on the new one.
++		s.stopAccountNetworkLink(id)
++	}
+ 
+ 	p.Name = name
+ 	p.Group = group
+@@ -612,6 +627,17 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "未找到指定的浏览器环境", http.StatusNotFound)
+ 		return
+ 	}
++	// Only a listed environment's namespace goes: accounts' namespaces share
++	// the guest's net-<id> names. A stopped environment has none, so
++	// deletion is never stuck on an unreachable guest.
++	if s.accountDesktopsSupported() && s.vmRunning() {
++		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
++		defer cancel()
++		if err := s.dropAccountNetwork(ctx, id); err != nil {
++			http.Error(w, "无法移除该浏览器环境的专属网络，请重新连接环境或先停止环境，再删除", http.StatusConflict)
++			return
++		}
++	}
+ 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
+ 	if err := s.saveBrowserProfiles(store); err != nil {
+ 		requestError(w, err)
+diff --git a/internal/workbench/claude_accounts_http.go b/internal/workbench/claude_accounts_http.go
+index f84337e72c04dad987caea45dcabafe484110327..923efd94f327404cdb3cf38bc86d1cb8bcf1deec 100644
+--- a/internal/workbench/claude_accounts_http.go
++++ b/internal/workbench/claude_accounts_http.go
+@@ -222,6 +222,18 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
+ 			}
+ 			return list, errors.New("请先关闭该账号的 Desktop，再撤销添加")
+ 		}
++		netCtx, cancelNet := context.WithTimeout(context.Background(), 5*time.Second)
++		defer cancelNet()
++		if a.ProxyNodeID != "" {
++			if err := s.checkAccountNetworkIdle(netCtx, id, "无法确认账号进程状态，暂未撤销添加", "该账号仍有后台进程，请结束后再撤销添加"); err != nil {
++				return list, err
++			}
++		}
++		// The guest takes an existing namespace as an exit of the account's
++		// own; none may outlive the account. A stopped environment has none.
++		if err := s.dropAccountNetwork(netCtx, id); err != nil {
++			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再撤销添加")
++		}
+ 	}
+ 	if a.DesktopInstanceID != "" {
+ 		delete(list.DesktopLabels, a.DesktopInstanceID)
+@@ -339,6 +351,15 @@ func (s *Server) deleteClaudeAccount(ctx context.Context, id string) (claudeAcco
+ 				return list, err
+ 			}
+ 		}
++		// The guest takes an existing namespace as an exit of the account's
++		// own; none may outlive the account, including one an earlier exit
++		// change left behind. Deletion is never stuck on it: a stopped
++		// environment has no namespaces and needs no guest.
++		dropCtx, cancelDrop := context.WithTimeout(ctx, 5*time.Second)
++		defer cancelDrop()
++		if err := s.dropAccountNetwork(dropCtx, a.ID); err != nil {
++			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再删除账号")
++		}
+ 	}
+ 	removed := *a
+ 	if list.RestoredDefault != nil && list.RestoredDefault.AccountID == id {
+-- 
+2.43.0
+

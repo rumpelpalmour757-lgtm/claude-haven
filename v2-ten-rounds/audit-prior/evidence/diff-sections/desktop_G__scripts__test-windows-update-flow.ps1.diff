@@ -1,0 +1,12 @@
+diff --git a/scripts/test-windows-update-flow.ps1 b/scripts/test-windows-update-flow.ps1
+index f260520..a7c8621 100644
+--- a/scripts/test-windows-update-flow.ps1
++++ b/scripts/test-windows-update-flow.ps1
+@@ -273,6 +273,7 @@ try {
+                 if ($owned) {
+                     try {
+                         if ($owned.MainModule.FileName -eq (Join-Path $target 'NativeCage.exe') -and !$owned.WaitForExit(10000)) { $owned.Kill(); $owned.WaitForExit() }
++                    } catch [InvalidOperationException], [System.ComponentModel.Win32Exception] {
+                     } finally { $owned.Dispose() }
+                 }
+             }

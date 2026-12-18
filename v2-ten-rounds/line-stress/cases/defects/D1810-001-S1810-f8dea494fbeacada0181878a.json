@@ -1,0 +1,157 @@
+{
+  "case": {
+    "seed": 2028121900,
+    "index": 1000087,
+    "shape": "stale-write",
+    "fault_point": "reopen-window",
+    "event_order": "interleave",
+    "initial_state": "recovered",
+    "input": {
+      "value": 1737935504,
+      "text": "s01000087",
+      "payload": [
+        167,
+        13,
+        222,
+        208,
+        111,
+        210,
+        114,
+        154,
+        62,
+        60,
+        78,
+        82,
+        246,
+        105
+      ],
+      "boundary": false
+    },
+    "job_count": 3,
+    "queue_limit": 8,
+    "batch_size": 7,
+    "tick_count": 13,
+    "tick_delta_us": 315,
+    "clock_kind": "monotonic-ns-controlled-pause",
+    "dependencies": {
+      "python": "3.12.10",
+      "platform": "win32",
+      "seed_prefix": 2026121810
+    },
+    "id": "S1810-f8dea494fbeacada0181878a",
+    "dedup_hash": "f8dea494fbeacada0181878a"
+  },
+  "events": [
+    {
+      "e": 1,
+      "a": "precondition",
+      "t": 0,
+      "state": "recovered"
+    },
+    {
+      "e": 2,
+      "a": "state:idle",
+      "t": 0,
+      "from": "recovered"
+    },
+    {
+      "e": 3,
+      "a": "new-submit",
+      "t": 0,
+      "n": "S1810-f8dea494fbeacada0181878a-j0"
+    },
+    {
+      "e": 4,
+      "a": "state:queued",
+      "t": 0,
+      "n": "S1810-f8dea494fbeacada0181878a-j0",
+      "from": "idle"
+    },
+    {
+      "e": 5,
+      "a": "state:running",
+      "t": 0,
+      "from": "queued"
+    },
+    {
+      "e": 6,
+      "a": "state:applying",
+      "t": 0,
+      "from": "running"
+    },
+    {
+      "e": 7,
+      "a": "state:paused",
+      "t": 0,
+      "from": "applying"
+    },
+    {
+      "e": 8,
+      "a": "stale-arrival",
+      "t": 0,
+      "n": "stale-old"
+    },
+    {
+      "e": 9,
+      "a": "state:running",
+      "t": 0,
+      "from": "paused"
+    },
+    {
+      "e": 10,
+      "a": "state:closing",
+      "t": 0,
+      "from": "running"
+    },
+    {
+      "e": 11,
+      "a": "state:closed",
+      "t": 0,
+      "from": "closing"
+    },
+    {
+      "e": 12,
+      "a": "state:reopening",
+      "t": 0,
+      "from": "closed"
+    },
+    {
+      "e": 13,
+      "a": "state:idle",
+      "t": 0,
+      "from": "reopening"
+    },
+    {
+      "e": 14,
+      "a": "state:running",
+      "t": 0,
+      "from": "idle"
+    },
+    {
+      "e": 15,
+      "a": "drain-completed",
+      "t": 0,
+      "n": "S1810-f8dea494fbeacada0181878a-j0"
+    },
+    {
+      "e": 16,
+      "a": "state:idle",
+      "t": 0,
+      "from": "running"
+    }
+  ],
+  "result": {
+    "outcomes": {
+      "stale_write": 1,
+      "completed": 1,
+      "recovered": 1
+    },
+    "failures": [],
+    "peak_queue": 1,
+    "completed": 1,
+    "temp_files": 0,
+    "elapsed_ms": 0.0,
+    "event_count": 16,
+    "final_state": "idle"
+  }
+}

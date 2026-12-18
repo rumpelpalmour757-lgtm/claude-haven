@@ -1,0 +1,291 @@
+{
+  "case": {
+    "seed": 2028121870,
+    "index": 1000057,
+    "shape": "stale-write",
+    "fault_point": "pause-before-apply",
+    "event_order": "lifo",
+    "initial_state": "closing",
+    "input": {
+      "value": -940314064,
+      "text": "s01000057",
+      "payload": [
+        76,
+        15,
+        252,
+        163,
+        143,
+        85,
+        157,
+        164,
+        139,
+        104,
+        63,
+        6
+      ],
+      "boundary": false
+    },
+    "job_count": 1,
+    "queue_limit": 2,
+    "batch_size": 8,
+    "tick_count": 27,
+    "tick_delta_us": 750,
+    "clock_kind": "monotonic-ns-controlled-pause",
+    "dependencies": {
+      "python": "3.12.10",
+      "platform": "win32",
+      "seed_prefix": 2026121810
+    },
+    "id": "S1810-bfdaff5baca030edad305beb",
+    "dedup_hash": "bfdaff5baca030edad305beb"
+  },
+  "events": [
+    {
+      "e": 1,
+      "a": "precondition",
+      "t": 0,
+      "state": "closing"
+    },
+    {
+      "e": 2,
+      "a": "new-submit",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 3,
+      "a": "illegal-intercept",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0",
+      "from": "closing",
+      "to": "queued"
+    },
+    {
+      "e": 4,
+      "a": "illegal-intercept",
+      "t": 0,
+      "from": "closing",
+      "to": "running"
+    },
+    {
+      "e": 5,
+      "a": "illegal-intercept",
+      "t": 0,
+      "from": "closing",
+      "to": "paused"
+    },
+    {
+      "e": 6,
+      "a": "stale-arrival",
+      "t": 0,
+      "n": "stale-old"
+    },
+    {
+      "e": 7,
+      "a": "state:running",
+      "t": 0,
+      "from": "closing"
+    },
+    {
+      "e": 8,
+      "a": "state:paused",
+      "t": 0,
+      "from": "running"
+    },
+    {
+      "e": 9,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 10,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 11,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 12,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 13,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 14,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 15,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 16,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 17,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 18,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 19,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 20,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 21,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 22,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 23,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 24,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 25,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 26,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 27,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 28,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 29,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 30,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 31,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 32,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 33,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 34,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 35,
+      "a": "paused-gate",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 36,
+      "a": "drain-completed",
+      "t": 0,
+      "n": "S1810-bfdaff5baca030edad305beb-j0"
+    },
+    {
+      "e": 37,
+      "a": "state:running",
+      "t": 0,
+      "from": "paused"
+    },
+    {
+      "e": 38,
+      "a": "state:idle",
+      "t": 0,
+      "from": "running"
+    }
+  ],
+  "result": {
+    "outcomes": {
+      "intercepted": 3,
+      "stale_write": 1,
+      "completed": 1,
+      "recovered": 1
+    },
+    "failures": [],
+    "peak_queue": 1,
+    "completed": 1,
+    "temp_files": 0,
+    "elapsed_ms": 0.0,
+    "event_count": 38,
+    "final_state": "idle"
+  }
+}

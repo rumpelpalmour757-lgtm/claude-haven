@@ -1,0 +1,74 @@
+{
+  "levels": {
+    "1": {
+      "cases": 50,
+      "errors": 0,
+      "wall_s": 0.0,
+      "latency": {
+        "n": 50,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0.0,
+        "mean": 0.0
+      },
+      "peak_threads": 2,
+      "throughput_per_s": 0
+    },
+    "2": {
+      "cases": 50,
+      "errors": 0,
+      "wall_s": 0.0,
+      "latency": {
+        "n": 50,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0.0,
+        "mean": 0.0
+      },
+      "peak_threads": 3,
+      "throughput_per_s": 0
+    },
+    "4": {
+      "cases": 50,
+      "errors": 0,
+      "wall_s": 0.0,
+      "latency": {
+        "n": 50,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0.0,
+        "mean": 0.0
+      },
+      "peak_threads": 5,
+      "throughput_per_s": 0
+    },
+    "8": {
+      "cases": 50,
+      "errors": 0,
+      "wall_s": 0.0,
+      "latency": {
+        "n": 50,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0.0,
+        "mean": 0.0
+      },
+      "peak_threads": 9,
+      "throughput_per_s": 0
+    }
+  },
+  "queue_edges": {
+    "1": {
+      "limit": 1,
+      "blocked_events": 67
+    },
+    "4": {
+      "limit": 4,
+      "blocked_events": 64
+    },
+    "8": {
+      "limit": 8,
+      "blocked_events": 63
+    }
+  }
+}

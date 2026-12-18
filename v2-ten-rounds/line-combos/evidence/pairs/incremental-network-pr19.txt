@@ -1,0 +1,50 @@
+pair=network-pr19
+base=b516291f98568bb664dceef5e000d6a6deaa6501
+application_order=network,pr19
+method=git apply --3way parent-relative patch
+patch=<home>/v2-ten-rounds/line-combos/evidence/patches/network.patch sha256=d0032a49e38c0d0db9d2ee52ef6249ff8e64d4aa8766c99002159983cd82f7a9
+--- git apply --3way --check network ---
+Applied patch to 'internal/workbench/account_network.go' with conflicts.
+Applied patch to 'internal/workbench/browser_profiles_http.go' cleanly.
+Applied patch to 'internal/workbench/claude_accounts_http.go' cleanly.
+check_exit=0
+--- git apply --3way network ---
+Applied patch to 'internal/workbench/account_network.go' with conflicts.
+Applied patch to 'internal/workbench/browser_profiles_http.go' cleanly.
+Applied patch to 'internal/workbench/claude_accounts_http.go' cleanly.
+U internal/workbench/account_network.go
+apply_exit=1
+patch=<home>/v2-ten-rounds/line-combos/evidence/patches/pr19.patch sha256=cdabea4b94f0fd367e3bd11f447d964aa670be6c53dd0ac0f4605f08aeb783e7
+--- git apply --3way --check pr19 ---
+error: ui/src/account-lock.mjs: does not exist in index
+error: ui/src/account-lock.test.mjs: does not exist in index
+Applied patch to 'ui/src/account.jsx' with conflicts.
+check_exit=1
+--- git apply --3way pr19 ---
+error: ui/src/account-lock.mjs: does not exist in index
+error: ui/src/account-lock.test.mjs: does not exist in index
+Applied patch to 'ui/src/account.jsx' with conflicts.
+apply_exit=1
+--- conflicts/unmerged ---
+internal/workbench/account_network.go
+--- status ---
+UU internal/workbench/account_network.go
+M  internal/workbench/browser_profiles_http.go
+M  internal/workbench/claude_accounts_http.go
+stub_sha256=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf
+--- compile-only ./internal/workbench ---
+compile_exit=1
+# github.com/Lee-xeo/Claude-Cage/internal/workbench [github.com/Lee-xeo/Claude-Cage/internal/workbench.test]
+internal/workbench/account_network.go:663:1: syntax error: unexpected <<, expected }
+internal/workbench/account_network.go:664:1: syntax error: unexpected ==, expected }
+internal/workbench/account_network.go:674:1: syntax error: unexpected >>, expected }
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench [build failed]
+FAIL
+--- targeted go tests ---
+test_exit=1
+# github.com/Lee-xeo/Claude-Cage/internal/workbench [github.com/Lee-xeo/Claude-Cage/internal/workbench.test]
+internal/workbench/account_network.go:663:1: syntax error: unexpected <<, expected }
+internal/workbench/account_network.go:664:1: syntax error: unexpected ==, expected }
+internal/workbench/account_network.go:674:1: syntax error: unexpected >>, expected }
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench [build failed]
+FAIL

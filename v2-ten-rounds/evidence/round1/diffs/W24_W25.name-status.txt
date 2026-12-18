@@ -1,0 +1,3 @@
+M	internal/cage/browser-profiles.mjs
+M	internal/cage/browser-profiles.test.mjs
+diff_exit=0

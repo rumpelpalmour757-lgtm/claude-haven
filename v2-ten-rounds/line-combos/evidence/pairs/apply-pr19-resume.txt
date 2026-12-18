@@ -1,0 +1,1370 @@
+pair=pr19-resume
+base=b516291f98568bb664dceef5e000d6a6deaa6501
+application_order=pr19,resume
+head_before=b516291f98568bb664dceef5e000d6a6deaa6501
+patch=<home>/v2-ten-rounds/line-combos/evidence/patches/full-pr19.patch sha256=5cc963f83ca18abc9502649a8806ed6428c93cfb79f7263f65267f32021e4ff3
+--- git apply --check pr19 ---
+check_exit=0
+--- git apply pr19 ---
+apply_exit=0
+patch=<home>/v2-ten-rounds/line-combos/evidence/patches/full-resume.patch sha256=b235697e4b1acc1dc853c09f992a22dc4e2d45f879ba65f234148d348849bbf7
+--- git apply --check resume ---
+error: .github/workflows/idle-vm.yml: already exists in working directory
+error: .github/workflows/private-windows.yml: already exists in working directory
+error: patch failed: .github/workflows/windows-build.yml:21
+error: .github/workflows/windows-build.yml: patch does not apply
+error: patch failed: README.md:1
+error: README.md: patch does not apply
+error: patch failed: VERSION:1
+error: VERSION: patch does not apply
+error: cmd/accountcheck/main.go: already exists in working directory
+error: cmd/accountcheck/main_test.go: already exists in working directory
+error: patch failed: cmd/cage-mobile-link/workbench_test.go:66
+error: cmd/cage-mobile-link/workbench_test.go: patch does not apply
+error: patch failed: cmd/cage/install_cli_windows.go:24
+error: cmd/cage/install_cli_windows.go: patch does not apply
+error: patch failed: cmd/cage/main.go:35
+error: cmd/cage/main.go: patch does not apply
+error: patch failed: cmd/cage/main_test.go:111
+error: cmd/cage/main_test.go: patch does not apply
+error: patch failed: desktop/AccountDevice.swift:23
+error: desktop/AccountDevice.swift: patch does not apply
+error: patch failed: desktop/Cage.swift:118
+error: desktop/Cage.swift: patch does not apply
+error: patch failed: desktop/InterfaceLanguage.swift:1
+error: desktop/InterfaceLanguage.swift: patch does not apply
+error: patch failed: desktop/linux/cage-desktop.c:39
+error: desktop/linux/cage-desktop.c: patch does not apply
+error: patch failed: desktop/native-actions.json:2
+error: desktop/native-actions.json: patch does not apply
+error: desktop/windows.tests/AccountEnvironmentTests.cs: already exists in working directory
+error: patch failed: desktop/windows.tests/Cage.Windows.Tests.csproj:13
+error: desktop/windows.tests/Cage.Windows.Tests.csproj: patch does not apply
+error: desktop/windows.tests/ClipboardPrivacyTests.cs: already exists in working directory
+error: patch failed: desktop/windows.tests/Program.cs:30
+error: desktop/windows.tests/Program.cs: patch does not apply
+error: desktop/windows/AccountEnvironmentDialog.cs: already exists in working directory
+error: desktop/windows/AccountEnvironments.cs: already exists in working directory
+error: patch failed: desktop/windows/AppUpdater.cs:109
+error: desktop/windows/AppUpdater.cs: patch does not apply
+error: patch failed: desktop/windows/Authenticode.cs:72
+error: desktop/windows/Authenticode.cs: patch does not apply
+error: patch failed: desktop/windows/Backend.cs:147
+error: desktop/windows/Backend.cs: patch does not apply
+error: patch failed: desktop/windows/Cage.Windows.csproj:13
+error: desktop/windows/Cage.Windows.csproj: patch does not apply
+error: patch failed: desktop/windows/CliUpdatePipe.cs:31
+error: desktop/windows/CliUpdatePipe.cs: patch does not apply
+error: desktop/windows/ClipboardPrivacy.cs: already exists in working directory
+error: patch failed: desktop/windows/InterfaceLanguage.cs:20
+error: desktop/windows/InterfaceLanguage.cs: patch does not apply
+error: patch failed: desktop/windows/MainWindow.cs:23
+error: desktop/windows/MainWindow.cs: patch does not apply
+error: patch failed: desktop/windows/Program.cs:44
+error: desktop/windows/Program.cs: patch does not apply
+error: patch failed: desktop/windows/SharedClipboard.cs:16
+error: desktop/windows/SharedClipboard.cs: patch does not apply
+error: patch failed: desktop/windows/UpdateInstaller.cs:106
+error: desktop/windows/UpdateInstaller.cs: patch does not apply
+error: patch failed: desktop/windows/UpdatePolicy.cs:8
+error: desktop/windows/UpdatePolicy.cs: patch does not apply
+error: patch failed: desktop/windows/UpdateRecovery.cs:73
+error: desktop/windows/UpdateRecovery.cs: patch does not apply
+error: desktop/windows/WindowsPrivateClipboard.cs: already exists in working directory
+error: internal/appupdate/catalog/nativecage_test.go: already exists in working directory
+error: patch failed: internal/cage/browser-agent.mjs:2
+error: internal/cage/browser-agent.mjs: patch does not apply
+error: patch failed: internal/cage/browser-login.mjs:174
+error: internal/cage/browser-login.mjs: patch does not apply
+error: patch failed: internal/cage/browser-login.test.mjs:1
+error: internal/cage/browser-login.test.mjs: patch does not apply
+error: patch failed: internal/cage/claude-account.py:108
+error: internal/cage/claude-account.py: patch does not apply
+error: patch failed: internal/cage/claude-account.test.py:721
+error: internal/cage/claude-account.test.py: patch does not apply
+error: patch failed: internal/cage/claude-desktop-open.sh:1
+error: internal/cage/claude-desktop-open.sh: patch does not apply
+error: patch failed: internal/cage/claude-desktop-session.sh:142
+error: internal/cage/claude-desktop-session.sh: patch does not apply
+error: patch failed: internal/cage/claude_desktop.go:109
+error: internal/cage/claude_desktop.go: patch does not apply
+error: patch failed: internal/cage/desktop-downloads.py:24
+error: internal/cage/desktop-downloads.py: patch does not apply
+error: patch failed: internal/cage/desktop-downloads.test.py:188
+error: internal/cage/desktop-downloads.test.py: patch does not apply
+error: patch failed: internal/cage/desktop-files.py:13
+error: internal/cage/desktop-files.py: patch does not apply
+error: patch failed: internal/cage/desktop-files.test.py:12
+error: internal/cage/desktop-files.test.py: patch does not apply
+error: patch failed: internal/cage/environment.go:29
+error: internal/cage/environment.go: patch does not apply
+error: patch failed: internal/cage/guest-open.sh:31
+error: internal/cage/guest-open.sh: patch does not apply
+error: internal/cage/guest-opener.test.mjs: already exists in working directory
+error: patch failed: internal/cage/guest-services.sh:17
+error: internal/cage/guest-services.sh: patch does not apply
+error: patch failed: internal/cage/guest.go:203
+error: internal/cage/guest.go: patch does not apply
+error: internal/cage/guest_privilege_test.go: already exists in working directory
+error: patch failed: internal/cage/phone-desktop/control.py:66
+error: internal/cage/phone-desktop/control.py: patch does not apply
+error: patch failed: internal/cage/save-download.py:1
+error: internal/cage/save-download.py: patch does not apply
+error: patch failed: internal/cage/save-download.test.py:3
+error: internal/cage/save-download.test.py: patch does not apply
+error: internal/cage/save_download_policy_test.go: already exists in working directory
+error: patch failed: internal/diagnostics/export.go:4
+error: internal/diagnostics/export.go: patch does not apply
+error: patch failed: internal/diagnostics/guest.go:14
+error: internal/diagnostics/guest.go: patch does not apply
+error: patch failed: internal/diagnostics/redact.go:18
+error: internal/diagnostics/redact.go: patch does not apply
+error: internal/diagnostics/redact_ext_test.go: already exists in working directory
+error: patch failed: internal/diagnostics/safety.go:36
+error: internal/diagnostics/safety.go: patch does not apply
+error: patch failed: internal/guestprofile/linux.go:117
+error: internal/guestprofile/linux.go: patch does not apply
+error: patch failed: internal/remotehost/connector.go:321
+error: internal/remotehost/connector.go: patch does not apply
+error: patch failed: internal/remotehost/local_session.go:13
+error: internal/remotehost/local_session.go: patch does not apply
+error: patch failed: internal/remotehost/local_session_test.go:16
+error: internal/remotehost/local_session_test.go: patch does not apply
+error: internal/remotehost/session_rotation_test.go: already exists in working directory
+error: patch failed: internal/uilocale/locale_test.go:26
+error: internal/uilocale/locale_test.go: patch does not apply
+error: patch failed: internal/workbench/account-network.sh:40
+error: internal/workbench/account-network.sh: patch does not apply
+error: patch failed: internal/workbench/account-relay.py:55
+error: internal/workbench/account-relay.py: patch does not apply
+error: patch failed: internal/workbench/account.go:40
+error: internal/workbench/account.go: patch does not apply
+error: internal/workbench/account_ab_qa_test.go: already exists in working directory
+error: patch failed: internal/workbench/account_browser.go:31
+error: internal/workbench/account_browser.go: patch does not apply
+error: patch failed: internal/workbench/account_browser_test.go:10
+error: internal/workbench/account_browser_test.go: patch does not apply
+error: patch failed: internal/workbench/account_desktops.go:71
+error: internal/workbench/account_desktops.go: patch does not apply
+error: patch failed: internal/workbench/account_desktops_test.go:17
+error: internal/workbench/account_desktops_test.go: patch does not apply
+error: patch failed: internal/workbench/account_device.go:1
+error: internal/workbench/account_device.go: patch does not apply
+error: patch failed: internal/workbench/account_device_test.go:9
+error: internal/workbench/account_device_test.go: patch does not apply
+error: internal/workbench/account_environment.go: already exists in working directory
+error: internal/workbench/account_environment_isolation_ext_test.go: already exists in working directory
+error: internal/workbench/account_environment_test.go: already exists in working directory
+error: internal/workbench/account_key_safety_test.go: already exists in working directory
+error: internal/workbench/account_keyring_test.go: already exists in working directory
+error: internal/workbench/account_lock_exhaustive_test.go: already exists in working directory
+error: internal/workbench/account_migration.go: already exists in working directory
+error: internal/workbench/account_properties_test.go: already exists in working directory
+error: patch failed: internal/workbench/account_recovery.go:4
+error: internal/workbench/account_recovery.go: patch does not apply
+error: patch failed: internal/workbench/account_recovery_test.go:20
+error: internal/workbench/account_recovery_test.go: patch does not apply
+error: patch failed: internal/workbench/account_relay_test.py:1
+error: internal/workbench/account_relay_test.py: patch does not apply
+error: patch failed: internal/workbench/account_store.go:7
+error: internal/workbench/account_store.go: patch does not apply
+error: patch failed: internal/workbench/account_test.go:103
+error: internal/workbench/account_test.go: patch does not apply
+error: patch failed: internal/workbench/agent.go:169
+error: internal/workbench/agent.go: patch does not apply
+error: patch failed: internal/workbench/agent_native.go:1
+error: internal/workbench/agent_native.go: patch does not apply
+error: patch failed: internal/workbench/agent_parity_test.go:335
+error: internal/workbench/agent_parity_test.go: patch does not apply
+error: patch failed: internal/workbench/agent_test.go:34
+error: internal/workbench/agent_test.go: patch does not apply
+error: patch failed: internal/workbench/agent_transport_test.go:72
+error: internal/workbench/agent_transport_test.go: patch does not apply
+error: patch failed: internal/workbench/browser_file_desktop.go:42
+error: internal/workbench/browser_file_desktop.go: patch does not apply
+error: internal/workbench/browser_file_origin_unix.go: already exists in working directory
+error: internal/workbench/browser_file_origin_windows.go: already exists in working directory
+error: internal/workbench/browser_file_origin_windows_test.go: already exists in working directory
+error: patch failed: internal/workbench/browser_files.go:12
+error: internal/workbench/browser_files.go: patch does not apply
+error: patch failed: internal/workbench/browser_files_test.go:183
+error: internal/workbench/browser_files_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_account_identity.go:75
+error: internal/workbench/claude_account_identity.go: patch does not apply
+error: patch failed: internal/workbench/claude_account_names_test.go:58
+error: internal/workbench/claude_account_names_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts.go:77
+error: internal/workbench/claude_accounts.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_discovery.go:5
+error: internal/workbench/claude_accounts_discovery.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_discovery_test.go:15
+error: internal/workbench/claude_accounts_discovery_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_http.go:43
+error: internal/workbench/claude_accounts_http.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_notices_test.go:16
+error: internal/workbench/claude_accounts_notices_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_test.go:1
+error: internal/workbench/claude_accounts_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_usage_test.go:6
+error: internal/workbench/claude_accounts_usage_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_desktop.go:134
+error: internal/workbench/claude_desktop.go: patch does not apply
+error: patch failed: internal/workbench/claude_desktop_test.go:74
+error: internal/workbench/claude_desktop_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_scheduling_test.go:3
+error: internal/workbench/claude_scheduling_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_switch.go:90
+error: internal/workbench/claude_switch.go: patch does not apply
+error: patch failed: internal/workbench/claude_switch_e2e_test.go:85
+error: internal/workbench/claude_switch_e2e_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_switch_test.go:72
+error: internal/workbench/claude_switch_test.go: patch does not apply
+error: patch failed: internal/workbench/cli_channel.go:767
+error: internal/workbench/cli_channel.go: patch does not apply
+error: patch failed: internal/workbench/code_terminal_login.go:104
+error: internal/workbench/code_terminal_login.go: patch does not apply
+error: patch failed: internal/workbench/code_terminal_login_test.go:5
+error: internal/workbench/code_terminal_login_test.go: patch does not apply
+error: patch failed: internal/workbench/control_lifecycle_test.go:153
+error: internal/workbench/control_lifecycle_test.go: patch does not apply
+error: patch failed: internal/workbench/control_port.go:48
+error: internal/workbench/control_port.go: patch does not apply
+error: patch failed: internal/workbench/control_port_test.go:81
+error: internal/workbench/control_port_test.go: patch does not apply
+error: patch failed: internal/workbench/control_recovery_test.go:314
+error: internal/workbench/control_recovery_test.go: patch does not apply
+error: patch failed: internal/workbench/control_shutdown_test.go:99
+error: internal/workbench/control_shutdown_test.go: patch does not apply
+error: internal/workbench/controller_peer.go: already exists in working directory
+error: internal/workbench/controller_peer_other.go: already exists in working directory
+error: internal/workbench/controller_peer_test.go: already exists in working directory
+error: internal/workbench/controller_peer_windows.go: already exists in working directory
+error: patch failed: internal/workbench/desktop.go:85
+error: internal/workbench/desktop.go: patch does not apply
+error: patch failed: internal/workbench/desktop_apps.go:530
+error: internal/workbench/desktop_apps.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open.go:9
+error: internal/workbench/desktop_file_open.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open_test.go:1
+error: internal/workbench/desktop_file_open_test.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open_unix.go:2
+error: internal/workbench/desktop_file_open_unix.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open_windows.go:3
+error: internal/workbench/desktop_file_open_windows.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_reveal_unix.go:23
+error: internal/workbench/desktop_file_reveal_unix.go: patch does not apply
+error: patch failed: internal/workbench/desktop_local.go:471
+error: internal/workbench/desktop_local.go: patch does not apply
+error: patch failed: internal/workbench/desktop_registry.go:67
+error: internal/workbench/desktop_registry.go: patch does not apply
+error: patch failed: internal/workbench/desktop_update_test.go:212
+error: internal/workbench/desktop_update_test.go: patch does not apply
+error: patch failed: internal/workbench/diagnostics_merge.go:7
+error: internal/workbench/diagnostics_merge.go: patch does not apply
+error: patch failed: internal/workbench/diagnostics_merge_test.go:3
+error: internal/workbench/diagnostics_merge_test.go: patch does not apply
+error: patch failed: internal/workbench/diagnostics_test.go:7
+error: internal/workbench/diagnostics_test.go: patch does not apply
+error: internal/workbench/environment_isolation_test.go: already exists in working directory
+error: patch failed: internal/workbench/environment_versions.go:24
+error: internal/workbench/environment_versions.go: patch does not apply
+error: patch failed: internal/workbench/file_input.go:11
+error: internal/workbench/file_input.go: patch does not apply
+error: patch failed: internal/workbench/file_input_test.go:143
+error: internal/workbench/file_input_test.go: patch does not apply
+error: patch failed: internal/workbench/file_poll_test.go:2
+error: internal/workbench/file_poll_test.go: patch does not apply
+error: internal/workbench/gateway_access.go: already exists in working directory
+error: internal/workbench/gateway_access_test.go: already exists in working directory
+error: patch failed: internal/workbench/host_cli_client.go:32
+error: internal/workbench/host_cli_client.go: patch does not apply
+error: patch failed: internal/workbench/host_cli_default_config_test.go:27
+error: internal/workbench/host_cli_default_config_test.go: patch does not apply
+error: patch failed: internal/workbench/host_cli_test.go:113
+error: internal/workbench/host_cli_test.go: patch does not apply
+error: patch failed: internal/workbench/host_plugin_settings.go:4
+error: internal/workbench/host_plugin_settings.go: patch does not apply
+error: patch failed: internal/workbench/image_input.go:17
+error: internal/workbench/image_input.go: patch does not apply
+error: patch failed: internal/workbench/image_input_test.go:2
+error: internal/workbench/image_input_test.go: patch does not apply
+error: patch failed: internal/workbench/job_manager_test.go:10
+error: internal/workbench/job_manager_test.go: patch does not apply
+error: patch failed: internal/workbench/jobs.go:7
+error: internal/workbench/jobs.go: patch does not apply
+error: patch failed: internal/workbench/jobs_service.go:54
+error: internal/workbench/jobs_service.go: patch does not apply
+error: patch failed: internal/workbench/jobs_service_test.go:14
+error: internal/workbench/jobs_service_test.go: patch does not apply
+error: patch failed: internal/workbench/linux-account-desktop.sh:7
+error: internal/workbench/linux-account-desktop.sh: patch does not apply
+error: patch failed: internal/workbench/linux-app-desktop.sh:283
+error: internal/workbench/linux-app-desktop.sh: patch does not apply
+error: patch failed: internal/workbench/mobile_browser.go:293
+error: internal/workbench/mobile_browser.go: patch does not apply
+error: patch failed: internal/workbench/mobile_desktop_upload.go:39
+error: internal/workbench/mobile_desktop_upload.go: patch does not apply
+error: patch failed: internal/workbench/mobile_desktop_upload_test.go:36
+error: internal/workbench/mobile_desktop_upload_test.go: patch does not apply
+error: patch failed: internal/workbench/project_operation_test.go:73
+error: internal/workbench/project_operation_test.go: patch does not apply
+error: patch failed: internal/workbench/project_remove.go:125
+error: internal/workbench/project_remove.go: patch does not apply
+error: patch failed: internal/workbench/remote_gateway.go:252
+error: internal/workbench/remote_gateway.go: patch does not apply
+error: patch failed: internal/workbench/runtime.go:116
+error: internal/workbench/runtime.go: patch does not apply
+error: patch failed: internal/workbench/server.go:98
+error: internal/workbench/server.go: patch does not apply
+error: patch failed: internal/workbench/server_test.go:1
+error: internal/workbench/server_test.go: patch does not apply
+error: patch failed: internal/workbench/shared_clipboard.go:357
+error: internal/workbench/shared_clipboard.go: patch does not apply
+error: internal/workbench/shortcut_guard_test.go: already exists in working directory
+error: patch failed: internal/workbench/storage.go:165
+error: internal/workbench/storage.go: patch does not apply
+error: patch failed: internal/workbench/storage_paths.go:11
+error: internal/workbench/storage_paths.go: patch does not apply
+error: patch failed: internal/workbench/storage_recovery_test.go:88
+error: internal/workbench/storage_recovery_test.go: patch does not apply
+error: patch failed: internal/workbench/terminal_service.go:316
+error: internal/workbench/terminal_service.go: patch does not apply
+error: patch failed: internal/workbench/trusted_login.go:1
+error: internal/workbench/trusted_login.go: patch does not apply
+error: internal/workbench/trusted_login_dpapi_windows_test.go: already exists in working directory
+error: internal/workbench/trusted_login_protect_other.go: already exists in working directory
+error: internal/workbench/trusted_login_protect_windows.go: already exists in working directory
+error: patch failed: internal/workbench/trusted_login_test.go:37
+error: internal/workbench/trusted_login_test.go: patch does not apply
+error: patch failed: internal/workbench/vault_store.go:4
+error: internal/workbench/vault_store.go: patch does not apply
+error: patch failed: internal/workbench/workspace_control.go:82
+error: internal/workbench/workspace_control.go: patch does not apply
+error: patch failed: internal/workbench/workspace_control_test.go:67
+error: internal/workbench/workspace_control_test.go: patch does not apply
+error: the patch applies to 'logo.png' (6294cee7e64ab9cee406b38d12213fde8112e22b), which does not match the current contents.
+error: logo.png: patch does not apply
+error: patch failed: package.json:1
+error: package.json: patch does not apply
+error: patch failed: packaging/linux/io.github.lee_xeo.Cage.desktop:1
+error: packaging/linux/io.github.lee_xeo.Cage.desktop: patch does not apply
+error: the patch applies to 'packaging/windows/Cage.ico' (ff7ac6e3a8d9ee918b8057596da278358f87bf8e), which does not match the current contents.
+error: packaging/windows/Cage.ico: patch does not apply
+error: patch failed: packaging/windows/Cage.nsi:31
+error: packaging/windows/Cage.nsi: patch does not apply
+error: patch failed: packaging/windows/CageInstallerDirectory.nsh:1
+error: packaging/windows/CageInstallerDirectory.nsh: patch does not apply
+error: patch failed: packaging/windows/CageInstallerLanguages.nsh:16
+error: packaging/windows/CageInstallerLanguages.nsh: patch does not apply
+error: patch failed: packaging/windows/README.txt:1
+error: packaging/windows/README.txt: patch does not apply
+error: patch failed: packaging/windows/installation-files.ps1:1
+error: packaging/windows/installation-files.ps1: patch does not apply
+error: patch failed: scripts/agent-native-browser-smoke.mjs:44
+error: scripts/agent-native-browser-smoke.mjs: patch does not apply
+error: scripts/bench-chromium.py: already exists in working directory
+error: scripts/bench-workspace.mjs: already exists in working directory
+error: patch failed: scripts/build-app.sh:12
+error: scripts/build-app.sh: patch does not apply
+error: patch failed: scripts/build-client-windows.ps1:66
+error: scripts/build-client-windows.ps1: patch does not apply
+error: patch failed: scripts/build-windows.ps1:228
+error: scripts/build-windows.ps1: patch does not apply
+error: patch failed: scripts/ci-windows-build.ps1:1
+error: scripts/ci-windows-build.ps1: patch does not apply
+error: scripts/lima-links.test.mjs: already exists in working directory
+error: patch failed: scripts/package-windows.ps1:118
+error: scripts/package-windows.ps1: patch does not apply
+error: scripts/prove-account-isolation.py: already exists in working directory
+error: scripts/test-account-environments.py: already exists in working directory
+error: patch failed: scripts/test-windows-install.ps1:1
+error: scripts/test-windows-install.ps1: patch does not apply
+error: patch failed: scripts/test-windows-installation-files.ps1:1
+error: scripts/test-windows-installation-files.ps1: patch does not apply
+error: patch failed: scripts/test-windows-installer-options.ps1:8
+error: scripts/test-windows-installer-options.ps1: patch does not apply
+error: patch failed: scripts/vault-service-smoke.mjs:22
+error: scripts/vault-service-smoke.mjs: patch does not apply
+error: scripts/vm-idle/build-guest.sh: already exists in working directory
+error: scripts/vm-idle/console.py: already exists in working directory
+error: scripts/vm-idle/exercise.mjs: already exists in working directory
+error: scripts/vm-idle/qemu.mjs: already exists in working directory
+error: scripts/vm-idle/qemu.test.mjs: already exists in working directory
+error: scripts/vm-idle/rv32.mjs: already exists in working directory
+error: scripts/windows-install-fixture.ps1: already exists in working directory
+error: patch failed: scripts/windows-native-bridge.test.mjs:19
+error: scripts/windows-native-bridge.test.mjs: patch does not apply
+error: patch failed: ui/index.html:1
+error: ui/index.html: patch does not apply
+error: patch failed: ui/mobile.html:5
+error: ui/mobile.html: patch does not apply
+error: patch failed: ui/package-lock.json:1
+error: ui/package-lock.json: patch does not apply
+error: patch failed: ui/package.json:1
+error: ui/package.json: patch does not apply
+error: the patch applies to 'ui/public/cage.png' (6294cee7e64ab9cee406b38d12213fde8112e22b), which does not match the current contents.
+error: ui/public/cage.png: patch does not apply
+error: patch failed: ui/public/cage.svg:1
+error: ui/public/cage.svg: patch does not apply
+error: patch failed: ui/scripts/about-settings-smoke.mjs:30
+error: ui/scripts/about-settings-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-device-smoke.mjs:16
+error: ui/scripts/account-device-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-recovery-live-smoke.mjs:54
+error: ui/scripts/account-recovery-live-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-remember-live-smoke.mjs:14
+error: ui/scripts/account-remember-live-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-remember-smoke.mjs:48
+error: ui/scripts/account-remember-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-smoke.mjs:26
+error: ui/scripts/account-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/app-update-ui-smoke.mjs:27
+error: ui/scripts/app-update-ui-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/appearance-smoke.mjs:142
+error: ui/scripts/appearance-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-chrome-smoke.mjs:51
+error: ui/scripts/browser-chrome-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-close-smoke.mjs:11
+error: ui/scripts/browser-close-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-files-smoke.mjs:103
+error: ui/scripts/browser-files-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-privacy-smoke.mjs:29
+error: ui/scripts/browser-privacy-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-vertical-tabs-smoke.mjs:45
+error: ui/scripts/browser-vertical-tabs-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/builtin-theme-smoke.mjs:169
+error: ui/scripts/builtin-theme-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/claude-account-name-smoke.mjs:49
+error: ui/scripts/claude-account-name-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/desktop-environments-smoke.mjs:134
+error: ui/scripts/desktop-environments-smoke.mjs: patch does not apply
+error: ui/scripts/desktop-sidebar-smoke.mjs: already exists in working directory
+error: patch failed: ui/scripts/diagnostics-smoke.mjs:24
+error: ui/scripts/diagnostics-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/environment-smoke.mjs:27
+error: ui/scripts/environment-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/guest-system-picker-smoke.mjs:14
+error: ui/scripts/guest-system-picker-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/image-input-smoke.mjs:142
+error: ui/scripts/image-input-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/initialization-entry-wait-smoke.mjs:81
+error: ui/scripts/initialization-entry-wait-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/initialization-smoke.mjs:149
+error: ui/scripts/initialization-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/mobile-browser-smoke.mjs:210
+error: ui/scripts/mobile-browser-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/mobile-pair-settings-smoke.mjs:44
+error: ui/scripts/mobile-pair-settings-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/offline-quit-smoke.mjs:34
+error: ui/scripts/offline-quit-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/packaged-startup-smoke.mjs:29
+error: ui/scripts/packaged-startup-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/password-vault-smoke.mjs:4
+error: ui/scripts/password-vault-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/private-browser-paste-smoke.mjs:112
+error: ui/scripts/private-browser-paste-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/proxy-chain-smoke.mjs:49
+error: ui/scripts/proxy-chain-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/proxy-chain-ui-smoke.mjs:35
+error: ui/scripts/proxy-chain-ui-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/proxy-smoke.mjs:54
+error: ui/scripts/proxy-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/recovery-ui-smoke.mjs:28
+error: ui/scripts/recovery-ui-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-hosts-smoke.mjs:24
+error: ui/scripts/remote-hosts-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-input-smoke.mjs:139
+error: ui/scripts/remote-input-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-visibility-smoke.mjs:21
+error: ui/scripts/remote-visibility-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-workbench-smoke.mjs:32
+error: ui/scripts/remote-workbench-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/setup-progress-smoke.mjs:10
+error: ui/scripts/setup-progress-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/shared-clipboard-smoke.mjs:6
+error: ui/scripts/shared-clipboard-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/split-tabs-smoke.mjs:4
+error: ui/scripts/split-tabs-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/ssh-config-import-smoke.mjs:38
+error: ui/scripts/ssh-config-import-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/start-feedback-smoke.mjs:10
+error: ui/scripts/start-feedback-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/start-without-host-git-smoke.mjs:19
+error: ui/scripts/start-without-host-git-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/storage-recovery-smoke.mjs:34
+error: ui/scripts/storage-recovery-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/subscription-import-smoke.mjs:33
+error: ui/scripts/subscription-import-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/tailscale-smoke.mjs:79
+error: ui/scripts/tailscale-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-copy-smoke.mjs:36
+error: ui/scripts/terminal-copy-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-history-smoke.mjs:52
+error: ui/scripts/terminal-history-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-image-paste-smoke.mjs:11
+error: ui/scripts/terminal-image-paste-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-ime-smoke.mjs:20
+error: ui/scripts/terminal-ime-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-login-link-smoke.mjs:20
+error: ui/scripts/terminal-login-link-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-newline-smoke.mjs:25
+error: ui/scripts/terminal-newline-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-startup-smoke.mjs:27
+error: ui/scripts/terminal-startup-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/theme-smoke.mjs:225
+error: ui/scripts/theme-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/workbench-fixture.mjs:113
+error: ui/scripts/workbench-fixture.mjs: patch does not apply
+error: patch failed: ui/scripts/workbench-smoke.mjs:19
+error: ui/scripts/workbench-smoke.mjs: patch does not apply
+error: patch failed: ui/src/account-desktop-state.mjs:160
+error: ui/src/account-desktop-state.mjs: patch does not apply
+error: patch failed: ui/src/account-desktop-state.test.mjs:7
+error: ui/src/account-desktop-state.test.mjs: patch does not apply
+error: patch failed: ui/src/account-desktops.jsx:12
+error: ui/src/account-desktops.jsx: patch does not apply
+error: ui/src/account-environments.jsx: already exists in working directory
+error: ui/src/account-lock.mjs: already exists in working directory
+error: ui/src/account-lock.test.mjs: already exists in working directory
+error: ui/src/account-operation.test.mjs: already exists in working directory
+error: patch failed: ui/src/account.jsx:1
+error: ui/src/account.jsx: patch does not apply
+error: patch failed: ui/src/agent-native.js:82
+error: ui/src/agent-native.js: patch does not apply
+error: patch failed: ui/src/agent-native.test.mjs:233
+error: ui/src/agent-native.test.mjs: patch does not apply
+error: patch failed: ui/src/api.js:149
+error: ui/src/api.js: patch does not apply
+error: patch failed: ui/src/api.test.mjs:16
+error: ui/src/api.test.mjs: patch does not apply
+error: patch failed: ui/src/appearance-settings.jsx:1
+error: ui/src/appearance-settings.jsx: patch does not apply
+error: patch failed: ui/src/browser-downloads.jsx:21
+error: ui/src/browser-downloads.jsx: patch does not apply
+error: patch failed: ui/src/claude-accounts.jsx:2
+error: ui/src/claude-accounts.jsx: patch does not apply
+error: patch failed: ui/src/claude-desktop.css:161
+error: ui/src/claude-desktop.css: patch does not apply
+error: ui/src/clipboard-paste.test.mjs: already exists in working directory
+error: patch failed: ui/src/desktop-file-routing.mjs:32
+error: ui/src/desktop-file-routing.mjs: patch does not apply
+error: patch failed: ui/src/desktop-file-routing.test.mjs:63
+error: ui/src/desktop-file-routing.test.mjs: patch does not apply
+error: patch failed: ui/src/diagnostics.mjs:36
+error: ui/src/diagnostics.mjs: patch does not apply
+error: patch failed: ui/src/diagnostics.test.mjs:16
+error: ui/src/diagnostics.test.mjs: patch does not apply
+error: ui/src/idle-view.mjs: already exists in working directory
+error: ui/src/idle-view.test.mjs: already exists in working directory
+error: ui/src/idle/controller.mjs: already exists in working directory
+error: ui/src/idle/controller.test.mjs: already exists in working directory
+error: ui/src/idle/policy.mjs: already exists in working directory
+error: ui/src/idle/policy.test.mjs: already exists in working directory
+error: ui/src/idle/regression.test.mjs: already exists in working directory
+error: patch failed: ui/src/image-transfer.js:1
+error: ui/src/image-transfer.js: patch does not apply
+error: patch failed: ui/src/initialization.jsx:1
+error: ui/src/initialization.jsx: patch does not apply
+error: patch failed: ui/src/locales/am.json:1
+error: ui/src/locales/am.json: patch does not apply
+error: patch failed: ui/src/locales/ar.json:1
+error: ui/src/locales/ar.json: patch does not apply
+error: patch failed: ui/src/locales/be.json:1
+error: ui/src/locales/be.json: patch does not apply
+error: patch failed: ui/src/locales/es.json:1
+error: ui/src/locales/es.json: patch does not apply
+error: patch failed: ui/src/locales/fa.json:1
+error: ui/src/locales/fa.json: patch does not apply
+error: patch failed: ui/src/locales/fr.json:1
+error: ui/src/locales/fr.json: patch does not apply
+error: patch failed: ui/src/locales/ko.json:1
+error: ui/src/locales/ko.json: patch does not apply
+error: patch failed: ui/src/locales/my.json:1
+error: ui/src/locales/my.json: patch does not apply
+error: patch failed: ui/src/locales/prs.json:1
+error: ui/src/locales/prs.json: patch does not apply
+error: patch failed: ui/src/locales/ps.json:1
+error: ui/src/locales/ps.json: patch does not apply
+error: patch failed: ui/src/locales/ru.json:1
+error: ui/src/locales/ru.json: patch does not apply
+error: patch failed: ui/src/locales/so.json:1
+error: ui/src/locales/so.json: patch does not apply
+error: patch failed: ui/src/locales/ti.json:1
+error: ui/src/locales/ti.json: patch does not apply
+error: patch failed: ui/src/locales/zh-TW.json:1
+error: ui/src/locales/zh-TW.json: patch does not apply
+error: the patch applies to 'ui/src/logo.png' (6294cee7e64ab9cee406b38d12213fde8112e22b), which does not match the current contents.
+error: ui/src/logo.png: patch does not apply
+error: patch failed: ui/src/main.jsx:1
+error: ui/src/main.jsx: patch does not apply
+error: patch failed: ui/src/message-catalog.mjs:1
+error: ui/src/message-catalog.mjs: patch does not apply
+error: patch failed: ui/src/mobile-cli/main.jsx:1
+error: ui/src/mobile-cli/main.jsx: patch does not apply
+error: patch failed: ui/src/mobile-pair-settings.jsx:1
+error: ui/src/mobile-pair-settings.jsx: patch does not apply
+error: patch failed: ui/src/mobile-transport.test.mjs:32
+error: ui/src/mobile-transport.test.mjs: patch does not apply
+error: patch failed: ui/src/password-vault.jsx:1
+error: ui/src/password-vault.jsx: patch does not apply
+error: ui/src/product-name.mjs: already exists in working directory
+error: ui/src/product-name.test.mjs: already exists in working directory
+error: ui/src/product-sources.mjs: already exists in working directory
+error: patch failed: ui/src/proxy-settings.jsx:1
+error: ui/src/proxy-settings.jsx: patch does not apply
+error: patch failed: ui/src/remote-hosts.jsx:1
+error: ui/src/remote-hosts.jsx: patch does not apply
+error: patch failed: ui/src/remote-input.js:16
+error: ui/src/remote-input.js: patch does not apply
+error: patch failed: ui/src/session-order.mjs:4
+error: ui/src/session-order.mjs: patch does not apply
+error: patch failed: ui/src/shared-clipboard.mjs:14
+error: ui/src/shared-clipboard.mjs: patch does not apply
+error: patch failed: ui/src/shared-clipboard.test.mjs:48
+error: ui/src/shared-clipboard.test.mjs: patch does not apply
+error: patch failed: ui/src/style.css:1025
+error: ui/src/style.css: patch does not apply
+error: patch failed: ui/src/tailscale.jsx:3
+error: ui/src/tailscale.jsx: patch does not apply
+error: patch failed: ui/src/terminal-menu.jsx:115
+error: ui/src/terminal-menu.jsx: patch does not apply
+error: patch failed: ui/src/views.jsx:562
+error: ui/src/views.jsx: patch does not apply
+error: ui/src/workspace-properties.test.mjs: already exists in working directory
+error: patch failed: ui/src/workspace-sidebar.jsx:1
+error: ui/src/workspace-sidebar.jsx: patch does not apply
+error: patch failed: ui/src/workspace-state.mjs:6
+error: ui/src/workspace-state.mjs: patch does not apply
+error: patch failed: ui/vite.config.js:1
+error: ui/vite.config.js: patch does not apply
+error: patch failed: www/package-lock.json:1
+error: www/package-lock.json: patch does not apply
+error: patch failed: www/package.json:1
+error: www/package.json: patch does not apply
+error: patch failed: www/src/i18n/cage.ts:1
+error: www/src/i18n/cage.ts: patch does not apply
+error: www/src/i18n/cage.zh.md: No such file or directory
+check_exit=1
+--- git apply resume ---
+error: .github/workflows/idle-vm.yml: already exists in working directory
+error: .github/workflows/private-windows.yml: already exists in working directory
+error: patch failed: .github/workflows/windows-build.yml:21
+error: .github/workflows/windows-build.yml: patch does not apply
+error: patch failed: README.md:1
+error: README.md: patch does not apply
+error: patch failed: VERSION:1
+error: VERSION: patch does not apply
+error: cmd/accountcheck/main.go: already exists in working directory
+error: cmd/accountcheck/main_test.go: already exists in working directory
+error: patch failed: cmd/cage-mobile-link/workbench_test.go:66
+error: cmd/cage-mobile-link/workbench_test.go: patch does not apply
+error: patch failed: cmd/cage/install_cli_windows.go:24
+error: cmd/cage/install_cli_windows.go: patch does not apply
+error: patch failed: cmd/cage/main.go:35
+error: cmd/cage/main.go: patch does not apply
+error: patch failed: cmd/cage/main_test.go:111
+error: cmd/cage/main_test.go: patch does not apply
+error: patch failed: desktop/AccountDevice.swift:23
+error: desktop/AccountDevice.swift: patch does not apply
+error: patch failed: desktop/Cage.swift:118
+error: desktop/Cage.swift: patch does not apply
+error: patch failed: desktop/InterfaceLanguage.swift:1
+error: desktop/InterfaceLanguage.swift: patch does not apply
+error: patch failed: desktop/linux/cage-desktop.c:39
+error: desktop/linux/cage-desktop.c: patch does not apply
+error: patch failed: desktop/native-actions.json:2
+error: desktop/native-actions.json: patch does not apply
+error: desktop/windows.tests/AccountEnvironmentTests.cs: already exists in working directory
+error: patch failed: desktop/windows.tests/Cage.Windows.Tests.csproj:13
+error: desktop/windows.tests/Cage.Windows.Tests.csproj: patch does not apply
+error: desktop/windows.tests/ClipboardPrivacyTests.cs: already exists in working directory
+error: patch failed: desktop/windows.tests/Program.cs:30
+error: desktop/windows.tests/Program.cs: patch does not apply
+error: desktop/windows/AccountEnvironmentDialog.cs: already exists in working directory
+error: desktop/windows/AccountEnvironments.cs: already exists in working directory
+error: patch failed: desktop/windows/AppUpdater.cs:109
+error: desktop/windows/AppUpdater.cs: patch does not apply
+error: patch failed: desktop/windows/Authenticode.cs:72
+error: desktop/windows/Authenticode.cs: patch does not apply
+error: patch failed: desktop/windows/Backend.cs:147
+error: desktop/windows/Backend.cs: patch does not apply
+error: patch failed: desktop/windows/Cage.Windows.csproj:13
+error: desktop/windows/Cage.Windows.csproj: patch does not apply
+error: patch failed: desktop/windows/CliUpdatePipe.cs:31
+error: desktop/windows/CliUpdatePipe.cs: patch does not apply
+error: desktop/windows/ClipboardPrivacy.cs: already exists in working directory
+error: patch failed: desktop/windows/InterfaceLanguage.cs:20
+error: desktop/windows/InterfaceLanguage.cs: patch does not apply
+error: patch failed: desktop/windows/MainWindow.cs:23
+error: desktop/windows/MainWindow.cs: patch does not apply
+error: patch failed: desktop/windows/Program.cs:44
+error: desktop/windows/Program.cs: patch does not apply
+error: patch failed: desktop/windows/SharedClipboard.cs:16
+error: desktop/windows/SharedClipboard.cs: patch does not apply
+error: patch failed: desktop/windows/UpdateInstaller.cs:106
+error: desktop/windows/UpdateInstaller.cs: patch does not apply
+error: patch failed: desktop/windows/UpdatePolicy.cs:8
+error: desktop/windows/UpdatePolicy.cs: patch does not apply
+error: patch failed: desktop/windows/UpdateRecovery.cs:73
+error: desktop/windows/UpdateRecovery.cs: patch does not apply
+error: desktop/windows/WindowsPrivateClipboard.cs: already exists in working directory
+error: internal/appupdate/catalog/nativecage_test.go: already exists in working directory
+error: patch failed: internal/cage/browser-agent.mjs:2
+error: internal/cage/browser-agent.mjs: patch does not apply
+error: patch failed: internal/cage/browser-login.mjs:174
+error: internal/cage/browser-login.mjs: patch does not apply
+error: patch failed: internal/cage/browser-login.test.mjs:1
+error: internal/cage/browser-login.test.mjs: patch does not apply
+error: patch failed: internal/cage/claude-account.py:108
+error: internal/cage/claude-account.py: patch does not apply
+error: patch failed: internal/cage/claude-account.test.py:721
+error: internal/cage/claude-account.test.py: patch does not apply
+error: patch failed: internal/cage/claude-desktop-open.sh:1
+error: internal/cage/claude-desktop-open.sh: patch does not apply
+error: patch failed: internal/cage/claude-desktop-session.sh:142
+error: internal/cage/claude-desktop-session.sh: patch does not apply
+error: patch failed: internal/cage/claude_desktop.go:109
+error: internal/cage/claude_desktop.go: patch does not apply
+error: patch failed: internal/cage/desktop-downloads.py:24
+error: internal/cage/desktop-downloads.py: patch does not apply
+error: patch failed: internal/cage/desktop-downloads.test.py:188
+error: internal/cage/desktop-downloads.test.py: patch does not apply
+error: patch failed: internal/cage/desktop-files.py:13
+error: internal/cage/desktop-files.py: patch does not apply
+error: patch failed: internal/cage/desktop-files.test.py:12
+error: internal/cage/desktop-files.test.py: patch does not apply
+error: patch failed: internal/cage/environment.go:29
+error: internal/cage/environment.go: patch does not apply
+error: patch failed: internal/cage/guest-open.sh:31
+error: internal/cage/guest-open.sh: patch does not apply
+error: internal/cage/guest-opener.test.mjs: already exists in working directory
+error: patch failed: internal/cage/guest-services.sh:17
+error: internal/cage/guest-services.sh: patch does not apply
+error: patch failed: internal/cage/guest.go:203
+error: internal/cage/guest.go: patch does not apply
+error: internal/cage/guest_privilege_test.go: already exists in working directory
+error: patch failed: internal/cage/phone-desktop/control.py:66
+error: internal/cage/phone-desktop/control.py: patch does not apply
+error: patch failed: internal/cage/save-download.py:1
+error: internal/cage/save-download.py: patch does not apply
+error: patch failed: internal/cage/save-download.test.py:3
+error: internal/cage/save-download.test.py: patch does not apply
+error: internal/cage/save_download_policy_test.go: already exists in working directory
+error: patch failed: internal/diagnostics/export.go:4
+error: internal/diagnostics/export.go: patch does not apply
+error: patch failed: internal/diagnostics/guest.go:14
+error: internal/diagnostics/guest.go: patch does not apply
+error: patch failed: internal/diagnostics/redact.go:18
+error: internal/diagnostics/redact.go: patch does not apply
+error: internal/diagnostics/redact_ext_test.go: already exists in working directory
+error: patch failed: internal/diagnostics/safety.go:36
+error: internal/diagnostics/safety.go: patch does not apply
+error: patch failed: internal/guestprofile/linux.go:117
+error: internal/guestprofile/linux.go: patch does not apply
+error: patch failed: internal/remotehost/connector.go:321
+error: internal/remotehost/connector.go: patch does not apply
+error: patch failed: internal/remotehost/local_session.go:13
+error: internal/remotehost/local_session.go: patch does not apply
+error: patch failed: internal/remotehost/local_session_test.go:16
+error: internal/remotehost/local_session_test.go: patch does not apply
+error: internal/remotehost/session_rotation_test.go: already exists in working directory
+error: patch failed: internal/uilocale/locale_test.go:26
+error: internal/uilocale/locale_test.go: patch does not apply
+error: patch failed: internal/workbench/account-network.sh:40
+error: internal/workbench/account-network.sh: patch does not apply
+error: patch failed: internal/workbench/account-relay.py:55
+error: internal/workbench/account-relay.py: patch does not apply
+error: patch failed: internal/workbench/account.go:40
+error: internal/workbench/account.go: patch does not apply
+error: internal/workbench/account_ab_qa_test.go: already exists in working directory
+error: patch failed: internal/workbench/account_browser.go:31
+error: internal/workbench/account_browser.go: patch does not apply
+error: patch failed: internal/workbench/account_browser_test.go:10
+error: internal/workbench/account_browser_test.go: patch does not apply
+error: patch failed: internal/workbench/account_desktops.go:71
+error: internal/workbench/account_desktops.go: patch does not apply
+error: patch failed: internal/workbench/account_desktops_test.go:17
+error: internal/workbench/account_desktops_test.go: patch does not apply
+error: patch failed: internal/workbench/account_device.go:1
+error: internal/workbench/account_device.go: patch does not apply
+error: patch failed: internal/workbench/account_device_test.go:9
+error: internal/workbench/account_device_test.go: patch does not apply
+error: internal/workbench/account_environment.go: already exists in working directory
+error: internal/workbench/account_environment_isolation_ext_test.go: already exists in working directory
+error: internal/workbench/account_environment_test.go: already exists in working directory
+error: internal/workbench/account_key_safety_test.go: already exists in working directory
+error: internal/workbench/account_keyring_test.go: already exists in working directory
+error: internal/workbench/account_lock_exhaustive_test.go: already exists in working directory
+error: internal/workbench/account_migration.go: already exists in working directory
+error: internal/workbench/account_properties_test.go: already exists in working directory
+error: patch failed: internal/workbench/account_recovery.go:4
+error: internal/workbench/account_recovery.go: patch does not apply
+error: patch failed: internal/workbench/account_recovery_test.go:20
+error: internal/workbench/account_recovery_test.go: patch does not apply
+error: patch failed: internal/workbench/account_relay_test.py:1
+error: internal/workbench/account_relay_test.py: patch does not apply
+error: patch failed: internal/workbench/account_store.go:7
+error: internal/workbench/account_store.go: patch does not apply
+error: patch failed: internal/workbench/account_test.go:103
+error: internal/workbench/account_test.go: patch does not apply
+error: patch failed: internal/workbench/agent.go:169
+error: internal/workbench/agent.go: patch does not apply
+error: patch failed: internal/workbench/agent_native.go:1
+error: internal/workbench/agent_native.go: patch does not apply
+error: patch failed: internal/workbench/agent_parity_test.go:335
+error: internal/workbench/agent_parity_test.go: patch does not apply
+error: patch failed: internal/workbench/agent_test.go:34
+error: internal/workbench/agent_test.go: patch does not apply
+error: patch failed: internal/workbench/agent_transport_test.go:72
+error: internal/workbench/agent_transport_test.go: patch does not apply
+error: patch failed: internal/workbench/browser_file_desktop.go:42
+error: internal/workbench/browser_file_desktop.go: patch does not apply
+error: internal/workbench/browser_file_origin_unix.go: already exists in working directory
+error: internal/workbench/browser_file_origin_windows.go: already exists in working directory
+error: internal/workbench/browser_file_origin_windows_test.go: already exists in working directory
+error: patch failed: internal/workbench/browser_files.go:12
+error: internal/workbench/browser_files.go: patch does not apply
+error: patch failed: internal/workbench/browser_files_test.go:183
+error: internal/workbench/browser_files_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_account_identity.go:75
+error: internal/workbench/claude_account_identity.go: patch does not apply
+error: patch failed: internal/workbench/claude_account_names_test.go:58
+error: internal/workbench/claude_account_names_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts.go:77
+error: internal/workbench/claude_accounts.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_discovery.go:5
+error: internal/workbench/claude_accounts_discovery.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_discovery_test.go:15
+error: internal/workbench/claude_accounts_discovery_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_http.go:43
+error: internal/workbench/claude_accounts_http.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_notices_test.go:16
+error: internal/workbench/claude_accounts_notices_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_test.go:1
+error: internal/workbench/claude_accounts_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_accounts_usage_test.go:6
+error: internal/workbench/claude_accounts_usage_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_desktop.go:134
+error: internal/workbench/claude_desktop.go: patch does not apply
+error: patch failed: internal/workbench/claude_desktop_test.go:74
+error: internal/workbench/claude_desktop_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_scheduling_test.go:3
+error: internal/workbench/claude_scheduling_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_switch.go:90
+error: internal/workbench/claude_switch.go: patch does not apply
+error: patch failed: internal/workbench/claude_switch_e2e_test.go:85
+error: internal/workbench/claude_switch_e2e_test.go: patch does not apply
+error: patch failed: internal/workbench/claude_switch_test.go:72
+error: internal/workbench/claude_switch_test.go: patch does not apply
+error: patch failed: internal/workbench/cli_channel.go:767
+error: internal/workbench/cli_channel.go: patch does not apply
+error: patch failed: internal/workbench/code_terminal_login.go:104
+error: internal/workbench/code_terminal_login.go: patch does not apply
+error: patch failed: internal/workbench/code_terminal_login_test.go:5
+error: internal/workbench/code_terminal_login_test.go: patch does not apply
+error: patch failed: internal/workbench/control_lifecycle_test.go:153
+error: internal/workbench/control_lifecycle_test.go: patch does not apply
+error: patch failed: internal/workbench/control_port.go:48
+error: internal/workbench/control_port.go: patch does not apply
+error: patch failed: internal/workbench/control_port_test.go:81
+error: internal/workbench/control_port_test.go: patch does not apply
+error: patch failed: internal/workbench/control_recovery_test.go:314
+error: internal/workbench/control_recovery_test.go: patch does not apply
+error: patch failed: internal/workbench/control_shutdown_test.go:99
+error: internal/workbench/control_shutdown_test.go: patch does not apply
+error: internal/workbench/controller_peer.go: already exists in working directory
+error: internal/workbench/controller_peer_other.go: already exists in working directory
+error: internal/workbench/controller_peer_test.go: already exists in working directory
+error: internal/workbench/controller_peer_windows.go: already exists in working directory
+error: patch failed: internal/workbench/desktop.go:85
+error: internal/workbench/desktop.go: patch does not apply
+error: patch failed: internal/workbench/desktop_apps.go:530
+error: internal/workbench/desktop_apps.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open.go:9
+error: internal/workbench/desktop_file_open.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open_test.go:1
+error: internal/workbench/desktop_file_open_test.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open_unix.go:2
+error: internal/workbench/desktop_file_open_unix.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_open_windows.go:3
+error: internal/workbench/desktop_file_open_windows.go: patch does not apply
+error: patch failed: internal/workbench/desktop_file_reveal_unix.go:23
+error: internal/workbench/desktop_file_reveal_unix.go: patch does not apply
+error: patch failed: internal/workbench/desktop_local.go:471
+error: internal/workbench/desktop_local.go: patch does not apply
+error: patch failed: internal/workbench/desktop_registry.go:67
+error: internal/workbench/desktop_registry.go: patch does not apply
+error: patch failed: internal/workbench/desktop_update_test.go:212
+error: internal/workbench/desktop_update_test.go: patch does not apply
+error: patch failed: internal/workbench/diagnostics_merge.go:7
+error: internal/workbench/diagnostics_merge.go: patch does not apply
+error: patch failed: internal/workbench/diagnostics_merge_test.go:3
+error: internal/workbench/diagnostics_merge_test.go: patch does not apply
+error: patch failed: internal/workbench/diagnostics_test.go:7
+error: internal/workbench/diagnostics_test.go: patch does not apply
+error: internal/workbench/environment_isolation_test.go: already exists in working directory
+error: patch failed: internal/workbench/environment_versions.go:24
+error: internal/workbench/environment_versions.go: patch does not apply
+error: patch failed: internal/workbench/file_input.go:11
+error: internal/workbench/file_input.go: patch does not apply
+error: patch failed: internal/workbench/file_input_test.go:143
+error: internal/workbench/file_input_test.go: patch does not apply
+error: patch failed: internal/workbench/file_poll_test.go:2
+error: internal/workbench/file_poll_test.go: patch does not apply
+error: internal/workbench/gateway_access.go: already exists in working directory
+error: internal/workbench/gateway_access_test.go: already exists in working directory
+error: patch failed: internal/workbench/host_cli_client.go:32
+error: internal/workbench/host_cli_client.go: patch does not apply
+error: patch failed: internal/workbench/host_cli_default_config_test.go:27
+error: internal/workbench/host_cli_default_config_test.go: patch does not apply
+error: patch failed: internal/workbench/host_cli_test.go:113
+error: internal/workbench/host_cli_test.go: patch does not apply
+error: patch failed: internal/workbench/host_plugin_settings.go:4
+error: internal/workbench/host_plugin_settings.go: patch does not apply
+error: patch failed: internal/workbench/image_input.go:17
+error: internal/workbench/image_input.go: patch does not apply
+error: patch failed: internal/workbench/image_input_test.go:2
+error: internal/workbench/image_input_test.go: patch does not apply
+error: patch failed: internal/workbench/job_manager_test.go:10
+error: internal/workbench/job_manager_test.go: patch does not apply
+error: patch failed: internal/workbench/jobs.go:7
+error: internal/workbench/jobs.go: patch does not apply
+error: patch failed: internal/workbench/jobs_service.go:54
+error: internal/workbench/jobs_service.go: patch does not apply
+error: patch failed: internal/workbench/jobs_service_test.go:14
+error: internal/workbench/jobs_service_test.go: patch does not apply
+error: patch failed: internal/workbench/linux-account-desktop.sh:7
+error: internal/workbench/linux-account-desktop.sh: patch does not apply
+error: patch failed: internal/workbench/linux-app-desktop.sh:283
+error: internal/workbench/linux-app-desktop.sh: patch does not apply
+error: patch failed: internal/workbench/mobile_browser.go:293
+error: internal/workbench/mobile_browser.go: patch does not apply
+error: patch failed: internal/workbench/mobile_desktop_upload.go:39
+error: internal/workbench/mobile_desktop_upload.go: patch does not apply
+error: patch failed: internal/workbench/mobile_desktop_upload_test.go:36
+error: internal/workbench/mobile_desktop_upload_test.go: patch does not apply
+error: patch failed: internal/workbench/project_operation_test.go:73
+error: internal/workbench/project_operation_test.go: patch does not apply
+error: patch failed: internal/workbench/project_remove.go:125
+error: internal/workbench/project_remove.go: patch does not apply
+error: patch failed: internal/workbench/remote_gateway.go:252
+error: internal/workbench/remote_gateway.go: patch does not apply
+error: patch failed: internal/workbench/runtime.go:116
+error: internal/workbench/runtime.go: patch does not apply
+error: patch failed: internal/workbench/server.go:98
+error: internal/workbench/server.go: patch does not apply
+error: patch failed: internal/workbench/server_test.go:1
+error: internal/workbench/server_test.go: patch does not apply
+error: patch failed: internal/workbench/shared_clipboard.go:357
+error: internal/workbench/shared_clipboard.go: patch does not apply
+error: internal/workbench/shortcut_guard_test.go: already exists in working directory
+error: patch failed: internal/workbench/storage.go:165
+error: internal/workbench/storage.go: patch does not apply
+error: patch failed: internal/workbench/storage_paths.go:11
+error: internal/workbench/storage_paths.go: patch does not apply
+error: patch failed: internal/workbench/storage_recovery_test.go:88
+error: internal/workbench/storage_recovery_test.go: patch does not apply
+error: patch failed: internal/workbench/terminal_service.go:316
+error: internal/workbench/terminal_service.go: patch does not apply
+error: patch failed: internal/workbench/trusted_login.go:1
+error: internal/workbench/trusted_login.go: patch does not apply
+error: internal/workbench/trusted_login_dpapi_windows_test.go: already exists in working directory
+error: internal/workbench/trusted_login_protect_other.go: already exists in working directory
+error: internal/workbench/trusted_login_protect_windows.go: already exists in working directory
+error: patch failed: internal/workbench/trusted_login_test.go:37
+error: internal/workbench/trusted_login_test.go: patch does not apply
+error: patch failed: internal/workbench/vault_store.go:4
+error: internal/workbench/vault_store.go: patch does not apply
+error: patch failed: internal/workbench/workspace_control.go:82
+error: internal/workbench/workspace_control.go: patch does not apply
+error: patch failed: internal/workbench/workspace_control_test.go:67
+error: internal/workbench/workspace_control_test.go: patch does not apply
+error: the patch applies to 'logo.png' (6294cee7e64ab9cee406b38d12213fde8112e22b), which does not match the current contents.
+error: logo.png: patch does not apply
+error: patch failed: package.json:1
+error: package.json: patch does not apply
+error: patch failed: packaging/linux/io.github.lee_xeo.Cage.desktop:1
+error: packaging/linux/io.github.lee_xeo.Cage.desktop: patch does not apply
+error: the patch applies to 'packaging/windows/Cage.ico' (ff7ac6e3a8d9ee918b8057596da278358f87bf8e), which does not match the current contents.
+error: packaging/windows/Cage.ico: patch does not apply
+error: patch failed: packaging/windows/Cage.nsi:31
+error: packaging/windows/Cage.nsi: patch does not apply
+error: patch failed: packaging/windows/CageInstallerDirectory.nsh:1
+error: packaging/windows/CageInstallerDirectory.nsh: patch does not apply
+error: patch failed: packaging/windows/CageInstallerLanguages.nsh:16
+error: packaging/windows/CageInstallerLanguages.nsh: patch does not apply
+error: patch failed: packaging/windows/README.txt:1
+error: packaging/windows/README.txt: patch does not apply
+error: patch failed: packaging/windows/installation-files.ps1:1
+error: packaging/windows/installation-files.ps1: patch does not apply
+error: patch failed: scripts/agent-native-browser-smoke.mjs:44
+error: scripts/agent-native-browser-smoke.mjs: patch does not apply
+error: scripts/bench-chromium.py: already exists in working directory
+error: scripts/bench-workspace.mjs: already exists in working directory
+error: patch failed: scripts/build-app.sh:12
+error: scripts/build-app.sh: patch does not apply
+error: patch failed: scripts/build-client-windows.ps1:66
+error: scripts/build-client-windows.ps1: patch does not apply
+error: patch failed: scripts/build-windows.ps1:228
+error: scripts/build-windows.ps1: patch does not apply
+error: patch failed: scripts/ci-windows-build.ps1:1
+error: scripts/ci-windows-build.ps1: patch does not apply
+error: scripts/lima-links.test.mjs: already exists in working directory
+error: patch failed: scripts/package-windows.ps1:118
+error: scripts/package-windows.ps1: patch does not apply
+error: scripts/prove-account-isolation.py: already exists in working directory
+error: scripts/test-account-environments.py: already exists in working directory
+error: patch failed: scripts/test-windows-install.ps1:1
+error: scripts/test-windows-install.ps1: patch does not apply
+error: patch failed: scripts/test-windows-installation-files.ps1:1
+error: scripts/test-windows-installation-files.ps1: patch does not apply
+error: patch failed: scripts/test-windows-installer-options.ps1:8
+error: scripts/test-windows-installer-options.ps1: patch does not apply
+error: patch failed: scripts/vault-service-smoke.mjs:22
+error: scripts/vault-service-smoke.mjs: patch does not apply
+error: scripts/vm-idle/build-guest.sh: already exists in working directory
+error: scripts/vm-idle/console.py: already exists in working directory
+error: scripts/vm-idle/exercise.mjs: already exists in working directory
+error: scripts/vm-idle/qemu.mjs: already exists in working directory
+error: scripts/vm-idle/qemu.test.mjs: already exists in working directory
+error: scripts/vm-idle/rv32.mjs: already exists in working directory
+error: scripts/windows-install-fixture.ps1: already exists in working directory
+error: patch failed: scripts/windows-native-bridge.test.mjs:19
+error: scripts/windows-native-bridge.test.mjs: patch does not apply
+error: patch failed: ui/index.html:1
+error: ui/index.html: patch does not apply
+error: patch failed: ui/mobile.html:5
+error: ui/mobile.html: patch does not apply
+error: patch failed: ui/package-lock.json:1
+error: ui/package-lock.json: patch does not apply
+error: patch failed: ui/package.json:1
+error: ui/package.json: patch does not apply
+error: the patch applies to 'ui/public/cage.png' (6294cee7e64ab9cee406b38d12213fde8112e22b), which does not match the current contents.
+error: ui/public/cage.png: patch does not apply
+error: patch failed: ui/public/cage.svg:1
+error: ui/public/cage.svg: patch does not apply
+error: patch failed: ui/scripts/about-settings-smoke.mjs:30
+error: ui/scripts/about-settings-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-device-smoke.mjs:16
+error: ui/scripts/account-device-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-recovery-live-smoke.mjs:54
+error: ui/scripts/account-recovery-live-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-remember-live-smoke.mjs:14
+error: ui/scripts/account-remember-live-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-remember-smoke.mjs:48
+error: ui/scripts/account-remember-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/account-smoke.mjs:26
+error: ui/scripts/account-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/app-update-ui-smoke.mjs:27
+error: ui/scripts/app-update-ui-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/appearance-smoke.mjs:142
+error: ui/scripts/appearance-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-chrome-smoke.mjs:51
+error: ui/scripts/browser-chrome-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-close-smoke.mjs:11
+error: ui/scripts/browser-close-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-files-smoke.mjs:103
+error: ui/scripts/browser-files-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-privacy-smoke.mjs:29
+error: ui/scripts/browser-privacy-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/browser-vertical-tabs-smoke.mjs:45
+error: ui/scripts/browser-vertical-tabs-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/builtin-theme-smoke.mjs:169
+error: ui/scripts/builtin-theme-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/claude-account-name-smoke.mjs:49
+error: ui/scripts/claude-account-name-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/desktop-environments-smoke.mjs:134
+error: ui/scripts/desktop-environments-smoke.mjs: patch does not apply
+error: ui/scripts/desktop-sidebar-smoke.mjs: already exists in working directory
+error: patch failed: ui/scripts/diagnostics-smoke.mjs:24
+error: ui/scripts/diagnostics-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/environment-smoke.mjs:27
+error: ui/scripts/environment-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/guest-system-picker-smoke.mjs:14
+error: ui/scripts/guest-system-picker-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/image-input-smoke.mjs:142
+error: ui/scripts/image-input-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/initialization-entry-wait-smoke.mjs:81
+error: ui/scripts/initialization-entry-wait-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/initialization-smoke.mjs:149
+error: ui/scripts/initialization-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/mobile-browser-smoke.mjs:210
+error: ui/scripts/mobile-browser-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/mobile-pair-settings-smoke.mjs:44
+error: ui/scripts/mobile-pair-settings-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/offline-quit-smoke.mjs:34
+error: ui/scripts/offline-quit-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/packaged-startup-smoke.mjs:29
+error: ui/scripts/packaged-startup-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/password-vault-smoke.mjs:4
+error: ui/scripts/password-vault-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/private-browser-paste-smoke.mjs:112
+error: ui/scripts/private-browser-paste-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/proxy-chain-smoke.mjs:49
+error: ui/scripts/proxy-chain-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/proxy-chain-ui-smoke.mjs:35
+error: ui/scripts/proxy-chain-ui-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/proxy-smoke.mjs:54
+error: ui/scripts/proxy-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/recovery-ui-smoke.mjs:28
+error: ui/scripts/recovery-ui-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-hosts-smoke.mjs:24
+error: ui/scripts/remote-hosts-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-input-smoke.mjs:139
+error: ui/scripts/remote-input-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-visibility-smoke.mjs:21
+error: ui/scripts/remote-visibility-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/remote-workbench-smoke.mjs:32
+error: ui/scripts/remote-workbench-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/setup-progress-smoke.mjs:10
+error: ui/scripts/setup-progress-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/shared-clipboard-smoke.mjs:6
+error: ui/scripts/shared-clipboard-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/split-tabs-smoke.mjs:4
+error: ui/scripts/split-tabs-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/ssh-config-import-smoke.mjs:38
+error: ui/scripts/ssh-config-import-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/start-feedback-smoke.mjs:10
+error: ui/scripts/start-feedback-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/start-without-host-git-smoke.mjs:19
+error: ui/scripts/start-without-host-git-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/storage-recovery-smoke.mjs:34
+error: ui/scripts/storage-recovery-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/subscription-import-smoke.mjs:33
+error: ui/scripts/subscription-import-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/tailscale-smoke.mjs:79
+error: ui/scripts/tailscale-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-copy-smoke.mjs:36
+error: ui/scripts/terminal-copy-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-history-smoke.mjs:52
+error: ui/scripts/terminal-history-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-image-paste-smoke.mjs:11
+error: ui/scripts/terminal-image-paste-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-ime-smoke.mjs:20
+error: ui/scripts/terminal-ime-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-login-link-smoke.mjs:20
+error: ui/scripts/terminal-login-link-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-newline-smoke.mjs:25
+error: ui/scripts/terminal-newline-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/terminal-startup-smoke.mjs:27
+error: ui/scripts/terminal-startup-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/theme-smoke.mjs:225
+error: ui/scripts/theme-smoke.mjs: patch does not apply
+error: patch failed: ui/scripts/workbench-fixture.mjs:113
+error: ui/scripts/workbench-fixture.mjs: patch does not apply
+error: patch failed: ui/scripts/workbench-smoke.mjs:19
+error: ui/scripts/workbench-smoke.mjs: patch does not apply
+error: patch failed: ui/src/account-desktop-state.mjs:160
+error: ui/src/account-desktop-state.mjs: patch does not apply
+error: patch failed: ui/src/account-desktop-state.test.mjs:7
+error: ui/src/account-desktop-state.test.mjs: patch does not apply
+error: patch failed: ui/src/account-desktops.jsx:12
+error: ui/src/account-desktops.jsx: patch does not apply
+error: ui/src/account-environments.jsx: already exists in working directory
+error: ui/src/account-lock.mjs: already exists in working directory
+error: ui/src/account-lock.test.mjs: already exists in working directory
+error: ui/src/account-operation.test.mjs: already exists in working directory
+error: patch failed: ui/src/account.jsx:1
+error: ui/src/account.jsx: patch does not apply
+error: patch failed: ui/src/agent-native.js:82
+error: ui/src/agent-native.js: patch does not apply
+error: patch failed: ui/src/agent-native.test.mjs:233
+error: ui/src/agent-native.test.mjs: patch does not apply
+error: patch failed: ui/src/api.js:149
+error: ui/src/api.js: patch does not apply
+error: patch failed: ui/src/api.test.mjs:16
+error: ui/src/api.test.mjs: patch does not apply
+error: patch failed: ui/src/appearance-settings.jsx:1
+error: ui/src/appearance-settings.jsx: patch does not apply
+error: patch failed: ui/src/browser-downloads.jsx:21
+error: ui/src/browser-downloads.jsx: patch does not apply
+error: patch failed: ui/src/claude-accounts.jsx:2
+error: ui/src/claude-accounts.jsx: patch does not apply
+error: patch failed: ui/src/claude-desktop.css:161
+error: ui/src/claude-desktop.css: patch does not apply
+error: ui/src/clipboard-paste.test.mjs: already exists in working directory
+error: patch failed: ui/src/desktop-file-routing.mjs:32
+error: ui/src/desktop-file-routing.mjs: patch does not apply
+error: patch failed: ui/src/desktop-file-routing.test.mjs:63
+error: ui/src/desktop-file-routing.test.mjs: patch does not apply
+error: patch failed: ui/src/diagnostics.mjs:36
+error: ui/src/diagnostics.mjs: patch does not apply
+error: patch failed: ui/src/diagnostics.test.mjs:16
+error: ui/src/diagnostics.test.mjs: patch does not apply
+error: ui/src/idle-view.mjs: already exists in working directory
+error: ui/src/idle-view.test.mjs: already exists in working directory
+error: ui/src/idle/controller.mjs: already exists in working directory
+error: ui/src/idle/controller.test.mjs: already exists in working directory
+error: ui/src/idle/policy.mjs: already exists in working directory
+error: ui/src/idle/policy.test.mjs: already exists in working directory
+error: ui/src/idle/regression.test.mjs: already exists in working directory
+error: patch failed: ui/src/image-transfer.js:1
+error: ui/src/image-transfer.js: patch does not apply
+error: patch failed: ui/src/initialization.jsx:1
+error: ui/src/initialization.jsx: patch does not apply
+error: patch failed: ui/src/locales/am.json:1
+error: ui/src/locales/am.json: patch does not apply
+error: patch failed: ui/src/locales/ar.json:1
+error: ui/src/locales/ar.json: patch does not apply
+error: patch failed: ui/src/locales/be.json:1
+error: ui/src/locales/be.json: patch does not apply
+error: patch failed: ui/src/locales/es.json:1
+error: ui/src/locales/es.json: patch does not apply
+error: patch failed: ui/src/locales/fa.json:1
+error: ui/src/locales/fa.json: patch does not apply
+error: patch failed: ui/src/locales/fr.json:1
+error: ui/src/locales/fr.json: patch does not apply
+error: patch failed: ui/src/locales/ko.json:1
+error: ui/src/locales/ko.json: patch does not apply
+error: patch failed: ui/src/locales/my.json:1
+error: ui/src/locales/my.json: patch does not apply
+error: patch failed: ui/src/locales/prs.json:1
+error: ui/src/locales/prs.json: patch does not apply
+error: patch failed: ui/src/locales/ps.json:1
+error: ui/src/locales/ps.json: patch does not apply
+error: patch failed: ui/src/locales/ru.json:1
+error: ui/src/locales/ru.json: patch does not apply
+error: patch failed: ui/src/locales/so.json:1
+error: ui/src/locales/so.json: patch does not apply
+error: patch failed: ui/src/locales/ti.json:1
+error: ui/src/locales/ti.json: patch does not apply
+error: patch failed: ui/src/locales/zh-TW.json:1
+error: ui/src/locales/zh-TW.json: patch does not apply
+error: the patch applies to 'ui/src/logo.png' (6294cee7e64ab9cee406b38d12213fde8112e22b), which does not match the current contents.
+error: ui/src/logo.png: patch does not apply
+error: patch failed: ui/src/main.jsx:1
+error: ui/src/main.jsx: patch does not apply
+error: patch failed: ui/src/message-catalog.mjs:1
+error: ui/src/message-catalog.mjs: patch does not apply
+error: patch failed: ui/src/mobile-cli/main.jsx:1
+error: ui/src/mobile-cli/main.jsx: patch does not apply
+error: patch failed: ui/src/mobile-pair-settings.jsx:1
+error: ui/src/mobile-pair-settings.jsx: patch does not apply
+error: patch failed: ui/src/mobile-transport.test.mjs:32
+error: ui/src/mobile-transport.test.mjs: patch does not apply
+error: patch failed: ui/src/password-vault.jsx:1
+error: ui/src/password-vault.jsx: patch does not apply
+error: ui/src/product-name.mjs: already exists in working directory
+error: ui/src/product-name.test.mjs: already exists in working directory
+error: ui/src/product-sources.mjs: already exists in working directory
+error: patch failed: ui/src/proxy-settings.jsx:1
+error: ui/src/proxy-settings.jsx: patch does not apply
+error: patch failed: ui/src/remote-hosts.jsx:1
+error: ui/src/remote-hosts.jsx: patch does not apply
+error: patch failed: ui/src/remote-input.js:16
+error: ui/src/remote-input.js: patch does not apply
+error: patch failed: ui/src/session-order.mjs:4
+error: ui/src/session-order.mjs: patch does not apply
+error: patch failed: ui/src/shared-clipboard.mjs:14
+error: ui/src/shared-clipboard.mjs: patch does not apply
+error: patch failed: ui/src/shared-clipboard.test.mjs:48
+error: ui/src/shared-clipboard.test.mjs: patch does not apply
+error: patch failed: ui/src/style.css:1025
+error: ui/src/style.css: patch does not apply
+error: patch failed: ui/src/tailscale.jsx:3
+error: ui/src/tailscale.jsx: patch does not apply
+error: patch failed: ui/src/terminal-menu.jsx:115
+error: ui/src/terminal-menu.jsx: patch does not apply
+error: patch failed: ui/src/views.jsx:562
+error: ui/src/views.jsx: patch does not apply
+error: ui/src/workspace-properties.test.mjs: already exists in working directory
+error: patch failed: ui/src/workspace-sidebar.jsx:1
+error: ui/src/workspace-sidebar.jsx: patch does not apply
+error: patch failed: ui/src/workspace-state.mjs:6
+error: ui/src/workspace-state.mjs: patch does not apply
+error: patch failed: ui/vite.config.js:1
+error: ui/vite.config.js: patch does not apply
+error: patch failed: www/package-lock.json:1
+error: www/package-lock.json: patch does not apply
+error: patch failed: www/package.json:1
+error: www/package.json: patch does not apply
+error: patch failed: www/src/i18n/cage.ts:1
+error: www/src/i18n/cage.ts: patch does not apply
+error: www/src/i18n/cage.zh.md: No such file or directory
+apply_exit=1
+--- status ---
+ M .github/workflows/windows-build.yml
+ M README.md
+ M VERSION
+ M cmd/cage-mobile-link/workbench_test.go
+ M cmd/cage/install_cli_windows.go
+ M cmd/cage/main.go
+ M cmd/cage/main_test.go
+ M desktop/AccountDevice.swift
+ M desktop/Cage.swift
+ M desktop/InterfaceLanguage.swift
+ M desktop/linux/cage-desktop.c
+ M desktop/native-actions.json
+ M desktop/windows.tests/Cage.Windows.Tests.csproj
+ M desktop/windows.tests/Program.cs
+ M desktop/windows/AppUpdater.cs
+ M desktop/windows/Authenticode.cs
+ M desktop/windows/Backend.cs
+ M desktop/windows/Cage.Windows.csproj
+ M desktop/windows/CliUpdatePipe.cs
+ M desktop/windows/InterfaceLanguage.cs
+ M desktop/windows/MainWindow.cs
+ M desktop/windows/Program.cs
+ M desktop/windows/SharedClipboard.cs
+ M desktop/windows/UpdateInstaller.cs
+ M desktop/windows/UpdatePolicy.cs
+ M desktop/windows/UpdateRecovery.cs
+ M internal/cage/browser-agent.mjs
+ M internal/cage/browser-login.mjs
+ M internal/cage/browser-login.test.mjs
+ M internal/cage/claude-account.py
+ M internal/cage/claude-account.test.py
+ M internal/cage/claude-desktop-open.sh
+ M internal/cage/claude-desktop-session.sh
+ M internal/cage/claude_desktop.go
+ M internal/cage/desktop-downloads.py
+ M internal/cage/desktop-downloads.test.py
+ M internal/cage/desktop-files.py
+ M internal/cage/desktop-files.test.py
+ M internal/cage/environment.go
+ M internal/cage/guest-open.sh
+ M internal/cage/guest-services.sh
+ M internal/cage/guest.go
+ M internal/cage/phone-desktop/control.py
+ M internal/cage/save-download.py
+ M internal/cage/save-download.test.py
+ M internal/diagnostics/export.go
+ M internal/diagnostics/guest.go
+ M internal/diagnostics/redact.go
+ M internal/diagnostics/safety.go
+ M internal/guestprofile/linux.go
+ M internal/remotehost/connector.go
+ M internal/remotehost/local_session.go
+ M internal/remotehost/local_session_test.go
+ M internal/uilocale/locale_test.go
+ M internal/workbench/account-network.sh
+ M internal/workbench/account-relay.py
+ M internal/workbench/account.go
+ M internal/workbench/account_browser.go
+ M internal/workbench/account_browser_test.go
+ M internal/workbench/account_desktops.go
+ M internal/workbench/account_desktops_test.go
+ M internal/workbench/account_device.go
+ M internal/workbench/account_device_test.go
+ M internal/workbench/account_recovery.go
+ M internal/workbench/account_recovery_test.go
+ M internal/workbench/account_relay_test.py
+ M internal/workbench/account_store.go
+ M internal/workbench/account_test.go
+ M internal/workbench/agent.go
+ M internal/workbench/agent_native.go
+ M internal/workbench/agent_parity_test.go
+ M internal/workbench/agent_test.go
+ M internal/workbench/agent_transport_test.go
+ M internal/workbench/browser_file_desktop.go
+ M internal/workbench/browser_files.go
+ M internal/workbench/browser_files_test.go
+ M internal/workbench/claude_account_identity.go
+ M internal/workbench/claude_account_names_test.go
+ M internal/workbench/claude_accounts.go
+ M internal/workbench/claude_accounts_discovery.go
+stub_hash=
+stub_sha256=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf
+--- compile-only go test -run ^$ ./internal/workbench ---
+compile_exit=0
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.022s [no tests to run]

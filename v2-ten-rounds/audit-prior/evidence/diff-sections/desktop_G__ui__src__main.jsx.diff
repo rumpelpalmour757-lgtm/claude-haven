@@ -1,0 +1,55 @@
+diff --git a/ui/src/main.jsx b/ui/src/main.jsx
+index 8888947..0c4caa5 100644
+--- a/ui/src/main.jsx
++++ b/ui/src/main.jsx
+@@ -602,6 +602,7 @@ function App() {
+   const clipboardYielded = workbenchYieldsClipboard({ accountDesktopShown: viewingAccountDesktop, managementPage, page: openPage, pluginDesktopRunning });
+   const clipboardRef = useRef(null);
+   const accountDesktopControl = useRef(null);
++  const pluginDesktopControl = useRef(null);
+   useEffect(() => {
+     if (!status?.ready || clipboardYielded || !nativeAvailable() || window.cageAccountMode === "isolated") return;
+     const clipboard = shareClipboard({
+@@ -1823,7 +1824,7 @@ function App() {
+   const browserTabs = displayTabs.filter((tab) => tab.kind !== "terminal");
+   // Keep the ordinary browser view mounted across short terminal/settings
+   // visits. Never retain private/login displays or an unhealthy environment.
+-  const retainBrowser = browserTabs.length > 0 && !browserTabs.some(tab => tab.incognito || tab.login || tab.routeScoped)
++  const retainBrowser = browserTabs.length > 0 && !browserTabs.some(tab => tab.incognito || tab.login || tab.route_scoped || tab.profile_id)
+     && running && status.ready && !connectionError && !storageRecovery && !status.environment_update_required && !managementPage && !desktopOpen && !showHome;
+ 
+   const switchTabs =
+@@ -2317,7 +2318,9 @@ function App() {
+                   onInstanceChange={(id) => setPluginDesktopInstance((prev) => id ? { key: openPage.key, id } : prev?.key === openPage.key ? null : prev)}
+                   plugin={openPage.plugin} app={openPage.app} status={status} uploads={desktopFiles.uploads} visible={!settingsOpen && windowVisible}
+                   keyboard={status.keyboard} systemClipboard={browser.capabilities?.systemClipboard !== false}
+-                  onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} onConfirm={confirm} onDetails={() => setDetails(true)}
++                  onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })}
++                  onControl={(control) => { pluginDesktopControl.current = control; }}
++                  onConfirm={confirm} onDetails={() => setDetails(true)}
+                   onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }} />
+                 : managementPage === "browser-profiles" ? <BrowserProfilesPanel
+                     status={status}
+@@ -2326,10 +2329,12 @@ function App() {
+                     onConfirm={confirm}
+                     onNotify={notify}
+                     onOpenSettings={openSettings}
+-                    onOpened={() => {
++                    onOpened={(result) => {
++                      browserDismissed.current = false;
+                       setManagementPage("");
+                       setDesktopOpen(false);
+                       setHome(false);
++                      if (result?.runtime?.tab_id) setActive(result.runtime.tab_id);
+                     }}
+                   />
+                 : managementPage === "plugin-view" ? <PluginView key={`${currentClient.connection_id || "local"}:${pluginView}`} plugin={openPage?.plugin || pluginView.split("/")[0]} view={openPage?.view || { id: pluginView.split("/")[1] || "" }}
+@@ -2946,7 +2951,7 @@ function App() {
+               <button
+                 className="primary"
+                 onClick={() => {
+-                  (desktopOpen ? accountDesktopControl.current : remote.current)?.pasteText(transfer.text);
++                  (pluginDesktopOpen ? pluginDesktopControl.current : desktopOpen ? accountDesktopControl.current : remote.current)?.pasteText(transfer.text);
+                   setTransfer(null);
+                 }}
+               >

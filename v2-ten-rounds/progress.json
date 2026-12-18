@@ -1,0 +1,21 @@
+{
+  "current_round": 10,
+  "round_status": {
+    "01": "completed", "02": "completed", "03": "completed", "04": "completed",
+    "05": "completed", "06": "completed", "07": "completed", "08": "completed",
+    "09": "completed", "10": "completed_with_limits"
+  },
+  "completed_batches": [
+    "environment versions and full diffs", "assertion matrix", "network 12 cold runs and timelines",
+    "13 candidates plus 16 pair combos", "100k scenarios and 10k heavy integration",
+    "A/B/C/D file tests", "account late-request matrix", "resource statistics",
+    "prior evidence audit and corrections", "final report and replay entrypoints"
+  ],
+  "next_batch": "GPT 独立审核；收到候选后用同一脚本、种子和判定标准复测",
+  "unfinished": [
+    "真实 VM/整机重启与 GUI", "Node24", "真实安装器/双用户", "产品二进制 FD 线索 pending",
+    "历史 9x503 根因待验证"
+  ],
+  "integration_verdict": "不进入整合",
+  "updated_utc": "2026-12-18T04:20:00Z"
+}

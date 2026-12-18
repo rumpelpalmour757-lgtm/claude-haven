@@ -1,0 +1,149 @@
+{
+  "generated_utc": "2026-12-18",
+  "pairs": {
+    "W24_W25": {
+      "from": {
+        "label": "W24",
+        "sha": "aaa96e84c8b3322805498896b4d6cc0f2ab1bcd9"
+      },
+      "to": {
+        "label": "W25",
+        "sha": "f5f7815b502ffd070f0ffeebbf00d87f56f1d441"
+      },
+      "full_diff_sha256_of_text": "22bc613c2aca9598166c3a177c47cc8d8bc4c3cbd18337617dfebf97b66421a6",
+      "bytes": 5067,
+      "lines": 84,
+      "sections": 2,
+      "name_status_files": 2,
+      "stat_tail": " 2 files changed, 55 insertions(+), 4 deletions(-)"
+    },
+    "W25_W26": {
+      "from": {
+        "label": "W25",
+        "sha": "f5f7815b502ffd070f0ffeebbf00d87f56f1d441"
+      },
+      "to": {
+        "label": "W26",
+        "sha": "d2ed0397c0188b0ab472b9334acc5ecad5c06a97"
+      },
+      "full_diff_sha256_of_text": "a356af326a312b25434cdb971fa6b1b7d0580ee9e5c52926a88cdf82a59dc089",
+      "bytes": 5665,
+      "lines": 97,
+      "sections": 2,
+      "name_status_files": 2,
+      "stat_tail": " 2 files changed, 62 insertions(+), 1 deletion(-)"
+    },
+    "W26_W32": {
+      "from": {
+        "label": "W26",
+        "sha": "d2ed0397c0188b0ab472b9334acc5ecad5c06a97"
+      },
+      "to": {
+        "label": "W32",
+        "sha": "4a97141a3abaf4bc02fc527aca965766313ee589"
+      },
+      "full_diff_sha256_of_text": "3a6766919485625a00b558fd46b772879af7b7f77b409d0b8033364100e1405e",
+      "bytes": 96527,
+      "lines": 1725,
+      "sections": 13,
+      "name_status_files": 13,
+      "stat_tail": " 13 files changed, 972 insertions(+), 163 deletions(-)"
+    },
+    "W32_Platest": {
+      "from": {
+        "label": "W32",
+        "sha": "4a97141a3abaf4bc02fc527aca965766313ee589"
+      },
+      "to": {
+        "label": "P_latest",
+        "sha": "4a97141a3abaf4bc02fc527aca965766313ee589"
+      },
+      "full_diff_sha256_of_text": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0,
+      "lines": 1,
+      "sections": 0,
+      "name_status_files": 0,
+      "stat_tail": ""
+    },
+    "main_P": {
+      "from": {
+        "label": "main",
+        "sha": "b516291f98568bb664dceef5e000d6a6deaa6501"
+      },
+      "to": {
+        "label": "P",
+        "sha": "4a97141a3abaf4bc02fc527aca965766313ee589"
+      },
+      "full_diff_sha256_of_text": "02036ccb7057125617d090b3b80e88f8be80f4ed77055f737756e5706bc6e5f0",
+      "bytes": 472239,
+      "lines": 9492,
+      "sections": 54,
+      "name_status_files": 54,
+      "stat_tail": " 54 files changed, 7032 insertions(+), 453 deletions(-)"
+    },
+    "desktop_G": {
+      "from": {
+        "label": "G_baseline",
+        "sha": "8c552b1a10fd3d20bd894a5322255b8cd3133def"
+      },
+      "to": {
+        "label": "G",
+        "sha": "ba24d15f17d77fcd9d37ad05a3c1b3786666753d"
+      },
+      "full_diff_sha256_of_text": "30c4c763ae9f9c81047edf5191b875c5ab1cfbd0588bdc1fbf4a4996532a5540",
+      "bytes": 205133,
+      "lines": 4361,
+      "sections": 91,
+      "name_status_files": 91,
+      "stat_tail": " 91 files changed, 2129 insertions(+), 274 deletions(-)"
+    },
+    "PR13_PR19": {
+      "from": {
+        "label": "PR13",
+        "sha": "7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f"
+      },
+      "to": {
+        "label": "PR19",
+        "sha": "0a9f2a3d609cd27f724a75d500eb4ce5c84e4707"
+      },
+      "full_diff_sha256_of_text": "66db3876baea7c89d56fa53507558648aaea1a235516bfa3803bb71d04f8af4e",
+      "bytes": 444888,
+      "lines": 5351,
+      "sections": 63,
+      "name_status_files": 63,
+      "stat_tail": " 63 files changed, 3614 insertions(+), 517 deletions(-)"
+    },
+    "iso_identity": {
+      "from": {
+        "label": "identity_candidate",
+        "sha": "5ca05597f249dc524af96d3cc362ce5ece32513a"
+      },
+      "to": {
+        "label": "desktop_isolation",
+        "sha": "d3e6f7f5f0eb4d7831a836f415ed587068993f33"
+      },
+      "full_diff_sha256_of_text": "875eb0f267bd05b81e1c5b667642c6c60dd9d691d1977cea62898eeb20ddd14c",
+      "bytes": 786212,
+      "lines": 17126,
+      "sections": 115,
+      "name_status_files": 115,
+      "stat_tail": " 115 files changed, 9093 insertions(+), 6012 deletions(-)"
+    },
+    "net_resume": {
+      "from": {
+        "label": "network",
+        "sha": "7bbe10bc571fef2539b32fc22a303a8ae3adae64"
+      },
+      "to": {
+        "label": "resume",
+        "sha": "56265a5eb2bb2a2a8f7a3b982418b8720a178abe"
+      },
+      "full_diff_sha256_of_text": "65861c0e6e7f9662598e20ddd6274c4bfd77b0c85b72d2e3efb617426f9a8b2c",
+      "bytes": 64734,
+      "lines": 1772,
+      "sections": 10,
+      "name_status_files": 10,
+      "stat_tail": " 10 files changed, 607 insertions(+), 893 deletions(-)"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+commit=7bbe10bc571fef2539b32fc22a303a8ae3adae64 object_check_exit=0
+7bbe10bc571fef2539b32fc22a303a8ae3adae64
+2026-12-16 16:04:29 +0000
+Claude
+Remove an account's namespace whenever its exit ends

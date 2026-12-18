@@ -1,0 +1,33 @@
+=== RUN   TestV2AcctStateSwitchStress
+    v2_account_stress_test.go:47: V2_STATE_ROUNDS=5000 transitions=10000
+--- PASS: TestV2AcctStateSwitchStress (410.80s)
+=== RUN   TestV2AcctHeavyIntegrationStress
+    v2_account_stress_test.go:75: claim: 423 Cage 已锁定，请先登录
+--- FAIL: TestV2AcctHeavyIntegrationStress (0.24s)
+=== RUN   TestV2AcctConcurrentQueueSafety
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_1
+    v2_account_stress_test.go:138: workers=1 queue_before=0 queue_after=4
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_2
+    v2_account_stress_test.go:135: worker 0 item 2 claim mismatch
+    v2_account_stress_test.go:135: worker 1 item 2 claim mismatch
+    v2_account_stress_test.go:138: workers=2 queue_before=4 queue_after=10
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_4
+    v2_account_stress_test.go:135: worker 1 item 0 claim mismatch
+    v2_account_stress_test.go:135: worker 3 item 0 claim mismatch
+    v2_account_stress_test.go:138: workers=4 queue_before=10 queue_after=20
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_8
+    v2_account_stress_test.go:135: worker 4 item 0 claim mismatch
+    v2_account_stress_test.go:135: worker 1 item 0 claim mismatch
+    v2_account_stress_test.go:135: worker 7 item 0 claim mismatch
+    v2_account_stress_test.go:135: worker 5 item 0 claim mismatch
+    v2_account_stress_test.go:135: worker 6 item 0 claim mismatch
+    v2_account_stress_test.go:135: worker 3 item 0 claim mismatch
+    v2_account_stress_test.go:138: workers=8 queue_before=20 queue_after=32
+--- FAIL: TestV2AcctConcurrentQueueSafety (0.23s)
+    --- PASS: TestV2AcctConcurrentQueueSafety/workers_1 (0.04s)
+    --- FAIL: TestV2AcctConcurrentQueueSafety/workers_2 (0.03s)
+    --- FAIL: TestV2AcctConcurrentQueueSafety/workers_4 (0.04s)
+    --- FAIL: TestV2AcctConcurrentQueueSafety/workers_8 (0.05s)
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	411.305s
+FAIL

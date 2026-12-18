@@ -1,0 +1,33 @@
+pair=pr19-resume
+base_sha=0a9f2a3d609cd27f724a75d500eb4ce5c84e4707 (HEAD of pr19 worktree; includes its prerequisites)
+application_order=pr19,resume
+method=git am --3way <home>/v2-ten-rounds/line-combos/evidence/patches/am-resume.patch
+patch_sha256=7cf9afba51cd017e1bddd064b4e4c7689cebddd3d6710df46a354047866251db
+--- git am --3way ---
+Applying: Restore account relays for namespaces still in use
+Using index info to reconstruct a base tree...
+M	internal/workbench/account_network.go
+A	internal/workbench/account_network_recovery_unix_test.go
+Falling back to patching base and 3-way merge...
+CONFLICT (modify/delete): internal/workbench/account_network_recovery_unix_test.go deleted in HEAD and modified in Restore account relays for namespaces still in use. Version Restore account relays for namespaces still in use of internal/workbench/account_network_recovery_unix_test.go left in tree.
+Auto-merging internal/workbench/account_network.go
+error: Failed to merge in the changes.
+hint: Use 'git am --show-current-patch=diff' to see the failed patch
+Patch failed at 0001 Restore account relays for namespaces still in use
+When you have resolved this problem, run "git am --continue".
+If you prefer to skip this patch, run "git am --skip" instead.
+To restore the original branch and stop patching, run "git am --abort".
+am_exit=128
+--- conflicts/unmerged ---
+internal/workbench/account_network_recovery_unix_test.go
+--- log ---
+0a9f2a3 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+7ed593c Cover a locked account the way the controller shows it
+4f0b308 Show why a lock or logout failed after it covered the account menu
+stub_sha256=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf
+--- compile-only ./internal/workbench ---
+compile_exit=0
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.026s [no tests to run]
+--- targeted go tests ---
+test_exit=0
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.408s

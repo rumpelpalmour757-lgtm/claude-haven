@@ -1,0 +1,11 @@
+commit=5752c1fb1e1875b1d2fe96573646f7bd1f868b2a
+subject=test(r3-one-env): README with how to run and the d3e6f7f baseline
+author=Claude <noreply@anthropic.com>
+author_date=2026-12-16 22:23:25 +0000
+commit_date=2026-12-16 22:23:25 +0000
+parents=30c1894038919dc16aedaf78c6118dc3d72a1713
+--- stat vs first parent ---
+ tests/r3-one-env/README.md | 31 +++++++++++++++++++++++++++++++
+ 1 file changed, 31 insertions(+)
+--- merge-base with main ---
+1b0ef86e0612b49cc7ea3e36f43c133b313b777a

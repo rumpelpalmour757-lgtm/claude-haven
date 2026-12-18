@@ -1,0 +1,16 @@
+{
+  "scenarios": 51000,
+  "unique_scenarios": 51000,
+  "transitions": 101993,
+  "integration_rounds": 1000,
+  "skipped_duplicates": 0,
+  "seeds": [
+    "2026121801",
+    "2026121802",
+    "2026121803"
+  ],
+  "target_scenarios": 50000,
+  "target_transitions": 5000,
+  "target_integration": 1000,
+  "met": true
+}

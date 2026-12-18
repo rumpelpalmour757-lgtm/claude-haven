@@ -1,0 +1,1772 @@
+diff --git a/internal/workbench/account_network.go b/internal/workbench/account_network.go
+index 7fddfad..1897219 100644
+--- a/internal/workbench/account_network.go
++++ b/internal/workbench/account_network.go
+@@ -11,6 +11,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"os/exec"
++	"runtime"
+ 	"strconv"
+ 	"strings"
+ 	"sync"
+@@ -35,8 +36,9 @@ type accountNetworkLink struct {
+ 	cancel context.CancelFunc
+ }
+ type accountNetworks struct {
+-	mu    sync.Mutex
+-	links map[string]*accountNetworkLink
++	mu      sync.Mutex
++	links   map[string]*accountNetworkLink
++	restore accountNetworkRestore
+ }
+ 
+ var (
+@@ -80,15 +82,10 @@ func (b *limitedBuffer) String() string {
+ 	return b.buf.String()
+ }
+ 
+-// accountNetworkBridge is the host end of an account's SSH reverse forward:
+-// an authenticated loopback TCP listener in front of the gate's Unix socket
+-// for the account's node. The forward's guest end is a socket in the guest's
+-// shared /tmp, which every process of the guest user can open, other
+-// accounts' terminals included. Every connection must therefore present the
+-// per-link bearer token in Proxy-Authorization before any bytes reach
+-// target; only the relay receives it, on its standard input. On Windows the
+-// TCP listener is also what Win32-OpenSSH can reach: it cannot dial local
+-// AF_UNIX sockets in -R reverse forwards.
++// accountNetworkBridge bridges an authenticated loopback TCP listener to a
++// local Unix domain socket on Windows, where Win32-OpenSSH cannot dial local
++// AF_UNIX sockets in -R reverse forwards. Every connection must present the
++// per-link bearer token in Proxy-Authorization before any bytes reach target.
+ type accountNetworkBridge struct {
+ 	ln    net.Listener
+ 	token string
+@@ -280,57 +277,69 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
+ 	}
+ 	ns := "net-" + id
+ 	remote := "/tmp/socket-" + randomToken()[:24]
+-	// Every host OS forwards through the bridge: the guest end of the forward
+-	// is open to all of the guest user's processes, and only the relay may
+-	// send through this account's exit.
+-	bridge, err := startAccountNetworkBridge(target)
+-	if err != nil {
+-		diagnostics.Log("warn", "account-network", fmt.Sprintf("bridge listen failed err=%v", err))
+-		return &accountRouteError{
+-			message: "账号专属网络本地中继启动失败，已阻止回落到环境出口",
+-			cause:   err,
++	forwardTarget := target
++	relayFlags := ""
++	var bridge *accountNetworkBridge
++	if runtime.GOOS == "windows" {
++		bridge, err = startAccountNetworkBridge(target)
++		if err != nil {
++			diagnostics.Log("warn", "account-network", fmt.Sprintf("windows bridge listen failed err=%v", err))
++			return &accountRouteError{
++				message: "账号专属网络本地中继启动失败，已阻止回落到环境出口",
++				cause:   err,
++			}
+ 		}
++		forwardTarget = bridge.addr()
++		relayFlags = " --stdin-auth"
+ 	}
+-	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + " --stdin-auth"
++	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + relayFlags
+ 	cmdline := "set -eu; sudo /bin/bash -c " + shellescape.Quote(setupAccountNetwork) + " -- " + id +
+ 		"; exec sudo ip netns exec " + ns + " setpriv --reuid=\"$(id -u)\" --regid=\"$(id -g)\" --init-groups python3 -I -c " + shellescape.Quote(accountRelay) + " " + relayArgs
+ 	life, cancel := context.WithCancel(s.lifetimeContext())
+-	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+bridge.addr(), s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
++	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+forwardTarget, s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
+ 	stderr := &limitedBuffer{max: 2048}
+ 	cmd.Stderr = stderr
+ 	in, err := cmd.StdinPipe()
+ 	if err != nil {
+ 		cancel()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		return err
+ 	}
+ 	out, err := cmd.StdoutPipe()
+ 	if err != nil {
+ 		in.Close()
+ 		cancel()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		return err
+ 	}
+ 	startedAt := time.Now()
+ 	if err = cmd.Start(); err != nil {
+ 		cancel()
+ 		in.Close()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		diagnostics.Log("warn", "account-network", fmt.Sprintf("ssh start failed err=%v", err))
+ 		return &accountRouteError{
+ 			message: "账号专属网络启动失败，已阻止回落到环境出口",
+ 			cause:   err,
+ 		}
+ 	}
+-	if _, writeErr := io.WriteString(in, bridge.token+"\n"); writeErr != nil {
+-		cancel()
+-		in.Close()
+-		bridge.close()
+-		_ = cmd.Wait()
+-		diagnostics.Log("warn", "account-network", fmt.Sprintf("relay auth write failed err=%v", writeErr))
+-		return &accountRouteError{
+-			message: "账号专属网络启动失败，已阻止回落到环境出口",
+-			cause:   writeErr,
++	if bridge != nil {
++		if _, writeErr := io.WriteString(in, bridge.token+"\n"); writeErr != nil {
++			cancel()
++			in.Close()
++			bridge.close()
++			_ = cmd.Wait()
++			diagnostics.Log("warn", "account-network", fmt.Sprintf("relay auth write failed err=%v", writeErr))
++			return &accountRouteError{
++				message: "账号专属网络启动失败，已阻止回落到环境出口",
++				cause:   writeErr,
++			}
+ 		}
+ 	}
+ 	link := &accountNetworkLink{node: node, done: make(chan struct{}), cancel: cancel}
+@@ -352,15 +361,24 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
+ 		io.Copy(io.Discard, reader)
+ 		waitErr := cmd.Wait()
+ 		waitDone <- waitErr
++		// No stop, replacement or shutdown ended it: its connection did.
++		dropped := life.Err() == nil
+ 		in.Close()
+ 		cancel()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		close(link.done)
+ 		m.mu.Lock()
+ 		if m.links[id] == link {
+ 			delete(m.links, id)
++		} else {
++			dropped = false
+ 		}
+ 		m.mu.Unlock()
++		if dropped {
++			s.requestAccountNetworkRestore()
++		}
+ 	}()
+ 	timer := time.NewTimer(25 * time.Second)
+ 	defer timer.Stop()
+@@ -387,7 +405,9 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
+ 	}
+ 	cancel()
+ 	in.Close()
+-	bridge.close()
++	if bridge != nil {
++		bridge.close()
++	}
+ 	var waitErr error
+ 	select {
+ 	case waitErr = <-waitDone:
+@@ -590,23 +610,6 @@ func (s *Server) setLoginDraftNode(id, node string) error {
+ 	if s.claudeLoginActive(id) {
+ 		return errors.New("已有授权正在进行，请先完成或取消")
+ 	}
+-	if list.PendingProxyNode != "" {
+-		if node == "" && s.accountDesktopsSupported() && s.vmRunning() {
+-			// As for a bound account: back on the shared network, the
+-			// sign-in's namespace would keep its links on the old exit.
+-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+-			defer cancel()
+-			if err := s.checkAccountNetworkIdle(ctx, id, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
+-				return err
+-			}
+-			if err := s.dropAccountNetwork(ctx, id); err != nil {
+-				return errors.New("无法移除该账号的专属网络，暂未更改出口")
+-			}
+-		}
+-		// Nothing more leaves through the previous exit. The next sign-in
+-		// step starts a relay on the new one.
+-		s.stopAccountNetworkLink(id)
+-	}
+ 	list.PendingProxyNode = node
+ 	return s.saveClaudeAccounts(list)
+ }
+@@ -668,17 +671,14 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput)
+ 				// account still having its own exit and keeps sending its
+ 				// sign-in there. Without a node the account is back on the
+ 				// shared network, so the old relay and namespace must go.
+-				if err := s.dropAccountNetwork(ctx, a.ID); err != nil {
++				s.stopAccountNetworkLink(a.ID)
++				ns := "net-" + a.ID
++				if _, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi"); err != nil {
+ 					return errors.New("无法移除该账号的专属网络，暂未更改出口")
+ 				}
+ 			}
+ 		}
+ 	}
+-	if a.ProxyNodeID != "" && node != a.ProxyNodeID {
+-		// Nothing more leaves through the previous exit. The namespace stays
+-		// for the new one, whose relay starts when the account next needs it.
+-		s.stopAccountNetworkLink(a.ID)
+-	}
+ 	a.ProxyNodeID = node
+ 	a.DesktopDedicatedNetwork = false
+ 	return nil
+@@ -734,31 +734,6 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
+ 	return nil
+ }
+ 
+-// dropAccountNetwork stops the relay of id and removes its namespace from
+-// the guest. The guest's link opener and desktops take an existing net-<id>
+-// as an exit of the account's own, so one left behind keeps its sign-ins
+-// and links on an exit it no longer has. ensureAccountNetwork sets the
+-// namespace up again when an exit is chosen later: with the link gone it
+-// no longer returns early. The networks' lock is held throughout, so a
+-// relay being started for id cannot slip in between.
+-func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
+-	if !validClaudeID(id) {
+-		return errUnsupportedAccountNetwork
+-	}
+-	m := &s.accountNetworks
+-	m.mu.Lock()
+-	defer m.mu.Unlock()
+-	if link := m.links[id]; link != nil {
+-		delete(m.links, id)
+-		if link.cancel != nil {
+-			link.cancel()
+-		}
+-	}
+-	ns := "net-" + id
+-	_, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
+-	return err
+-}
+-
+ func (s *Server) stopAccountNetworkLink(id string) {
+ 	m := &s.accountNetworks
+ 	m.mu.Lock()
+diff --git a/internal/workbench/account_network_recovery.go b/internal/workbench/account_network_recovery.go
+new file mode 100644
+index 0000000..5f4884b
+--- /dev/null
++++ b/internal/workbench/account_network_recovery.go
+@@ -0,0 +1,179 @@
++package workbench
++
++import (
++	"context"
++	"fmt"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
++)
++
++// An account's Desktop, terminals and Claude sessions run in its network
++// namespace and reach the account's exit only through its relay. The relay's
++// SSH session can end while they keep running: the connection to the guest
++// drops after sleep or a network change, or the controller restarts while
++// the guest keeps running. Without a relay they have no DNS and no route out,
++// so relays come back for namespaces still in use, as the host tools relay
++// does. A namespace that nothing uses, or that no account, sign-in or
++// browser environment owns any more, is left alone.
++type accountNetworkRestore struct {
++	mu      sync.Mutex
++	wanted  bool
++	running bool
++	delay   time.Duration // the pause after the latest attempt
++	next    time.Time     // no attempt starts earlier
++}
++
++const (
++	accountNetworkRestoreDelay    = 2 * time.Second
++	accountNetworkRestoreMaxDelay = time.Minute
++)
++
++// accountNamespacesInUse prints each account namespace that holds processes
++// as its ID followed by their PIDs.
++const accountNamespacesInUse = `for ns in /run/netns/net-*; do
++  [ -e "$ns" ] || continue
++  pids=$(sudo ip netns pids "${ns##*/}") || continue
++  if [ -n "$pids" ]; then printf '%s %s\n' "${ns##*/net-}" "$(printf '%s ' $pids)"; fi
++done
++exit 0`
++
++// requestAccountNetworkRestore asks for the relays of namespaces in use: after
++// attaching to the environment, and when a relay ended without being stopped.
++func (s *Server) requestAccountNetworkRestore() {
++	r := &s.accountNetworks.restore
++	r.mu.Lock()
++	r.wanted = true
++	r.mu.Unlock()
++	s.continueAccountNetworkRestore()
++}
++
++// continueAccountNetworkRestore starts a pending restore once its pause has
++// passed. The environment monitor calls it on each healthy round, so a restore
++// that failed is tried again while the environment is reachable.
++func (s *Server) continueAccountNetworkRestore() {
++	if s.clientOnly || !s.accountDesktopsSupported() {
++		return
++	}
++	r := &s.accountNetworks.restore
++	r.mu.Lock()
++	now := time.Now()
++	if !r.wanted || r.running || now.Before(r.next) {
++		r.mu.Unlock()
++		return
++	}
++	// Only attempts in quick succession wait longer and longer.
++	if now.Sub(r.next) > accountNetworkRestoreMaxDelay {
++		r.delay = 0
++	}
++	ctx, done, err := s.beginActivity(context.Background())
++	if err != nil {
++		r.mu.Unlock()
++		return
++	}
++	r.running = true
++	r.mu.Unlock()
++	go func() {
++		defer done()
++		needed, failed := s.restoreAccountNetworks(ctx)
++		r.mu.Lock()
++		defer r.mu.Unlock()
++		r.running = false
++		if needed == 0 && failed == 0 {
++			r.wanted, r.delay, r.next = false, 0, time.Time{}
++			return
++		}
++		// A relay that keeps ending right after it starts must not be
++		// restarted in a tight loop.
++		r.wanted = failed > 0
++		r.delay = min(max(2*r.delay, accountNetworkRestoreDelay), accountNetworkRestoreMaxDelay)
++		r.next = time.Now().Add(r.delay)
++	}()
++}
++
++// restoreAccountNetworks starts a relay for each namespace in use that has
++// none. It reports how many relays were needed and how many of them, or the
++// check itself, failed.
++func (s *Server) restoreAccountNetworks(ctx context.Context) (needed, failed int) {
++	s.mu.Lock()
++	ready := s.ready
++	s.mu.Unlock()
++	if !ready {
++		return 0, 1 // Attaching asks again.
++	}
++	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
++	out, err := s.guest(probe, accountNamespacesInUse)
++	cancel()
++	if err != nil {
++		if ctx.Err() == nil {
++			diagnostics.Log("warn", "account-network", fmt.Sprintf("restore check failed err=%v", err))
++		}
++		return 0, 1
++	}
++	for _, line := range strings.Split(string(out), "\n") {
++		fields := strings.Fields(line)
++		if len(fields) < 2 || !validClaudeID(fields[0]) || s.accountNetworkLinked(fields[0]) {
++			continue
++		}
++		id := fields[0]
++		node := s.accountNetworkNode(id)
++		if node == "" {
++			continue
++		}
++		needed++
++		if err := s.ensureAccountNetwork(ctx, id, node); err != nil {
++			failed++
++			if ctx.Err() == nil {
++				diagnostics.Log("warn", "account-network", fmt.Sprintf("restore failed err=%v", err))
++			}
++			continue
++		}
++		diagnostics.Log("info", "account-network", "relay restored for a namespace in use")
++	}
++	return needed, failed
++}
++
++func (s *Server) accountNetworkLinked(id string) bool {
++	m := &s.accountNetworks
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	link := m.links[id]
++	if link == nil {
++		return false
++	}
++	select {
++	case <-link.done:
++		return false
++	default:
++		return true
++	}
++}
++
++// accountNetworkNode returns the exit node of the account, pending sign-in or
++// browser environment that owns namespace id, or "" when none does now.
++func (s *Server) accountNetworkNode(id string) string {
++	s.claudeAccounts.mu.Lock()
++	list, err := s.loadClaudeAccounts()
++	s.claudeAccounts.mu.Unlock()
++	if err != nil {
++		return ""
++	}
++	if a := list.find(id); a != nil {
++		return a.ProxyNodeID
++	}
++	if list.PendingLogin == id {
++		return list.PendingProxyNode
++	}
++	s.browserProfiles.mu.Lock()
++	store, err := s.loadBrowserProfiles()
++	s.browserProfiles.mu.Unlock()
++	if err != nil {
++		return ""
++	}
++	if i := store.findIndex(id); i >= 0 {
++		return store.Profiles[i].ProxyNodeID
++	}
++	return ""
++}
+diff --git a/internal/workbench/account_network_recovery_unix_test.go b/internal/workbench/account_network_recovery_unix_test.go
+new file mode 100644
+index 0000000..b6cef57
+--- /dev/null
++++ b/internal/workbench/account_network_recovery_unix_test.go
+@@ -0,0 +1,215 @@
++//go:build !windows
++
++package workbench
++
++import (
++	"encoding/json"
++	"net"
++	"net/http"
++	"os"
++	"path/filepath"
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++
++	"al.essio.dev/pkg/shellescape"
++	"github.com/Lee-xeo/Claude-Cage/internal/cage"
++	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
++)
++
++// accountRelayGuest stands in for the guest end of account relays. Its SSH
++// client keeps each relay running until the test drops it, as a lost
++// connection would, and lists the processes that use account namespaces.
++// Its gate prepares any node.
++type accountRelayGuest struct{ state string }
++
++func newAccountRelayGuest(t *testing.T, h *fakeSSHHost, s *Server) *accountRelayGuest {
++	t.Helper()
++	g := &accountRelayGuest{state: t.TempDir()}
++	script := "#!" + h.bash + "\nstate=" + shellescape.Quote(g.state) + `
++case "$*" in
++*"netns exec net-"*)
++  [ -e "$state/end" ] && exit 255
++  n=$(( $(cat "$state/relays" 2>/dev/null || echo 0) + 1 ))
++  echo "$n" >"$state/relays"
++  echo "ready $((4240 + n))"
++  until [ -e "$state/drop-$n" ] || [ -e "$state/end" ]; do sleep 0.05; done
++  exit 255 ;;
++*"ip netns pids"*)
++  echo probe >>"$state/probes"
++  [ -e "$state/end" ] || cat "$state/namespaces" 2>/dev/null ;;
++*components.updating*)
++  cat "$state/snapshot" ;;
++esac
++exit 0
++`
++	h.dir(t, "usr/bin")
++	client := h.path("usr/bin/ssh")
++	if err := os.WriteFile(client, []byte(script), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Chmod(client, 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if got := sshExecutable(); got != client {
++		t.Fatalf("sshExecutable() = %q, want the fixture client", got)
++	}
++	// Unix socket paths are short on macOS; keep the gate's out of TempDir.
++	dir, err := os.MkdirTemp("", "gate")
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = os.RemoveAll(dir) })
++	socket := filepath.Join(dir, "control")
++	listener, err := net.Listen("unix", socket)
++	if err != nil {
++		t.Fatal(err)
++	}
++	token := strings.Repeat("e", 64)
++	gate := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Method != http.MethodPost || r.URL.Path != "/control" || r.Header.Get("Authorization") != "Bearer "+token {
++			http.Error(w, `{"error":"refused"}`, http.StatusForbidden)
++			return
++		}
++		_ = json.NewEncoder(w).Encode(cage.GateStatus{RunID: "fixture-run", Policy: cage.SafetyPolicyVersion})
++	})}
++	go func() { _ = gate.Serve(listener) }()
++	t.Cleanup(func() { _ = gate.Close() })
++	if err := os.MkdirAll(s.instanceDir(), 0o700); err != nil {
++		t.Fatal(err)
++	}
++	if err := writePrivate(filepath.Join(s.instanceDir(), "cage-gate.json"), map[string]string{"socket": socket, "token": token, "run_id": "fixture-run"}); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = os.WriteFile(filepath.Join(g.state, "end"), nil, 0o600) })
++	return g
++}
++
++func (g *accountRelayGuest) write(t *testing.T, name, content string) {
++	t.Helper()
++	if err := os.WriteFile(filepath.Join(g.state, name), []byte(content), 0o600); err != nil {
++		t.Fatal(err)
++	}
++}
++
++func (g *accountRelayGuest) count(name string) int {
++	data, _ := os.ReadFile(filepath.Join(g.state, name))
++	if name == "relays" {
++		n, _ := strconv.Atoi(strings.TrimSpace(string(data)))
++		return n
++	}
++	return strings.Count(string(data), "\n")
++}
++
++// waitFor waits until the guest has seen at least n of name: started relays
++// or namespace probes.
++func (g *accountRelayGuest) waitFor(t *testing.T, name string, n int, why string) {
++	t.Helper()
++	deadline := time.Now().Add(15 * time.Second)
++	for g.count(name) < n {
++		if time.Now().After(deadline) {
++			t.Fatalf("%s: the guest saw %d %s, want %d", why, g.count(name), name, n)
++		}
++		time.Sleep(20 * time.Millisecond)
++	}
++}
++
++func saveAccountWithExit(t *testing.T, s *Server) (id, node string) {
++	t.Helper()
++	store, err := managedproxy.Load(s.profile)
++	if err != nil {
++		t.Fatal(err)
++	}
++	id, node = strings.Repeat("a", 24), store.Sources[0].Nodes[0].ID
++	account := claudeAccount{ID: id, Source: "managed", Status: "ready", Email: "relay@example.org", Organization: "11111111-2222-4333-8444-555555555555", ProxyNodeID: node}
++	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{account}}); err != nil {
++		t.Fatal(err)
++	}
++	return id, node
++}
++
++func readyForAccountRelays(t *testing.T, s *Server) {
++	t.Helper()
++	s.mu.Lock()
++	s.ready = true
++	s.mu.Unlock()
++	t.Cleanup(func() { s.beginClose(); s.activities.Wait() })
++}
++
++// An account's Desktop and terminals keep running in its namespace when the
++// SSH connection carrying its relay drops, as after sleep or a network
++// change. The relay must come back without the user reopening anything.
++func TestAccountRelayReturnsWhileItsNamespaceIsInUse(t *testing.T) {
++	h := newFakeSSHHost(t)
++	s := testServer(t)
++	guest := newAccountRelayGuest(t, h, s)
++	id, node := saveAccountWithExit(t, s)
++	guest.write(t, "namespaces", id+" 5151\n")
++	readyForAccountRelays(t, s)
++	if err := s.ensureAccountNetwork(t.Context(), id, node); err != nil {
++		t.Fatal(err)
++	}
++	guest.waitFor(t, "relays", 1, "opening the account network")
++	guest.write(t, "drop-1", "")
++	guest.waitFor(t, "relays", 2, "after the relay's connection dropped")
++}
++
++// A relay that ends with nothing left in its namespace, or for a namespace
++// no account or browser environment is bound to any more, stays down.
++func TestAccountRelayStaysDownWithoutBoundProcesses(t *testing.T) {
++	h := newFakeSSHHost(t)
++	s := testServer(t)
++	guest := newAccountRelayGuest(t, h, s)
++	id, node := saveAccountWithExit(t, s)
++	guest.write(t, "namespaces", strings.Repeat("b", 24)+" 6161\n")
++	readyForAccountRelays(t, s)
++	if err := s.ensureAccountNetwork(t.Context(), id, node); err != nil {
++		t.Fatal(err)
++	}
++	guest.waitFor(t, "relays", 1, "opening the account network")
++	guest.write(t, "drop-1", "")
++	guest.waitFor(t, "probes", 1, "after the relay ended")
++	// The check must conclude that nothing needs a relay, not be cut short.
++	r := &s.accountNetworks.restore
++	deadline := time.Now().Add(15 * time.Second)
++	for {
++		r.mu.Lock()
++		settled := !r.running && !r.wanted
++		r.mu.Unlock()
++		if settled {
++			break
++		}
++		if time.Now().After(deadline) {
++			t.Fatal("the restore check did not conclude")
++		}
++		time.Sleep(20 * time.Millisecond)
++	}
++	s.beginClose()
++	s.activities.Wait()
++	if got := guest.count("relays"); got != 1 {
++		t.Fatalf("%d relays started, want only the first", got)
++	}
++}
++
++// After a controller restart the guest still runs account Desktops in their
++// namespaces, but their relays ended with the previous controller.
++func TestAttachRestoresRelaysForNamespacesInUse(t *testing.T) {
++	h := newFakeSSHHost(t)
++	s := transferMountServer(t, true, "current")
++	guest := newAccountRelayGuest(t, h, s)
++	manifest, err := json.Marshal(cage.RequiredGuestManifest())
++	if err != nil {
++		t.Fatal(err)
++	}
++	guest.write(t, "snapshot", "{\"token\":\"guest-token\"}\nvnc-secret\n"+string(manifest)+"\n")
++	id, _ := saveAccountWithExit(t, s)
++	guest.write(t, "namespaces", id+" 5151\n")
++	installMockBrowserTransport(s, func(*http.Request) (*http.Response, error) { return okHealthResponse(), nil })
++	s.desktopDisplayUpdate = func(bool) error { return nil }
++	t.Cleanup(func() { s.beginClose(); s.activities.Wait() })
++	if err := s.attach(); err != nil {
++		t.Fatal(err)
++	}
++	guest.waitFor(t, "relays", 1, "after attaching to a running guest")
++}
+diff --git a/internal/workbench/account_network_unix_test.go b/internal/workbench/account_network_unix_test.go
+deleted file mode 100644
+index 6eb5c77..0000000
+--- a/internal/workbench/account_network_unix_test.go
++++ /dev/null
+@@ -1,698 +0,0 @@
+-//go:build !windows
+-
+-package workbench
+-
+-import (
+-	"bufio"
+-	"context"
+-	"encoding/json"
+-	"io"
+-	"maps"
+-	"net"
+-	"net/http"
+-	"net/http/httptest"
+-	"os"
+-	"path/filepath"
+-	"slices"
+-	"strings"
+-	"sync"
+-	"sync/atomic"
+-	"testing"
+-	"time"
+-
+-	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+-	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
+-)
+-
+-// accountNetworkStandIn answers, in place of the OpenSSH client, the guest
+-// commands that start, probe and remove account networks. The guest's
+-// account namespaces are files in $state/netns. A relay start records its
+-// arguments and its standard input, which is where the relay's token goes.
+-const accountNetworkStandIn = `printf '.\n' >>"$state/calls"
+-for remote; do :; done
+-case $remote in
+-*'ip netns exec net-'*' python3 '*)
+-  re='ip netns exec (net-[0-9a-f]{24}) '
+-  if [[ $remote =~ $re ]]; then : >"$state/netns/${BASH_REMATCH[1]}"; fi
+-  printf '%s\n' "$@" >"$state/relay-$$.args"
+-  printf 'ready 4242\n'
+-  exec cat >"$state/relay-$$.stdin"
+-  ;;
+-*'ip netns del '*)
+-  if [ -e "$state/refuse-delete" ]; then echo 'Cannot remove namespace' >&2; exit 1; fi
+-  re='ip netns del (net-[0-9a-f]{24})'
+-  if [[ $remote =~ $re ]]; then rm -f "$state/netns/${BASH_REMATCH[1]}"; fi
+-  exit 0
+-  ;;
+-*'ip netns pids '*)
+-  if [ -e "$state/busy" ]; then echo 9999; fi
+-  exit 0
+-  ;;
+-*'systemctl show --property=ActiveState --value '*)
+-  echo inactive
+-  exit 0
+-  ;;
+-*'/usr/local/libexec/claude-account discard-login '*)
+-  exit 0
+-  ;;
+-esac
+-printf '%s\n' "$remote" >>"$state/unexpected"
+-exit 97
+-`
+-
+-type accountNetworkGuest struct {
+-	state string
+-}
+-
+-func newAccountNetworkGuest(t *testing.T) *accountNetworkGuest {
+-	t.Helper()
+-	h := newFakeSSHHost(t)
+-	g := &accountNetworkGuest{state: t.TempDir()}
+-	if err := os.Mkdir(filepath.Join(g.state, "netns"), 0o700); err != nil {
+-		t.Fatal(err)
+-	}
+-	h.dir(t, "usr/bin")
+-	script := "#!" + h.bash + "\nstate='" + g.state + "'\n" + accountNetworkStandIn
+-	if err := os.WriteFile(h.path("usr/bin/ssh"), []byte(script), 0o755); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := os.Chmod(h.path("usr/bin/ssh"), 0o755); err != nil {
+-		t.Fatal(err)
+-	}
+-	t.Cleanup(func() {
+-		if data, err := os.ReadFile(filepath.Join(g.state, "unexpected")); err == nil {
+-			t.Errorf("unexpected guest commands:\n%s", data)
+-		}
+-	})
+-	return g
+-}
+-
+-func (g *accountNetworkGuest) addNamespace(t *testing.T, id string) {
+-	t.Helper()
+-	if err := os.WriteFile(filepath.Join(g.state, "netns", "net-"+id), nil, 0o600); err != nil {
+-		t.Fatal(err)
+-	}
+-}
+-
+-func (g *accountNetworkGuest) hasNamespace(id string) bool {
+-	_, err := os.Stat(filepath.Join(g.state, "netns", "net-"+id))
+-	return err == nil
+-}
+-
+-func (g *accountNetworkGuest) refuseDeletes(t *testing.T) {
+-	t.Helper()
+-	if err := os.WriteFile(filepath.Join(g.state, "refuse-delete"), nil, 0o600); err != nil {
+-		t.Fatal(err)
+-	}
+-}
+-
+-func (g *accountNetworkGuest) calls() int {
+-	data, _ := os.ReadFile(filepath.Join(g.state, "calls"))
+-	return strings.Count(string(data), ".")
+-}
+-
+-// relayStarts returns the recorded arguments of each relay start.
+-func (g *accountNetworkGuest) relayStarts(t *testing.T) []string {
+-	t.Helper()
+-	paths, err := filepath.Glob(filepath.Join(g.state, "relay-*.args"))
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	slices.Sort(paths)
+-	return paths
+-}
+-
+-// relayToken waits for the line the controller writes to the relay's
+-// standard input.
+-func (g *accountNetworkGuest) relayToken(t *testing.T, args string) string {
+-	t.Helper()
+-	path := strings.TrimSuffix(args, ".args") + ".stdin"
+-	deadline := time.Now().Add(5 * time.Second)
+-	for {
+-		data, _ := os.ReadFile(path)
+-		if line, _, ok := strings.Cut(string(data), "\n"); ok {
+-			return line
+-		}
+-		if time.Now().After(deadline) {
+-			t.Fatalf("the relay received no token on its standard input (%q)", data)
+-		}
+-		time.Sleep(20 * time.Millisecond)
+-	}
+-}
+-
+-// stopAccountLinksAtEnd ends every relay the test started and waits for it.
+-func stopAccountLinksAtEnd(t *testing.T, s *Server) {
+-	t.Helper()
+-	t.Cleanup(func() {
+-		m := &s.accountNetworks
+-		m.mu.Lock()
+-		links := maps.Clone(m.links)
+-		m.mu.Unlock()
+-		for id, link := range links {
+-			s.stopAccountNetworkLink(id)
+-			select {
+-			case <-link.done:
+-			case <-time.After(10 * time.Second):
+-				t.Errorf("relay of %s did not stop", id)
+-			}
+-		}
+-	})
+-}
+-
+-// testAccountNode returns a node of the test server's proxy store; index 1
+-// adds a second one.
+-func testAccountNode(t *testing.T, s *Server, index int) string {
+-	t.Helper()
+-	p, err := managedproxy.Load(s.profile)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	if index > 0 && len(p.Sources) < 2 {
+-		if err := p.Import("second", "", []byte(`proxies: [{name: qb, type: socks5, server: 192.0.2.2, port: 2}]`), "second", 0, ""); err != nil {
+-			t.Fatal(err)
+-		}
+-		if err := p.Save(s.profile); err != nil {
+-			t.Fatal(err)
+-		}
+-	}
+-	return p.Sources[index].Nodes[0].ID
+-}
+-
+-// fakeAccountExit is the host side of an account node: the Unix socket the
+-// gate prepares for it, answering every CONNECT with success.
+-type fakeAccountExit struct {
+-	connections atomic.Int32
+-	mu          sync.Mutex
+-	headers     []string
+-}
+-
+-func (e *fakeAccountExit) lastHeader() string {
+-	e.mu.Lock()
+-	defer e.mu.Unlock()
+-	if len(e.headers) == 0 {
+-		return ""
+-	}
+-	return e.headers[len(e.headers)-1]
+-}
+-
+-// startFakeAccountGate serves the environment's network gate control socket,
+-// which prepares node, and the node's socket beside it.
+-func startFakeAccountGate(t *testing.T, s *Server, node string) *fakeAccountExit {
+-	t.Helper()
+-	// macOS limits Unix socket paths to 104 bytes; t.TempDir() is too deep.
+-	dir, err := os.MkdirTemp("/tmp", "anet-*")
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+-	token, runID := strings.Repeat("c", 64), "test-run"
+-	control, err := net.Listen("unix", filepath.Join(dir, "gate.sock"))
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	gate := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		var command struct {
+-			Action string `json:"action"`
+-			Node   string `json:"node"`
+-		}
+-		if r.Method != http.MethodPost || r.URL.Path != "/control" || r.Header.Get("Authorization") != "Bearer "+token ||
+-			json.NewDecoder(r.Body).Decode(&command) != nil || command.Action != "account-node" || command.Node != node {
+-			http.Error(w, `{"error":"denied"}`, http.StatusForbidden)
+-			return
+-		}
+-		_ = json.NewEncoder(w).Encode(cage.GateStatus{RunID: runID, Policy: cage.SafetyPolicyVersion})
+-	})}
+-	go func() { _ = gate.Serve(control) }()
+-	t.Cleanup(func() { _ = gate.Close() })
+-	if err := writePrivate(filepath.Join(s.instanceDir(), "cage-gate.json"), map[string]string{"socket": filepath.Join(dir, "gate.sock"), "token": token, "run_id": runID}); err != nil {
+-		t.Fatal(err)
+-	}
+-	exit := &fakeAccountExit{}
+-	listener, err := net.Listen("unix", filepath.Join(dir, "n-"+node))
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	t.Cleanup(func() { _ = listener.Close() })
+-	go func() {
+-		for {
+-			conn, err := listener.Accept()
+-			if err != nil {
+-				return
+-			}
+-			exit.connections.Add(1)
+-			go func(conn net.Conn) {
+-				defer conn.Close()
+-				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+-				reader := bufio.NewReader(conn)
+-				var header strings.Builder
+-				for {
+-					line, err := reader.ReadString('\n')
+-					if err != nil {
+-						return
+-					}
+-					header.WriteString(line)
+-					if strings.TrimRight(line, "\r\n") == "" {
+-						break
+-					}
+-				}
+-				exit.mu.Lock()
+-				exit.headers = append(exit.headers, header.String())
+-				exit.mu.Unlock()
+-				_, _ = io.WriteString(conn, "HTTP/1.1 200 Connection Established\r\n\r\n")
+-			}(conn)
+-		}
+-	}()
+-	return exit
+-}
+-
+-// relayForward is the host side of the relay's SSH reverse forward.
+-func relayForward(t *testing.T, argsPath string) (remote, target string) {
+-	t.Helper()
+-	data, err := os.ReadFile(argsPath)
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	lines := strings.Split(string(data), "\n")
+-	for i, line := range lines {
+-		if line == "-R" && i+1 < len(lines) {
+-			remote, target, _ = strings.Cut(lines[i+1], ":")
+-			return remote, target
+-		}
+-	}
+-	t.Fatalf("the relay's SSH command has no reverse forward:\n%s", data)
+-	return "", ""
+-}
+-
+-// proxyConnect asks the forward target for a tunnel, as a guest process that
+-// opened the relay's socket would, and returns the status line.
+-func proxyConnect(t *testing.T, target, token string) string {
+-	t.Helper()
+-	network := "unix"
+-	if host, _, err := net.SplitHostPort(target); err == nil && net.ParseIP(host) != nil {
+-		network = "tcp"
+-	}
+-	conn, err := net.DialTimeout(network, target, 3*time.Second)
+-	if err != nil {
+-		t.Fatalf("dial the forward target %s: %v", target, err)
+-	}
+-	defer conn.Close()
+-	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+-	request := "CONNECT 192.0.2.10:443 HTTP/1.1\r\nHost: 192.0.2.10:443\r\n"
+-	if token != "" {
+-		request += "Proxy-Authorization: Bearer " + token + "\r\n"
+-	}
+-	if _, err := io.WriteString(conn, request+"\r\n"); err != nil {
+-		t.Fatalf("write to the forward target: %v", err)
+-	}
+-	status, _ := bufio.NewReader(conn).ReadString('\n')
+-	return status
+-}
+-
+-// The guest side of an account's forward is a socket in the guest's shared
+-// /tmp, open to every process of the guest user, other accounts' terminals
+-// included. Only the relay, which receives the link's token on its standard
+-// input, may reach the account's exit through it, whatever the host OS.
+-func TestAccountRelayForwardAdmitsOnlyTheRelay(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	stopAccountLinksAtEnd(t, s)
+-	node := testAccountNode(t, s, 0)
+-	exit := startFakeAccountGate(t, s, node)
+-	id := "5f0c1e2d3b4a596877869504"
+-	if err := s.ensureAccountNetwork(t.Context(), id, node); err != nil {
+-		t.Fatal(err)
+-	}
+-	starts := g.relayStarts(t)
+-	if len(starts) != 1 {
+-		t.Fatalf("relay starts = %d, want 1", len(starts))
+-	}
+-	remote, target := relayForward(t, starts[0])
+-	if !strings.HasPrefix(remote, "/tmp/socket-") {
+-		t.Fatalf("unexpected guest socket %q", remote)
+-	}
+-	if status := proxyConnect(t, target, ""); exit.connections.Load() != 0 || !strings.HasPrefix(status, "HTTP/1.1 403 ") {
+-		t.Fatalf("a guest process without the relay's token reached the account's exit through %s (status %q, %d connections at the exit)", remote, status, exit.connections.Load())
+-	}
+-	if status := proxyConnect(t, target, "0123456789abcdef"); exit.connections.Load() != 0 || !strings.HasPrefix(status, "HTTP/1.1 403 ") {
+-		t.Fatalf("a wrong token reached the account's exit (status %q)", status)
+-	}
+-	args, err := os.ReadFile(starts[0])
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	if !strings.Contains(string(args), " --stdin-auth") {
+-		t.Fatal("the relay was not told to read its token")
+-	}
+-	token := g.relayToken(t, starts[0])
+-	if status := proxyConnect(t, target, token); !strings.HasPrefix(status, "HTTP/1.1 200 ") || exit.connections.Load() != 1 {
+-		t.Fatalf("the relay's own request did not reach the exit (status %q, %d connections)", status, exit.connections.Load())
+-	}
+-	if strings.Contains(strings.ToLower(exit.lastHeader()), "proxy-authorization") {
+-		t.Fatalf("the relay's token was passed on to the exit: %q", exit.lastHeader())
+-	}
+-}
+-
+-func markEnvironmentRunning(t *testing.T, s *Server) {
+-	t.Helper()
+-	if err := writePrivate(filepath.Join(s.instanceDir(), "cage-running.json"), map[string]int{"pid": os.Getpid()}); err != nil {
+-		t.Fatal(err)
+-	}
+-}
+-
+-// watchAccountLink stands in for a running relay of id. The returned channel
+-// closes when the controller stops it.
+-func watchAccountLink(s *Server, id, node string) <-chan struct{} {
+-	done := make(chan struct{})
+-	var once sync.Once
+-	m := &s.accountNetworks
+-	m.mu.Lock()
+-	if m.links == nil {
+-		m.links = map[string]*accountNetworkLink{}
+-	}
+-	m.links[id] = &accountNetworkLink{pid: 4242, node: node, done: done, cancel: func() { once.Do(func() { close(done) }) }}
+-	m.mu.Unlock()
+-	return done
+-}
+-
+-func relayStopped(link <-chan struct{}) bool {
+-	select {
+-	case <-link:
+-		return true
+-	default:
+-		return false
+-	}
+-}
+-
+-func accountLink(s *Server, id string) *accountNetworkLink {
+-	s.accountNetworks.mu.Lock()
+-	defer s.accountNetworks.mu.Unlock()
+-	return s.accountNetworks.links[id]
+-}
+-
+-// A sign-in whose exit is cleared goes back to the shared network. Its relay
+-// and namespace go, and choosing an exit again starts a relay whose setup
+-// creates the namespace again.
+-func TestLoginDraftExitClearedDropsNamespaceAndStartsAgain(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	stopAccountLinksAtEnd(t, s)
+-	markEnvironmentRunning(t, s)
+-	node := testAccountNode(t, s, 0)
+-	startFakeAccountGate(t, s, node)
+-	draft := "6a7b8c9d0e1f2a3b4c5d6e7f"
+-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, PendingLogin: draft, PendingProxyNode: node}); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := s.ensureAccountNetwork(t.Context(), draft, node); err != nil {
+-		t.Fatal(err)
+-	}
+-	if !g.hasNamespace(draft) {
+-		t.Fatal("the relay's setup did not create the namespace")
+-	}
+-	if err := s.setLoginDraftNode(draft, ""); err != nil {
+-		t.Fatal(err)
+-	}
+-	if g.hasNamespace(draft) {
+-		t.Fatal("clearing the sign-in's exit left its namespace, which the guest's link opener takes as an exit of its own")
+-	}
+-	if accountLink(s, draft) != nil {
+-		t.Fatal("clearing the sign-in's exit left its relay running")
+-	}
+-	if list, err := s.loadClaudeAccounts(); err != nil || list.PendingProxyNode != "" {
+-		t.Fatalf("the sign-in kept its exit: %q %v", list.PendingProxyNode, err)
+-	}
+-	if err := s.setLoginDraftNode(draft, node); err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := s.ensureAccountNetwork(t.Context(), draft, node); err != nil {
+-		t.Fatal(err)
+-	}
+-	if starts := g.relayStarts(t); len(starts) != 2 || !g.hasNamespace(draft) {
+-		t.Fatalf("the exit chosen again did not start a relay that sets up the namespace (starts %d, namespace %t)", len(starts), g.hasNamespace(draft))
+-	}
+-}
+-
+-// A sign-in moved to another exit sends nothing more through the old one.
+-// Its namespace stays: the sign-in still has an exit of its own.
+-func TestLoginDraftExitChangedStopsOldRelay(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	draft, old := "6a7b8c9d0e1f2a3b4c5d6e7f", strings.Repeat("b", 24)
+-	node := testAccountNode(t, s, 1)
+-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, PendingLogin: draft, PendingProxyNode: old}); err != nil {
+-		t.Fatal(err)
+-	}
+-	g.addNamespace(t, draft)
+-	relay := watchAccountLink(s, draft, old)
+-	if err := s.setLoginDraftNode(draft, node); err != nil {
+-		t.Fatal(err)
+-	}
+-	if !relayStopped(relay) {
+-		t.Fatal("the relay on the sign-in's previous exit kept running")
+-	}
+-	if !g.hasNamespace(draft) {
+-		t.Fatal("the sign-in's namespace was removed although it still has an exit")
+-	}
+-	if list, err := s.loadClaudeAccounts(); err != nil || list.PendingProxyNode != node {
+-		t.Fatalf("the sign-in did not move to the new exit: %q %v", list.PendingProxyNode, err)
+-	}
+-}
+-
+-// As for an account's exit, a namespace that cannot be removed keeps the
+-// sign-in's exit, so the guest and the controller do not disagree.
+-func TestLoginDraftExitClearRefusedWhileNamespaceStays(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	draft, old := "6a7b8c9d0e1f2a3b4c5d6e7f", strings.Repeat("b", 24)
+-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, PendingLogin: draft, PendingProxyNode: old}); err != nil {
+-		t.Fatal(err)
+-	}
+-	g.addNamespace(t, draft)
+-	g.refuseDeletes(t)
+-	if err := s.setLoginDraftNode(draft, ""); err == nil || !strings.Contains(err.Error(), "专属网络") {
+-		t.Fatalf("clearing the exit with the namespace still in the guest: %v", err)
+-	}
+-	if list, err := s.loadClaudeAccounts(); err != nil || list.PendingProxyNode != old {
+-		t.Fatalf("the sign-in lost its exit although its namespace stayed: %q %v", list.PendingProxyNode, err)
+-	}
+-}
+-
+-func boundNetworkAccount(id, node string) claudeAccount {
+-	return claudeAccount{ID: id, Source: "managed", Label: "工作", Status: "ready", Enabled: true, Email: "work@example.org", Organization: "org-example", ProxyNodeID: node}
+-}
+-
+-// A deleted account has no exit; its namespace must not stay behind.
+-func TestDeletingAccountDropsItsNamespace(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	id, node := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, node)}}); err != nil {
+-		t.Fatal(err)
+-	}
+-	g.addNamespace(t, id)
+-	relay := watchAccountLink(s, id, node)
+-	list, err := s.deleteClaudeAccount(t.Context(), id)
+-	if err != nil || list.find(id) != nil {
+-		t.Fatalf("delete: %v", err)
+-	}
+-	if g.hasNamespace(id) {
+-		t.Fatal("deleting the account left its namespace in the guest")
+-	}
+-	if !relayStopped(relay) {
+-		t.Fatal("deleting the account left its relay running")
+-	}
+-}
+-
+-// The account stays, with its exit, when its namespace cannot be removed.
+-// The message says how to delete it anyway: a stopped environment has no
+-// namespaces left.
+-func TestDeletingAccountRefusedWhileNamespaceStays(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	id, node := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, node)}}); err != nil {
+-		t.Fatal(err)
+-	}
+-	g.addNamespace(t, id)
+-	g.refuseDeletes(t)
+-	if _, err := s.deleteClaudeAccount(t.Context(), id); err == nil || !strings.Contains(err.Error(), "停止环境") {
+-		t.Fatalf("delete with the namespace still in the guest: %v", err)
+-	}
+-	if list, err := s.loadClaudeAccounts(); err != nil || list.find(id) == nil || list.find(id).ProxyNodeID != node {
+-		t.Fatalf("the account or its exit was removed although its namespace stayed: %v", err)
+-	}
+-}
+-
+-// With the environment stopped, the guest has no namespaces and deletion
+-// does not wait for it.
+-func TestDeletingAccountInStoppedEnvironmentNeedsNoGuest(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	id, node := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, node)}}); err != nil {
+-		t.Fatal(err)
+-	}
+-	g.refuseDeletes(t)
+-	list, err := s.deleteClaudeAccount(t.Context(), id)
+-	if err != nil || list.find(id) != nil {
+-		t.Fatalf("delete with the environment stopped: %v", err)
+-	}
+-	if calls := g.calls(); calls != 0 {
+-		t.Fatalf("deletion with the environment stopped ran %d guest commands", calls)
+-	}
+-}
+-
+-// Undoing an unbound account with an exit removes its namespace as well.
+-func TestCancellingAccountDraftDropsItsNamespace(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	s.claudeAccounts.discardProfile = func(context.Context, string) error { return nil }
+-	draft, node := "8d9e0f1a2b3c4d5e6f7a8b9c", strings.Repeat("b", 24)
+-	list := claudeAccountList{DefaultDesktopRemoved: true, Accounts: []claudeAccount{{ID: draft, BrowserProfile: true, DesktopInstanceID: draft, Label: "新账号", Status: "pending", Enabled: true, ProxyNodeID: node}}}
+-	if err := s.saveClaudeAccounts(list); err != nil {
+-		t.Fatal(err)
+-	}
+-	g.addNamespace(t, draft)
+-	relay := watchAccountLink(s, draft, node)
+-	if _, err := s.cancelClaudeDraft(draft); err != nil {
+-		t.Fatal(err)
+-	}
+-	if g.hasNamespace(draft) {
+-		t.Fatal("undoing the account left its namespace in the guest")
+-	}
+-	if !relayStopped(relay) {
+-		t.Fatal("undoing the account left its relay running")
+-	}
+-}
+-
+-// Moving an account to another exit stops the relay on the old one; clearing
+-// it removes the namespace, as before.
+-func TestAccountExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	id, old := "7c8d9e0f1a2b3c4d5e6f7a8b", strings.Repeat("b", 24)
+-	node := testAccountNode(t, s, 1)
+-	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{boundNetworkAccount(id, old)}}); err != nil {
+-		t.Fatal(err)
+-	}
+-	g.addNamespace(t, id)
+-	relay := watchAccountLink(s, id, old)
+-	list, err := s.loadClaudeAccounts()
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	if err := s.setAccountNode(&list, claudeAccountInput{ID: id, Action: "update", ProxyNodeID: &node}); err != nil {
+-		t.Fatal(err)
+-	}
+-	if !relayStopped(relay) {
+-		t.Fatal("the relay on the account's previous exit kept running")
+-	}
+-	if !g.hasNamespace(id) || list.find(id).ProxyNodeID != node {
+-		t.Fatal("moving the account to another exit removed its namespace or kept the old exit")
+-	}
+-	relay = watchAccountLink(s, id, node)
+-	empty := ""
+-	if err := s.setAccountNode(&list, claudeAccountInput{ID: id, Action: "update", ProxyNodeID: &empty}); err != nil {
+-		t.Fatal(err)
+-	}
+-	if g.hasNamespace(id) || !relayStopped(relay) || list.find(id).ProxyNodeID != "" {
+-		t.Fatal("clearing the account's exit left its namespace or relay")
+-	}
+-}
+-
+-func saveNetworkBrowserProfile(t *testing.T, s *Server, id, node string) {
+-	t.Helper()
+-	store := browserProfileStore{NextNumber: 2, Profiles: []BrowserProfile{{ID: id, Number: 1, Name: "环境 #1", Group: defaultProfileGroup, ProxyNodeID: node}}}
+-	if err := s.saveBrowserProfiles(store); err != nil {
+-		t.Fatal(err)
+-	}
+-}
+-
+-func browserProfileRequest(s *Server, handler func(http.ResponseWriter, *http.Request), method, id, body string) *httptest.ResponseRecorder {
+-	r := httptest.NewRequest(method, "/api/browser-profiles/"+id, strings.NewReader(body))
+-	r.Header.Set("Content-Type", "application/json")
+-	r.SetPathValue("id", id)
+-	w := httptest.NewRecorder()
+-	handler(w, r)
+-	return w
+-}
+-
+-// A deleted browser environment's namespace goes with it.
+-func TestDeletingBrowserProfileDropsItsNamespace(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	id, node := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+-	saveNetworkBrowserProfile(t, s, id, node)
+-	g.addNamespace(t, id)
+-	relay := watchAccountLink(s, id, node)
+-	if w := browserProfileRequest(s, s.deleteBrowserProfile, http.MethodDelete, id, ""); w.Code != http.StatusOK {
+-		t.Fatalf("delete: %d %s", w.Code, w.Body)
+-	}
+-	if g.hasNamespace(id) || !relayStopped(relay) {
+-		t.Fatal("deleting the browser environment left its namespace or relay")
+-	}
+-}
+-
+-// The profile stays when its namespace cannot be removed.
+-func TestDeletingBrowserProfileRefusedWhileNamespaceStays(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	id, node := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+-	saveNetworkBrowserProfile(t, s, id, node)
+-	g.addNamespace(t, id)
+-	g.refuseDeletes(t)
+-	if w := browserProfileRequest(s, s.deleteBrowserProfile, http.MethodDelete, id, ""); w.Code == http.StatusOK {
+-		t.Fatal("deleted the browser environment with its namespace still in the guest")
+-	}
+-	store, err := s.loadBrowserProfiles()
+-	if err != nil || store.findIndex(id) < 0 {
+-		t.Fatalf("the browser environment was removed although its namespace stayed: %v", err)
+-	}
+-}
+-
+-// A browser environment moved to another exit stops using the old one at
+-// once; one whose exit is cleared loses its namespace.
+-func TestBrowserProfileExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.T) {
+-	g := newAccountNetworkGuest(t)
+-	s := testServer(t)
+-	markEnvironmentRunning(t, s)
+-	id, old := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+-	node := testAccountNode(t, s, 1)
+-	saveNetworkBrowserProfile(t, s, id, old)
+-	g.addNamespace(t, id)
+-	relay := watchAccountLink(s, id, old)
+-	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":"","proxy_node_id":"`+node+`"}`); w.Code != http.StatusOK {
+-		t.Fatalf("update: %d %s", w.Code, w.Body)
+-	}
+-	if !relayStopped(relay) || !g.hasNamespace(id) {
+-		t.Fatal("moving the browser environment to another exit kept the old relay or removed its namespace")
+-	}
+-	relay = watchAccountLink(s, id, node)
+-	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":""}`); w.Code != http.StatusOK {
+-		t.Fatalf("update: %d %s", w.Code, w.Body)
+-	}
+-	if g.hasNamespace(id) || !relayStopped(relay) {
+-		t.Fatal("clearing the browser environment's exit left its namespace or relay")
+-	}
+-	store, err := s.loadBrowserProfiles()
+-	if err != nil || store.findIndex(id) < 0 || store.Profiles[store.findIndex(id)].ProxyNodeID != "" {
+-		t.Fatalf("the browser environment kept its exit: %v", err)
+-	}
+-	g.addNamespace(t, id)
+-	g.refuseDeletes(t)
+-	saveNetworkBrowserProfile(t, s, id, node)
+-	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":""}`); w.Code == http.StatusOK {
+-		t.Fatal("cleared the browser environment's exit with its namespace still in the guest")
+-	}
+-	if store, err := s.loadBrowserProfiles(); err != nil || store.findIndex(id) < 0 || store.Profiles[store.findIndex(id)].ProxyNodeID != node {
+-		t.Fatalf("the browser environment lost its exit although its namespace stayed: %v", err)
+-	}
+-}
+diff --git a/internal/workbench/account_relay_test.py b/internal/workbench/account_relay_test.py
+index e64a54c..ac1c2fc 100644
+--- a/internal/workbench/account_relay_test.py
++++ b/internal/workbench/account_relay_test.py
+@@ -77,66 +77,5 @@ class AccountHostToolsTest(unittest.TestCase):
+                     process.wait(timeout=5)
+ 
+ 
+-DNS_CLIENT = """
+-import socket, struct, sys
+-query = bytes.fromhex(sys.argv[1])
+-with socket.create_connection(("127.0.0.1", 53), 3) as s:
+-    s.settimeout(10)
+-    s.sendall(struct.pack("!H", len(query)) + query)
+-    data = b""
+-    while len(data) < 2 or len(data) < 2 + struct.unpack("!H", data[:2])[0]:
+-        part = s.recv(4096)
+-        if not part:
+-            break
+-        data += part
+-print(data[2:].hex())
+-"""
+-
+-
+-@unittest.skipUnless(sys.platform == "linux" and os.geteuid() == 0 and shutil.which("ip"),
+-                     "requires Linux network namespaces and iproute2")
+-class RelayAuthorizationTest(unittest.TestCase):
+-    def test_upstream_requests_carry_the_token_from_standard_input(self):
+-        # The host end of the forward refuses requests without this token, so
+-        # other processes that open the guest's forward socket get nowhere.
+-        relay = Path(__file__).with_name("account-relay.py")
+-        token = "5" * 64
+-        query = bytes.fromhex("123401000001000000000000")
+-        answer = bytes.fromhex("123481800000000000000000")
+-        with tempfile.TemporaryDirectory() as directory:
+-            egress = Path(directory) / "egress.sock"
+-            with socket.socket(socket.AF_UNIX) as server:
+-                server.settimeout(10)
+-                server.bind(str(egress))
+-                server.listen()
+-                command = ["unshare", "-n", "sh", "-ec", 'ip link set lo up; exec "$@"', "--",
+-                           sys.executable, str(relay), str(egress), directory + "/browser.sock",
+-                           directory + "/tools.sock", "18962", "--stdin-auth"]
+-                with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
+-                    try:
+-                        process.stdin.write(token.encode() + b"\n")
+-                        process.stdin.flush()
+-                        self.assertTrue(select.select([process.stdout], [], [], 5)[0], "relay startup timed out")
+-                        self.assertTrue(process.stdout.readline().startswith(b"ready "))
+-                        client = ["nsenter", "-t", str(process.pid), "-n", sys.executable, "-c",
+-                                  DNS_CLIENT, query.hex()]
+-                        with subprocess.Popen(client, stdout=subprocess.PIPE) as caller:
+-                            conn, _ = server.accept()
+-                            with conn, conn.makefile("rb") as request:
+-                                header = b""
+-                                while not header.endswith(b"\r\n\r\n"):
+-                                    line = request.readline()
+-                                    self.assertTrue(line, "request ended inside its header")
+-                                    header += line
+-                                self.assertTrue(header.startswith(b"POST /dns HTTP/1.1\r\n"), header)
+-                                self.assertEqual(header.count(b"Proxy-Authorization:"), 1, header)
+-                                self.assertIn(b"\r\nProxy-Authorization: Bearer " + token.encode() + b"\r\n", header)
+-                                self.assertEqual(request.read(len(query)), query)
+-                                conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n" + answer)
+-                            self.assertEqual(caller.communicate(timeout=10)[0].strip(), answer.hex().encode())
+-                    finally:
+-                        process.stdin.close()
+-                        process.wait(timeout=5)
+-
+ if __name__ == "__main__":
+     unittest.main()
+diff --git a/internal/workbench/browser_profiles_http.go b/internal/workbench/browser_profiles_http.go
+index c90ac80..55eaa09 100644
+--- a/internal/workbench/browser_profiles_http.go
++++ b/internal/workbench/browser_profiles_http.go
+@@ -298,21 +298,6 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		requestError(w, err)
+ 		return
+ 	}
+-	if p.ProxyNodeID != "" && in.ProxyNodeID != p.ProxyNodeID {
+-		if in.ProxyNodeID == "" && s.accountDesktopsSupported() && s.vmRunning() {
+-			// The guest takes an existing namespace as an exit of the
+-			// environment's own; back on the shared network it must go.
+-			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+-			defer cancel()
+-			if err := s.dropAccountNetwork(ctx, id); err != nil {
+-				http.Error(w, "无法移除该浏览器环境的专属网络，暂未更改出口", http.StatusConflict)
+-				return
+-			}
+-		}
+-		// Nothing more leaves through the previous exit; the next open
+-		// starts a relay on the new one.
+-		s.stopAccountNetworkLink(id)
+-	}
+ 
+ 	p.Name = name
+ 	p.Group = group
+@@ -627,17 +612,6 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "未找到指定的浏览器环境", http.StatusNotFound)
+ 		return
+ 	}
+-	// Only a listed environment's namespace goes: accounts' namespaces share
+-	// the guest's net-<id> names. A stopped environment has none, so
+-	// deletion is never stuck on an unreachable guest.
+-	if s.accountDesktopsSupported() && s.vmRunning() {
+-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+-		defer cancel()
+-		if err := s.dropAccountNetwork(ctx, id); err != nil {
+-			http.Error(w, "无法移除该浏览器环境的专属网络，请重新连接环境或先停止环境，再删除", http.StatusConflict)
+-			return
+-		}
+-	}
+ 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
+ 	if err := s.saveBrowserProfiles(store); err != nil {
+ 		requestError(w, err)
+diff --git a/internal/workbench/claude_accounts_http.go b/internal/workbench/claude_accounts_http.go
+index 923efd9..f84337e 100644
+--- a/internal/workbench/claude_accounts_http.go
++++ b/internal/workbench/claude_accounts_http.go
+@@ -222,18 +222,6 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
+ 			}
+ 			return list, errors.New("请先关闭该账号的 Desktop，再撤销添加")
+ 		}
+-		netCtx, cancelNet := context.WithTimeout(context.Background(), 5*time.Second)
+-		defer cancelNet()
+-		if a.ProxyNodeID != "" {
+-			if err := s.checkAccountNetworkIdle(netCtx, id, "无法确认账号进程状态，暂未撤销添加", "该账号仍有后台进程，请结束后再撤销添加"); err != nil {
+-				return list, err
+-			}
+-		}
+-		// The guest takes an existing namespace as an exit of the account's
+-		// own; none may outlive the account. A stopped environment has none.
+-		if err := s.dropAccountNetwork(netCtx, id); err != nil {
+-			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再撤销添加")
+-		}
+ 	}
+ 	if a.DesktopInstanceID != "" {
+ 		delete(list.DesktopLabels, a.DesktopInstanceID)
+@@ -351,15 +339,6 @@ func (s *Server) deleteClaudeAccount(ctx context.Context, id string) (claudeAcco
+ 				return list, err
+ 			}
+ 		}
+-		// The guest takes an existing namespace as an exit of the account's
+-		// own; none may outlive the account, including one an earlier exit
+-		// change left behind. Deletion is never stuck on it: a stopped
+-		// environment has no namespaces and needs no guest.
+-		dropCtx, cancelDrop := context.WithTimeout(ctx, 5*time.Second)
+-		defer cancelDrop()
+-		if err := s.dropAccountNetwork(dropCtx, a.ID); err != nil {
+-			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再删除账号")
+-		}
+ 	}
+ 	removed := *a
+ 	if list.RestoredDefault != nil && list.RestoredDefault.AccountID == id {
+diff --git a/internal/workbench/runtime.go b/internal/workbench/runtime.go
+index b6fa9b3..5d60f6a 100644
+--- a/internal/workbench/runtime.go
++++ b/internal/workbench/runtime.go
+@@ -235,6 +235,7 @@ func (s *Server) attach() error {
+ 	}
+ 	s.restoreProjectShares()
+ 	s.ensureHostTools()
++	s.requestAccountNetworkRestore()
+ 	s.desktopViews.background(s.changeDesktopVisibility)
+ 	s.browserViews.background(s.changeBrowserVisibility)
+ 	return nil
+@@ -272,6 +273,7 @@ func (s *Server) monitorHealthTick(token string, healthFailures *int) {
+ 	}
+ 	*healthFailures = 0
+ 	s.ensureHostTools()
++	s.continueAccountNetworkRestore()
+ }
+ 
+ func (s *Server) monitor(ctx context.Context) {
+diff --git a/ui/src/terminal-stream.mjs b/ui/src/terminal-stream.mjs
+index 4cdf856..1d28be4 100644
+--- a/ui/src/terminal-stream.mjs
++++ b/ui/src/terminal-stream.mjs
+@@ -15,6 +15,9 @@ function nextLiveControl(bytes, liveC1Lead) {
+ // Each visible pane owns one output stream. Keep its xterm on hide, but only
+ // park the position already submitted to the parser; queued network frames
+ // can safely be fetched again. At most one small write finishes after hiding.
++// A stream that ends while its terminal still runs (a dropped slow viewer, a
++// stalled input queue, a lost network or a restarting service) is resumed
++// from that position after a short, bounded backoff.
+ export function openTerminalStream({
+   url,
+   write,
+@@ -35,6 +38,23 @@ export function openTerminalStream({
+     drain = 0;
+   let historyMayContinue = false,
+     liveC1Lead = false;
++  let retry = null,
++    failures = 0;
++  const cancelRetry = () => {
++    clearTimeout(retry);
++    retry = null;
++  };
++  const scheduleRetry = () => {
++    cancelRetry();
++    if (!visible || ended()) return;
++    retry = setTimeout(
++      () => {
++        retry = null;
++        connect();
++      },
++      Math.min(1000 * 2 ** failures++, 5000),
++    );
++  };
+   const open = () => link?.ws.readyState === WebSocket.OPEN;
+   const notifyReady = () => {
+     if (
+@@ -47,6 +67,7 @@ export function openTerminalStream({
+     )
+       return;
+     link.ready = true;
++    failures = 0;
+     if (cursor?.lease && open())
+       link.ws.send(JSON.stringify({ type: "caught-up" }));
+     ready();
+@@ -101,6 +122,7 @@ export function openTerminalStream({
+     });
+   };
+   function drop(park) {
++    cancelRetry();
+     const old = link;
+     link = null;
+     backlog = [];
+@@ -117,6 +139,7 @@ export function openTerminalStream({
+     connection(false, park);
+   }
+   function connect() {
++    cancelRetry();
+     if (!visible || link) return;
+     const address = new URL(url());
+     address.searchParams.set("replay", "1");
+@@ -147,8 +170,10 @@ export function openTerminalStream({
+       if (link !== current) return;
+       connection(true, false);
+       // Legacy services can have no history and wait for the first keystroke.
+-      if (!seen) ready();
+-      else if (!cursor) {
++      if (!seen) {
++        failures = 0;
++        ready();
++      } else if (!cursor) {
+         initializeLegacy();
+         pump();
+       }
+@@ -211,6 +236,7 @@ export function openTerminalStream({
+         // A stalled renderer must not retain an unbounded JavaScript queue.
+         if (outstanding > 10 << 20) {
+           drop(true);
++          scheduleRetry();
+           return;
+         }
+         backlog.push({ data: bytes, at: 0, history: historical });
+@@ -219,7 +245,8 @@ export function openTerminalStream({
+     };
+     ws.onclose = () => {
+       if (link !== current) return;
+-      if (!current.completed && !ended()) {
++      const live = !current.completed && !ended();
++      if (live) {
+         link = null;
+         backlog = [];
+         outstanding = 0;
+@@ -227,6 +254,7 @@ export function openTerminalStream({
+       }
+       connection(false, false);
+       pump(); // A completed PTY may close before its final frame is painted.
++      if (live) scheduleRetry();
+     };
+   }
+   return {
+@@ -243,6 +271,7 @@ export function openTerminalStream({
+       visible = value;
+       if (value) connect();
+       else if (link) drop(true);
++      else cancelRetry();
+     },
+     reconnect() {
+       drop(false);
+diff --git a/ui/src/terminal-stream.test.mjs b/ui/src/terminal-stream.test.mjs
+index b38bf5f..7f83ba9 100644
+--- a/ui/src/terminal-stream.test.mjs
++++ b/ui/src/terminal-stream.test.mjs
+@@ -240,3 +240,123 @@ test("an overflow marks the gap, while an older server's replay is treated as fr
+   );
+   f.view.close();
+ });
++
++test("a visible pane reconnects by itself after the service drops a live stream", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  const one = f.sockets[0];
++  one.open();
++  one.message({
++    type: "replay",
++    start: 0,
++    end: 0,
++    generation: "current",
++    lease: "one",
++  });
++  one.message(Buffer.from("before"));
++  f.flush();
++  // A slow-subscriber drop, a stalled input queue or a lost network closes
++  // the stream without terminal-end while the session keeps running.
++  one.close();
++  assert.equal(f.sockets.length, 1, "a retry waits for its backoff");
++  t.mock.timers.tick(1000);
++  const two = f.sockets[1];
++  assert.ok(two, "the pane must reconnect without a click");
++  assert.equal(two.url.searchParams.get("after"), "6");
++  assert.equal(two.url.searchParams.get("lease"), "one");
++  // An unreachable service is retried with a growing, bounded delay.
++  two.close();
++  t.mock.timers.tick(1999);
++  assert.equal(f.sockets.length, 2);
++  t.mock.timers.tick(1);
++  const three = f.sockets[2];
++  assert.ok(three);
++  three.open();
++  three.message({
++    type: "replay",
++    start: 6,
++    end: 6,
++    generation: "current",
++    lease: "two",
++  });
++  three.message(Buffer.from("after"));
++  f.flush();
++  assert.equal(f.view.readyState, WebSocket.OPEN);
++  // A successful resume resets the delay for the next interruption.
++  three.close();
++  t.mock.timers.tick(1000);
++  assert.equal(f.sockets.length, 4);
++  f.view.setVisible(false);
++  f.sockets[3].close();
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 4, "a hidden pane does not reconnect");
++  f.view.close();
++});
++
++test("a pending reconnect is cancelled by a manual reconnect, hiding or closing", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  f.sockets[0].close();
++  f.view.reconnect();
++  assert.equal(f.sockets.length, 2);
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 2, "a manual reconnect replaces the timer");
++  f.sockets[1].close();
++  f.view.setVisible(false);
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 2);
++  f.view.setVisible(true);
++  assert.equal(f.sockets.length, 3);
++  f.sockets[2].close();
++  f.view.close();
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 3);
++});
++
++test("a finished terminal is not reconnected after its stream ends", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  const one = f.sockets[0];
++  one.open();
++  one.message({
++    type: "replay",
++    start: 0,
++    end: 0,
++    generation: "current",
++    lease: "one",
++  });
++  one.message({ type: "terminal-end" });
++  one.close();
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 1);
++  f.view.close();
++});
++
++test("a renderer that fell too far behind resumes from what it painted", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  const one = f.sockets[0];
++  one.open();
++  one.message({
++    type: "replay",
++    start: 0,
++    end: 0,
++    generation: "current",
++    lease: "one",
++  });
++  // The first chunk is in xterm; the rest queues behind its callback.
++  one.message(Buffer.alloc(6 << 20, 66));
++  one.message(Buffer.alloc(6 << 20, 67));
++  const painted = f.written[0].bytes.length;
++  assert.deepEqual(one.sent.at(-1), { type: "pause", position: painted });
++  f.flush();
++  t.mock.timers.tick(1000);
++  const two = f.sockets[1];
++  assert.ok(two, "the pane must resume once the queue was dropped");
++  assert.equal(two.url.searchParams.get("after"), String(painted));
++  f.view.close();
++});

@@ -1,0 +1,73 @@
+[
+  {
+    "version": "G_baseline",
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "fail_cases": [],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-G_baseline.jsonl"
+  },
+  {
+    "version": "G",
+    "total": 36,
+    "passed": 18,
+    "failed": 18,
+    "fail_cases": [
+      "history-51",
+      "history-51-write-failure",
+      "oversize",
+      "seq-49-50-51",
+      "seq-99-100-101",
+      "truncated"
+    ],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-G.jsonl"
+  },
+  {
+    "version": "W24",
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "fail_cases": [],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-W24.jsonl"
+  },
+  {
+    "version": "W25",
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "fail_cases": [],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-W25.jsonl"
+  },
+  {
+    "version": "W26",
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "fail_cases": [],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-W26.jsonl"
+  },
+  {
+    "version": "W29",
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "fail_cases": [],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-W29.jsonl"
+  },
+  {
+    "version": "W32",
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "fail_cases": [],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-W32.jsonl"
+  },
+  {
+    "version": "main",
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "fail_cases": [],
+    "evidence": "<home>/v2-ten-rounds/line-files/evidence/raw/A/A-main.jsonl"
+  }
+]

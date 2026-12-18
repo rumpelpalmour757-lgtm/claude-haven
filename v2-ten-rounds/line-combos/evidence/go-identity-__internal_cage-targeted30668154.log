@@ -1,0 +1,33 @@
+timestamp=2026-12-17T20:09:56Z
+worktree=<home>/r3/v2-combo-work/identity
+head=5ca05597f249dc524af96d3cc362ce5ece32513a
+package=./internal/cage regex=TestInstalledComponentsCarryNoProductIdentity|TestClaudeDesktopInstallerReportsKeptPartialDownload|TestToolDownloadKeepsPartialAndResumes|TestProfileLimaHomeStorageLinks
+stub=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf path=internal/workbench/web/index.html
+--- go vet/build package ---
+build_exit=0
+--- go test ---
+--- FAIL: TestInstalledComponentsCarryNoProductIdentity (1.36s)
+    identity_markers_test.go:101: setup script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: start script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktop script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktopApps script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktopFiles script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: setup script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: start script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktop script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktopApps script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktopFiles script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/cage	1.777s
+FAIL
+test_exit=1

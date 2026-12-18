@@ -1,0 +1,49 @@
+diff --git a/internal/vm/lima_test.go b/internal/vm/lima_test.go
+index 59ee51c..ba4d97e 100644
+--- a/internal/vm/lima_test.go
++++ b/internal/vm/lima_test.go
+@@ -838,6 +838,44 @@ func TestLimaEditConcurrent(t *testing.T) {
+ 	}
+ }
+ 
++func TestLimaEditConcurrentPreservesDistinctFields(t *testing.T) {
++	ctx := context.Background()
++	l := newTestLima(t)
++	none := []Mount{}
++	if err := l.Create(ctx, "p-23456789", "template:debian-13", Settings{CPUs: 1, MemoryGiB: 2, Mounts: &none}, io.Discard); err != nil {
++		t.Fatal(err)
++	}
++	port := 24567
++	var wg sync.WaitGroup
++	wg.Add(3)
++	go func() {
++		defer wg.Done()
++		if err := l.Edit(ctx, "p-23456789", Settings{CPUs: 3}); err != nil {
++			t.Error(err)
++		}
++	}()
++	go func() {
++		defer wg.Done()
++		if err := l.Edit(ctx, "p-23456789", Settings{MemoryGiB: 4}); err != nil {
++			t.Error(err)
++		}
++	}()
++	go func() {
++		defer wg.Done()
++		if err := l.Edit(ctx, "p-23456789", Settings{SSHLocalPort: &port}); err != nil {
++			t.Error(err)
++		}
++	}()
++	wg.Wait()
++	p, err := l.Get(ctx, "p-23456789")
++	if err != nil || p.Status == Broken {
++		t.Fatalf("after: %v %+v", err, p)
++	}
++	if p.CPUs != 3 || p.Memory != 4<<30 || p.SSHLocalPort != port {
++		t.Fatalf("concurrent edits lost an update: cpus=%d mem=%d sshPort=%d", p.CPUs, p.Memory, p.SSHLocalPort)
++	}
++}
++
+ func TestLimaEditFlushesTheInstanceDirectory(t *testing.T) {
+ 	ctx := context.Background()
+ 	l := newTestLima(t)

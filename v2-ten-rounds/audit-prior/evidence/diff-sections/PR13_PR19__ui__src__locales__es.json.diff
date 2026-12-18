@@ -1,0 +1,27 @@
+diff --git a/ui/src/locales/es.json b/ui/src/locales/es.json
+index c939880..2083dd7 100644
+--- a/ui/src/locales/es.json
++++ b/ui/src/locales/es.json
+@@ -994,7 +994,7 @@
+   "插件": "Plugins",
+   "插件不会运行。点此前往设置开启。": "El plugin no se ejecutará. Haga clic aquí para activarlo en la configuración.",
+   "插件不会运行，Claude 也看不到它提供的工具。打开上方开关即可恢复。": "El plugin no se ejecutará y Claude no verá las herramientas que ofrece. Active el interruptor de arriba para restaurarlo.",
+-  "插件以你的系统账户权限运行。只安装你信任的插件。": "Los plugins se ejecutan con los permisos de su cuenta del sistema. Instale solo plugins de confianza.",
++  "插件以你的系统账户权限运行，联网时走所在电脑的网络，不经过账号的专属出口。只安装你信任的插件。": "Los plugins se ejecutan con los permisos de su cuenta del sistema y usan la red del equipo donde se ejecutan, no la salida dedicada de una cuenta. Instale solo plugins de confianza.",
+   "插件会停止运行。它的文件夹不会被删除，而是移到数据目录的 plugins-removed 中保留。": "El plugin dejará de ejecutarse. Su carpeta no se eliminará, sino que se moverá a plugins-removed dentro del directorio de datos.",
+   "插件信息": "Información del plugin",
+   "插件可能已停用或无法运行。可以在插件页查看它的状态。": "Es posible que el plugin esté desactivado o no pueda ejecutarse. Puede ver su estado en la página de plugins.",
+@@ -3841,11 +3841,7 @@
+   "隔离环境": "Isolated Profile",
+   "多环境工作台": "Profiles Workbench",
+   "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
++  "本机工作区还没有恢复密钥。换电脑、重装系统或重置系统账户后将无法打开，建议设置密码并保存恢复密钥。": "Este espacio de trabajo local aún no tiene clave de recuperación. Si cambias de equipo, reinstalas el sistema o se restablece tu cuenta del sistema, no podrás abrirlo. Te recomendamos establecer una contraseña y guardar una clave de recuperación.",
+   "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "El estado de la cuenta cambió mientras se generaba la clave de recuperación y el resultado no se mostró; la clave anterior puede haber dejado de ser válida. Verifique la contraseña de la cuenta y genere una nueva clave de recuperación.",
+-  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "El estado de la cuenta cambió mientras se restablecía la contraseña y el resultado no se mostró; es posible que la contraseña ya sea la nueva que acaba de establecer. Inicie sesión con la nueva contraseña y genere una nueva clave de recuperación.",
+-  "账户已锁定，但环境未停止。请检查存储和后台任务。": "La cuenta está bloqueada, pero el entorno no se detuvo. Revise el almacenamiento y las tareas en segundo plano.",
+-  "退出未完成，请核对账户和后台任务状态。": "No se completó el cierre de sesión. Compruebe el estado de la cuenta y de las tareas en segundo plano.",
+-  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "No se confirmó el bloqueo: es posible que la cuenta no esté bloqueada o que no se haya guardado el estado de bloqueo. Revise la conexión y el almacenamiento y, si es necesario, desbloquee y vuelva a bloquear.",
+-  "锁定没有完成，账户仍未锁定。请重试。": "No se completó el bloqueo; la cuenta sigue desbloqueada. Vuelva a intentarlo.",
+-  "退出没有完成，账户仍未退出。请重试。": "No se completó el cierre de sesión; la sesión de la cuenta sigue abierta. Vuelva a intentarlo."
++  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "El estado de la cuenta cambió mientras se restablecía la contraseña y el resultado no se mostró; es posible que la contraseña ya sea la nueva que acaba de establecer. Inicie sesión con la nueva contraseña y genere una nueva clave de recuperación."
+ }

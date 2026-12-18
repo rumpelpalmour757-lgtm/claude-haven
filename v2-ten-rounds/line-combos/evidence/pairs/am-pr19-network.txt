@@ -1,0 +1,47 @@
+pair=pr19-network
+base=b516291f98568bb664dceef5e000d6a6deaa6501
+application_order=pr19,network
+method=git am --3way format-patch --binary --full-index
+patch=<home>/v2-ten-rounds/line-combos/evidence/patches/am-pr19.patch sha256=4f7eb7bc5a4443cba1d59d6ee4ff9f1c818fb73ac0977981e04f4898000f6aad
+--- git am --3way pr19 ---
+Applying: fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+Using index info to reconstruct a base tree...
+A	ui/src/account-lock.mjs
+A	ui/src/account-lock.test.mjs
+M	ui/src/account.jsx
+Falling back to patching base and 3-way merge...
+Auto-merging ui/src/account.jsx
+CONFLICT (content): Merge conflict in ui/src/account.jsx
+CONFLICT (modify/delete): ui/src/account-lock.test.mjs deleted in HEAD and modified in fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423. Version fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423 of ui/src/account-lock.test.mjs left in tree.
+CONFLICT (modify/delete): ui/src/account-lock.mjs deleted in HEAD and modified in fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423. Version fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423 of ui/src/account-lock.mjs left in tree.
+error: Failed to merge in the changes.
+hint: Use 'git am --show-current-patch=diff' to see the failed patch
+Patch failed at 0001 fix(ui): scope AccountGate and AccountRecovery forms by session/account and separate 401 from 423
+When you have resolved this problem, run "git am --continue".
+If you prefer to skip this patch, run "git am --skip" instead.
+To restore the original branch and stop patching, run "git am --abort".
+am_exit=128
+patch=<home>/v2-ten-rounds/line-combos/evidence/patches/am-network.patch sha256=93f5bc054a21e1ca05b965bd29abe4a06462550883478f2793d3c4269bdd01f2
+--- git am --3way network ---
+fatal: previous rebase directory <home>/r3/v2-combo-mirror.git/worktrees/am-pr19-network/rebase-apply still exists but mbox given.
+am_exit=128
+--- conflicts/unmerged ---
+ui/src/account-lock.mjs
+ui/src/account-lock.test.mjs
+ui/src/account.jsx
+--- head/log ---
+b516291 docs: 在首页区分 Haven Local 本机版与 Haven VM 虚拟机版
+af24d49 Point README links and the updater at the renamed claude-haven repository
+fc90437 Use the original Chinese copy for the bundled upstream website independently of Haven’s README
+6eb9079 Restore the desktop language index and distinguish upstream documentation
+--- status ---
+DU ui/src/account-lock.mjs
+DU ui/src/account-lock.test.mjs
+UU ui/src/account.jsx
+stub_sha256=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf
+--- compile-only ./internal/workbench ---
+compile_exit=0
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.037s [no tests to run]
+--- targeted go tests ---
+test_exit=0
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.148s

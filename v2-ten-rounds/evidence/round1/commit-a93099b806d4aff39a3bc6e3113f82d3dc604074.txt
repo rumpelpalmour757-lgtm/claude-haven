@@ -1,0 +1,5 @@
+commit=a93099b806d4aff39a3bc6e3113f82d3dc604074 object_check_exit=0
+a93099b806d4aff39a3bc6e3113f82d3dc604074
+2026-12-16 17:29:48 +0000
+Claude
+Extend v2 link and files tests for the per-Desktop account view (c40aae8)

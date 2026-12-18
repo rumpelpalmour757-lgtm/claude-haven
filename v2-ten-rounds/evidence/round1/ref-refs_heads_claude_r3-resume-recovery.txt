@@ -1,0 +1,2 @@
+56265a5eb2bb2a2a8f7a3b982418b8720a178abe	refs/heads/claude/r3-resume-recovery
+exit=0

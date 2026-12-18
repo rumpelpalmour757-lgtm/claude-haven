@@ -1,0 +1,15 @@
+commit=5ca05597f249dc524af96d3cc362ce5ece32513a
+subject=fix: name the deletion only without the owner card, keep it in the Desktop watcher's notice, and say how a held owner is checked again
+author=Claude <noreply@anthropic.com>
+author_date=2026-12-17 12:05:33 +0000
+commit_date=2026-12-17 12:05:33 +0000
+parents=6527b25d2b1f4a469873293278fe6e89eb188ce3
+--- stat vs first parent ---
+ internal/workbench/account_environment.go | 114 ++++++++++++++++++++++--------
+ internal/workbench/claude_accounts.go     |  46 +++++++++++-
+ internal/workbench/code_terminal_login.go |  16 ++---
+ internal/workbench/desktop_registry.go    |   4 +-
+ internal/workbench/desktop_watch.go       |  16 +++--
+ 5 files changed, 152 insertions(+), 44 deletions(-)
+--- merge-base with main ---
+1b0ef86e0612b49cc7ea3e36f43c133b313b777a

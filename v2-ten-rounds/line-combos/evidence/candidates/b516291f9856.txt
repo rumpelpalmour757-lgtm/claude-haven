@@ -1,0 +1,11 @@
+commit=b516291f98568bb664dceef5e000d6a6deaa6501
+subject=docs: 在首页区分 Haven Local 本机版与 Haven VM 虚拟机版
+author=L <231823327+rumpelpalmour757-lgtm@users.noreply.github.com>
+author_date=2026-12-16 14:15:52 +0800
+commit_date=2026-12-16 14:15:52 +0800
+parents=af24d49088c0d03feaa826bd1e11fc037cf1088d
+--- stat vs first parent ---
+ README.md | 45 +++++++++++++++++++++++++++++++--------------
+ 1 file changed, 31 insertions(+), 14 deletions(-)
+--- merge-base with main ---
+b516291f98568bb664dceef5e000d6a6deaa6501

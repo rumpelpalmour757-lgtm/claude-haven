@@ -1,0 +1,12 @@
+diff --git a/desktop/windows.tests/Program.cs b/desktop/windows.tests/Program.cs
+index a56377a..77e578a 100644
+--- a/desktop/windows.tests/Program.cs
++++ b/desktop/windows.tests/Program.cs
+@@ -40,6 +40,7 @@ if (args is ["--updater-tests"]) return;
+ if (args is ["--app-updater-only"]) return;
+ 
+ #if WINDOWS
++AuthenticodeTests.Run();
+ WebMessageReplyTests.Run();
+ NativeInputTests.Run();
+ TrayMenuTests.Run();

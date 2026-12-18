@@ -1,0 +1,10 @@
+internal/managedproxy/protocol_core_test.go blob=bef1a8ba4b1ec379e57b5457c7c0e2d5dd2b53f1 lines=338
+scripts/test-proxy-core.mjs blob=34cca0e6bea42f69a3b3fdd52f0aed3b0cee56c5 lines=100
+internal/cage/desktop-downloads.py blob=945786f937ee5d74101b8a5c33828ccd5cb23708 lines=592
+internal/cage/browser-profiles.mjs blob=7551e51410f2c097cea2b85f6d12dce67b9bb989 lines=1383
+internal/cage/browser-downloads.mjs blob=3ab5e418444b58388e9fa95f17aa7878a22bd2dc lines=251
+internal/cage/save-download.py blob=f2297658089278afc0cb96b099f08775dd770825 lines=297
+internal/workbench/browser_profiles_http.go blob=247544e5b5807b42e39db7017d9ebde215aba7f6 lines=1131
+internal/workbench/account_network.go blob=126bd1d17d9e473d6aca22656f6086ebe29f0f09 lines=944
+internal/workbench/account_network_recovery.go MISSING
+ui/src/account-lock.mjs MISSING

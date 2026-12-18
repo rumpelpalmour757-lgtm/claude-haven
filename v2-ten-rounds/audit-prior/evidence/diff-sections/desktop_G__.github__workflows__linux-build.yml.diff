@@ -1,0 +1,13 @@
+diff --git a/.github/workflows/linux-build.yml b/.github/workflows/linux-build.yml
+index 9404aaa..9c050ed 100644
+--- a/.github/workflows/linux-build.yml
++++ b/.github/workflows/linux-build.yml
+@@ -85,7 +85,7 @@ jobs:
+         with:
+           node-version: 24
+           cache: ${{ !inputs.release && 'npm' || '' }}
+-          cache-dependency-path: ui/package-lock.json
++          cache-dependency-path: ${{ !inputs.release && 'ui/package-lock.json' || '' }}
+       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+       - name: Build Linux application and package
+         run: |

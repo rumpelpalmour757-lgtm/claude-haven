@@ -1,0 +1,12 @@
+diff --git a/desktop/windows.tests/Cage.Windows.Tests.csproj b/desktop/windows.tests/Cage.Windows.Tests.csproj
+index acf1b52..854c80e 100644
+--- a/desktop/windows.tests/Cage.Windows.Tests.csproj
++++ b/desktop/windows.tests/Cage.Windows.Tests.csproj
+@@ -39,6 +39,7 @@
+     <ItemGroup><Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" /></ItemGroup>
+   </Target>
+   <ItemGroup Condition="'$(WindowsNativeInputTests)' != 'true'">
++    <Compile Remove="AuthenticodeTests.cs" />
+     <Compile Remove="NativeInputTests.cs" />
+     <Compile Remove="TrayMenuTests.cs" />
+     <Compile Remove="SingleInstanceTests.cs" />

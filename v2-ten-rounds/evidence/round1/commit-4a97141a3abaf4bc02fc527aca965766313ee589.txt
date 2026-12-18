@@ -1,0 +1,5 @@
+commit=4a97141a3abaf4bc02fc527aca965766313ee589 object_check_exit=0
+4a97141a3abaf4bc02fc527aca965766313ee589
+2026-12-17 16:45:32 +0000
+Muse
+fix(browser-profiles): wave32 — login jar validation, ENOSPC codes, key hardening, bounded waiters

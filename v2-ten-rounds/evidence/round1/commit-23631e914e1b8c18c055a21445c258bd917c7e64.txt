@@ -1,0 +1,5 @@
+commit=23631e914e1b8c18c055a21445c258bd917c7e64 object_check_exit=0
+23631e914e1b8c18c055a21445c258bd917c7e64
+2026-12-16 22:27:03 +0000
+Claude
+r3-handoff v13: one account per environment (R3-ONEENV-*), NOID third entry, /proc fd results

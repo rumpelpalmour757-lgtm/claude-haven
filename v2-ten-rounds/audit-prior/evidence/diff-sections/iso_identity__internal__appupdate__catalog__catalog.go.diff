@@ -1,0 +1,13 @@
+diff --git a/internal/appupdate/catalog/catalog.go b/internal/appupdate/catalog/catalog.go
+index de2ea77..175a9ff 100644
+--- a/internal/appupdate/catalog/catalog.go
++++ b/internal/appupdate/catalog/catalog.go
+@@ -10,7 +10,7 @@ import (
+ 	"golang.org/x/mod/semver"
+ )
+ 
+-const Repository = "rumpelpalmour757-lgtm/claude-haven"
++const Repository = "rumpelpalmour757-lgtm/nativecage"
+ const ReleasesURL = "https://api.github.com/repos/" + Repository + "/releases?per_page=100"
+ 
+ // Releases must stay below the limit of every published App that still updates

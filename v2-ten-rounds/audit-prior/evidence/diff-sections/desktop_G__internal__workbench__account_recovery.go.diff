@@ -1,0 +1,11 @@
+diff --git a/internal/workbench/account_recovery.go b/internal/workbench/account_recovery.go
+index e8ec393..630e9a8 100644
+--- a/internal/workbench/account_recovery.go
++++ b/internal/workbench/account_recovery.go
+@@ -147,5 +147,6 @@ func (a *localAccount) resetPasswordWithCleanup(code, password, trustedDevicesDi
+ 	clear(a.key)
+ 	a.key = nil
+ 	a.trustedSession = false
++	a.vaultLease = ""
+ 	return next, nil
+ }

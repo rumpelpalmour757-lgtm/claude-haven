@@ -1,0 +1,10 @@
+timestamp=2026-12-17T20:11:36Z
+worktree=<home>/r3/v2-combo-work/testfiles
+head=a93099b806d4aff39a3bc6e3113f82d3dc604074
+package=./internal/workbench regex=TestAccountNetworkBridgeAuthAndRelay|TestAccountNamespaceMasksServicesOutsideTheNamespace|TestAccountEnvironmentBrokenOrRestored|TestAgentLockedAccountKeepsJobAndStatusReadable|TestAccountRelayReturnsWhileItsNamespaceIsInUse|TestAccountRelayStaysDownWithoutBoundProcesses|TestAttachRestoresRelaysForNamespacesInUse
+stub=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf path=internal/workbench/web/index.html
+--- go vet/build package ---
+build_exit=0
+--- go test ---
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.270s
+test_exit=0

@@ -1,0 +1,65 @@
+{
+  "pairs": 9,
+  "file_rows": 350,
+  "unique_files": 245,
+  "added_lines": 23564,
+  "deleted_lines": 8317,
+  "by_pair": {
+    "W24_W25": {
+      "file_rows": 2,
+      "added": 55,
+      "deleted": 4,
+      "read": 2
+    },
+    "W25_W26": {
+      "file_rows": 2,
+      "added": 62,
+      "deleted": 1,
+      "read": 2
+    },
+    "W26_W32": {
+      "file_rows": 13,
+      "added": 972,
+      "deleted": 163,
+      "read": 13
+    },
+    "W32_Platest": {
+      "file_rows": 0,
+      "added": 0,
+      "deleted": 0,
+      "read": 0
+    },
+    "main_P": {
+      "file_rows": 54,
+      "added": 7032,
+      "deleted": 453,
+      "read": 54
+    },
+    "desktop_G": {
+      "file_rows": 91,
+      "added": 2129,
+      "deleted": 274,
+      "read": 91
+    },
+    "PR13_PR19": {
+      "file_rows": 63,
+      "added": 3614,
+      "deleted": 517,
+      "read": 63
+    },
+    "iso_identity": {
+      "file_rows": 115,
+      "added": 9093,
+      "deleted": 6012,
+      "read": 115
+    },
+    "net_resume": {
+      "file_rows": 10,
+      "added": 607,
+      "deleted": 893,
+      "read": 10
+    }
+  },
+  "unread": [],
+  "binary_or_manifest": []
+}

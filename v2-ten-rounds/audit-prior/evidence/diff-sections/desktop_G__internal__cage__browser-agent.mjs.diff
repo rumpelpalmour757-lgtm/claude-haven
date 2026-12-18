@@ -1,0 +1,74 @@
+diff --git a/internal/cage/browser-agent.mjs b/internal/cage/browser-agent.mjs
+index f62d0c6..0a87ad9 100644
+--- a/internal/cage/browser-agent.mjs
++++ b/internal/cage/browser-agent.mjs
+@@ -420,18 +420,37 @@ async function session(id, timeout = 12000) {
+   if (!sessions.has(id))
+     sessions.set(
+       id,
+-      cdp("Target.attachToTarget", { targetId: id, flatten: true }, undefined, timeout).then(async (r) => {
+-        uploadSessions.set(r.sessionId, id);
+-        await cdp("Page.enable", {}, r.sessionId, timeout);
+-        await cdp("Page.setInterceptFileChooserDialog", { enabled: true }, r.sessionId, timeout);
+-        await browserClipboard.attach(r.sessionId, id).then(result => {
+-          if (result?.skipped.length) console.warn("Browser copy observer skipped a modified or replaced document; reload the page to enable copy buttons.");
+-        }).catch(() => console.warn("Browser copy observer unavailable for this page."));
+-        await vault.attach(id, r.sessionId).catch(() => {});
+-        await profileBrowser.applySession(id, r.sessionId).catch(() => {});
+-        if (browserTheme) await applyTabColorScheme(r.sessionId);
+-        return r.sessionId;
+-      }).catch(error => { sessions.delete(id); throw error; }),
++      (async () => {
++        let sid = null;
++        try {
++          const r = await cdp("Target.attachToTarget", { targetId: id, flatten: true }, undefined, timeout);
++          sid = r.sessionId;
++          if (!targets.has(id)) {
++            await cdp("Target.detachFromTarget", { sessionId: sid }).catch(() => {});
++            throw new Error("Tab no longer exists");
++          }
++          uploadSessions.set(sid, id);
++          await cdp("Page.enable", {}, sid, timeout);
++          await cdp("Page.setInterceptFileChooserDialog", { enabled: true }, sid, timeout);
++          await browserClipboard.attach(sid, id).then(result => {
++            if (result?.skipped.length) console.warn("Browser copy observer skipped a modified or replaced document; reload the page to enable copy buttons.");
++          }).catch(() => console.warn("Browser copy observer unavailable for this page."));
++          await vault.attach(id, sid).catch(() => {});
++          await profileBrowser.applySession(id, sid).catch(() => {});
++          if (browserTheme) await applyTabColorScheme(sid);
++          if (!targets.has(id)) {
++            throw new Error("Tab no longer exists");
++          }
++          return sid;
++        } catch (error) {
++          sessions.delete(id);
++          if (sid) {
++            uploadSessions.delete(sid);
++            browserClipboard.detachSession(sid);
++          }
++          throw error;
++        }
++      })(),
+     );
+   return sessions.get(id);
+ }
+@@ -904,11 +923,16 @@ const server = http.createServer(async (req, res) => {
+       res.end("{}");
+       return;
+     }
+-    let text = "";
++    const maxBytes = req.url === "/paste-image" ? 28 * 1024 * 1024 : req.url === "/paste-text" ? 12 * 1024 * 1024 + 4096 : req.url === "/cookies" ? 1 << 20 : 65536;
++    const chunks = [];
++    let totalBytes = 0;
+     for await (const chunk of req) {
+-      text += chunk;
+-      if (text.length > (req.url === "/paste-image" ? 28 * 1024 * 1024 : req.url === "/paste-text" ? 12 * 1024 * 1024 + 4096 : req.url === "/cookies" ? 1 << 20 : 65536)) throw new Error("Request too large");
++      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
++      totalBytes += buf.length;
++      if (totalBytes > maxBytes) throw new Error("Request too large");
++      chunks.push(buf);
+     }
++    const text = Buffer.concat(chunks, totalBytes).toString("utf8");
+     const input = JSON.parse(text || "{}");
+     // Ahead of the queue below: a scroll does not wait for a tab operation.
+     if (req.url === "/wheel") { res.end(JSON.stringify(await browserWheel.deliver(input))); return; }

@@ -1,0 +1,49 @@
+24:import { DownloadManager } from "./browser-downloads.mjs";
+53:  if (tab && !tab.login && !tab.incognito && !tab.routeScoped && !tab.profileId)
+60:const downloadPath = "<home>/Downloads";
+61:mkdirSync(downloadPath, { recursive: true });
+125:      // One retry: a transient attach failure otherwise left the tab
+128:        console.error(`Opening-gate drain attach failed for ${id}: ${error?.message || error}`);
+136:const profileBrowser = new ProfileBrowser(cdp, new AccountLoginCookies("<home>/BrowserProfiles"), { downloadBase: downloadPath, ownership });
+137:const privateBrowser = new PrivateBrowser(cdp, downloadPath, { ownership });
+194:  uploads.cancelTab(targetId);
+283:const downloads = new DownloadManager({
+286:  cancel: id => cdp("Browser.cancelDownload", { guid: id }),
+290:      output = (await runFile("/usr/bin/sudo", ["/usr/local/libexec/save-download", id, name], { maxBuffer: 16384, timeout: 30000, killSignal: "SIGKILL" })).stdout;
+323:  if (tab.profileId || tab.login || tab.incognito || tab.routeScoped) return tab;
+343:        !existing?.profileId && !existing?.login && !existing?.incognito && !existing?.routeScoped) {
+465:    if (event.method === "Browser.downloadWillBegin")
+466:      downloads.begin(p.guid, p.suggestedFilename);
+467:    if (event.method === "Browser.downloadProgress") downloads.progress(p);
+484:      uploads.cancelTab(uploadTab);
+511:    console.error(`Chromium control pipe failed: ${error?.code || error?.name || "unknown"}`);
+869:    downloads: downloads.snapshot(),
+877:      profile_id: t.profileId || undefined,
+899:// stream budget, degrade in tiers (favicons, long URLs, download/upload
+910:  state.downloads = [];
+1071:    child.on("close", (code) => code === 0 ? resolve() : reject(new Error("Image paste failed")));
+1106:    if (req.method === "GET" && route.pathname === "/download-file") {
+1107:      const source = downloads.sourceFile(route.searchParams.get("id"));
+1197:    if (req.url === "/upload-cancel") { uploads.cancel(input.id); res.end('{"ok":true}'); return; }
+1198:    if (req.url === "/download-retry") {
+1199:      res.end(JSON.stringify(downloads.retry(input.id)));
+1202:    if (req.url === "/download-discard") {
+1203:      res.end(JSON.stringify(downloads.discard(input.id)));
+1215:      // sample out and looks like a timezone failure.
+1231:        const failure = classifyAuditFailure(error);
+1232:        res.writeHead(failure.status);
+1233:        res.end(JSON.stringify({ error: failure.error, stage: failure.stage, code: failure.code }));
+1345:            if (ownership.ownerOf(targetId) !== "agent:normal" || existing.profileId || existing.login || existing.incognito || existing.routeScoped || existing.url !== result.url) {
+1389:        if (input.target === "browser" && input.mode !== "cancel" &&
+1400:            if (!current || current.profileId !== tab.profileId) throw new Error("Tab no longer exists");
+1407:          return tab.profileId ? profileBrowser.enqueue(tab.profileId, run) : run();
+1503:    // well as on /audit. Other failures stay HTTP 400 with their own message.
+1531:    downloadPath,
+1547:  console.error("Browser startup failed:", error.message);
+1564:    let failed = false;
+1567:        failed = true;
+1568:        console.error(`Browser ${kind} shutdown failed: ${result.reason?.message || result.reason}`);
+1569:      } else if (result.value?.failures?.length) {
+1570:        failed = true;
+1571:        console.error(`Browser ${kind} shutdown failures: ${JSON.stringify(result.value.failures)}`);
+1576:    process.exit(failed ? 1 : 0);

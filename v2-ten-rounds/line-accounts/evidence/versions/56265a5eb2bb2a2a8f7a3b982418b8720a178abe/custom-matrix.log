@@ -1,0 +1,16 @@
+=== RUN   TestV2AcctMissingUnknownForeignCardGuardAndRestore
+=== RUN   TestV2AcctMissingUnknownForeignCardGuardAndRestore/card_missing
+=== RUN   TestV2AcctMissingUnknownForeignCardGuardAndRestore/identity_unknown
+=== RUN   TestV2AcctMissingUnknownForeignCardGuardAndRestore/identity_becomes_A
+--- PASS: TestV2AcctMissingUnknownForeignCardGuardAndRestore (0.23s)
+    --- PASS: TestV2AcctMissingUnknownForeignCardGuardAndRestore/card_missing (0.00s)
+    --- PASS: TestV2AcctMissingUnknownForeignCardGuardAndRestore/identity_unknown (0.00s)
+    --- PASS: TestV2AcctMissingUnknownForeignCardGuardAndRestore/identity_becomes_A (0.00s)
+=== RUN   TestV2AcctMarkerOrderIsolationAcrossAB
+=== RUN   TestV2AcctMarkerOrderIsolationAcrossAB/A_first
+=== RUN   TestV2AcctMarkerOrderIsolationAcrossAB/B_first
+--- PASS: TestV2AcctMarkerOrderIsolationAcrossAB (0.97s)
+    --- PASS: TestV2AcctMarkerOrderIsolationAcrossAB/A_first (0.50s)
+    --- PASS: TestV2AcctMarkerOrderIsolationAcrossAB/B_first (0.47s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	1.220s

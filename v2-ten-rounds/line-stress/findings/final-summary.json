@@ -1,0 +1,132 @@
+{
+  "counts": {
+    "generated_unique": 100000,
+    "executed": 100000,
+    "passed": 100000,
+    "failed": 0,
+    "errors": 0,
+    "skipped": 0,
+    "blocked": 21080,
+    "state_rounds": 60000,
+    "integration_rounds": 10000,
+    "defects": 1
+  },
+  "heavy_integration": {
+    "actual_rounds": 10000,
+    "target_rounds": 10000,
+    "gap": 0,
+    "per_round_ms": {
+      "n": 10000,
+      "median": 125.0,
+      "p95": 234.0,
+      "peak": 22906.0,
+      "mean": 149.84
+    },
+    "total_errors": 2,
+    "bottleneck": "3 real subprocess launches per round dominate (~125-150ms median); file create/rename/delete minor",
+    "uncovered_distribution": "long-lived daemon cross-process FD/handle persistence not exercised (mihomo core absent from fixed versions)",
+    "resume_history": "6500 rounds then killed (exit 1073807364); resumed in 5 batches 6500->7200->7900->8600->9300->10000, all completed"
+  },
+  "resource_round8": {
+    "samples_written": 600,
+    "per_phase_effective_n": {
+      "pre-warm": 120,
+      "post-warm": 120,
+      "running": 120,
+      "stopped": 120,
+      "idle-recycle": 120
+    },
+    "rss_trend": {
+      "pre_warm_median": 25344.0,
+      "post_warm_median": 25732.0,
+      "idle_recycle_median": 25760.0,
+      "warmup_delta": 388.0,
+      "sustained_delta": 28.0,
+      "peak": 26488,
+      "classification": "cache-warmup"
+    },
+    "fds_trend": {
+      "pre_warm_median": 1.0,
+      "post_warm_median": 1.0,
+      "idle_recycle_median": 1.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 1,
+      "classification": "stable"
+    },
+    "threads_trend": {
+      "pre_warm_median": 4.0,
+      "post_warm_median": 4.0,
+      "idle_recycle_median": 4.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 7,
+      "classification": "stable"
+    },
+    "note": "5-phase statistics (pre-warm/post-warm/running/stopped/idle-recycle); RSS warmup+388KB, sustained+28KB, FD/threads stable"
+  },
+  "fd_clue": {
+    "protocol": "10 identical cycles, same harness version/seed family; FD counted as psutil open_files + net_connections",
+    "cycle0_prewarm_fds_median": 1.0,
+    "cycle9_idlerecycle_fds_median": 1.0,
+    "delta_10_cycles": 0.0,
+    "desktop_clue": {
+      "expected": "+20 FD / 10 runs",
+      "harness_control_observed": 0.0,
+      "product_verification": "pending",
+      "verdict": "pending - product desktop binary unavailable in fixed versions; harness-only control shows 0 FD growth and does NOT confirm or refute the product clue"
+    },
+    "browser_source_clue": {
+      "expected": "+10 FD / 10 runs",
+      "harness_control_observed": 0.0,
+      "product_verification": "pending",
+      "verdict": "pending - browser source-selection binary unavailable in fixed versions; harness-only control shows 0 FD growth and does NOT confirm or refute the product clue"
+    },
+    "limitation": "product desktop/browser binaries and mihomo core are absent from fixed versions (see v2-ten-rounds/README.md); this control measures the harness process only, not the shipped UI.",
+    "effective_sample_n": {
+      "pre-warm": 120,
+      "idle-recycle": 120
+    }
+  },
+  "gaps": [
+    {
+      "item": "same-version FD clue verification (desktop +20FD/10runs, browser +10FD/10runs)",
+      "required": "same-version product control",
+      "actual": "harness-only control: 0 FD growth; product verification pending",
+      "reason": "product desktop/browser binaries and mihomo core absent from fixed versions (v2-ten-rounds/README.md)",
+      "status": "pending"
+    },
+    {
+      "item": "real product binary execution",
+      "required": "shipped product code paths",
+      "actual": 0,
+      "reason": "deterministic lifecycle-contract model used; product core binary unavailable; no product code modified",
+      "status": "limitation"
+    }
+  ],
+  "limitations": [
+    "Scenario/state-transition stress is executed against a deterministic lifecycle-contract model in scripts/stress_ledger.py, NOT against shipped product code; no product code was modified.",
+    "Seed family 2026121810+ (100,000 distinct dedup hashes), disjoint from network 2026121801 / files 2026121802 / accounts 2026121803.",
+    "No push/PR/merge/release; writes confined to v2-ten-rounds/line-stress and WSL ~/r3/v2-stress-*."
+  ],
+  "evidence": {
+    "results": [
+      "unique-scenarios.csv",
+      "state-transitions.csv",
+      "resource-samples.csv",
+      "replay-map.csv",
+      "heavy-integration.csv"
+    ],
+    "evidence": [
+      "baseline-environment.txt",
+      "concurrency-sweep.json",
+      "heavy-summary.json",
+      "heavy-progress.json",
+      "resource-statistics.json",
+      "resource-clue-verification.json"
+    ],
+    "findings": [
+      "defects.json"
+    ]
+  }
+}

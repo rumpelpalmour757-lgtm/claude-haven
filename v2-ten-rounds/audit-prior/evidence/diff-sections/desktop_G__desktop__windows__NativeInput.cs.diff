@@ -1,0 +1,11 @@
+diff --git a/desktop/windows/NativeInput.cs b/desktop/windows/NativeInput.cs
+index 6779b91..18c7065 100644
+--- a/desktop/windows/NativeInput.cs
++++ b/desktop/windows/NativeInput.cs
+@@ -312,5 +312,5 @@ internal sealed class NativeInput : TextBox
+     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+     [DllImport("user32.dll")] private static extern bool ValidateRect(IntPtr window, IntPtr rect);
+     [DllImport("user32.dll")] private static extern bool GetKeyboardState([Out] byte[] state);
+-    [DllImport("user32.dll")] private static extern int ToUnicode(uint virtualKey, uint scanCode, byte[] keyState, [Out] char[] buffer, int bufferSize, uint flags);
++    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int ToUnicode(uint virtualKey, uint scanCode, byte[] keyState, [Out] char[] buffer, int bufferSize, uint flags);
+ }

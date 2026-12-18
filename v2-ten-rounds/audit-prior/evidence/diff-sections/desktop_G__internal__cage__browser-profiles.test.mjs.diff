@@ -1,0 +1,38 @@
+diff --git a/internal/cage/browser-profiles.test.mjs b/internal/cage/browser-profiles.test.mjs
+index a283c60..cccdaac 100644
+--- a/internal/cage/browser-profiles.test.mjs
++++ b/internal/cage/browser-profiles.test.mjs
+@@ -63,6 +63,33 @@ test("ProfileBrowser opens isolated context, applies TZ/locale without Runtime.e
+     assert.equal(opened.running, true);
+     assert.equal(opened.tab_count, 1);
+ 
++    // Download path uses shared downloadBase so DownloadManager/save-download can publish files
++    assert.equal(
++      calls.some((c) => c.method === "Browser.setDownloadBehavior" && c.params.downloadPath === downloadBase),
++      true,
++    );
++
++    // Focusing / re-opening an already-running profile reuses its active tab without crashing on Set.length
++    let focusedTab = null;
++    const refocused = await browser.open(
++      {
++        id: PROFILE_A,
++        number: 1,
++        name: "US Store 01",
++        timezone: "America/New_York",
++        browser_language: "en-US",
++        startup_urls: ["https://example.com/shop"],
++      },
++      async (tab) => {
++        focusedTab = tab;
++        return `sid-${tab.targetId}`;
++      },
++    );
++    assert.equal(refocused.reused, true);
++    assert.equal(refocused.tab_id, opened.tab_id);
++    assert.equal(focusedTab?.targetId, opened.tab_id);
++    assert.equal(focusedTab?.reuse, true);
++
+     // Zero Runtime.enable calls on user pages
+     assert.equal(calls.some((c) => c.method === "Runtime.enable"), false);
+     assert.equal(

@@ -1,0 +1,36 @@
+{
+  "seed": 2028122748,
+  "index": 1000935,
+  "shape": "cancel-retry",
+  "fault_point": "pause-before-commit",
+  "event_order": "fifo",
+  "initial_state": "cancelled",
+  "input": {
+    "value": -1186631715,
+    "text": "s01000935",
+    "payload": [
+      122,
+      168,
+      185,
+      149,
+      68,
+      89,
+      190,
+      188
+    ],
+    "boundary": false
+  },
+  "job_count": 4,
+  "queue_limit": 16,
+  "batch_size": 6,
+  "tick_count": 9,
+  "tick_delta_us": 131,
+  "clock_kind": "monotonic-ns-controlled-pause",
+  "dependencies": {
+    "python": "3.12.10",
+    "platform": "win32",
+    "seed_prefix": 2026121810
+  },
+  "id": "S1810-ff8a661ec66b1fee28aa0df9",
+  "dedup_hash": "ff8a661ec66b1fee28aa0df9"
+}

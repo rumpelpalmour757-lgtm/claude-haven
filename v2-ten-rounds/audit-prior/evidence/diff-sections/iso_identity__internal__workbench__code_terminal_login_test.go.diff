@@ -1,0 +1,464 @@
+diff --git a/internal/workbench/code_terminal_login_test.go b/internal/workbench/code_terminal_login_test.go
+index 3ddac05..07061a2 100644
+--- a/internal/workbench/code_terminal_login_test.go
++++ b/internal/workbench/code_terminal_login_test.go
+@@ -459,3 +459,459 @@ func TestObservedLoginTimeoutAndReassignmentDuringAcceptHint(t *testing.T) {
+ 		})
+ 	}
+ }
++
++// Issue #7: an identity check that started before a reconnect or a newer
++// verification must not overwrite what the newer check confirmed. A genuine
++// foreign login, with no newer confirmation, must still stop the session and
++// take the owner out of allocation.
++func TestStaleLoginCheckDoesNotOverwriteNewerConfirmation(t *testing.T) {
++	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
++	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
++	for _, tc := range []struct {
++		name string
++		// What happens while the old check waits for auth status.
++		reconnect, confirm bool
++		// The newer check reads this identity (nil: no newer check).
++		newer                    *claudeGuestSnapshot
++		wantStopped, wantChanged bool
++	}{
++		{name: "reconnect then newer check confirms owner", reconnect: true, confirm: true, newer: &alice},
++		{name: "same terminal newer check confirms owner", confirm: true, newer: &alice},
++		{name: "control: real foreign login, no newer check", wantStopped: true, wantChanged: true},
++		{name: "control: newer check also sees foreign login", confirm: true, newer: &bob, wantStopped: true, wantChanged: true},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			s, id, _ := metadataFixture(t)
++			owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
++			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
++				t.Fatal(err)
++			}
++			record, err := s.mobileCLI.record(s.profile, id)
++			if err != nil {
++				t.Fatal(err)
++			}
++			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
++			record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
++			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
++				t.Fatal(err)
++			}
++			tab := s.terminals.get(record.TerminalID)
++			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, owner.ID
++			const newConnection = "33333333-3333-4333-8333-333333333333"
++			calls := 0
++			s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
++				calls++
++				if calls > 1 {
++					// The newer check, started after the old one.
++					return *tc.newer, nil
++				}
++				if tc.reconnect {
++					next := *record
++					next.Connection = newConnection
++					if err := writePrivate(mobileRecordPath(s.profile, id), &next); err != nil {
++						t.Fatal(err)
++					}
++					tab.mu.Lock()
++					tab.connectionID = newConnection
++					tab.mu.Unlock()
++				}
++				if tc.confirm {
++					// The newer check reaches its answer first.
++					_, _ = s.verifiedCodeAccount(ctx, guest, owner.ID)
++				}
++				// The old check returns a foreign identity last.
++				return bob, nil
++			}
++			hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
++			state := codeLoginObservation{current: hint, connection: record.Connection}
++			s.observeCodeLogin(t.Context(), record.snapshot(), &state)
++
++			list, err := s.loadClaudeAccounts()
++			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].Email != alice.Email {
++				t.Fatalf("account list changed: %+v %v", list, err)
++			}
++			if changed := list.Accounts[0].Status == "changed"; changed != tc.wantChanged {
++				t.Fatalf("owner status %q, want changed=%v", list.Accounts[0].Status, tc.wantChanged)
++			}
++			got, err := s.mobileCLI.record(s.profile, id)
++			if err != nil || got.Account != record.Account {
++				t.Fatalf("session binding changed: %+v %v", got, err)
++			}
++			if tc.reconnect && got.Connection != newConnection {
++				t.Fatal("stale check replaced the new connection")
++			}
++			if tab.claudeAccountID != owner.ID {
++				t.Fatalf("terminal task ownership changed: %q", tab.claudeAccountID)
++			}
++			if tab.closed != tc.wantStopped {
++				t.Fatalf("terminal closed=%v want %v (notice=%q)", tab.closed, tc.wantStopped, tab.loginNotice)
++			}
++			if tc.wantStopped {
++				if !strings.Contains(tab.loginNotice, "已停止") {
++					t.Fatalf("real conflict was not reported: %q", tab.loginNotice)
++				}
++				if err := tab.enqueueInput(t.Context(), "hello"); !errors.Is(err, os.ErrClosed) {
++					t.Fatalf("wrong-owner terminal still accepted input: %v", err)
++				}
++				return
++			}
++			if tab.loginNotice != "" {
++				t.Fatalf("stale conflict notice: %q", tab.loginNotice)
++			}
++			if err := tab.enqueueInput(t.Context(), "hello"); err != nil {
++				t.Fatalf("confirmed session cannot accept input: %v", err)
++			}
++		})
++	}
++}
++
++// Issue #7 control group: only a reading that positively verified the owner
++// in its own environment makes a pending conflict stale. A failed usage
++// refresh, a reading of another login directory, or a confirmation of some
++// other account must not keep a foreign login running in this environment.
++func TestStaleLoginCheckRequiresVerifiedOwnerReading(t *testing.T) {
++	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
++	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
++	const otherGuest = "cccccccccccccccccccccccc"
++	for _, tc := range []struct {
++		name    string
++		unbound bool
++		// Runs while the old auth status check waits for its answer.
++		during func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount)
++	}{
++		{name: "usage refresh of the owner fails", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
++			s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
++				return claudeGuestSnapshot{}, errors.New("simulated usage failure")
++			}
++			if err := s.checkClaudeUsage(ctx, claudeUsageTarget{owner.ID, owner.guestID(), owner.subject()}, false); err != nil {
++				t.Fatal(err)
++			}
++			list, _ := s.loadClaudeAccounts()
++			if list.Accounts[0].UsageStatus != "error" {
++				t.Fatalf("usage failure was not recorded: %+v", list.Accounts[0])
++			}
++		}},
++		{name: "account refresh read another login directory", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
++			// A refresh scheduled from an older list snapshot reads a
++			// directory that is not the owner's environment.
++			call := s.claudeAccounts.claim(owner.ID)
++			s.runClaudeRefresh(ctx, owner.ID, otherGuest, call, false)
++			if call.err != nil {
++				t.Fatal(call.err)
++			}
++		}},
++		{name: "unbound session, another account confirmed", unbound: true, during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
++			if _, err := s.verifiedCodeAccount(ctx, owner.guestID(), owner.ID); err != nil {
++				t.Fatal(err)
++			}
++		}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			s, id, _ := metadataFixture(t)
++			s.ready = true
++			owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
++			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
++				t.Fatal(err)
++			}
++			record, err := s.mobileCLI.record(s.profile, id)
++			if err != nil {
++				t.Fatal(err)
++			}
++			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
++			if !tc.unbound {
++				record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
++			}
++			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
++				t.Fatal(err)
++			}
++			tab := s.terminals.get(record.TerminalID)
++			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, record.Account.ID
++			sessionGuest := record.Account.GuestID
++			if sessionGuest == "" {
++				sessionGuest = "default"
++			}
++			calls := 0
++			s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
++				if guest != sessionGuest {
++					// Another environment's directory, or the owner's own
++					// one for an unbound session: it holds alice-test.
++					return alice, nil
++				}
++				calls++
++				if calls > 1 {
++					t.Fatal("unexpected second check of the session environment")
++				}
++				tc.during(t, ctx, s, owner)
++				// The real foreign login answers the old check.
++				return bob, nil
++			}
++			hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
++			state := codeLoginObservation{current: hint, connection: record.Connection}
++			s.observeCodeLogin(t.Context(), record.snapshot(), &state)
++
++			list, err := s.loadClaudeAccounts()
++			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].Email != alice.Email {
++				t.Fatalf("account list changed: %+v %v", list, err)
++			}
++			if !tc.unbound && list.Accounts[0].Status != "changed" {
++				t.Fatalf("owner status %q after a real foreign login", list.Accounts[0].Status)
++			}
++			got, err := s.mobileCLI.record(s.profile, id)
++			if err != nil || got.Account != record.Account {
++				t.Fatalf("session binding changed: %+v %v", got, err)
++			}
++			if !tab.closed {
++				t.Fatalf("wrong-owner session kept running (notice=%q)", tab.loginNotice)
++			}
++			if !strings.Contains(tab.loginNotice, "已停止") {
++				t.Fatalf("real conflict was not reported: %q", tab.loginNotice)
++			}
++			if err := tab.enqueueInput(t.Context(), "hello"); !errors.Is(err, os.ErrClosed) {
++				t.Fatalf("wrong-owner terminal still accepted input: %v", err)
++			}
++		})
++	}
++}
++
++// The other side of the control group: a usage refresh or an account refresh
++// that read the owner's own directory and returned its identity is a newer
++// confirmation, so the old check's late conflict changes nothing.
++func TestStaleLoginCheckHonoursOwnerReadings(t *testing.T) {
++	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
++	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
++	for _, tc := range []struct {
++		name   string
++		during func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount)
++	}{
++		{name: "usage refresh reads the owner", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
++			s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
++				r := alice
++				r.UsageStatus = "unavailable"
++				return r, nil
++			}
++			if err := s.checkClaudeUsage(ctx, claudeUsageTarget{owner.ID, owner.guestID(), owner.subject()}, false); err != nil {
++				t.Fatal(err)
++			}
++		}},
++		{name: "account refresh reads the owner's directory", during: func(t *testing.T, ctx context.Context, s *Server, owner claudeAccount) {
++			call := s.claudeAccounts.claim(owner.ID)
++			s.runClaudeRefresh(ctx, owner.ID, owner.guestID(), call, false)
++			if call.err != nil {
++				t.Fatal(call.err)
++			}
++		}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			s, id, _ := metadataFixture(t)
++			s.ready = true
++			owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
++			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
++				t.Fatal(err)
++			}
++			record, err := s.mobileCLI.record(s.profile, id)
++			if err != nil {
++				t.Fatal(err)
++			}
++			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
++			record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
++			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
++				t.Fatal(err)
++			}
++			tab := s.terminals.get(record.TerminalID)
++			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, owner.ID
++			old := true
++			s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
++				if !old {
++					// The newer reading of the owner's directory.
++					return alice, nil
++				}
++				old = false
++				tc.during(t, ctx, s, owner)
++				return bob, nil
++			}
++			hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
++			state := codeLoginObservation{current: hint, connection: record.Connection}
++			s.observeCodeLogin(t.Context(), record.snapshot(), &state)
++
++			list, err := s.loadClaudeAccounts()
++			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].Status != "ready" {
++				t.Fatalf("stale conflict overwrote the confirmation: %+v %v", list, err)
++			}
++			if tab.closed || tab.loginNotice != "" {
++				t.Fatalf("confirmed session stopped: closed=%v notice=%q", tab.closed, tab.loginNotice)
++			}
++			if err := tab.enqueueInput(t.Context(), "hello"); err != nil {
++				t.Fatalf("confirmed session cannot accept input: %v", err)
++			}
++		})
++	}
++}
++
++// Issue #7 control group: confirmations are ordered by when their reading
++// started, not by when they were recorded. A reading of the owner that
++// started before the old auth status check, and only finished while that
++// check waited, read the environment before the foreign login may have
++// landed. It is not newer evidence, so the real conflict must still stop the
++// session at once and take the owner out of allocation.
++func TestStaleLoginCheckIgnoresReadingStartedBeforeCheck(t *testing.T) {
++	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
++	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
++	for _, tc := range []struct {
++		name string
++		// usage: the earlier read is a usage refresh (usageProbe); otherwise
++		// it reads through the shared CLI probe.
++		usage bool
++		// Starts the earlier read; it blocks inside its probe.
++		start func(ctx context.Context, s *Server, owner claudeAccount) error
++	}{
++		{name: "usage refresh started before the check", usage: true, start: func(ctx context.Context, s *Server, owner claudeAccount) error {
++			return s.checkClaudeUsage(ctx, claudeUsageTarget{owner.ID, owner.guestID(), owner.subject()}, false)
++		}},
++		{name: "account refresh started before the check", start: func(ctx context.Context, s *Server, owner claudeAccount) error {
++			call := s.claudeAccounts.claim(owner.ID)
++			s.runClaudeRefresh(ctx, owner.ID, owner.guestID(), call, false)
++			return call.err
++		}},
++		{name: "identity verification started before the check", start: func(ctx context.Context, s *Server, owner claudeAccount) error {
++			_, err := s.verifiedCodeAccount(ctx, owner.guestID(), owner.ID)
++			return err
++		}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			s, id, _ := metadataFixture(t)
++			s.ready = true
++			owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
++			if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
++				t.Fatal(err)
++			}
++			record, err := s.mobileCLI.record(s.profile, id)
++			if err != nil {
++				t.Fatal(err)
++			}
++			record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
++			record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
++			if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
++				t.Fatal(err)
++			}
++			tab := s.terminals.get(record.TerminalID)
++			tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, owner.ID
++
++			started, release, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
++			// The earlier read sees alice-test, then waits.
++			earlier := func(ctx context.Context) (claudeGuestSnapshot, error) {
++				close(started)
++				select {
++				case <-release:
++				case <-ctx.Done():
++					return claudeGuestSnapshot{}, ctx.Err()
++				}
++				r := alice
++				r.UsageStatus = "unavailable"
++				return r, nil
++			}
++			var calls atomic.Int32
++			if tc.usage {
++				s.claudeAccounts.usageProbe = func(ctx context.Context, _, _ string) (claudeGuestSnapshot, error) {
++					return earlier(ctx)
++				}
++			}
++			s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
++				n := calls.Add(1)
++				if !tc.usage && n == 1 {
++					return earlier(ctx)
++				}
++				if n > 2 || tc.usage && n > 1 {
++					t.Error("unexpected extra check of the session environment")
++					return bob, nil
++				}
++				// The old auth status check: while it waits, the earlier
++				// read finishes and records alice-test as ready.
++				close(release)
++				if err := <-done; err != nil {
++					t.Errorf("earlier read failed: %v", err)
++				}
++				// The real foreign login answers the check.
++				return bob, nil
++			}
++			go func() { done <- tc.start(t.Context(), s, owner) }()
++			<-started
++
++			hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
++			state := codeLoginObservation{current: hint, connection: record.Connection}
++			s.observeCodeLogin(t.Context(), record.snapshot(), &state)
++
++			list, err := s.loadClaudeAccounts()
++			if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].Email != alice.Email {
++				t.Fatalf("account list changed: %+v %v", list, err)
++			}
++			if list.Accounts[0].Status != "changed" {
++				t.Fatalf("owner status %q after a real foreign login", list.Accounts[0].Status)
++			}
++			if !tab.closed {
++				t.Fatalf("wrong-owner session kept running (notice=%q)", tab.loginNotice)
++			}
++			if !strings.Contains(tab.loginNotice, "已停止") {
++				t.Fatalf("real conflict was not reported: %q", tab.loginNotice)
++			}
++			if err := tab.enqueueInput(t.Context(), "hello"); !errors.Is(err, os.ErrClosed) {
++				t.Fatalf("wrong-owner terminal still accepted input: %v", err)
++			}
++		})
++	}
++}
++
++// A conflict suppressed by a newer confirmation leaves the hint pending. The
++// environment is read again on the next monitor tick, not a minute later, so
++// a foreign login that is still there is stopped at once.
++func TestSuppressedLoginConflictIsCheckedAgainAtOnce(t *testing.T) {
++	alice := claudeGuestSnapshot{LoggedIn: true, Email: "alice-test@example.org"}
++	bob := claudeGuestSnapshot{LoggedIn: true, Email: "bob-test@example.org"}
++	s, id, _ := metadataFixture(t)
++	s.ready = true
++	owner := claudeAccount{ID: strings.Repeat("a", 24), Email: alice.Email, Source: "managed", Status: "ready"}
++	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{owner}}); err != nil {
++		t.Fatal(err)
++	}
++	record, err := s.mobileCLI.record(s.profile, id)
++	if err != nil {
++		t.Fatal(err)
++	}
++	record.Launcher, record.Connection = "claude", "22222222-2222-4222-8222-222222222222"
++	record.Account = claudeSelection{ID: owner.ID, GuestID: owner.ID, Subject: owner.subject()}
++	if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
++		t.Fatal(err)
++	}
++	tab := s.terminals.get(record.TerminalID)
++	tab.closed, tab.connectionID, tab.claudeAccountID = false, record.Connection, owner.ID
++	s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
++		r := alice
++		r.UsageStatus = "unavailable"
++		return r, nil
++	}
++	first := true
++	s.claudeAccounts.probe = func(ctx context.Context, guest string) (claudeGuestSnapshot, error) {
++		if first {
++			first = false
++			// A usage refresh started inside the window confirms the owner.
++			if err := s.checkClaudeUsage(ctx, claudeUsageTarget{owner.ID, owner.guestID(), owner.subject()}, false); err != nil {
++				t.Error(err)
++			}
++		}
++		return bob, nil
++	}
++	hint := codeLoginHint{Stamp: "2", Subject: bob.subject(), Owner: record.Connection}
++	state := codeLoginObservation{current: hint, connection: record.Connection}
++	s.observeCodeLogin(t.Context(), record.snapshot(), &state)
++	if tab.closed {
++		t.Fatalf("confirmed session stopped by a stale conflict: %q", tab.loginNotice)
++	}
++	// The next tick: bob-test is still logged in and nothing confirms alice.
++	s.observeCodeLogin(t.Context(), record.snapshot(), &state)
++	list, err := s.loadClaudeAccounts()
++	if err != nil || list.Accounts[0].Status != "changed" {
++		t.Fatalf("owner not taken out of allocation: %+v %v", list, err)
++	}
++	if !tab.closed || !strings.Contains(tab.loginNotice, "已停止") {
++		t.Fatalf("foreign login kept running after the suppressed check: closed=%v notice=%q", tab.closed, tab.loginNotice)
++	}
++}

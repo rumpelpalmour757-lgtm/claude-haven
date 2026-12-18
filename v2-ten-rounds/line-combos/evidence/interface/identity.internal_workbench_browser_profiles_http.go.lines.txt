@@ -1,0 +1,2 @@
+23:	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+24:	defer cancel()

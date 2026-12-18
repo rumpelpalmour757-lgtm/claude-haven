@@ -1,0 +1,165 @@
+diff --git a/internal/cage/shared-clipboard.py b/internal/cage/shared-clipboard.py
+index 37323c5..63bc778 100644
+--- a/internal/cage/shared-clipboard.py
++++ b/internal/cage/shared-clipboard.py
+@@ -249,11 +249,19 @@ def import_files(source, session=''):
+ def extract_files(source, root):
+     root.chmod(0o755)
+     names = []
++    entry_count = 0
++    total_bytes = 0
+     with tarfile.open(fileobj=source, mode='r|') as archive:
+         for item in archive:
++            entry_count += 1
++            if entry_count > 10000:
++                raise ValueError('Too many clipboard files')
+             parts = item.name.split('/')
+             if (not parts or any(part in ('', '.', '..') or '\\' in part for part in parts)
+-                    or not (item.isfile() or item.isdir()) or item.size > FILE_LIMIT):
++                    or not (item.isfile() or item.isdir()) or item.size < 0 or item.size > FILE_LIMIT):
++                raise ValueError('Invalid clipboard archive')
++            total_bytes += item.size
++            if total_bytes > FILE_LIMIT:
+                 raise ValueError('Invalid clipboard archive')
+             if parts[0] not in names:
+                 names.append(parts[0])
+@@ -264,8 +272,12 @@ def extract_files(source, root):
+             if item.isdir():
+                 destination.mkdir(exist_ok=True, mode=0o755)
+             else:
++                written = 0
+                 with archive.extractfile(item) as source_file, destination.open('xb') as target:
+                     while chunk := source_file.read(1024 * 1024):
++                        written += len(chunk)
++                        if written > FILE_LIMIT:
++                            raise ValueError('Invalid clipboard archive')
+                         target.write(chunk)
+                 destination.chmod(0o644)
+     if not names:
+@@ -674,7 +686,23 @@ def bridge(displays=((':77', 'cage-browser'), (':78', 'cage')), stdin_fd=None, s
+             return process, parent
+     selector = selectors.DefaultSelector()
+     selector.register(stdin_fd, selectors.EVENT_READ, ('stdin', None))
+-    incoming = b''
++    incoming = bytearray()
++    def finish_pending_target(serial, worker_name):
++        nonlocal cleanup_needed
++        entry = pending.get(serial)
++        if not entry:
++            return
++        entry['targets'].discard(worker_name)
++        if not entry['targets']:
++            outgoing = entry['message']
++            if outgoing is None:
++                emit({'ack': serial})
++            elif {key: value for key, value in outgoing.items() if key in ('text', 'png', 'files')} == last:
++                emit(outgoing)
++            else:
++                registry.retire(outgoing.get('files', []))
++                cleanup_needed = True
++            del pending[serial]
+     def remove_worker(name):
+         previous = workers.pop(name, None)
+         if not previous:
+@@ -690,6 +718,15 @@ def bridge(displays=((':77', 'cage-browser'), (':78', 'cage')), stdin_fd=None, s
+             pass
+         process.join(timeout=1)
+         current_files.pop(name, None)
++        for serial in list(pending):
++            finish_pending_target(serial, name)
++    def send_worker(name, connection, payload):
++        try:
++            connection.send(payload)
++            return True
++        except (BrokenPipeError, EOFError, OSError):
++            remove_worker(name)
++            return False
+     def sync_workers():
+         nonlocal announced
+         for name, user in displays:
+@@ -703,7 +740,7 @@ def bridge(displays=((':77', 'cage-browser'), (':78', 'cage')), stdin_fd=None, s
+                 workers[name] = (process, parent)
+                 selector.register(parent.fileno(), selectors.EVENT_READ, ('worker', name))
+                 if initialized:
+-                    parent.send(last)
++                    send_worker(name, parent, last)
+         available = bool(workers)
+         if available != announced:
+             emit({'hello': {'version': 1, 'os': 'linux', 'session': session,
+@@ -721,12 +758,16 @@ def bridge(displays=((':77', 'cage-browser'), (':78', 'cage')), stdin_fd=None, s
+                     if not chunk:
+                         running = False
+                         break
+-                    incoming += chunk
++                    incoming.extend(chunk)
+                     if len(incoming) > WIRE_LIMIT:
+                         running = False
+                         break
+-                    while b'\n' in incoming:
+-                        line, incoming = incoming.split(b'\n', 1)
++                    while True:
++                        newline = incoming.find(b'\n')
++                        if newline < 0:
++                            break
++                        line = bytes(incoming[:newline])
++                        del incoming[:newline + 1]
+                         try:
+                             commands.put(json.loads(line))
+                         except ValueError:
+@@ -749,9 +790,9 @@ def bridge(displays=((':77', 'cage-browser'), (':78', 'cage')), stdin_fd=None, s
+                 initialized = True
+                 registry.adopt(last.get('files', []), session)
+                 pending[serial] = {'targets': set(workers), 'message': None, 'files': last.get('files', [])}
+-                for _, connection in workers.values():
+-                    connection.send({**last, 'serial': serial})
+-                if not pending[serial]['targets']:
++                for name, (_, connection) in list(workers.items()):
++                    send_worker(name, connection, {**last, 'serial': serial})
++                if serial in pending and not pending[serial]['targets']:
+                     emit({'ack': serial})
+                     del pending[serial]
+             for name, (process, connection) in list(workers.items()):
+@@ -766,19 +807,7 @@ def bridge(displays=((':77', 'cage-browser'), (':78', 'cage')), stdin_fd=None, s
+                         cleanup_needed = True
+                         continue
+                     if 'ack' in message:
+-                        serial = message['ack']
+-                        if serial in pending:
+-                            pending[serial]['targets'].discard(name)
+-                            if not pending[serial]['targets']:
+-                                outgoing = pending[serial]['message']
+-                                if outgoing is None:
+-                                    emit({'ack': serial})
+-                                elif {key: value for key, value in outgoing.items() if key in ('text','png','files')} == last:
+-                                    emit(outgoing)
+-                                else:
+-                                    registry.retire(outgoing.get('files', []))
+-                                    cleanup_needed = True
+-                                del pending[serial]
++                        finish_pending_target(message['ack'], name)
+                         continue
+                     if message.get('error'):
+                         emit(message)
+@@ -798,10 +827,10 @@ def bridge(displays=((':77', 'cage-browser'), (':78', 'cage')), stdin_fd=None, s
+                     internal_serial -= 1
+                     targets = set(workers) if 'files' in payload else set(workers) - {name}
+                     pending[internal_serial] = {'targets': targets, 'message': message, 'files': payload.get('files', [])}
+-                    for other, (_, sibling) in workers.items():
++                    for other, (_, sibling) in list(workers.items()):
+                         if other in targets:
+-                            sibling.send({**payload, 'serial': internal_serial})
+-                    if not targets:
++                            send_worker(other, sibling, {**payload, 'serial': internal_serial})
++                    if internal_serial in pending and not pending[internal_serial]['targets']:
+                         emit(message)
+                         del pending[internal_serial]
+             if workers and all(name in current_files for name in workers) and (cleanup_needed or (cache_retry and time.monotonic() >= next_cache_check)):
+@@ -852,6 +881,8 @@ def main(argv=None):
+                 index += 2
+             else:
+                 raise ValueError('Invalid clipboard import arguments')
++        if not session:
++            raise ValueError('Clipboard import requires an active session')
+         if desktop:
+             enter_desktop_mount_namespace(desktop)
+         print(json.dumps({'paths': import_files(sys.stdin.buffer, session)}))

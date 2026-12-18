@@ -1,0 +1,19 @@
+diff --git a/internal/workbench/account_confine_test.go b/internal/workbench/account_confine_test.go
+index 8f457dd..362b7bf 100644
+--- a/internal/workbench/account_confine_test.go
++++ b/internal/workbench/account_confine_test.go
+@@ -90,8 +90,12 @@ func TestSharedNetworkAccountCommandIsConfined(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	confinedOrder(t, command, "--account", defaultAccount, "--profile", "default")
+-	if strings.Contains(command, "--desktop") {
+-		t.Fatal("an account without its own Desktop kept a Desktop folder")
++	// The helper's source, sent with the command, names the option itself:
++	// only its arguments count.
++	start := strings.Index(command, `exec python3 -I -c "$account_confine" `)
++	end := strings.Index(command[start:], " -- ")
++	if end < 0 || strings.Contains(command[start:start+end], "--desktop") {
++		t.Fatalf("an account without its own Desktop kept a Desktop folder: %q", command[start:start+max(end, 0)])
+ 	}
+ }
+ 

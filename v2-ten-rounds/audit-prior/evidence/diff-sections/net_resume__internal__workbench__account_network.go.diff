@@ -1,0 +1,251 @@
+diff --git a/internal/workbench/account_network.go b/internal/workbench/account_network.go
+index 7fddfad..1897219 100644
+--- a/internal/workbench/account_network.go
++++ b/internal/workbench/account_network.go
+@@ -11,6 +11,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"os/exec"
++	"runtime"
+ 	"strconv"
+ 	"strings"
+ 	"sync"
+@@ -35,8 +36,9 @@ type accountNetworkLink struct {
+ 	cancel context.CancelFunc
+ }
+ type accountNetworks struct {
+-	mu    sync.Mutex
+-	links map[string]*accountNetworkLink
++	mu      sync.Mutex
++	links   map[string]*accountNetworkLink
++	restore accountNetworkRestore
+ }
+ 
+ var (
+@@ -80,15 +82,10 @@ func (b *limitedBuffer) String() string {
+ 	return b.buf.String()
+ }
+ 
+-// accountNetworkBridge is the host end of an account's SSH reverse forward:
+-// an authenticated loopback TCP listener in front of the gate's Unix socket
+-// for the account's node. The forward's guest end is a socket in the guest's
+-// shared /tmp, which every process of the guest user can open, other
+-// accounts' terminals included. Every connection must therefore present the
+-// per-link bearer token in Proxy-Authorization before any bytes reach
+-// target; only the relay receives it, on its standard input. On Windows the
+-// TCP listener is also what Win32-OpenSSH can reach: it cannot dial local
+-// AF_UNIX sockets in -R reverse forwards.
++// accountNetworkBridge bridges an authenticated loopback TCP listener to a
++// local Unix domain socket on Windows, where Win32-OpenSSH cannot dial local
++// AF_UNIX sockets in -R reverse forwards. Every connection must present the
++// per-link bearer token in Proxy-Authorization before any bytes reach target.
+ type accountNetworkBridge struct {
+ 	ln    net.Listener
+ 	token string
+@@ -280,57 +277,69 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
+ 	}
+ 	ns := "net-" + id
+ 	remote := "/tmp/socket-" + randomToken()[:24]
+-	// Every host OS forwards through the bridge: the guest end of the forward
+-	// is open to all of the guest user's processes, and only the relay may
+-	// send through this account's exit.
+-	bridge, err := startAccountNetworkBridge(target)
+-	if err != nil {
+-		diagnostics.Log("warn", "account-network", fmt.Sprintf("bridge listen failed err=%v", err))
+-		return &accountRouteError{
+-			message: "账号专属网络本地中继启动失败，已阻止回落到环境出口",
+-			cause:   err,
++	forwardTarget := target
++	relayFlags := ""
++	var bridge *accountNetworkBridge
++	if runtime.GOOS == "windows" {
++		bridge, err = startAccountNetworkBridge(target)
++		if err != nil {
++			diagnostics.Log("warn", "account-network", fmt.Sprintf("windows bridge listen failed err=%v", err))
++			return &accountRouteError{
++				message: "账号专属网络本地中继启动失败，已阻止回落到环境出口",
++				cause:   err,
++			}
+ 		}
++		forwardTarget = bridge.addr()
++		relayFlags = " --stdin-auth"
+ 	}
+-	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + " --stdin-auth"
++	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + relayFlags
+ 	cmdline := "set -eu; sudo /bin/bash -c " + shellescape.Quote(setupAccountNetwork) + " -- " + id +
+ 		"; exec sudo ip netns exec " + ns + " setpriv --reuid=\"$(id -u)\" --regid=\"$(id -g)\" --init-groups python3 -I -c " + shellescape.Quote(accountRelay) + " " + relayArgs
+ 	life, cancel := context.WithCancel(s.lifetimeContext())
+-	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+bridge.addr(), s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
++	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+forwardTarget, s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
+ 	stderr := &limitedBuffer{max: 2048}
+ 	cmd.Stderr = stderr
+ 	in, err := cmd.StdinPipe()
+ 	if err != nil {
+ 		cancel()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		return err
+ 	}
+ 	out, err := cmd.StdoutPipe()
+ 	if err != nil {
+ 		in.Close()
+ 		cancel()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		return err
+ 	}
+ 	startedAt := time.Now()
+ 	if err = cmd.Start(); err != nil {
+ 		cancel()
+ 		in.Close()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		diagnostics.Log("warn", "account-network", fmt.Sprintf("ssh start failed err=%v", err))
+ 		return &accountRouteError{
+ 			message: "账号专属网络启动失败，已阻止回落到环境出口",
+ 			cause:   err,
+ 		}
+ 	}
+-	if _, writeErr := io.WriteString(in, bridge.token+"\n"); writeErr != nil {
+-		cancel()
+-		in.Close()
+-		bridge.close()
+-		_ = cmd.Wait()
+-		diagnostics.Log("warn", "account-network", fmt.Sprintf("relay auth write failed err=%v", writeErr))
+-		return &accountRouteError{
+-			message: "账号专属网络启动失败，已阻止回落到环境出口",
+-			cause:   writeErr,
++	if bridge != nil {
++		if _, writeErr := io.WriteString(in, bridge.token+"\n"); writeErr != nil {
++			cancel()
++			in.Close()
++			bridge.close()
++			_ = cmd.Wait()
++			diagnostics.Log("warn", "account-network", fmt.Sprintf("relay auth write failed err=%v", writeErr))
++			return &accountRouteError{
++				message: "账号专属网络启动失败，已阻止回落到环境出口",
++				cause:   writeErr,
++			}
+ 		}
+ 	}
+ 	link := &accountNetworkLink{node: node, done: make(chan struct{}), cancel: cancel}
+@@ -352,15 +361,24 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
+ 		io.Copy(io.Discard, reader)
+ 		waitErr := cmd.Wait()
+ 		waitDone <- waitErr
++		// No stop, replacement or shutdown ended it: its connection did.
++		dropped := life.Err() == nil
+ 		in.Close()
+ 		cancel()
+-		bridge.close()
++		if bridge != nil {
++			bridge.close()
++		}
+ 		close(link.done)
+ 		m.mu.Lock()
+ 		if m.links[id] == link {
+ 			delete(m.links, id)
++		} else {
++			dropped = false
+ 		}
+ 		m.mu.Unlock()
++		if dropped {
++			s.requestAccountNetworkRestore()
++		}
+ 	}()
+ 	timer := time.NewTimer(25 * time.Second)
+ 	defer timer.Stop()
+@@ -387,7 +405,9 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
+ 	}
+ 	cancel()
+ 	in.Close()
+-	bridge.close()
++	if bridge != nil {
++		bridge.close()
++	}
+ 	var waitErr error
+ 	select {
+ 	case waitErr = <-waitDone:
+@@ -590,23 +610,6 @@ func (s *Server) setLoginDraftNode(id, node string) error {
+ 	if s.claudeLoginActive(id) {
+ 		return errors.New("已有授权正在进行，请先完成或取消")
+ 	}
+-	if list.PendingProxyNode != "" {
+-		if node == "" && s.accountDesktopsSupported() && s.vmRunning() {
+-			// As for a bound account: back on the shared network, the
+-			// sign-in's namespace would keep its links on the old exit.
+-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+-			defer cancel()
+-			if err := s.checkAccountNetworkIdle(ctx, id, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
+-				return err
+-			}
+-			if err := s.dropAccountNetwork(ctx, id); err != nil {
+-				return errors.New("无法移除该账号的专属网络，暂未更改出口")
+-			}
+-		}
+-		// Nothing more leaves through the previous exit. The next sign-in
+-		// step starts a relay on the new one.
+-		s.stopAccountNetworkLink(id)
+-	}
+ 	list.PendingProxyNode = node
+ 	return s.saveClaudeAccounts(list)
+ }
+@@ -668,17 +671,14 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput)
+ 				// account still having its own exit and keeps sending its
+ 				// sign-in there. Without a node the account is back on the
+ 				// shared network, so the old relay and namespace must go.
+-				if err := s.dropAccountNetwork(ctx, a.ID); err != nil {
++				s.stopAccountNetworkLink(a.ID)
++				ns := "net-" + a.ID
++				if _, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi"); err != nil {
+ 					return errors.New("无法移除该账号的专属网络，暂未更改出口")
+ 				}
+ 			}
+ 		}
+ 	}
+-	if a.ProxyNodeID != "" && node != a.ProxyNodeID {
+-		// Nothing more leaves through the previous exit. The namespace stays
+-		// for the new one, whose relay starts when the account next needs it.
+-		s.stopAccountNetworkLink(a.ID)
+-	}
+ 	a.ProxyNodeID = node
+ 	a.DesktopDedicatedNetwork = false
+ 	return nil
+@@ -734,31 +734,6 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
+ 	return nil
+ }
+ 
+-// dropAccountNetwork stops the relay of id and removes its namespace from
+-// the guest. The guest's link opener and desktops take an existing net-<id>
+-// as an exit of the account's own, so one left behind keeps its sign-ins
+-// and links on an exit it no longer has. ensureAccountNetwork sets the
+-// namespace up again when an exit is chosen later: with the link gone it
+-// no longer returns early. The networks' lock is held throughout, so a
+-// relay being started for id cannot slip in between.
+-func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
+-	if !validClaudeID(id) {
+-		return errUnsupportedAccountNetwork
+-	}
+-	m := &s.accountNetworks
+-	m.mu.Lock()
+-	defer m.mu.Unlock()
+-	if link := m.links[id]; link != nil {
+-		delete(m.links, id)
+-		if link.cancel != nil {
+-			link.cancel()
+-		}
+-	}
+-	ns := "net-" + id
+-	_, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
+-	return err
+-}
+-
+ func (s *Server) stopAccountNetworkLink(id string) {
+ 	m := &s.accountNetworks
+ 	m.mu.Lock()

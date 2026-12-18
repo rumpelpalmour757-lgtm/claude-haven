@@ -1,0 +1,11 @@
+ internal/workbench/account_network.go              | 143 ++---
+ internal/workbench/account_network_recovery.go     | 179 ++++++
+ .../account_network_recovery_unix_test.go          | 215 +++++++
+ internal/workbench/account_network_unix_test.go    | 698 ---------------------
+ internal/workbench/account_relay_test.py           |  61 --
+ internal/workbench/browser_profiles_http.go        |  26 -
+ internal/workbench/claude_accounts_http.go         |  21 -
+ internal/workbench/runtime.go                      |   2 +
+ ui/src/terminal-stream.mjs                         |  35 +-
+ ui/src/terminal-stream.test.mjs                    | 120 ++++
+ 10 files changed, 607 insertions(+), 893 deletions(-)

@@ -1,0 +1,14 @@
+ internal/cage/browser-agent.mjs             |  53 ++--
+ internal/cage/browser-cookies.mjs           | 164 +++++++++++-
+ internal/cage/browser-login.mjs             |  28 +--
+ internal/cage/browser-login.test.mjs        |  40 +++
+ internal/cage/browser-opening-gate.mjs      |  21 ++
+ internal/cage/browser-opening-gate.test.mjs |  18 ++
+ internal/cage/browser-profiles.mjs          | 202 +++++++--------
+ internal/cage/browser-profiles.test.mjs     | 375 ++++++++++++++++++++++++++++
+ internal/cage/guest.go                      |   5 +-
+ internal/workbench/browser_profiles.go      |  84 +++++--
+ internal/workbench/browser_profiles_http.go |  50 +++-
+ internal/workbench/wave28_test.go           |  42 ++++
+ internal/workbench/wave29_test.go           |  53 ++++
+ 13 files changed, 972 insertions(+), 163 deletions(-)

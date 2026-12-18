@@ -1,0 +1,121 @@
+{
+  "case": {
+    "seed": 2028121820,
+    "index": 1000007,
+    "shape": "stale-write",
+    "fault_point": "queue-drain",
+    "event_order": "interleave",
+    "initial_state": "starting",
+    "input": {
+      "value": 425661048,
+      "text": "s01000007",
+      "payload": [
+        53,
+        95,
+        246,
+        231,
+        231,
+        43,
+        253,
+        69,
+        73,
+        217,
+        137,
+        33,
+        36,
+        80,
+        213
+      ],
+      "boundary": false
+    },
+    "job_count": 2,
+    "queue_limit": 8,
+    "batch_size": 3,
+    "tick_count": 5,
+    "tick_delta_us": 242,
+    "clock_kind": "monotonic-ns-controlled-pause",
+    "dependencies": {
+      "python": "3.12.10",
+      "platform": "win32",
+      "seed_prefix": 2026121810
+    },
+    "id": "S1810-a33f5071262c611c449c41ce",
+    "dedup_hash": "a33f5071262c611c449c41ce"
+  },
+  "events": [
+    {
+      "e": 1,
+      "a": "precondition",
+      "t": 0,
+      "state": "starting"
+    },
+    {
+      "e": 2,
+      "a": "state:running",
+      "t": 0,
+      "from": "starting"
+    },
+    {
+      "e": 3,
+      "a": "new-submit",
+      "t": 0,
+      "n": "S1810-a33f5071262c611c449c41ce-j0"
+    },
+    {
+      "e": 4,
+      "a": "state:applying",
+      "t": 0,
+      "from": "running"
+    },
+    {
+      "e": 5,
+      "a": "state:paused",
+      "t": 0,
+      "from": "applying"
+    },
+    {
+      "e": 6,
+      "a": "stale-arrival",
+      "t": 0,
+      "n": "stale-old"
+    },
+    {
+      "e": 7,
+      "a": "state:running",
+      "t": 0,
+      "from": "paused"
+    },
+    {
+      "e": 8,
+      "a": "queue-drain",
+      "t": 0,
+      "q": 0
+    },
+    {
+      "e": 9,
+      "a": "drain-completed",
+      "t": 0,
+      "n": "S1810-a33f5071262c611c449c41ce-j0"
+    },
+    {
+      "e": 10,
+      "a": "state:idle",
+      "t": 0,
+      "from": "running"
+    }
+  ],
+  "result": {
+    "outcomes": {
+      "stale_write": 1,
+      "completed": 1,
+      "recovered": 1
+    },
+    "failures": [],
+    "peak_queue": 1,
+    "completed": 1,
+    "temp_files": 0,
+    "elapsed_ms": 0.0,
+    "event_count": 10,
+    "final_state": "idle"
+  }
+}

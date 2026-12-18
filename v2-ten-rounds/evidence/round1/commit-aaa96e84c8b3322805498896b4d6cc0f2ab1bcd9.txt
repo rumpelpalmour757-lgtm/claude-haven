@@ -1,0 +1,5 @@
+commit=aaa96e84c8b3322805498896b4d6cc0f2ab1bcd9 object_check_exit=0
+aaa96e84c8b3322805498896b4d6cc0f2ab1bcd9
+2026-12-17 13:39:34 +0000
+Muse
+fix: wave24 team audit — foreign blocker close, deny-fail close window, cookie queue, stop generation

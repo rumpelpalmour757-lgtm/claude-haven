@@ -1,0 +1,108 @@
+49:// treat these throws like any other CDP failure and fail closed.
+91:  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000 } = {}) {
+96:    this.downloadBase = downloadBase;
+132:    // the user was told it failed forks host/guest state.
+166:      // DevTools session in Chromium on every failed replay, unbounded
+199:      if (previous?.profileId) {
+202:          profileId: previous.profileId,
+216:      profileId: entry.id,
+238:  // Verify (or re-verify on reuse) download isolation for a context.
+240:  // base routes every profile's downloads into the link target while
+246:    let reason = this.downloadBase ? "" : "no_download_base";
+247:    if (this.downloadBase) {
+248:      const profileDownloads = join(this.downloadBase, "profile-" + id);
+250:        await mkdir(this.downloadBase, { recursive: true, mode: 0o700 });
+251:        const baseStat = await lstat(this.downloadBase);
+253:          throw new Error("profile download base is not a real directory");
+258:          throw new Error("profile download path is not a real directory");
+263:          { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
+269:        reason = String(error?.code || "isolation_failed").slice(0, 64);
+270:        console.error(`Profile download isolation failed: ${formatCDPDiagnostic(error)}`);
+273:    if (isolated) return { downloadsIsolated: true, downloadsDenied: false, downloadsReason: "" };
+280:    return { downloadsIsolated: false, downloadsDenied: true, downloadsReason: reason };
+287:  // old overrides after the newer replay, or record its failure over the
+288:  // newer success (and vice versa, clear a real failure). A queued replay
+327:    // reports the configured ones. Record the failure per tab and surface
+329:    const failed = [];
+334:        failed.push(label);
+335:        console.error(`Profile ${method} failed: ${formatCDPDiagnostic(error)}`);
+359:    // Only record against a tab the profile still tracks: a failure that
+366:      if (failed.length) {
+369:          `区域设置未生效（${failed.join("、")}），页面可能显示宿主机${failed.join("、")}，请重试打开档案`,
+407:        downloads_isolated: entry.downloadsIsolated,
+408:        downloads_denied: Boolean(entry.downloadsDenied),
+409:        downloads_reason: entry.downloadsReason || "",
+417:    // failures as error-only records so lost login state is visible
+436:        downloads_isolated: false,
+437:        downloads_denied: false,
+438:        downloads_reason: "",
+508:       // Re-verify download isolation BEFORE activating/replaying: if the
+511:       existing.downloadsIsolated = false; existing.downloadsDenied = false;
+513:        const downloads = await this.ensureDownloadIsolation(id, existing.browserContextId);
+514:        existing.downloadsIsolated = downloads.downloadsIsolated;
+515:        existing.downloadsDenied = downloads.downloadsDenied;
+516:        existing.downloadsReason = downloads.downloadsReason || "";
+518:        existing.downloadsReason = "deny_failed";
+529:          // and the swapped path resolves at download time: retaining
+530:          // the window leaves it downloadable into the link target.
+531:          // Close it (persisting cookies) before reporting failure.
+538:        existing.downloadsIsolated = false; existing.downloadsDenied = true;
+542:        // Stale can flip during the long download-isolation verify;
+543:        // do not mutate settings/activate after host told user it failed.
+612:          console.error(`Profile reuse live-tab check failed: ${formatCDPDiagnostic(verifyError)}`);
+615:        // navigate for a request the host already told the user failed
+638:          // Retry each failed tab on its own startup URL; navigating the
+640:          // failed tab's warning stuck forever.
+674:            // A failed replay may mean the cached session died; drop it
+679:            console.error(`Profile settings replay failed: ${formatCDPDiagnostic(error)}`);
+701:          downloads_isolated: existing.downloadsIsolated,
+702:          downloads_denied: Boolean(existing.downloadsDenied),
+736:          console.error(`Profile reuse verification failed: ${formatCDPDiagnostic(verifyError)}`);
+750:        console.error(`Profile reuse failed, window confirmed gone, rebuilding: ${formatCDPDiagnostic(error)}`);
+790:      stage = "deny-downloads";
+791:      const { downloadsIsolated, downloadsDenied, downloadsReason } = await this.ensureDownloadIsolation(id, browserContextId);
+820:        downloadsIsolated,
+821:        downloadsDenied,
+822:        downloadsReason: downloadsReason || "",
+830:      // A fresh window supersedes stale errors, except a save that failed
+887:      // failed reopen must not erase it.
+900:        downloads_isolated: downloadsIsolated,
+901:        downloads_denied: downloadsDenied,
+904:      console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
+918:      const failure = new Error(error?.code === "ENOSPC" || error?.code === "EDQUOT" ? "客机磁盘空间不足，浏览器档案未能打开" : "浏览器档案未能打开");
+919:      if (error?.code) failure.code = error.code;
+920:      throw failure;
+934:    // load (dead route proxy, DNS failure): the tab sits on an error page
+938:    // failure landing after the tab closed leaves no stale warning.
+967:      console.error(`Profile navigation failed: ${formatCDPDiagnostic(error)}`);
+981:          console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
+1029:      console.error(`Profile cookie save failed: ${formatCDPDiagnostic(error)}`);
+1036:    // Bounded retries with backoff: a persistent failure (ENOSPC, malformed
+1047:          // Keep lastPersistAt at the failed attempt: clearing it let the
+1089:            // Insurance snapshot failed: retry after the window instead of
+1096:          // Trailing coalesced write: on failure schedulePersistRetry
+1115:    // Do NOT cancel pending persist retries yet: if close fails the
+1116:    // entry stays live and cancelling here silently kills the bounded
+1130:    // identity is still running. On failure the entry (and its proxy) stay
+1136:    // foreign-owned-page rule from the failure path below must also
+1154:      console.error(`Profile close pre-check failed: ${formatCDPDiagnostic(verifyError)}`);
+1167:      console.error(`Profile context dispose failed: ${formatCDPDiagnostic(disposeError)}`);
+1187:          console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+1209:          console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+1249:      const failure = new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
+1250:      if (saveError?.code) failure.code = saveError.code;
+1251:      throw failure;
+1282:      // the jar after the user was told it failed.
+1293:      // Pin the download base by fd before destroying identity: a
+1299:      if (this.downloadBase) {
+1301:          baseHandle = await open(this.downloadBase, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | (fsConstants.O_NOFOLLOW || 0));
+1324:            const now = await lstat(this.downloadBase).catch(() => null);
+1328:            await removeAndVerify(join(this.downloadBase, leaf), { recursive: true, force: true });
+1344:      // grow without bound under a persistent dispose failure.
+1369:    // Report a summary instead of swallowing failures into an
+1373:    const failures = [];
+1376:        console.error(`Profile shutdown close failed (profile ${ids[index]}): ${formatCDPDiagnostic(result.reason)}`);
+1377:        failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
+1381:    for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });
+1382:    if (this.droppedOrphans) failures.push({ id: "orphan-contexts", error: `${this.droppedOrphans} orphan browser contexts dropped (cap) without dispose` });
+1383:    return { closed: ids.filter((id) => !failures.some((failure) => failure.id === id)), failures };

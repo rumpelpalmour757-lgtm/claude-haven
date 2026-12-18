@@ -1,0 +1,383 @@
+diff --git a/internal/cage/browser-profiles.test.mjs b/internal/cage/browser-profiles.test.mjs
+index a047ec3..8a7f37b 100644
+--- a/internal/cage/browser-profiles.test.mjs
++++ b/internal/cage/browser-profiles.test.mjs
+@@ -1936,3 +1936,378 @@ test("wave26: successful dispose must not kill a foreign-owned page in the conte
+     );
+   } finally { rmSync(dir, { recursive: true, force: true }); }
+ });
++
++test("wave27: IPv6 and underscore-host cookies do not block the whole jar save", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave27-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    // Chromium legitimately reports host-only cookies for IPv6 literal
++    // sites (domain "[::1]") and underscore hostnames; one such cookie
++    // must not make every persist fail and lose normal login cookies.
++    contextCookies.set(entry.browserContextId, [
++      { name: "sid", value: "1", domain: ".example.com", path: "/" },
++      { name: "v6", value: "2", domain: "[::1]", path: "/" },
++      { name: "u", value: "3", domain: "my_test.example.com", path: "/" },
++      { name: "ud", value: "4", domain: ".my_test.example.com", path: "/" },
++    ]);
++    await browser.close(PROFILE_A);
++    const jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name).sort(), ["sid", "u", "ud", "v6"]);
++    assert.equal(jar.find((c) => c.name === "v6").url, "http://[::1]/");
++    assert.equal(jar.find((c) => c.name === "u").url, "http://my_test.example.com/");
++    assert.equal(jar.find((c) => c.name === "ud").domain, ".my_test.example.com");
++    // Still fail closed on truly malformed domains, keeping the good jar.
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry2 = browser.profiles.get(PROFILE_A);
++    contextCookies.set(entry2.browserContextId, [
++      { name: "sid", value: "1", domain: ".example.com", path: "/" },
++      { name: "bad", value: "2", domain: "exa mple.com/x", path: "/" },
++    ]);
++    await assert.rejects(browser.close(PROFILE_A), /Cookie 保存失败/);
++    const jar2 = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar2.map((c) => c.name).sort(), ["sid", "u", "ud", "v6"]);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: open stale flipping mid-execution does not land a window", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28a-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    let stale = false;
++    let release;
++    const gate = new Promise((r) => { release = r; });
++    const gated = async (method, params, sessionId) => {
++      if (method === "Target.createBrowserContext") { await gate; }
++      return cdp(method, params, sessionId);
++    };
++    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`, { stale: () => stale });
++    await new Promise((r) => setTimeout(r, 20));
++    stale = true;
++    release();
++    await assert.rejects(opening, (e) => e.code === "browser_stale");
++    assert.equal(browser.profiles.has(PROFILE_A), false, "stale open landed a profile");
++    assert.equal(calls.filter((c) => c.method === "Target.createTarget").length, 0, "stale open created a tab");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: tab() does not adopt non-page targets", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28b-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const sw = browser.tab({ targetId: "sw1", browserContextId: entry.browserContextId, type: "service_worker" });
++    assert.equal(sw.profileId, undefined, "service worker adopted as profile tab");
++    assert.equal(entry.targets.has("sw1"), false);
++    assert.equal(browser.targets.has("sw1"), false);
++    assert.ok(opened.tab_id);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: malformed cookie name/value/path and zone-id domain do not poison jar", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28c-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    for (const bad of [
++      { name: "a b;c=d", value: "x", domain: "example.com", path: "/" },
++      { name: "ok", value: "x;y", domain: "example.com", path: "/" },
++      { name: "ok", value: "x", domain: "example.com", path: "relative" },
++      { name: "ok", value: "x", domain: "[fe80::1%25eth0]", path: "/" },
++    ]) {
++      contextCookies.set(entry.browserContextId, [{ name: "good", value: "1", domain: "example.com", path: "/" }, bad]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
++    }
++    const jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name), ["good"]);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: shutdown re-drains work enqueued during failed close batch", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28d-"));
++  try {
++    const { cdp, faults, liveTargets } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
++    faults.dispose = true; faults.closeTarget = true;
++    const shutting = browser.shutdown();
++    // Late destroy notice lands during the close batch; shutdown must
++    // wait for it instead of returning with queues still pending.
++    setTimeout(() => { liveTargets.delete(opened.tab_id); void browser.targetClosed(opened.tab_id); }, 10);
++    const summary = await shutting;
++    assert.equal(browser.queues.size, 0, "shutdown returned with pending queue work");
++    assert.ok(summary);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave29: stale after createContext disposes the unclaimed context", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave29a-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    let stale = false;
++    let release;
++    const gate = new Promise((r) => { release = r; });
++    const gated = async (method, params, sessionId) => {
++      const result = await cdp(method, params, sessionId);
++      if (method === "Target.createBrowserContext") await gate;
++      return result;
++    };
++    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`, { stale: () => stale });
++    await new Promise((r) => setTimeout(r, 20));
++    stale = true;
++    release();
++    await assert.rejects(opening, (e) => e.code === "browser_stale");
++    assert.equal(calls.filter((c) => c.method === "Target.disposeBrowserContext").length, 1, "stale open leaked live context");
++    assert.equal(browser.orphanContexts.size, 0);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave29: manager-legal cookie name/value save; prefix bypass rejected", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave29b-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    contextCookies.set(entry.browserContextId, [
++      { name: "a:b", value: "hello world", domain: "example.com", path: "/" },
++      { name: "good", value: "1", domain: "example.com", path: "/" },
++    ]);
++    await browser.persistCookies(entry);
++    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name).sort(), ["a:b", "good"]);
++    for (const bad of [
++      { name: "__host-x", value: "1", domain: ".example.com", path: "/", secure: true },
++      { name: "__Secure-x", value: "1", domain: "example.com", path: "/", secure: false },
++      { name: "__Http-x", value: "1", domain: "example.com", path: "/", secure: true, httpOnly: false },
++      { name: "ok", value: "1", domain: "example.com", path: "/\n;" },
++    ]) {
++      contextCookies.set(entry.browserContextId, [{ name: "good", value: "1", domain: "example.com", path: "/" }, bad]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
++    }
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave29: locale visible in list; invalid locale not silently dropped", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave29c-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, locale: "ja_JP.UTF-8", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    assert.equal(browser.list()[0].locale, "ja-JP");
++    await browser.close(PROFILE_A);
++    await browser.open({ id: PROFILE_A, locale: "zh_CN.GB18030", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    assert.match(browser.list()[0].session_override_error, /语言|区域/);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave30: malformed partitionKey does not poison jar; nested fields stripped", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave30-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
++    // Valid CHIPS cookie: saved, unknown nested fields stripped.
++    contextCookies.set(entry.browserContextId, [good,
++      { name: "part", value: "v", domain: "example.com", path: "/", secure: true,
++        partitionKey: { topLevelSite: "https://example.com", hasCrossSiteAncestor: true, evil: { x: 1 } } }]);
++    await browser.persistCookies(entry);
++    let jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.find((c) => c.name === "part").partitionKey,
++      { topLevelSite: "https://example.com", hasCrossSiteAncestor: true });
++    const arrayKey = []; arrayKey.topLevelSite = "https://example.com";
++    for (const bad of [
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: arrayKey },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "" } },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "not a site" } },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: false, partitionKey: { topLevelSite: "https://example.com" } },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "https://user:pw@example.com/path?x=1" } },
++    ]) {
++      contextCookies.set(entry.browserContextId, [good, bad]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
++    }
++    jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name).sort(), ["good", "part"], "bad partitionKey overwrote good jar");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: reuse stale flipping during activate does not replay region", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31a-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    let stale = false;
++    const before = calls.length;
++    await assert.rejects(
++      browser.open({ id: PROFILE_A, timezone: "Europe/London", startup_urls: ["https://example.com/"] },
++        async (t) => { stale = true; return `sid-${t.targetId}`; }, { stale: () => stale }),
++      (e) => e.code === "browser_stale",
++    );
++    const landed = calls.slice(before);
++    assert.equal(landed.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === "Europe/London"), false, "stale reuse replayed new region");
++    assert.equal(landed.some((c) => c.method === "Page.navigate"), false, "stale reuse navigated");
++    // Entry carries new settings, so the gap must be visible, not silent.
++    assert.match(browser.list()[0].session_override_error, /区域设置未生效/);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: fresh open stale flipping during activate rolls back window", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31b-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    let stale = false;
++    await assert.rejects(
++      browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] },
++        async (t) => { stale = true; return `sid-${t.targetId}`; }, { stale: () => stale }),
++      (e) => e.code === "browser_stale",
++    );
++    assert.equal(browser.profiles.has(PROFILE_A), false, "stale fresh open landed a profile");
++    assert.equal(calls.some((c) => c.method === "Page.navigate"), false, "stale fresh open navigated");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: failed close does not cancel pending cookie persist retry", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31c-"));
++  try {
++    const { cdp, faults, contextCookies } = createMockCDP();
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5, persistThrottleMs: 30 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
++    // Trailing insurance snapshot queued; close then fails (dispose+closeTarget fault).
++    browser.schedulePersistRetry(entry, entry.persistGeneration || 0, 40);
++    faults.dispose = true; faults.closeTarget = true;
++    await assert.rejects(browser.close(PROFILE_A), /关闭失败/);
++    assert.equal(browser.profiles.has(PROFILE_A), true, "failed close dropped entry");
++    await new Promise((r) => setTimeout(r, 150));
++    const jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name), ["sid"], "pending persist was cancelled by failed close");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: non-canonical partition topLevelSite does not poison jar", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31d-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
++    for (const site of ["https://@example.com", "https://example.com#", "https://example.com/", "https://EXAMPLE.com", "https://example.com:443", " https://example.com ", "https://münchen.de"]) {
++      contextCookies.set(entry.browserContextId, [good,
++        { name: "p", value: "v", domain: "example.com", path: "/", secure: true, sameSite: "None", partitionKey: { topLevelSite: site } }]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/, `accepted non-canonical site ${JSON.stringify(site)}`);
++    }
++    // Opaque partitioned cookies are dropped+counted even if their key is
++    // malformed; they must not freeze the whole jar.
++    contextCookies.set(entry.browserContextId, [good,
++      { name: "op", value: "v", domain: "example.com", path: "/", secure: false, partitionKeyOpaque: true, partitionKey: { topLevelSite: "" } }]);
++    await browser.persistCookies(entry);
++    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name), ["good"]);
++    assert.equal(entry.droppedPartitionedCookies, 1);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: close is not rejected by full inner queue", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31e-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    let release;
++    const gate = new Promise((r) => { release = r; });
++    const blockers = [];
++    for (let i = 0; i < 17; i++) blockers.push(browser.enqueue(PROFILE_A, () => gate, { force: true }).catch(() => {}));
++    const closing = browser.close(PROFILE_A);
++    release();
++    await closing;
++    await Promise.all(blockers);
++    assert.equal(browser.profiles.has(PROFILE_A), false, "close was dropped by queue cap");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave32: illegal partition hosts and malformed opaque cookies do not poison jar", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave32a-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
++    for (const site of ["https://*.example.com", "https://.example.com", "https://example..com", "https://..", "https://-", "https://example.com:0"]) {
++      contextCookies.set(entry.browserContextId, [good,
++        { name: "p", value: "v", domain: "example.com", path: "/", secure: true, sameSite: "None", partitionKey: { topLevelSite: site } }]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/, `accepted illegal site ${site}`);
++    }
++    // Opaque cookies are dropped before field validation: a malformed one
++    // must not freeze saving of the normal cookies.
++    contextCookies.set(entry.browserContextId, [good,
++      { name: "__Host-x", value: "v", domain: ".example.com", path: "/nested", secure: false, sameSite: "None", partitionKeyOpaque: true }]);
++    await browser.persistCookies(entry);
++    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name), ["good"]);
++    assert.equal(entry.droppedPartitionedCookies, 1);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave32: close save ENOSPC keeps its code; pre-change stale adds no false region warning", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave32b-"));
++  try {
++    const { cdp } = createMockCDP();
++    const store = new AccountLoginCookies(join(dir, "c"));
++    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    // Stale already true before settings are rewritten: entry stays Tokyo,
++    // no "new region not applied" warning may appear.
++    await assert.rejects(
++      browser.open({ id: PROFILE_A, timezone: "Europe/London", startup_urls: ["https://example.com/"] },
++        async (t) => `sid-${t.targetId}`, { stale: () => true }),
++      (e) => e.code === "browser_stale");
++    assert.equal(entry.timezone, "Asia/Tokyo");
++    assert.equal(entry.overrideErrors.size, 0, "false region warning after pre-change stale");
++    const origSave = store.save.bind(store);
++    store.save = async () => { const e = new Error("no space /secret/path"); e.code = "ENOSPC"; throw e; };
++    await assert.rejects(browser.close(PROFILE_A),
++      (e) => e.code === "ENOSPC" && !e.message.includes("/secret/path"));
++    store.save = origSave;
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave32: applySession waiters stay bounded behind a hung round", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave32c-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const tabId = [...entry.targets][0];
++    let release;
++    browser.applySessionLocked = () => new Promise((r) => { release = r; });
++    const pending = [];
++    for (let i = 0; i < 200; i++) pending.push(browser.applySession(tabId, "sid-x"));
++    const chain = browser.applyChains.get(tabId);
++    assert.ok(!chain.queued?.waiters || chain.queued.waiters.length <= 2,
++      `waiters unbounded: ${chain.queued?.waiters?.length}`);
++    release(); await new Promise((r) => setTimeout(r, 10)); release?.();
++    await Promise.all(pending);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});

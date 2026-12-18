@@ -1,0 +1,7 @@
+NAME=resume
+COMMIT=56265a5eb2bb2a2a8f7a3b982418b8720a178abe
+HEAD=56265a5eb2bb2a2a8f7a3b982418b8720a178abe
+GO=go version go1.26.10 linux/amd64
+STATUS_BEFORE=?? internal/workbench/v2_account_line_test.go 
+COMMAND=go test ./internal/workbench -count=1 -run ^(TestV2AcctMissingUnknownForeignCardGuardAndRestore|TestV2AcctMarkerOrderIsolationAcrossAB)$ -v
+?? internal/workbench/v2_account_line_test.go 

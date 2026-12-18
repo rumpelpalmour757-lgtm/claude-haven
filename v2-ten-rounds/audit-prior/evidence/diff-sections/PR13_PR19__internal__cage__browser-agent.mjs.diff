@@ -1,0 +1,24 @@
+diff --git a/internal/cage/browser-agent.mjs b/internal/cage/browser-agent.mjs
+index f62d0c6..ef71096 100644
+--- a/internal/cage/browser-agent.mjs
++++ b/internal/cage/browser-agent.mjs
+@@ -8,7 +8,7 @@ import http from "node:http";
+ import { auditBrowser, classifyAuditFailure, waitUntilTabOpenSettles } from "./browser-audit.mjs";
+ import { saveHomepage } from "./browser-homepage.mjs";
+ import { BrowserVault } from "./browser-vault.mjs";
+-import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
++import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn, openerRequestRoute } from "./browser-login.mjs";
+ import { ProfileBrowser } from "./browser-profiles.mjs";
+ import { PrivateBrowser } from "./browser-private.mjs";
+ import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
+@@ -1288,6 +1288,10 @@ const openServer = http.createServer(async (req, res) => {
+     } else if (input.url) {
+       throw new Error("unexpected URL");
+     }
++    // The route and account above are what the caller claims. An account's
++    // cookies only ever go out on that account's own exit, and no opener may
++    // reach a link-local address.
++    Object.assign(input, openerRequestRoute(req.url, input, id => existsSync(`/run/netns/net-${id}`)));
+     if (req.url === "/desktop-focus") {
+       broadcastState(false, true);
+       res.end('{"ok":true}');

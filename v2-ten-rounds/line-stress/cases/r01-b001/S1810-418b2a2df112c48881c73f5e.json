@@ -1,0 +1,29 @@
+{
+  "seed": 2028122081,
+  "index": 1000268,
+  "shape": "busy-peer",
+  "fault_point": "stale-arrival",
+  "event_order": "interleave",
+  "initial_state": "reopening",
+  "input": {
+    "value": 2078944936,
+    "text": "s01000268",
+    "payload": [
+      212
+    ],
+    "boundary": false
+  },
+  "job_count": 4,
+  "queue_limit": 16,
+  "batch_size": 7,
+  "tick_count": 17,
+  "tick_delta_us": 672,
+  "clock_kind": "monotonic-ns-controlled-pause",
+  "dependencies": {
+    "python": "3.12.10",
+    "platform": "win32",
+    "seed_prefix": 2026121810
+  },
+  "id": "S1810-418b2a2df112c48881c73f5e",
+  "dedup_hash": "418b2a2df112c48881c73f5e"
+}

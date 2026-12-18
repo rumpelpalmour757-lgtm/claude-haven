@@ -1,0 +1,41 @@
+{
+  "seed": 2027121979,
+  "index": 166,
+  "shape": "close-reopen",
+  "fault_point": "queue-full",
+  "event_order": "lifo",
+  "initial_state": "closing",
+  "input": {
+    "value": 6334906,
+    "text": "s00000166",
+    "payload": [
+      196,
+      176,
+      26,
+      134,
+      137,
+      100,
+      17,
+      93,
+      154,
+      47,
+      170,
+      184,
+      168
+    ],
+    "boundary": false
+  },
+  "job_count": 3,
+  "queue_limit": 17,
+  "batch_size": 3,
+  "tick_count": 26,
+  "tick_delta_us": 234,
+  "clock_kind": "monotonic-ns-controlled-pause",
+  "dependencies": {
+    "python": "3.12.10",
+    "platform": "win32",
+    "seed_prefix": 2026121810
+  },
+  "id": "S1810-a4c78d7d20938b7f053d400d",
+  "dedup_hash": "a4c78d7d20938b7f053d400d"
+}

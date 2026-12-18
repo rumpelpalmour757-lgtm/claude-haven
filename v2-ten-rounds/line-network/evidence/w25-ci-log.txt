@@ -1,0 +1,1151 @@
+﻿HTTP/1.1 200 OK
+Accept-Ranges: bytes
+Access-Control-Allow-Origin: *
+Access-Control-Expose-Headers: x-ms-request-id,Server,x-ms-version,Content-Type,ETag,Last-Modified,x-ms-creation-time,Content-MD5,x-ms-lease-status,x-ms-lease-state,x-ms-blob-type,x-ms-server-encrypted,x-ms-access-tier,x-ms-access-tier-inferred,Accept-Ranges,x-ms-last-access-time,Content-Length,Date,Transfer-Encoding
+Content-Length: 115567
+Content-Md5: OzSbxVWOszcLL+8W/5BW4g==
+Content-Type: text/plain
+Date: Thu, 17 Dec 2026 17:51:07 GMT
+Etag: "0x8DF5C4FB59E9430"
+Last-Modified: Thu, 17 Dec 2026 15:09:12 GMT
+Server: Windows-Azure-Blob/1.0 Microsoft-HTTPAPI/2.0
+X-Ms-Access-Tier: Hot
+X-Ms-Access-Tier-Inferred: true
+X-Ms-Blob-Type: BlockBlob
+X-Ms-Creation-Time: Thu, 17 Dec 2026 15:09:12 GMT
+X-Ms-Last-Access-Time: Thu, 17 Dec 2026 15:33:00 GMT
+X-Ms-Lease-State: available
+X-Ms-Lease-Status: unlocked
+X-Ms-Request-Id: f6d5f43f-701e-0029-4b4f-8e4b89000000
+X-Ms-Server-Encrypted: true
+X-Ms-Version: 2025-11-05
+
+﻿2026-12-17T15:07:40.3779621Z Current runner version: '2.338.2'
+2026-12-17T15:07:40.3801983Z ##[group]Runner Image Provisioner
+2026-12-17T15:07:40.3802668Z Hosted Compute Agent
+2026-12-17T15:07:40.3803140Z Version: 20261111.635
+2026-12-17T15:07:40.3803737Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-17T15:07:40.3804362Z Build Date: 2026-11-11T01:49:01Z
+2026-12-17T15:07:40.3804960Z Worker ID: {c697b2cf-b43a-4b08-9785-73fd60b84158}
+2026-12-17T15:07:40.3805561Z Region: eastus2
+2026-12-17T15:07:40.3806023Z Cloud: Azure
+2026-12-17T15:07:40.3806552Z ##[endgroup]
+2026-12-17T15:07:40.3807900Z ##[group]Operating System
+2026-12-17T15:07:40.3808480Z Ubuntu
+2026-12-17T15:07:40.3808925Z 24.04.5
+2026-12-17T15:07:40.3809338Z LTS
+2026-12-17T15:07:40.3809829Z ##[endgroup]
+2026-12-17T15:07:40.3810577Z ##[group]Runner Image
+2026-12-17T15:07:40.3811100Z Image: ubuntu-24.04
+2026-12-17T15:07:40.3811589Z Version: 20261129.29.1
+2026-12-17T15:07:40.3812686Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-17T15:07:40.3813924Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+2026-12-17T15:07:40.3814765Z ##[endgroup]
+2026-12-17T15:07:40.3815735Z ##[group]GITHUB_TOKEN Permissions
+2026-12-17T15:07:40.3817531Z Contents: read
+2026-12-17T15:07:40.3818100Z Metadata: read
+2026-12-17T15:07:40.3818712Z ##[endgroup]
+2026-12-17T15:07:40.3820929Z Secret source: Actions
+2026-12-17T15:07:40.3821689Z Cache mode: write
+2026-12-17T15:07:40.3822660Z Prepare workflow directory
+2026-12-17T15:07:40.4086854Z Prepare all required actions
+2026-12-17T15:07:40.4144768Z Getting action download info
+2026-12-17T15:07:40.7420877Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-17T15:07:40.8547418Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-12-17T15:07:41.0267794Z Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+2026-12-17T15:07:41.3450193Z Uses: rumpelpalmour757-lgtm/claude-haven/.github/workflows/ci.yml@refs/pull/18/merge (97b7b3126862257375c156b72268b90772ba648e)
+2026-12-17T15:07:41.3454056Z Complete job name: platforms / linux-integration
+2026-12-17T15:07:41.4235938Z ##[group]Run actions/checkout@v4
+2026-12-17T15:07:41.4236664Z with:
+2026-12-17T15:07:41.4237042Z   persist-credentials: false
+2026-12-17T15:07:41.4237760Z   repository: rumpelpalmour757-lgtm/claude-haven
+2026-12-17T15:07:41.4241524Z   token: ***
+2026-12-17T15:07:41.4241906Z   ssh-strict: true
+2026-12-17T15:07:41.4242294Z   ssh-user: git
+2026-12-17T15:07:41.4242658Z   clean: true
+2026-12-17T15:07:41.4243038Z   sparse-checkout-cone-mode: true
+2026-12-17T15:07:41.4243500Z   fetch-depth: 1
+2026-12-17T15:07:41.4243893Z   fetch-tags: false
+2026-12-17T15:07:41.4244300Z   show-progress: true
+2026-12-17T15:07:41.4244719Z   lfs: false
+2026-12-17T15:07:41.4245124Z   submodules: false
+2026-12-17T15:07:41.4245531Z   set-safe-directory: true
+2026-12-17T15:07:41.4246003Z   allow-unsafe-pr-checkout: false
+2026-12-17T15:07:41.4246713Z ##[endgroup]
+2026-12-17T15:07:41.6604984Z Syncing repository: rumpelpalmour757-lgtm/claude-haven
+2026-12-17T15:07:41.6606783Z ##[group]Getting Git version info
+2026-12-17T15:07:41.6607552Z Working directory is '<home>/work/claude-haven/claude-haven'
+2026-12-17T15:07:41.6608480Z [command]/usr/bin/git version
+2026-12-17T15:07:41.6681180Z git version 2.56.1
+2026-12-17T15:07:41.6698418Z ##[endgroup]
+2026-12-17T15:07:41.6712642Z Temporarily overriding HOME='<home>/work/_temp/6cd2c6e5-2860-4de8-86f5-fbe7fd00c1be' before making global git config changes
+2026-12-17T15:07:41.6714988Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T15:07:41.6717312Z [command]/usr/bin/git config --global --add safe.directory <home>/work/claude-haven/claude-haven
+2026-12-17T15:07:41.6769255Z Deleting the contents of '<home>/work/claude-haven/claude-haven'
+2026-12-17T15:07:41.6774472Z ##[group]Initializing the repository
+2026-12-17T15:07:41.6778665Z [command]/usr/bin/git init <home>/work/claude-haven/claude-haven
+2026-12-17T15:07:41.6872255Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-17T15:07:41.6874099Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-17T15:07:41.6875897Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-17T15:07:41.6877238Z hint: call:
+2026-12-17T15:07:41.6877889Z hint:
+2026-12-17T15:07:41.6878746Z hint: 	git config --global init.defaultBranch <name>
+2026-12-17T15:07:41.6880166Z hint:
+2026-12-17T15:07:41.6881172Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-17T15:07:41.6883061Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-17T15:07:41.6884581Z hint:
+2026-12-17T15:07:41.6885260Z hint: 	git branch -m <name>
+2026-12-17T15:07:41.6886073Z hint:
+2026-12-17T15:07:41.6887278Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-17T15:07:41.6889690Z Initialized empty Git repository in <home>/work/claude-haven/claude-haven/.git/
+2026-12-17T15:07:41.6895612Z [command]/usr/bin/git remote add origin https://github.com/rumpelpalmour757-lgtm/claude-haven
+2026-12-17T15:07:41.6946743Z ##[endgroup]
+2026-12-17T15:07:41.6948012Z ##[group]Disabling automatic garbage collection
+2026-12-17T15:07:41.6952722Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-17T15:07:41.6987164Z ##[endgroup]
+2026-12-17T15:07:41.6988320Z ##[group]Setting up auth
+2026-12-17T15:07:41.6993890Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T15:07:41.7029537Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T15:07:41.7445770Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T15:07:41.7485364Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T15:07:41.7697785Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T15:07:41.7737461Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T15:07:41.7948367Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-17T15:07:41.7993763Z ##[endgroup]
+2026-12-17T15:07:41.7994700Z ##[group]Fetching the repository
+2026-12-17T15:07:41.8099154Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +97b7b3126862257375c156b72268b90772ba648e:refs/remotes/pull/18/merge
+2026-12-17T15:07:43.1359878Z From https://github.com/rumpelpalmour757-lgtm/claude-haven
+2026-12-17T15:07:43.1362926Z  * [new ref]         97b7b3126862257375c156b72268b90772ba648e -> pull/18/merge
+2026-12-17T15:07:43.1365262Z ##[endgroup]
+2026-12-17T15:07:43.1365869Z ##[group]Determining the checkout info
+2026-12-17T15:07:43.1367225Z ##[endgroup]
+2026-12-17T15:07:43.1372817Z [command]/usr/bin/git sparse-checkout disable
+2026-12-17T15:07:43.1455806Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-17T15:07:43.1488671Z ##[group]Checking out the ref
+2026-12-17T15:07:43.1491715Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/18/merge
+2026-12-17T15:07:43.3845114Z Note: switching to 'refs/remotes/pull/18/merge'.
+2026-12-17T15:07:43.3845576Z 
+2026-12-17T15:07:43.3845857Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-17T15:07:43.3846551Z changes and commit them, and you can discard any commits you make in this
+2026-12-17T15:07:43.3847162Z state without impacting any branches by switching back to a branch.
+2026-12-17T15:07:43.3847993Z 
+2026-12-17T15:07:43.3848264Z If you want to create a new branch to retain commits you create, you may
+2026-12-17T15:07:43.3848916Z do so (now or later) by using -c with the switch command. Example:
+2026-12-17T15:07:43.3849293Z 
+2026-12-17T15:07:43.3849441Z   git switch -c <new-branch-name>
+2026-12-17T15:07:43.3849704Z 
+2026-12-17T15:07:43.3849844Z Or undo this operation with:
+2026-12-17T15:07:43.3850268Z 
+2026-12-17T15:07:43.3850392Z   git switch -
+2026-12-17T15:07:43.3850655Z 
+2026-12-17T15:07:43.3850922Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-17T15:07:43.3851364Z 
+2026-12-17T15:07:43.3851796Z HEAD is now at 97b7b31 Merge f5f7815b502ffd070f0ffeebbf00d87f56f1d441 into b516291f98568bb664dceef5e000d6a6deaa6501
+2026-12-17T15:07:43.3935485Z ##[endgroup]
+2026-12-17T15:07:43.3937470Z [command]/usr/bin/git log -1 --format=%H
+2026-12-17T15:07:43.3941200Z 97b7b3126862257375c156b72268b90772ba648e
+2026-12-17T15:07:43.3950717Z ##[group]Removing auth
+2026-12-17T15:07:43.3953958Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T15:07:43.3988803Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T15:07:43.4196481Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T15:07:43.4226210Z http.https://github.com/.extraheader
+2026-12-17T15:07:43.4232151Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-17T15:07:43.4266685Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T15:07:43.4470223Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T15:07:43.4504196Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T15:07:43.4705208Z ##[endgroup]
+2026-12-17T15:07:43.4937616Z ##[group]Run actions/setup-node@v4
+2026-12-17T15:07:43.4937947Z with:
+2026-12-17T15:07:43.4938131Z   node-version: 24
+2026-12-17T15:07:43.4938313Z   always-auth: false
+2026-12-17T15:07:43.4938514Z   check-latest: false
+2026-12-17T15:07:43.4940673Z   token: ***
+2026-12-17T15:07:43.4940867Z ##[endgroup]
+2026-12-17T15:07:43.6138985Z Found in cache @ /opt/hostedtoolcache/node/24.22.3/x64
+2026-12-17T15:07:43.6143028Z (node:2128) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T15:07:43.6143983Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T15:07:43.6145409Z ##[group]Environment details
+2026-12-17T15:07:43.9462536Z node: v24.22.3
+2026-12-17T15:07:43.9462994Z npm: 11.19.1
+2026-12-17T15:07:43.9463618Z yarn: 1.22.22
+2026-12-17T15:07:43.9464684Z ##[endgroup]
+2026-12-17T15:07:43.9606387Z ##[group]Run actions/setup-go@v5
+2026-12-17T15:07:43.9606615Z with:
+2026-12-17T15:07:43.9606789Z   go-version-file: go.mod
+2026-12-17T15:07:43.9606995Z   check-latest: false
+2026-12-17T15:07:43.9608910Z   token: ***
+2026-12-17T15:07:43.9609079Z   cache: true
+2026-12-17T15:07:43.9609245Z ##[endgroup]
+2026-12-17T15:07:44.0720451Z Setup go version spec 1.26.10
+2026-12-17T15:07:44.0722557Z Attempting to download 1.26.10...
+2026-12-17T15:07:44.0842158Z (node:2159) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T15:07:44.0843179Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T15:07:44.6331035Z matching 1.26.10...
+2026-12-17T15:07:44.6358699Z Acquiring 1.26.10 from https://github.com/actions/go-versions/releases/download/1.26.10-39437851726/go-1.26.10-linux-x64.tar.gz
+2026-12-17T15:07:45.0567672Z Extracting Go...
+2026-12-17T15:07:45.0694868Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C <home>/work/_temp/40c8ffc3-b597-442f-b37a-aa037b0d2a77 -f <home>/work/_temp/b7320c6a-58c5-4e4c-8000-a475d95f3502
+2026-12-17T15:07:46.4424981Z Successfully extracted go to <home>/work/_temp/40c8ffc3-b597-442f-b37a-aa037b0d2a77
+2026-12-17T15:07:46.4425634Z Adding to the cache ...
+2026-12-17T15:07:52.2251041Z Successfully cached go to /opt/hostedtoolcache/go/1.26.10/x64
+2026-12-17T15:07:52.2252042Z Added go to the path
+2026-12-17T15:07:52.2254363Z Successfully set up Go version 1.26.10
+2026-12-17T15:07:52.2456169Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOMODCACHE
+2026-12-17T15:07:52.2502346Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOCACHE
+2026-12-17T15:07:52.2546928Z <home>/go/pkg/mod
+2026-12-17T15:07:52.2565837Z <home>/.cache/go-build
+2026-12-17T15:07:52.3487958Z Cache hit for: setup-go-Linux-x64-ubuntu24-go-1.26.10-7c66445b82d501c3b7ee4a3b9fa6f9bc95a53054d529dcd59b5827cc4577d25f
+2026-12-17T15:07:52.3574205Z (node:2159) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-17T15:07:52.6538301Z Received 25243326 of 25243326 (100.0%), 89.5 MBs/sec
+2026-12-17T15:07:52.6538825Z Cache Size: ~24 MB (25243326 B)
+2026-12-17T15:07:52.6557991Z [command]/usr/bin/tar -xf <home>/work/_temp/dcf856ce-29c4-466d-a1ef-b9ec5e431c7c/cache.tzst -P -C <home>/work/claude-haven/claude-haven --use-compress-program unzstd
+2026-12-17T15:07:52.8579823Z Cache restored successfully
+2026-12-17T15:07:52.8595478Z Cache restored from key: setup-go-Linux-x64-ubuntu24-go-1.26.10-7c66445b82d501c3b7ee4a3b9fa6f9bc95a53054d529dcd59b5827cc4577d25f
+2026-12-17T15:07:52.8600247Z go version go1.26.10 linux/amd64
+2026-12-17T15:07:52.8600424Z 
+2026-12-17T15:07:52.8600745Z ##[group]go env
+2026-12-17T15:07:52.8747693Z AR='ar'
+2026-12-17T15:07:52.8747974Z CC='gcc'
+2026-12-17T15:07:52.8748290Z CGO_CFLAGS='-O2 -g'
+2026-12-17T15:07:52.8748596Z CGO_CPPFLAGS=''
+2026-12-17T15:07:52.8748881Z CGO_CXXFLAGS='-O2 -g'
+2026-12-17T15:07:52.8749143Z CGO_ENABLED='1'
+2026-12-17T15:07:52.8749436Z CGO_FFLAGS='-O2 -g'
+2026-12-17T15:07:52.8749726Z CGO_LDFLAGS='-O2 -g'
+2026-12-17T15:07:52.8750212Z CXX='g++'
+2026-12-17T15:07:52.8750466Z GCCGO='gccgo'
+2026-12-17T15:07:52.8750736Z GO111MODULE=''
+2026-12-17T15:07:52.8750992Z GOAMD64='v1'
+2026-12-17T15:07:52.8751681Z GOARCH='amd64'
+2026-12-17T15:07:52.8751940Z GOAUTH='netrc'
+2026-12-17T15:07:52.8752383Z GOBIN=''
+2026-12-17T15:07:52.8752716Z GOCACHE='<home>/.cache/go-build'
+2026-12-17T15:07:52.8753062Z GOCACHEPROG=''
+2026-12-17T15:07:52.8753327Z GODEBUG=''
+2026-12-17T15:07:52.8753659Z GOENV='<home>/.config/go/env'
+2026-12-17T15:07:52.8753983Z GOEXE=''
+2026-12-17T15:07:52.8754233Z GOEXPERIMENT=''
+2026-12-17T15:07:52.8754489Z GOFIPS140='off'
+2026-12-17T15:07:52.8754740Z GOFLAGS=''
+2026-12-17T15:07:52.8756235Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build3048785082=/tmp/go-build -gno-record-gcc-switches'
+2026-12-17T15:07:52.8757056Z GOHOSTARCH='amd64'
+2026-12-17T15:07:52.8757328Z GOHOSTOS='linux'
+2026-12-17T15:07:52.8757588Z GOINSECURE=''
+2026-12-17T15:07:52.8758006Z GOMOD='<home>/work/claude-haven/claude-haven/go.mod'
+2026-12-17T15:07:52.8758493Z GOMODCACHE='<home>/go/pkg/mod'
+2026-12-17T15:07:52.8758827Z GONOPROXY=''
+2026-12-17T15:07:52.8759087Z GONOSUMDB=''
+2026-12-17T15:07:52.8759333Z GOOS='linux'
+2026-12-17T15:07:52.8759610Z GOPATH='<home>/go'
+2026-12-17T15:07:52.8759899Z GOPRIVATE=''
+2026-12-17T15:07:52.8760441Z GOPROXY='https://proxy.golang.org,direct'
+2026-12-17T15:07:52.8760910Z GOROOT='/opt/hostedtoolcache/go/1.26.10/x64'
+2026-12-17T15:07:52.8761318Z GOSUMDB='sum.golang.org'
+2026-12-17T15:07:52.8761620Z GOTELEMETRY='local'
+2026-12-17T15:07:52.8762017Z GOTELEMETRYDIR='<home>/.config/go/telemetry'
+2026-12-17T15:07:52.8762579Z GOTMPDIR=''
+2026-12-17T15:07:52.8762855Z GOTOOLCHAIN='auto'
+2026-12-17T15:07:52.8763345Z GOTOOLDIR='/opt/hostedtoolcache/go/1.26.10/x64/pkg/tool/linux_amd64'
+2026-12-17T15:07:52.8763780Z GOVCS=''
+2026-12-17T15:07:52.8764051Z GOVERSION='go1.26.10'
+2026-12-17T15:07:52.8764313Z GOWORK=''
+2026-12-17T15:07:52.8764589Z PKG_CONFIG='pkg-config'
+2026-12-17T15:07:52.8764779Z 
+2026-12-17T15:07:52.8765140Z ##[endgroup]
+2026-12-17T15:07:52.8974273Z ##[group]Run bash scripts/fetch-linux-proxy-core.sh
+2026-12-17T15:07:52.8974677Z [36;1mbash scripts/fetch-linux-proxy-core.sh[0m
+2026-12-17T15:07:52.8975063Z [36;1mnode scripts/test-proxy-core.mjs _output/linux-deps/mihomo --lifecycle[0m
+2026-12-17T15:07:52.9021178Z shell: /usr/bin/bash -e {0}
+2026-12-17T15:07:52.9021420Z ##[endgroup]
+2026-12-17T15:07:53.0363192Z   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+2026-12-17T15:07:53.0364378Z                                  Dload  Upload   Total   Spent    Left  Speed
+2026-12-17T15:07:53.0364717Z 
+2026-12-17T15:07:53.2091066Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T15:07:53.2091563Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T15:07:53.3932956Z 
+2026-12-17T15:07:53.3933475Z 100 21.8M  100 21.8M    0     0  61.1M      0 --:--:-- --:--:-- --:--:-- 61.1M
+2026-12-17T15:07:53.4632551Z   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+2026-12-17T15:07:53.4633676Z                                  Dload  Upload   Total   Spent    Left  Speed
+2026-12-17T15:07:53.4634186Z 
+2026-12-17T15:07:53.6340717Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T15:07:53.6341219Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T15:07:53.8345669Z 
+2026-12-17T15:07:53.9605855Z 100  285k    0  285k    0     0   768k      0 --:--:-- --:--:-- --:--:--  768k
+2026-12-17T15:07:53.9606422Z 100 1252k    0 1252k    0     0  2518k      0 --:--:-- --:--:-- --:--:-- 7740k
+2026-12-17T15:07:54.6709541Z go: downloading github.com/miekg/dns v1.1.73
+2026-12-17T15:07:54.6713263Z go: downloading go.yaml.in/yaml/v3 v3.0.5
+2026-12-17T15:07:54.6723080Z go: downloading golang.org/x/net v0.60.0
+2026-12-17T15:07:54.6723647Z go: downloading golang.org/x/sys v0.49.0
+2026-12-17T15:07:54.8215732Z go: downloading github.com/gorilla/websocket v1.5.3
+2026-12-17T15:07:54.8496253Z go: downloading github.com/ip2location/ip2proxy-go/v4 v4.2.0
+2026-12-17T15:07:54.9235079Z go: downloading github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
+2026-12-17T15:07:54.9570949Z go: downloading lukechampine.com/uint128 v1.2.0
+2026-12-17T15:07:54.9607849Z go: downloading golang.org/x/text v0.43.0
+2026-12-17T15:09:11.1207845Z === RUN   TestEndpointAloneCannotAuthorizeNetworking
+2026-12-17T15:09:11.1208655Z --- PASS: TestEndpointAloneCannotAuthorizeNetworking (0.09s)
+2026-12-17T15:09:11.1209207Z === RUN   TestAppliedCheckMatchesAppliedForEveryStoreState
+2026-12-17T15:09:11.1209937Z --- PASS: TestAppliedCheckMatchesAppliedForEveryStoreState (0.00s)
+2026-12-17T15:09:11.1210661Z === RUN   TestStoreReaderLoadMatchesLoad
+2026-12-17T15:09:11.1211135Z --- PASS: TestStoreReaderLoadMatchesLoad (0.01s)
+2026-12-17T15:09:11.1211729Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime
+2026-12-17T15:09:11.1212393Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/xudp
+2026-12-17T15:09:11.1213120Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/xudp-false
+2026-12-17T15:09:11.1213831Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/omitted
+2026-12-17T15:09:11.1214551Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/packet-encoding
+2026-12-17T15:09:11.1216511Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/both
+2026-12-17T15:09:11.1217178Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/packet-addr
+2026-12-17T15:09:11.1217882Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/core-key-variant
+2026-12-17T15:09:11.1218944Z === RUN   TestProtocolOptionsSurviveImportStoreAndRuntime/extra-options
+2026-12-17T15:09:11.1219612Z --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime (0.08s)
+2026-12-17T15:09:11.1220487Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/xudp (0.01s)
+2026-12-17T15:09:11.1221339Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/xudp-false (0.01s)
+2026-12-17T15:09:11.1222523Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/omitted (0.01s)
+2026-12-17T15:09:11.1223456Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/packet-encoding (0.01s)
+2026-12-17T15:09:11.1224357Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/both (0.01s)
+2026-12-17T15:09:11.1225241Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/packet-addr (0.01s)
+2026-12-17T15:09:11.1226208Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/core-key-variant (0.01s)
+2026-12-17T15:09:11.1227171Z     --- PASS: TestProtocolOptionsSurviveImportStoreAndRuntime/extra-options (0.01s)
+2026-12-17T15:09:11.1227902Z === RUN   TestVLESSXHTTPYAMLReachesCoreUnchanged
+2026-12-17T15:09:11.1228507Z === RUN   TestVLESSXHTTPYAMLReachesCoreUnchanged/stream-one
+2026-12-17T15:09:11.1229192Z === RUN   TestVLESSXHTTPYAMLReachesCoreUnchanged/download-settings
+2026-12-17T15:09:11.1229861Z --- PASS: TestVLESSXHTTPYAMLReachesCoreUnchanged (0.00s)
+2026-12-17T15:09:11.1230790Z     --- PASS: TestVLESSXHTTPYAMLReachesCoreUnchanged/stream-one (0.00s)
+2026-12-17T15:09:11.1231618Z     --- PASS: TestVLESSXHTTPYAMLReachesCoreUnchanged/download-settings (0.00s)
+2026-12-17T15:09:11.1232340Z === RUN   TestBundledCoreValidatesVLESSXHTTPParameters
+2026-12-17T15:09:11.1233059Z === RUN   TestBundledCoreValidatesVLESSXHTTPParameters/stream-one-path
+2026-12-17T15:09:11.1233928Z === RUN   TestBundledCoreValidatesVLESSXHTTPParameters/stream-one-download-settings
+2026-12-17T15:09:11.1234882Z --- PASS: TestBundledCoreValidatesVLESSXHTTPParameters (0.02s)
+2026-12-17T15:09:11.1235761Z     --- PASS: TestBundledCoreValidatesVLESSXHTTPParameters/stream-one-path (0.01s)
+2026-12-17T15:09:11.1236779Z     --- PASS: TestBundledCoreValidatesVLESSXHTTPParameters/stream-one-download-settings (0.01s)
+2026-12-17T15:09:11.1237590Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants
+2026-12-17T15:09:11.1238391Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/interface_name:_private-interface
+2026-12-17T15:09:11.1239364Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/INTERFACE-NAME:_private-interface
+2026-12-17T15:09:11.1241093Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/Routing_Mark:_42
+2026-12-17T15:09:11.1241920Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/CA:_/private/ca.pem
+2026-12-17T15:09:11.1242739Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/ca_path:_/private/ca.pem
+2026-12-17T15:09:11.1243619Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/Certificate:_/private/client.pem
+2026-12-17T15:09:11.1244563Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/PRIVATE_KEY:_/private/key.pem
+2026-12-17T15:09:11.1245728Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/xhttp-opts:_{download-settings:_{PRIVATE_KEY:_/private/key.pem}}
+2026-12-17T15:09:11.1246965Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/plugin-opts:_{Certificate:_/private/client.pem}
+2026-12-17T15:09:11.1248113Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/future-option:_[{TLS_OPTS:_{CA:_/private/ca.pem}}]
+2026-12-17T15:09:11.1249437Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/xhttp-opts:_{123:_value,_download-settings:_{PRIVATE_KEY:_/private/key.pem}}
+2026-12-17T15:09:11.1250734Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/DIALER_PROXY:_DIRECT
+2026-12-17T15:09:11.1272486Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/dialer-proxy:_DIRECT,_DIALER_PROXY:_private-target
+2026-12-17T15:09:11.1273477Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/udp:_false,_UDP:_true
+2026-12-17T15:09:11.1274329Z === RUN   TestImportBoundaryRecognizesCoreKeyVariants/NAME:_private-other-name
+2026-12-17T15:09:11.1275446Z --- PASS: TestImportBoundaryRecognizesCoreKeyVariants (0.00s)
+2026-12-17T15:09:11.1276414Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/interface_name:_private-interface (0.00s)
+2026-12-17T15:09:11.1277442Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/INTERFACE-NAME:_private-interface (0.00s)
+2026-12-17T15:09:11.1278513Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/Routing_Mark:_42 (0.00s)
+2026-12-17T15:09:11.1279134Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/CA:_/private/ca.pem (0.00s)
+2026-12-17T15:09:11.1279806Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/ca_path:_/private/ca.pem (0.00s)
+2026-12-17T15:09:11.1280686Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/Certificate:_/private/client.pem (0.00s)
+2026-12-17T15:09:11.1281440Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/PRIVATE_KEY:_/private/key.pem (0.00s)
+2026-12-17T15:09:11.1282340Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/xhttp-opts:_{download-settings:_{PRIVATE_KEY:_/private/key.pem}} (0.00s)
+2026-12-17T15:09:11.1283181Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/plugin-opts:_{Certificate:_/private/client.pem} (0.00s)
+2026-12-17T15:09:11.1283979Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/future-option:_[{TLS_OPTS:_{CA:_/private/ca.pem}}] (0.00s)
+2026-12-17T15:09:11.1284879Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/xhttp-opts:_{123:_value,_download-settings:_{PRIVATE_KEY:_/private/key.pem}} (0.00s)
+2026-12-17T15:09:11.1285612Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/DIALER_PROXY:_DIRECT (0.00s)
+2026-12-17T15:09:11.1286404Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/dialer-proxy:_DIRECT,_DIALER_PROXY:_private-target (0.00s)
+2026-12-17T15:09:11.1287140Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/udp:_false,_UDP:_true (0.00s)
+2026-12-17T15:09:11.1287742Z     --- PASS: TestImportBoundaryRecognizesCoreKeyVariants/NAME:_private-other-name (0.00s)
+2026-12-17T15:09:11.1288249Z === RUN   TestCoreRejectsInvalidProtocolParameterAfterImport
+2026-12-17T15:09:11.1288706Z --- PASS: TestCoreRejectsInvalidProtocolParameterAfterImport (0.01s)
+2026-12-17T15:09:11.1289117Z === RUN   TestRuntimeBindingChecksObserveSameSizeEdits
+2026-12-17T15:09:11.1289507Z --- PASS: TestRuntimeBindingChecksObserveSameSizeEdits (0.00s)
+2026-12-17T15:09:11.1289910Z === RUN   TestAppliedAndRuntimeRecheckAssignedAddresses
+2026-12-17T15:09:11.1290508Z --- PASS: TestAppliedAndRuntimeRecheckAssignedAddresses (0.15s)
+2026-12-17T15:09:11.1290877Z === RUN   TestConcurrentRuntimeBindingProfiles
+2026-12-17T15:09:11.1291229Z --- PASS: TestConcurrentRuntimeBindingProfiles (0.00s)
+2026-12-17T15:09:11.1291582Z === RUN   TestLaunchdStartKickstartsTheRegisteredJob
+2026-12-17T15:09:11.1291948Z --- PASS: TestLaunchdStartKickstartsTheRegisteredJob (0.00s)
+2026-12-17T15:09:11.1292298Z === RUN   TestCorePathResolvesExecutableSymlink
+2026-12-17T15:09:11.1292658Z --- PASS: TestCorePathResolvesExecutableSymlink (0.00s)
+2026-12-17T15:09:11.1293305Z === RUN   TestMissingCoreErrorNamesLocationAndBuildStep
+2026-12-17T15:09:11.1293904Z --- PASS: TestMissingCoreErrorNamesLocationAndBuildStep (0.00s)
+2026-12-17T15:09:11.1294493Z === RUN   TestCoreLogNamesTheStepADialStoppedAt
+2026-12-17T15:09:11.1295035Z === RUN   TestCoreLogNamesTheStepADialStoppedAt/refused
+2026-12-17T15:09:11.1295411Z === RUN   TestCoreLogNamesTheStepADialStoppedAt/certificate
+2026-12-17T15:09:11.1295792Z === RUN   TestCoreLogNamesTheStepADialStoppedAt/not-tls
+2026-12-17T15:09:11.1296148Z === RUN   TestCoreLogNamesTheStepADialStoppedAt/silent
+2026-12-17T15:09:11.1296503Z === RUN   TestCoreLogNamesTheStepADialStoppedAt/rejected
+2026-12-17T15:09:11.1296876Z === RUN   TestCoreLogNamesTheStepADialStoppedAt/not-found
+2026-12-17T15:09:11.1297299Z === RUN   TestCoreLogNamesTheStepADialStoppedAt/unanswered
+2026-12-17T15:09:11.1297726Z --- PASS: TestCoreLogNamesTheStepADialStoppedAt (21.92s)
+2026-12-17T15:09:11.1298348Z     --- PASS: TestCoreLogNamesTheStepADialStoppedAt/refused (3.14s)
+2026-12-17T15:09:11.1298807Z     --- PASS: TestCoreLogNamesTheStepADialStoppedAt/certificate (3.71s)
+2026-12-17T15:09:11.1299252Z     --- PASS: TestCoreLogNamesTheStepADialStoppedAt/not-tls (2.96s)
+2026-12-17T15:09:11.1299680Z     --- PASS: TestCoreLogNamesTheStepADialStoppedAt/silent (5.02s)
+2026-12-17T15:09:11.1300609Z     --- PASS: TestCoreLogNamesTheStepADialStoppedAt/rejected (3.90s)
+2026-12-17T15:09:11.1301352Z     --- PASS: TestCoreLogNamesTheStepADialStoppedAt/not-found (0.02s)
+2026-12-17T15:09:11.1302111Z     --- PASS: TestCoreLogNamesTheStepADialStoppedAt/unanswered (3.12s)
+2026-12-17T15:09:11.1302672Z === RUN   TestClassifyDialFailure
+2026-12-17T15:09:11.1303046Z --- PASS: TestClassifyDialFailure (0.00s)
+2026-12-17T15:09:11.1303364Z === RUN   TestDialFailureRecordSurvivesRedaction
+2026-12-17T15:09:11.1303718Z --- PASS: TestDialFailureRecordSurvivesRedaction (0.01s)
+2026-12-17T15:09:11.1304080Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop
+2026-12-17T15:09:11.1304448Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/relay
+2026-12-17T15:09:11.1304809Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/exit
+2026-12-17T15:09:11.1305195Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/relay_refused
+2026-12-17T15:09:11.1305666Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/exit_closed_behind_the_relay
+2026-12-17T15:09:11.1306166Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/exit_behind_relay_group
+2026-12-17T15:09:11.1306653Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/relay_group_candidate_failed
+2026-12-17T15:09:11.1307172Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/shared_endpoint_with_relay_group
+2026-12-17T15:09:11.1307617Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/single
+2026-12-17T15:09:11.1308017Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/single_unbound
+2026-12-17T15:09:11.1308452Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/shared_endpoint
+2026-12-17T15:09:11.1308906Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/endpoint_outside_route
+2026-12-17T15:09:11.1309372Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/single_domain_timed_out
+2026-12-17T15:09:11.1309810Z === RUN   TestCoreLogStreamNamesOnlyTheConfirmedHop/no_endpoint
+2026-12-17T15:09:11.1310482Z --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop (0.01s)
+2026-12-17T15:09:11.1310967Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/relay (0.00s)
+2026-12-17T15:09:11.1311426Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/exit (0.00s)
+2026-12-17T15:09:11.1311906Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/relay_refused (0.00s)
+2026-12-17T15:09:11.1312471Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/exit_closed_behind_the_relay (0.00s)
+2026-12-17T15:09:11.1313057Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/exit_behind_relay_group (0.00s)
+2026-12-17T15:09:11.1313640Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/relay_group_candidate_failed (0.00s)
+2026-12-17T15:09:11.1314283Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/shared_endpoint_with_relay_group (0.00s)
+2026-12-17T15:09:11.1314818Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/single (0.00s)
+2026-12-17T15:09:11.1315309Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/single_unbound (0.00s)
+2026-12-17T15:09:11.1315825Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/shared_endpoint (0.00s)
+2026-12-17T15:09:11.1316370Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/endpoint_outside_route (0.00s)
+2026-12-17T15:09:11.1316927Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/single_domain_timed_out (0.00s)
+2026-12-17T15:09:11.1317451Z     --- PASS: TestCoreLogStreamNamesOnlyTheConfirmedHop/no_endpoint (0.00s)
+2026-12-17T15:09:11.1317872Z === RUN   TestInterfaceDialRefusedMatchesWindowsCoreLines
+2026-12-17T15:09:11.1318279Z --- PASS: TestInterfaceDialRefusedMatchesWindowsCoreLines (0.00s)
+2026-12-17T15:09:11.1318890Z === RUN   TestCoreLogStreamKeepsInterfaceDialRefusalRecognizable
+2026-12-17T15:09:11.1319354Z --- PASS: TestCoreLogStreamKeepsInterfaceDialRefusalRecognizable (0.00s)
+2026-12-17T15:09:11.1319757Z === RUN   TestECHConfigListMatchesTheCoreTLSFilter
+2026-12-17T15:09:11.1320287Z --- PASS: TestECHConfigListMatchesTheCoreTLSFilter (0.00s)
+2026-12-17T15:09:11.1320682Z === RUN   TestImportSkipsNodeWithoutUsableExplicitECHConfig
+2026-12-17T15:09:11.1321206Z --- PASS: TestImportSkipsNodeWithoutUsableExplicitECHConfig (0.00s)
+2026-12-17T15:09:11.1321644Z === RUN   TestWithoutHostProxyEnvDropsProxyVariablesInAnyCase
+2026-12-17T15:09:11.1322088Z --- PASS: TestWithoutHostProxyEnvDropsProxyVariablesInAnyCase (0.00s)
+2026-12-17T15:09:11.1322517Z === RUN   TestInfrastructureDNSDoesNotWaitForBlockedResolver
+2026-12-17T15:09:11.1322955Z --- PASS: TestInfrastructureDNSDoesNotWaitForBlockedResolver (0.00s)
+2026-12-17T15:09:11.1323436Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver
+2026-12-17T15:09:11.1323974Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/wrong_ID
+2026-12-17T15:09:11.1324549Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/not_a_reply
+2026-12-17T15:09:11.1325118Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/NXDOMAIN
+2026-12-17T15:09:11.1325673Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/truncated
+2026-12-17T15:09:11.1326251Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/wrong_question
+2026-12-17T15:09:11.1326824Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/private_IP
+2026-12-17T15:09:11.1327401Z === RUN   TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/no_answer
+2026-12-17T15:09:11.1327956Z --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver (0.02s)
+2026-12-17T15:09:11.1328578Z     --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/wrong_ID (0.00s)
+2026-12-17T15:09:11.1329240Z     --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/not_a_reply (0.00s)
+2026-12-17T15:09:11.1329905Z     --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/NXDOMAIN (0.00s)
+2026-12-17T15:09:11.1330733Z     --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/truncated (0.00s)
+2026-12-17T15:09:11.1331418Z     --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/wrong_question (0.00s)
+2026-12-17T15:09:11.1332096Z     --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/private_IP (0.00s)
+2026-12-17T15:09:11.1332739Z     --- PASS: TestInfrastructureDNSRejectsInvalidAnswersAndTriesOtherResolver/no_answer (0.00s)
+2026-12-17T15:09:11.1333241Z === RUN   TestInfrastructureDNSAllUnavailableAndCancellation
+2026-12-17T15:09:11.1333674Z --- PASS: TestInfrastructureDNSAllUnavailableAndCancellation (0.00s)
+2026-12-17T15:09:11.1334128Z === RUN   TestRuntimeUsesRedundantBootstrapWithoutChangingBusinessDNS
+2026-12-17T15:09:11.1334632Z --- PASS: TestRuntimeUsesRedundantBootstrapWithoutChangingBusinessDNS (0.00s)
+2026-12-17T15:09:11.1335149Z === RUN   TestBootstrapDNSUsesNumericEndpointsThatAnswerWhenOneIsDiscarded
+2026-12-17T15:09:11.1335682Z --- PASS: TestBootstrapDNSUsesNumericEndpointsThatAnswerWhenOneIsDiscarded (0.00s)
+2026-12-17T15:09:11.1336113Z === RUN   TestInfrastructureDNSLiveIntegration
+2026-12-17T15:09:11.1336784Z     fetch_test.go:186: explicit host-network DNS test required
+2026-12-17T15:09:11.1337179Z --- SKIP: TestInfrastructureDNSLiveIntegration (0.00s)
+2026-12-17T15:09:11.1337581Z === RUN   TestHostSubscriptionUsesChosenProxyAndPinnedPublicIP
+2026-12-17T15:09:11.1338030Z --- PASS: TestHostSubscriptionUsesChosenProxyAndPinnedPublicIP (0.01s)
+2026-12-17T15:09:11.1338481Z === RUN   TestHysteria2SubscriptionAliasesPreserveTransportAndPin
+2026-12-17T15:09:11.1338956Z --- PASS: TestHysteria2SubscriptionAliasesPreserveTransportAndPin (0.02s)
+2026-12-17T15:09:11.1339451Z === RUN   TestPartialSubscriptionImportReportsSkippedNodesAndDependencies
+2026-12-17T15:09:11.1340267Z --- PASS: TestPartialSubscriptionImportReportsSkippedNodesAndDependencies (0.06s)
+2026-12-17T15:09:11.1340885Z === RUN   TestHysteria2InvalidOrConflictingAliasesSkipOnlyThatNode
+2026-12-17T15:09:11.1341358Z --- PASS: TestHysteria2InvalidOrConflictingAliasesSkipOnlyThatNode (0.00s)
+2026-12-17T15:09:11.1341920Z === RUN   TestHysteria2EquivalentAliasesAndExplicitHopInterval
+2026-12-17T15:09:11.1342362Z --- PASS: TestHysteria2EquivalentAliasesAndExplicitHopInterval (0.00s)
+2026-12-17T15:09:11.1342862Z === RUN   TestAllSkippedImportPreservesLastGoodSourceAndReportsWithoutValues
+2026-12-17T15:09:11.1343416Z --- PASS: TestAllSkippedImportPreservesLastGoodSourceAndReportsWithoutValues (0.00s)
+2026-12-17T15:09:11.1343904Z === RUN   TestRefreshRetainsSelectedExitAndTransitWhenSkipped
+2026-12-17T15:09:11.1344332Z --- PASS: TestRefreshRetainsSelectedExitAndTransitWhenSkipped (0.00s)
+2026-12-17T15:09:11.1344711Z === RUN   TestDialerProxyResolvesSingleNodeGroup
+2026-12-17T15:09:11.1345079Z --- PASS: TestDialerProxyResolvesSingleNodeGroup (0.00s)
+2026-12-17T15:09:11.1345437Z === RUN   TestInlineProvidersImportWithTopLevelNodes
+2026-12-17T15:09:11.1345812Z --- PASS: TestInlineProvidersImportWithTopLevelNodes (0.00s)
+2026-12-17T15:09:11.1346154Z === RUN   TestImportNamesClientOnlyNinjaNodes
+2026-12-17T15:09:11.1346500Z --- PASS: TestImportNamesClientOnlyNinjaNodes (0.00s)
+2026-12-17T15:09:11.1346812Z === RUN   TestImportExplainsMASQUENodes
+2026-12-17T15:09:11.1347113Z --- PASS: TestImportExplainsMASQUENodes (0.00s)
+2026-12-17T15:09:11.1347414Z === RUN   TestImportVLESSVMessUIDAsUUID
+2026-12-17T15:09:11.1347705Z --- PASS: TestImportVLESSVMessUIDAsUUID (0.00s)
+2026-12-17T15:09:11.1348030Z === RUN   TestRealityNodesDefaultToChromeFingerprint
+2026-12-17T15:09:11.1348408Z --- PASS: TestRealityNodesDefaultToChromeFingerprint (0.00s)
+2026-12-17T15:09:11.1348759Z === RUN   TestImportSubscriptionNotices
+2026-12-17T15:09:11.1349052Z --- PASS: TestImportSubscriptionNotices (0.00s)
+2026-12-17T15:09:11.1349348Z === RUN   TestImportedRelayGroupRoute
+2026-12-17T15:09:11.1349643Z === RUN   TestImportedRelayGroupRoute/url-test
+2026-12-17T15:09:11.1349954Z === RUN   TestImportedRelayGroupRoute/fallback
+2026-12-17T15:09:11.1350410Z --- PASS: TestImportedRelayGroupRoute (0.02s)
+2026-12-17T15:09:11.1350775Z     --- PASS: TestImportedRelayGroupRoute/url-test (0.01s)
+2026-12-17T15:09:11.1351161Z     --- PASS: TestImportedRelayGroupRoute/fallback (0.01s)
+2026-12-17T15:09:11.1351498Z === RUN   TestPendingDialerRequiresExplicitTransit
+2026-12-17T15:09:11.1351855Z --- PASS: TestPendingDialerRequiresExplicitTransit (0.01s)
+2026-12-17T15:09:11.1352239Z === RUN   TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric
+2026-12-17T15:09:11.1352690Z === RUN   TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/physical_metric
+2026-12-17T15:09:11.1353169Z === RUN   TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/cloud_virtio
+2026-12-17T15:09:11.1353717Z === RUN   TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/disconnected_physical_interfaces
+2026-12-17T15:09:11.1354299Z === RUN   TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/reject_and_inactive_routes
+2026-12-17T15:09:11.1354802Z --- PASS: TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric (0.00s)
+2026-12-17T15:09:11.1355345Z     --- PASS: TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/physical_metric (0.00s)
+2026-12-17T15:09:11.1355917Z     --- PASS: TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/cloud_virtio (0.00s)
+2026-12-17T15:09:11.1356566Z     --- PASS: TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/disconnected_physical_interfaces (0.00s)
+2026-12-17T15:09:11.1357247Z     --- PASS: TestLinuxPhysicalRouteSkipsTUNAndUsesLowestMetric/reject_and_inactive_routes (0.00s)
+2026-12-17T15:09:11.1357701Z === RUN   TestIsPhysicalLinkFollowsLowerLinks
+2026-12-17T15:09:11.1358046Z --- PASS: TestIsPhysicalLinkFollowsLowerLinks (0.00s)
+2026-12-17T15:09:11.1358489Z === RUN   TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs
+2026-12-17T15:09:11.1359180Z === RUN   TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/wifi_default
+2026-12-17T15:09:11.1359768Z === RUN   TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/ethernet_default
+2026-12-17T15:09:11.1360592Z === RUN   TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/TUN_default_uses_physical_priority
+2026-12-17T15:09:11.1361437Z === RUN   TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/VM_link_default_uses_physical_priority
+2026-12-17T15:09:11.1362120Z === RUN   TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/unavailable_ethernet
+2026-12-17T15:09:11.1362743Z === RUN   TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/only_virtual_interfaces
+2026-12-17T15:09:11.1363335Z --- PASS: TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs (0.00s)
+2026-12-17T15:09:11.1363971Z     --- PASS: TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/wifi_default (0.00s)
+2026-12-17T15:09:11.1364657Z     --- PASS: TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/ethernet_default (0.00s)
+2026-12-17T15:09:11.1365419Z     --- PASS: TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/TUN_default_uses_physical_priority (0.00s)
+2026-12-17T15:09:11.1366238Z     --- PASS: TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/VM_link_default_uses_physical_priority (0.00s)
+2026-12-17T15:09:11.1367002Z     --- PASS: TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/unavailable_ethernet (0.00s)
+2026-12-17T15:09:11.1367738Z     --- PASS: TestPhysicalInterfaceFollowsHardwareRouteAndSkipsVirtualNICs/only_virtual_interfaces (0.00s)
+2026-12-17T15:09:11.1368269Z === RUN   TestPhysicalInterfaceRejectsAppleVirtualNetwork
+2026-12-17T15:09:11.1368719Z === RUN   TestPhysicalInterfaceRejectsAppleVirtualNetwork/physical_fallback
+2026-12-17T15:09:11.1369220Z === RUN   TestPhysicalInterfaceRejectsAppleVirtualNetwork/no_physical_fallback
+2026-12-17T15:09:11.1369691Z --- PASS: TestPhysicalInterfaceRejectsAppleVirtualNetwork (0.00s)
+2026-12-17T15:09:11.1370417Z     --- PASS: TestPhysicalInterfaceRejectsAppleVirtualNetwork/physical_fallback (0.00s)
+2026-12-17T15:09:11.1371029Z     --- PASS: TestPhysicalInterfaceRejectsAppleVirtualNetwork/no_physical_fallback (0.00s)
+2026-12-17T15:09:11.1371539Z === RUN   TestBindingPreservesProxyChainAndReplacesStaleNodeBinding
+2026-12-17T15:09:11.1372039Z --- PASS: TestBindingPreservesProxyChainAndReplacesStaleNodeBinding (0.00s)
+2026-12-17T15:09:11.1372536Z === RUN   TestDarwinPhysicalInterfaceReportsScutilFailureInsteadOfNoNIC
+2026-12-17T15:09:11.1373473Z --- PASS: TestDarwinPhysicalInterfaceReportsScutilFailureInsteadOfNoNIC (0.00s)
+2026-12-17T15:09:11.1373974Z === RUN   TestInterfaceAvailableChecksUpAndRoutableIPv4
+2026-12-17T15:09:11.1374375Z --- PASS: TestInterfaceAvailableChecksUpAndRoutableIPv4 (0.00s)
+2026-12-17T15:09:11.1374773Z === RUN   TestCheckInterfaceBindingReportsStaleAndMatches
+2026-12-17T15:09:11.1375176Z --- PASS: TestCheckInterfaceBindingReportsStaleAndMatches (0.00s)
+2026-12-17T15:09:11.1375562Z === RUN   TestCoreLatencyExcludesProxyHandshake
+2026-12-17T15:09:11.1376018Z     latency_test.go:181: reported=1ms elapsed=502.622637ms HEADs=2 CONNECTs=1
+2026-12-17T15:09:11.1376457Z === RUN   TestCoreLatencyExcludesProxyHandshake/cold_selected_route
+2026-12-17T15:09:11.1377214Z     latency_test.go:209: ordinary forwarding after cold handshake: 946.562µs
+2026-12-17T15:09:11.1377639Z --- PASS: TestCoreLatencyExcludesProxyHandshake (17.96s)
+2026-12-17T15:09:11.1378118Z     --- PASS: TestCoreLatencyExcludesProxyHandshake/cold_selected_route (17.01s)
+2026-12-17T15:09:11.1378516Z === RUN   TestDelayErrorKeepsCoreFailureClass
+2026-12-17T15:09:11.1378849Z --- PASS: TestDelayErrorKeepsCoreFailureClass (0.00s)
+2026-12-17T15:09:11.1379155Z === RUN   TestLocalProxyAddresses
+2026-12-17T15:09:11.1379438Z --- PASS: TestLocalProxyAddresses (0.00s)
+2026-12-17T15:09:11.1379718Z === RUN   TestLegacyLocalNodeMigration
+2026-12-17T15:09:11.1380171Z --- PASS: TestLegacyLocalNodeMigration (0.00s)
+2026-12-17T15:09:11.1380634Z === RUN   TestSavedCoreCannotResumeLocalNode
+2026-12-17T15:09:11.1380966Z --- PASS: TestSavedCoreCannotResumeLocalNode (0.00s)
+2026-12-17T15:09:11.1381292Z === RUN   TestImportRejectsHostInterfaceAddress
+2026-12-17T15:09:11.1381654Z --- PASS: TestImportRejectsHostInterfaceAddress (0.00s)
+2026-12-17T15:09:11.1382034Z === RUN   TestAppliedRejectsStaleRuntimeWithLocalAccountNode
+2026-12-17T15:09:11.1382561Z --- PASS: TestAppliedRejectsStaleRuntimeWithLocalAccountNode (0.00s)
+2026-12-17T15:09:11.1383041Z === RUN   TestAccountNodeKeepsImportedDialerWhenEnvironmentOverridesIt
+2026-12-17T15:09:11.1383548Z --- PASS: TestAccountNodeKeepsImportedDialerWhenEnvironmentOverridesIt (0.00s)
+2026-12-17T15:09:11.1384016Z === RUN   TestWindowsUplinkAdaptersAcceptsHyperVManagementTwin
+2026-12-17T15:09:11.1384466Z --- PASS: TestWindowsUplinkAdaptersAcceptsHyperVManagementTwin (0.00s)
+2026-12-17T15:09:11.1384948Z === RUN   TestWindowsUplinkAdaptersKeepsHardwareAndRejectsUntwinnedVirtual
+2026-12-17T15:09:11.1385499Z --- PASS: TestWindowsUplinkAdaptersKeepsHardwareAndRejectsUntwinnedVirtual (0.00s)
+2026-12-17T15:09:11.1385978Z === RUN   TestWindowsUplinkAdaptersHyperVSoftRouterFallback
+2026-12-17T15:09:11.1386402Z --- PASS: TestWindowsUplinkAdaptersHyperVSoftRouterFallback (0.00s)
+2026-12-17T15:09:11.1386877Z === RUN   TestWindowsUplinkAdaptersFallbackSkippedWhenHardwareOrTwinExists
+2026-12-17T15:09:11.1387422Z --- PASS: TestWindowsUplinkAdaptersFallbackSkippedWhenHardwareOrTwinExists (0.00s)
+2026-12-17T15:09:11.1387967Z === RUN   TestWindowsUplinkAdaptersFallbackRejectsNonHyperVAndInvalidAdapters
+2026-12-17T15:09:11.1388524Z --- PASS: TestWindowsUplinkAdaptersFallbackRejectsNonHyperVAndInvalidAdapters (0.00s)
+2026-12-17T15:09:11.1388950Z === RUN   TestLinuxBundledProxyLifecycle
+2026-12-17T15:09:11.1389256Z --- PASS: TestLinuxBundledProxyLifecycle (3.89s)
+2026-12-17T15:09:11.1389599Z === RUN   TestLinuxCoreStopPinsAndChecksProcessIdentity
+2026-12-17T15:09:11.1390142Z --- PASS: TestLinuxCoreStopPinsAndChecksProcessIdentity (0.00s)
+2026-12-17T15:09:11.1390532Z === RUN   TestPreflightCoreHelper
+2026-12-17T15:09:11.1390809Z --- PASS: TestPreflightCoreHelper (0.00s)
+2026-12-17T15:09:11.1391155Z === RUN   TestStopPreflightProcessKillsOnlyTheRecordedCore
+2026-12-17T15:09:11.1391568Z --- PASS: TestStopPreflightProcessKillsOnlyTheRecordedCore (0.61s)
+2026-12-17T15:09:11.1391976Z === RUN   TestSweepPreflightRemovesOnlyStaleOwnedDirectories
+2026-12-17T15:09:11.1392405Z --- PASS: TestSweepPreflightRemovesOnlyStaleOwnedDirectories (0.00s)
+2026-12-17T15:09:11.1392840Z === RUN   TestSweepPreflightKeepsDirectoryWhenCoreCannotBeStopped
+2026-12-17T15:09:11.1393297Z --- PASS: TestSweepPreflightKeepsDirectoryWhenCoreCannotBeStopped (0.00s)
+2026-12-17T15:09:11.1393699Z === RUN   TestSweepPreflightNeverFollowsSymlinks
+2026-12-17T15:09:11.1394046Z --- PASS: TestSweepPreflightNeverFollowsSymlinks (0.00s)
+2026-12-17T15:09:11.1394347Z === RUN   TestProcargsExecutable
+2026-12-17T15:09:11.1394604Z --- PASS: TestProcargsExecutable (0.00s)
+2026-12-17T15:09:11.1394943Z === RUN   TestReserveMixedPortOutsideSingleProtocolRanges
+2026-12-17T15:09:11.1395341Z --- PASS: TestReserveMixedPortOutsideSingleProtocolRanges (0.00s)
+2026-12-17T15:09:11.1395671Z === RUN   TestHelperPreflightCore
+2026-12-17T15:09:11.1395940Z --- PASS: TestHelperPreflightCore (0.00s)
+2026-12-17T15:09:11.1396327Z === RUN   TestStartPreflightUsesCandidateDNSAndIsolatesFromActiveProxy
+2026-12-17T15:09:11.1396836Z --- PASS: TestStartPreflightUsesCandidateDNSAndIsolatesFromActiveProxy (1.14s)
+2026-12-17T15:09:11.1397260Z === RUN   TestStartPreflightWithRealBundledMihomo
+2026-12-17T15:09:11.1397621Z --- PASS: TestStartPreflightWithRealBundledMihomo (0.12s)
+2026-12-17T15:09:11.1397940Z === RUN   TestCoreCarriesEveryProtocol
+2026-12-17T15:09:11.1398276Z === RUN   TestCoreCarriesEveryProtocol/vless-reality-vision
+2026-12-17T15:09:11.1399008Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1399537Z         client:
+2026-12-17T15:09:11.1400153Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1400814Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1401459Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1402253Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1402646Z         server:
+2026-12-17T15:09:11.1403223Z         time="2026-12-17T15:08:52.764544227Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1404051Z         time="2026-12-17T15:08:52.765548281Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1404927Z         time="2026-12-17T15:08:52.765581702Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1405823Z         time="2026-12-17T15:08:52.765588562Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1406680Z         time="2026-12-17T15:08:52.765594861Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1407551Z         time="2026-12-17T15:08:52.765600240Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1408389Z         time="2026-12-17T15:08:52.765606819Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1409234Z         time="2026-12-17T15:08:52.765615412Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1410214Z         time="2026-12-17T15:08:52.765629734Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1411008Z         time="2026-12-17T15:08:52.767425702Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1411832Z         time="2026-12-17T15:08:52.767947394Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1412685Z         time="2026-12-17T15:08:52.767993103Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1413247Z === RUN   TestCoreCarriesEveryProtocol/vless-reality-no-fingerprint
+2026-12-17T15:09:11.1413913Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1414313Z         client:
+2026-12-17T15:09:11.1414807Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1415437Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1416081Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1416771Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1417142Z         server:
+2026-12-17T15:09:11.1417703Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1418527Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1419397Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1420394Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1421386Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1422250Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1423196Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1424047Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1424865Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1425639Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1426464Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1427333Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1427848Z === RUN   TestCoreCarriesEveryProtocol/vless-ws-tls
+2026-12-17T15:09:11.1428499Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1428876Z         client:
+2026-12-17T15:09:11.1429363Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1430128Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1430774Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1431461Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1431850Z         server:
+2026-12-17T15:09:11.1432407Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1433240Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1434115Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1435004Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1435862Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1436717Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1437561Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1438407Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1439228Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1440091Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1440923Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1441778Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1442496Z === RUN   TestCoreCarriesEveryProtocol/vmess-grpc-tls
+2026-12-17T15:09:11.1443117Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1443485Z         client:
+2026-12-17T15:09:11.1443964Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1444698Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1445341Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1446019Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1446394Z         server:
+2026-12-17T15:09:11.1446947Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1447781Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1448648Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1449523Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1450491Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1451363Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1452196Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1453045Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1453853Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1454636Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1455443Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1456292Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1456784Z === RUN   TestCoreCarriesEveryProtocol/vmess-ws
+2026-12-17T15:09:11.1457996Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1458371Z         client:
+2026-12-17T15:09:11.1458843Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1459467Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1460199Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1460887Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1461265Z         server:
+2026-12-17T15:09:11.1461822Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1462633Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1463487Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1464487Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1465342Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1466303Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1467144Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1467998Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1468814Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1469602Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1470541Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1471420Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1471922Z === RUN   TestCoreCarriesEveryProtocol/trojan
+2026-12-17T15:09:11.1472518Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1472886Z         client:
+2026-12-17T15:09:11.1473384Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1474020Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1474672Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1475360Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1475742Z         server:
+2026-12-17T15:09:11.1476314Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1477141Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1478004Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1478898Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1479756Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1480729Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1481571Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1482433Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1483249Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1484029Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1484849Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1485847Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1486360Z === RUN   TestCoreCarriesEveryProtocol/hysteria2
+2026-12-17T15:09:11.1487049Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1487424Z         client:
+2026-12-17T15:09:11.1487914Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1488544Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1489179Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1489862Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1490342Z         server:
+2026-12-17T15:09:11.1490896Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1491722Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1492584Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1493469Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1494329Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1495184Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1496022Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1496861Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1497678Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1498459Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1499280Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1500215Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1500709Z === RUN   TestCoreCarriesEveryProtocol/tuic
+2026-12-17T15:09:11.1501291Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1501661Z         client:
+2026-12-17T15:09:11.1502142Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1502786Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1503429Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1504111Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1504487Z         server:
+2026-12-17T15:09:11.1505048Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1505990Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1506849Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1507850Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1508717Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1509572Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1510514Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1511388Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1512219Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1512998Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1513821Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1514726Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1515245Z === RUN   TestCoreCarriesEveryProtocol/shadowsocks
+2026-12-17T15:09:11.1515853Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+2026-12-17T15:09:11.1516234Z         client:
+2026-12-17T15:09:11.1516733Z         time="2026-12-17T15:08:52.749081726Z" level=info msg="Start initial configuration in progress"
+2026-12-17T15:09:11.1517376Z         time="2026-12-17T15:08:52.759488719Z" level=info msg="Geodata Loader mode: memconservative"
+2026-12-17T15:09:11.1518022Z         time="2026-12-17T15:08:52.759507858Z" level=info msg="Geosite Matcher implementation: succinct"
+2026-12-17T15:09:11.1518710Z         time="2026-12-17T15:08:52.759542360Z" level=info msg="Initial configuration complete, total time: 10ms"
+2026-12-17T15:09:11.1519090Z         server:
+2026-12-17T15:09:11.1519664Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1520594Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1521485Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1522378Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1523246Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1524115Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1524958Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1525816Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1526631Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1527541Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1528360Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1529319Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1529800Z === NAME  TestCoreCarriesEveryProtocol
+2026-12-17T15:09:11.1530220Z     protocol_core_test.go:180: protocol server log:
+2026-12-17T15:09:11.1530870Z         time="2026-12-17T15:08:52.769675490Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.conn == conn: true"
+2026-12-17T15:09:11.1531696Z         time="2026-12-17T15:08:52.770735618Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1541 Server Hello: 127"
+2026-12-17T15:09:11.1532568Z         time="2026-12-17T15:08:52.770775569Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1414 Change Cipher Spec: 6"
+2026-12-17T15:09:11.1533462Z         time="2026-12-17T15:08:52.770786185Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1408 Encrypted Extensions: 41"
+2026-12-17T15:09:11.1534319Z         time="2026-12-17T15:08:52.770795989Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 1367 Certificate: 879"
+2026-12-17T15:09:11.1535192Z         time="2026-12-17T15:08:52.770805133Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 488 Certificate Verify: 286"
+2026-12-17T15:09:11.1536025Z         time="2026-12-17T15:08:52.770821528Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 202 Finished: 58"
+2026-12-17T15:09:11.1536879Z         time="2026-12-17T15:08:52.770830922Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 len(s2cSaved): 144 New Session Ticket: 144"
+2026-12-17T15:09:11.1537707Z         time="2026-12-17T15:08:52.770850882Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 using X25519MLKEM768: false"
+2026-12-17T15:09:11.1538493Z         time="2026-12-17T15:08:52.771076833Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.handshake() err: <nil>"
+2026-12-17T15:09:11.1539348Z         time="2026-12-17T15:08:52.771321867Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.readClientFinished() err: <nil>"
+2026-12-17T15:09:11.1540312Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+2026-12-17T15:09:11.1540822Z --- FAIL: TestCoreCarriesEveryProtocol (0.12s)
+2026-12-17T15:09:11.1541245Z     --- FAIL: TestCoreCarriesEveryProtocol/vless-reality-vision (0.01s)
+2026-12-17T15:09:11.1541747Z     --- FAIL: TestCoreCarriesEveryProtocol/vless-reality-no-fingerprint (0.00s)
+2026-12-17T15:09:11.1542213Z     --- FAIL: TestCoreCarriesEveryProtocol/vless-ws-tls (0.00s)
+2026-12-17T15:09:11.1542635Z     --- FAIL: TestCoreCarriesEveryProtocol/vmess-grpc-tls (0.00s)
+2026-12-17T15:09:11.1543033Z     --- FAIL: TestCoreCarriesEveryProtocol/vmess-ws (0.00s)
+2026-12-17T15:09:11.1543417Z     --- FAIL: TestCoreCarriesEveryProtocol/trojan (0.00s)
+2026-12-17T15:09:11.1543798Z     --- FAIL: TestCoreCarriesEveryProtocol/hysteria2 (0.00s)
+2026-12-17T15:09:11.1544168Z     --- FAIL: TestCoreCarriesEveryProtocol/tuic (0.00s)
+2026-12-17T15:09:11.1544559Z     --- FAIL: TestCoreCarriesEveryProtocol/shadowsocks (0.00s)
+2026-12-17T15:09:11.1544916Z === RUN   TestRelayGroupSourceAndCustomPoolRuntime
+2026-12-17T15:09:11.1545292Z --- PASS: TestRelayGroupSourceAndCustomPoolRuntime (0.00s)
+2026-12-17T15:09:11.1545645Z === RUN   TestRelayGroupValidationBoundaries
+2026-12-17T15:09:11.1545962Z === RUN   TestRelayGroupValidationBoundaries/empty
+2026-12-17T15:09:11.1546331Z === RUN   TestRelayGroupValidationBoundaries/relay_as_final_exit
+2026-12-17T15:09:11.1546739Z === RUN   TestRelayGroupValidationBoundaries/invalid_strategy
+2026-12-17T15:09:11.1547291Z === RUN   TestRelayGroupValidationBoundaries/both_source_id_and_node_ids
+2026-12-17T15:09:11.1547753Z === RUN   TestRelayGroupValidationBoundaries/neither_source_id_nor_node_ids
+2026-12-17T15:09:11.1548255Z === RUN   TestRelayGroupValidationBoundaries/single_node_in_custom_pool_on_apply
+2026-12-17T15:09:11.1548769Z === RUN   TestRelayGroupValidationBoundaries/single_usable_node_in_source_on_apply
+2026-12-17T15:09:11.1549349Z === RUN   TestRelayGroupValidationBoundaries/duplicate_node_in_custom_pool
+2026-12-17T15:09:11.1549821Z === RUN   TestRelayGroupValidationBoundaries/exit_included_in_custom_pool
+2026-12-17T15:09:11.1550365Z === RUN   TestRelayGroupValidationBoundaries/duplicate_source_across_hops
+2026-12-17T15:09:11.1550817Z === RUN   TestRelayGroupValidationBoundaries/overlapping_nodes_across_hops
+2026-12-17T15:09:11.1551299Z === RUN   TestRelayGroupValidationBoundaries/both_node_id_and_relay_on_same_hop
+2026-12-17T15:09:11.1551714Z --- PASS: TestRelayGroupValidationBoundaries (0.00s)
+2026-12-17T15:09:11.1552114Z     --- PASS: TestRelayGroupValidationBoundaries/empty (0.00s)
+2026-12-17T15:09:11.1552581Z     --- PASS: TestRelayGroupValidationBoundaries/relay_as_final_exit (0.00s)
+2026-12-17T15:09:11.1553058Z     --- PASS: TestRelayGroupValidationBoundaries/invalid_strategy (0.00s)
+2026-12-17T15:09:11.1553561Z     --- PASS: TestRelayGroupValidationBoundaries/both_source_id_and_node_ids (0.00s)
+2026-12-17T15:09:11.1554127Z     --- PASS: TestRelayGroupValidationBoundaries/neither_source_id_nor_node_ids (0.00s)
+2026-12-17T15:09:11.1554717Z     --- PASS: TestRelayGroupValidationBoundaries/single_node_in_custom_pool_on_apply (0.00s)
+2026-12-17T15:09:11.1555326Z     --- PASS: TestRelayGroupValidationBoundaries/single_usable_node_in_source_on_apply (0.00s)
+2026-12-17T15:09:11.1555917Z     --- PASS: TestRelayGroupValidationBoundaries/duplicate_node_in_custom_pool (0.00s)
+2026-12-17T15:09:11.1556478Z     --- PASS: TestRelayGroupValidationBoundaries/exit_included_in_custom_pool (0.00s)
+2026-12-17T15:09:11.1557030Z     --- PASS: TestRelayGroupValidationBoundaries/duplicate_source_across_hops (0.00s)
+2026-12-17T15:09:11.1557585Z     --- PASS: TestRelayGroupValidationBoundaries/overlapping_nodes_across_hops (0.00s)
+2026-12-17T15:09:11.1558160Z     --- PASS: TestRelayGroupValidationBoundaries/both_node_id_and_relay_on_same_hop (0.00s)
+2026-12-17T15:09:11.1558594Z === RUN   TestRelayGroupRefreshRelaxedPruning
+2026-12-17T15:09:11.1558939Z --- PASS: TestRelayGroupRefreshRelaxedPruning (0.00s)
+2026-12-17T15:09:11.1559296Z === RUN   TestRelayGroupRealMihomoValidationAndFailover
+2026-12-17T15:09:11.1559704Z --- PASS: TestRelayGroupRealMihomoValidationAndFailover (6.60s)
+2026-12-17T15:09:11.1560176Z === RUN   TestImportedDialerGroupRealMihomoFailover
+2026-12-17T15:09:11.1560553Z --- PASS: TestImportedDialerGroupRealMihomoFailover (7.29s)
+2026-12-17T15:09:11.1560881Z === RUN   TestIsLinuxVirtualBridge
+2026-12-17T15:09:11.1561164Z --- PASS: TestIsLinuxVirtualBridge (0.00s)
+2026-12-17T15:09:11.1561581Z === RUN   TestBindInterfaceRoutesTailscaleAndPreservesPhysicalLoopAvoidance
+2026-12-17T15:09:11.1562138Z --- PASS: TestBindInterfaceRoutesTailscaleAndPreservesPhysicalLoopAvoidance (0.00s)
+2026-12-17T15:09:11.1562631Z === RUN   TestBindInterfaceCrossPlatformMacOSAndLinuxSubnets
+2026-12-17T15:09:11.1563058Z --- PASS: TestBindInterfaceCrossPlatformMacOSAndLinuxSubnets (0.00s)
+2026-12-17T15:09:11.1563505Z === RUN   TestBindInterfaceDialerProxyChainsAndAccountRouteClones
+2026-12-17T15:09:11.1563985Z --- PASS: TestBindInterfaceDialerProxyChainsAndAccountRouteClones (0.00s)
+2026-12-17T15:09:11.1564412Z === RUN   TestBindingMatchesDetectsTailscaleRouteChanges
+2026-12-17T15:09:11.1564809Z --- PASS: TestBindingMatchesDetectsTailscaleRouteChanges (0.00s)
+2026-12-17T15:09:11.1565304Z === RUN   TestBindInterfaceRoutesDomainWithCoreDoHPolicyIPv6AndCrossCallCache
+2026-12-17T15:09:11.1565866Z --- PASS: TestBindInterfaceRoutesDomainWithCoreDoHPolicyIPv6AndCrossCallCache (0.00s)
+2026-12-17T15:09:11.1566342Z === RUN   TestBindInterfaceFailedDomainsQueriedOncePerHost
+2026-12-17T15:09:11.1566927Z --- PASS: TestBindInterfaceFailedDomainsQueriedOncePerHost (0.00s)
+2026-12-17T15:09:11.1567432Z === RUN   TestBindingMatchesPreservesTransientFailureUpToMaxAgeAndDropsNXDOMAIN
+2026-12-17T15:09:11.1568009Z --- PASS: TestBindingMatchesPreservesTransientFailureUpToMaxAgeAndDropsNXDOMAIN (0.00s)
+2026-12-17T15:09:11.1568495Z === RUN   TestDoHLookupServerIPsWireFormatAndIPv6Toggle
+2026-12-17T15:09:11.1568981Z --- PASS: TestDoHLookupServerIPsWireFormatAndIPv6Toggle (0.00s)
+2026-12-17T15:09:11.1569430Z === RUN   TestBindInterfaceSkipsDNSForLocalVirtualBridgesAndFakeIPTUN
+2026-12-17T15:09:11.1569940Z --- PASS: TestBindInterfaceSkipsDNSForLocalVirtualBridgesAndFakeIPTUN (0.00s)
+2026-12-17T15:09:11.1570453Z === RUN   TestPrefetchNodeHostsBoundsConcurrency
+2026-12-17T15:09:11.1570807Z --- PASS: TestPrefetchNodeHostsBoundsConcurrency (0.00s)
+2026-12-17T15:09:11.1571219Z === RUN   TestRefreshWithoutRouteHopNeedsConfirmationToClearRoute
+2026-12-17T15:09:11.1571684Z --- PASS: TestRefreshWithoutRouteHopNeedsConfirmationToClearRoute (0.00s)
+2026-12-17T15:09:11.1572200Z === RUN   TestRefreshWithoutRelayRouteExitClearsWholeRouteOnlyWhenConfirmed
+2026-12-17T15:09:11.1572750Z --- PASS: TestRefreshWithoutRelayRouteExitClearsWholeRouteOnlyWhenConfirmed (0.00s)
+2026-12-17T15:09:11.1573267Z === RUN   TestRouteOverridesAcrossSourcesWithoutRewritingSubscription
+2026-12-17T15:09:11.1573770Z --- PASS: TestRouteOverridesAcrossSourcesWithoutRewritingSubscription (0.00s)
+2026-12-17T15:09:11.1574289Z === RUN   TestRouteReadsLegacyImportedChainsAndRejectsBrokenExplicitChains
+2026-12-17T15:09:11.1574832Z --- PASS: TestRouteReadsLegacyImportedChainsAndRejectsBrokenExplicitChains (0.00s)
+2026-12-17T15:09:11.1575316Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets
+2026-12-17T15:09:11.1575758Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets/healthy
+2026-12-17T15:09:11.1576246Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets/configs_timeout
+2026-12-17T15:09:11.1576747Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets/group_failure
+2026-12-17T15:09:11.1577277Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets/selection_mismatch
+2026-12-17T15:09:11.1577779Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets/local_node
+2026-12-17T15:09:11.1578271Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets/generic_timeout
+2026-12-17T15:09:11.1578799Z === RUN   TestRunningStageErrorReturnsFixedCodesWithoutSecrets/generic_route_error
+2026-12-17T15:09:11.1579291Z --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets (0.00s)
+2026-12-17T15:09:11.1579813Z     --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets/healthy (0.00s)
+2026-12-17T15:09:11.1580486Z     --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets/configs_timeout (0.00s)
+2026-12-17T15:09:11.1581088Z     --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets/group_failure (0.00s)
+2026-12-17T15:09:11.1581712Z     --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets/selection_mismatch (0.00s)
+2026-12-17T15:09:11.1582311Z     --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets/local_node (0.00s)
+2026-12-17T15:09:11.1582904Z     --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets/generic_timeout (0.00s)
+2026-12-17T15:09:11.1583530Z     --- PASS: TestRunningStageErrorReturnsFixedCodesWithoutSecrets/generic_route_error (0.00s)
+2026-12-17T15:09:11.1583965Z === RUN   TestShareLinkProtocols
+2026-12-17T15:09:11.1584240Z === RUN   TestShareLinkProtocols/trojan
+2026-12-17T15:09:11.1584545Z === RUN   TestShareLinkProtocols/trojan-peer
+2026-12-17T15:09:11.1584849Z === RUN   TestShareLinkProtocols/vless-reality
+2026-12-17T15:09:11.1585146Z === RUN   TestShareLinkProtocols/vless-grpc
+2026-12-17T15:09:11.1585447Z === RUN   TestShareLinkProtocols/vmess-ws-tls
+2026-12-17T15:09:11.1585760Z === RUN   TestShareLinkProtocols/vmess-numeric-port
+2026-12-17T15:09:11.1586063Z === RUN   TestShareLinkProtocols/ss-sip002
+2026-12-17T15:09:11.1586473Z === RUN   TestShareLinkProtocols/ss-2022-plain
+2026-12-17T15:09:11.1586759Z === RUN   TestShareLinkProtocols/ss-legacy
+2026-12-17T15:09:11.1587034Z === RUN   TestShareLinkProtocols/ss-obfs
+2026-12-17T15:09:11.1587404Z === RUN   TestShareLinkProtocols/ss-obfs-shadowrocket-raw-semicolons
+2026-12-17T15:09:11.1587813Z === RUN   TestShareLinkProtocols/ss-obfs-with-other-params
+2026-12-17T15:09:11.1588261Z === RUN   TestShareLinkProtocols/ss-obfs-then-other-params
+2026-12-17T15:09:11.1588594Z === RUN   TestShareLinkProtocols/ss-empty-plugin
+2026-12-17T15:09:11.1588946Z === RUN   TestShareLinkProtocols/ss-no-plugin-other-params
+2026-12-17T15:09:11.1589315Z === RUN   TestShareLinkProtocols/ss-legacy-obfs-raw-semicolons
+2026-12-17T15:09:11.1589646Z === RUN   TestShareLinkProtocols/hysteria2
+2026-12-17T15:09:11.1589932Z === RUN   TestShareLinkProtocols/hy2-alias
+2026-12-17T15:09:11.1590286Z === RUN   TestShareLinkProtocols/tuic
+2026-12-17T15:09:11.1590563Z === RUN   TestShareLinkProtocols/anytls
+2026-12-17T15:09:11.1590850Z === RUN   TestShareLinkProtocols/unnamed
+2026-12-17T15:09:11.1591140Z --- PASS: TestShareLinkProtocols (0.00s)
+2026-12-17T15:09:11.1591470Z     --- PASS: TestShareLinkProtocols/trojan (0.00s)
+2026-12-17T15:09:11.1591842Z     --- PASS: TestShareLinkProtocols/trojan-peer (0.00s)
+2026-12-17T15:09:11.1592210Z     --- PASS: TestShareLinkProtocols/vless-reality (0.00s)
+2026-12-17T15:09:11.1592571Z     --- PASS: TestShareLinkProtocols/vless-grpc (0.00s)
+2026-12-17T15:09:11.1592937Z     --- PASS: TestShareLinkProtocols/vmess-ws-tls (0.00s)
+2026-12-17T15:09:11.1593325Z     --- PASS: TestShareLinkProtocols/vmess-numeric-port (0.00s)
+2026-12-17T15:09:11.1593697Z     --- PASS: TestShareLinkProtocols/ss-sip002 (0.00s)
+2026-12-17T15:09:11.1594061Z     --- PASS: TestShareLinkProtocols/ss-2022-plain (0.00s)
+2026-12-17T15:09:11.1594405Z     --- PASS: TestShareLinkProtocols/ss-legacy (0.00s)
+2026-12-17T15:09:11.1594742Z     --- PASS: TestShareLinkProtocols/ss-obfs (0.00s)
+2026-12-17T15:09:11.1595202Z     --- PASS: TestShareLinkProtocols/ss-obfs-shadowrocket-raw-semicolons (0.00s)
+2026-12-17T15:09:11.1595702Z     --- PASS: TestShareLinkProtocols/ss-obfs-with-other-params (0.00s)
+2026-12-17T15:09:11.1596145Z     --- PASS: TestShareLinkProtocols/ss-obfs-then-other-params (0.00s)
+2026-12-17T15:09:11.1596562Z     --- PASS: TestShareLinkProtocols/ss-empty-plugin (0.00s)
+2026-12-17T15:09:11.1596985Z     --- PASS: TestShareLinkProtocols/ss-no-plugin-other-params (0.00s)
+2026-12-17T15:09:11.1597438Z     --- PASS: TestShareLinkProtocols/ss-legacy-obfs-raw-semicolons (0.00s)
+2026-12-17T15:09:11.1597859Z     --- PASS: TestShareLinkProtocols/hysteria2 (0.00s)
+2026-12-17T15:09:11.1598203Z     --- PASS: TestShareLinkProtocols/hy2-alias (0.00s)
+2026-12-17T15:09:11.1598528Z     --- PASS: TestShareLinkProtocols/tuic (0.00s)
+2026-12-17T15:09:11.1598866Z     --- PASS: TestShareLinkProtocols/anytls (0.00s)
+2026-12-17T15:09:11.1599198Z     --- PASS: TestShareLinkProtocols/unnamed (0.00s)
+2026-12-17T15:09:11.1599517Z === RUN   TestShareLinkRejectsAmbiguousEntries
+2026-12-17T15:09:11.1599859Z === RUN   TestShareLinkRejectsAmbiguousEntries/ssr
+2026-12-17T15:09:11.1600282Z === RUN   TestShareLinkRejectsAmbiguousEntries/socks
+2026-12-17T15:09:11.1600636Z === RUN   TestShareLinkRejectsAmbiguousEntries/vless-xhttp
+2026-12-17T15:09:11.1601000Z === RUN   TestShareLinkRejectsAmbiguousEntries/vless-kcp
+2026-12-17T15:09:11.1601378Z === RUN   TestShareLinkRejectsAmbiguousEntries/vless-encryption
+2026-12-17T15:09:11.1601806Z === RUN   TestShareLinkRejectsAmbiguousEntries/vless-reality-no-key
+2026-12-17T15:09:11.1602233Z === RUN   TestShareLinkRejectsAmbiguousEntries/trojan-http-header
+2026-12-17T15:09:11.1602631Z === RUN   TestShareLinkRejectsAmbiguousEntries/vmess-not-json
+2026-12-17T15:09:11.1602998Z === RUN   TestShareLinkRejectsAmbiguousEntries/vmess-quic
+2026-12-17T15:09:11.1603380Z === RUN   TestShareLinkRejectsAmbiguousEntries/ss-v2ray-plugin
+2026-12-17T15:09:11.1603823Z === RUN   TestShareLinkRejectsAmbiguousEntries/ss-v2ray-plugin-raw-semicolons
+2026-12-17T15:09:11.1604444Z === RUN   TestShareLinkRejectsAmbiguousEntries/ss-obfs-raw-bad-mode
+2026-12-17T15:09:11.1604871Z === RUN   TestShareLinkRejectsAmbiguousEntries/ss-plugin-bad-escape
+2026-12-17T15:09:11.1605265Z === RUN   TestShareLinkRejectsAmbiguousEntries/tuic-v4-token
+2026-12-17T15:09:11.1605637Z === RUN   TestShareLinkRejectsAmbiguousEntries/masque
+2026-12-17T15:09:11.1606237Z === RUN   TestShareLinkRejectsAmbiguousEntries/no-port
+2026-12-17T15:09:11.1606809Z === RUN   TestShareLinkRejectsAmbiguousEntries/bad-port
+2026-12-17T15:09:11.1607502Z === RUN   TestShareLinkRejectsAmbiguousEntries/no-credential
+2026-12-17T15:09:11.1607997Z --- PASS: TestShareLinkRejectsAmbiguousEntries (0.00s)
+2026-12-17T15:09:11.1608625Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/ssr (0.00s)
+2026-12-17T15:09:11.1609179Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/socks (0.00s)
+2026-12-17T15:09:11.1609718Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/vless-xhttp (0.00s)
+2026-12-17T15:09:11.1610465Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/vless-kcp (0.00s)
+2026-12-17T15:09:11.1611084Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/vless-encryption (0.00s)
+2026-12-17T15:09:11.1611775Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/vless-reality-no-key (0.00s)
+2026-12-17T15:09:11.1612447Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/trojan-http-header (0.00s)
+2026-12-17T15:09:11.1613089Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/vmess-not-json (0.00s)
+2026-12-17T15:09:11.1613683Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/vmess-quic (0.00s)
+2026-12-17T15:09:11.1624321Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/ss-v2ray-plugin (0.00s)
+2026-12-17T15:09:11.1625161Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/ss-v2ray-plugin-raw-semicolons (0.00s)
+2026-12-17T15:09:11.1625784Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/ss-obfs-raw-bad-mode (0.00s)
+2026-12-17T15:09:11.1626327Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/ss-plugin-bad-escape (0.00s)
+2026-12-17T15:09:11.1626849Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/tuic-v4-token (0.00s)
+2026-12-17T15:09:11.1627309Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/masque (0.00s)
+2026-12-17T15:09:11.1627739Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/no-port (0.00s)
+2026-12-17T15:09:11.1628192Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/bad-port (0.00s)
+2026-12-17T15:09:11.1628667Z     --- PASS: TestShareLinkRejectsAmbiguousEntries/no-credential (0.00s)
+2026-12-17T15:09:11.1629093Z === RUN   TestShareLinkSubscriptionImportsPlainAndBase64
+2026-12-17T15:09:11.1629510Z === RUN   TestShareLinkSubscriptionImportsPlainAndBase64/base64-raw
+2026-12-17T15:09:11.1629943Z === RUN   TestShareLinkSubscriptionImportsPlainAndBase64/wrapped
+2026-12-17T15:09:11.1630580Z === RUN   TestShareLinkSubscriptionImportsPlainAndBase64/plain
+2026-12-17T15:09:11.1630991Z === RUN   TestShareLinkSubscriptionImportsPlainAndBase64/base64
+2026-12-17T15:09:11.1631417Z --- PASS: TestShareLinkSubscriptionImportsPlainAndBase64 (0.00s)
+2026-12-17T15:09:11.1631918Z     --- PASS: TestShareLinkSubscriptionImportsPlainAndBase64/base64-raw (0.00s)
+2026-12-17T15:09:11.1632439Z     --- PASS: TestShareLinkSubscriptionImportsPlainAndBase64/wrapped (0.00s)
+2026-12-17T15:09:11.1632939Z     --- PASS: TestShareLinkSubscriptionImportsPlainAndBase64/plain (0.00s)
+2026-12-17T15:09:11.1633431Z     --- PASS: TestShareLinkSubscriptionImportsPlainAndBase64/base64 (0.00s)
+2026-12-17T15:09:11.1633802Z === RUN   TestShareLinkSingleNodePaste
+2026-12-17T15:09:11.1634106Z --- PASS: TestShareLinkSingleNodePaste (0.00s)
+2026-12-17T15:09:11.1634414Z === RUN   TestNonLinkContentKeepsYAMLError
+2026-12-17T15:09:11.1634728Z --- PASS: TestNonLinkContentKeepsYAMLError (0.00s)
+2026-12-17T15:09:11.1635109Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms
+2026-12-17T15:09:11.1635567Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/vmess-grpc-gun
+2026-12-17T15:09:11.1636049Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/vmess-grpc-multi
+2026-12-17T15:09:11.1636785Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-multi-port
+2026-12-17T15:09:11.1637291Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-range-only
+2026-12-17T15:09:11.1637799Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-default-port
+2026-12-17T15:09:11.1638453Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-default-port-no-path
+2026-12-17T15:09:11.1639019Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-ipv6-multi-port
+2026-12-17T15:09:11.1639567Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-ipv6-default-port
+2026-12-17T15:09:11.1640220Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/vmess-tcp-http-header
+2026-12-17T15:09:11.1640747Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/vmess-ws-gun-is-header
+2026-12-17T15:09:11.1641256Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-bad-range
+2026-12-17T15:09:11.1641766Z === RUN   TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-no-auth
+2026-12-17T15:09:11.1642229Z --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms (0.00s)
+2026-12-17T15:09:11.1642764Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/vmess-grpc-gun (0.00s)
+2026-12-17T15:09:11.1643333Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/vmess-grpc-multi (0.00s)
+2026-12-17T15:09:11.1643928Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-multi-port (0.00s)
+2026-12-17T15:09:11.1644530Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-range-only (0.00s)
+2026-12-17T15:09:11.1645134Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-default-port (0.00s)
+2026-12-17T15:09:11.1645793Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-default-port-no-path (0.00s)
+2026-12-17T15:09:11.1646489Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-ipv6-multi-port (0.00s)
+2026-12-17T15:09:11.1647143Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-ipv6-default-port (0.00s)
+2026-12-17T15:09:11.1647771Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/vmess-tcp-http-header (0.00s)
+2026-12-17T15:09:11.1648392Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/vmess-ws-gun-is-header (0.00s)
+2026-12-17T15:09:11.1648992Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-bad-range (0.00s)
+2026-12-17T15:09:11.1649580Z     --- PASS: TestShareLinkAcceptsCommonTransportAndPortForms/hysteria2-no-auth (0.00s)
+2026-12-17T15:09:11.1650111Z === RUN   TestShareLinkHysteria2MultiPortSurvivesImport
+2026-12-17T15:09:11.1650520Z --- PASS: TestShareLinkHysteria2MultiPortSurvivesImport (0.00s)
+2026-12-17T15:09:11.1650875Z === RUN   TestShareLinkShadowrocketForms
+2026-12-17T15:09:11.1651202Z === RUN   TestShareLinkShadowrocketForms/vless-grpc-tls
+2026-12-17T15:09:11.1651592Z === RUN   TestShareLinkShadowrocketForms/vless-ws-url-safe-unpadded
+2026-12-17T15:09:11.1652041Z === RUN   TestShareLinkShadowrocketForms/vless-fragment-name-plain-tcp
+2026-12-17T15:09:11.1652424Z === RUN   TestShareLinkShadowrocketForms/vmess-http
+2026-12-17T15:09:11.1652785Z === RUN   TestShareLinkShadowrocketForms/vmess-http-host-path
+2026-12-17T15:09:11.1653149Z === RUN   TestShareLinkShadowrocketForms/vmess-ws-tls
+2026-12-17T15:09:11.1653529Z === RUN   TestShareLinkShadowrocketForms/vless-reality-issue-1273
+2026-12-17T15:09:11.1653925Z === RUN   TestShareLinkShadowrocketForms/vless-reality-vision
+2026-12-17T15:09:11.1654309Z === RUN   TestShareLinkShadowrocketForms/vless-fragment-only
+2026-12-17T15:09:11.1654678Z === RUN   TestShareLinkShadowrocketForms/vmess-no-query-ipv6
+2026-12-17T15:09:11.1655042Z === RUN   TestShareLinkShadowrocketForms/vless-unknown-param
+2026-12-17T15:09:11.1655406Z === RUN   TestShareLinkShadowrocketForms/vless-xtls-direct
+2026-12-17T15:09:11.1655770Z === RUN   TestShareLinkShadowrocketForms/vless-xtls-true
+2026-12-17T15:09:11.1656265Z === RUN   TestShareLinkShadowrocketForms/vless-xtls-without-tls
+2026-12-17T15:09:11.1656671Z === RUN   TestShareLinkShadowrocketForms/vless-reality-without-tls
+2026-12-17T15:09:11.1657086Z === RUN   TestShareLinkShadowrocketForms/vless-reality-without-key
+2026-12-17T15:09:11.1657464Z === RUN   TestShareLinkShadowrocketForms/vmess-xtls-vision
+2026-12-17T15:09:11.1657809Z === RUN   TestShareLinkShadowrocketForms/vmess-reality
+2026-12-17T15:09:11.1658279Z === RUN   TestShareLinkShadowrocketForms/vless-duplicate-param
+2026-12-17T15:09:11.1658648Z === RUN   TestShareLinkShadowrocketForms/vless-bad-bool
+2026-12-17T15:09:11.1658994Z === RUN   TestShareLinkShadowrocketForms/vless-http-obfs
+2026-12-17T15:09:11.1659339Z === RUN   TestShareLinkShadowrocketForms/vless-cipher
+2026-12-17T15:09:11.1659676Z === RUN   TestShareLinkShadowrocketForms/vless-no-port
+2026-12-17T15:09:11.1660098Z === RUN   TestShareLinkShadowrocketForms/vless-no-method
+2026-12-17T15:09:11.1660458Z === RUN   TestShareLinkShadowrocketForms/vless-not-base64
+2026-12-17T15:09:11.1660802Z === RUN   TestShareLinkShadowrocketForms/vmess-mux
+2026-12-17T15:09:11.1661149Z === RUN   TestShareLinkShadowrocketForms/vmess-unknown-param
+2026-12-17T15:09:11.1661499Z === RUN   TestShareLinkShadowrocketForms/vmess-cipher
+2026-12-17T15:09:11.1661816Z === RUN   TestShareLinkShadowrocketForms/vmess-kcp
+2026-12-17T15:09:11.1662147Z === RUN   TestShareLinkShadowrocketForms/vmess-bad-port
+2026-12-17T15:09:11.1662507Z === RUN   TestShareLinkShadowrocketForms/vmess-bad-alterid
+2026-12-17T15:09:11.1662860Z === RUN   TestShareLinkShadowrocketForms/vmess-empty-uuid
+2026-12-17T15:09:11.1663215Z === RUN   TestShareLinkShadowrocketForms/vmess-neither-form
+2026-12-17T15:09:11.1663570Z --- PASS: TestShareLinkShadowrocketForms (0.00s)
+2026-12-17T15:09:11.1663965Z     --- PASS: TestShareLinkShadowrocketForms/vless-grpc-tls (0.00s)
+2026-12-17T15:09:11.1664447Z     --- PASS: TestShareLinkShadowrocketForms/vless-ws-url-safe-unpadded (0.00s)
+2026-12-17T15:09:11.1664976Z     --- PASS: TestShareLinkShadowrocketForms/vless-fragment-name-plain-tcp (0.00s)
+2026-12-17T15:09:11.1665442Z     --- PASS: TestShareLinkShadowrocketForms/vmess-http (0.00s)
+2026-12-17T15:09:11.1665882Z     --- PASS: TestShareLinkShadowrocketForms/vmess-http-host-path (0.00s)
+2026-12-17T15:09:11.1666332Z     --- PASS: TestShareLinkShadowrocketForms/vmess-ws-tls (0.00s)
+2026-12-17T15:09:11.1666801Z     --- PASS: TestShareLinkShadowrocketForms/vless-reality-issue-1273 (0.00s)
+2026-12-17T15:09:11.1667281Z     --- PASS: TestShareLinkShadowrocketForms/vless-reality-vision (0.00s)
+2026-12-17T15:09:11.1667751Z     --- PASS: TestShareLinkShadowrocketForms/vless-fragment-only (0.00s)
+2026-12-17T15:09:11.1668209Z     --- PASS: TestShareLinkShadowrocketForms/vmess-no-query-ipv6 (0.00s)
+2026-12-17T15:09:11.1668656Z     --- PASS: TestShareLinkShadowrocketForms/vless-unknown-param (0.00s)
+2026-12-17T15:09:11.1669115Z     --- PASS: TestShareLinkShadowrocketForms/vless-xtls-direct (0.00s)
+2026-12-17T15:09:11.1669553Z     --- PASS: TestShareLinkShadowrocketForms/vless-xtls-true (0.00s)
+2026-12-17T15:09:11.1670105Z     --- PASS: TestShareLinkShadowrocketForms/vless-xtls-without-tls (0.00s)
+2026-12-17T15:09:11.1670612Z     --- PASS: TestShareLinkShadowrocketForms/vless-reality-without-tls (0.00s)
+2026-12-17T15:09:11.1671106Z     --- PASS: TestShareLinkShadowrocketForms/vless-reality-without-key (0.00s)
+2026-12-17T15:09:11.1671575Z     --- PASS: TestShareLinkShadowrocketForms/vmess-xtls-vision (0.00s)
+2026-12-17T15:09:11.1672009Z     --- PASS: TestShareLinkShadowrocketForms/vmess-reality (0.00s)
+2026-12-17T15:09:11.1672461Z     --- PASS: TestShareLinkShadowrocketForms/vless-duplicate-param (0.00s)
+2026-12-17T15:09:11.1672914Z     --- PASS: TestShareLinkShadowrocketForms/vless-bad-bool (0.00s)
+2026-12-17T15:09:11.1673344Z     --- PASS: TestShareLinkShadowrocketForms/vless-http-obfs (0.00s)
+2026-12-17T15:09:11.1673761Z     --- PASS: TestShareLinkShadowrocketForms/vless-cipher (0.00s)
+2026-12-17T15:09:11.1674180Z     --- PASS: TestShareLinkShadowrocketForms/vless-no-port (0.00s)
+2026-12-17T15:09:11.1674734Z     --- PASS: TestShareLinkShadowrocketForms/vless-no-method (0.00s)
+2026-12-17T15:09:11.1675166Z     --- PASS: TestShareLinkShadowrocketForms/vless-not-base64 (0.00s)
+2026-12-17T15:09:11.1675588Z     --- PASS: TestShareLinkShadowrocketForms/vmess-mux (0.00s)
+2026-12-17T15:09:11.1676021Z     --- PASS: TestShareLinkShadowrocketForms/vmess-unknown-param (0.00s)
+2026-12-17T15:09:11.1676545Z     --- PASS: TestShareLinkShadowrocketForms/vmess-cipher (0.00s)
+2026-12-17T15:09:11.1676954Z     --- PASS: TestShareLinkShadowrocketForms/vmess-kcp (0.00s)
+2026-12-17T15:09:11.1677362Z     --- PASS: TestShareLinkShadowrocketForms/vmess-bad-port (0.00s)
+2026-12-17T15:09:11.1677793Z     --- PASS: TestShareLinkShadowrocketForms/vmess-bad-alterid (0.00s)
+2026-12-17T15:09:11.1678239Z     --- PASS: TestShareLinkShadowrocketForms/vmess-empty-uuid (0.00s)
+2026-12-17T15:09:11.1678679Z     --- PASS: TestShareLinkShadowrocketForms/vmess-neither-form (0.00s)
+2026-12-17T15:09:11.1679041Z === RUN   TestShareLinkShadowrocketImport
+2026-12-17T15:09:11.1679365Z --- PASS: TestShareLinkShadowrocketImport (0.00s)
+2026-12-17T15:09:11.1679673Z === RUN   TestCoreSourceNodeDNSIsolation
+2026-12-17T15:09:11.1679977Z --- PASS: TestCoreSourceNodeDNSIsolation (0.07s)
+2026-12-17T15:09:11.1680415Z === RUN   TestSubscriptionNodeDNSPersistsAndRefreshes
+2026-12-17T15:09:11.1680808Z --- PASS: TestSubscriptionNodeDNSPersistsAndRefreshes (0.01s)
+2026-12-17T15:09:11.1681205Z === RUN   TestSubscriptionNodeDNSIsScopedToExactNodeDomains
+2026-12-17T15:09:11.1681638Z --- PASS: TestSubscriptionNodeDNSIsScopedToExactNodeDomains (0.00s)
+2026-12-17T15:09:11.1682063Z === RUN   TestSubscriptionNodeDNSRejectsCrossSourceConflicts
+2026-12-17T15:09:11.1682476Z === RUN   TestSubscriptionNodeDNSRejectsCrossSourceConflicts/false/
+2026-12-17T15:09:11.1683062Z === RUN   TestSubscriptionNodeDNSRejectsCrossSourceConflicts/false/https://other.example.test/dns-query
+2026-12-17T15:09:11.1683611Z === RUN   TestSubscriptionNodeDNSRejectsCrossSourceConflicts/true/
+2026-12-17T15:09:11.1684184Z === RUN   TestSubscriptionNodeDNSRejectsCrossSourceConflicts/true/https://other.example.test/dns-query
+2026-12-17T15:09:11.1684755Z --- PASS: TestSubscriptionNodeDNSRejectsCrossSourceConflicts (0.00s)
+2026-12-17T15:09:11.1685259Z     --- PASS: TestSubscriptionNodeDNSRejectsCrossSourceConflicts/false/ (0.00s)
+2026-12-17T15:09:11.1685939Z     --- PASS: TestSubscriptionNodeDNSRejectsCrossSourceConflicts/false/https://other.example.test/dns-query (0.00s)
+2026-12-17T15:09:11.1686584Z     --- PASS: TestSubscriptionNodeDNSRejectsCrossSourceConflicts/true/ (0.00s)
+2026-12-17T15:09:11.1687246Z     --- PASS: TestSubscriptionNodeDNSRejectsCrossSourceConflicts/true/https://other.example.test/dns-query (0.00s)
+2026-12-17T15:09:11.1687800Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints
+2026-12-17T15:09:11.1688365Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/udp://127.0.0.1:7874
+2026-12-17T15:09:11.1688971Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/119.29.29.29
+2026-12-17T15:09:11.1689546Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/223.5.5.5:53
+2026-12-17T15:09:11.1690190Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/223.5.5.5#DIRECT
+2026-12-17T15:09:11.1690757Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/system
+2026-12-17T15:09:11.1691353Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/tls://resolver.example
+2026-12-17T15:09:11.1692046Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/tls://223.5.5.5#skip-cert-verify=true
+2026-12-17T15:09:11.1692713Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/quic://dns.example
+2026-12-17T15:09:11.1693291Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/dhcp://en0
+2026-12-17T15:09:11.1693936Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/http://resolver.example/dns-query
+2026-12-17T15:09:11.1694775Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://localhost/dns-query
+2026-12-17T15:09:11.1695437Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://127.0.0.1/dns-query
+2026-12-17T15:09:11.1696657Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/***resolver.example/dns-query
+2026-12-17T15:09:11.1697436Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://223.5.5.5/dns-query#skip-cert-verify=true
+2026-12-17T15:09:11.1698195Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://doh.pub/dns-query#h3=true
+2026-12-17T15:09:11.1698972Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://resolver.example/dns-query#private-route
+2026-12-17T15:09:11.1699758Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://resolver.example:65536/dns-query
+2026-12-17T15:09:11.1700606Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://resolver.example:0/dns-query
+2026-12-17T15:09:11.1701337Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/http://resolver.example/dns-query
+2026-12-17T15:09:11.1702030Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://localhost/dns-query
+2026-12-17T15:09:11.1702718Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://127.0.0.1/dns-query
+2026-12-17T15:09:11.1703531Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/***resolver.example/dns-query
+2026-12-17T15:09:11.1704302Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://resolver.example/dns-query#private-route
+2026-12-17T15:09:11.1705090Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://resolver.example:65536/dns-query
+2026-12-17T15:09:11.1705847Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://resolver.example:0/dns-query
+2026-12-17T15:09:11.1706460Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/+.example.test
+2026-12-17T15:09:11.1706952Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/*.example.test
+2026-12-17T15:09:11.1707431Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/geosite:cn
+2026-12-17T15:09:11.1707954Z === RUN   TestSubscriptionNodeDNSValidatesUntrustedEndpoints/example.test,other.test
+2026-12-17T15:09:11.1708527Z --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints (0.01s)
+2026-12-17T15:09:11.1709202Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/udp://127.0.0.1:7874 (0.00s)
+2026-12-17T15:09:11.1709929Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/119.29.29.29 (0.00s)
+2026-12-17T15:09:11.1710686Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/223.5.5.5:53 (0.00s)
+2026-12-17T15:09:11.1711373Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/223.5.5.5#DIRECT (0.00s)
+2026-12-17T15:09:11.1712028Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/system (0.00s)
+2026-12-17T15:09:11.1712721Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/tls://resolver.example (0.00s)
+2026-12-17T15:09:11.1713525Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/tls://223.5.5.5#skip-cert-verify=true (0.00s)
+2026-12-17T15:09:11.1714283Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/quic://dns.example (0.00s)
+2026-12-17T15:09:11.1714963Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/dhcp://en0 (0.00s)
+2026-12-17T15:09:11.1715714Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/http://resolver.example/dns-query (0.00s)
+2026-12-17T15:09:11.1716506Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://localhost/dns-query (0.00s)
+2026-12-17T15:09:11.1717403Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://127.0.0.1/dns-query (0.00s)
+2026-12-17T15:09:11.1718356Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/***resolver.example/dns-query (0.00s)
+2026-12-17T15:09:11.1719326Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://223.5.5.5/dns-query#skip-cert-verify=true (0.00s)
+2026-12-17T15:09:11.1720271Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://doh.pub/dns-query#h3=true (0.00s)
+2026-12-17T15:09:11.1721158Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://resolver.example/dns-query#private-route (0.00s)
+2026-12-17T15:09:11.1722043Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://resolver.example:65536/dns-query (0.00s)
+2026-12-17T15:09:11.1722906Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/ignore-import/https://resolver.example:0/dns-query (0.00s)
+2026-12-17T15:09:11.1723737Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/http://resolver.example/dns-query (0.00s)
+2026-12-17T15:09:11.1724539Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://localhost/dns-query (0.00s)
+2026-12-17T15:09:11.1725317Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://127.0.0.1/dns-query (0.00s)
+2026-12-17T15:09:11.1726227Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/***resolver.example/dns-query (0.00s)
+2026-12-17T15:09:11.1727097Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://resolver.example/dns-query#private-route (0.00s)
+2026-12-17T15:09:11.1727986Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://resolver.example:65536/dns-query (0.00s)
+2026-12-17T15:09:11.1728854Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/reject-runtime/https://resolver.example:0/dns-query (0.00s)
+2026-12-17T15:09:11.1729546Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/+.example.test (0.00s)
+2026-12-17T15:09:11.1730217Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/*.example.test (0.00s)
+2026-12-17T15:09:11.1730800Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/geosite:cn (0.00s)
+2026-12-17T15:09:11.1731264Z managedproxy: tests failed against the bundled core
+2026-12-17T15:09:11.1731686Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/e
+2026-12-17T15:09:11.1743350Z ##[error]Process completed with exit code 1.
+2026-12-17T15:09:11.1857144Z Post job cleanup.
+2026-12-17T15:09:11.2587908Z [command]/usr/bin/git version
+2026-12-17T15:09:11.2654785Z git version 2.56.1
+2026-12-17T15:09:11.2685752Z Temporarily overriding HOME='<home>/work/_temp/31f1d7fc-f752-48e2-9da6-197db134f912' before making global git config changes
+2026-12-17T15:09:11.2687090Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T15:09:11.2690708Z [command]/usr/bin/git config --global --add safe.directory <home>/work/claude-haven/claude-haven
+2026-12-17T15:09:11.2725329Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T15:09:11.2757031Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T15:09:11.2990267Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T15:09:11.3020460Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T15:09:11.3280873Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T15:09:11.3323856Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T15:09:11.3688263Z Cleaning up orphan processes
+2026-12-17T15:09:11.4010535Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+

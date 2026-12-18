@@ -1,0 +1,37 @@
+diff --git a/internal/workbench/shared_clipboard.go b/internal/workbench/shared_clipboard.go
+index 5c69ea5..776f555 100644
+--- a/internal/workbench/shared_clipboard.go
++++ b/internal/workbench/shared_clipboard.go
+@@ -317,6 +317,7 @@ func (s *Server) acquireClipboardSlot(parent context.Context, desktopID string)
+ 					s.clipboardCancel = nil
+ 					s.clipboardDone = nil
+ 					s.clipboardDesktop = ""
++					s.clipboardGuestSession = ""
+ 					s.clipboardSelections.setRelease(nil)
+ 				}
+ 				s.mu.Unlock()
+@@ -492,6 +493,10 @@ func (s *Server) sharedDesktopClipboard(w http.ResponseWriter, r *http.Request,
+ }
+ 
+ func (s *Server) clipboardArchive(w http.ResponseWriter, r *http.Request) {
++	if cage.IsAccountEnvironment(s.profile) {
++		http.Error(w, "独立账号环境不自动同步系统剪贴板", http.StatusForbidden)
++		return
++	}
+ 	if r.Method == http.MethodDelete {
+ 		s.releaseClipboardFiles(r.PathValue("id"))
+ 		jsonReply(w, map[string]bool{"ok": true})
+@@ -548,8 +553,13 @@ func (s *Server) clipboardArchive(w http.ResponseWriter, r *http.Request) {
+ 		w.Header().Set("X-Cage-Metadata-Warning", "metadata-may-remain")
+ 	}
+ 	s.mu.Lock()
++	active := s.clipboardCancel != nil
+ 	session, desktopID := s.clipboardGuestSession, s.clipboardDesktop
+ 	s.mu.Unlock()
++	if !active || session == "" {
++		http.Error(w, "共享剪贴板未连接，请重新打开工作台后重试", http.StatusConflict)
++		return
++	}
+ 	cmd, source, err := s.clipboardCommand(ctx, "import", clipboardFileSelection{Session: session, DesktopID: desktopID})
+ 	if err != nil {
+ 		http.Error(w, "传递剪贴板文件失败", 502)

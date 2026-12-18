@@ -1,0 +1,1725 @@
+diff --git a/internal/cage/browser-agent.mjs b/internal/cage/browser-agent.mjs
+index 5591326..90174cc 100644
+--- a/internal/cage/browser-agent.mjs
++++ b/internal/cage/browser-agent.mjs
+@@ -10,6 +10,7 @@ import { saveHomepage } from "./browser-homepage.mjs";
+ import { BrowserVault } from "./browser-vault.mjs";
+ import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+ import { ProfileBrowser } from "./browser-profiles.mjs";
++import { OpeningGate } from "./browser-opening-gate.mjs";
+ import { PrivateBrowser } from "./browser-private.mjs";
+ import { OwnershipRegistry } from "./browser-ownership.mjs";
+ import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
+@@ -115,7 +116,21 @@ let navigation = { id: "", back: false, forward: false }, navigationSequence = 0
+ // Context IDs and unique blank-page URLs are registered before target creation.
+ const auditExclusions = new Set();
+ const auditCreations = new Set(), deferredTargetInfo = new Map();
+-let openingTargets = 0;
++const openingGate = new OpeningGate();
++// Drain tabs deferred during opens: attach (applying profile region)
++// and re-sync visibility once the last open finishes (wave29).
++function endOpening() {
++  for (const id of openingGate.end()) {
++    if (targets.has(id) && !sessions.has(id)) {
++      // One retry: a transient attach failure otherwise left the tab
++      // on host region forever with no error anywhere (wave31).
++      void session(id).catch(() => session(id)).catch((error) => {
++        console.error(`Opening-gate drain attach failed for ${id}: ${error?.message || error}`);
++      });
++    }
++  }
++  if (!openingGate.active) void visibility.sync().catch(() => {});
++}
+ const ownership = new OwnershipRegistry();
+ const loginBrowser = new LoginBrowser(cdp, new AccountLoginCookies("<home>/LoginProfiles"), { ownership });
+ const profileBrowser = new ProfileBrowser(cdp, new AccountLoginCookies("<home>/BrowserProfiles"), { downloadBase: downloadPath, ownership });
+@@ -160,6 +175,7 @@ function forgetTarget(targetId, { notify = true } = {}) {
+   rememberAgentDestroyed(targetId);
+   auditExclusions.delete(targetId);
+   deferredTargetInfo.delete(targetId);
++  openingGate.forget(targetId);
+   inspectors.delete(targetId);
+   closingTargets.get(targetId)?.();
+   if (notify) {
+@@ -335,13 +351,14 @@ function updateTargetInfo(t) {
+   if (!classified) { if (targets.has(t.targetId)) forgetTarget(t.targetId, { notify: false }); return; }
+   targets.set(t.targetId, classified);
+   if (isNativeNewTab(t.url)) void restoreHomepage(t.targetId).catch(error => console.error("Could not open homepage:", error.message));
+-  if (fresh && !openingTargets) void session(t.targetId).catch(() => {});
++  if (fresh && !openingGate.active) void session(t.targetId).catch(() => {});
++  else if (fresh) openingGate.defer(t.targetId);
+   if (t.targetId === activeId) rememberSelection();
+   broadcastState();
+   if (!activeId) activeId = t.targetId;
+   if (ready && fresh && t.openerId)
+     void activate(t.targetId, true).catch(() => {});
+-  else if (ready && fresh && !openingTargets)
++  else if (ready && fresh && !openingGate.active)
+     void visibility.sync().catch(() => {});
+ }
+ 
+@@ -681,7 +698,7 @@ function checkedURL(value) {
+ }
+ async function newTab(url = homeURL, incognito = false) {
+   const address = checkedURL(url);
+-  openingTargets++;
++  openingGate.begin();
+   try {
+     if (incognito) {
+       const result = await privateBrowser.open("about:blank", async tab => {
+@@ -704,7 +721,7 @@ async function newTab(url = homeURL, incognito = false) {
+     await cdp("Page.navigate", { url: address }, await session(targetId), 12000);
+     return { id: targetId };
+   } finally {
+-    openingTargets--;
++    endOpening();
+   }
+ }
+ async function browserSettings(section = "general") {
+@@ -1009,9 +1026,15 @@ function internalCoalesce(key, fn) {
+   internalChains.set(key, entry);
+   return entry.promise;
+ }
+-function mutate(fn, maxWaitMs = 0, { dead, lane = "global" } = {}) {
++function mutate(fn, maxWaitMs = 0, { dead, lane = "global", exemptCap = false } = {}) {
+   const laneState = mutationLanes.get(lane) || { tail: Promise.resolve(), pending: 0 };
+-  if (mutationsPending >= 64 || laneState.pending >= 16) {
++  // Cleanup ops (profile-close/login-finish) are exempt from the cap,
++  // same reason they are exempt from stale expiry: dropping them
++  // leaves live windows/contexts behind, and internal one-shot
++  // callers (compensating close, login finish) never retry. They
++  // still count toward pending so other ops see the load, and host
++  // lane + idempotence bound their number (wave31).
++  if (!exemptCap && (mutationsPending >= 64 || laneState.pending >= 16)) {
+     const error = new Error("浏览器操作进行中，请稍后重试");
+     error.code = "browser_busy";
+     return Promise.reject(error);
+@@ -1192,7 +1215,7 @@ const server = http.createServer(async (req, res) => {
+       // sample out and looks like a timezone failure.
+       if (input.network !== true) {
+         const stillOpening = await waitUntilTabOpenSettles(
+-          () => openingTargets > 0,
++          () => openingGate.active,
+           (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+         );
+         if (stillOpening) {
+@@ -1235,7 +1258,7 @@ const server = http.createServer(async (req, res) => {
+         if (shuttingDown) throw new Error("浏览器正在退出");
+         const external = req.url === "/new" && !isClaudeSignIn(input.url);
+         const privateLogin = !external && !existsSync("/etc/workbench/login-browser-mode");
+-        openingTargets++;
++        openingGate.begin();
+         try {
+           return await loginBrowser.open(input.login || randomUUID(), input.url, async tab => {
+             targets.set(tab.targetId, loginBrowser.tab(tab));
+@@ -1243,7 +1266,7 @@ const server = http.createServer(async (req, res) => {
+             return session(tab.targetId);
+           }, { private: privateLogin, route: input.route, account: input.account, external });
+         } finally {
+-          openingTargets--;
++          endOpening();
+         }
+       }
+       if (req.url === "/login-finish") {
+@@ -1251,8 +1274,8 @@ const server = http.createServer(async (req, res) => {
+         return { ok: true };
+       }
+       if (req.url === "/profile-open") {
+-        if (Date.now() - reqStartedAt > 20000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+-        openingTargets++;
++        if (Date.now() - reqStartedAt > 24000) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
++        openingGate.begin();
+         try {
+           const opened = await profileBrowser.open(input, async (tab) => {
+             if (!tab.reuse) {
+@@ -1262,11 +1285,11 @@ const server = http.createServer(async (req, res) => {
+               await activate(tab.targetId, true);
+             }
+             return session(tab.targetId);
+-          }, { stale: () => res.destroyed || Date.now() - reqStartedAt > 20000 });
++          }, { stale: () => res.destroyed || Date.now() - reqStartedAt > 24000 });
+           broadcastState(true);
+           return opened;
+         } finally {
+-          openingTargets--;
++          endOpening();
+         }
+       }
+       if (req.url === "/profile-close") {
+@@ -1467,7 +1490,7 @@ const server = http.createServer(async (req, res) => {
+           throw new Error("Unknown browser action");
+       }
+       return { ok: true };
+-    }, lightOps.includes(req.url) ? 4000 : 0, { dead: ["/profile-close", "/login-finish"].includes(req.url) ? undefined : () => res.destroyed, lane: profileLane }); // cleanup ops are idempotent and lane-ordered; dropping them when the host timed out leaves live windows/contexts behind // req.destroyed is true once body read; res.destroyed = client gone
++    }, lightOps.includes(req.url) ? 4000 : 0, { dead: ["/profile-close", "/login-finish"].includes(req.url) ? undefined : () => res.destroyed, lane: profileLane, exemptCap: ["/profile-close", "/login-finish"].includes(req.url) }); // cleanup ops are idempotent and lane-ordered; dropping them when the host timed out leaves live windows/contexts behind // req.destroyed is true once body read; res.destroyed = client gone
+     res.end(JSON.stringify(result));
+   } catch (error) {
+     if (error.code === "ENOSPC" || error.code === "EDQUOT") {
+diff --git a/internal/cage/browser-cookies.mjs b/internal/cage/browser-cookies.mjs
+index 7c12fca..14a06c1 100644
+--- a/internal/cage/browser-cookies.mjs
++++ b/internal/cage/browser-cookies.mjs
+@@ -1,4 +1,6 @@
++import net from "node:net";
+ import { join } from "node:path";
++import { chmod, readdir } from "node:fs/promises";
+ import { link, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
+ import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
+ 
+@@ -65,8 +67,124 @@ function siteCookie(input, url) {
+   };
+ }
+ 
++// Partitioned (CHIPS) cookies whose partition key is opaque cannot be
++// re-created through Storage.setCookies, so they are dropped on save and
++// counted; embedded third-party login state therefore does not survive a
++// profile restart. The count is surfaced in list()/open() results instead
++// of being silently discarded.
++// Underscore hostnames (intranet) are accepted by Chromium, so their
++// host-only and Domain cookies carry "_" labels; IPv6 literal sites report
++// host-only cookies with a bracketed domain ("[::1]"). Both are legitimate
++// getCookies output and must not fail the whole jar save (wave27).
++const cookieDomainPattern = /^\.?[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
++function validCookieDomain(domain) {
++  if (cookieDomainPattern.test(domain)) return true;
++  // Zone ids ([fe80::1%25eth0]) pass net.isIP but cannot be recreated
++  // through Storage.setCookies; reject instead of poisoning the jar.
++  return domain.startsWith("[") && domain.endsWith("]") && !domain.includes("%") && net.isIP(domain.slice(1, -1)) === 6;
++}
++// Name/value rules mirror the cookie manager (browser-cookies.mjs):
++// internal spaces and ":" in names are manager-legal and Chromium
++// reports them back; rejecting them froze the whole jar (wave29).
++const cookieControlPattern = /[\u0000-\u001f\u007f;]/;
++// topLevelSite is a serialized site (scheme://host[:port]), never a
++// full URL with credentials/path/query.
++function validPartitionSite(raw) {
++  if (typeof raw !== "string" || !raw || raw.length > 2048) return false;
++  try {
++    const parsed = new URL(raw);
++    // Canonical serialized site only: raw must equal protocol//host
++    // exactly. "https://@example.com", trailing "/#", default port,
++    // uppercase/punycode-unencoded hosts all parse fine but are not
++    // what Chromium emits, and storing them verbatim poisons the jar
++    // for the next whole-batch setCookies (wave31).
++    if (!((parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname &&
++      raw === `${parsed.protocol}//${parsed.host}`)) return false;
++    // Round-trip alone accepts "*.example.com", "..", "-" and port 0,
++    // none of which Chromium emits as a site (wave32).
++    if (parsed.port === "0") return false;
++    return parsed.hostname.startsWith("[")
++      ? validCookieDomain(parsed.hostname)
++      : !parsed.hostname.startsWith(".") && cookieDomainPattern.test(parsed.hostname);
++  } catch { return false; }
++}
++export function serializeCookies(cookies) {
++  // Opaque partitioned cookies are dropped unvalidated: they are never
++  // persisted, so a malformed one must not freeze the whole jar (wave32).
++  const droppedPartitioned = cookies.filter((cookie) => cookie?.partitionKeyOpaque).length;
++  cookies = cookies.filter((cookie) => !cookie?.partitionKeyOpaque);
++  for (const cookie of cookies) {
++    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
++        typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
++        !validCookieDomain(cookie.domain)) {
++      throw new Error("Storage.getCookies response malformed");
++    }
++    // Optional fields are validated too: a malformed expires/path/sameSite
++    // written verbatim poisons the jar, and the next open's whole-batch
++    // Storage.setCookies is rejected, bricking the profile until rotate
++    // wipes the identity. Reject the save instead, keeping the last good
++    // jar (same fail-closed rule as the domain check above).
++    const bad =
++      cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
++      cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
++      (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
++      (cookie.sameSite === "None" && cookie.secure !== true) ||
++      // Prefix rules are case-insensitive in Chromium and cover
++      // __Secure-/__Http- too; exact-case __Host- only let poisoned
++      // jars through to brick the next open (wave29).
++      ((/^__secure-/i.test(cookie.name) || /^__http-/i.test(cookie.name)) && cookie.secure !== true) ||
++      (/^__host-/i.test(cookie.name) && (cookie.secure !== true || cookie.path !== "/" || cookie.domain.startsWith("."))) ||
++      ((/^__http-/i.test(cookie.name) || /^__host-http-/i.test(cookie.name)) && cookie.httpOnly !== true) ||
++      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
++      ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
++        (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
++      ) ||
++      (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) ||
++      (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) ||
++      (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
++      (cookie.sourcePort !== undefined &&
++        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
++      // Partitioned (CHIPS) cookies must be Secure and carry a real
++      // site; an array/empty-site partitionKey passed the old check,
++      // lost topLevelSite in JSON, and poisoned the jar so the next
++      // open's whole-batch setCookies was rejected (wave30).
++      (!cookie.partitionKeyOpaque && cookie.partitionKey !== undefined &&
++        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
++          cookie.secure !== true ||
++          !validPartitionSite(cookie.partitionKey.topLevelSite) ||
++          (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
++            typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
++    if (bad) throw new Error("Storage.getCookies response malformed");
++  }
++  const serialized = cookies.map((cookie) => {
++      // Whitelist CookieParam fields: unknown fields from a future or
++      // malformed reply are stripped, never persisted verbatim.
++      const params = { name: cookie.name, value: cookie.value };
++      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort"]) {
++        if (cookie[field] !== undefined) params[field] = cookie[field];
++      }
++      if (cookie.partitionKey !== undefined) {
++        // Rebuild, never copy whole: nested unknown fields must not
++        // reach disk verbatim (wave30).
++        params.partitionKey = { topLevelSite: cookie.partitionKey.topLevelSite };
++        if (cookie.partitionKey.hasCrossSiteAncestor !== undefined) {
++          params.partitionKey.hasCrossSiteAncestor = cookie.partitionKey.hasCrossSiteAncestor;
++        }
++      }
++      if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
++      if (cookie.domain.startsWith(".")) {
++        params.domain = cookie.domain;
++      } else {
++        params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
++      }
++      return params;
++    });
++  return { cookies: serialized, droppedPartitioned };
++}
++
+ export async function browserCookies(cdp, session, tab, input) {
+   if (!tab || tab.login) throw new Error("当前标签不可管理 Cookie");
++  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Cookie 操作无效");
+   // The host always forwards "url"; an empty value means the caller named no page.
+   if (input.url !== undefined && input.url !== "" && input.url !== tab.url) throw new Error("网页已切换，请重新打开 Cookie 管理");
+   const { mode = "list", scope = "site", query = "", page = 0 } = input;
+@@ -95,6 +213,9 @@ export async function browserCookies(cdp, session, tab, input) {
+   const context = tab.browserContextId ? { browserContextId: tab.browserContextId } : {};
+   const read = async () => {
+     const { cookies } = await cdp("Storage.getCookies", context);
++    if (!Array.isArray(cookies) || cookies.some(cookie => !cookie || typeof cookie !== "object" ||
++        typeof cookie.name !== "string" || typeof cookie.domain !== "string" || typeof cookie.path !== "string"))
++      throw new Error("Storage.getCookies response malformed");
+     return cookies.filter(cookie => !hostname || forHost(cookie, hostname));
+   };
+   let cookies = await read();
+@@ -125,7 +246,7 @@ export async function browserCookies(cdp, session, tab, input) {
+     cookies = await read();
+   } else if (mode === "set") {
+     const param = siteCookie(input.cookie, site);
+-    const all = async () => (await cdp("Storage.getCookies", context)).cookies;
++    const all = async () => { const r = await cdp("Storage.getCookies", context); if (!Array.isArray(r?.cookies)) throw new Error("Storage.getCookies response malformed"); return r.cookies; };
+     const before = await all();
+     const original = input.cookieKey ? before.find(cookie => key(cookie) === input.cookieKey) : undefined;
+     if (input.cookieKey && (!original || !forHost(original, site.hostname))) throw new Error("Cookie 已变化，请刷新列表");
+@@ -163,7 +284,8 @@ export async function browserCookies(cdp, session, tab, input) {
+     if (scope === "all") await cdp("Storage.clearCookies", context);
+     else {
+       if (cookies.some(cookie => cookie.partitionKeyOpaque)) throw new Error("此网站含不可单独定位的分区 Cookie，请使用清空所有网站 Cookie");
+-      for (const cookie of cookies) await remove(cookie);
++      try { for (const cookie of cookies) await remove(cookie); }
++      catch (error) { throw new Error("清空未完成，部分 Cookie 可能已删除；请刷新列表。", { cause: error }); }
+     }
+     cookies = await read();
+   }
+@@ -190,22 +312,43 @@ export class AccountLoginCookies {
+   async file(account) {
+     if (!/^[a-f0-9]{24}$/.test(account)) throw new Error("授权账号无效");
+     await mkdir(this.directory, {recursive: true, mode: 0o700});
++    // Pre-existing loose modes (backup restore) are tightened every use:
++    // the key and encrypted jars must not stay world-readable (wave32).
++    await chmod(this.directory, 0o700).catch(() => {});
+     return join(this.directory, account);
+   }
+ 
+   async key() {
+     const filename = join(this.directory, ".key");
+-    try { return await readFile(filename); }
+-    catch (error) { if (error.code !== "ENOENT") throw error; }
++    const check = (buf) => {
++      if (buf.length !== 32) {
++        const error = new Error("Cookie jar key is damaged; refusing to touch saved jars");
++        error.code = "cookie_key_invalid";
++        throw error;
++      }
++      return buf;
++    };
++    try {
++      const existing = check(await readFile(filename));
++      await chmod(filename, 0o600).catch(() => {});
++      return existing;
++    } catch (error) { if (error.code !== "ENOENT") throw error; }
++    // Clear plaintext key temps left by a crash between write and link.
++    for (const name of await readdir(this.directory).catch(() => [])) {
++      if (/^\.key\.[a-f0-9-]{36}$/.test(name)) await unlink(join(this.directory, name)).catch(() => {});
++    }
+     const key = randomBytes(32), temporary = filename + "." + randomUUID();
+-    await writeFile(temporary, key, {flag: "wx", mode: 0o600});
++    const handle = await open(temporary, "wx", 0o600);
++    try { await handle.writeFile(key); await handle.sync(); } finally { await handle.close(); }
+     try {
+       await link(temporary, filename);
++      const dir = await open(this.directory, "r").catch(() => null);
++      if (dir) { await dir.sync().catch(() => {}); await dir.close(); }
+       return key;
+     } catch (error) {
+       if (error.code !== "EEXIST") throw error;
+-      return readFile(filename);
+-    } finally { await unlink(temporary); }
++      return check(await readFile(filename));
++    } finally { await unlink(temporary).catch(() => {}); }
+   }
+ 
+   async load(account) {
+@@ -216,8 +359,13 @@ export class AccountLoginCookies {
+     try {
+       const decipher = createDecipheriv("aes-256-gcm", await this.key(), envelope.subarray(0,12));
+       decipher.setAAD(Buffer.from(account)); decipher.setAuthTag(envelope.subarray(12,28));
+-      return JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
++      const parsed = JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
++      if (!Array.isArray(parsed)) throw new Error("cookie jar malformed");
++      return parsed;
+     } catch (error) {
++      // A damaged key is not a damaged jar: never quarantine every jar
++      // for a key problem (wave32).
++      if (error?.code === "cookie_key_invalid") throw error;
+       // A crash-torn jar must not brick the profile forever: quarantine
+       // the bad file and open with an empty jar.
+       console.error(`Cookie jar corrupt, quarantining: ${error?.message || error}`);
+diff --git a/internal/cage/browser-login.mjs b/internal/cage/browser-login.mjs
+index f0642db..18f73de 100644
+--- a/internal/cage/browser-login.mjs
++++ b/internal/cage/browser-login.mjs
+@@ -1,5 +1,6 @@
+ import net from "node:net";
+ import { OwnershipRegistry } from "./browser-ownership.mjs";
++import { serializeCookies } from "./browser-cookies.mjs";
+ 
+ const official = new Set(["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com", "platform.anthropic.com"]);
+ export function isClaudeSignIn(address, explicitLogin = false) {
+@@ -263,7 +264,9 @@ export class LoginBrowser {
+       } else {
+         proxy?.close();
+       }
+-      throw new Error("授权页面未能打开");
++      const failure = new Error("授权页面未能打开");
++      if (error?.code === "ENOSPC" || error?.code === "EDQUOT") failure.code = error.code;
++      throw failure;
+     }
+   }
+ 
+@@ -358,19 +361,10 @@ export class LoginBrowser {
+       if (profile && !entry.private) {
+         const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId});
+         if (!Array.isArray(cookies)) throw new Error("Storage.getCookies response malformed");
+-        await this.cookies.save(entry.key,cookies.filter(cookie=>!cookie.partitionKeyOpaque).map(cookie=>{
+-          if (!cookie || typeof cookie.domain !== "string" || /[@\s/]/.test(cookie.domain) || !cookie.domain.replace(/^\./, "")) {
+-            throw new Error("Storage.getCookies response malformed");
+-          }
+-          const {size,session,partitionKeyOpaque,...params} = cookie;
+-          if (session) delete params.expires;
+-          if (!cookie.domain.startsWith(".")) {
+-            // Setting only a domain can widen a host-only cookie to subdomains.
+-            params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
+-            delete params.domain;
+-          }
+-          return params;
+-        }));
++        // Same whitelist validation as profiles: malformed/future fields
++        // persisted verbatim poisoned the account jar permanently, with
++        // no rotate path to recover (wave32).
++        await this.cookies.save(entry.key, serializeCookies(cookies).cookies);
+       }
+       if (profile && !entry.private) {
+         const key = entry.key || login;
+@@ -420,7 +414,11 @@ export class LoginBrowser {
+     if (dispose && !disposeError && profile) this.ownership.release(profile.contextToken);
+     // Neither error masks the other: a dispose failure must not hide
+     // that login cookies were not saved, and vice versa.
+-    if (saveError && disposeError) throw new Error(`登录 Cookie 保存失败（${saveError.message}）；且登录环境清理失败（${disposeError.message}）`);
++    if (saveError && disposeError) {
++      const failure = new Error("登录 Cookie 保存失败，登录状态可能未保留；且登录环境清理失败");
++      if (saveError?.code) failure.code = saveError.code;
++      throw failure;
++    }
+     if (saveError) throw saveError;
+     if (disposeError) throw disposeError;
+   }
+diff --git a/internal/cage/browser-login.test.mjs b/internal/cage/browser-login.test.mjs
+index c3ec3a3..588655c 100644
+--- a/internal/cage/browser-login.test.mjs
++++ b/internal/cage/browser-login.test.mjs
+@@ -543,3 +543,43 @@ test("wave19: login open waits for finish chains started while waiting", async (
+   assert.equal(secondDone, true, "open proceeded before the later finish chain settled");
+   await browser.finish("9".repeat(24));
+ });
++
++test("wave32: login jar rejects malformed cookies and keeps last good jar", async () => {
++  const dir = await mkdtemp(join(tmpdir(), "nc-wave32-login-"));
++  try {
++    const store = new AccountLoginCookies(join(dir, "c"));
++    const key = "a".repeat(24);
++    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
++    let contexts = 0;
++    const browser = new LoginBrowser(async (method, params) => {
++      if (method === "Target.createBrowserContext") return { browserContextId: String(++contexts) };
++      if (method === "Target.createTarget") return { targetId: "tab-" + params.browserContextId };
++      if (method === "Storage.getCookies") return { cookies: [
++        { name: "__Host-x", value: "v", domain: ".example.com", path: "/nested", secure: false,
++          sameSite: "None", expires: "tomorrow", evil: { nested: 1 } }] };
++      if (method === "Target.disposeBrowserContext") return {};
++      return {};
++    }, store);
++    await browser.open(key, "https://claude.ai/oauth/authorize", async () => "sid", { private: false, account: key });
++    await assert.rejects(browser.finish(key), /malformed|保存失败/);
++    assert.deepEqual((await store.load(key)).map((c) => c.name), ["good"], "malformed cookie poisoned login jar");
++  } finally { await rm(dir, { recursive: true, force: true }); }
++});
++
++test("wave32: bad key does not quarantine jars; loose permissions are tightened", async () => {
++  const { chmod, mkdir, stat, writeFile, readdir } = await import("node:fs/promises");
++  const dir = await mkdtemp(join(tmpdir(), "nc-wave32-key-"));
++  try {
++    const jarDir = join(dir, "c");
++    const store = new AccountLoginCookies(jarDir);
++    const key = "b".repeat(24);
++    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
++    await chmod(jarDir, 0o755); await chmod(join(jarDir, ".key"), 0o644);
++    await writeFile(join(jarDir, ".key"), Buffer.alloc(5)); // torn key
++    await assert.rejects(store.load(key), /key|密钥/i);
++    const names = await readdir(jarDir);
++    assert.ok(names.includes(key), "jar was quarantined for a key error");
++    assert.ok(!names.some((n) => n.includes(".corrupt-")), "jar quarantined as corrupt");
++    assert.equal((await stat(jarDir)).mode & 0o777, 0o700, "directory mode not tightened");
++  } finally { await rm(dir, { recursive: true, force: true }); }
++});
+diff --git a/internal/cage/browser-opening-gate.mjs b/internal/cage/browser-opening-gate.mjs
+new file mode 100644
+index 0000000..beb03eb
+--- /dev/null
++++ b/internal/cage/browser-opening-gate.mjs
+@@ -0,0 +1,21 @@
++// Gate for target creation during profile/login/new-tab opens.
++// Fresh tabs discovered while an open is in flight must not attach
++// immediately (attach/create/activate races), but skipping them with
++// no replay left no-opener tabs running host timezone/locale/viewport
++// forever (wave29). Defer them and drain once when the last open ends.
++export class OpeningGate {
++  #count = 0;
++  #deferred = new Set();
++  get active() { return this.#count > 0; }
++  begin() { this.#count++; }
++  defer(targetId) { if (this.#count > 0) this.#deferred.add(targetId); }
++  forget(targetId) { this.#deferred.delete(targetId); }
++  // Returns target ids to attach now (only when count reaches zero).
++  end() {
++    if (this.#count > 0) this.#count--;
++    if (this.#count > 0) return [];
++    const ids = [...this.#deferred];
++    this.#deferred.clear();
++    return ids;
++  }
++}
+diff --git a/internal/cage/browser-opening-gate.test.mjs b/internal/cage/browser-opening-gate.test.mjs
+new file mode 100644
+index 0000000..04d93b3
+--- /dev/null
++++ b/internal/cage/browser-opening-gate.test.mjs
+@@ -0,0 +1,18 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { OpeningGate } from "./browser-opening-gate.mjs";
++
++test("wave29: tabs created during opening drain once when gate closes", () => {
++  const gate = new OpeningGate();
++  gate.begin();
++  gate.defer("dup");
++  gate.defer("dup");
++  gate.defer("gone");
++  gate.forget("gone");
++  assert.equal(gate.active, true);
++  gate.begin();
++  assert.deepEqual(gate.end(), []);
++  assert.deepEqual(gate.end(), ["dup"]);
++  assert.equal(gate.active, false);
++  assert.deepEqual(gate.end(), []);
++});
+diff --git a/internal/cage/browser-profiles.mjs b/internal/cage/browser-profiles.mjs
+index 7551e51..6b95d91 100644
+--- a/internal/cage/browser-profiles.mjs
++++ b/internal/cage/browser-profiles.mjs
+@@ -4,6 +4,7 @@ import { access, chmod, lstat, mkdir, open, rm } from "node:fs/promises";
+ import { constants as fsConstants } from "node:fs";
+ import { formatCDPDiagnostic, routeProxy } from "./browser-login.mjs";
+ import { OwnershipRegistry } from "./browser-ownership.mjs";
++import { serializeCookies } from "./browser-cookies.mjs";
+ 
+ const idPattern = /^[a-f0-9]{24}$/;
+ const langPattern = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+@@ -25,63 +26,6 @@ function validProfileURL(raw) {
+ // profile's isolated network namespace socket. Never falls back to direct egress.
+ const profileRouteProxy = routeProxy;
+ 
+-// Partitioned (CHIPS) cookies whose partition key is opaque cannot be
+-// re-created through Storage.setCookies, so they are dropped on save and
+-// counted; embedded third-party login state therefore does not survive a
+-// profile restart. The count is surfaced in list()/open() results instead
+-// of being silently discarded.
+-const cookieDomainPattern = /^\.?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+-function serializeCookies(cookies) {
+-  for (const cookie of cookies) {
+-    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
+-        typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
+-        !cookieDomainPattern.test(cookie.domain)) {
+-      throw new Error("Storage.getCookies response malformed");
+-    }
+-    // Optional fields are validated too: a malformed expires/path/sameSite
+-    // written verbatim poisons the jar, and the next open's whole-batch
+-    // Storage.setCookies is rejected, bricking the profile until rotate
+-    // wipes the identity. Reject the save instead, keeping the last good
+-    // jar (same fail-closed rule as the domain check above).
+-    const bad =
+-      (cookie.path !== undefined && typeof cookie.path !== "string") ||
+-      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
+-      ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
+-        (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
+-      ) ||
+-      (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) ||
+-      (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) ||
+-      (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
+-      (cookie.sourcePort !== undefined &&
+-        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
+-      (cookie.partitionKey !== undefined &&
+-        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" ||
+-          typeof cookie.partitionKey.topLevelSite !== "string" ||
+-          (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
+-            typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
+-    if (bad) throw new Error("Storage.getCookies response malformed");
+-  }
+-  const droppedPartitioned = cookies.filter((cookie) => cookie.partitionKeyOpaque).length;
+-  const serialized = cookies
+-    .filter((cookie) => !cookie.partitionKeyOpaque)
+-    .map((cookie) => {
+-      // Whitelist CookieParam fields: unknown fields from a future or
+-      // malformed reply are stripped, never persisted verbatim.
+-      const params = { name: cookie.name, value: cookie.value };
+-      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort", "partitionKey"]) {
+-        if (cookie[field] !== undefined) params[field] = cookie[field];
+-      }
+-      if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
+-      if (cookie.domain.startsWith(".")) {
+-        params.domain = cookie.domain;
+-      } else {
+-        params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
+-      }
+-      return params;
+-    });
+-  return { cookies: serialized, droppedPartitioned };
+-}
+-
+ function validViewport(raw) {
+   const width = Number(raw?.width);
+   const height = Number(raw?.height);
+@@ -231,6 +175,10 @@ export class ProfileBrowser {
+   }
+ 
+   tab(raw, previous) {
++    // Defense in depth: callers filter to pages, but tab() itself must
++    // never adopt a service worker/iframe into a profile (its destroy
++    // notice bypasses profile cleanup and inflates tab counts).
++    if (raw.type !== undefined && raw.type !== "page") return raw;
+     if (raw.targetId && this.destroyedIds.has(raw.targetId)) {
+       this.rememberDestroyed(raw.targetId); // LRU refresh on hit
+       return raw;
+@@ -273,6 +221,7 @@ export class ProfileBrowser {
+   }
+ 
+   sessionOverrideError(entry, liveTabIds) {
++    if (entry.regionInputError) return entry.regionInputError;
+     for (const [targetId, error] of entry.overrideErrors || []) {
+       if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) return error;
+     }
+@@ -339,42 +288,35 @@ export class ProfileBrowser {
+   // newer success (and vice versa, clear a real failure). A queued replay
+   // reads the entry's settings when it runs, so it applies the latest.
+   async applySession(targetId, sessionId) {
+-    // Coalesce to 1 running + 1 queued-latest: a queued replay reads the
+-    // latest settings when it runs, so intermediate replays are redundant
+-    // and must not pile up unbounded CDP work behind a slow tab.
++    // Coalesce to 1 running + 1 queued-latest sharing one promise: a
++    // queued replay reads the latest settings when it runs, so overflow
++    // callers await the same round instead of piling up waiter closures
++    // behind a hung tab (wave32).
+     const generation = this.targets.get(targetId)?.regionGeneration || 0;
+     let chain = this.applyChains.get(targetId);
+     if (!chain) { chain = { running: false, queued: null }; this.applyChains.set(targetId, chain); }
+-    return new Promise((resolve, reject) => {
+-      const waiter = { sessionId, generation, resolve, reject };
+-      if (chain.running) {
+-        // Overflow waiters share the queued round (latest session wins
+-        // below) instead of rejecting: a redundant replay must not fail
+-        // the open that awaited it.
+-        if (chain.queued) { chain.queued.waiters.push(waiter); }
+-        else chain.queued = { waiters: [waiter] };
+-        // Latest session/generation wins for the queued round.
+-        chain.queued.sessionId = sessionId;
+-        chain.queued.generation = generation;
+-        return;
++    if (chain.running && chain.queued) {
++      chain.queued.sessionId = sessionId;
++      chain.queued.generation = generation;
++      return chain.queued.promise;
++    }
++    let resolveRound, rejectRound;
++    const promise = new Promise((resolve, reject) => { resolveRound = resolve; rejectRound = reject; });
++    const round = { sessionId, generation, promise, resolve: resolveRound, reject: rejectRound };
++    if (chain.running) { chain.queued = round; return promise; }
++    chain.running = true;
++    chain.queued = round;
++    void (async () => {
++      while (chain.queued) {
++        const current = chain.queued;
++        chain.queued = null;
++        try { current.resolve(await this.applySessionLocked(targetId, current.sessionId, current.generation)); }
++        catch (error) { current.reject(error); }
+       }
+-      chain.running = true;
+-      chain.queued = { sessionId, generation, waiters: [waiter] };
+-      void (async () => {
+-        while (chain.queued) {
+-          const round = chain.queued;
+-          chain.queued = null;
+-          try {
+-            const value = await this.applySessionLocked(targetId, round.sessionId, round.generation);
+-            for (const w of round.waiters) w.resolve(value);
+-          } catch (error) {
+-            for (const w of round.waiters) w.reject(error);
+-          }
+-        }
+-        chain.running = false;
+-        if (this.applyChains.get(targetId) === chain) this.applyChains.delete(targetId);
+-      })();
+-    });
++      chain.running = false;
++      if (this.applyChains.get(targetId) === chain) this.applyChains.delete(targetId);
++    })();
++    return promise;
+   }
+ 
+   async applySessionLocked(targetId, sessionId, generation) {
+@@ -455,6 +397,7 @@ export class ProfileBrowser {
+         route_id: entry.route || "",
+         timezone: entry.timezone || "",
+         language: entry.language || "",
++        locale: entry.language || entry.locale || "",
+         cookie_count: entry.cookieCount || 0,
+         cookie_save_error: entry.cookieSaveError || this.cookieSaveErrors.get(entry.id) || "",
+         cookie_save_error_code: entry.cookieSaveErrorCode || this.cookieSaveErrorCodes.get(entry.id) || "",
+@@ -509,10 +452,10 @@ export class ProfileBrowser {
+     // after shutdown has snapshotted what to close and persist. Work
+     // already enqueued before shutdown began is awaited and then closed.
+     if (this.shuttingDown) throw new Error("浏览器正在退出，无法打开档案");
+-    return this.enqueue(id, () => this.openLocked(spec, activateTab), { stale });
++    return this.enqueue(id, () => this.openLocked(spec, activateTab, stale), { stale });
+   }
+ 
+-  async openLocked(spec, activateTab) {
++  async openLocked(spec, activateTab, stale) {
+     if (this.orphanContexts.size) await this.retryOrphanContexts();
+     let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
+     const id = typeof spec?.id === "string" ? spec.id : "";
+@@ -532,6 +475,12 @@ export class ProfileBrowser {
+     const rawLanguage = typeof spec?.browser_language === "string" ? spec.browser_language.trim() : "";
+     const language = langPattern.test(rawLanguage) ? rawLanguage : "";
+     const locale = validLocale(spec?.locale);
++    // Non-empty but invalid language/locale used to silently fall back
++    // to the host language while list reported the config as applied.
++    const regionInputError =
++      (rawLanguage && !language) || (typeof spec?.locale === "string" && spec.locale.trim() && !locale)
++        ? "区域设置未生效（语言）：配置的语言/区域格式无效，已回退宿主机语言"
++        : "";
+     const viewport = validViewport(spec?.viewport);
+     const webrtcPolicy =
+       spec?.webrtc_policy === "disabled" || spec?.webrtc_policy === "disable_non_proxied_udp"
+@@ -588,15 +537,21 @@ export class ProfileBrowser {
+         }
+         existing.downloadsIsolated = false; existing.downloadsDenied = true;
+        }
++       let settingsRewritten = false;
+        try {
++        // Stale can flip during the long download-isolation verify;
++        // do not mutate settings/activate after host told user it failed.
++        this.throwIfStale(stale);
+         existing.name = name;
+         existing.number = number;
+         existing.timezone = timezone;
+         existing.language = language;
+         existing.locale = locale;
++        existing.regionInputError = regionInputError;
+         existing.viewport = viewport;
+         existing.webrtcPolicy = webrtcPolicy;
+         if (previousRegion !== nextRegion) existing.regionGeneration = (existing.regionGeneration || 0) + 1;
++        settingsRewritten = true;
+         let firstTab = [...existing.targets].at(-1);
+         // The last tracked tab may have died without its destroy notice
+         // reaching us while other tabs in the context are still alive.
+@@ -656,10 +611,15 @@ export class ProfileBrowser {
+           if (verifyError?.message === "profile window gone") throw verifyError;
+           console.error(`Profile reuse live-tab check failed: ${formatCDPDiagnostic(verifyError)}`);
+         }
++        // Stale can flip during getTargets; do not activate/replay/
++        // navigate for a request the host already told the user failed
++        // (wave31; wave28 covered only the fresh-open path).
++        this.throwIfStale(stale);
+         const sessionId = requireId(
+           await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true }),
+           "activateTab",
+         );
++        this.throwIfStale(stale);
+         // Replay region/viewport overrides so updated settings take effect
+         // on the already-running profile instead of only being recorded.
+         // Every live tab needs the replay, not just the activated one:
+@@ -689,6 +649,7 @@ export class ProfileBrowser {
+                 existing.replaySessions?.set(targetId, tabSession);
+               } catch { continue; }
+             }
++            this.throwIfStale(stale);
+             existing.navigationErrors.delete(targetId);
+             existing.navigationUrls?.delete(targetId);
+             await this.navigate(url, tabSession, existing, targetId);
+@@ -696,6 +657,7 @@ export class ProfileBrowser {
+         }
+         for (const targetId of [...existing.targets]) {
+           if (targetId === firstTab) continue;
++          this.throwIfStale(stale);
+           try {
+             let replaySessionId = existing.replaySessions?.get(targetId);
+             if (!replaySessionId) {
+@@ -724,6 +686,7 @@ export class ProfileBrowser {
+             }
+           }
+         }
++        this.throwIfStale(stale);
+         return {
+           id,
+           running: true,
+@@ -740,6 +703,21 @@ export class ProfileBrowser {
+           reused: true,
+         };
+        } catch (error) {
++        if (error?.code === "browser_stale") {
++          // Settings were already rewritten above; if the region
++          // changed but replay was cut short, surface the gap instead
++          // of list() reporting the new region as applied (wave31).
++          if (settingsRewritten && previousRegion !== nextRegion && this.profiles.get(id) === existing) {
++            existing.regionGeneration = (existing.regionGeneration || 0) + 1;
++            for (const targetId of existing.targets) {
++              existing.overrideErrors.set(
++                targetId,
++                "区域设置未生效（档案激活失败，新设置尚未应用到打开的标签页），页面可能显示旧的时区/语言/视口，请重试打开档案",
++              );
++            }
++          }
++          throw error;
++        }
+         // Activation can fail transiently (timeout) while the window is
+         // still alive with unsaved content. Only rebuild when the old
+         // window is confirmed gone; otherwise keep the profile and fail
+@@ -777,6 +755,7 @@ export class ProfileBrowser {
+         await this.closeLocked(id, { persistCookies: false });
+        }
+       } else {
++        this.throwIfStale(stale);
+         await this.closeLocked(id);
+       }
+     }
+@@ -786,6 +765,7 @@ export class ProfileBrowser {
+     let browserContextId = "";
+     let contextToken = null;
+     try {
++      this.throwIfStale(stale);
+       if (route) {
+         stage = "route-proxy";
+         proxy = await profileRouteProxy(route);
+@@ -803,10 +783,9 @@ export class ProfileBrowser {
+       // other profiles (or login/private/audit) handed the same id must
+       // fail closed here, not share the context and cross-save cookies.
+       contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
+-      // Synchronous reservation before any await: concurrent opens of
+-      // other profiles (or login/private/audit) handed the same id must
+-      // fail closed here, not share the context and cross-save cookies.
+-      contextToken = this.ownership.claim(browserContextId, "profile:" + id, { kind: "context" });
++      // Stale check AFTER claim: flipping before claim leaked the live
++      // context (catch only disposes claimed contexts) (wave29).
++      this.throwIfStale(stale);
+ 
+       stage = "deny-downloads";
+       const { downloadsIsolated, downloadsDenied, downloadsReason } = await this.ensureDownloadIsolation(id, browserContextId);
+@@ -826,6 +805,7 @@ export class ProfileBrowser {
+         timezone,
+         language,
+         locale,
++        regionInputError,
+         viewport,
+         webrtcPolicy,
+         browserContextId,
+@@ -845,7 +825,6 @@ export class ProfileBrowser {
+         targets: new Set(),
+       };
+       entry.contextToken = contextToken;
+-      entry.contextToken = contextToken;
+       this.profiles.set(id, entry);
+       this.contexts.set(browserContextId, entry);
+       // A fresh window supersedes stale errors, except a save that failed
+@@ -859,6 +838,7 @@ export class ProfileBrowser {
+ 
+       let firstTargetId = "";
+       for (let i = 0; i < urls.length; i++) {
++        this.throwIfStale(stale);
+         stage = "create-target";
+         // Snapshot tracked ids before the call: the targetCreated
+         // discovery event can arrive before the createTarget reply, and
+@@ -881,6 +861,7 @@ export class ProfileBrowser {
+         this.targets.set(targetId, entry);
+         if (i === 0) firstTargetId = targetId;
+ 
++        this.throwIfStale(stale);
+         stage = "activate-target";
+         const sessionId = requireId(
+           await activateTab({
+@@ -892,10 +873,15 @@ export class ProfileBrowser {
+           }),
+           "activateTab",
+         );
++        // Stale flipping during activate/apply must not land the
++        // navigation or a success reply; catch rolls the window back.
++        this.throwIfStale(stale);
+         await this.applySession(targetId, sessionId);
++        this.throwIfStale(stale);
+         stage = "navigate";
+         await this.navigate(urls[i], sessionId, entry, targetId);
+       }
++      this.throwIfStale(stale);
+ 
+       // Only a successful open supersedes the prior save warning; a
+       // failed reopen must not erase it.
+@@ -1117,15 +1103,21 @@ export class ProfileBrowser {
+ 
+   async close(id, options = {}) {
+     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+-    return this.enqueue(id, () => this.closeLocked(id, options));
++    // Cleanup must not be dropped by the queue cap (internal force
++    // notices can fill it): same rule as targetClosed/shutdown.
++    return this.enqueue(id, () => this.closeLocked(id, options), { force: true });
+   }
+ 
+   async closeLocked(id, { persistCookies = true } = {}) {
+     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+     const entry = this.profiles.get(id);
+     if (!entry) return;
+-    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
+-    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
++    // Do NOT cancel pending persist retries yet: if close fails the
++    // entry stays live and cancelling here silently kills the bounded
++    // retry/trailing snapshot, freezing login state unpersisted until
++    // the next manual action (wave31). Cancellation happens after
++    // closure is confirmed below; a retry queued meanwhile is dropped
++    // by its entry-identity guard once the entry is gone.
+     let saveError = null;
+     if (persistCookies) {
+       // Dispose destroys the cookie source: one retry before giving up.
+@@ -1224,6 +1216,8 @@ export class ProfileBrowser {
+           (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
+       );
+     }
++    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
++    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
+     // Closure is confirmed: now tombstone residual tabs (including
+     // untracked ones entry.targets never held) so a late tab-state
+     // snapshot cannot resurrect them.
+@@ -1252,7 +1246,9 @@ export class ProfileBrowser {
+     entry.navTokens?.clear();
+     entry.proxy?.close();
+     if (saveError) {
+-      throw new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
++      const failure = new Error("浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留");
++      if (saveError?.code) failure.code = saveError.code;
++      throw failure;
+     }
+   }
+ 
+@@ -1364,6 +1360,12 @@ export class ProfileBrowser {
+     while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
+     const ids = [...this.profiles.keys()];
+     const results = await Promise.allSettled(ids.map((id) => this.enqueue(id, () => this.closeLocked(id, { persistCookies: true }), { force: true })));
++    // Work enqueued during the close batch (late destroy notices, late
++    // close/cookie ops) must not run after shutdown returns and races
++    // Browser.close/exit or persists after the summary is final.
++    for (let round = 0; round < 10 && this.queues.size; round++) {
++      await Promise.allSettled([...this.queues.values()]);
++    }
+     // Report a summary instead of swallowing failures into an
+     // id-less log line: the caller (SIGTERM handler) can log which
+     // profiles lost login state and exit non-zero. Still never throws,
+diff --git a/internal/cage/browser-profiles.test.mjs b/internal/cage/browser-profiles.test.mjs
+index a047ec3..8a7f37b 100644
+--- a/internal/cage/browser-profiles.test.mjs
++++ b/internal/cage/browser-profiles.test.mjs
+@@ -1936,3 +1936,378 @@ test("wave26: successful dispose must not kill a foreign-owned page in the conte
+     );
+   } finally { rmSync(dir, { recursive: true, force: true }); }
+ });
++
++test("wave27: IPv6 and underscore-host cookies do not block the whole jar save", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave27-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    // Chromium legitimately reports host-only cookies for IPv6 literal
++    // sites (domain "[::1]") and underscore hostnames; one such cookie
++    // must not make every persist fail and lose normal login cookies.
++    contextCookies.set(entry.browserContextId, [
++      { name: "sid", value: "1", domain: ".example.com", path: "/" },
++      { name: "v6", value: "2", domain: "[::1]", path: "/" },
++      { name: "u", value: "3", domain: "my_test.example.com", path: "/" },
++      { name: "ud", value: "4", domain: ".my_test.example.com", path: "/" },
++    ]);
++    await browser.close(PROFILE_A);
++    const jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name).sort(), ["sid", "u", "ud", "v6"]);
++    assert.equal(jar.find((c) => c.name === "v6").url, "http://[::1]/");
++    assert.equal(jar.find((c) => c.name === "u").url, "http://my_test.example.com/");
++    assert.equal(jar.find((c) => c.name === "ud").domain, ".my_test.example.com");
++    // Still fail closed on truly malformed domains, keeping the good jar.
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry2 = browser.profiles.get(PROFILE_A);
++    contextCookies.set(entry2.browserContextId, [
++      { name: "sid", value: "1", domain: ".example.com", path: "/" },
++      { name: "bad", value: "2", domain: "exa mple.com/x", path: "/" },
++    ]);
++    await assert.rejects(browser.close(PROFILE_A), /Cookie 保存失败/);
++    const jar2 = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar2.map((c) => c.name).sort(), ["sid", "u", "ud", "v6"]);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: open stale flipping mid-execution does not land a window", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28a-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    let stale = false;
++    let release;
++    const gate = new Promise((r) => { release = r; });
++    const gated = async (method, params, sessionId) => {
++      if (method === "Target.createBrowserContext") { await gate; }
++      return cdp(method, params, sessionId);
++    };
++    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`, { stale: () => stale });
++    await new Promise((r) => setTimeout(r, 20));
++    stale = true;
++    release();
++    await assert.rejects(opening, (e) => e.code === "browser_stale");
++    assert.equal(browser.profiles.has(PROFILE_A), false, "stale open landed a profile");
++    assert.equal(calls.filter((c) => c.method === "Target.createTarget").length, 0, "stale open created a tab");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: tab() does not adopt non-page targets", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28b-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const sw = browser.tab({ targetId: "sw1", browserContextId: entry.browserContextId, type: "service_worker" });
++    assert.equal(sw.profileId, undefined, "service worker adopted as profile tab");
++    assert.equal(entry.targets.has("sw1"), false);
++    assert.equal(browser.targets.has("sw1"), false);
++    assert.ok(opened.tab_id);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: malformed cookie name/value/path and zone-id domain do not poison jar", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28c-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    for (const bad of [
++      { name: "a b;c=d", value: "x", domain: "example.com", path: "/" },
++      { name: "ok", value: "x;y", domain: "example.com", path: "/" },
++      { name: "ok", value: "x", domain: "example.com", path: "relative" },
++      { name: "ok", value: "x", domain: "[fe80::1%25eth0]", path: "/" },
++    ]) {
++      contextCookies.set(entry.browserContextId, [{ name: "good", value: "1", domain: "example.com", path: "/" }, bad]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
++    }
++    const jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name), ["good"]);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave28: shutdown re-drains work enqueued during failed close batch", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave28d-"));
++  try {
++    const { cdp, faults, liveTargets } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
++    faults.dispose = true; faults.closeTarget = true;
++    const shutting = browser.shutdown();
++    // Late destroy notice lands during the close batch; shutdown must
++    // wait for it instead of returning with queues still pending.
++    setTimeout(() => { liveTargets.delete(opened.tab_id); void browser.targetClosed(opened.tab_id); }, 10);
++    const summary = await shutting;
++    assert.equal(browser.queues.size, 0, "shutdown returned with pending queue work");
++    assert.ok(summary);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave29: stale after createContext disposes the unclaimed context", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave29a-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    let stale = false;
++    let release;
++    const gate = new Promise((r) => { release = r; });
++    const gated = async (method, params, sessionId) => {
++      const result = await cdp(method, params, sessionId);
++      if (method === "Target.createBrowserContext") await gate;
++      return result;
++    };
++    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    const opening = browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`, { stale: () => stale });
++    await new Promise((r) => setTimeout(r, 20));
++    stale = true;
++    release();
++    await assert.rejects(opening, (e) => e.code === "browser_stale");
++    assert.equal(calls.filter((c) => c.method === "Target.disposeBrowserContext").length, 1, "stale open leaked live context");
++    assert.equal(browser.orphanContexts.size, 0);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave29: manager-legal cookie name/value save; prefix bypass rejected", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave29b-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    contextCookies.set(entry.browserContextId, [
++      { name: "a:b", value: "hello world", domain: "example.com", path: "/" },
++      { name: "good", value: "1", domain: "example.com", path: "/" },
++    ]);
++    await browser.persistCookies(entry);
++    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name).sort(), ["a:b", "good"]);
++    for (const bad of [
++      { name: "__host-x", value: "1", domain: ".example.com", path: "/", secure: true },
++      { name: "__Secure-x", value: "1", domain: "example.com", path: "/", secure: false },
++      { name: "__Http-x", value: "1", domain: "example.com", path: "/", secure: true, httpOnly: false },
++      { name: "ok", value: "1", domain: "example.com", path: "/\n;" },
++    ]) {
++      contextCookies.set(entry.browserContextId, [{ name: "good", value: "1", domain: "example.com", path: "/" }, bad]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
++    }
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave29: locale visible in list; invalid locale not silently dropped", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave29c-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, locale: "ja_JP.UTF-8", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    assert.equal(browser.list()[0].locale, "ja-JP");
++    await browser.close(PROFILE_A);
++    await browser.open({ id: PROFILE_A, locale: "zh_CN.GB18030", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    assert.match(browser.list()[0].session_override_error, /语言|区域/);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave30: malformed partitionKey does not poison jar; nested fields stripped", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave30-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
++    // Valid CHIPS cookie: saved, unknown nested fields stripped.
++    contextCookies.set(entry.browserContextId, [good,
++      { name: "part", value: "v", domain: "example.com", path: "/", secure: true,
++        partitionKey: { topLevelSite: "https://example.com", hasCrossSiteAncestor: true, evil: { x: 1 } } }]);
++    await browser.persistCookies(entry);
++    let jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.find((c) => c.name === "part").partitionKey,
++      { topLevelSite: "https://example.com", hasCrossSiteAncestor: true });
++    const arrayKey = []; arrayKey.topLevelSite = "https://example.com";
++    for (const bad of [
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: arrayKey },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "" } },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "not a site" } },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: false, partitionKey: { topLevelSite: "https://example.com" } },
++      { name: "p", value: "v", domain: "example.com", path: "/", secure: true, partitionKey: { topLevelSite: "https://user:pw@example.com/path?x=1" } },
++    ]) {
++      contextCookies.set(entry.browserContextId, [good, bad]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/);
++    }
++    jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name).sort(), ["good", "part"], "bad partitionKey overwrote good jar");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: reuse stale flipping during activate does not replay region", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31a-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    let stale = false;
++    const before = calls.length;
++    await assert.rejects(
++      browser.open({ id: PROFILE_A, timezone: "Europe/London", startup_urls: ["https://example.com/"] },
++        async (t) => { stale = true; return `sid-${t.targetId}`; }, { stale: () => stale }),
++      (e) => e.code === "browser_stale",
++    );
++    const landed = calls.slice(before);
++    assert.equal(landed.some((c) => c.method === "Emulation.setTimezoneOverride" && c.params.timezoneId === "Europe/London"), false, "stale reuse replayed new region");
++    assert.equal(landed.some((c) => c.method === "Page.navigate"), false, "stale reuse navigated");
++    // Entry carries new settings, so the gap must be visible, not silent.
++    assert.match(browser.list()[0].session_override_error, /区域设置未生效/);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: fresh open stale flipping during activate rolls back window", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31b-"));
++  try {
++    const { cdp, calls } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    let stale = false;
++    await assert.rejects(
++      browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] },
++        async (t) => { stale = true; return `sid-${t.targetId}`; }, { stale: () => stale }),
++      (e) => e.code === "browser_stale",
++    );
++    assert.equal(browser.profiles.has(PROFILE_A), false, "stale fresh open landed a profile");
++    assert.equal(calls.some((c) => c.method === "Page.navigate"), false, "stale fresh open navigated");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: failed close does not cancel pending cookie persist retry", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31c-"));
++  try {
++    const { cdp, faults, contextCookies } = createMockCDP();
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5, persistThrottleMs: 30 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
++    // Trailing insurance snapshot queued; close then fails (dispose+closeTarget fault).
++    browser.schedulePersistRetry(entry, entry.persistGeneration || 0, 40);
++    faults.dispose = true; faults.closeTarget = true;
++    await assert.rejects(browser.close(PROFILE_A), /关闭失败/);
++    assert.equal(browser.profiles.has(PROFILE_A), true, "failed close dropped entry");
++    await new Promise((r) => setTimeout(r, 150));
++    const jar = await cookieStore.load(PROFILE_A);
++    assert.deepEqual(jar.map((c) => c.name), ["sid"], "pending persist was cancelled by failed close");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: non-canonical partition topLevelSite does not poison jar", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31d-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
++    for (const site of ["https://@example.com", "https://example.com#", "https://example.com/", "https://EXAMPLE.com", "https://example.com:443", " https://example.com ", "https://münchen.de"]) {
++      contextCookies.set(entry.browserContextId, [good,
++        { name: "p", value: "v", domain: "example.com", path: "/", secure: true, sameSite: "None", partitionKey: { topLevelSite: site } }]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/, `accepted non-canonical site ${JSON.stringify(site)}`);
++    }
++    // Opaque partitioned cookies are dropped+counted even if their key is
++    // malformed; they must not freeze the whole jar.
++    contextCookies.set(entry.browserContextId, [good,
++      { name: "op", value: "v", domain: "example.com", path: "/", secure: false, partitionKeyOpaque: true, partitionKey: { topLevelSite: "" } }]);
++    await browser.persistCookies(entry);
++    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name), ["good"]);
++    assert.equal(entry.droppedPartitionedCookies, 1);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave31: close is not rejected by full inner queue", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave31e-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    let release;
++    const gate = new Promise((r) => { release = r; });
++    const blockers = [];
++    for (let i = 0; i < 17; i++) blockers.push(browser.enqueue(PROFILE_A, () => gate, { force: true }).catch(() => {}));
++    const closing = browser.close(PROFILE_A);
++    release();
++    await closing;
++    await Promise.all(blockers);
++    assert.equal(browser.profiles.has(PROFILE_A), false, "close was dropped by queue cap");
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave32: illegal partition hosts and malformed opaque cookies do not poison jar", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave32a-"));
++  try {
++    const cookieStore = new AccountLoginCookies(join(dir, "c"));
++    const { cdp, contextCookies } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const good = { name: "good", value: "1", domain: "example.com", path: "/" };
++    for (const site of ["https://*.example.com", "https://.example.com", "https://example..com", "https://..", "https://-", "https://example.com:0"]) {
++      contextCookies.set(entry.browserContextId, [good,
++        { name: "p", value: "v", domain: "example.com", path: "/", secure: true, sameSite: "None", partitionKey: { topLevelSite: site } }]);
++      await assert.rejects(browser.persistCookies(entry), /malformed|保存失败/, `accepted illegal site ${site}`);
++    }
++    // Opaque cookies are dropped before field validation: a malformed one
++    // must not freeze saving of the normal cookies.
++    contextCookies.set(entry.browserContextId, [good,
++      { name: "__Host-x", value: "v", domain: ".example.com", path: "/nested", secure: false, sameSite: "None", partitionKeyOpaque: true }]);
++    await browser.persistCookies(entry);
++    assert.deepEqual((await cookieStore.load(PROFILE_A)).map((c) => c.name), ["good"]);
++    assert.equal(entry.droppedPartitionedCookies, 1);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave32: close save ENOSPC keeps its code; pre-change stale adds no false region warning", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave32b-"));
++  try {
++    const { cdp } = createMockCDP();
++    const store = new AccountLoginCookies(join(dir, "c"));
++    const browser = new ProfileBrowser(cdp, store, { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, timezone: "Asia/Tokyo", startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    // Stale already true before settings are rewritten: entry stays Tokyo,
++    // no "new region not applied" warning may appear.
++    await assert.rejects(
++      browser.open({ id: PROFILE_A, timezone: "Europe/London", startup_urls: ["https://example.com/"] },
++        async (t) => `sid-${t.targetId}`, { stale: () => true }),
++      (e) => e.code === "browser_stale");
++    assert.equal(entry.timezone, "Asia/Tokyo");
++    assert.equal(entry.overrideErrors.size, 0, "false region warning after pre-change stale");
++    const origSave = store.save.bind(store);
++    store.save = async () => { const e = new Error("no space /secret/path"); e.code = "ENOSPC"; throw e; };
++    await assert.rejects(browser.close(PROFILE_A),
++      (e) => e.code === "ENOSPC" && !e.message.includes("/secret/path"));
++    store.save = origSave;
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
++
++test("wave32: applySession waiters stay bounded behind a hung round", async () => {
++  const dir = mkdtempSync(join(tmpdir(), "nc-wave32c-"));
++  try {
++    const { cdp } = createMockCDP();
++    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
++    await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
++    const entry = browser.profiles.get(PROFILE_A);
++    const tabId = [...entry.targets][0];
++    let release;
++    browser.applySessionLocked = () => new Promise((r) => { release = r; });
++    const pending = [];
++    for (let i = 0; i < 200; i++) pending.push(browser.applySession(tabId, "sid-x"));
++    const chain = browser.applyChains.get(tabId);
++    assert.ok(!chain.queued?.waiters || chain.queued.waiters.length <= 2,
++      `waiters unbounded: ${chain.queued?.waiters?.length}`);
++    release(); await new Promise((r) => setTimeout(r, 10)); release?.();
++    await Promise.all(pending);
++  } finally { rmSync(dir, { recursive: true, force: true }); }
++});
+diff --git a/internal/cage/guest.go b/internal/cage/guest.go
+index 1b5342d..375909e 100644
+--- a/internal/cage/guest.go
++++ b/internal/cage/guest.go
+@@ -76,6 +76,9 @@ var browserHomepage string
+ //go:embed browser-visibility.mjs
+ var browserVisibility string
+ 
++//go:embed browser-opening-gate.mjs
++var browserOpeningGate string
++
+ //go:embed browser-wheel.mjs
+ var browserWheel string
+ 
+@@ -220,7 +223,7 @@ func phoneBrowserScript() string {
+ 
+ func browserServices() string {
+ 	// Earlier versions installed an unused Tailscale stdio client here.
+-	return "sudo rm -f /usr/local/lib/tailnet-client.mjs\n" + deviceObservationScript() + "sudo tee /usr/local/lib/wait-services.py >/dev/null <<'CAGE_WAIT_SERVICES'\n" + guestWaitServices + "\nCAGE_WAIT_SERVICES\n" + toolInstallFunctions() + "\n" + "sudo tee /usr/local/lib/browser-homepage.mjs >/dev/null <<'CAGE_BROWSER_HOMEPAGE'\n" + browserHomepage + "\nCAGE_BROWSER_HOMEPAGE\nsudo tee /usr/local/lib/browser-visibility.mjs >/dev/null <<'CAGE_BROWSER_VISIBILITY'\n" + browserVisibility + "\nCAGE_BROWSER_VISIBILITY\nsudo tee /usr/local/lib/browser-wheel.mjs >/dev/null <<'CAGE_BROWSER_WHEEL'\n" + browserWheel + "\nCAGE_BROWSER_WHEEL\nsudo tee /usr/local/lib/display-density.mjs >/dev/null <<'CAGE_DISPLAY_DENSITY'\n" + displayDensity + "\nCAGE_DISPLAY_DENSITY\n" + displayGovernorScript() + PhoneDesktopProvisionScript() + phoneBrowserScript() + "\nsudo tee /usr/local/lib/browser-extensions.mjs >/dev/null <<'CAGE_BROWSER_EXTENSIONS'\n" + browserExtensions + "\nCAGE_BROWSER_EXTENSIONS\n" + "\nsudo tee /usr/local/lib/browser-history.mjs >/dev/null <<'CAGE_BROWSER_HISTORY'\n" + browserHistory + "\nCAGE_BROWSER_HISTORY\n" + "\nsudo tee /usr/local/lib/browser-extension-archive.py >/dev/null <<'CAGE_EXTENSION_ARCHIVE'\n" + browserExtensionArchive + "\nCAGE_EXTENSION_ARCHIVE\n" + "\nsudo tee /usr/local/lib/browser-ownership.mjs >/dev/null <<'CAGE_BROWSER_OWNERSHIP'\n" + browserOwnership + "\nCAGE_BROWSER_OWNERSHIP\n" + "sudo tee /usr/local/lib/browser-private.mjs >/dev/null <<'CAGE_BROWSER_PRIVATE'\n" + browserPrivate + "\nCAGE_BROWSER_PRIVATE\n" + "\nsudo tee /usr/local/lib/browser-cookies.mjs >/dev/null <<'CAGE_BROWSER_COOKIES'\n" + browserCookies + "\nCAGE_BROWSER_COOKIES\n" + "\nsudo tee /usr/local/lib/browser-profiles.mjs >/dev/null <<'CAGE_BROWSER_PROFILES'\n" + browserProfiles + "\nCAGE_BROWSER_PROFILES\n" + "\nsudo tee /usr/local/lib/browser-vault.mjs >/dev/null <<'CAGE_BROWSER_VAULT'\n" + browserVault + "\nCAGE_BROWSER_VAULT\n" + guestMemory + "\n" + GuestDiskGrowScript + "\n" + guestDiagnostics() + guestAudioInputScript() + guestAudio + "\n" + guestOpenScript() + splitExtensionScript() + browserClipboardScript() + imageInputScript() + "\nsudo tee /usr/local/lib/browser-uploads.mjs >/dev/null <<'CAGE_BROWSER_UPLOADS'\n" + browserUploads + "\nCAGE_BROWSER_UPLOADS\n" + guestServices + "\nsudo tee /usr/local/lib/browser-downloads.mjs >/dev/null <<'CAGE_BROWSER_DOWNLOADS'\n" + browserDownloads + "\nCAGE_BROWSER_DOWNLOADS\n" + "\nsudo tee /usr/local/libexec/editor-migrate >/dev/null <<'CAGE_EDITOR_MIGRATE'\n" + editorMigrate + "\nCAGE_EDITOR_MIGRATE\nsudo chmod 0755 /usr/local/libexec/editor-migrate\n" + "\nsudo tee /usr/local/libexec/apply-theme >/dev/null <<'CAGE_APPLY_THEME'\n" + GuestThemeScript + "\nCAGE_APPLY_THEME\nsudo chmod 0755 /usr/local/libexec/apply-theme\n" + "\nif [ -f /usr/local/libexec/claude-desktop-session ]; then sudo tee /usr/local/libexec/claude-desktop-session >/dev/null <<'CAGE_CLAUDE_SESSION'\n" + claudeDesktopSession + "\nCAGE_CLAUDE_SESSION\nsudo chmod 0755 /usr/local/libexec/claude-desktop-session\nfi\n" + "\nsudo tee /usr/local/lib/browser-audit.mjs >/dev/null <<'CAGE_BROWSER_AUDIT'\n" + browserAudit + "\nCAGE_BROWSER_AUDIT\n" + "\nsudo tee /usr/local/lib/browser-agent.mjs >/dev/null <<'CAGE_BROWSER_AGENT'\n" + browserAgent + "\nCAGE_BROWSER_AGENT\n" + "sudo tee /usr/local/libexec/save-download >/dev/null <<'CAGE_DOWNLOAD_HELPER'\n" + saveDownload + "\nCAGE_DOWNLOAD_HELPER\nsudo chmod 0755 /usr/local/libexec/save-download\nprintf 'cage-browser ALL=(root) NOPASSWD: /usr/local/libexec/save-download *\\n' | sudo tee /etc/sudoers.d/save-download >/dev/null\nsudo chmod 0440 /etc/sudoers.d/save-download\n" + "\nsudo python3 - \"$cage_novnc_root\" <<'CAGE_NOVNC_PATCH'\n" + novncPatch + "\nCAGE_NOVNC_PATCH\n" + "\nsudo tee \"$cage_novnc_root/cage-clipboard.js\" >/dev/null <<'CAGE_CLIPBOARD_JS'\n" + clipboardJS + "\nCAGE_CLIPBOARD_JS\n" + `sudo python3 - <<'PYCODE'
++	return "sudo rm -f /usr/local/lib/tailnet-client.mjs\n" + deviceObservationScript() + "sudo tee /usr/local/lib/wait-services.py >/dev/null <<'CAGE_WAIT_SERVICES'\n" + guestWaitServices + "\nCAGE_WAIT_SERVICES\n" + toolInstallFunctions() + "\n" + "sudo tee /usr/local/lib/browser-homepage.mjs >/dev/null <<'CAGE_BROWSER_HOMEPAGE'\n" + browserHomepage + "\nCAGE_BROWSER_HOMEPAGE\nsudo tee /usr/local/lib/browser-visibility.mjs >/dev/null <<'CAGE_BROWSER_VISIBILITY'\n" + browserVisibility + "\nCAGE_BROWSER_VISIBILITY\nsudo tee /usr/local/lib/browser-wheel.mjs >/dev/null <<'CAGE_BROWSER_WHEEL'\n" + browserWheel + "\nCAGE_BROWSER_WHEEL\nsudo tee /usr/local/lib/display-density.mjs >/dev/null <<'CAGE_DISPLAY_DENSITY'\n" + displayDensity + "\nCAGE_DISPLAY_DENSITY\n" + displayGovernorScript() + PhoneDesktopProvisionScript() + phoneBrowserScript() + "\nsudo tee /usr/local/lib/browser-extensions.mjs >/dev/null <<'CAGE_BROWSER_EXTENSIONS'\n" + browserExtensions + "\nCAGE_BROWSER_EXTENSIONS\n" + "\nsudo tee /usr/local/lib/browser-history.mjs >/dev/null <<'CAGE_BROWSER_HISTORY'\n" + browserHistory + "\nCAGE_BROWSER_HISTORY\n" + "\nsudo tee /usr/local/lib/browser-extension-archive.py >/dev/null <<'CAGE_EXTENSION_ARCHIVE'\n" + browserExtensionArchive + "\nCAGE_EXTENSION_ARCHIVE\n" + "\nsudo tee /usr/local/lib/browser-ownership.mjs >/dev/null <<'CAGE_BROWSER_OWNERSHIP'\n" + browserOwnership + "\nCAGE_BROWSER_OWNERSHIP\n" + "sudo tee /usr/local/lib/browser-private.mjs >/dev/null <<'CAGE_BROWSER_PRIVATE'\n" + browserPrivate + "\nCAGE_BROWSER_PRIVATE\n" + "\nsudo tee /usr/local/lib/browser-cookies.mjs >/dev/null <<'CAGE_BROWSER_COOKIES'\n" + browserCookies + "\nCAGE_BROWSER_COOKIES\n" + "\nsudo tee /usr/local/lib/browser-profiles.mjs >/dev/null <<'CAGE_BROWSER_PROFILES'\n" + browserProfiles + "\nCAGE_BROWSER_PROFILES\n" + "\nsudo tee /usr/local/lib/browser-vault.mjs >/dev/null <<'CAGE_BROWSER_VAULT'\n" + browserVault + "\nCAGE_BROWSER_VAULT\n" + guestMemory + "\n" + GuestDiskGrowScript + "\n" + guestDiagnostics() + guestAudioInputScript() + guestAudio + "\n" + guestOpenScript() + splitExtensionScript() + browserClipboardScript() + imageInputScript() + "\nsudo tee /usr/local/lib/browser-uploads.mjs >/dev/null <<'CAGE_BROWSER_UPLOADS'\n" + browserUploads + "\nCAGE_BROWSER_UPLOADS\n" + guestServices + "\nsudo tee /usr/local/lib/browser-downloads.mjs >/dev/null <<'CAGE_BROWSER_DOWNLOADS'\n" + browserDownloads + "\nCAGE_BROWSER_DOWNLOADS\n" + "\nsudo tee /usr/local/libexec/editor-migrate >/dev/null <<'CAGE_EDITOR_MIGRATE'\n" + editorMigrate + "\nCAGE_EDITOR_MIGRATE\nsudo chmod 0755 /usr/local/libexec/editor-migrate\n" + "\nsudo tee /usr/local/libexec/apply-theme >/dev/null <<'CAGE_APPLY_THEME'\n" + GuestThemeScript + "\nCAGE_APPLY_THEME\nsudo chmod 0755 /usr/local/libexec/apply-theme\n" + "\nif [ -f /usr/local/libexec/claude-desktop-session ]; then sudo tee /usr/local/libexec/claude-desktop-session >/dev/null <<'CAGE_CLAUDE_SESSION'\n" + claudeDesktopSession + "\nCAGE_CLAUDE_SESSION\nsudo chmod 0755 /usr/local/libexec/claude-desktop-session\nfi\n" + "\nsudo tee /usr/local/lib/browser-audit.mjs >/dev/null <<'CAGE_BROWSER_AUDIT'\n" + browserAudit + "\nCAGE_BROWSER_AUDIT\n" + "\nsudo tee /usr/local/lib/browser-opening-gate.mjs >/dev/null <<'CAGE_BROWSER_OPENING_GATE'\n" + browserOpeningGate + "\nCAGE_BROWSER_OPENING_GATE\n" + "sudo tee /usr/local/lib/browser-agent.mjs >/dev/null <<'CAGE_BROWSER_AGENT'\n" + browserAgent + "\nCAGE_BROWSER_AGENT\n" + "sudo tee /usr/local/libexec/save-download >/dev/null <<'CAGE_DOWNLOAD_HELPER'\n" + saveDownload + "\nCAGE_DOWNLOAD_HELPER\nsudo chmod 0755 /usr/local/libexec/save-download\nprintf 'cage-browser ALL=(root) NOPASSWD: /usr/local/libexec/save-download *\\n' | sudo tee /etc/sudoers.d/save-download >/dev/null\nsudo chmod 0440 /etc/sudoers.d/save-download\n" + "\nsudo python3 - \"$cage_novnc_root\" <<'CAGE_NOVNC_PATCH'\n" + novncPatch + "\nCAGE_NOVNC_PATCH\n" + "\nsudo tee \"$cage_novnc_root/cage-clipboard.js\" >/dev/null <<'CAGE_CLIPBOARD_JS'\n" + clipboardJS + "\nCAGE_CLIPBOARD_JS\n" + `sudo python3 - <<'PYCODE'
+ from pathlib import Path
+ import re
+ p = Path("/usr/share/novnc/vnc.html")
+diff --git a/internal/workbench/browser_profiles.go b/internal/workbench/browser_profiles.go
+index 5efac07..1cd219a 100644
+--- a/internal/workbench/browser_profiles.go
++++ b/internal/workbench/browser_profiles.go
+@@ -1,6 +1,7 @@
+ package workbench
+ 
+ import (
++	"context"
+ 	"crypto/rand"
+ 	"encoding/hex"
+ 	"encoding/json"
+@@ -56,21 +57,64 @@ var browserProfileDisplayPresets = [][2]int{
+ 
+ type browserProfileManager struct {
+ 	// mu guards only short store load-modify-save sections. Per-profile
+-	// lanes (striped, bounded) serialize one profile's whole operation
+-	// across guest/network calls, so a slow open/close of profile A no
+-	// longer freezes list/create/close of every other profile.
+-	mu    sync.Mutex
+-	lanes [64]sync.Mutex
++	// lanes serialize one profile's whole operation across guest/network
++	// calls, so a slow open/close of profile A no longer freezes other
++	// profiles. Lanes are per-id (no stripe collisions), ctx-cancellable
++	// while queued, and capped: the old striped Mutex queued unbounded
++	// handler goroutines that could not leave on client disconnect.
++	mu     sync.Mutex
++	laneMu sync.Mutex
++	lanes  map[string]*browserProfileLane
+ }
+ 
+-func (m *browserProfileManager) lockLane(id string) func() {
+-	h := 0
+-	for i := 0; i < len(id); i++ {
+-		h = h*31 + int(id[i])
++type browserProfileLane struct {
++	sem     chan struct{}
++	refs    int
++	pending int
++}
++
++var errProfileLaneBusy = errors.New("浏览器档案操作进行中，请稍后重试")
++
++func (m *browserProfileManager) lockLane(ctx context.Context, id string) (func(), error) {
++	m.laneMu.Lock()
++	if m.lanes == nil {
++		m.lanes = map[string]*browserProfileLane{}
++	}
++	lane := m.lanes[id]
++	if lane == nil {
++		lane = &browserProfileLane{sem: make(chan struct{}, 1)}
++		lane.sem <- struct{}{}
++		m.lanes[id] = lane
++	}
++	if lane.pending >= 16 {
++		m.laneMu.Unlock()
++		return nil, errProfileLaneBusy
++	}
++	lane.refs++
++	lane.pending++
++	m.laneMu.Unlock()
++	release := func() {
++		m.laneMu.Lock()
++		lane.refs--
++		lane.pending--
++		if lane.refs == 0 {
++			delete(m.lanes, id)
++		}
++		m.laneMu.Unlock()
++	}
++	select {
++	case <-lane.sem:
++		var once sync.Once
++		return func() {
++			once.Do(func() {
++				lane.sem <- struct{}{}
++				release()
++			})
++		}, nil
++	case <-ctx.Done():
++		release()
++		return nil, ctx.Err()
+ 	}
+-	lane := &m.lanes[(h&63+64)%64]
+-	lane.Lock()
+-	return lane.Unlock
+ }
+ 
+ // BrowserProfileFingerprint holds per-profile browser fingerprint and hardware
+@@ -158,6 +202,7 @@ type guestProfileRuntime struct {
+ 	RouteID     string   `json:"route_id,omitempty"`
+ 	Timezone    string   `json:"timezone,omitempty"`
+ 	Language    string   `json:"language,omitempty"`
++	Locale      string   `json:"locale,omitempty"`
+ 	CookieCount int      `json:"cookie_count,omitempty"`
+ 	// SessionOverrideError is set when a timezone/locale/viewport override
+ 	// was rejected for a running tab, so the configured region is not in
+@@ -206,6 +251,7 @@ type browserProfileView struct {
+ 	// See guestProfileRuntime for the meaning of these three fields.
+ 	RuntimeTimezone           string                      `json:"runtime_timezone,omitempty"`
+ 	RuntimeLanguage           string                      `json:"runtime_language,omitempty"`
++	RuntimeLocale             string                      `json:"runtime_locale,omitempty"`
+ 	CookieSaveError           string                      `json:"cookie_save_error,omitempty"`
+ 	SessionOverrideError      string                      `json:"session_override_error,omitempty"`
+ 	NavigationError           string                      `json:"navigation_error,omitempty"`
+@@ -606,11 +652,17 @@ func normalizeProfileRegion(autoTZ, autoLang bool, tz, locale, lang string) (str
+ 			return "", "", "", errors.New("时区无效，请使用标准 IANA 时区名称（如 America/New_York、Asia/Tokyo）")
+ 		}
+ 	}
+-	if !autoLang && lang != "" && !accountLanguagePattern.MatchString(lang) {
+-		return "", "", "", errors.New("浏览器语言格式无效（如 en-US、ja-JP）")
++	if lang != "" && !accountLanguagePattern.MatchString(lang) {
++		if !autoLang {
++			return "", "", "", errors.New("浏览器语言格式无效（如 en-US、ja-JP）")
++		}
++		lang = "" // auto: clear dirty stored value instead of leaking it at open
+ 	}
+-	if !autoLang && locale != "" && !profileLocalePattern.MatchString(locale) {
+-		return "", "", "", errors.New("区域设置格式无效（如 en_US.UTF-8）")
++	if locale != "" && !profileLocalePattern.MatchString(locale) {
++		if !autoLang {
++			return "", "", "", errors.New("区域设置格式无效（如 en_US.UTF-8）")
++		}
++		locale = ""
+ 	}
+ 	return tz, locale, lang, nil
+ }
+diff --git a/internal/workbench/browser_profiles_http.go b/internal/workbench/browser_profiles_http.go
+index 247544e..f8341f5 100644
+--- a/internal/workbench/browser_profiles_http.go
++++ b/internal/workbench/browser_profiles_http.go
+@@ -222,6 +222,9 @@ func sanitizeGuestRuntime(item *guestProfileRuntime) {
+ 	if len(item.Language) > 64 {
+ 		item.Language = ""
+ 	}
++	if len(item.Locale) > 64 || (item.Locale != "" && !accountLanguagePattern.MatchString(item.Locale)) {
++		item.Locale = ""
++	}
+ }
+ 
+ func validGuestRuntime(item guestProfileRuntime, requireDownloads bool) bool {
+@@ -311,6 +314,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
+ 			// this the list reported the new config as already in effect.
+ 			view.RuntimeTimezone = rt.Timezone
+ 			view.RuntimeLanguage = rt.Language
++			view.RuntimeLocale = rt.Locale
+ 			view.CookieSaveError = rt.CookieSaveError
+ 			view.SessionOverrideError = rt.SessionOverrideError
+ 			view.NavigationError = rt.NavigationError
+@@ -335,8 +339,12 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
+ 			// not replay it, so flag runtime lagging the current exit
+ 			// instead of silently showing the new region as in effect.
+ 			wantTZ, wantLang := s.resolveProfileRegion(p)
+-			if (wantTZ != "" && view.RuntimeTimezone != "" && wantTZ != view.RuntimeTimezone) ||
+-				(wantLang != "" && view.RuntimeLanguage != "" && wantLang != view.RuntimeLanguage) {
++			// Empty<->non-empty is also a mismatch: opened while location
++			// was unknown (runtime empty, host region) then exit detected,
++			// or override left after switching to an exit with no
++			// suggestion. Requiring both non-empty hid both directions.
++			if (p.AutoTimezone && wantTZ != view.RuntimeTimezone) ||
++				(p.AutoLanguage && wantLang != view.RuntimeLanguage) {
+ 				warning := "档案时区/语言与当前出口不一致（切换节点后未自动更新）；请关闭并重新打开档案"
+ 				if view.SessionOverrideError == "" {
+ 					view.SessionOverrideError = warning
+@@ -544,7 +552,11 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 
+-	unlockLane := s.browserProfiles.lockLane(id)
++	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
++	if laneErr != nil {
++		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
++		return
++	}
+ 	defer unlockLane()
+ 	if r.Context().Err() != nil {
+ 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+@@ -776,7 +788,11 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 	// Hold this profile's lane across open so concurrent close/delete/
+ 	// update of the SAME profile cannot tear down the egress link or
+ 	// resurrect a deleted profile; other profiles proceed in parallel.
+-	unlockLane := s.browserProfiles.lockLane(id)
++	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
++	if laneErr != nil {
++		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
++		return
++	}
+ 	defer unlockLane()
+ 	if r.Context().Err() != nil {
+ 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+@@ -839,6 +855,12 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 
+ 	tz, lang := s.resolveProfileRegion(p)
++	// Auto language: stale manual locale must not leak into guest
++	// (it resurfaces when exit country is unknown) (wave29).
++	openLocale := p.Locale
++	if p.AutoLanguage {
++		openLocale = ""
++	}
+ 	startupURLs := p.StartupURLs
+ 	if len(startupURLs) == 0 {
+ 		startupURLs = []string{browserHomeURL(prefs)}
+@@ -850,7 +872,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		"name":             p.Name,
+ 		"route":            routeID,
+ 		"timezone":         tz,
+-		"locale":           p.Locale,
++		"locale":           openLocale,
+ 		"browser_language": lang,
+ 		"startup_urls":     startupURLs,
+ 		"viewport": map[string]any{
+@@ -916,7 +938,11 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "浏览器环境标识无效", http.StatusBadRequest)
+ 		return
+ 	}
+-	unlockLane := s.browserProfiles.lockLane(id)
++	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
++	if laneErr != nil {
++		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
++		return
++	}
+ 	defer unlockLane()
+ 	if r.Context().Err() != nil {
+ 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+@@ -1001,7 +1027,11 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 	// Validate the host record before touching the guest, and hold the
+ 	// profile lane across the whole operation so the record cannot change
+ 	// underneath the guest-side wipe.
+-	unlockLane := s.browserProfiles.lockLane(id)
++	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
++	if laneErr != nil {
++		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
++		return
++	}
+ 	defer unlockLane()
+ 	if r.Context().Err() != nil {
+ 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+@@ -1078,7 +1108,11 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 
+-	unlockLane := s.browserProfiles.lockLane(id)
++	unlockLane, laneErr := s.browserProfiles.lockLane(r.Context(), id)
++	if laneErr != nil {
++		http.Error(w, "浏览器档案操作进行中，请稍后重试", http.StatusConflict)
++		return
++	}
+ 	defer unlockLane()
+ 	if r.Context().Err() != nil {
+ 		http.Error(w, "请求已取消，请重试", http.StatusConflict)
+diff --git a/internal/workbench/wave28_test.go b/internal/workbench/wave28_test.go
+new file mode 100644
+index 0000000..54c0b6f
+--- /dev/null
++++ b/internal/workbench/wave28_test.go
+@@ -0,0 +1,42 @@
++package workbench
++
++import (
++	"context"
++	"testing"
++	"time"
++)
++
++func TestWave28ProfileLaneCapAndCancel(t *testing.T) {
++	m := &browserProfileManager{}
++	unlock, err := m.lockLane(context.Background(), "a1b2c3d4e5f6a1b2c3d4e5f6")
++	if err != nil {
++		t.Fatal(err)
++	}
++	// Queued waiters leave on ctx cancel instead of piling up unbounded.
++	ctx, cancel := context.WithCancel(context.Background())
++	done := make(chan error, 1)
++	go func() {
++		_, err := m.lockLane(ctx, "a1b2c3d4e5f6a1b2c3d4e5f6")
++		done <- err
++	}()
++	time.Sleep(20 * time.Millisecond)
++	cancel()
++	select {
++	case err := <-done:
++		if err == nil {
++			t.Fatal("cancelled waiter acquired lane")
++		}
++	case <-time.After(2 * time.Second):
++		t.Fatal("cancelled waiter did not leave queue")
++	}
++	// Other profiles are not blocked by this lane (no stripe collisions).
++	other, err := m.lockLane(context.Background(), "11223344556677889900aabb")
++	if err != nil {
++		t.Fatal(err)
++	}
++	other()
++	unlock()
++	if len(m.lanes) != 0 {
++		t.Fatalf("lanes leaked: %d", len(m.lanes))
++	}
++}
+diff --git a/internal/workbench/wave29_test.go b/internal/workbench/wave29_test.go
+new file mode 100644
+index 0000000..0fc82d9
+--- /dev/null
++++ b/internal/workbench/wave29_test.go
+@@ -0,0 +1,53 @@
++package workbench
++
++import (
++	"context"
++	"testing"
++	"time"
++)
++
++func TestWave29NormalizeRegionValidatesAutoLocale(t *testing.T) {
++	// Invalid auto values are cleared, not stored verbatim (and load
++	// validation must not brick existing dirty stores).
++	if _, locale, lang, err := normalizeProfileRegion(true, true, "", "zh_CN.GB18030", "not a lang"); err != nil || locale != "" || lang != "" {
++		t.Fatalf("auto invalid region = locale %q lang %q err %v, want cleared", locale, lang, err)
++	}
++}
++
++func TestWave29LaneUnlockIdempotentAndCap(t *testing.T) {
++	m := &browserProfileManager{}
++	id := "a1b2c3d4e5f6a1b2c3d4e5f6"
++	unlock, err := m.lockLane(context.Background(), id)
++	if err != nil {
++		t.Fatal(err)
++	}
++	unlock()
++	unlock() // second call must not block or release another holder
++	again, err := m.lockLane(context.Background(), id)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer again()
++	// Fill pending to cap: holder + 15 waiters, 17th is busy.
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	for i := 0; i < 15; i++ {
++		go func() { _, _ = m.lockLane(ctx, id) }()
++	}
++	deadline := time.Now().Add(2 * time.Second)
++	for {
++		m.laneMu.Lock()
++		pending := 0
++		if lane := m.lanes[id]; lane != nil {
++			pending = lane.pending
++		}
++		m.laneMu.Unlock()
++		if pending >= 16 || time.Now().After(deadline) {
++			break
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++	if _, err := m.lockLane(context.Background(), id); err != errProfileLaneBusy {
++		t.Fatalf("17th lane err = %v, want busy", err)
++	}
++}

@@ -1,0 +1,14 @@
+M	internal/cage/browser-agent.mjs
+M	internal/cage/browser-cookies.mjs
+M	internal/cage/browser-login.mjs
+M	internal/cage/browser-login.test.mjs
+A	internal/cage/browser-opening-gate.mjs
+A	internal/cage/browser-opening-gate.test.mjs
+M	internal/cage/browser-profiles.mjs
+M	internal/cage/browser-profiles.test.mjs
+M	internal/cage/guest.go
+M	internal/workbench/browser_profiles.go
+M	internal/workbench/browser_profiles_http.go
+A	internal/workbench/wave28_test.go
+A	internal/workbench/wave29_test.go
+diff_exit=0

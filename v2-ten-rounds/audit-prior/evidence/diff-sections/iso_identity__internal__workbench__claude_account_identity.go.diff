@@ -1,0 +1,137 @@
+diff --git a/internal/workbench/claude_account_identity.go b/internal/workbench/claude_account_identity.go
+index 403f56b..7545cdd 100644
+--- a/internal/workbench/claude_account_identity.go
++++ b/internal/workbench/claude_account_identity.go
+@@ -22,6 +22,9 @@ func (s *Server) verifiedCodeAccount(ctx context.Context, guest, routeID string)
+ 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+ 	stop := context.AfterFunc(epoch, cancel)
+ 	defer func() { stop(); cancel() }()
++	// Taken before the probe: the reading may predate a login that lands
++	// while it runs.
++	start := s.claudeAccounts.beginIdentityRead()
+ 	reading, err := s.probeCodeLogin(ctx, guest, routeID)
+ 	if err != nil {
+ 		return empty, err
+@@ -39,7 +42,7 @@ func (s *Server) verifiedCodeAccount(ctx context.Context, guest, routeID string)
+ 	if err != nil {
+ 		return empty, err
+ 	}
+-	return s.archiveCodeReading(ctx, &list, guest, reading)
++	return s.archiveCodeReadingAt(ctx, &list, guest, reading, start)
+ }
+ 
+ func (s *Server) probeCodeLogin(ctx context.Context, guest, routeID string) (claudeGuestSnapshot, error) {
+@@ -66,10 +69,21 @@ func (s *Server) probeCodeLogin(ctx context.Context, guest, routeID string) (cla
+ 	return reading, err
+ }
+ 
++// Caller holds the account lock. Archive a reading whose start is unknown: it
++// is not ordered against login checks, so it confirms no owner unless a
++// recovery read the owner's directory afresh.
++func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList, guest string, reading claudeGuestSnapshot) (claudeSelection, error) {
++	return s.archiveCodeReadingAt(ctx, list, guest, reading, 0)
++}
++
+ // Caller holds the account lock. Use the canonical registry ID for labels
+ // and the login directory that the official CLI verified for future launches.
+-func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList, guest string, reading claudeGuestSnapshot) (claudeSelection, error) {
++// start is the identity sequence taken before reading was probed.
++func (s *Server) archiveCodeReadingAt(ctx context.Context, list *claudeAccountList, guest string, reading claudeGuestSnapshot, start uint64) (claudeSelection, error) {
+ 	var empty claudeSelection
++	// Whether this reading (or a verified recovery) came from dest's own
++	// login directory. Only then does it confirm dest's environment.
++	recoveredOwn := false
+ 	now := time.Now()
+ 	subject := reading.subject()
+ 	if subject == "" {
+@@ -133,28 +147,49 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
+ 			dest.Source, dest.ProfileID, dest.CodeUnlinked = "managed", guest, false
+ 		}
+ 		if dest.guestID() != guest && dest.Status != "ready" {
++			// The recovery reads dest's own directory afresh.
++			start = s.claudeAccounts.beginIdentityReadLocked()
+ 			recovered, err := s.recoverClaudeLogin(ctx, dest.ID, dest.guestID(), guest, subject)
+ 			if err != nil || recovered.subject() != subject {
+ 				return empty, errors.New("请从原账号卡片重新授权 Code，以保留会话目录")
+ 			}
++			recoveredOwn = true
+ 		}
+ 		if err := list.observe(dest.ID, reading, now); err != nil {
+ 			return empty, err
+ 		}
+ 		list.undismissDefault(subject)
+ 	}
++	superseded := ""
+ 	if list.PendingLogin == guest {
+ 		if dest.ProxyNodeID == "" {
+ 			dest.ProxyNodeID = list.PendingProxyNode
+ 		}
+ 		list.PendingLogin, list.PendingProxyNode = "", ""
++	} else if list.PendingLogin != "" && list.find(list.PendingLogin) == nil {
++		// The pinned owner logged in again from a Code terminal while a
++		// panel login it started earlier is still unfinished. That login
++		// can only end as the same identity or be refused, so the owner's
++		// verified login takes the environment's only slot; the unfinished
++		// one is ended below. Unpinned profiles keep the slot rule as is.
++		if pin, err := s.environmentPin(); err == nil && pin != "" && pin == subject {
++			superseded = list.PendingLogin
++			list.PendingLogin, list.PendingProxyNode = "", ""
++		}
+ 	}
+ 	if ctx.Err() != nil {
+ 		return empty, ctx.Err()
+ 	}
++	s.claudeAccounts.keepWithdrawn(list, readingStart(start))
+ 	if err := s.saveClaudeAccounts(*list); err != nil {
+ 		return empty, err
+ 	}
++	if superseded != "" {
++		s.supersedePendingLogin(superseded)
++	}
++	if dest.Status == "ready" && dest.subject() == subject && (dest.guestID() == guest || recoveredOwn) {
++		s.claudeAccounts.confirmIdentity(dest.ID, start)
++	}
+ 	return claudeSelection{ID: dest.ID, GuestID: dest.guestID(), Subject: subject}, nil
+ }
+ 
+@@ -220,3 +255,40 @@ func (s *Server) archiveDefaultIfAvailable(ctx context.Context, list *claudeAcco
+ func (s *Server) archiveGuestLogin(ctx context.Context, source, target, subject string) (claudeGuestSnapshot, error) {
+ 	return s.readClaudeReportForSubject(ctx, source, subject, "exec /usr/local/libexec/claude-account archive-login "+target+" "+source+" "+subject)
+ }
++
++// Caller holds the account lock. End a panel login whose slot the pinned
++// owner's Code login took: close its terminal and discard its directory,
++// after the locks are released.
++func (s *Server) supersedePendingLogin(id string) {
++	m := &s.claudeAccounts
++	if m.supersededLogins == nil {
++		m.supersededLogins = make(map[string]bool)
++	}
++	m.supersededLogins[id] = true
++	delete(m.attempted, id)
++	if m.loginAccount == id {
++		m.loginNotice = "原账号已从 Code 终端重新登录，账号面板中未完成的登录已结束。"
++	}
++	epoch, ok := s.account.access()
++	if !ok {
++		return
++	}
++	ctx, finish, err := s.beginActivity(epoch)
++	if err != nil {
++		return
++	}
++	go func() {
++		defer finish()
++		for _, session := range s.terminals.snapshot() {
++			if session["kind"] != "claude-login" || session["claude_account_id"] != id {
++				continue
++			}
++			if sid, _ := session["id"].(string); sid != "" {
++				if t := s.terminals.get(sid); t != nil {
++					t.close()
++				}
++			}
++		}
++		s.discardUnusedClaudeProfile(ctx, id)
++	}()
++}

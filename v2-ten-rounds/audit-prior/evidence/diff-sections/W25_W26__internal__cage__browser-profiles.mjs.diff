@@ -1,0 +1,38 @@
+diff --git a/internal/cage/browser-profiles.mjs b/internal/cage/browser-profiles.mjs
+index 8be257e..7551e51 100644
+--- a/internal/cage/browser-profiles.mjs
++++ b/internal/cage/browser-profiles.mjs
+@@ -1140,6 +1140,33 @@ export class ProfileBrowser {
+     let confirmedClosed = false;
+     let disposeFailed = false;
+     const residualIds = new Set();
++    // disposeBrowserContext closes every page in the context, so the
++    // foreign-owned-page rule from the failure path below must also
++    // gate the success path: check for a foreign blocker BEFORE
++    // disposing, and fail closed (entry retained, nothing closed)
++    // instead of killing another owner's page and reporting success.
++    // A getTargets error is not evidence of a foreign page; log it and
++    // fall through to dispose rather than bricking every close on a
++    // verification outage.
++    let foreignBlocker = false;
++    try {
++      const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
++      foreignBlocker = targetInfos.some(
++        (target) =>
++          target.type === "page" &&
++          (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) &&
++          this.ownership.ownerOf(target.targetId) &&
++          !this.ownership.isOwner(target.targetId, "profile:" + entry.id),
++      );
++    } catch (verifyError) {
++      console.error(`Profile close pre-check failed: ${formatCDPDiagnostic(verifyError)}`);
++    }
++    if (foreignBlocker) {
++      throw new Error(
++        "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
++          (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
++      );
++    }
+     try {
+       await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout);
+       confirmedClosed = true;

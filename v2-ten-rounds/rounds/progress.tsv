@@ -1,0 +1,11 @@
+轮次｜状态｜完成｜未完成｜下一批起点｜更新时间UTC
+01｜in_progress｜环境/工具/版本/固定diff原始证据与versions.json落盘；三方向+审计/组合/压力并行启动｜第一轮逐文件完整读完；第一轮简报｜读取round1/diffs full diffs并生成coverage｜2026-12-17T17:45:00Z
+02｜in_progress｜断言矩阵初稿落盘｜调用关系表由各线补入；反例映射未完成｜汇总各线call-order与状态表｜2026-12-17T17:47:00Z
+03｜pending｜无V2执行记录｜W25 9×503真实核心冷启动复现｜取得mihomo并完成交错冷启动｜—
+04｜pending｜组合线启动｜组合矩阵执行｜等待v2-combos｜—
+05｜pending｜压力线启动｜并发竞态执行｜等待v2-stress｜—
+06｜pending｜文件线启动｜A/B/C/D执行｜等待v2-files｜—
+07｜pending｜账号线启动｜隔离/迟到执行｜等待v2-accounts｜—
+08｜pending｜压力线启动｜资源采样｜等待v2-stress｜—
+09｜pending｜审计线启动｜反证与W32扩展ZIP核查｜等待v2-audit｜—
+10｜pending｜无｜换顺序/种子/干净副本回归；整合判定｜等待各线第一轮结果｜—

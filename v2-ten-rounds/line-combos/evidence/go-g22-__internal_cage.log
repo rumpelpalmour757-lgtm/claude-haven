@@ -1,0 +1,37 @@
+timestamp=2026-12-17T19:55:51Z
+worktree=<home>/r3/v2-combo-work/g22
+head=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+package=./internal/cage regex=
+stub=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf path=internal/workbench/web/index.html
+--- go vet/build package ---
+build_exit=0
+--- go test ---
+2026/12/18 03:56:41 http: TLS handshake error from 127.0.0.1:48234: read tcp 127.0.0.1:45171->127.0.0.1:48234: use of closed network connection
+time="2026-12-18T03:56:45+08:00" level=warning msg="DNS exchange failed" error="经所选节点无法使用加密 DNS（127.0.0.1）；可在“设置 → 网络与代理 → 加密 DNS”改用其他端点、添加备用端点，或开启公共 DNS 备用：cage DNS upstream unavailable; check the configured DoH endpoint through the selected proxy"
+2026/12/18 03:56:53 http: TLS handshake error from 127.0.0.1:47854: remote error: tls: bad certificate
+2026/12/18 03:56:56 http: TLS handshake error from 127.0.0.1:44846: read tcp 127.0.0.1:45489->127.0.0.1:44846: use of closed network connection
+2026/12/18 03:56:58 http: TLS handshake error from 127.0.0.1:46816: remote error: tls: bad certificate
+--- FAIL: TestInstalledComponentsCarryNoProductIdentity (1.15s)
+    identity_markers_test.go:101: desktopApps script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktopFiles script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: setup script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: start script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktop script (profile false) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: start script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktop script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktopApps script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: desktopFiles script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+    identity_markers_test.go:101: setup script (profile true) still carries identity markers:
+          /etc/sudoers.d/cage-download
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/cage	185.096s
+FAIL

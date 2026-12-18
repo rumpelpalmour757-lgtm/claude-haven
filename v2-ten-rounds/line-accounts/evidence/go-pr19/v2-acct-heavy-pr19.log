@@ -1,0 +1,19 @@
+=== RUN   TestV2AcctHeavyIntegrationStress
+    v2_account_stress_test.go:144: V2_HEAVY_ROUNDS=1000
+--- PASS: TestV2AcctHeavyIntegrationStress (151.28s)
+=== RUN   TestV2AcctConcurrentQueueSafety
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_1
+    v2_account_stress_test.go:188: workers=1 total_before=0 total_after=4 pending_before=0 pending_after=0
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_2
+    v2_account_stress_test.go:188: workers=2 total_before=4 total_after=12 pending_before=0 pending_after=0
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_4
+    v2_account_stress_test.go:188: workers=4 total_before=12 total_after=28 pending_before=0 pending_after=0
+=== RUN   TestV2AcctConcurrentQueueSafety/workers_8
+    v2_account_stress_test.go:188: workers=8 total_before=28 total_after=32 pending_before=0 pending_after=0
+--- PASS: TestV2AcctConcurrentQueueSafety (0.33s)
+    --- PASS: TestV2AcctConcurrentQueueSafety/workers_1 (0.04s)
+    --- PASS: TestV2AcctConcurrentQueueSafety/workers_2 (0.05s)
+    --- PASS: TestV2AcctConcurrentQueueSafety/workers_4 (0.06s)
+    --- PASS: TestV2AcctConcurrentQueueSafety/workers_8 (0.09s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	151.659s

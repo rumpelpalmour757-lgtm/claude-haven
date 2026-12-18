@@ -1,0 +1,79 @@
+diff --git a/internal/clipboardfiles/archive.go b/internal/clipboardfiles/archive.go
+index b9e85ec..bdbaf1d 100644
+--- a/internal/clipboardfiles/archive.go
++++ b/internal/clipboardfiles/archive.go
+@@ -8,7 +8,6 @@ import (
+ 	"io"
+ 	"os"
+ 	"path/filepath"
+-	"runtime"
+ 	"strings"
+ )
+ 
+@@ -86,53 +85,15 @@ func save(input io.Reader, name string, directory func() (string, error)) (path
+ 	if writeErr == nil {
+ 		writeErr = file.Sync()
+ 	}
+-	if writeErr == nil {
+-		writeErr = markFromGuest(file)
+-	}
+ 	if err = errors.Join(writeErr, file.Close()); err != nil {
+ 		return "", err
+ 	}
+ 	return path, nil
+ }
+ 
+-func validName(name string) bool { return validNameOn(name, runtime.GOOS == "windows") }
+-
+-func validNameOn(name string, windows bool) bool {
+-	if name == "" || len(name) > 255 || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") ||
+-		strings.ContainsFunc(name, func(r rune) bool { return r < 32 || r == 127 || bidiControl(r) }) {
+-		return false
+-	}
+-	return !windows || !windowsRewritesName(name)
+-}
+-
+-// Windows silently drops a trailing dot or space, so "tool.exe " is created as
+-// "tool.exe" while "tool.exe :Zone.Identifier" marks a different, new file and
+-// leaves the program unmarked. Device names such as NUL or COM1.txt open a
+-// device instead of a file, and the remaining characters cannot be stored.
+-func windowsRewritesName(name string) bool {
+-	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") || strings.ContainsAny(name, `<>:"|?*`) {
+-		return true
+-	}
+-	base, _, _ := strings.Cut(name, ".")
+-	base = strings.ToUpper(strings.TrimRight(base, " "))
+-	switch base {
+-	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+-		return true
+-	}
+-	if len(base) > 3 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
+-		switch number := base[3:]; number {
+-		case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "\u00b9", "\u00b2", "\u00b3":
+-			return true
+-		}
+-	}
+-	return false
+-}
+-
+-// Bidirectional text controls let a name such as "report\u202Efdp.exe" show
+-// as "reportexe.pdf" in Explorer, disguising a program as a document.
+-func bidiControl(r rune) bool {
+-	return r == '\u061c' || r == '\u200e' || r == '\u200f' ||
+-		(r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
++func validName(name string) bool {
++	return name != "" && len(name) <= 255 && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00") &&
++		!strings.ContainsFunc(name, func(r rune) bool { return r < 32 || r == 127 })
+ }
+ 
+ func Write(output io.Writer, paths []string) error {
+@@ -244,9 +205,6 @@ func read(input io.Reader, directory func() (string, error)) (paths []string, er
+ 				return nil, createErr
+ 			}
+ 			_, copyErr := io.CopyN(file, reader, header.Size)
+-			if copyErr == nil {
+-				copyErr = markFromGuest(file)
+-			}
+ 			closeErr := file.Close()
+ 			if copyErr != nil || closeErr != nil {
+ 				return nil, errors.Join(copyErr, closeErr)

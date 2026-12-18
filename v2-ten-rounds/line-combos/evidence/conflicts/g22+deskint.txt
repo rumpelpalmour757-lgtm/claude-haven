@@ -1,0 +1,168 @@
+pair=g22+deskint
+order=g22,deskint
+base=b516291f98568bb664dceef5e000d6a6deaa6501
+a=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+b=8c552b1a10fd3d20bd894a5322255b8cd3133def
+--- merge-tree --write-tree --merge-base ---
+07e1c4b40c425e960e30fcc90e2836de35ac092c
+100644 2be62e35b6e6705ed370852394592b252e8402c9 2	desktop/windows.tests/AccountEnvironmentTests.cs
+100644 00391c911ea3bc56d072670884ceda18501ce951 3	desktop/windows.tests/AccountEnvironmentTests.cs
+100644 f29f4e148e7793f3867ae112dc962dceb41031c1 2	desktop/windows/AccountEnvironments.cs
+100644 7134dabbb8d87a2fbfbb68760530e9f319191539 3	desktop/windows/AccountEnvironments.cs
+100644 1353e66e33965eece4ace75332597d3fe6a2de09 1	desktop/windows/SharedClipboard.cs
+100644 873e9836424dcfbdbe6f9708555466bc12cfda93 2	desktop/windows/SharedClipboard.cs
+100644 dbfb4b55007a3fe8e51860dfb353b5acbadf92f4 3	desktop/windows/SharedClipboard.cs
+100644 5ca070cf3374f603020ae7cf17ed56a8192ba337 1	internal/remotehost/connector.go
+100644 bf7885e11373f25af34d4d47d6e7845074c41568 2	internal/remotehost/connector.go
+100644 51f1c90757d6a132779d3ee5f65540d374bfa79b 3	internal/remotehost/connector.go
+100644 c01bb7ed9196284e185a912dbaf55e21bcf44199 1	internal/workbench/account.go
+100644 95c60a72296fff55e2f5b5aa6fb3b177a98e22cd 2	internal/workbench/account.go
+100644 79a3c2bb20a683832d28bb67c12e94d64ab0c3ef 3	internal/workbench/account.go
+100644 539b43c21daa5dbc26b2094ca58b4d66083d59b6 2	internal/workbench/account_environment.go
+100644 e4e7c077483dbba12319de6a045d3c0564bb713e 3	internal/workbench/account_environment.go
+100644 1a7707852b313bb8c10b7f79255726d48f265910 1	internal/workbench/image_input.go
+100644 92b9b4262c268696c457e4051d64cabcd3f8e624 2	internal/workbench/image_input.go
+100644 5a7a43fef3aa78f8c114f63c1eb3fb1463bb3123 3	internal/workbench/image_input.go
+100644 b39bff3933152be229a794a5da0c5a62db379c1f 1	internal/workbench/mobile_desktop_upload.go
+100644 7445e4cdafa387436eba6824638e42d7acf22ce5 2	internal/workbench/mobile_desktop_upload.go
+100644 6cd78f41c63a190e1fc5bf71d8f46b75714976d8 3	internal/workbench/mobile_desktop_upload.go
+100644 12df7f52804d02878895d39d2d9f934bf01ecffe 1	internal/workbench/server.go
+100644 3acd2ab9dad47362841d49e45c07e1e5190749f1 2	internal/workbench/server.go
+100644 c709ccdf9b7268556c2b2bec099c5f383fcfebd9 3	internal/workbench/server.go
+100644 2fa165c708ce8299860c47084f117ea5fb891896 1	internal/workbench/trusted_login_test.go
+100644 2d7c2756c87780859d983a20ad5f2411687ac7ab 2	internal/workbench/trusted_login_test.go
+100644 d2edf9c2e0aa2e285ec780161b5057b72e6459ec 3	internal/workbench/trusted_login_test.go
+100644 8020d33b709e44e398414c55007c6b59f3caad78 1	scripts/build-client-windows.ps1
+100644 dbce3627193a41b8d7dceedc90385c0e2737a4fa 2	scripts/build-client-windows.ps1
+100644 ce7ba3b798f0da198f9242c1a4abfcbfd45d9baf 3	scripts/build-client-windows.ps1
+100644 5ac24f58422ed094d6551785be2f7a023f2dd73b 1	scripts/test-windows-installer-options.ps1
+100644 f8bf04f545e43988b3cdd3273a7976746ca59300 2	scripts/test-windows-installer-options.ps1
+100644 f8f05c543424a16cc8ed79d65bc597efafbcb92e 3	scripts/test-windows-installer-options.ps1
+100644 3d4ada1a532c6c6acfb9e55d37d6a6cdbf4bed5f 2	scripts/vm-idle/qemu.mjs
+100644 3bf4740f2a65e1a88b8b795d092e213924ef071e 3	scripts/vm-idle/qemu.mjs
+100644 07496f7cd9bc86cde3f244e3acc508defa277c3d 2	ui/src/idle-view.mjs
+100644 a0ec8530f600bcaa9d94305c8505fa15c877f3cc 3	ui/src/idle-view.mjs
+100644 ad8a217876f965bb19124c8d34de2925f20b673f 2	ui/src/idle-view.test.mjs
+100644 8821ddcc0d23c52daea33adaaed1778c11161794 3	ui/src/idle-view.test.mjs
+
+Auto-merging desktop/Cage.swift
+Auto-merging desktop/linux/cage-desktop.c
+Auto-merging desktop/windows.tests/AccountEnvironmentTests.cs
+CONFLICT (add/add): Merge conflict in desktop/windows.tests/AccountEnvironmentTests.cs
+Auto-merging desktop/windows.tests/Cage.Windows.Tests.csproj
+Auto-merging desktop/windows.tests/Program.cs
+Auto-merging desktop/windows/AccountEnvironments.cs
+CONFLICT (add/add): Merge conflict in desktop/windows/AccountEnvironments.cs
+Auto-merging desktop/windows/Authenticode.cs
+Auto-merging desktop/windows/Backend.cs
+Auto-merging desktop/windows/CliUpdatePipe.cs
+Auto-merging desktop/windows/MainWindow.cs
+Auto-merging desktop/windows/Program.cs
+Auto-merging desktop/windows/SharedClipboard.cs
+CONFLICT (content): Merge conflict in desktop/windows/SharedClipboard.cs
+Auto-merging desktop/windows/UpdateInstaller.cs
+Auto-merging desktop/windows/UpdateRecovery.cs
+Auto-merging internal/cage/browser-agent.mjs
+Auto-merging internal/cage/desktop-downloads.py
+Auto-merging internal/cage/save-download.py
+Auto-merging internal/cage/save-download.test.py
+Auto-merging internal/remotehost/connector.go
+CONFLICT (content): Merge conflict in internal/remotehost/connector.go
+Auto-merging internal/workbench/account.go
+CONFLICT (content): Merge conflict in internal/workbench/account.go
+Auto-merging internal/workbench/account_environment.go
+CONFLICT (add/add): Merge conflict in internal/workbench/account_environment.go
+Auto-merging internal/workbench/account_recovery.go
+Auto-merging internal/workbench/desktop_registry.go
+Auto-merging internal/workbench/image_input.go
+CONFLICT (content): Merge conflict in internal/workbench/image_input.go
+Auto-merging internal/workbench/mobile_desktop_upload.go
+CONFLICT (content): Merge conflict in internal/workbench/mobile_desktop_upload.go
+Auto-merging internal/workbench/remote_gateway.go
+Auto-merging internal/workbench/server.go
+CONFLICT (content): Merge conflict in internal/workbench/server.go
+Auto-merging internal/workbench/shared_clipboard.go
+Auto-merging internal/workbench/trusted_login_test.go
+CONFLICT (content): Merge conflict in internal/workbench/trusted_login_test.go
+merge_tree_exit=unknown
+--- reverse-order merge-tree ---
+fcbc0f90ce9e692da134c235161364d369726450
+100644 00391c911ea3bc56d072670884ceda18501ce951 2	desktop/windows.tests/AccountEnvironmentTests.cs
+100644 2be62e35b6e6705ed370852394592b252e8402c9 3	desktop/windows.tests/AccountEnvironmentTests.cs
+100644 7134dabbb8d87a2fbfbb68760530e9f319191539 2	desktop/windows/AccountEnvironments.cs
+100644 f29f4e148e7793f3867ae112dc962dceb41031c1 3	desktop/windows/AccountEnvironments.cs
+100644 1353e66e33965eece4ace75332597d3fe6a2de09 1	desktop/windows/SharedClipboard.cs
+100644 dbfb4b55007a3fe8e51860dfb353b5acbadf92f4 2	desktop/windows/SharedClipboard.cs
+100644 873e9836424dcfbdbe6f9708555466bc12cfda93 3	desktop/windows/SharedClipboard.cs
+100644 5ca070cf3374f603020ae7cf17ed56a8192ba337 1	internal/remotehost/connector.go
+100644 51f1c90757d6a132779d3ee5f65540d374bfa79b 2	internal/remotehost/connector.go
+100644 bf7885e11373f25af34d4d47d6e7845074c41568 3	internal/remotehost/connector.go
+100644 c01bb7ed9196284e185a912dbaf55e21bcf44199 1	internal/workbench/account.go
+100644 79a3c2bb20a683832d28bb67c12e94d64ab0c3ef 2	internal/workbench/account.go
+100644 95c60a72296fff55e2f5b5aa6fb3b177a98e22cd 3	internal/workbench/account.go
+100644 e4e7c077483dbba12319de6a045d3c0564bb713e 2	internal/workbench/account_environment.go
+100644 539b43c21daa5dbc26b2094ca58b4d66083d59b6 3	internal/workbench/account_environment.go
+100644 1a7707852b313bb8c10b7f79255726d48f265910 1	internal/workbench/image_input.go
+100644 5a7a43fef3aa78f8c114f63c1eb3fb1463bb3123 2	internal/workbench/image_input.go
+100644 92b9b4262c268696c457e4051d64cabcd3f8e624 3	internal/workbench/image_input.go
+100644 b39bff3933152be229a794a5da0c5a62db379c1f 1	internal/workbench/mobile_desktop_upload.go
+100644 6cd78f41c63a190e1fc5bf71d8f46b75714976d8 2	internal/workbench/mobile_desktop_upload.go
+100644 7445e4cdafa387436eba6824638e42d7acf22ce5 3	internal/workbench/mobile_desktop_upload.go
+100644 12df7f52804d02878895d39d2d9f934bf01ecffe 1	internal/workbench/server.go
+100644 c709ccdf9b7268556c2b2bec099c5f383fcfebd9 2	internal/workbench/server.go
+100644 3acd2ab9dad47362841d49e45c07e1e5190749f1 3	internal/workbench/server.go
+100644 2fa165c708ce8299860c47084f117ea5fb891896 1	internal/workbench/trusted_login_test.go
+100644 d2edf9c2e0aa2e285ec780161b5057b72e6459ec 2	internal/workbench/trusted_login_test.go
+100644 2d7c2756c87780859d983a20ad5f2411687ac7ab 3	internal/workbench/trusted_login_test.go
+100644 8020d33b709e44e398414c55007c6b59f3caad78 1	scripts/build-client-windows.ps1
+100644 ce7ba3b798f0da198f9242c1a4abfcbfd45d9baf 2	scripts/build-client-windows.ps1
+100644 dbce3627193a41b8d7dceedc90385c0e2737a4fa 3	scripts/build-client-windows.ps1
+100644 5ac24f58422ed094d6551785be2f7a023f2dd73b 1	scripts/test-windows-installer-options.ps1
+100644 f8f05c543424a16cc8ed79d65bc597efafbcb92e 2	scripts/test-windows-installer-options.ps1
+100644 f8bf04f545e43988b3cdd3273a7976746ca59300 3	scripts/test-windows-installer-options.ps1
+100644 3bf4740f2a65e1a88b8b795d092e213924ef071e 2	scripts/vm-idle/qemu.mjs
+100644 3d4ada1a532c6c6acfb9e55d37d6a6cdbf4bed5f 3	scripts/vm-idle/qemu.mjs
+100644 a0ec8530f600bcaa9d94305c8505fa15c877f3cc 2	ui/src/idle-view.mjs
+100644 07496f7cd9bc86cde3f244e3acc508defa277c3d 3	ui/src/idle-view.mjs
+100644 8821ddcc0d23c52daea33adaaed1778c11161794 2	ui/src/idle-view.test.mjs
+100644 ad8a217876f965bb19124c8d34de2925f20b673f 3	ui/src/idle-view.test.mjs
+
+Auto-merging desktop/Cage.swift
+Auto-merging desktop/linux/cage-desktop.c
+Auto-merging desktop/windows.tests/AccountEnvironmentTests.cs
+CONFLICT (add/add): Merge conflict in desktop/windows.tests/AccountEnvironmentTests.cs
+Auto-merging desktop/windows.tests/Cage.Windows.Tests.csproj
+Auto-merging desktop/windows.tests/Program.cs
+Auto-merging desktop/windows/AccountEnvironments.cs
+CONFLICT (add/add): Merge conflict in desktop/windows/AccountEnvironments.cs
+Auto-merging desktop/windows/Authenticode.cs
+Auto-merging desktop/windows/Backend.cs
+Auto-merging desktop/windows/CliUpdatePipe.cs
+Auto-merging desktop/windows/MainWindow.cs
+Auto-merging desktop/windows/Program.cs
+Auto-merging desktop/windows/SharedClipboard.cs
+CONFLICT (content): Merge conflict in desktop/windows/SharedClipboard.cs
+Auto-merging desktop/windows/UpdateInstaller.cs
+Auto-merging desktop/windows/UpdateRecovery.cs
+Auto-merging internal/cage/browser-agent.mjs
+Auto-merging internal/cage/desktop-downloads.py
+Auto-merging internal/cage/save-download.py
+Auto-merging internal/cage/save-download.test.py
+Auto-merging internal/remotehost/connector.go
+CONFLICT (content): Merge conflict in internal/remotehost/connector.go
+Auto-merging internal/workbench/account.go
+CONFLICT (content): Merge conflict in internal/workbench/account.go
+Auto-merging internal/workbench/account_environment.go
+CONFLICT (add/add): Merge conflict in internal/workbench/account_environment.go
+Auto-merging internal/workbench/account_recovery.go
+Auto-merging internal/workbench/desktop_registry.go
+Auto-merging internal/workbench/image_input.go
+CONFLICT (content): Merge conflict in internal/workbench/image_input.go
+Auto-merging internal/workbench/mobile_desktop_upload.go
+CONFLICT (content): Merge conflict in internal/workbench/mobile_desktop_upload.go
+Auto-merging internal/workbench/remote_gateway.go
+Auto-merging internal/workbench/server.go
+CONFLICT (content): Merge conflict in internal/workbench/server.go
+Auto-merging internal/workbench/shared_clipboard.go
+Auto-merging internal/workbench/trusted_login_test.go
+CONFLICT (content): Merge conflict in internal/workbench/trusted_login_test.go

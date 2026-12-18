@@ -1,0 +1,7 @@
+NAME=pr19
+COMMIT=23631e914e1b8c18c055a21445c258bd917c7e64
+HEAD=23631e914e1b8c18c055a21445c258bd917c7e64
+GO=go version go1.26.10 linux/amd64
+STATUS_BEFORE=?? internal/workbench/v2_account_line_test.go ?? internal/workbench/v2_account_stress_test.go 
+COMMAND=go test ./internal/workbench -count=1 -run ^(TestV2AcctMissingUnknownForeignCardGuardAndRestore|TestV2AcctMarkerOrderIsolationAcrossAB)$ -v
+?? internal/workbench/v2_account_line_test.go ?? internal/workbench/v2_account_stress_test.go 

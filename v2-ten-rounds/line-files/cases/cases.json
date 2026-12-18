@@ -1,0 +1,30 @@
+{
+  "protocol": "V2 line-files",
+  "seeds": ["2026121801", "2026121802", "2026121803"],
+  "logical_clock": "2026-12-18T00:00:00Z",
+  "A": {
+    "versions": ["G_baseline", "G", "W24", "W25", "W26", "W29", "W32", "main"],
+    "cases": ["normal", "missing", "truncated", "oversize", "history-51", "history-51-write-failure", "seq-49-50-51", "seq-99-100-101", "capacity-49", "capacity-50", "same-name-old", "resolve-open"],
+    "events": ["construct", "persist", "replace-failure", "begin-capacity", "host_visible_path", "process-reopen"],
+    "replay": "wsl.exe -d Ubuntu-24.04 -e python3 -I v2-ten-rounds/line-files/replay/v2-files-a.py"
+  },
+  "B": {
+    "versions": ["G_baseline", "G", "W24", "W25", "W26", "W29", "W32", "main"],
+    "cases": ["same-name-distinct-content", "duplicate-in-profiles", "duplicate-in-root", "only-other-profile", "swap-cancel", "restart-retry", "ambiguous-150-plus-151", "empty-list-not-delete"],
+    "replay": "node v2-ten-rounds/line-files/replay/v2-files-b.mjs v2-ten-rounds"
+  },
+  "C_D": {
+    "versions": ["G_baseline", "G", "W24", "W25", "W26", "W29", "W32", "main"],
+    "C_receipts": [false, "failed request receipt", null, {"ok": false, "error": "error"}, {"ok": true, "request_id": "another-request"}, {"ok": true}],
+    "D_cases": ["normal", "save-failure", "missing-record", "partial-delete"],
+    "replay": "{{SECRET_fh7mht2y}}"
+  },
+  "stress": {
+    "target_unique": 50000,
+    "actual_unique": 51000,
+    "state_transitions": 101993,
+    "heavy_integration_rounds": 1000,
+    "replay": "node v2-ten-rounds/line-files/replay/v2-files-stress.mjs v2-ten-rounds"
+  },
+  "note": "The supplied prompt file was not present at the referenced host path. Findings use a 14-field reconstruction containing the required provenance, replay, counts, hashes, gaps and owners."
+}

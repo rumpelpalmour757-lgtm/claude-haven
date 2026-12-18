@@ -1,0 +1,28 @@
+9:const terminalStates = new Set(["saved", "failed", "canceled"]);
+12:  constructor({ directory, save, changed = () => {}, cancel = () => {} }) {
+14:    this.manifest = join(directory, "download-state.json");
+17:    this.cancel = cancel;
+32:    return record.state === "failed" && record.sourceReady && this.sourceExists(record.id);
+48:      if (!Array.isArray(records) || records.length > activeLimit + recoverableLimit + historyLimit) throw new Error("Invalid download manifest");
+56:        if (record.state === "downloading") {
+57:          record.state = "failed";
+61:          record.state = "failed";
+65:        record.retryable = record.state === "failed" && record.sourceReady && this.sourceExists(record.id);
+76:    // Keep failed downloads that still have a complete staged source separate
+85:      if (record.state === "failed") {
+130:    const record = { id, name, state: "downloading", receivedBytes: 0, totalBytes: 0, retryable: false, sourceReady: false };
+132:      record.state = "canceled";
+134:      void Promise.resolve(this.cancel(id)).catch(() => {});
+136:      record.state = "canceled";
+138:      void Promise.resolve(this.cancel(id)).catch(() => {});
+146:    if (!record || record.state !== "downloading") return;
+152:    } else if (state === "canceled") {
+153:      record.state = "canceled";
+165:    if (!record || record.state !== "failed" || !record.sourceReady || !this.sourceExists(id)) {
+185:    if (record.state === "downloading" || record.state === "saving") {
+188:    if (record.state !== "failed") {
+198:    record.state = "canceled";
+207:      record.state = "failed";
+218:      record.state = "failed";
+233:        record.state = "failed";
+247:    if (!record?.sourceReady || record.state === "downloading" || record.state === "saving" || !this.sourceExists(id))

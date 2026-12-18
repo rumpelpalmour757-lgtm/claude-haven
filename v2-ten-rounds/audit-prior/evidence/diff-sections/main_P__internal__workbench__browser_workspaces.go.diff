@@ -1,0 +1,72 @@
+diff --git a/internal/workbench/browser_workspaces.go b/internal/workbench/browser_workspaces.go
+index 982ef5b..ab8b957 100644
+--- a/internal/workbench/browser_workspaces.go
++++ b/internal/workbench/browser_workspaces.go
+@@ -94,11 +94,50 @@ func (s *Server) writeBrowserEvents(ctx context.Context, w http.ResponseWriter,
+ 	scanner.Buffer(make([]byte, 16<<10), (1<<20)+16)
+ 	controller := http.NewResponseController(w)
+ 	eventName := ""
+-	for scanner.Scan() {
++	// Read watchdog: guest heartbeats every 10s; a wedged agent must not
++	// pin this handler (and a guest subscription slot) forever.
++	type scanResult struct {
++		line []byte
++		ok   bool
++	}
++	lines := make(chan scanResult, 1)
++	done := make(chan struct{})
++	producerDone := make(chan struct{})
++	defer close(done)
++	go func() {
++		defer close(producerDone)
++		for scanner.Scan() {
++			select {
++			case lines <- scanResult{append([]byte(nil), scanner.Bytes()...), true}:
++			case <-done:
++				return
++			}
++		}
++		select {
++		case lines <- scanResult{nil, false}:
++		case <-done:
++		}
++	}()
++	scan := func() ([]byte, bool) {
++		select {
++		case r := <-lines:
++			return r.line, r.ok
++		case <-ctx.Done():
++			return nil, false
++		case <-time.After(35 * time.Second):
++			return nil, false
++		}
++	}
++	for {
++		scanned, ok := scan()
++		if !ok {
++			break
++		}
++		_ = scanned
+ 		if err := ctx.Err(); err != nil {
+ 			return err
+ 		}
+-		line := scanner.Bytes()
++		line := scanned
+ 		if bytes.HasPrefix(line, []byte("event: ")) {
+ 			eventName = string(line[len("event: "):])
+ 		}
+@@ -128,5 +167,13 @@ func (s *Server) writeBrowserEvents(ctx context.Context, w http.ResponseWriter,
+ 			}
+ 		}
+ 	}
+-	return scanner.Err()
++	// Producer may still be in Scan (ctx/timeout exit); reading
++	// scanner.Err concurrently is a data race. Caller closes body,
++	// which ends Scan; wait briefly, else report ctx/timeout plainly.
++	select {
++	case <-producerDone:
++		return scanner.Err()
++	case <-time.After(2 * time.Second):
++		return ctx.Err()
++	}
+ }

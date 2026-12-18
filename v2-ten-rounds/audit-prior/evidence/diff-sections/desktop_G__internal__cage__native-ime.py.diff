@@ -1,0 +1,28 @@
+diff --git a/internal/cage/native-ime.py b/internal/cage/native-ime.py
+index 05cd98f..a2fed4f 100644
+--- a/internal/cage/native-ime.py
++++ b/internal/cage/native-ime.py
+@@ -122,6 +122,7 @@ class Engine(IBus.Engine):
+         if active is not self:
+             self.context = secrets.token_hex(16)
+             self.rect = None
++            self.purpose = 0
+             self.reachable = False
+             active = self
+ 
+@@ -132,6 +133,7 @@ class Engine(IBus.Engine):
+             self.clear()
+             self.context = secrets.token_hex(16)
+             self.rect = None
++            self.purpose = 0
+         self.context_path = str(path)
+         self.do_focus_in()
+ 
+@@ -141,6 +143,7 @@ class Engine(IBus.Engine):
+         global active
+         self.clear()
+         self.rect = None
++        self.purpose = 0
+         self.probing = False
+         self.reachable = False
+         if active is self:

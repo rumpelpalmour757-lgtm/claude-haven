@@ -1,0 +1,13 @@
+diff --git a/.github/workflows/macos-build.yml b/.github/workflows/macos-build.yml
+index e34f65e..143ec32 100644
+--- a/.github/workflows/macos-build.yml
++++ b/.github/workflows/macos-build.yml
+@@ -51,7 +51,7 @@ jobs:
+         with:
+           node-version: 24
+           cache: ${{ !inputs.release && 'npm' || '' }}
+-          cache-dependency-path: ui/package-lock.json
++          cache-dependency-path: ${{ !inputs.release && 'ui/package-lock.json' || '' }}
+       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+       - name: Application version consistency
+         run: |

@@ -1,0 +1,18 @@
+diff --git a/internal/vm/lima_replace_other.go b/internal/vm/lima_replace_other.go
+new file mode 100644
+index 0000000..492234e
+--- /dev/null
++++ b/internal/vm/lima_replace_other.go
+@@ -0,0 +1,12 @@
++//go:build !windows
++
++package vm
++
++import (
++	"context"
++	"os"
++)
++
++func replaceLimaFile(_ context.Context, src, dst string) error {
++	return os.Rename(src, dst)
++}

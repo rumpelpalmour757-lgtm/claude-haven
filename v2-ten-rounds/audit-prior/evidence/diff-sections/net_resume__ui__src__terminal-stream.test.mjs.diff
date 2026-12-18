@@ -1,0 +1,128 @@
+diff --git a/ui/src/terminal-stream.test.mjs b/ui/src/terminal-stream.test.mjs
+index b38bf5f..7f83ba9 100644
+--- a/ui/src/terminal-stream.test.mjs
++++ b/ui/src/terminal-stream.test.mjs
+@@ -240,3 +240,123 @@ test("an overflow marks the gap, while an older server's replay is treated as fr
+   );
+   f.view.close();
+ });
++
++test("a visible pane reconnects by itself after the service drops a live stream", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  const one = f.sockets[0];
++  one.open();
++  one.message({
++    type: "replay",
++    start: 0,
++    end: 0,
++    generation: "current",
++    lease: "one",
++  });
++  one.message(Buffer.from("before"));
++  f.flush();
++  // A slow-subscriber drop, a stalled input queue or a lost network closes
++  // the stream without terminal-end while the session keeps running.
++  one.close();
++  assert.equal(f.sockets.length, 1, "a retry waits for its backoff");
++  t.mock.timers.tick(1000);
++  const two = f.sockets[1];
++  assert.ok(two, "the pane must reconnect without a click");
++  assert.equal(two.url.searchParams.get("after"), "6");
++  assert.equal(two.url.searchParams.get("lease"), "one");
++  // An unreachable service is retried with a growing, bounded delay.
++  two.close();
++  t.mock.timers.tick(1999);
++  assert.equal(f.sockets.length, 2);
++  t.mock.timers.tick(1);
++  const three = f.sockets[2];
++  assert.ok(three);
++  three.open();
++  three.message({
++    type: "replay",
++    start: 6,
++    end: 6,
++    generation: "current",
++    lease: "two",
++  });
++  three.message(Buffer.from("after"));
++  f.flush();
++  assert.equal(f.view.readyState, WebSocket.OPEN);
++  // A successful resume resets the delay for the next interruption.
++  three.close();
++  t.mock.timers.tick(1000);
++  assert.equal(f.sockets.length, 4);
++  f.view.setVisible(false);
++  f.sockets[3].close();
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 4, "a hidden pane does not reconnect");
++  f.view.close();
++});
++
++test("a pending reconnect is cancelled by a manual reconnect, hiding or closing", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  f.sockets[0].close();
++  f.view.reconnect();
++  assert.equal(f.sockets.length, 2);
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 2, "a manual reconnect replaces the timer");
++  f.sockets[1].close();
++  f.view.setVisible(false);
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 2);
++  f.view.setVisible(true);
++  assert.equal(f.sockets.length, 3);
++  f.sockets[2].close();
++  f.view.close();
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 3);
++});
++
++test("a finished terminal is not reconnected after its stream ends", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  const one = f.sockets[0];
++  one.open();
++  one.message({
++    type: "replay",
++    start: 0,
++    end: 0,
++    generation: "current",
++    lease: "one",
++  });
++  one.message({ type: "terminal-end" });
++  one.close();
++  t.mock.timers.tick(10000);
++  assert.equal(f.sockets.length, 1);
++  f.view.close();
++});
++
++test("a renderer that fell too far behind resumes from what it painted", (t) => {
++  t.mock.timers.enable({ apis: ["setTimeout"] });
++  const f = fixture(t);
++  f.view.setVisible(true);
++  const one = f.sockets[0];
++  one.open();
++  one.message({
++    type: "replay",
++    start: 0,
++    end: 0,
++    generation: "current",
++    lease: "one",
++  });
++  // The first chunk is in xterm; the rest queues behind its callback.
++  one.message(Buffer.alloc(6 << 20, 66));
++  one.message(Buffer.alloc(6 << 20, 67));
++  const painted = f.written[0].bytes.length;
++  assert.deepEqual(one.sent.at(-1), { type: "pause", position: painted });
++  f.flush();
++  t.mock.timers.tick(1000);
++  const two = f.sockets[1];
++  assert.ok(two, "the pane must resume once the queue was dropped");
++  assert.equal(two.url.searchParams.get("after"), String(painted));
++  f.view.close();
++});

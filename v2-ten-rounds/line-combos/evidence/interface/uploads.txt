@@ -1,0 +1,354 @@
+=== browser-uploads.mjs exports/functions ===
+5:export const uploadLimit = 2 * 1024 * 1024 * 1024;
+6:export const validFileName = (name) =>
+10:  basename(name) === name &&
+14:export class UploadManager {
+15:  constructor({ directory, cdp, changed = () => {}, retainedBatchCap = 32, retainedByteCap = 4 * 1024 * 1024 * 1024 }) {
+28:    this.cancelTab(tabId, false);
+29:    const id = randomUUID();
+30:    this.requests.set(id, {
+31:      id,
+43:  snapshot() {
+44:    return [...this.requests.values()].map(({ id, tabId, multiple, kind }) => ({
+45:      id,
+52:  start(tabId, sessionId, { kind, x, y }) {
+56:    this.cancelTab(tabId, false);
+57:    const id = randomUUID();
+58:    this.requests.set(id, { id, tabId, sessionId, kind, x, y, multiple: true, files: [], busy: false });
+60:    return { id };
+63:  request(id) {
+64:    const request = this.requests.get(id);
+70:  async receive(id, name, stream) {
+71:    const request = this.request(id);
+72:    if (!validFileName(name)) throw new Error("文件名无效");
+76:    const directory = join(this.directory, id, randomUUID());
+88:        if (this.requests.get(id) !== request) throw new Error("上传已取消");
+93:      if (this.requests.get(id) !== request) throw new Error("上传已取消");
+104:  async finish(id) {
+105:    const request = this.request(id);
+116:            return { width: innerWidth, height: innerHeight,
+117:              x: r?.width ? Math.max(0, Math.min(innerWidth - 1, r.left + r.width / 2)) : innerWidth / 2,
+123:        const x = request.kind === "drop" ? Math.min(viewport.width - 1, request.x * viewport.width) : viewport.x;
+126:          if (this.requests.get(id) !== request) throw new Error("上传已取消");
+130:      if (this.requests.get(id) !== request) throw new Error("上传已取消");
+131:      this.requests.delete(id);
+135:      retained.push({ id, bytes: request.bytes || 0, seq: ++this.retainedSeq });
+137:      this.pruneRetained(id);
+140:    } catch (error) {
+141:      this.cancel(id);
+142:      throw error;
+146:  pruneRetained(keepId) {
+152:      const victim = all.find(e => e.id !== keepId);
+156:      const next = list.filter(e => e.id !== victim.id);
+158:      void rm(join(this.directory, victim.id), { recursive: true, force: true }).catch(() => {});
+162:  cancel(id) {
+163:    if (!this.requests.delete(id)) return;
+164:    void rm(join(this.directory, id), { recursive: true, force: true }).catch(
+170:  cancelTab(tabId, removeRetained = true) {
+172:      if (request.tabId === tabId) this.cancel(request.id);
+175:        void rm(join(this.directory, entry.id ?? entry), {
+=== browser-agent.mjs upload sections ===
+22-import { nativeInput } from "./native-input.mjs";
+23-import { createDisplaySettings, displayDensity } from "./display-density.mjs";
+24-import { DownloadManager } from "./browser-downloads.mjs";
+25:import { UploadManager, uploadLimit } from "./browser-uploads.mjs";
+26-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+27-
+28-const config = JSON.parse(
+--
+191-  documents.delete(targetId);
+192-  faviconRequests.delete(targetId);
+193-  if (splitView && [splitView.left, splitView.right].includes(targetId)) splitView = null;
+194:  uploads.cancelTab(targetId);
+195:  for (const [sid, tab] of uploadSessions) if (tab === targetId) uploadSessions.delete(sid);
+196-  sessions.get(targetId)?.then(sid => browserWheel.forget(sid), () => {});
+197-  sessions.delete(targetId);
+198-  if (wasPrivate) void internalCoalesce('prune', () => privateBrowser.prune()).catch(() => {});
+--
+297-const uploadDirectory = "<home>/.uploads";
+298-rmSync(uploadDirectory, { recursive: true, force: true });
+299-rmSync("<home>/.cage-uploads", { recursive: true, force: true });
+300:const uploadSessions = new Map();
+301:const uploads = new UploadManager({ directory: uploadDirectory, cdp, changed: () => broadcastState() });
+302-function cdp(method, params = {}, sessionId, timeout = 4500) {
+303-  return new Promise((resolve, reject) => {
+304-    const id = ++sequence;
+--
+465-    if (event.method === "Browser.downloadWillBegin")
+466-      downloads.begin(p.guid, p.suggestedFilename);
+467-    if (event.method === "Browser.downloadProgress") downloads.progress(p);
+468:    const uploadTab = uploadSessions.get(event.sessionId);
+469-    if (uploadTab && event.method === "Page.frameNavigated" && !p.frame?.parentId) {
+470-      documents.set(uploadTab, p.frame.loaderId);
+471-      favicons.delete(uploadTab);
+--
+479-      (event.method === "Page.frameNavigated" && !p.frame?.parentId)
+480-    )) void refreshNavigation();
+481-    if (uploadTab && event.method === "Page.fileChooserOpened")
+482:      void uploads.opened(uploadTab, event.sessionId, p).catch(() => {});
+483-    if (uploadTab && event.method === "Page.frameNavigated" && !p.frame?.parentId)
+484:      uploads.cancelTab(uploadTab);
+485-  }
+486-});
+487-// systemd restarts the controller after an unexpected error. Record its kind
+--
+523-      id,
+524-      cdp("Target.attachToTarget", { targetId: id, flatten: true }, undefined, timeout).then(async (r) => {
+525-        if (!r?.sessionId) throw new Error("attachToTarget malformed");
+526:        uploadSessions.set(r.sessionId, id);
+527-        try {
+528-        await cdp("Page.enable", {}, r.sessionId, timeout);
+529-        await cdp("Page.setInterceptFileChooserDialog", { enabled: true }, r.sessionId, timeout);
+--
+535-        if (browserTheme) await applyTabColorScheme(r.sessionId);
+536-        return r.sessionId;
+537-        } catch (error) {
+538:          if (uploadSessions.get(r.sessionId) === id) uploadSessions.delete(r.sessionId);
+539-          await cdp("Target.detachFromTarget", { sessionId: r.sessionId }).catch(() => {});
+540-          throw error;
+541-        }
+--
+867-    back: navigation.id === activeId && targets.has(activeId) && navigation.back,
+868-    forward: navigation.id === activeId && targets.has(activeId) && navigation.forward,
+869-    downloads: downloads.snapshot(),
+870:    uploads: uploads.snapshot(),
+871-    profiles: profileBrowser.list(targets, activeId),
+872-    login_cookie_save_errors: loginBrowser.listCookieSaveErrors(),
+873-    tabs: [...targets.values()].map((t) => ({
+--
+896-  stream.write(payload); return true;
+897-}
+898-// Snapshot must always be deliverable: if the full state exceeds the
+899:// stream budget, degrade in tiers (favicons, long URLs, download/upload
+900-// lists) instead of destroying every stream and looping reconnects
+901-// against an equally oversized fresh snapshot.
+902-function statePayload(extra = {}) {
+--
+1098-      res.end(JSON.stringify(await browserExtensions.upload(req)));
+1099-      return;
+1100-    }
+1101:    if (req.method === "POST" && route.pathname === "/upload-file") {
+1102-      if (Number(req.headers["content-length"]) > uploadLimit) throw new Error("每个文件不能超过 2 GB");
+1103:      res.end(JSON.stringify(await uploads.receive(route.searchParams.get("id"), route.searchParams.get("name"), req)));
+1104-      return;
+1105-    }
+1106-    if (req.method === "GET" && route.pathname === "/download-file") {
+--
+1184-      res.end('{"ok":true}');
+1185-      return;
+1186-    }
+1187:    if (req.url === "/upload-start" || req.url === "/upload-finish") {
+1188-      const result = await mutate(async () => {
+1189:        const tabId = req.url === "/upload-start" ? input.id : uploads.request(input.id).tabId;
+1190-        if (!targets.has(tabId) || activeId !== tabId) throw new Error("文件接收网页已切换，请返回原网页重试");
+1191:        return req.url === "/upload-start"
+1192:          ? uploads.start(tabId, await session(tabId), input)
+1193:          : uploads.finish(input.id);
+1194-      });
+1195-      res.end(JSON.stringify(result)); return;
+1196-    }
+1197:    if (req.url === "/upload-cancel") { uploads.cancel(input.id); res.end('{"ok":true}'); return; }
+1198-    if (req.url === "/download-retry") {
+1199-      res.end(JSON.stringify(downloads.retry(input.id)));
+1200-      return;
+=== browser-profiles.mjs profile id and source dir ===
+7-import { serializeCookies } from "./browser-cookies.mjs";
+8-
+9:const idPattern = /^[a-f0-9]{24}$/;
+10-const langPattern = /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/;
+11-
+12:function validProfileURL(raw) {
+13-  if (typeof raw !== "string" || !raw) return "";
+14-  try {
+--
+23-}
+24-
+25:// Local SOCKS5 bridge from Chromium's per-context proxyServer to the selected
+26-// profile's isolated network namespace socket. Never falls back to direct egress.
+27-const profileRouteProxy = routeProxy;
+28-
+29:function validViewport(raw) {
+30:  const width = Number(raw?.width);
+31-  const height = Number(raw?.height);
+32-  const scale = Number(raw?.scale);
+33:  if (!Number.isInteger(width) || width < 200 || width > 7680) return null;
+34-  if (!Number.isInteger(height) || height < 200 || height > 4320) return null;
+35:  return { width, height, scale: scale >= 0.5 && scale <= 4 ? scale : 1 };
+36-}
+37-
+38-// Host locale arrives as a POSIX locale (en_US.UTF-8); CDP wants BCP 47.
+39:function validLocale(raw) {
+40-  if (typeof raw !== "string") return "";
+41:  const candidate = raw.trim().replace(/\.UTF-8$/i, "").replace(/_/g, "-");
+42:  return langPattern.test(candidate) ? candidate : "";
+43-}
+44-
+45-// A truncated/malformed CDP response must never be read as proof: a
+46:// getTargets reply without targetInfos is not evidence the old window is
+47:// gone, and a create reply without an id must not open a tab in the
+48-// default (unisolated) context or register a phantom target. Callers
+49-// treat these throws like any other CDP failure and fail closed.
+50-function targetInfosOf(result) {
+51-  if (!Array.isArray(result?.targetInfos)) throw new Error("Target.getTargets response malformed");
+52:  // Element-level validation: [{}] must not read as "no matching window"
+53-  // proof of closure, and a numeric targetId must not be registered as
+54-  // a tracked tab while the real tab goes untracked.
+--
+84-}
+85-
+86:// Manages AdsPower-style isolated Chromium BrowserContexts inside the VM.
+87-// Each profile owns an isolated storage partition, encrypted cookie jar,
+88:// optional per-node network namespace proxy bridge, and honest CDP region
+89:// overrides without ever enabling DevTools runtime domain on user pages.
+90-export class ProfileBrowser {
+91:  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000 } = {}) {
+92-    this.ownership = ownership || new OwnershipRegistry();
+93-    this.persistThrottleMs = persistThrottleMs;
+94-    this.cdp = cdp;
+95-    this.cookies = cookies;
+96:    this.downloadBase = downloadBase;
+97-    this.commandTimeout = commandTimeout;
+98-    this.navigateTimeout = navigateTimeout;
+--
+107-    this.cookieSaveErrorCodes = new Map();
+108-    this.queuePending = new Map();
+109:    // Tombstones for destroyed target ids: a late tab-state snapshot
+110-    // replayed through tab() must not resurrect a dead tab into the
+111-    // tracking tables (no second destroy notice will ever clean it).
+112:    // CDP target ids are not reused, so this cannot false-positive.
+113-    this.destroyedIds = new Map();
+114-    this.shuttingDown = false;
+--
+117-  // Serialize open/close/rotate/remove per profile so concurrent calls
+118-  // cannot create duplicate contexts/proxies or race cookie persistence.
+119:  enqueue(id, operation, { force = false, stale } = {}) {
+120:    const pending = this.queuePending.get(id) || 0;
+121-    if (!force && pending >= 16) {
+122-      const error = new Error("浏览器档案操作进行中，请稍后重试");
+--
+124-      return Promise.reject(error);
+125-    }
+126:    this.queuePending.set(id, pending + 1);
+127:    const previous = this.queues.get(id) || Promise.resolve();
+128-    // Stale is re-checked when the operation actually leaves the inner
+129-    // queue, not only when the outer mutate lane released it: internal
+--
+140-      () => {},
+141-    );
+142:    this.queues.set(id, tail);
+143:    void tail.then(() => {
+144:      const left = (this.queuePending.get(id) || 1) - 1;
+145:      if (left <= 0) this.queuePending.delete(id); else this.queuePending.set(id, left);
+146:      if (this.queues.get(id) === tail) this.queues.delete(id);
+147-    });
+148-    return run;
+--
+166-      // DevTools session in Chromium on every failed replay, unbounded
+167-      // across retries. Fire-and-forget; a dead session errors harmlessly.
+168:      void (async () => {
+169-        for (let attempt = 0; attempt < 2; attempt++) {
+170-          try { await this.cdp("Target.detachFromTarget", { sessionId }, undefined, this.commandTimeout); return; }
+--
+186-    // Opener fallback must not adopt a tab physically in another
+187-    // context: a foreign tab registered here could be closed by this
+188:    // profile's residual cleanup and steal the other profile's mapping.
+189-    const openerEntry = this.targets.get(raw.openerId);
+190-    let entry =
+--
+192-      this.contexts.get(raw.browserContextId) ||
+193-      (raw.browserContextId && openerEntry?.browserContextId === raw.browserContextId ? openerEntry : undefined);
+194:    // Tracked id reported in a different context: do not mark/adopt.
+195-    if (entry && raw.browserContextId && entry.browserContextId !== raw.browserContextId) entry = undefined;
+196:    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id, { stealFrom: ["agent:normal"] })) entry = undefined;
+197:    if (entry && raw.targetId && !this.ownership.adopt(raw.targetId, "profile:" + entry.id, { stealFrom: ["agent:normal"] })) entry = undefined;
+198-    if (!entry) {
+199:      if (previous?.profileId) {
+200-        return {
+201-          ...raw,
+202:          profileId: previous.profileId,
+203-          profileName: previous.profileName,
+204-          profileNumber: previous.profileNumber,
+--
+214-    return {
+215-      ...raw,
+216:      profileId: entry.id,
+217-      profileName: entry.name,
+218-      profileNumber: entry.number,
+--
+221-  }
+222-
+223:  sessionOverrideError(entry, liveTabIds) {
+224-    if (entry.regionInputError) return entry.regionInputError;
+225:    for (const [targetId, error] of entry.overrideErrors || []) {
+226-      if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) return error;
+227-    }
+--
+242-  // on reuse instead of replaying the cached flag. Throws only when
+243-  // even deny cannot be enforced.
+244:  async ensureDownloadIsolation(id, browserContextId) {
+245-    let isolated = false;
+246:    let reason = this.downloadBase ? "" : "no_download_base";
+247:    if (this.downloadBase) {
+248:      const profileDownloads = join(this.downloadBase, "profile-" + id);
+249-      try {
+250:        await mkdir(this.downloadBase, { recursive: true, mode: 0o700 });
+251:        const baseStat = await lstat(this.downloadBase);
+252-        if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+253-          throw new Error("profile download base is not a real directory");
+--
+281-  }
+282-
+283:  // Serialize region replays per tab: the agent applies overrides when it
+284-  // attaches to a tab while profile reuse replays updated settings to the
+285-  // same tab, and those calls are not ordered against each other. Without
+286-  // serialization a stale replay that finishes last can physically land
+287:  // old overrides after the newer replay, or record its failure over the
+288-  // newer success (and vice versa, clear a real failure). A queued replay
+289-  // reads the entry's settings when it runs, so it applies the latest.
+--
+307-    chain.running = true;
+308-    chain.queued = round;
+309:    void (async () => {
+310-      while (chain.queued) {
+311-        const current = chain.queued;
+--
+323-    const entry = this.targets.get(targetId);
+324-    if (!entry) return;
+325:    // A rejected override (CDP timeout, detached session, invalid value)
+326-    // means the tab keeps the host timezone/locale/viewport while list()
+327-    // reports the configured ones. Record the failure per tab and surface
+--
+336-      }
+337-    };
+338:    // An unset setting must actively clear any override a previous spec
+339-    // applied to this tab (empty timezoneId/locale disables the CDP
+340:    // override): reuse replays updated settings on a live tab, so merely
+341-    // skipping empty values would leave the tab spoofed with the old
+342-    // region while list() reports none configured. Clearing a tab that
+343:    // never had an override is a no-op.
+344-    const timezone = entry.timezone || "";
+345-    const locale = entry.language || entry.locale;
+346-    const viewport = entry.viewport;
+347:    await attempt("时区", "Emulation.setTimezoneOverride", { timezoneId: timezone });
+348:    await attempt("语言", "Emulation.setLocaleOverride", { locale: locale || "" });
+349-    if (viewport) {
+350:      await attempt("视口", "Emulation.setDeviceMetricsOverride", {
+351:        width: viewport.width,
+352-        height: viewport.height,
+353-        deviceScaleFactor: viewport.scale,
+--
+355-      });
+356-    } else {
+357:      await attempt("视口", "Emulation.clearDeviceMetricsOverride", {});
+358-    }
+359-    // Only record against a tab the profile still tracks: a failure that
+--
+365-    if (entry.targets.has(targetId) && (entry.regionGeneration || 0) === generation) {
+366-      if (failed.length) {
+367:        entry.overrideErrors.set(
+368-          targetId,
+369-          `区域设置未生效（${failed.join("、")}），页面可能显示宿主机${failed.join("、")}，请重试打开档案`,
+370-        );
+371-      } else {
+372:        entry.overrideErrors.delete(targetId);
+373-      }

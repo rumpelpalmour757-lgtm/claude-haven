@@ -1,0 +1,103 @@
+diff --git a/internal/workbench/image_input.go b/internal/workbench/image_input.go
+index 5a7a43f..92b9b42 100644
+--- a/internal/workbench/image_input.go
++++ b/internal/workbench/image_input.go
+@@ -17,17 +17,35 @@ import (
+ 
+ const maxImageBytes = 20 << 20
+ 
+-func (s *Server) uploadDesktopPNG(ctx context.Context, transfer string, data []byte) error {
++func (s *Server) uploadDesktopPNGForDesktop(ctx context.Context, desktopID, transfer string, data []byte) error {
+ 	const name = "image.png"
+-	_, err := s.desktopUploadGuestFiles(ctx, http.MethodPost, desktopUploadPath(transfer, name), bytes.NewReader(data), name)
++	_, err := s.desktopUploadGuestFilesForDesktop(ctx, desktopID, http.MethodPost, desktopUploadPath(transfer, name), bytes.NewReader(data), name)
+ 	return err
+ }
+ 
++func (s *Server) uploadDesktopPNG(ctx context.Context, transfer string, data []byte) error {
++	return s.uploadDesktopPNGForDesktop(ctx, "default", transfer, data)
++}
++
++func (s *Server) resolveImageDesktop(requested string) (string, error) {
++	if requested != "" {
++		if !validDesktopInstance(requested) {
++			return "", errDesktopFileExpired
++		}
++		if err := s.allowEnvironmentDesktop(requested); err != nil {
++			return "", err
++		}
++		return requested, nil
++	}
++	return s.soleEnvironmentDesktop()
++}
++
+ type imageInputRequest struct {
+ 	PNG      string  `json:"png"`
+ 	Text     *string `json:"text,omitempty"`
+ 	Surface  string  `json:"surface,omitempty"`
+ 	Target   string  `json:"target"`
++	Desktop  string  `json:"desktop,omitempty"`
+ 	ID       string  `json:"id"`
+ 	Transfer string  `json:"transfer,omitempty"`
+ 	Context  string  `json:"context,omitempty"`
+@@ -55,14 +73,19 @@ func (s *Server) pasteInputStart(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	if input.Target == "desktop" {
++		desktopID, err := s.resolveImageDesktop(input.Desktop)
++		if err != nil {
++			http.Error(w, err.Error(), http.StatusConflict)
++			return
++		}
+ 		body, _ := json.Marshal(map[string]any{"kind": "image", "window": input.Window, "pid": input.PID, "surface": input.Surface})
+-		result, err := s.guestFiles(ctx, "desktop", "POST", "/start", bytes.NewReader(body), "")
++		result, err := s.guestFilesForDesktop(ctx, desktopID, "desktop", "POST", "/start", bytes.NewReader(body), "")
+ 		id, _ := result["id"].(string)
+-		if err != nil || !browserFileID.MatchString(id) {
++		if err != nil || !browserFileID.MatchString(id) || !s.rememberDesktopFileOwner(id, desktopID) {
+ 			http.Error(w, "粘贴目标未能绑定，请重新点击输入框。旧客机需要先同步环境组件", http.StatusConflict)
+ 			return
+ 		}
+-		jsonReply(w, map[string]any{"available": true, "transfer": id})
++		jsonReply(w, map[string]any{"available": true, "transfer": id, "desktop": desktopID})
+ 		return
+ 	}
+ 	data, err := s.browserAction(ctx, "ime", &browserInput{Target: "browser", ID: input.ID, Mode: "status"})
+@@ -85,8 +108,14 @@ func (s *Server) pasteInputCancel(w http.ResponseWriter, r *http.Request) {
+ 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+ 	defer cancel()
+ 	if input.Target == "desktop" && browserFileID.MatchString(input.Transfer) {
+-		body, _ := json.Marshal(map[string]string{"id": input.Transfer})
+-		_, _ = s.guestFiles(ctx, "desktop", "POST", "/cancel", bytes.NewReader(body), "")
++		desktopID, ownerErr := s.desktopFileOwner(input.Transfer, input.Desktop)
++		if ownerErr != nil {
++			desktopID, ownerErr = s.resolveImageDesktop(input.Desktop)
++		}
++		if ownerErr == nil {
++			body, _ := json.Marshal(map[string]string{"id": input.Transfer})
++			_, _ = s.guestFilesForDesktop(ctx, desktopID, "desktop", "POST", "/cancel", bytes.NewReader(body), "")
++		}
+ 	}
+ 	jsonReply(w, map[string]bool{"ok": true})
+ }
+@@ -213,10 +242,18 @@ func (s *Server) imageInput(w http.ResponseWriter, r *http.Request) {
+ 			http.Error(w, "图片目标尚未绑定，请重新点击输入框后粘贴", http.StatusConflict)
+ 			return
+ 		}
+-		if err = s.uploadDesktopPNG(ctx, input.Transfer, data); err == nil {
++		desktopID, ownerErr := s.desktopFileOwner(input.Transfer, input.Desktop)
++		if ownerErr != nil {
++			desktopID, ownerErr = s.resolveImageDesktop(input.Desktop)
++		}
++		if ownerErr != nil {
++			http.Error(w, ownerErr.Error(), http.StatusConflict)
++			return
++		}
++		if err = s.uploadDesktopPNGForDesktop(ctx, desktopID, input.Transfer, data); err == nil {
+ 			body, _ := json.Marshal(map[string]string{"id": input.Transfer})
+ 			var result map[string]any
+-			result, err = s.desktopUploadGuestFiles(ctx, http.MethodPost, "/finish-image", bytes.NewReader(body), "")
++			result, err = s.desktopUploadGuestFilesForDesktop(ctx, desktopID, http.MethodPost, "/finish-image", bytes.NewReader(body), "")
+ 			if err == nil {
+ 				jsonReply(w, result)
+ 				return

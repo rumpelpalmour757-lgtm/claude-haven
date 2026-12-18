@@ -1,0 +1,24 @@
+diff --git a/internal/workbench/host_cli_project.go b/internal/workbench/host_cli_project.go
+index f8744dd..9135de0 100644
+--- a/internal/workbench/host_cli_project.go
++++ b/internal/workbench/host_cli_project.go
+@@ -163,6 +163,19 @@ func cliInfo(args []string) bool {
+ 	return found
+ }
+ 
++// Commands that do not run as an account: help and version, and auth, the
++// way back to the pinned login (an auth login of another identity is refused
++// when its result is checked). Every other command, including installing,
++// updating or diagnosing the CLI, starts in a pinned environment only with
++// the pinned identity.
++func cliIdentityFree(args []string) bool {
++	if cliInfo(args) {
++		return true
++	}
++	command, _ := cliWords(args)
++	return command == "auth"
++}
++
+ func cliGlobal(args []string) bool {
+ 	if cliInfo(args) {
+ 		return true

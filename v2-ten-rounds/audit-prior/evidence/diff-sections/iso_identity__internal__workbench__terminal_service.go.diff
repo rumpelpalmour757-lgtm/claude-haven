@@ -1,0 +1,64 @@
+diff --git a/internal/workbench/terminal_service.go b/internal/workbench/terminal_service.go
+index cef8a03..01381e3 100644
+--- a/internal/workbench/terminal_service.go
++++ b/internal/workbench/terminal_service.go
+@@ -451,6 +451,17 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession,
+ 		} else {
+ 			selection, err = s.selectTerminalClaudeAccount(command, input.ClaudeAccountID, login, workspace)
+ 		}
++		if err == nil && !login && input.loginDraft == nil {
++			if ccsLauncher(command) {
++				// New or reopened: a pinned independent environment does
++				// not run CCS (checkCCSLaunch).
++				err = s.checkCCSLaunch()
++			} else {
++				// A reopened, switched or handed-off conversation keeps its
++				// binding only if it still carries the environment's identity.
++				selection, err = s.pinnedLaunch(selection)
++			}
++		}
+ 		if err != nil {
+ 			return nil, err
+ 		}
+@@ -504,6 +515,16 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession,
+ 					}
+ 				}
+ 			}
++		} else if !login && selection.Subject != "" {
++			// The environment's own login, verified for this launch without a
++			// registered account: the guest checks the same subject.
++			if componentUpdate {
++				return nil, errGuestUpdateRequired
++			}
++			if selection.GuestID != "default" {
++				return nil, errors.New("Claude 账号 ID 无效")
++			}
++			script = managedClaudeTerminalScript(guestPath(workspace), launchCommand, selection.GuestID, selection.Subject, false, input.programStatusID)
+ 		}
+ 	}
+ 	ordinaryShell := !managed && !componentUpdate
+@@ -565,13 +586,21 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession,
+ 
+ func validClaudeGuestID(id string) bool { return id == "default" || validClaudeID(id) }
+ 
+-func (s *Server) selectTerminalClaudeAccount(command, requested string, login bool, workspace string) (claudeSelection, error) {
++// CCS runs its own provider profiles and never carries a Cage account.
++// checkCCSLaunch refuses it only in a pinned independent account
++// environment; the main profile's account pool, pinned or not, and an
++// unpinned environment keep CCS (coordinator ruling 6).
++func ccsLauncher(command string) bool {
+ 	parts, valid := mobileLaunchArgs(command, claudeSelection{})
+-	if !login && valid == nil && len(parts) == 2 && parts[0] == "ccs" {
++	return valid == nil && len(parts) == 2 && parts[0] == "ccs"
++}
++
++func (s *Server) selectTerminalClaudeAccount(command, requested string, login bool, workspace string) (claudeSelection, error) {
++	if !login && ccsLauncher(command) {
+ 		if requested != "" && requested != "auto" {
+ 			return claudeSelection{}, errors.New("CCS 使用自己的配置，不能指定 Cage 账号")
+ 		}
+-		return claudeSelection{}, nil
++		return claudeSelection{}, s.checkCCSLaunch()
+ 	}
+ 	return s.selectClaudeAccount(requested, login, workspace)
+ }

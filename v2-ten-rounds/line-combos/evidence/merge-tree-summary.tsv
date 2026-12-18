@@ -1,0 +1,16 @@
+g22+deskint	conflict_lines=20
+g22+pr19	conflict_lines=18
+identity+isolation	conflict_lines=20
+identity+network	conflict_lines=20
+network+resume	conflict_lines=2
+p18+g22	conflict_lines=10
+p18+identity	conflict_lines=8
+p18+isolation	conflict_lines=10
+p18+network	conflict_lines=12
+p18+pr19	conflict_lines=6
+p18+resume	conflict_lines=10
+p18+testfiles	conflict_lines=8
+pr19+identity	conflict_lines=16
+pr19+network	conflict_lines=0
+pr19+pr13	conflict_lines=6
+pr19+resume	conflict_lines=0

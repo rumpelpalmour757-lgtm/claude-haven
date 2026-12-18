@@ -1,0 +1,2 @@
+轮次｜版本组合｜测试编号｜执行环境｜计划数｜唯一场景数｜实际执行数｜通过数｜失败数｜执行错误数｜跳过原因｜受阻数｜未执行数｜复跑次数｜总墙钟｜单项均值｜问题编号｜证据｜未覆盖｜下一命令
+01｜固定清单16提交+5远端refs｜R1-ENV/TOOLS/REFS/DIFFS｜WSL2 Ubuntu24.04 x86_64；磁盘974GiB可用；7.1GiB内存可用｜16 commits + 5 refs + 4工具 + 10 diff pairs + 5 relevant-file snapshots｜40｜40｜40｜0｜0｜0｜无｜0｜0｜0｜命令合计<2min｜无数据（未逐命令计时）｜V2-ENV-01｜evidence/round1/*.txt；versions.json；diffs/｜Node24；mihomo真实核心；完整依赖树逐文件阅读尚未完成｜按round2说明逐文件读取W24→W32 full.diff

@@ -1,0 +1,67 @@
+diff --git a/.github/workflows/linux-build.yml b/.github/workflows/linux-build.yml
+index 9404aaa..9c050ed 100644
+--- a/.github/workflows/linux-build.yml
++++ b/.github/workflows/linux-build.yml
+@@ -85,7 +85,7 @@ jobs:
+         with:
+           node-version: 24
+           cache: ${{ !inputs.release && 'npm' || '' }}
+-          cache-dependency-path: ui/package-lock.json
++          cache-dependency-path: ${{ !inputs.release && 'ui/package-lock.json' || '' }}
+       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+       - name: Build Linux application and package
+         run: |
+diff --git a/.github/workflows/macos-build.yml b/.github/workflows/macos-build.yml
+index e34f65e..143ec32 100644
+--- a/.github/workflows/macos-build.yml
++++ b/.github/workflows/macos-build.yml
+@@ -51,7 +51,7 @@ jobs:
+         with:
+           node-version: 24
+           cache: ${{ !inputs.release && 'npm' || '' }}
+-          cache-dependency-path: ui/package-lock.json
++          cache-dependency-path: ${{ !inputs.release && 'ui/package-lock.json' || '' }}
+       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+       - name: Application version consistency
+         run: |
+diff --git a/.github/workflows/macos-intel-build.yml b/.github/workflows/macos-intel-build.yml
+index eb7b8da..4affca0 100644
+--- a/.github/workflows/macos-intel-build.yml
++++ b/.github/workflows/macos-intel-build.yml
+@@ -46,7 +46,7 @@ jobs:
+         with:
+           node-version: 24
+           cache: ${{ !inputs.release && 'npm' || '' }}
+-          cache-dependency-path: ui/package-lock.json
++          cache-dependency-path: ${{ !inputs.release && 'ui/package-lock.json' || '' }}
+       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+       - uses: actions/setup-python@v6
+         with:
+diff --git a/scripts/prepare-release-assets.mjs b/scripts/prepare-release-assets.mjs
+index 4b01885..3a43601 100644
+--- a/scripts/prepare-release-assets.mjs
++++ b/scripts/prepare-release-assets.mjs
+@@ -114,7 +114,7 @@ export async function prepareReleaseAssets({ inputs, output }) {
+     const info = await lstat(directory);
+     if (!info.isDirectory() || info.isSymbolicLink()) throw new Error(`Expected a platform release directory: ${directory}`);
+     const files = await readdir(directory);
+-    if (files.some(name => /^Cage-.*-windows-.*-unsigned\.exe$/i.test(name) || name === 'DEVELOPMENT-BUILD.txt')) {
++    if (files.some(name => /^(?:Native)?Cage-.*-windows-.*-unsigned\.exe$/i.test(name) || name === 'DEVELOPMENT-BUILD.txt')) {
+       throw new Error(`Unsigned Windows development build cannot be prepared for release: ${directory}`);
+     }
+     const entries = await readManifest(directory);
+diff --git a/scripts/prepare-release-assets.test.mjs b/scripts/prepare-release-assets.test.mjs
+index 7efa2a4..1c06531 100644
+--- a/scripts/prepare-release-assets.test.mjs
++++ b/scripts/prepare-release-assets.test.mjs
+@@ -129,6 +129,10 @@ test('rejects unsigned development installers including unlisted leftovers', asy
+   await assert.rejects(prepareReleaseAssets({ inputs: [f.windows], output: f.output }), /Unsigned Windows development/);
+   await platform(f.windows, windowsAssets());
+   await assert.rejects(prepareReleaseAssets({ inputs: [f.windows], output: f.output }), /Unsigned Windows development/);
++  const nativeWin = join(f.root, 'native-windows');
++  await platform(nativeWin, windowsAssets());
++  await writeFile(join(nativeWin, `NativeCage-${version}-windows-amd64-setup-unsigned.exe`), 'unsigned native build');
++  await assert.rejects(prepareReleaseAssets({ inputs: [nativeWin], output: f.output }), /Unsigned Windows development/);
+ });
+ 
+ test('requires Windows complete QEMU source in the same verified manifest', async t => {

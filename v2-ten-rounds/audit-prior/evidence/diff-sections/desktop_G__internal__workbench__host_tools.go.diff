@@ -1,0 +1,75 @@
+diff --git a/internal/workbench/host_tools.go b/internal/workbench/host_tools.go
+index 2f53356..66a2113 100644
+--- a/internal/workbench/host_tools.go
++++ b/internal/workbench/host_tools.go
+@@ -15,6 +15,7 @@ import (
+ 	"syscall"
+ 	"time"
+ 
++	"github.com/Lee-xeo/Claude-Cage/internal/cage"
+ 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+ 	"github.com/Lee-xeo/Claude-Cage/internal/hostbridge"
+ 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
+@@ -465,13 +466,58 @@ func (s *Server) closeHostTools() {
+ 	}
+ }
+ 
+-// hostProtectedDirs are this application's own profile directories that
++// hostProtectedDirs are this application's own profile directories, sibling
++// isolated account environments, and external VM storage/backup paths that
+ // computer-wide host tools must never access directly.
+ func (s *Server) hostProtectedDirs() []string {
+-	if strings.TrimSpace(s.profile) == "" {
+-		return nil
++	var out []string
++	seen := map[string]bool{}
++	add := func(dir string) {
++		dir = strings.TrimSpace(dir)
++		if dir == "" {
++			return
++		}
++		clean := filepath.Clean(dir)
++		key := paths.Host(clean)
++		if !seen[key] {
++			seen[key] = true
++			out = append(out, clean)
++		}
++		if physical, err := cage.StoragePhysicalPath(clean); err == nil && physical != "" {
++			physKey := paths.Host(physical)
++			if !seen[physKey] {
++				seen[physKey] = true
++				out = append(out, physical)
++			}
++		}
++	}
++	addProfileTree := func(profile string) {
++		if strings.TrimSpace(profile) == "" {
++			return
++		}
++		add(profile)
++		if private, err := cage.StoragePrivatePaths(profile); err == nil {
++			for _, dir := range private {
++				add(dir)
++			}
++		}
++	}
++	if strings.TrimSpace(s.profile) != "" {
++		addProfileTree(s.profile)
++		if cage.IsAccountEnvironment(s.profile) {
++			rootProfile := filepath.Dir(filepath.Dir(s.profile))
++			addProfileTree(rootProfile)
++			add(filepath.Dir(s.profile))
++			add(cage.AccountTransferRoot(rootProfile))
++		}
++	}
++	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
++		defaultProfile := filepath.Join(home, ".nativecage")
++		addProfileTree(defaultProfile)
++		addProfileTree(filepath.Join(home, ".claude-cage"))
++		add(cage.AccountTransferRoot(defaultProfile))
+ 	}
+-	return []string{s.profile}
++	return out
+ }
+ 
+ // hostToolDirs are the folders the user opened as projects, the current one

@@ -1,0 +1,15 @@
+diff --git a/scripts/ci-windows-build.ps1 b/scripts/ci-windows-build.ps1
+index 6b39e4a..5f96efc 100644
+--- a/scripts/ci-windows-build.ps1
++++ b/scripts/ci-windows-build.ps1
+@@ -92,6 +92,10 @@ try {
+     # NSIS is x86 and resolves $SYSDIR to SysWOW64. Match its real helper host.
+     $installationPowerShell = Join-Path $env:SystemRoot 'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
+     & (Join-Path $PSScriptRoot 'test-windows-installation-files.ps1') -HelperShell $installationPowerShell -InstallerSmoke
++    # Windows PowerShell (64-bit for the local account cmdlets) takes the same
++    # compiler folder branch as the installer's 32-bit helper host.
++    & (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'test-windows-compiler-temp.ps1')
++    if ($LASTEXITCODE -ne 0) { throw "Compiler temporary folder test failed ($LASTEXITCODE)." }
+     if ($Release) {
+         Enter-CiPhase 'Corresponding sources'
+         & (Join-Path $PSScriptRoot 'prepare-qemu-release.ps1')

@@ -1,0 +1,59 @@
+diff --git a/internal/cage/browser-login.mjs b/internal/cage/browser-login.mjs
+index f0642db..18f73de 100644
+--- a/internal/cage/browser-login.mjs
++++ b/internal/cage/browser-login.mjs
+@@ -1,5 +1,6 @@
+ import net from "node:net";
+ import { OwnershipRegistry } from "./browser-ownership.mjs";
++import { serializeCookies } from "./browser-cookies.mjs";
+ 
+ const official = new Set(["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com", "platform.anthropic.com"]);
+ export function isClaudeSignIn(address, explicitLogin = false) {
+@@ -263,7 +264,9 @@ export class LoginBrowser {
+       } else {
+         proxy?.close();
+       }
+-      throw new Error("授权页面未能打开");
++      const failure = new Error("授权页面未能打开");
++      if (error?.code === "ENOSPC" || error?.code === "EDQUOT") failure.code = error.code;
++      throw failure;
+     }
+   }
+ 
+@@ -358,19 +361,10 @@ export class LoginBrowser {
+       if (profile && !entry.private) {
+         const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId});
+         if (!Array.isArray(cookies)) throw new Error("Storage.getCookies response malformed");
+-        await this.cookies.save(entry.key,cookies.filter(cookie=>!cookie.partitionKeyOpaque).map(cookie=>{
+-          if (!cookie || typeof cookie.domain !== "string" || /[@\s/]/.test(cookie.domain) || !cookie.domain.replace(/^\./, "")) {
+-            throw new Error("Storage.getCookies response malformed");
+-          }
+-          const {size,session,partitionKeyOpaque,...params} = cookie;
+-          if (session) delete params.expires;
+-          if (!cookie.domain.startsWith(".")) {
+-            // Setting only a domain can widen a host-only cookie to subdomains.
+-            params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
+-            delete params.domain;
+-          }
+-          return params;
+-        }));
++        // Same whitelist validation as profiles: malformed/future fields
++        // persisted verbatim poisoned the account jar permanently, with
++        // no rotate path to recover (wave32).
++        await this.cookies.save(entry.key, serializeCookies(cookies).cookies);
+       }
+       if (profile && !entry.private) {
+         const key = entry.key || login;
+@@ -420,7 +414,11 @@ export class LoginBrowser {
+     if (dispose && !disposeError && profile) this.ownership.release(profile.contextToken);
+     // Neither error masks the other: a dispose failure must not hide
+     // that login cookies were not saved, and vice versa.
+-    if (saveError && disposeError) throw new Error(`登录 Cookie 保存失败（${saveError.message}）；且登录环境清理失败（${disposeError.message}）`);
++    if (saveError && disposeError) {
++      const failure = new Error("登录 Cookie 保存失败，登录状态可能未保留；且登录环境清理失败");
++      if (saveError?.code) failure.code = saveError.code;
++      throw failure;
++    }
+     if (saveError) throw saveError;
+     if (disposeError) throw disposeError;
+   }

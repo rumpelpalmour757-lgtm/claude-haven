@@ -1,0 +1,5 @@
+commit=5752c1fb1e1875b1d2fe96573646f7bd1f868b2a object_check_exit=0
+5752c1fb1e1875b1d2fe96573646f7bd1f868b2a
+2026-12-16 22:23:25 +0000
+Claude
+test(r3-one-env): README with how to run and the d3e6f7f baseline

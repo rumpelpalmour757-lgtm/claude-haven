@@ -1,0 +1,112 @@
+    this.records.set(id, record);
+    this.publish(record);
+  }
+
+  progress({ guid, state, receivedBytes, totalBytes }) {
+    const record = this.records.get(guid);
+    if (!record || record.state !== "downloading") return;
+    record.receivedBytes = Number(receivedBytes) || 0;
+    record.totalBytes = Number(totalBytes) || 0;
+    if (state === "completed") {
+      record.sourceReady = true;
+      this.enqueue(record);
+    } else if (state === "canceled") {
+      record.state = "canceled";
+      record.error = "下载已取消，请从原网页重新下载。";
+      this.publish(record);
+    } else if (Date.now() - this.lastProgress >= 500) {
+      this.lastProgress = Date.now();
+      this.publish(record, false);
+    }
+  }
+
+  retry(id) {
+    const record = this.records.get(id);
+    if (record?.state === "saving") return { ok: true };
+    if (!record || record.state !== "failed" || !record.sourceReady || !this.sourceExists(id)) {
+      if (record) {
+        record.retryable = false;
+        record.error = "下载源文件已不可用，请从原网页重新下载。";
+        this.publish(record);
+      }
+      throw new Error("下载源文件已不可用，请从原网页重新下载。");
+    }
+    this.enqueue(record);
+    return { ok: true };
+  }
+
+  touch(record) {
+    this.records.delete(record.id);
+    this.records.set(record.id, record);
+  }
+
+  discard(id) {
+    const record = guidPattern.test(id) ? this.records.get(id) : undefined;
+    if (!record) throw new Error("下载记录不存在。");
+    if (record.state === "downloading" || record.state === "saving") {
+      throw new Error("当前下载正在进行，暂时无法丢弃。");
+    }
+    if (record.state !== "failed") {
+      throw new Error("仅支持丢弃保存失败的暂存下载。");
+    }
+    if (this.sourceExists(id)) {
+      try { unlinkSync(join(this.directory, "Downloads", id)); } catch (error) {
+        if (error?.code !== "ENOENT") throw new Error("无法移除暂存的下载文件。");
+      }
+    }
+    record.sourceReady = false;
+    record.retryable = false;
+    record.state = "canceled";
+    record.error = "已手动丢弃暂存的下载文件。";
+    this.touch(record);
+    this.publish(record);
+    return { ok: true };
+  }
+
+  enqueue(record) {
+    if (!this.sourceExists(record.id)) {
+      record.state = "failed";
+      record.retryable = false;
+      record.error = "下载源文件不可用，请从原网页重新下载。";
+      this.publish(record);
+      return;
+    }
+    this.touch(record);
+    record.state = "saving";
+    record.retryable = false;
+    delete record.error;
+    if (!this.publish(record)) {
+      record.state = "failed";
+      record.retryable = true;
+      this.changed();
+      return;
+    }
+    this.queue = this.queue.then(async () => {
+      try {
+        const result = await this.save(record.id, record.name);
+        if (!result?.ok || typeof result.path !== "string") throw new Error(result?.error || "保存结果无效，请检查共享目录后重试。");
+        record.state = "saved";
+        record.path = result.path;
+        record.name = result.name || record.name;
+        record.receivedBytes = result.bytes ?? record.receivedBytes;
+        if (result.warning) record.error = result.warning;
+      } catch (error) {
+        record.state = "failed";
+        record.error = String(error.message || "保存失败，请检查共享目录后重试。").slice(0, 300);
+        record.retryable = this.sourceExists(record.id);
+      }
+      this.publish(record);
+    });
+  }
+
+  snapshot() {
+    return [...this.records.values()].reverse().map(({ sourceReady, ...record }) => record);
+  }
+
+  sourceFile(id) {
+    const record = this.records.get(id);
+    if (!record?.sourceReady || record.state === "downloading" || record.state === "saving" || !this.sourceExists(id))
+      throw new Error("下载源文件不可用或尚未完成");
+    return join(this.directory, "Downloads", id);
+  }
+}

@@ -1,0 +1,82 @@
+﻿TAP version 13
+# Subtest: V2 final 401 then stale unlocked=true cannot restore recovery-generate result or workspace
+not ok 1 - V2 final 401 then stale unlocked=true cannot restore recovery-generate result or workspace
+  ---
+  duration_ms: 8.982
+  type: 'test'
+  location: '<home>\\v2-ten-rounds\\line-accounts\\cases\\ui-pr13\\v2-account-late.test.mjs:70:3'
+  failureType: 'testCodeFailure'
+  error: 'old unlocked=true restored the workspace'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///<home>/v2-ten-rounds/line-accounts/cases/ui-pr13/v2-account-late.test.mjs:85:14)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: V2 final 401 then stale unlocked=true cannot restore recovery-reset result or workspace
+not ok 2 - V2 final 401 then stale unlocked=true cannot restore recovery-reset result or workspace
+  ---
+  duration_ms: 5.615
+  type: 'test'
+  location: '<home>\\v2-ten-rounds\\line-accounts\\cases\\ui-pr13\\v2-account-late.test.mjs:70:3'
+  failureType: 'testCodeFailure'
+  error: 'old unlocked=true restored the workspace'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///<home>/v2-ten-rounds/line-accounts/cases/ui-pr13/v2-account-late.test.mjs:85:14)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: V2 create/unlock follow-up after session 401 cannot apply a stale unlocked=true reply
+not ok 3 - V2 create/unlock follow-up after session 401 cannot apply a stale unlocked=true reply
+  ---
+  duration_ms: 5.548
+  type: 'test'
+  location: '<home>\\v2-ten-rounds\\line-accounts\\cases\\ui-pr13\\v2-account-late.test.mjs:95:1'
+  failureType: 'testCodeFailure'
+  error: 'create wrote stale unlocked=true'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///<home>/v2-ten-rounds/line-accounts/cases/ui-pr13/v2-account-late.test.mjs:109:14)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: V2 A unlock returning 423 after B is shown must not lock B after the refresh
+not ok 4 - V2 A unlock returning 423 after B is shown must not lock B after the refresh
+  ---
+  duration_ms: 5.3003
+  type: 'test'
+  location: '<home>\\v2-ten-rounds\\line-accounts\\cases\\ui-pr13\\v2-account-late.test.mjs:116:1'
+  failureType: 'testCodeFailure'
+  error: 'late A 423 locked B'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///<home>/v2-ten-rounds/line-accounts/cases/ui-pr13/v2-account-late.test.mjs:134:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 0
+# fail 4
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 101.8255

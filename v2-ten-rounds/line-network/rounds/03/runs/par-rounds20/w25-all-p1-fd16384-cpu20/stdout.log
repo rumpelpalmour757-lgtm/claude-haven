@@ -1,0 +1,1575 @@
+=== RUN   TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=228 server_config_ready listeners=9
+    protocol_core_timeline_test.go:35: timeline_ms=234 server_core_started
+    protocol_core_timeline_test.go:35: timeline_ms=377 server_listeners_ready
+    protocol_core_timeline_test.go:35: timeline_ms=386 client_core_started
+    protocol_core_timeline_test.go:35: timeline_ms=429 group_query_ready group=CAGE
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_cold
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_cold
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#01
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#01
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#02
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#02
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#03
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#03
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#04
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#04
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#05
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#05
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#06
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#06
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#07
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#07
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#08
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#08
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#09
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#09
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#10
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#10
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#11
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#11
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#12
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#12
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#13
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#13
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#14
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#14
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#15
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#15
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#16
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#16
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#17
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#17
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/trojan_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/trojan_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/tuic_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/tuic_ready#18
+=== RUN   TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#18
+=== PAUSE TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#18
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=576 suite_end hits=0
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=577 delay_request case=vless-reality-vision round=cold node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=cold
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#09
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=577 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#18
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#17
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#17
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=579 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=580 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=581 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=580 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=581 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=585 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=588 target_request #2 method=HEAD uri=/?case=vless-reality-vision&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=590 target_request #3 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=583 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=582 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=591 target_request #4 method=HEAD uri=/?case=vless-reality-vision&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=582 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=592 target_request #5 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=592 target_request #6 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=588 target_request #1 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=594 target_request #8 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=593 target_request #7 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=585 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=582 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=585 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=584 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=586 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=584 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=583 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=586 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=584 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=600 target_request #16 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=595 target_request #11 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=597 target_request #14 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=595 target_request #10 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=605 target_request #19 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=593 delay_result case=vless-reality-vision round=cold status=pass delay=1 err=<nil> target_before=0 target_after=6
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#16
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=606 target_request #20 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=601 target_request #17 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=607 delay_result case=vmess-ws round=ready status=pass delay=12 err=<nil> target_before=0 target_after=20
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#16
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=605 delay_result case=vless-reality-vision round=ready status=pass delay=10 err=<nil> target_before=0 target_after=19
+    protocol_core_timeline_test.go:35: timeline_ms=594 delay_result case=shadowsocks round=ready status=pass delay=2 err=<nil> target_before=0 target_after=7
+    protocol_core_timeline_test.go:46: timeline_ms=596 target_request #13 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=595 target_request #9 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=596 target_request #12 method=HEAD uri=/?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#16
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#16
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=600 target_request #15 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=614 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=610 target_request #22 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=615 target_request #27 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=604 target_request #18 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=607 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=610 target_request #23 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=611 target_request #25 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=608 target_request #21 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=607 delay_result case=vmess-grpc-tls round=ready status=pass delay=3 err=<nil> target_before=0 target_after=20
+    protocol_core_timeline_test.go:35: timeline_ms=610 delay_result case=vless-ws-tls round=ready status=pass delay=3 err=<nil> target_before=0 target_after=21
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#16
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=621 target_request #34 method=HEAD uri=/?case=trojan&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#16
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=619 target_request #32 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=614 target_request #26 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=614 delay_result case=shadowsocks round=ready status=pass delay=18 err=<nil> target_before=0 target_after=26
+    protocol_core_timeline_test.go:35: timeline_ms=614 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=611 target_request #24 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=614 delay_result case=trojan round=ready status=pass delay=17 err=<nil> target_before=0 target_after=25
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#16
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#16
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=611 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=615 target_request #28 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=617 target_request #29 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=618 target_request #30 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=626 delay_result case=vmess-grpc-tls round=ready status=pass delay=11 err=<nil> target_before=0 target_after=35
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#16
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=632 delay_result case=vmess-ws round=ready status=pass delay=15 err=<nil> target_before=0 target_after=42
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#15
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=618 target_request #31 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=620 target_request #33 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=620 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=8 err=<nil> target_before=0 target_after=33
+    protocol_core_timeline_test.go:35: timeline_ms=632 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=15 err=<nil> target_before=0 target_after=42
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#15
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#15
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=628 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=623 delay_result case=trojan round=ready status=pass delay=3 err=<nil> target_before=0 target_after=35
+    protocol_core_timeline_test.go:46: timeline_ms=622 target_request #35 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=623 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=625 delay_result case=vless-ws-tls round=ready status=pass delay=6 err=<nil> target_before=0 target_after=35
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#15
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=622 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=627 target_request #38 method=HEAD uri=/?case=hysteria2&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#15
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=626 target_request #37 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=626 target_request #36 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=628 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=642 target_request #45 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=631 target_request #40 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=635 delay_result case=tuic round=ready status=pass delay=17 err=<nil> target_before=0 target_after=42
+    protocol_core_timeline_test.go:35: timeline_ms=632 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=631 target_request #41 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=629 target_request #39 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=632 target_request #42 method=HEAD uri=/?case=tuic&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#15
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=633 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=644 target_request #49 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=636 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=645 delay_result case=hysteria2 round=ready status=pass delay=3 err=<nil> target_before=0 target_after=49
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#15
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=642 target_request #44 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=640 target_request #43 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=637 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=636 delay_result case=vless-reality-vision round=ready status=pass delay=16 err=<nil> target_before=0 target_after=42
+    protocol_core_timeline_test.go:35: timeline_ms=640 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=656 delay_result case=shadowsocks round=ready status=pass delay=16 err=<nil> target_before=20 target_after=55
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#15
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#15
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=654 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=642 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=644 target_request #47 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=646 target_request #50 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=643 target_request #46 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=644 target_request #48 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=656 target_request #56 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=653 target_request #53 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=662 delay_result case=trojan round=ready status=pass delay=16 err=<nil> target_before=26 target_after=58
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#14
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=664 target_request #61 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=648 target_request #51 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=649 delay_result case=vless-reality-vision round=ready status=pass delay=20 err=<nil> target_before=0 target_after=51
+    protocol_core_timeline_test.go:35: timeline_ms=649 delay_result case=tuic round=ready status=pass delay=16 err=<nil> target_before=0 target_after=51
+    protocol_core_timeline_test.go:35: timeline_ms=649 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=654 target_request #55 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=650 target_request #52 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#14
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#14
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=661 target_request #58 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=663 target_request #59 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=653 target_request #54 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=651 delay_result case=hysteria2 round=ready status=pass delay=7 err=<nil> target_before=25 target_after=52
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#14
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=658 target_request #57 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=659 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=658 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=661 delay_result case=hysteria2 round=ready status=pass delay=17 err=<nil> target_before=0 target_after=58
+    protocol_core_timeline_test.go:35: timeline_ms=671 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#14
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=672 target_request #66 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=664 delay_result case=vmess-grpc-tls round=ready status=pass delay=7 err=<nil> target_before=35 target_after=59
+    protocol_core_timeline_test.go:46: timeline_ms=665 target_request #62 method=HEAD uri=/?case=hysteria2&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#14
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=665 target_request #63 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=668 delay_result case=vmess-ws round=ready status=pass delay=4 err=<nil> target_before=35 target_after=63
+    protocol_core_timeline_test.go:35: timeline_ms=668 delay_result case=tuic round=ready status=pass delay=21 err=<nil> target_before=23 target_after=63
+    protocol_core_timeline_test.go:35: timeline_ms=665 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=664 target_request #60 method=HEAD uri=/?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#14
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#14
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=683 target_request #71 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=686 target_request #75 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=671 target_request #64 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=671 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=671 target_request #65 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=674 delay_result case=vless-ws-tls round=ready status=pass delay=11 err=<nil> target_before=38 target_after=67
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#14
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=687 delay_result case=vless-ws-tls round=ready status=pass delay=4 err=<nil> target_before=54 target_after=75
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#13
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=675 target_request #68 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=673 target_request #67 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=678 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=685 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=677 target_request #69 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=675 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=685 target_request #74 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=691 delay_result case=shadowsocks round=ready status=pass delay=16 err=<nil> target_before=42 target_after=78
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#13
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=693 delay_result case=tuic round=ready status=pass delay=16 err=<nil> target_before=42 target_after=78
+    protocol_core_timeline_test.go:35: timeline_ms=681 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=682 delay_result case=hysteria2 round=ready status=pass delay=17 err=<nil> target_before=42 target_after=70
+    protocol_core_timeline_test.go:35: timeline_ms=681 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=9 err=<nil> target_before=38 target_after=70
+    protocol_core_timeline_test.go:46: timeline_ms=681 target_request #70 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=685 target_request #73 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#13
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#13
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#13
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=684 target_request #72 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=684 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=689 target_request #77 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=688 delay_result case=vless-reality-vision round=ready status=pass delay=17 err=<nil> target_before=42 target_after=76
+    protocol_core_timeline_test.go:46: timeline_ms=689 target_request #78 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=689 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=688 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#13
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=687 target_request #76 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=691 delay_result case=trojan round=ready status=pass delay=18 err=<nil> target_before=42 target_after=78
+    protocol_core_timeline_test.go:35: timeline_ms=700 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#13
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=707 delay_result case=shadowsocks round=ready status=pass delay=19 err=<nil> target_before=62 target_after=88
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#13
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=704 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=703 delay_result case=vmess-grpc-tls round=ready status=pass delay=14 err=<nil> target_before=51 target_after=85
+    protocol_core_timeline_test.go:35: timeline_ms=694 delay_result case=vmess-ws round=ready status=pass delay=8 err=<nil> target_before=43 target_after=78
+    protocol_core_timeline_test.go:46: timeline_ms=696 target_request #79 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=710 target_request #89 method=HEAD uri=/?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#13
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=706 target_request #87 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=699 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=695 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=699 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=697 target_request #80 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=700 target_request #84 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=699 target_request #82 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=699 target_request #83 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=698 target_request #81 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=702 target_request #85 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=717 target_request #98 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=715 target_request #95 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=705 target_request #86 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=719 delay_result case=vless-reality-vision round=ready status=pass delay=17 err=<nil> target_before=56 target_after=100
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=720 target_request #101 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=707 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=711 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=706 target_request #88 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=708 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=712 target_request #92 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=717 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=18 err=<nil> target_before=57 target_after=98
+    protocol_core_timeline_test.go:46: timeline_ms=725 target_request #102 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=711 target_request #90 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=712 target_request #93 method=HEAD uri=/?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=719 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=2 err=<nil> target_before=73 target_after=100
+    protocol_core_timeline_test.go:46: timeline_ms=714 target_request #94 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=715 target_request #96 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=711 target_request #91 method=HEAD uri=/?case=vless-reality-vision&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=716 target_request #97 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=712 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=717 delay_result case=hysteria2 round=ready status=pass delay=18 err=<nil> target_before=65 target_after=98
+    protocol_core_timeline_test.go:46: timeline_ms=734 target_request #108 method=HEAD uri=/?case=vless-reality-vision&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=735 delay_result case=trojan round=ready status=pass delay=19 err=<nil> target_before=67 target_after=108
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=733 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=718 target_request #100 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=729 target_request #103 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=718 target_request #99 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=721 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=721 delay_result case=tuic round=ready status=pass delay=16 err=<nil> target_before=63 target_after=101
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=727 delay_result case=vless-ws-tls round=ready status=pass delay=3 err=<nil> target_before=71 target_after=102
+    protocol_core_timeline_test.go:35: timeline_ms=722 delay_result case=tuic round=ready status=pass delay=2 err=<nil> target_before=78 target_after=101
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#12
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=742 target_request #112 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=736 delay_result case=vless-reality-vision round=ready status=pass delay=2 err=<nil> target_before=76 target_after=108
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#12
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#11
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=729 target_request #104 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=742 target_request #113 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=734 target_request #107 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=728 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=731 delay_result case=shadowsocks round=ready status=pass delay=17 err=<nil> target_before=78 target_after=105
+    protocol_core_timeline_test.go:35: timeline_ms=729 delay_result case=vmess-ws round=ready status=pass delay=15 err=<nil> target_before=84 target_after=102
+    protocol_core_timeline_test.go:46: timeline_ms=732 target_request #106 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=731 target_request #105 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=736 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#11
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#11
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=737 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=725 delay_result case=vmess-ws round=ready status=pass delay=13 err=<nil> target_before=69 target_after=102
+    protocol_core_timeline_test.go:46: timeline_ms=738 target_request #109 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=739 delay_result case=vmess-grpc-tls round=ready status=pass delay=21 err=<nil> target_before=69 target_after=109
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#11
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#11
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=746 delay_result case=vmess-grpc-tls round=ready status=pass delay=18 err=<nil> target_before=85 target_after=114
+    protocol_core_timeline_test.go:46: timeline_ms=740 target_request #110 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=740 target_request #111 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=741 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=755 delay_result case=vless-ws-tls round=ready status=pass delay=14 err=<nil> target_before=88 target_after=121
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#11
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#11
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=753 target_request #121 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=744 target_request #114 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=742 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=744 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=744 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=759 delay_result case=tuic round=ready status=pass delay=14 err=<nil> target_before=101 target_after=121
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#11
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=750 target_request #118 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=749 target_request #117 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=749 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=763 delay_result case=vless-reality-vision round=ready status=pass delay=13 err=<nil> target_before=91 target_after=123
+    protocol_core_timeline_test.go:46: timeline_ms=749 target_request #116 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=747 delay_result case=hysteria2 round=ready status=pass delay=14 err=<nil> target_before=81 target_after=115
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#11
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=750 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=747 target_request #115 method=HEAD uri=/?case=trojan&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#10
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=752 target_request #120 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=752 target_request #119 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=753 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=752 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=770 target_request #128 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=767 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=756 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=755 delay_result case=trojan round=ready status=pass delay=14 err=<nil> target_before=82 target_after=121
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#10
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=762 target_request #123 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=762 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=758 delay_result case=shadowsocks round=ready status=pass delay=5 err=<nil> target_before=92 target_after=121
+    protocol_core_timeline_test.go:35: timeline_ms=757 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=764 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=15 err=<nil> target_before=88 target_after=123
+    protocol_core_timeline_test.go:35: timeline_ms=770 delay_result case=trojan round=ready status=pass delay=23 err=<nil> target_before=106 target_after=126
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#10
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#10
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#10
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=769 target_request #126 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=770 target_request #127 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=761 target_request #122 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=768 target_request #125 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=767 target_request #124 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=769 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=785 target_request #137 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=785 target_request #136 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=772 target_request #130 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=772 target_request #129 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=780 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=788 target_request #143 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=775 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=775 target_request #131 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=776 target_request #132 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=778 target_request #133 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=791 target_request #146 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=788 target_request #142 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=778 target_request #134 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=778 target_request #135 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=781 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=784 delay_result case=hysteria2 round=ready status=pass delay=15 err=<nil> target_before=102 target_after=135
+    protocol_core_timeline_test.go:35: timeline_ms=780 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#10
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=786 target_request #138 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=790 delay_result case=vmess-ws round=ready status=pass delay=17 err=<nil> target_before=108 target_after=145
+    protocol_core_timeline_test.go:46: timeline_ms=786 target_request #139 method=HEAD uri=/?case=vless-ws-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#10
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=787 target_request #140 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=788 target_request #141 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=796 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=792 target_request #147 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=790 target_request #145 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=791 delay_result case=vless-ws-tls round=ready status=pass delay=2 err=<nil> target_before=121 target_after=145
+    protocol_core_timeline_test.go:35: timeline_ms=789 delay_result case=vmess-grpc-tls round=ready status=pass delay=17 err=<nil> target_before=108 target_after=143
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#10
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#10
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=793 target_request #148 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=799 target_request #152 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=794 delay_result case=tuic round=ready status=pass delay=7 err=<nil> target_before=117 target_after=149
+    protocol_core_timeline_test.go:46: timeline_ms=794 target_request #149 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=794 target_request #150 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=793 delay_result case=vless-reality-vision round=ready status=pass delay=17 err=<nil> target_before=113 target_after=147
+    protocol_core_timeline_test.go:46: timeline_ms=789 target_request #144 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=795 delay_result case=shadowsocks round=ready status=pass delay=16 err=<nil> target_before=113 target_after=150
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#09
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#09
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=796 target_request #151 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#09
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=798 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=798 delay_result case=hysteria2 round=ready status=pass delay=12 err=<nil> target_before=117 target_after=151
+    protocol_core_timeline_test.go:35: timeline_ms=799 delay_result case=vless-ws-tls round=ready status=pass delay=12 err=<nil> target_before=111 target_after=152
+    protocol_core_timeline_test.go:46: timeline_ms=800 target_request #153 method=HEAD uri=/?case=trojan&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#09
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#09
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=803 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=806 delay_result case=vmess-ws round=ready status=pass delay=12 err=<nil> target_before=118 target_after=158
+    protocol_core_timeline_test.go:46: timeline_ms=802 target_request #154 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=801 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=13 err=<nil> target_before=112 target_after=153
+    protocol_core_timeline_test.go:46: timeline_ms=803 target_request #155 method=HEAD uri=/?case=tuic&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#09
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#09
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=804 target_request #157 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=804 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=803 target_request #156 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=805 delay_result case=trojan round=ready status=pass delay=12 err=<nil> target_before=121 target_after=157
+    protocol_core_timeline_test.go:46: timeline_ms=806 target_request #158 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=810 delay_result case=vmess-grpc-tls round=ready status=pass delay=14 err=<nil> target_before=121 target_after=158
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#09
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#06
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=809 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=808 delay_result case=vless-reality-vision round=ready status=pass delay=19 err=<nil> target_before=123 target_after=158
+    protocol_core_timeline_test.go:35: timeline_ms=808 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=807 delay_result case=hysteria2 round=ready status=pass delay=13 err=<nil> target_before=135 target_after=158
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=807 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=826 target_request #164 method=HEAD uri=/?case=tuic&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=815 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=13 err=<nil> target_before=122 target_after=160
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=812 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=828 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=820 delay_result case=shadowsocks round=ready status=pass delay=17 err=<nil> target_before=125 target_after=160
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=820 target_request #162 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=822 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=812 target_request #159 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=811 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=820 target_request #161 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=829 target_request #167 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=815 target_request #160 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=816 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=817 delay_result case=tuic round=ready status=pass delay=13 err=<nil> target_before=130 target_after=160
+    protocol_core_timeline_test.go:35: timeline_ms=817 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=833 target_request #169 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=822 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=825 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=822 delay_result case=vmess-ws round=ready status=pass delay=16 err=<nil> target_before=135 target_after=162
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=825 target_request #163 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=828 target_request #165 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=827 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=833 delay_result case=vmess-grpc-tls round=ready status=pass delay=12 err=<nil> target_before=151 target_after=168
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=836 target_request #172 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=829 target_request #166 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=835 target_request #170 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=831 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=832 target_request #168 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=837 target_request #174 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=834 delay_result case=trojan round=ready status=pass delay=21 err=<nil> target_before=135 target_after=169
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=844 delay_result case=vless-ws-tls round=ready status=pass delay=7 err=<nil> target_before=151 target_after=181
+    protocol_core_timeline_test.go:35: timeline_ms=837 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#08
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=846 target_request #182 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=846 target_request #183 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=835 target_request #171 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=837 target_request #173 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=837 target_request #175 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=847 target_request #184 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=841 target_request #177 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=839 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=839 target_request #176 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=849 delay_result case=hysteria2 round=ready status=pass delay=3 err=<nil> target_before=165 target_after=185
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#07
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=847 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=842 target_request #179 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=843 target_request #181 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=842 target_request #178 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=842 target_request #180 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=842 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=844 delay_result case=tuic round=ready status=pass delay=16 err=<nil> target_before=158 target_after=181
+    protocol_core_timeline_test.go:35: timeline_ms=845 delay_result case=vless-reality-vision round=ready status=pass delay=10 err=<nil> target_before=155 target_after=181
+    protocol_core_timeline_test.go:35: timeline_ms=846 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=854 target_request #191 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#07
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#07
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=848 target_request #185 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=856 delay_result case=hysteria2 round=ready status=pass delay=15 err=<nil> target_before=158 target_after=193
+    protocol_core_timeline_test.go:35: timeline_ms=853 delay_result case=vmess-ws round=ready status=pass delay=14 err=<nil> target_before=158 target_after=190
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#07
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=860 target_request #195 method=HEAD uri=/?case=trojan&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#07
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=861 target_request #196 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=850 target_request #186 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=850 delay_result case=shadowsocks round=ready status=pass delay=15 err=<nil> target_before=158 target_after=186
+    protocol_core_timeline_test.go:35: timeline_ms=851 delay_result case=vmess-grpc-tls round=ready status=pass delay=5 err=<nil> target_before=160 target_after=189
+    protocol_core_timeline_test.go:46: timeline_ms=851 target_request #188 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=851 target_request #187 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=852 target_request #190 method=HEAD uri=/?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#07
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#07
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=851 target_request #189 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=853 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=855 target_request #192 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=856 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=14 err=<nil> target_before=156 target_after=192
+    protocol_core_timeline_test.go:46: timeline_ms=856 target_request #193 method=HEAD uri=/?case=tuic&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#07
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=862 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=860 target_request #194 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=862 target_request #197 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=866 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=858 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=873 target_request #202 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=872 delay_result case=vmess-grpc-tls round=ready status=pass delay=13 err=<nil> target_before=176 target_after=201
+    protocol_core_timeline_test.go:35: timeline_ms=858 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=871 target_request #201 method=HEAD uri=/?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#07
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=866 delay_result case=trojan round=ready status=pass delay=14 err=<nil> target_before=158 target_after=199
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#06
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=866 target_request #199 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=861 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=863 delay_result case=trojan round=ready status=pass delay=3 err=<nil> target_before=167 target_after=197
+    protocol_core_timeline_test.go:35: timeline_ms=871 delay_result case=tuic round=ready status=pass delay=14 err=<nil> target_before=164 target_after=200
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#06
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#06
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=876 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=867 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=864 target_request #198 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=867 delay_result case=shadowsocks round=ready status=pass delay=14 err=<nil> target_before=162 target_after=199
+    protocol_core_timeline_test.go:35: timeline_ms=866 delay_result case=trojan round=ready status=pass delay=15 err=<nil> target_before=162 target_after=199
+    protocol_core_timeline_test.go:35: timeline_ms=865 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=14 err=<nil> target_before=162 target_after=198
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#06
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#06
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#05
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=870 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=869 delay_result case=vless-ws-tls round=ready status=pass delay=14 err=<nil> target_before=160 target_after=200
+    protocol_core_timeline_test.go:46: timeline_ms=869 target_request #200 method=HEAD uri=/?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#06
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=882 target_request #209 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=889 delay_result case=vmess-ws round=ready status=pass delay=19 err=<nil> target_before=172 target_after=210
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#06
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=880 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=883 delay_result case=vless-reality-vision round=ready status=pass delay=19 err=<nil> target_before=184 target_after=209
+    protocol_core_timeline_test.go:46: timeline_ms=877 target_request #206 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=875 target_request #204 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=877 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#06
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=875 target_request #203 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=877 target_request #207 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=876 target_request #205 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=875 delay_result case=vless-ws-tls round=ready status=pass delay=2 err=<nil> target_before=178 target_after=204
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#05
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=896 target_request #217 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=880 target_request #208 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=897 target_request #218 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=884 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=884 target_request #210 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=880 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=891 target_request #211 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=897 delay_result case=shadowsocks round=ready status=pass delay=21 err=<nil> target_before=190 target_after=219
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#05
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=899 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=19 err=<nil> target_before=181 target_after=220
+    protocol_core_timeline_test.go:35: timeline_ms=885 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=885 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=887 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=897 target_request #219 method=HEAD uri=/?case=vless-ws-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#05
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=902 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=894 target_request #214 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=891 target_request #212 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=895 target_request #215 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=894 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=896 target_request #216 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=891 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=894 target_request #213 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=900 delay_result case=tuic round=ready status=pass delay=3 err=<nil> target_before=193 target_after=220
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#05
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=902 target_request #221 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=906 target_request #224 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=899 target_request #220 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=905 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=902 target_request #223 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=906 delay_result case=vless-ws-tls round=ready status=pass delay=9 err=<nil> target_before=199 target_after=224
+    protocol_core_timeline_test.go:35: timeline_ms=902 delay_result case=vmess-ws round=ready status=pass delay=11 err=<nil> target_before=195 target_after=222
+    protocol_core_timeline_test.go:35: timeline_ms=897 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=902 target_request #222 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#05
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=915 target_request #232 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=918 target_request #235 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=909 target_request #226 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=909 delay_result case=trojan round=ready status=pass delay=14 err=<nil> target_before=196 target_after=226
+    protocol_core_timeline_test.go:35: timeline_ms=908 delay_result case=hysteria2 round=ready status=pass delay=13 err=<nil> target_before=193 target_after=225
+    protocol_core_timeline_test.go:46: timeline_ms=909 target_request #227 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=907 target_request #225 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=909 target_request #228 method=HEAD uri=/?case=vless-ws-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#05
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#05
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=910 target_request #229 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=912 target_request #230 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=911 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=913 delay_result case=vmess-grpc-tls round=ready status=pass delay=11 err=<nil> target_before=199 target_after=230
+    protocol_core_timeline_test.go:46: timeline_ms=914 target_request #231 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=914 delay_result case=shadowsocks round=ready status=pass delay=15 err=<nil> target_before=207 target_after=231
+    protocol_core_timeline_test.go:46: timeline_ms=916 target_request #233 method=HEAD uri=/?case=hysteria2&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#05
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=921 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=916 target_request #234 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=918 target_request #237 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=916 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=917 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=918 target_request #236 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=919 delay_result case=vmess-grpc-tls round=ready status=pass delay=1 err=<nil> target_before=210 target_after=238
+    protocol_core_timeline_test.go:46: timeline_ms=920 target_request #239 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=921 target_request #241 method=HEAD uri=/?case=vless-ws-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=927 target_request #244 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=921 target_request #240 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=919 target_request #238 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=920 delay_result case=vless-reality-vision round=ready status=pass delay=11 err=<nil> target_before=204 target_after=239
+    protocol_core_timeline_test.go:35: timeline_ms=921 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=932 delay_result case=shadowsocks round=ready status=pass delay=4 err=<nil> target_before=219 target_after=248
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#03
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#01
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=933 delay_result case=vless-reality-vision round=ready status=pass delay=14 err=<nil> target_before=213 target_after=248
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#03
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=922 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=12 err=<nil> target_before=200 target_after=241
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#03
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=926 target_request #243 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=923 delay_result case=hysteria2 round=ready status=pass delay=11 err=<nil> target_before=208 target_after=241
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#03
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=924 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=925 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=925 target_request #242 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=937 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=929 target_request #246 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=924 delay_result case=vmess-grpc-tls round=ready status=pass delay=11 err=<nil> target_before=210 target_after=241
+    protocol_core_timeline_test.go:35: timeline_ms=927 delay_result case=tuic round=ready status=pass delay=11 err=<nil> target_before=208 target_after=244
+    protocol_core_timeline_test.go:35: timeline_ms=932 delay_result case=vmess-ws round=ready status=pass delay=11 err=<nil> target_before=210 target_after=248
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#03
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#03
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#03
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=942 target_request #251 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=934 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=930 delay_result case=vless-ws-tls round=ready status=pass delay=8 err=<nil> target_before=210 target_after=247
+    protocol_core_timeline_test.go:35: timeline_ms=930 delay_result case=tuic round=ready status=pass delay=9 err=<nil> target_before=222 target_after=246
+    protocol_core_timeline_test.go:46: timeline_ms=930 target_request #247 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=930 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=929 target_request #245 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#03
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#03
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=930 target_request #248 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=947 target_request #255 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=948 target_request #258 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=939 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=943 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=943 target_request #253 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=939 target_request #250 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=939 target_request #249 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=952 delay_result case=hysteria2 round=ready status=pass delay=9 err=<nil> target_before=234 target_after=261
+    protocol_core_timeline_test.go:35: timeline_ms=934 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=935 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=950 target_request #261 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=948 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=941 delay_result case=hysteria2 round=ready status=pass delay=16 err=<nil> target_before=223 target_after=250
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=942 target_request #252 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=946 target_request #254 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=944 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=943 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=948 target_request #257 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=948 target_request #256 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=947 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=949 target_request #259 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=950 target_request #260 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=948 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=19 err=<nil> target_before=212 target_after=255
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=959 target_request #268 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=953 target_request #263 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=952 delay_result case=trojan round=ready status=pass delay=14 err=<nil> target_before=229 target_after=261
+    protocol_core_timeline_test.go:46: timeline_ms=954 target_request #265 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=953 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=954 target_request #264 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=952 target_request #262 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=955 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=955 delay_result case=tuic round=ready status=pass delay=5 err=<nil> target_before=247 target_after=266
+    protocol_core_timeline_test.go:46: timeline_ms=954 target_request #266 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=957 delay_result case=shadowsocks round=ready status=pass delay=11 err=<nil> target_before=241 target_after=266
+    protocol_core_timeline_test.go:46: timeline_ms=965 target_request #275 method=HEAD uri=/?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#02
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=963 target_request #271 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=958 target_request #267 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=968 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=961 delay_result case=vless-ws-tls round=ready status=pass delay=11 err=<nil> target_before=239 target_after=270
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=966 target_request #276 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=960 target_request #270 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=959 target_request #269 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=960 delay_result case=vmess-ws round=ready status=pass delay=12 err=<nil> target_before=234 target_after=269
+    protocol_core_timeline_test.go:46: timeline_ms=964 target_request #273 method=HEAD uri=/?case=vless-ws-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=972 target_request #281 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=974 target_request #284 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=961 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=962 delay_result case=vless-reality-vision round=ready status=pass delay=12 err=<nil> target_before=241 target_after=270
+    protocol_core_timeline_test.go:35: timeline_ms=965 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=13 err=<nil> target_before=240 target_after=274
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#01
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#02
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=975 target_request #285 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=965 target_request #274 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=963 target_request #272 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=967 target_request #277 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=965 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=963 delay_result case=trojan round=ready status=pass delay=4 err=<nil> target_before=248 target_after=270
+    protocol_core_timeline_test.go:35: timeline_ms=973 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=967 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=979 target_request #287 method=HEAD uri=/?case=tuic&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready#01
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=978 delay_result case=trojan round=ready status=pass delay=15 err=<nil> target_before=249 target_after=286
+    protocol_core_timeline_test.go:46: timeline_ms=968 target_request #279 method=HEAD uri=/?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#01
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=967 target_request #278 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=969 target_request #280 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=970 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=973 target_request #283 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=970 delay_result case=hysteria2 round=ready status=pass delay=12 err=<nil> target_before=248 target_after=280
+    protocol_core_timeline_test.go:46: timeline_ms=972 target_request #282 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=973 delay_result case=vless-ws-tls round=ready status=pass delay=9 err=<nil> target_before=253 target_after=283
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#01
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=985 target_request #290 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=981 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=976 target_request #286 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=975 delay_result case=vmess-grpc-tls round=ready status=pass delay=1 err=<nil> target_before=253 target_after=284
+    protocol_core_timeline_test.go:35: timeline_ms=978 delay_result case=shadowsocks round=ready status=pass delay=13 err=<nil> target_before=248 target_after=286
+    protocol_core_timeline_test.go:35: timeline_ms=976 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=977 delay_result case=vmess-grpc-tls round=ready status=pass delay=2 err=<nil> target_before=279 target_after=286
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#01
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#01
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=975 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#01
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=981 delay_result case=tuic round=ready status=pass delay=2 err=<nil> target_before=266 target_after=287
+    protocol_core_timeline_test.go:46: timeline_ms=982 target_request #288 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=983 delay_result case=shadowsocks round=ready status=pass delay=15 err=<nil> target_before=263 target_after=288
+    protocol_core_timeline_test.go:46: timeline_ms=983 target_request #289 method=HEAD uri=/?case=vmess-ws&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#01
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=982 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=984 delay_result case=tuic round=ready status=pass delay=17 err=<nil> target_before=248 target_after=289
+    protocol_core_timeline_test.go:35: timeline_ms=984 delay_result case=vless-reality-vision round=ready status=pass delay=15 err=<nil> target_before=256 target_after=289
+    protocol_core_timeline_test.go:46: timeline_ms=988 target_request #291 method=HEAD uri=/?case=vless-ws-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_ready
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=994 target_request #296 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=986 delay_result case=vmess-ws round=ready status=pass delay=12 err=<nil> target_before=253 target_after=290
+    protocol_core_timeline_test.go:35: timeline_ms=985 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=986 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=13 err=<nil> target_before=255 target_after=290
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=989 target_request #293 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=991 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=986 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=988 target_request #292 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=989 target_request #294 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=990 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=992 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=998 target_request #300 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=993 target_request #295 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1001 target_request #301 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=995 target_request #298 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1003 target_request #302 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1006 target_request #304 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=994 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=994 target_request #297 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=997 target_request #299 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=997 delay_request case=hysteria2 round=ready node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=995 delay_request case=shadowsocks round=ready node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=997 delay_request case=tuic round=ready node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1010 target_request #309 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1007 target_request #307 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=999 delay_result case=trojan round=ready status=pass delay=4 err=<nil> target_before=273 target_after=300
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=1001 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1000 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1003 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=15 err=<nil> target_before=283 target_after=302
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1012 target_request #313 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1004 delay_result case=hysteria2 round=ready status=pass delay=14 err=<nil> target_before=270 target_after=302
+    protocol_core_timeline_test.go:46: timeline_ms=1012 target_request #314 method=HEAD uri=/?case=tuic&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=1008 delay_result case=tuic round=ready status=pass delay=5 err=<nil> target_before=287 target_after=307
+    protocol_core_timeline_test.go:35: timeline_ms=1005 delay_result case=vless-ws-tls round=ready status=pass delay=7 err=<nil> target_before=280 target_after=302
+    protocol_core_timeline_test.go:46: timeline_ms=1005 target_request #303 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1006 target_request #306 method=HEAD uri=/?case=shadowsocks&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/hysteria2_cold
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1017 target_request #319 method=HEAD uri=/?case=tuic&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1010 target_request #311 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1007 delay_result case=vmess-ws round=ready status=pass delay=12 err=<nil> target_before=277 target_after=306
+    protocol_core_timeline_test.go:46: timeline_ms=1008 target_request #308 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1006 target_request #305 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1010 target_request #310 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1022 delay_result case=vmess-grpc-tls round=ready status=pass delay=13 err=<nil> target_before=294 target_after=321
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=1017 delay_request case=vmess-ws round=ready node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1019 delay_result case=shadowsocks round=ready status=pass delay=13 err=<nil> target_before=285 target_after=320
+    protocol_core_timeline_test.go:35: timeline_ms=1013 delay_request case=vmess-grpc-tls round=ready node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1012 delay_result case=vless-reality-vision round=ready status=pass delay=2 err=<nil> target_before=285 target_after=313
+    protocol_core_timeline_test.go:46: timeline_ms=1014 target_request #315 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1013 delay_result case=vmess-grpc-tls round=ready status=pass delay=5 err=<nil> target_before=290 target_after=314
+=== CONT  TestCoreCarriesEveryProtocolTimeline/shadowsocks_cold
+=== CONT  TestCoreCarriesEveryProtocolTimeline/tuic_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1011 target_request #312 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1014 delay_request case=trojan round=ready node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=ready
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1017 target_request #317 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1017 target_request #318 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1016 target_request #316 method=HEAD uri=/?case=shadowsocks&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1026 delay_request case=shadowsocks round=cold node=863563467fdae2ca1b85b92d target=http://127.0.0.1:45697?case=shadowsocks&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1030 delay_result case=shadowsocks round=ready status=pass delay=14 err=<nil> target_before=297 target_after=327
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1026 target_request #323 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1019 target_request #320 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1019 delay_request case=hysteria2 round=cold node=49656bc1f2c63ed6358a5289 target=http://127.0.0.1:45697?case=hysteria2&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1021 delay_result case=tuic round=ready status=pass delay=3 err=<nil> target_before=298 target_after=320
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=1021 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1026 target_request #324 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1019 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1021 target_request #321 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1026 target_request #325 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1028 target_request #326 method=HEAD uri=/?case=hysteria2&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1023 target_request #322 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1023 delay_result case=hysteria2 round=ready status=pass delay=13 err=<nil> target_before=288 target_after=321
+=== CONT  TestCoreCarriesEveryProtocolTimeline/trojan_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1032 target_request #330 method=HEAD uri=/?case=shadowsocks&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1023 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1030 target_request #329 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1033 target_request #331 method=HEAD uri=/?case=vmess-grpc-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1026 delay_request case=tuic round=cold node=d857f604ce59ce3c86cfe7fb target=http://127.0.0.1:45697?case=tuic&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1028 delay_request case=vless-ws-tls round=ready node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1031 delay_request case=vless-reality-no-fingerprint round=ready node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1030 target_request #327 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1030 target_request #328 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1033 delay_result case=vmess-ws round=ready status=pass delay=13 err=<nil> target_before=290 target_after=330
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vmess-ws_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=1038 delay_result case=vless-ws-tls round=ready status=pass delay=14 err=<nil> target_before=294 target_after=333
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=1037 delay_result case=hysteria2 round=ready status=pass delay=9 err=<nil> target_before=299 target_after=333
+    protocol_core_timeline_test.go:35: timeline_ms=1033 delay_request case=vmess-grpc-tls round=cold node=2f9479ada9c08153e2bca588 target=http://127.0.0.1:45697?case=vmess-grpc-tls&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1034 target_request #332 method=HEAD uri=/?case=hysteria2&round=cold
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:46: timeline_ms=1046 target_request #339 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1041 target_request #337 method=HEAD uri=/?case=trojan&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1036 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=14 err=<nil> target_before=294 target_after=333
+    protocol_core_timeline_test.go:46: timeline_ms=1035 target_request #333 method=HEAD uri=/?case=vmess-ws&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1038 delay_request case=trojan round=cold node=5036118257441dcd87d0e80f target=http://127.0.0.1:45697?case=trojan&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1040 target_request #335 method=HEAD uri=/?case=shadowsocks&round=cold
+=== CONT  TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#04
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:35: timeline_ms=1046 delay_request case=vless-ws-tls round=cold node=e76f347c27046db99c8f172b target=http://127.0.0.1:45697?case=vless-ws-tls&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1037 delay_result case=vless-reality-vision round=ready status=pass delay=10 err=<nil> target_before=296 target_after=333
+    protocol_core_timeline_test.go:46: timeline_ms=1039 target_request #334 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1040 target_request #336 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1049 target_request #342 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1044 delay_result case=trojan round=ready status=pass delay=13 err=<nil> target_before=301 target_after=338
+    protocol_core_timeline_test.go:35: timeline_ms=1042 delay_result case=vmess-grpc-tls round=ready status=pass delay=8 err=<nil> target_before=314 target_after=337
+    protocol_core_timeline_test.go:46: timeline_ms=1054 target_request #345 method=HEAD uri=/?case=trojan&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1049 target_request #343 method=HEAD uri=/?case=vmess-grpc-tls&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1048 delay_request case=vless-reality-no-fingerprint round=cold node=fab47504c6ace2957052aa76 target=http://127.0.0.1:45697?case=vless-reality-no-fingerprint&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1043 target_request #338 method=HEAD uri=/?case=tuic&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1044 delay_result case=vmess-ws round=ready status=pass delay=14 err=<nil> target_before=300 target_after=338
+    protocol_core_timeline_test.go:46: timeline_ms=1047 target_request #340 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1054 target_request #346 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1045 delay_request case=vmess-ws round=cold node=63d5a89e27d96b2ae85208dd target=http://127.0.0.1:45697?case=vmess-ws&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1058 target_request #352 method=HEAD uri=/?case=tuic&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1058 target_request #353 method=HEAD uri=/?case=vless-ws-tls&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1048 target_request #341 method=HEAD uri=/?case=hysteria2&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1050 delay_result case=vmess-ws round=ready status=pass delay=15 err=<nil> target_before=316 target_after=344
+    protocol_core_timeline_test.go:35: timeline_ms=1052 delay_request case=vless-reality-vision round=ready node=6ba63cad1fe93f634966e4c6 target=http://127.0.0.1:45697?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1050 target_request #344 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1052 delay_result case=shadowsocks round=cold status=pass delay=12 err=<nil> target_before=323 target_after=344
+    protocol_core_timeline_test.go:35: timeline_ms=1050 delay_result case=trojan round=ready status=pass delay=9 err=<nil> target_before=315 target_after=343
+    protocol_core_timeline_test.go:46: timeline_ms=1062 target_request #355 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1055 target_request #348 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1062 delay_result case=vless-reality-vision round=ready status=pass delay=12 err=<nil> target_before=321 target_after=355
+    protocol_core_timeline_test.go:35: timeline_ms=1060 delay_result case=vless-ws-tls round=ready status=pass delay=1 err=<nil> target_before=325 target_after=353
+    protocol_core_timeline_test.go:46: timeline_ms=1056 target_request #349 method=HEAD uri=/?case=trojan&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1064 target_request #356 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1059 delay_result case=vless-ws-tls round=ready status=pass delay=4 err=<nil> target_before=320 target_after=353
+    protocol_core_timeline_test.go:46: timeline_ms=1057 target_request #350 method=HEAD uri=/?case=vless-ws-tls&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1055 target_request #347 method=HEAD uri=/?case=vless-reality-no-fingerprint&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1057 target_request #351 method=HEAD uri=/?case=vmess-grpc-tls&round=cold
+    protocol_core_timeline_test.go:46: timeline_ms=1066 target_request #357 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:46: timeline_ms=1061 target_request #354 method=HEAD uri=/?case=vmess-ws&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1061 delay_result case=hysteria2 round=cold status=pass delay=12 err=<nil> target_before=319 target_after=353
+    protocol_core_timeline_test.go:35: timeline_ms=1060 delay_result case=tuic round=cold status=pass delay=2 err=<nil> target_before=324 target_after=353
+    protocol_core_timeline_test.go:35: timeline_ms=1066 delay_result case=vless-reality-no-fingerprint round=cold status=pass delay=2 err=<nil> target_before=340 target_after=357
+    protocol_core_timeline_test.go:46: timeline_ms=1068 target_request #359 method=HEAD uri=/?case=vless-reality-vision&round=ready
+    protocol_core_timeline_test.go:35: timeline_ms=1064 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=8 err=<nil> target_before=329 target_after=356
+    protocol_core_timeline_test.go:46: timeline_ms=1067 target_request #358 method=HEAD uri=/?case=vless-ws-tls&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1068 delay_result case=vless-reality-no-fingerprint round=ready status=pass delay=12 err=<nil> target_before=320 target_after=358
+    protocol_core_timeline_test.go:35: timeline_ms=1070 delay_result case=vless-reality-vision round=ready status=pass delay=2 err=<nil> target_before=344 target_after=360
+    protocol_core_timeline_test.go:35: timeline_ms=1071 delay_result case=vless-ws-tls round=cold status=pass delay=3 err=<nil> target_before=338 target_after=360
+    protocol_core_timeline_test.go:46: timeline_ms=1069 target_request #360 method=HEAD uri=/?case=vmess-ws&round=cold
+    protocol_core_timeline_test.go:35: timeline_ms=1065 delay_result case=trojan round=cold status=pass delay=9 err=<nil> target_before=333 target_after=356
+    protocol_core_timeline_test.go:35: timeline_ms=1068 delay_result case=vmess-grpc-tls round=cold status=pass delay=11 err=<nil> target_before=331 target_after=358
+    protocol_core_timeline_test.go:35: timeline_ms=1073 delay_result case=vmess-ws round=cold status=pass delay=4 err=<nil> target_before=338 target_after=360
+    protocol_core_timeline_test.go:35: timeline_ms=1099 cleanup borrowed_tls_close
+    protocol_core_timeline_test.go:35: timeline_ms=1099 cleanup target_close hits=360 last_target_ms=1069
+--- PASS: TestCoreCarriesEveryProtocolTimeline (0.60s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_cold (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#18 (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#18 (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#09 (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#18 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#18 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#18 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#17 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#17 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#17 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#17 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#18 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#17 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#17 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#17 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#18 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#16 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#16 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#17 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#18 (0.09s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#18 (0.09s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#16 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#17 (0.09s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#16 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#16 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#16 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#16 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#15 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#15 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#15 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#15 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#16 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#14 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#16 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#15 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#15 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#15 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#15 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#15 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#14 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#14 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#14 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#14 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#14 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#13 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#14 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#14 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#13 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#13 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#14 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#13 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#13 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#12 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#13 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#13 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#12 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#12 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#13 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#13 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#12 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#12 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#11 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#12 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#11 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#12 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#11 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#11 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#12 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#11 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#11 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#12 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#11 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#10 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#11 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#11 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#10 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#10 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#10 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#10 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#10 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#10 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#08 (0.02s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#09 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#09 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#10 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#09 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#10 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#09 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#09 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#08 (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#09 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#08 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#08 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#08 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#06 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#09 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#09 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#08 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#08 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#08 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#07 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#08 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#07 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#07 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#07 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#07 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#07 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#07 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#06 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#05 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#06 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#07 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#06 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#07 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#06 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#06 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#05 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#06 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#06 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#05 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#04 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#05 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#06 (0.07s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#05 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#04 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#05 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#04 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#05 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#05 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#05 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#01 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#03 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#03 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#03 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#02 (0.02s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#03 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#03 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#02 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#02 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#03 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#03 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#03 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#03 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#02 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#02 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#02 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready#01 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#02 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#01 (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#02 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready#01 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#02 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_ready (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_ready (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready#01 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#01 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#01 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_ready (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#01 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#01 (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_ready#04 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready (0.06s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_ready#04 (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_ready#04 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/shadowsocks_cold (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready#04 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_ready (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/hysteria2_cold (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/tuic_cold (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_cold (0.02s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready#04 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-no-fingerprint_ready (0.05s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-ws-tls_cold (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_ready#04 (0.02s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/trojan_cold (0.03s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-grpc-tls_cold (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vmess-ws_cold (0.03s)
+PASS

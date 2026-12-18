@@ -1,0 +1,13 @@
+diff --git a/desktop/windows/AccountEnvironments.cs b/desktop/windows/AccountEnvironments.cs
+index 7134dab..f29f4e1 100644
+--- a/desktop/windows/AccountEnvironments.cs
++++ b/desktop/windows/AccountEnvironments.cs
+@@ -175,7 +175,7 @@ internal sealed class AccountEnvironments(string profileHome)
+         var start = new ProcessStartInfo(executable) {
+             WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false,
+         };
+-        foreach (var key in new[] { "AGENT_VM_STATE_DIR", "LIMA_HOME", "WEBVIEW2_USER_DATA_FOLDER", "CAGE_DESKTOP_OWNER_PID", "CAGE_DESKTOP_START_ID", "CAGE_UPDATE_CONFIRMATION" })
++        foreach (var key in new[] { "AGENT_VM_STATE_DIR", "LIMA_HOME", "CAGE_LOGICAL_LIMA_HOME", "CLAUDE_CAGE_CONFIG", "WEBVIEW2_USER_DATA_FOLDER", "CAGE_DESKTOP_OWNER_PID", "CAGE_DESKTOP_START_ID", "CAGE_UPDATE_CONFIRMATION" })
+             start.Environment.Remove(key);
+         start.Environment["NATIVECAGE_CONFIG"] = Path.Combine(parent, selected.Id, "config.json");
+         return start;

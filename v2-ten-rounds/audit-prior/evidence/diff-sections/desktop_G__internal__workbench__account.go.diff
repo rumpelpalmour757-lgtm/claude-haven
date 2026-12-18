@@ -1,0 +1,13 @@
+diff --git a/internal/workbench/account.go b/internal/workbench/account.go
+index 79a3c2b..95c60a7 100644
+--- a/internal/workbench/account.go
++++ b/internal/workbench/account.go
+@@ -148,7 +148,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
+ 		s.clearBrowserVault(vaultLease)
+ 		s.cancelPendingAgentNative("账户状态已变更，请重新操作")
+ 	}
+-	if action == "unlock" || action == "device-unlock" || action == "recovery-reset" {
++	if action == "unlock" || action == "device-unlock" {
+ 		s.refreshShellLoginWatch()
+ 		s.restartPluginsAfterUnlock()
+ 	}

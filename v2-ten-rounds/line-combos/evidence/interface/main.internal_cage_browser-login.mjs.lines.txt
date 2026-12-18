@@ -1,0 +1,2 @@
+145:      console.error(`Login browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
+185:        console.error(`Login browser navigation failed after handoff (stage=navigate): ${formatCDPDiagnostic(error)}`);

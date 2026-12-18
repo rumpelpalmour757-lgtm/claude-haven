@@ -1,0 +1,13 @@
+diff --git a/desktop/windows/CliUpdatePipe.cs b/desktop/windows/CliUpdatePipe.cs
+index ba5602c..138c486 100644
+--- a/desktop/windows/CliUpdatePipe.cs
++++ b/desktop/windows/CliUpdatePipe.cs
+@@ -10,7 +10,7 @@ namespace Cage.Windows;
+ internal static class CliUpdatePipe
+ {
+     [DllImport("kernel32.dll", SetLastError = true)]
+-    private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out int pid);
++    internal static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out int pid);
+     [DllImport("kernel32.dll", SetLastError = true)]
+     internal static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out int pid);
+ 

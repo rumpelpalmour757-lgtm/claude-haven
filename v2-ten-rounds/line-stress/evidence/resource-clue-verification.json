@@ -1,0 +1,23 @@
+{
+  "protocol": "10 identical cycles, same harness version/seed family; FD counted as psutil open_files + net_connections",
+  "cycle0_prewarm_fds_median": 1.0,
+  "cycle9_idlerecycle_fds_median": 1.0,
+  "delta_10_cycles": 0.0,
+  "desktop_clue": {
+    "expected": "+20 FD / 10 runs",
+    "harness_control_observed": 0.0,
+    "product_verification": "pending",
+    "verdict": "pending - product desktop binary unavailable in fixed versions; harness-only control shows 0 FD growth and does NOT confirm or refute the product clue"
+  },
+  "browser_source_clue": {
+    "expected": "+10 FD / 10 runs",
+    "harness_control_observed": 0.0,
+    "product_verification": "pending",
+    "verdict": "pending - browser source-selection binary unavailable in fixed versions; harness-only control shows 0 FD growth and does NOT confirm or refute the product clue"
+  },
+  "limitation": "product desktop/browser binaries and mihomo core are absent from fixed versions (see v2-ten-rounds/README.md); this control measures the harness process only, not the shipped UI.",
+  "effective_sample_n": {
+    "pre-warm": 120,
+    "idle-recycle": 120
+  }
+}

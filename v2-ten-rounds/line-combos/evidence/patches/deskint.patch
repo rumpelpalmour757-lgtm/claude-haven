@@ -1,0 +1,39 @@
+diff --git a/README.md b/README.md
+index 80909d9..0c7fce4 100644
+--- a/README.md
++++ b/README.md
+@@ -30,7 +30,7 @@ Windows 构建会安装候选程序，再用安装目录里的 QEMU 启动一台
+ 
+ ## 来源与许可
+ 
+-NativeCage 是 Claude Haven 的代码仓库。Haven 基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 改造，沿用了 [agent-vm](https://github.com/sylvinus/agent-vm) 的虚拟机工作环境。感谢原作者和贡献者。Haven 与 Anthropic 无隶属关系。
++Claude Haven 基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 改造，沿用了 [agent-vm](https://github.com/sylvinus/agent-vm) 的虚拟机工作环境。感谢原作者和贡献者。Haven 与 Anthropic 无隶属关系。
+ 
+ 本项目采用 [MIT 许可](LICENSE)。各组件沿用各自的许可，详见 [版权声明](NOTICE) 和 [第三方许可](THIRD_PARTY_LICENSES)。
+ 
+diff --git a/internal/appupdate/catalog/catalog.go b/internal/appupdate/catalog/catalog.go
+index 175a9ff..de2ea77 100644
+--- a/internal/appupdate/catalog/catalog.go
++++ b/internal/appupdate/catalog/catalog.go
+@@ -10,7 +10,7 @@ import (
+ 	"golang.org/x/mod/semver"
+ )
+ 
+-const Repository = "rumpelpalmour757-lgtm/nativecage"
++const Repository = "rumpelpalmour757-lgtm/claude-haven"
+ const ReleasesURL = "https://api.github.com/repos/" + Repository + "/releases?per_page=100"
+ 
+ // Releases must stay below the limit of every published App that still updates
+diff --git a/internal/appupdate/catalog/nativecage_test.go b/internal/appupdate/catalog/nativecage_test.go
+index 3ae4884..cef94a9 100644
+--- a/internal/appupdate/catalog/nativecage_test.go
++++ b/internal/appupdate/catalog/nativecage_test.go
+@@ -8,7 +8,7 @@ import (
+ 
+ // Exercise real selection, including the URL check, across the supported builds.
+ func TestPrivateUpdateNamesAndOrigins(t *testing.T) {
+-	const repo = "rumpelpalmour757-lgtm/nativecage"
++	const repo = "rumpelpalmour757-lgtm/claude-haven"
+ 	if ReleasesURL != "https://api.github.com/repos/"+repo+"/releases?per_page=100" {
+ 		t.Fatal(ReleasesURL)
+ 	}

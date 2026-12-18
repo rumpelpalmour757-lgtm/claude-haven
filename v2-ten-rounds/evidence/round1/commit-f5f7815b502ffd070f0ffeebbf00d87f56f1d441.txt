@@ -1,0 +1,5 @@
+commit=f5f7815b502ffd070f0ffeebbf00d87f56f1d441 object_check_exit=0
+f5f7815b502ffd070f0ffeebbf00d87f56f1d441
+2026-12-17 15:06:16 +0000
+Muse
+fix(browser-profiles): wave25 — malformed cookie fields no longer poison saved jar

@@ -1,0 +1,2 @@
+﻿round	version_combination	case_id	environment	planned	unique_scenarios	executed	passed	failed	execution_errors	skipped_and_reason	blocked	not_executed	reruns	wall_clock_s	avg_item_s	issue_id	evidence_relative	uncovered	next_command
+09	not-in-scope-of-line-combos	NOT-EXECUTED	-	0	0	0	0	0	0	0	0	0	0	无数据	无数据	-	-	本线仅执行第04轮组合线	send_message lead

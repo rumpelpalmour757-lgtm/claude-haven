@@ -1,0 +1,103 @@
+diff --git a/.github/workflows/macos-intel-build.yml b/.github/workflows/macos-intel-build.yml
+index 7b40e81..eb7b8da 100644
+--- a/.github/workflows/macos-intel-build.yml
++++ b/.github/workflows/macos-intel-build.yml
+@@ -22,9 +22,7 @@ jobs:
+   checks:
+     # The runtime is built natively; hosted runners cannot boot nested guests.
+     runs-on: macos-15-intel
+-    # Without the runtime and Go caches, a slow runner needed 69 minutes for
+-    # this job (run 49786621038); the release job below already allows 90.
+-    timeout-minutes: 90
++    timeout-minutes: 75
+     defaults:
+       run:
+         shell: bash
+@@ -57,33 +55,15 @@ jobs:
+         run: |
+           node scripts/check-version.mjs
+       - name: Install Intel runtime build dependencies
+-        env:
+-          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+         run: |
+-          # Homebrew no longer publishes bottles for Intel Macs, so every
+-          # formula it installs or upgrades here is compiled. Upgrading glib
+-          # and installing Homebrew's meson compiled Python with its OpenSSL
+-          # and CMake, and in run 49770775663 this step took 64 of the job's
+-          # 75 minutes. The runtime script builds its own pinned glib and
+-          # pcre2, so neither is installed here; formulae the image already
+-          # has are used as they are, and only missing ones are compiled.
+-          brew install gettext libffi pixman pkgconf ninja
+-          # meson is pure Python. Install the pinned wheel into its own
+-          # environment and put only its command on PATH, so it adds nothing
+-          # to the python3 that QEMU's build uses.
+-          python3 -m venv "$RUNNER_TEMP/meson-venv"
+-          printf '%s\n' 'meson==1.12.1 --hash=sha256:930bc7542cbd9f57009e182fd014eba48cf1a0180a7b9006d2d32d8f168d8b02' > "$RUNNER_TEMP/meson-requirements.txt"
+-          "$RUNNER_TEMP/meson-venv/bin/python" -m pip install --disable-pip-version-check --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/meson-requirements.txt"
+-          mkdir -p "$RUNNER_TEMP/meson-bin"
+-          ln -s "$RUNNER_TEMP/meson-venv/bin/meson" "$RUNNER_TEMP/meson-bin/meson"
+-          "$RUNNER_TEMP/meson-bin/meson" --version
+-          echo "$RUNNER_TEMP/meson-bin" >> "$GITHUB_PATH"
++          brew install glib gettext pcre2 libffi pixman pkgconf meson ninja
++          brew upgrade glib gettext pcre2
+       # The runtime build is incremental inside _output/intel-runtime. The key
+       # names only what changes its compiled files: the build script (with its
+       # pinned source hashes), the Intel-only QEMU patches, the SDK, the
+-      # compiler, Python's minor version, the Homebrew packages QEMU links or
+-      # builds with, and meson. Runner image updates that touch nothing else
+-      # keep the cache. The build script also stamps the source tree and build
++      # compiler, Python's minor version and the Homebrew packages QEMU links
++      # or builds with. Runner image updates that touch nothing else keep the
++      # cache. The build script also stamps the source tree and build
+       # directory with the patch set, so a stale cache is rebuilt, not reused.
+       - name: Describe the Intel runtime build inputs
+         id: runtime-inputs
+@@ -92,8 +72,7 @@ jobs:
+             xcrun --show-sdk-version
+             xcrun clang --version | head -n 1
+             python3 -c 'import sys; print("python", *sys.version_info[:2])'
+-            brew list --versions pixman libffi gettext pkgconf ninja
+-            printf 'meson %s\n' "$(meson --version)"
++            brew list --versions pixman libffi gettext pkgconf meson ninja
+           } > "$RUNNER_TEMP/intel-runtime-inputs"
+           cat "$RUNNER_TEMP/intel-runtime-inputs"
+           printf 'digest=%s\n' "$(shasum -a 256 "$RUNNER_TEMP/intel-runtime-inputs" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+@@ -125,7 +104,7 @@ jobs:
+         run: |
+           npm run --prefix ui lint
+           npm test --prefix ui
+-          node --test internal/cage/clipboard.test.cjs internal/cage/browser-audit.test.mjs internal/cage/browser-downloads.test.mjs internal/cage/browser-uploads.test.mjs internal/cage/browser-login.test.mjs internal/cage/browser-opener.test.mjs internal/cage/browser-clipboard.test.mjs internal/cage/browser-visibility.test.mjs internal/cage/native-input.test.mjs internal/cage/display-density.test.mjs internal/cage/browser-wheel.test.mjs scripts/build-intel-macos-runtime.test.mjs
++          node --test internal/cage/clipboard.test.cjs internal/cage/browser-audit.test.mjs internal/cage/browser-downloads.test.mjs internal/cage/browser-uploads.test.mjs internal/cage/browser-login.test.mjs internal/cage/browser-clipboard.test.mjs internal/cage/browser-visibility.test.mjs internal/cage/native-input.test.mjs internal/cage/display-density.test.mjs internal/cage/browser-wheel.test.mjs scripts/build-intel-macos-runtime.test.mjs
+           uv run internal/cage/claude-account.test.py
+           uv run internal/cage/display-governor.test.py
+           uv run internal/cage/save-download.test.py
+@@ -242,27 +221,9 @@ jobs:
+         with:
+           python-version: '3.13'
+       - name: Install Intel runtime build dependencies
+-        env:
+-          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+         run: |
+-          # Homebrew no longer publishes bottles for Intel Macs, so every
+-          # formula it installs or upgrades here is compiled. Upgrading glib
+-          # and installing Homebrew's meson compiled Python with its OpenSSL
+-          # and CMake, and in run 49770775663 this step took 64 of the job's
+-          # 75 minutes. The runtime script builds its own pinned glib and
+-          # pcre2, so neither is installed here; formulae the image already
+-          # has are used as they are, and only missing ones are compiled.
+-          brew install gettext libffi pixman pkgconf ninja
+-          # meson is pure Python. Install the pinned wheel into its own
+-          # environment and put only its command on PATH, so it adds nothing
+-          # to the python3 that QEMU's build uses.
+-          python3 -m venv "$RUNNER_TEMP/meson-venv"
+-          printf '%s\n' 'meson==1.12.1 --hash=sha256:930bc7542cbd9f57009e182fd014eba48cf1a0180a7b9006d2d32d8f168d8b02' > "$RUNNER_TEMP/meson-requirements.txt"
+-          "$RUNNER_TEMP/meson-venv/bin/python" -m pip install --disable-pip-version-check --no-deps --only-binary :all: --require-hashes -r "$RUNNER_TEMP/meson-requirements.txt"
+-          mkdir -p "$RUNNER_TEMP/meson-bin"
+-          ln -s "$RUNNER_TEMP/meson-venv/bin/meson" "$RUNNER_TEMP/meson-bin/meson"
+-          "$RUNNER_TEMP/meson-bin/meson" --version
+-          echo "$RUNNER_TEMP/meson-bin" >> "$GITHUB_PATH"
++          brew install glib gettext pcre2 libffi pixman pkgconf meson ninja
++          brew upgrade glib gettext pcre2
+       - name: Build, sign, notarize and verify using a temporary keychain
+         env:
+           CAGE_BUILD_PYTHON: python3

@@ -1,0 +1,2 @@
+轮次｜版本组合｜测试编号｜执行环境｜计划数｜唯一场景数｜实际执行数｜通过数｜失败数｜执行错误数｜跳过原因｜受阻数｜未执行数｜复跑次数｜总墙钟｜单项均值｜问题编号｜证据｜未覆盖｜下一命令
+06｜G_baseline/G/W24/W25/W26/W29/W32/main｜C+D｜Windows Node22.19.0；真实UploadManager/ProfileBrowser/AccountLoginCookies；CDP与文件系统替身仅在可控边界｜120｜120｜120｜66｜54｜0｜无｜0｜0｜首次W24 close抛错后改为捕获；补齐cage模块依赖后重跑｜未逐命令记录｜未逐命令记录｜V2F-003；V2F-004｜line-files/evidence/raw/CD/*.jsonl；line-files/evidence/raw/CD/harness-run.stdout.txt｜真实浏览器DOM/原生文件选择器/账号切换端到端；预存Cookie记录恢复、真实Cookie语义；真实VM重启｜见findings/V2F-003.md、V2F-004.md重放命令

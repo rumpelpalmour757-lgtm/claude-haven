@@ -1,0 +1,448 @@
+{
+  "phases": [
+    "pre-warm",
+    "post-warm",
+    "running",
+    "stopped",
+    "idle-recycle"
+  ],
+  "samples_written": 600,
+  "per_phase_effective_n": {
+    "pre-warm": 120,
+    "post-warm": 120,
+    "running": 120,
+    "stopped": 120,
+    "idle-recycle": 120
+  },
+  "statistics": {
+    "pre-warm": {
+      "rss_kb": {
+        "n": 120,
+        "median": 25344.0,
+        "p95": 26364.0,
+        "peak": 26460,
+        "mean": 25565.933
+      },
+      "fds": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 1.0,
+        "peak": 1,
+        "mean": 1.0
+      },
+      "threads": {
+        "n": 120,
+        "median": 4.0,
+        "p95": 7.0,
+        "peak": 7,
+        "mean": 4.4
+      },
+      "connections": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "listeners": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "queue_depth": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 2.0,
+        "peak": 4,
+        "mean": 1.183
+      },
+      "pending": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 3.0,
+        "peak": 4,
+        "mean": 1.242
+      },
+      "temp_files": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 1,
+        "mean": 0.025
+      },
+      "elapsed_ms": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0.0,
+        "mean": 0.0
+      }
+    },
+    "post-warm": {
+      "rss_kb": {
+        "n": 120,
+        "median": 25732.0,
+        "p95": 26364.0,
+        "peak": 26484,
+        "mean": 25671.4
+      },
+      "fds": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 1.0,
+        "peak": 1,
+        "mean": 1.0
+      },
+      "threads": {
+        "n": 120,
+        "median": 4.0,
+        "p95": 7.0,
+        "peak": 7,
+        "mean": 4.283
+      },
+      "connections": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "listeners": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "queue_depth": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 2.0,
+        "peak": 4,
+        "mean": 1.183
+      },
+      "pending": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 3.0,
+        "peak": 4,
+        "mean": 1.242
+      },
+      "temp_files": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 1,
+        "mean": 0.025
+      },
+      "elapsed_ms": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 16.0,
+        "mean": 0.133
+      }
+    },
+    "running": {
+      "rss_kb": {
+        "n": 120,
+        "median": 25752.0,
+        "p95": 26368.0,
+        "peak": 26488,
+        "mean": 25725.633
+      },
+      "fds": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 1.0,
+        "peak": 1,
+        "mean": 1.0
+      },
+      "threads": {
+        "n": 120,
+        "median": 4.0,
+        "p95": 7.0,
+        "peak": 7,
+        "mean": 3.9
+      },
+      "connections": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "listeners": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "queue_depth": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 2.0,
+        "peak": 4,
+        "mean": 1.183
+      },
+      "pending": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 3.0,
+        "peak": 4,
+        "mean": 1.242
+      },
+      "temp_files": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 1,
+        "mean": 0.025
+      },
+      "elapsed_ms": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 16.0,
+        "mean": 0.133
+      }
+    },
+    "stopped": {
+      "rss_kb": {
+        "n": 120,
+        "median": 25720.0,
+        "p95": 26256.0,
+        "peak": 26472,
+        "mean": 25627.067
+      },
+      "fds": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 1.0,
+        "peak": 1,
+        "mean": 1.0
+      },
+      "threads": {
+        "n": 120,
+        "median": 4.0,
+        "p95": 7.0,
+        "peak": 7,
+        "mean": 3.983
+      },
+      "connections": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "listeners": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "queue_depth": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 2.0,
+        "peak": 4,
+        "mean": 1.183
+      },
+      "pending": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 3.0,
+        "peak": 4,
+        "mean": 1.242
+      },
+      "temp_files": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 1,
+        "mean": 0.025
+      },
+      "elapsed_ms": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 16.0,
+        "mean": 0.133
+      }
+    },
+    "idle-recycle": {
+      "rss_kb": {
+        "n": 120,
+        "median": 25760.0,
+        "p95": 26356.0,
+        "peak": 26476,
+        "mean": 25725.6
+      },
+      "fds": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 1.0,
+        "peak": 1,
+        "mean": 1.0
+      },
+      "threads": {
+        "n": 120,
+        "median": 4.0,
+        "p95": 7.0,
+        "peak": 7,
+        "mean": 4.1
+      },
+      "connections": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "listeners": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0,
+        "mean": 0.0
+      },
+      "queue_depth": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 2.0,
+        "peak": 4,
+        "mean": 1.183
+      },
+      "pending": {
+        "n": 120,
+        "median": 1.0,
+        "p95": 3.0,
+        "peak": 4,
+        "mean": 1.242
+      },
+      "temp_files": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 1,
+        "mean": 0.025
+      },
+      "elapsed_ms": {
+        "n": 120,
+        "median": 0.0,
+        "p95": 0.0,
+        "peak": 0.0,
+        "mean": 0.0
+      }
+    }
+  },
+  "trend": {
+    "rss_kb": {
+      "pre_warm_median": 25344.0,
+      "post_warm_median": 25732.0,
+      "idle_recycle_median": 25760.0,
+      "warmup_delta": 388.0,
+      "sustained_delta": 28.0,
+      "peak": 26488,
+      "classification": "cache-warmup"
+    },
+    "fds": {
+      "pre_warm_median": 1.0,
+      "post_warm_median": 1.0,
+      "idle_recycle_median": 1.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 1,
+      "classification": "stable"
+    },
+    "threads": {
+      "pre_warm_median": 4.0,
+      "post_warm_median": 4.0,
+      "idle_recycle_median": 4.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 7,
+      "classification": "stable"
+    },
+    "connections": {
+      "pre_warm_median": 0.0,
+      "post_warm_median": 0.0,
+      "idle_recycle_median": 0.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 0,
+      "classification": "stable"
+    },
+    "listeners": {
+      "pre_warm_median": 0.0,
+      "post_warm_median": 0.0,
+      "idle_recycle_median": 0.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 0,
+      "classification": "stable"
+    },
+    "queue_depth": {
+      "pre_warm_median": 1.0,
+      "post_warm_median": 1.0,
+      "idle_recycle_median": 1.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 4,
+      "classification": "stable"
+    },
+    "pending": {
+      "pre_warm_median": 1.0,
+      "post_warm_median": 1.0,
+      "idle_recycle_median": 1.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 4,
+      "classification": "stable"
+    },
+    "temp_files": {
+      "pre_warm_median": 0.0,
+      "post_warm_median": 0.0,
+      "idle_recycle_median": 0.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 1,
+      "classification": "stable"
+    },
+    "elapsed_ms": {
+      "pre_warm_median": 0.0,
+      "post_warm_median": 0.0,
+      "idle_recycle_median": 0.0,
+      "warmup_delta": 0.0,
+      "sustained_delta": 0.0,
+      "peak": 16.0,
+      "classification": "stable"
+    }
+  },
+  "same_version_fd_control": {
+    "protocol": "10 identical cycles, same harness version/seed family; FD counted as psutil open_files + net_connections",
+    "cycle0_prewarm_fds_median": 1.0,
+    "cycle9_idlerecycle_fds_median": 1.0,
+    "delta_10_cycles": 0.0,
+    "desktop_clue": {
+      "expected": "+20 FD / 10 runs",
+      "observed": 0.0,
+      "verdict": "not-reproduced-in-this-environment"
+    },
+    "browser_source_clue": {
+      "expected": "+10 FD / 10 runs",
+      "observed": 0.0,
+      "verdict": "not-reproduced-in-this-environment"
+    },
+    "limitation": "product desktop/browser binaries and mihomo core are absent from fixed versions (see v2-ten-rounds/README.md); this control measures the harness process only, not the shipped UI.",
+    "effective_sample_n": {
+      "pre-warm": 120,
+      "idle-recycle": 120
+    }
+  }
+}

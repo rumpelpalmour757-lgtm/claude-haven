@@ -1,0 +1,11 @@
+M	internal/workbench/account_network.go
+A	internal/workbench/account_network_recovery.go
+A	internal/workbench/account_network_recovery_unix_test.go
+D	internal/workbench/account_network_unix_test.go
+M	internal/workbench/account_relay_test.py
+M	internal/workbench/browser_profiles_http.go
+M	internal/workbench/claude_accounts_http.go
+M	internal/workbench/runtime.go
+M	ui/src/terminal-stream.mjs
+M	ui/src/terminal-stream.test.mjs
+diff_exit=0

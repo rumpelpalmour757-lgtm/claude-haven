@@ -1,0 +1,72 @@
+﻿# source_url=https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50083954409/job/154412710809
+# api_url=gh api repos/rumpelpalmour757-lgtm/claude-haven/actions/jobs/154412710809/logs
+# redaction=runner IDs, worker UUIDs, token-like values and environment secrets omitted
+---
+L226: 2026-12-17T15:07:52.8763780Z GOVCS=''
+L227: 2026-12-17T15:07:52.8764051Z GOVERSION='go1.26.10'
+L228: 2026-12-17T15:07:52.8764313Z GOWORK=''
+---
+L231: 2026-12-17T15:07:52.8765140Z ##[endgroup]
+L232: 2026-12-17T15:07:52.8974273Z ##[group]Run bash scripts/fetch-linux-proxy-core.sh
+L233: 2026-12-17T15:07:52.8974677Z [36;1mbash scripts/fetch-linux-proxy-core.sh[0m
+---
+L557: 2026-12-17T15:09:11.1397621Z --- PASS: TestStartPreflightWithRealBundledMihomo (0.12s)
+L558: 2026-12-17T15:09:11.1397940Z === RUN   TestCoreCarriesEveryProtocol
+L559: 2026-12-17T15:09:11.1398276Z === RUN   TestCoreCarriesEveryProtocol/vless-reality-vision
+---
+L578: 2026-12-17T15:09:11.1412685Z         time="2026-12-17T15:08:52.767993103Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:43786 hs.c.isHandshakeComplete.Load(): true"
+L579: 2026-12-17T15:09:11.1413247Z === RUN   TestCoreCarriesEveryProtocol/vless-reality-no-fingerprint
+L580: 2026-12-17T15:09:11.1413913Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L598: 2026-12-17T15:09:11.1427333Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L599: 2026-12-17T15:09:11.1427848Z === RUN   TestCoreCarriesEveryProtocol/vless-ws-tls
+L600: 2026-12-17T15:09:11.1428499Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L618: 2026-12-17T15:09:11.1441778Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L619: 2026-12-17T15:09:11.1442496Z === RUN   TestCoreCarriesEveryProtocol/vmess-grpc-tls
+L620: 2026-12-17T15:09:11.1443117Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L638: 2026-12-17T15:09:11.1456292Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L639: 2026-12-17T15:09:11.1456784Z === RUN   TestCoreCarriesEveryProtocol/vmess-ws
+L640: 2026-12-17T15:09:11.1457996Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L658: 2026-12-17T15:09:11.1471420Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L659: 2026-12-17T15:09:11.1471922Z === RUN   TestCoreCarriesEveryProtocol/trojan
+L660: 2026-12-17T15:09:11.1472518Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L678: 2026-12-17T15:09:11.1485847Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L679: 2026-12-17T15:09:11.1486360Z === RUN   TestCoreCarriesEveryProtocol/hysteria2
+L680: 2026-12-17T15:09:11.1487049Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L698: 2026-12-17T15:09:11.1500215Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L699: 2026-12-17T15:09:11.1500709Z === RUN   TestCoreCarriesEveryProtocol/tuic
+L700: 2026-12-17T15:09:11.1501291Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L718: 2026-12-17T15:09:11.1514726Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L719: 2026-12-17T15:09:11.1515245Z === RUN   TestCoreCarriesEveryProtocol/shadowsocks
+L720: 2026-12-17T15:09:11.1515853Z     protocol_core_test.go:238: the bundled core did not carry a request: Cage 代理核心操作失败（api.http-503）
+---
+L738: 2026-12-17T15:09:11.1529319Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L739: 2026-12-17T15:09:11.1529800Z === NAME  TestCoreCarriesEveryProtocol
+L740: 2026-12-17T15:09:11.1530220Z     protocol_core_test.go:180: protocol server log:
+---
+L752: 2026-12-17T15:09:11.1540312Z         time="2026-12-17T15:08:52.771358503Z" level=debug msg="REALITY remoteAddr: 127.0.0.1:53018 hs.c.isHandshakeComplete.Load(): true"
+L753: 2026-12-17T15:09:11.1540822Z --- FAIL: TestCoreCarriesEveryProtocol (0.12s)
+L754: 2026-12-17T15:09:11.1541245Z     --- FAIL: TestCoreCarriesEveryProtocol/vless-reality-vision (0.01s)
+---
+L755: 2026-12-17T15:09:11.1541747Z     --- FAIL: TestCoreCarriesEveryProtocol/vless-reality-no-fingerprint (0.00s)
+L756: 2026-12-17T15:09:11.1542213Z     --- FAIL: TestCoreCarriesEveryProtocol/vless-ws-tls (0.00s)
+L757: 2026-12-17T15:09:11.1542635Z     --- FAIL: TestCoreCarriesEveryProtocol/vmess-grpc-tls (0.00s)
+---
+L758: 2026-12-17T15:09:11.1543033Z     --- FAIL: TestCoreCarriesEveryProtocol/vmess-ws (0.00s)
+L759: 2026-12-17T15:09:11.1543417Z     --- FAIL: TestCoreCarriesEveryProtocol/trojan (0.00s)
+L760: 2026-12-17T15:09:11.1543798Z     --- FAIL: TestCoreCarriesEveryProtocol/hysteria2 (0.00s)
+---
+L761: 2026-12-17T15:09:11.1544168Z     --- FAIL: TestCoreCarriesEveryProtocol/tuic (0.00s)
+L762: 2026-12-17T15:09:11.1544559Z     --- FAIL: TestCoreCarriesEveryProtocol/shadowsocks (0.00s)
+L763: 2026-12-17T15:09:11.1544916Z === RUN   TestRelayGroupSourceAndCustomPoolRuntime
+---
+L1111: 2026-12-17T15:09:11.1730800Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/geosite:cn (0.00s)
+L1112: 2026-12-17T15:09:11.1731264Z managedproxy: tests failed against the bundled core
+L1113: 2026-12-17T15:09:11.1731686Z     --- PASS: TestSubscriptionNodeDNSValidatesUntrustedEndpoints/e
+

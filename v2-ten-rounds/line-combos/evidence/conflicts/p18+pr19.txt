@@ -1,0 +1,60 @@
+pair=p18+pr19
+order=p18,pr19
+base=b516291f98568bb664dceef5e000d6a6deaa6501
+a=4a97141a3abaf4bc02fc527aca965766313ee589
+b=0a9f2a3d609cd27f724a75d500eb4ce5c84e4707
+--- merge-tree --write-tree --merge-base ---
+39c1b3c35b47befab441d1091ec016c4d8595510
+100644 4270ee61cc406e8e07a026fe0cdeb4207023ff4b 1	internal/cage/browser-agent.mjs
+100644 90174cc92933f2c66b76efbb8360cfade6df5559 2	internal/cage/browser-agent.mjs
+100644 f62d0c644aa94a1e5f089ef5248026a5b42f2067 3	internal/cage/browser-agent.mjs
+100644 863ccae2666cd15f93b69171443d6c455497fdc2 1	internal/cage/guest.go
+100644 375909edfd9d8b6fdb3fa892b583e3198b17c98e 2	internal/cage/guest.go
+100644 416e1127dd61f3da70a68cb2474885a426bfd20a 3	internal/cage/guest.go
+100644 3b4912cfce65a8267f840d1221f1c1083210ab8a 1	internal/diagnostics/redact.go
+100644 40fc0161619d913a9ef636231ca821572241f4b7 2	internal/diagnostics/redact.go
+100644 369441392c601724f2550e2c107f95f9e4c55a3a 3	internal/diagnostics/redact.go
+
+Auto-merging internal/cage/browser-agent.mjs
+CONFLICT (content): Merge conflict in internal/cage/browser-agent.mjs
+Auto-merging internal/cage/browser-login.mjs
+Auto-merging internal/cage/browser-login.test.mjs
+Auto-merging internal/cage/claude-account.py
+Auto-merging internal/cage/claude_desktop.go
+Auto-merging internal/cage/guest.go
+CONFLICT (content): Merge conflict in internal/cage/guest.go
+Auto-merging internal/cage/save-download.py
+Auto-merging internal/cage/save-download.test.py
+Auto-merging internal/diagnostics/redact.go
+CONFLICT (content): Merge conflict in internal/diagnostics/redact.go
+Auto-merging internal/workbench/account-network.sh
+Auto-merging internal/workbench/claude_account_identity.go
+Auto-merging internal/workbench/claude_accounts_http.go
+merge_tree_exit=unknown
+--- reverse-order merge-tree ---
+2f746854ada5d00b1deabc71a7577a18bb63a69e
+100644 4270ee61cc406e8e07a026fe0cdeb4207023ff4b 1	internal/cage/browser-agent.mjs
+100644 f62d0c644aa94a1e5f089ef5248026a5b42f2067 2	internal/cage/browser-agent.mjs
+100644 90174cc92933f2c66b76efbb8360cfade6df5559 3	internal/cage/browser-agent.mjs
+100644 863ccae2666cd15f93b69171443d6c455497fdc2 1	internal/cage/guest.go
+100644 416e1127dd61f3da70a68cb2474885a426bfd20a 2	internal/cage/guest.go
+100644 375909edfd9d8b6fdb3fa892b583e3198b17c98e 3	internal/cage/guest.go
+100644 3b4912cfce65a8267f840d1221f1c1083210ab8a 1	internal/diagnostics/redact.go
+100644 369441392c601724f2550e2c107f95f9e4c55a3a 2	internal/diagnostics/redact.go
+100644 40fc0161619d913a9ef636231ca821572241f4b7 3	internal/diagnostics/redact.go
+
+Auto-merging internal/cage/browser-agent.mjs
+CONFLICT (content): Merge conflict in internal/cage/browser-agent.mjs
+Auto-merging internal/cage/browser-login.mjs
+Auto-merging internal/cage/browser-login.test.mjs
+Auto-merging internal/cage/claude-account.py
+Auto-merging internal/cage/claude_desktop.go
+Auto-merging internal/cage/guest.go
+CONFLICT (content): Merge conflict in internal/cage/guest.go
+Auto-merging internal/cage/save-download.py
+Auto-merging internal/cage/save-download.test.py
+Auto-merging internal/diagnostics/redact.go
+CONFLICT (content): Merge conflict in internal/diagnostics/redact.go
+Auto-merging internal/workbench/account-network.sh
+Auto-merging internal/workbench/claude_account_identity.go
+Auto-merging internal/workbench/claude_accounts_http.go

@@ -1,0 +1,72 @@
+diff --git a/ui/src/browser-profiles.jsx b/ui/src/browser-profiles.jsx
+index e4f40cd..151ba57 100644
+--- a/ui/src/browser-profiles.jsx
++++ b/ui/src/browser-profiles.jsx
+@@ -1,4 +1,4 @@
+-import React, { useCallback, useEffect, useMemo, useState } from "react";
++import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ import {
+   AlertTriangle,
+   Copy,
+@@ -729,17 +729,29 @@ export function BrowserProfilesPanel({
+   const [saving, setSaving] = useState(false);
+   const [modalError, setModalError] = useState("");
+   const [actingId, setActingId] = useState("");
++  const mountedRef = useRef(true);
++  const refreshSeqRef = useRef(0);
++
++  useEffect(() => {
++    mountedRef.current = true;
++    return () => {
++      mountedRef.current = false;
++    };
++  }, []);
+ 
+   const refresh = useCallback(async (silent = false) => {
++    const seq = ++refreshSeqRef.current;
+     if (!silent) setLoading(true);
+     try {
+       const next = await api("/browser-profiles");
++      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+       setData(next);
+       setLoadError("");
+     } catch (error) {
++      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+       setLoadError(error.message || tr("无法读取多环境列表"));
+     } finally {
+-      if (!silent) setLoading(false);
++      if (!silent && mountedRef.current && seq === refreshSeqRef.current) setLoading(false);
+     }
+   }, [tr]);
+ 
+@@ -887,8 +899,8 @@ export function BrowserProfilesPanel({
+   const handleRotate = async (profile) => {
+     const ok = await onConfirm?.({
+       title: tr("一键换机 · {0}", profile.name),
+-      message: tr("将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？"),
+-      confirmLabel: tr("确认换机"),
++      body: tr("将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？"),
++      confirm: tr("确认换机"),
+       danger: true,
+     });
+     if (!ok) return;
+@@ -907,8 +919,8 @@ export function BrowserProfilesPanel({
+   const handleDelete = async (profile) => {
+     const ok = await onConfirm?.({
+       title: tr("删除浏览器环境 · {0}", profile.name),
+-      message: tr("删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。"),
+-      confirmLabel: tr("删除环境"),
++      body: tr("删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。"),
++      confirm: tr("删除环境"),
+       danger: true,
+     });
+     if (!ok) return;
+@@ -1003,7 +1015,7 @@ export function BrowserProfilesPanel({
+             <button
+               type="button"
+               className="bp-btn bp-btn-ghost"
+-              onClick={() => onOpenSettings("proxy")}
++              onClick={() => onOpenSettings("network")}
+             >
+               <Globe2 size={15} aria-hidden="true" />
+               {tr("代理节点")}

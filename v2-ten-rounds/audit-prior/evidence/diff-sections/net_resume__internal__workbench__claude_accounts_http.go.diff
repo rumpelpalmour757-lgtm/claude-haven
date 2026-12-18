@@ -1,0 +1,39 @@
+diff --git a/internal/workbench/claude_accounts_http.go b/internal/workbench/claude_accounts_http.go
+index 923efd9..f84337e 100644
+--- a/internal/workbench/claude_accounts_http.go
++++ b/internal/workbench/claude_accounts_http.go
+@@ -222,18 +222,6 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
+ 			}
+ 			return list, errors.New("请先关闭该账号的 Desktop，再撤销添加")
+ 		}
+-		netCtx, cancelNet := context.WithTimeout(context.Background(), 5*time.Second)
+-		defer cancelNet()
+-		if a.ProxyNodeID != "" {
+-			if err := s.checkAccountNetworkIdle(netCtx, id, "无法确认账号进程状态，暂未撤销添加", "该账号仍有后台进程，请结束后再撤销添加"); err != nil {
+-				return list, err
+-			}
+-		}
+-		// The guest takes an existing namespace as an exit of the account's
+-		// own; none may outlive the account. A stopped environment has none.
+-		if err := s.dropAccountNetwork(netCtx, id); err != nil {
+-			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再撤销添加")
+-		}
+ 	}
+ 	if a.DesktopInstanceID != "" {
+ 		delete(list.DesktopLabels, a.DesktopInstanceID)
+@@ -351,15 +339,6 @@ func (s *Server) deleteClaudeAccount(ctx context.Context, id string) (claudeAcco
+ 				return list, err
+ 			}
+ 		}
+-		// The guest takes an existing namespace as an exit of the account's
+-		// own; none may outlive the account, including one an earlier exit
+-		// change left behind. Deletion is never stuck on it: a stopped
+-		// environment has no namespaces and needs no guest.
+-		dropCtx, cancelDrop := context.WithTimeout(ctx, 5*time.Second)
+-		defer cancelDrop()
+-		if err := s.dropAccountNetwork(dropCtx, a.ID); err != nil {
+-			return list, errors.New("无法移除该账号的专属网络，请重新连接环境或先停止环境，再删除账号")
+-		}
+ 	}
+ 	removed := *a
+ 	if list.RestoredDefault != nil && list.RestoredDefault.AccountID == id {

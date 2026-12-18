@@ -1,0 +1,132 @@
+pair=pr19+identity
+order=pr19,identity
+base=b516291f98568bb664dceef5e000d6a6deaa6501
+a=0a9f2a3d609cd27f724a75d500eb4ce5c84e4707
+b=5ca05597f249dc524af96d3cc362ce5ece32513a
+--- merge-tree --write-tree --merge-base ---
+615b2a81ae41b1219e2d4f9bd5ab0f7066d0ab63
+100644 6d5249b59e9a8fded08476db603b682e5dd91796 1	README.md
+100644 0c7fce447f294e61ad3122f5a0c8c636586c38ff 2	README.md
+100644 80909d9041f34aa0efa66e4f6f02b4fcb7d0a78f 3	README.md
+100644 cef94a968aab54a7b39c306a9efe5837aa758912 2	internal/appupdate/catalog/nativecage_test.go
+100644 3ae488426df789f05298f9791b16ed7e19575d7e 3	internal/appupdate/catalog/nativecage_test.go
+100644 ad778eb163d2f3c94c474bd3af72a989540baab3 1	internal/cage/claude-account.py
+100644 b41e882789a393be0290a968bfc7b975235317d1 2	internal/cage/claude-account.py
+100644 6ec3cbff9dcc5826bb4daf16507304b7fe00822d 3	internal/cage/claude-account.py
+100644 e4e7c077483dbba12319de6a045d3c0564bb713e 2	internal/workbench/account_environment.go
+100644 951641214da7598c7995a1ccd28eb40f75c1ec81 3	internal/workbench/account_environment.go
+100644 9108bf16a6e7c9ecf967dc5fa7181011f27c7b80 1	internal/workbench/code_terminal_login.go
+100644 2ada24d50159161627263851b2eacc5a37c0415e 2	internal/workbench/code_terminal_login.go
+100644 c393ac55044043ee1754721e2c63c64799e3531d 3	internal/workbench/code_terminal_login.go
+100644 afd5b4db61aa8d9c9b72198615205d7ab53066ba 1	internal/workbench/code_terminal_login_test.go
+100644 630c0c8c422f58eec64b6e8fc1f2ece953a61e54 2	internal/workbench/code_terminal_login_test.go
+100644 07061a23989cab3767d8097bc03ee460781ab98e 3	internal/workbench/code_terminal_login_test.go
+100644 1ad7165581dd0ecff92b4e3c9323105f8f13c593 1	internal/workbench/desktop_registry.go
+100644 e85cd220396797183fa4fd09f3d3f2571d6f41b6 2	internal/workbench/desktop_registry.go
+100644 9844d239dffa62096c12dd31a32e770e138e569e 3	internal/workbench/desktop_registry.go
+100644 913ae3f867d5d647a79cab6adb054435d18c6bb8 1	ui/src/account.jsx
+100644 f3c96c78250e085b1ffc5b528186ffef2448010e 2	ui/src/account.jsx
+100644 147b30d9caf2abe7669f05a087843a368ca52b4f 3	ui/src/account.jsx
+
+Auto-merging README.md
+CONFLICT (content): Merge conflict in README.md
+Auto-merging internal/appupdate/catalog/nativecage_test.go
+CONFLICT (add/add): Merge conflict in internal/appupdate/catalog/nativecage_test.go
+Auto-merging internal/cage/claude-account.py
+CONFLICT (content): Merge conflict in internal/cage/claude-account.py
+Auto-merging internal/cage/claude-account.test.py
+Auto-merging internal/workbench/account_browser.go
+Auto-merging internal/workbench/account_environment.go
+CONFLICT (add/add): Merge conflict in internal/workbench/account_environment.go
+Auto-merging internal/workbench/claude_account_identity.go
+Auto-merging internal/workbench/claude_accounts.go
+Auto-merging internal/workbench/claude_accounts_discovery.go
+Auto-merging internal/workbench/claude_accounts_http.go
+Auto-merging internal/workbench/claude_switch.go
+Auto-merging internal/workbench/code_terminal_login.go
+CONFLICT (content): Merge conflict in internal/workbench/code_terminal_login.go
+Auto-merging internal/workbench/code_terminal_login_test.go
+CONFLICT (content): Merge conflict in internal/workbench/code_terminal_login_test.go
+Auto-merging internal/workbench/desktop_registry.go
+CONFLICT (content): Merge conflict in internal/workbench/desktop_registry.go
+Auto-merging internal/workbench/terminal_service.go
+Auto-merging ui/src/account.jsx
+CONFLICT (content): Merge conflict in ui/src/account.jsx
+Auto-merging ui/src/locales/am.json
+Auto-merging ui/src/locales/ar.json
+Auto-merging ui/src/locales/be.json
+Auto-merging ui/src/locales/es.json
+Auto-merging ui/src/locales/fa.json
+Auto-merging ui/src/locales/fr.json
+Auto-merging ui/src/locales/ko.json
+Auto-merging ui/src/locales/my.json
+Auto-merging ui/src/locales/prs.json
+Auto-merging ui/src/locales/ps.json
+Auto-merging ui/src/locales/ru.json
+Auto-merging ui/src/locales/so.json
+Auto-merging ui/src/locales/ti.json
+Auto-merging ui/src/locales/zh-TW.json
+merge_tree_exit=unknown
+--- reverse-order merge-tree ---
+467f0f3cf6ab53d9e3a25541629dc3e022da9528
+100644 6d5249b59e9a8fded08476db603b682e5dd91796 1	README.md
+100644 80909d9041f34aa0efa66e4f6f02b4fcb7d0a78f 2	README.md
+100644 0c7fce447f294e61ad3122f5a0c8c636586c38ff 3	README.md
+100644 3ae488426df789f05298f9791b16ed7e19575d7e 2	internal/appupdate/catalog/nativecage_test.go
+100644 cef94a968aab54a7b39c306a9efe5837aa758912 3	internal/appupdate/catalog/nativecage_test.go
+100644 ad778eb163d2f3c94c474bd3af72a989540baab3 1	internal/cage/claude-account.py
+100644 6ec3cbff9dcc5826bb4daf16507304b7fe00822d 2	internal/cage/claude-account.py
+100644 b41e882789a393be0290a968bfc7b975235317d1 3	internal/cage/claude-account.py
+100644 951641214da7598c7995a1ccd28eb40f75c1ec81 2	internal/workbench/account_environment.go
+100644 e4e7c077483dbba12319de6a045d3c0564bb713e 3	internal/workbench/account_environment.go
+100644 9108bf16a6e7c9ecf967dc5fa7181011f27c7b80 1	internal/workbench/code_terminal_login.go
+100644 c393ac55044043ee1754721e2c63c64799e3531d 2	internal/workbench/code_terminal_login.go
+100644 2ada24d50159161627263851b2eacc5a37c0415e 3	internal/workbench/code_terminal_login.go
+100644 afd5b4db61aa8d9c9b72198615205d7ab53066ba 1	internal/workbench/code_terminal_login_test.go
+100644 07061a23989cab3767d8097bc03ee460781ab98e 2	internal/workbench/code_terminal_login_test.go
+100644 630c0c8c422f58eec64b6e8fc1f2ece953a61e54 3	internal/workbench/code_terminal_login_test.go
+100644 1ad7165581dd0ecff92b4e3c9323105f8f13c593 1	internal/workbench/desktop_registry.go
+100644 9844d239dffa62096c12dd31a32e770e138e569e 2	internal/workbench/desktop_registry.go
+100644 e85cd220396797183fa4fd09f3d3f2571d6f41b6 3	internal/workbench/desktop_registry.go
+100644 913ae3f867d5d647a79cab6adb054435d18c6bb8 1	ui/src/account.jsx
+100644 147b30d9caf2abe7669f05a087843a368ca52b4f 2	ui/src/account.jsx
+100644 f3c96c78250e085b1ffc5b528186ffef2448010e 3	ui/src/account.jsx
+
+Auto-merging README.md
+CONFLICT (content): Merge conflict in README.md
+Auto-merging internal/appupdate/catalog/nativecage_test.go
+CONFLICT (add/add): Merge conflict in internal/appupdate/catalog/nativecage_test.go
+Auto-merging internal/cage/claude-account.py
+CONFLICT (content): Merge conflict in internal/cage/claude-account.py
+Auto-merging internal/cage/claude-account.test.py
+Auto-merging internal/workbench/account_browser.go
+Auto-merging internal/workbench/account_environment.go
+CONFLICT (add/add): Merge conflict in internal/workbench/account_environment.go
+Auto-merging internal/workbench/claude_account_identity.go
+Auto-merging internal/workbench/claude_accounts.go
+Auto-merging internal/workbench/claude_accounts_discovery.go
+Auto-merging internal/workbench/claude_accounts_http.go
+Auto-merging internal/workbench/claude_switch.go
+Auto-merging internal/workbench/code_terminal_login.go
+CONFLICT (content): Merge conflict in internal/workbench/code_terminal_login.go
+Auto-merging internal/workbench/code_terminal_login_test.go
+CONFLICT (content): Merge conflict in internal/workbench/code_terminal_login_test.go
+Auto-merging internal/workbench/desktop_registry.go
+CONFLICT (content): Merge conflict in internal/workbench/desktop_registry.go
+Auto-merging internal/workbench/terminal_service.go
+Auto-merging ui/src/account.jsx
+CONFLICT (content): Merge conflict in ui/src/account.jsx
+Auto-merging ui/src/locales/am.json
+Auto-merging ui/src/locales/ar.json
+Auto-merging ui/src/locales/be.json
+Auto-merging ui/src/locales/es.json
+Auto-merging ui/src/locales/fa.json
+Auto-merging ui/src/locales/fr.json
+Auto-merging ui/src/locales/ko.json
+Auto-merging ui/src/locales/my.json
+Auto-merging ui/src/locales/prs.json
+Auto-merging ui/src/locales/ps.json
+Auto-merging ui/src/locales/ru.json
+Auto-merging ui/src/locales/so.json
+Auto-merging ui/src/locales/ti.json
+Auto-merging ui/src/locales/zh-TW.json

@@ -1,0 +1,120 @@
+diff --git a/tests/r3-links-files/files-cgroup-server-v2.py b/tests/r3-links-files/files-cgroup-server-v2.py
+new file mode 100644
+index 0000000..87308a4
+--- /dev/null
++++ b/tests/r3-links-files/files-cgroup-server-v2.py
+@@ -0,0 +1,33 @@
++# v2: also sets server.account from DESKTOP_ACCOUNT, as main() does from c40aae8 on.
++# Real-kernel cgroup check of desktop-files.py FileServer (Haven R3 #1).
++# Usage (as cage, already placed in its unit cgroup by the wrapper):
++#   python3 files-cgroup-server.py <desktop-files.py> <socket> <state-dir>
++# Runs the version's real FileServer + Handler + Broker the way main() does
++# (require_cgroup=True, own_cgroup read from the kernel) and writes the
++# chooser request id to <state-dir>/key once listening.
++import importlib.util, os, sys, threading
++from pathlib import Path
++src, sock, state = sys.argv[1], sys.argv[2], Path(sys.argv[3])
++spec = importlib.util.spec_from_file_location('desktop_files', src)
++files = importlib.util.module_from_spec(spec); spec.loader.exec_module(files)
++Path(sock).unlink(missing_ok=True)
++broker = files.Broker(str(state / 'uploads'))
++server = files.FileServer(sock, files.Handler)
++if hasattr(files, 'read_cgroup'):
++    server.require_cgroup = True
++    server.own_cgroup = files.read_cgroup('self')
++os.chmod(sock, 0o600)
++server.broker = broker
++if hasattr(files, "desktop_account"):
++    server.account = files.desktop_account()  # as main(): DESKTOP_ACCOUNT from the unit
++key = broker.start('chooser')['id']
++(state / 'own-cgroup').write_text(str(getattr(server, 'own_cgroup', None)))
++(state / 'key').write_text(key)
++def report():
++    import time
++    while True:
++        time.sleep(0.2)
++        names = [Path(p).name for p in broker.get(key).get('files', [])] if broker.get(key) else []
++        (state / 'files.tmp').write_text('\n'.join(names)); os.replace(state / 'files.tmp', state / 'files')
++threading.Thread(target=report, daemon=True).start()
++server.serve_forever()
+diff --git a/tests/r3-links-files/run-files-terminal-v2.sh b/tests/r3-links-files/run-files-terminal-v2.sh
+index fee3374..aa40199 100755
+--- a/tests/r3-links-files/run-files-terminal-v2.sh
++++ b/tests/r3-links-files/run-files-terminal-v2.sh
+@@ -14,16 +14,18 @@ A=aaaaaaaaaaaaaaaaaaaaaaaa
+ own=system.slice/desktop-$A.service sess=user.slice/user-30033.slice/session-9.scope
+ for u in $own $sess; do mkdir -p $U/$u $S/$u; done
+ run=/run/desktop-$A; rm -rf $run
+-state=$(mktemp -d /tmp/r3-files.XXXX); chown cage:cage $state; chmod 0700 $state
++# Not under /tmp: from c40aae8 on each account's commands have their own /tmp.
++state=$(mktemp -d /var/lib/r3-files.XXXX); chown cage:cage $state; chmod 0700 $state
+ spid= bpid=
+ start_desktop() {
+   install -d -m 0700 -o cage -g cage $run
+-  bash -c 'echo $$ > '"$U/$own"'/cgroup.procs; echo $$ > '"$S/$own"'/cgroup.procs; exec setpriv --reuid=cage --regid=cage --init-groups --no-new-privs python3 '"$H/files-cgroup-server.py $src $run/files.sock $state" &
++  bash -c 'echo $$ > '"$U/$own"'/cgroup.procs; echo $$ > '"$S/$own"'/cgroup.procs; exec setpriv --reuid=cage --regid=cage --init-groups --no-new-privs env DESKTOP_ACCOUNT='$A' python3 '"$H/files-cgroup-server-v2.py $src $run/files.sock $state" &
+   spid=$!
+   setpriv --reuid=cage --regid=cage --init-groups python3 -c 'import socket,sys,os
+ s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(8)
+ while True: c,_=s.accept(); c.close()' $run/bus &
+   bpid=$!
++  echo fictional-viewer-password >$run/viewer-password; chown cage:cage $run/viewer-password; chmod 0600 $run/viewer-password
+   for i in $(seq 50); do [ -S $run/files.sock ] && [ -s $state/key ] && [ -S $run/bus ] && break; sleep 0.1; done
+ }
+ [ "$timing" = before ] && start_desktop
+@@ -32,6 +34,7 @@ cat >$state/term.sh <<TERM
+ sleep $delay
+ ls -A /run | grep '^desktop-' | tr '\\n' ' '; echo
+ python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect(sys.argv[1]); print("desktop-A-bus=connect-ok")' $run/bus 2>/dev/null || echo desktop-A-bus=unreachable
++cat $run/viewer-password >/dev/null 2>&1 && echo desktop-A-viewer-password=readable || echo desktop-A-viewer-password=unreadable
+ exec python3 $H/files-cgroup-client.py $run/files.sock - from-other-account.txt
+ TERM
+ chown cage:cage $state/term.sh
+diff --git a/tests/r3-links-files/run-links-matrix-v2.sh b/tests/r3-links-files/run-links-matrix-v2.sh
+index 3b9e198..6593ecd 100755
+--- a/tests/r3-links-files/run-links-matrix-v2.sh
++++ b/tests/r3-links-files/run-links-matrix-v2.sh
+@@ -15,7 +15,7 @@ B=${R3_B:-aaaaaaaaaaaaaaaaaaaaaaaa}   # the other routed account
+ S=cccccccccccccccccccccccc            # account on the shared network
+ F=ffffffffffffffffffffffff            # shared-network account never started before (first start)
+ L=dddddddddddddddddddddddd            # login id
+-run=/tmp/r3-run; rm -rf "$run"; install -d -m 0777 "$run"
++run=/var/lib/r3-run; rm -rf "$run"; install -d -m 0777 "$run"   # not /tmp: from c40aae8 each account command has its own /tmp
+ log=$run/windows.jsonl; : >"$log"; chmod 0666 "$log"
+ pkill -f "$H/browser-stub" 2>/dev/null; sleep 0.3
+ 
+@@ -65,6 +65,12 @@ scenario() { # context action mode input args... ; envs via ENVS array var
+     main-desktop-nonnp)  timeout 20 setpriv --reuid=cage --regid=cage --init-groups env -i "${base[@]}" XDG_RUNTIME_DIR=/run/desktop-session /bin/bash "$inner" "$f" >"$out" 2>&1 ;;
+     main-desktop-routed) timeout 20 ip netns exec "net-$A" setpriv --reuid=cage --regid=cage --init-groups --no-new-privs env -i "${base[@]}" XDG_RUNTIME_DIR=/run/desktop-session /bin/bash "$inner" "$f" >"$out" 2>&1 ;;
+     profile-desktop-routed) timeout 20 ip netns exec "net-$A" setpriv --reuid=cage --regid=cage --init-groups --no-new-privs env -i PATH=/usr/local/bin:/usr/bin:/bin USER=cage HOME=<home>/.local/share/desktop-profiles/p1/home XDG_RUNTIME_DIR=/run/desktop-p1 /bin/bash "$inner" "$f" >"$out" 2>&1 ;;
++    main-desktop-routed-bound|profile-desktop-routed-bound) # emulates c40aae8+ unit properties
++      local rt=/run/desktop-session; [ "$ctx" = profile-desktop-routed-bound ] && rt=/run/desktop-p1
++      local hm=<home> [ "$ctx" = profile-desktop-routed-bound ] && hm=<home>/.local/share/desktop-profiles/p1/home
++      timeout 20 ip netns exec "net-$A" unshare -m /bin/bash -c 'mount --bind "$1" /run/workbench-browser && exec setpriv --reuid=cage --regid=cage --groups="cage,workbench-open,wbacct-$2" --no-new-privs env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$3" USER=cage LOGNAME=cage XDG_RUNTIME_DIR="$4" /bin/bash "$5" "$6"' _ "$WB/accounts/$A" "$A" "$hm" "$rt" "$inner" "$f" >"$out" 2>&1 ;;
++    main-desktop-shared-bound) # default Desktop bound to shared-network account S, with the unit properties emulated
++      timeout 20 unshare -m /bin/bash -c 'mount --bind "$1" /run/workbench-browser && exec setpriv --reuid=cage --regid=cage --groups="cage,workbench-open,wbacct-$2" --no-new-privs env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=<home> USER=cage LOGNAME=cage XDG_RUNTIME_DIR=/run/desktop-session /bin/bash "$3" "$4"' _ "$WB/accounts/$S" "$S" "$inner" "$f" >"$out" 2>&1 ;;
+     terminal-routed)     runw "$rwrap" "exec /bin/bash $inner $f" >"$out" 2>&1 ;;
+     terminal-shared)
+       if [ -n "$swrap" ]; then runw "$swrap" "exec /bin/bash $inner $f" >"$out" 2>&1
+@@ -106,6 +112,21 @@ ENVS=(LOGIN_ID=$L); scenario main-desktop-routed work-link-with-stale-login xdg
+ ENVS=(LOGIN_ID=$L); scenario main-desktop-routed login-callback xdg "" "$SIGN"
+ ENVS=(); scenario main-desktop-routed blank-page xdg "" about:blank
+ rm -f /run/desktop-session/account-scope
++if getent group "wbacct-$A" >/dev/null && [ -d "$WB/accounts/$A" ]; then
++  echo "$A node g subj" >/run/desktop-session/account-scope; chown cage /run/desktop-session/account-scope
++  ENVS=(); scenario main-desktop-routed-bound work-link xdg "" "$W"
++  ENVS=(LOGIN_ID=$L); scenario main-desktop-routed-bound login-callback xdg "" "$SIGN"
++  ENVS=(); scenario main-desktop-routed-bound conflict-other-account xdg "" --account-id $B "$W"
++  ENVS=(); scenario main-desktop-routed-bound probe-other-socket probe "$NOCLAIM" "$WB/accounts/$B/open.sock"
++  rm -f /run/desktop-session/account-scope
++  ENVS=(); scenario profile-desktop-routed-bound work-link-abs xdg "" "$W"
++  if getent group "wbacct-$S" >/dev/null && [ -d "$WB/accounts/$S" ]; then
++    echo "$S shared g subj" >/run/desktop-session/account-scope; chown cage /run/desktop-session/account-scope
++    ENVS=(); scenario main-desktop-shared-bound work-link xdg "" "$W"
++    ENVS=(); scenario main-desktop-shared-bound claims-routed-account xdg "" --account-id $A "$W"
++    rm -f /run/desktop-session/account-scope
++  fi
++fi
+ ENVS=(); scenario profile-desktop-routed work-link xdg "" "$W"
+ ENVS=(); scenario profile-desktop-routed probe-own-socket probe "$NOCLAIM" "$WB/accounts/$A/open.sock"
+ ENVS=(); scenario terminal-routed view view ""

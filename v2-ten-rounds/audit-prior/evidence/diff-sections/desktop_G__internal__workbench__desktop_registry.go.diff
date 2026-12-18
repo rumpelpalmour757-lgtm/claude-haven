@@ -1,0 +1,40 @@
+diff --git a/internal/workbench/desktop_registry.go b/internal/workbench/desktop_registry.go
+index e85cd22..c3cfeaf 100644
+--- a/internal/workbench/desktop_registry.go
++++ b/internal/workbench/desktop_registry.go
+@@ -569,7 +569,7 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
+ 			continue
+ 		}
+ 		m.mu.Lock()
+-		list, err := s.loadClaudeAccounts()
++		list, err = s.loadClaudeAccounts()
+ 		if err != nil {
+ 			m.mu.Unlock()
+ 			return err
+@@ -601,12 +601,25 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
+ 			continue
+ 		}
+ 		if restart {
++			// Release m.mu across SSH so concurrent status/account requests are
++			// never blocked for up to 100s while stopping the desktop unit.
++			m.mu.Unlock()
+ 			if err := s.stopDesktopInstance(ctx, id); err != nil {
+-				m.mu.Unlock()
+ 				return err
+ 			}
+ 			v.Running = false
+ 			observed[id] = v
++			m.mu.Lock()
++			list, err = s.loadClaudeAccounts()
++			if err != nil {
++				m.mu.Unlock()
++				return err
++			}
++			changed, dest, _ = list.bindDesktop(id, *v.Identity)
++			if !changed {
++				m.mu.Unlock()
++				continue
++			}
+ 		}
+ 		err = s.saveClaudeAccounts(list)
+ 		var target claudeAccount

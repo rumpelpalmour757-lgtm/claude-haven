@@ -1,0 +1,16 @@
+run_id=cond-parallel2
+version=w25
+commit=f5f7815b502ffd070f0ffeebbf00d87f56f1d441
+mode=all
+parallel=1
+fd_limit=16384
+gomaxprocs=20
+node=v22.19.0
+go=go version go1.26.10 linux/amd64
+start=2026-12-18T04:04:58,011087292+08:00
+build_exit=0
+exit=1
+start_ns=1797537900780990453
+end_ns=1797537901358419461
+elapsed_ms=577
+end=2026-12-18T04:05:01,366546607+08:00

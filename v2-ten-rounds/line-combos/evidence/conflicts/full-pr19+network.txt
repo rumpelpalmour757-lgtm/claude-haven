@@ -1,0 +1,155 @@
+pair=pr19+network order=pr19,network base=b516291f98568bb664dceef5e000d6a6deaa6501 a=0a9f2a3d609cd27f724a75d500eb4ce5c84e4707 b=7bbe10bc571fef2539b32fc22a303a8ae3adae64
+848a98cf81e80ea4a50ade1a2398c61d171e2dd9
+100644 389e761b56fcd1420f04d5bca19a1c9cd734ab3c 1	desktop/windows/UpdateRecovery.cs
+100644 41f983a6e595f879dd2d3ffa0edeec7cfe58de65 2	desktop/windows/UpdateRecovery.cs
+100644 ad611fe1bbc1308d888fbe238188c29f15b9a18f 3	desktop/windows/UpdateRecovery.cs
+100644 4270ee61cc406e8e07a026fe0cdeb4207023ff4b 1	internal/cage/browser-agent.mjs
+100644 f62d0c644aa94a1e5f089ef5248026a5b42f2067 2	internal/cage/browser-agent.mjs
+100644 ef7109653281d2d55ab3a9311d4efbc9a0af2faf 3	internal/cage/browser-agent.mjs
+100644 ad778eb163d2f3c94c474bd3af72a989540baab3 1	internal/cage/claude-account.py
+100644 b41e882789a393be0290a968bfc7b975235317d1 2	internal/cage/claude-account.py
+100644 6ec3cbff9dcc5826bb4daf16507304b7fe00822d 3	internal/cage/claude-account.py
+100644 510955a20dc0020e95eed56208b069e0ead32ccb 1	internal/cage/desktop-files.test.py
+100644 73900c51c5ae6b694853b64b0d4342f2518ee61b 2	internal/cage/desktop-files.test.py
+100644 f4bd132072b3389e9453e93789506520112e319d 3	internal/cage/desktop-files.test.py
+100644 262a3a12cd5ba44b99934462a6844f183e777e55 2	internal/cage/guest-opener.test.mjs
+100644 a9706367d4501c0e62cfa29ad23d9ba173e422bf 3	internal/cage/guest-opener.test.mjs
+100644 d9ac462e102fc01f4c7cf563a821c3071b16d8c8 2	internal/cage/guest_privilege_test.go
+100644 cb5578aebb047f8eec1ccbf2c03d446e44fb3aa7 3	internal/cage/guest_privilege_test.go
+100644 6ba27caaa195a5be9cca41f07d0262d96c097ce5 1	internal/workbench/account_device.go
+100644 1ae0c7960ea23b50bab5f1c89007637b29479d55 2	internal/workbench/account_device.go
+100644 286a723508b491644217ef23fe6f4065020687fd 3	internal/workbench/account_device.go
+100644 7ca83c9bee4e4d7fad164eb792d04e6dbe5dfa2b 1	internal/workbench/account_test.go
+100644 8b72edba6699b3f8c52b3be9faba83acb67c7ec6 2	internal/workbench/account_test.go
+100644 08c093a1e204eae5fcfa2de819986d83bc504d1f 3	internal/workbench/account_test.go
+100644 9108bf16a6e7c9ecf967dc5fa7181011f27c7b80 1	internal/workbench/code_terminal_login.go
+100644 2ada24d50159161627263851b2eacc5a37c0415e 2	internal/workbench/code_terminal_login.go
+100644 390f097a34f13ac27950fae6b774d926bc9d08bc 3	internal/workbench/code_terminal_login.go
+100644 afd5b4db61aa8d9c9b72198615205d7ab53066ba 1	internal/workbench/code_terminal_login_test.go
+100644 630c0c8c422f58eec64b6e8fc1f2ece953a61e54 2	internal/workbench/code_terminal_login_test.go
+100644 3ddac0513963e7b028c7bc2c8e69e8488b46bbd7 3	internal/workbench/code_terminal_login_test.go
+100644 71f56fc3ee88ad8ed6fc9cf5eb3b217f7f81490f 1	internal/workbench/trusted_login.go
+100644 fe28943458ea40c1bf3567b11fee6c6f0e4afa48 2	internal/workbench/trusted_login.go
+100644 bddbb8144c95bc8a1da5f5cb3eb12b9afff5502a 3	internal/workbench/trusted_login.go
+100644 032b2430657285adc2f42f678fbd0c40ddb562da 2	ui/src/account-lock.mjs
+100644 91df890840fe3c203e02f41e6ed9f79a48ffb6b7 3	ui/src/account-lock.mjs
+100644 dd685bec959e5b088aebb45446db67d2f2023e4e 2	ui/src/account-lock.test.mjs
+100644 81ea7974daf88b5653cadb4e44ebbd394911a147 3	ui/src/account-lock.test.mjs
+100644 913ae3f867d5d647a79cab6adb054435d18c6bb8 1	ui/src/account.jsx
+100644 f3c96c78250e085b1ffc5b528186ffef2448010e 2	ui/src/account.jsx
+100644 0dd4b0bbb9fcf496913c0a8eb5eacb73551bec94 3	ui/src/account.jsx
+100644 b2076650ac476ec744568037e7aeb116126e7b6d 1	ui/src/locales/am.json
+100644 56999ac1d1657a0cd7c275fb50ac03427ba5435e 2	ui/src/locales/am.json
+100644 5f3c12231f42409fa1658f6c7d3af514849b8987 3	ui/src/locales/am.json
+100644 58bbb4c397f9807e7cd8cc5ed3e12ef2cde3a6e2 1	ui/src/locales/ar.json
+100644 f20d1529846b1939213a08512f656903e601e58f 2	ui/src/locales/ar.json
+100644 9ebcee07e4f1ae15afee2b4d70db6f2290d98fc3 3	ui/src/locales/ar.json
+100644 2dbb2ae77a0bd35fcb70bbbc4cacb358f259ef1f 1	ui/src/locales/be.json
+100644 c42dc14f45a62f5719f53022fd60a7f178d24c93 2	ui/src/locales/be.json
+100644 4b87f214344da1cce092be8160bc346be1c407f0 3	ui/src/locales/be.json
+100644 d75be527a935d848102b7dad2dfedfb471ea0417 1	ui/src/locales/es.json
+100644 c939880f7c94356a9795b2cdd5dcaf22a60b1b54 2	ui/src/locales/es.json
+100644 2083dd7bf696c619ad77a37c5c34241f9b277135 3	ui/src/locales/es.json
+100644 887e1dbe6c43d30e387c8531158c9f5f63752dd0 1	ui/src/locales/fa.json
+100644 d1950763487e6d0e168c9a7be55d4c080000d163 2	ui/src/locales/fa.json
+100644 4a83bde8df322b03acec825558528be94ad0bd05 3	ui/src/locales/fa.json
+100644 73a1162282e690ea03ceeb702aea2fbf8f06c91c 1	ui/src/locales/fr.json
+100644 de4d061f4beed058dc6c1046c60a0aae6c5b7455 2	ui/src/locales/fr.json
+100644 fe638e41a3232c9b462993fa80e6afb009fc337a 3	ui/src/locales/fr.json
+100644 196b818ca53a6f33d9fe5a800523b573d0657915 1	ui/src/locales/ko.json
+100644 092cb8c624f4a493ed678bb8c9cda8ff4843f268 2	ui/src/locales/ko.json
+100644 e4784ed72a0798030fbab2ce4ab78e8805cbf28a 3	ui/src/locales/ko.json
+100644 970c3886005660873c5453e562aabfebab44478a 1	ui/src/locales/my.json
+100644 7e7a2e890cbddfb47b264a97d9e7cdde8cd42cf3 2	ui/src/locales/my.json
+100644 855fe1768dba1fc7883b917ca06ab2be4d65f6a2 3	ui/src/locales/my.json
+100644 a21caba67c6b390405cf9bfb581a016d24419895 1	ui/src/locales/prs.json
+100644 aa0e1dae8bd8268c2e95da78fbb7ec95e5ed6d28 2	ui/src/locales/prs.json
+100644 c1fc37c1dffc62e861e497a20806a8a89be16b12 3	ui/src/locales/prs.json
+100644 6c8b32941507c2ffac572f4446842d8435c6e0c2 1	ui/src/locales/ps.json
+100644 ea726017247ddbd31f88c00f54b28795b174641f 2	ui/src/locales/ps.json
+100644 881e635f4e9428fab24b1e7777381c49bf2ba5eb 3	ui/src/locales/ps.json
+100644 1e02a5c2508e1f358e719001c464ea6da5fc720b 1	ui/src/locales/ru.json
+100644 4efb31e25f7e7b07629a9cc6156a60c72f8b4606 2	ui/src/locales/ru.json
+100644 837f053a4439b1ab4633d616211d89ba84ab959c 3	ui/src/locales/ru.json
+100644 3eb826ea25fa0a8f793cd4bb0d6d9ed3a9d77a53 1	ui/src/locales/so.json
+100644 1cae20690f43a90d7791a381511fd5bb18f92ed8 2	ui/src/locales/so.json
+100644 5e910417753b866a9cf33a43f87adb3475d1fc39 3	ui/src/locales/so.json
+100644 cb46a213c39390eb1cfcec7d741690b4bf1ccfa3 1	ui/src/locales/ti.json
+100644 09514e9ac6b634e8fe925b926bd5cff39f8fdb14 2	ui/src/locales/ti.json
+100644 16cdca9e9b0d127243dc16255960da20022e8b84 3	ui/src/locales/ti.json
+100644 bfa57c40ba54e96c368972ce890b40779070980d 1	ui/src/locales/zh-TW.json
+100644 111a6cccc4f7d783c70a67d503086b59952c1274 2	ui/src/locales/zh-TW.json
+100644 48f81320ec63e0a08703a012b151c49e1be373a8 3	ui/src/locales/zh-TW.json
+
+Auto-merging desktop/windows.tests/Program.cs
+Auto-merging desktop/windows/UpdateInstaller.cs
+Auto-merging desktop/windows/UpdateRecovery.cs
+CONFLICT (content): Merge conflict in desktop/windows/UpdateRecovery.cs
+Auto-merging internal/cage/browser-agent.mjs
+CONFLICT (content): Merge conflict in internal/cage/browser-agent.mjs
+Auto-merging internal/cage/browser-login.mjs
+Auto-merging internal/cage/browser-login.test.mjs
+Auto-merging internal/cage/claude-account.py
+CONFLICT (content): Merge conflict in internal/cage/claude-account.py
+Auto-merging internal/cage/claude-account.test.py
+Auto-merging internal/cage/desktop-files.py
+Auto-merging internal/cage/desktop-files.test.py
+CONFLICT (content): Merge conflict in internal/cage/desktop-files.test.py
+Auto-merging internal/cage/guest-open.sh
+Auto-merging internal/cage/guest-opener.test.mjs
+CONFLICT (add/add): Merge conflict in internal/cage/guest-opener.test.mjs
+Auto-merging internal/cage/guest_privilege_test.go
+CONFLICT (add/add): Merge conflict in internal/cage/guest_privilege_test.go
+Auto-merging internal/workbench/account.go
+Auto-merging internal/workbench/account_device.go
+CONFLICT (content): Merge conflict in internal/workbench/account_device.go
+Auto-merging internal/workbench/account_relay_test.py
+Auto-merging internal/workbench/account_test.go
+CONFLICT (content): Merge conflict in internal/workbench/account_test.go
+Auto-merging internal/workbench/agent_parity_test.go
+Auto-merging internal/workbench/agent_test.go
+Auto-merging internal/workbench/claude_accounts_http.go
+Auto-merging internal/workbench/code_terminal_login.go
+CONFLICT (content): Merge conflict in internal/workbench/code_terminal_login.go
+Auto-merging internal/workbench/code_terminal_login_test.go
+CONFLICT (content): Merge conflict in internal/workbench/code_terminal_login_test.go
+Auto-merging internal/workbench/diagnostics_test.go
+Auto-merging internal/workbench/trusted_login.go
+CONFLICT (content): Merge conflict in internal/workbench/trusted_login.go
+Auto-merging packaging/windows/installation-files.ps1
+Auto-merging scripts/ci-windows-build.ps1
+Auto-merging ui/src/account-lock.mjs
+CONFLICT (add/add): Merge conflict in ui/src/account-lock.mjs
+Auto-merging ui/src/account-lock.test.mjs
+CONFLICT (add/add): Merge conflict in ui/src/account-lock.test.mjs
+Auto-merging ui/src/account.jsx
+CONFLICT (content): Merge conflict in ui/src/account.jsx
+Auto-merging ui/src/locales/am.json
+CONFLICT (content): Merge conflict in ui/src/locales/am.json
+Auto-merging ui/src/locales/ar.json
+CONFLICT (content): Merge conflict in ui/src/locales/ar.json
+Auto-merging ui/src/locales/be.json
+CONFLICT (content): Merge conflict in ui/src/locales/be.json
+Auto-merging ui/src/locales/es.json
+CONFLICT (content): Merge conflict in ui/src/locales/es.json
+Auto-merging ui/src/locales/fa.json
+CONFLICT (content): Merge conflict in ui/src/locales/fa.json
+Auto-merging ui/src/locales/fr.json
+CONFLICT (content): Merge conflict in ui/src/locales/fr.json
+Auto-merging ui/src/locales/ko.json
+CONFLICT (content): Merge conflict in ui/src/locales/ko.json
+Auto-merging ui/src/locales/my.json
+CONFLICT (content): Merge conflict in ui/src/locales/my.json
+Auto-merging ui/src/locales/prs.json
+CONFLICT (content): Merge conflict in ui/src/locales/prs.json
+Auto-merging ui/src/locales/ps.json
+CONFLICT (content): Merge conflict in ui/src/locales/ps.json
+Auto-merging ui/src/locales/ru.json
+CONFLICT (content): Merge conflict in ui/src/locales/ru.json
+Auto-merging ui/src/locales/so.json
+CONFLICT (content): Merge conflict in ui/src/locales/so.json
+Auto-merging ui/src/locales/ti.json
+CONFLICT (content): Merge conflict in ui/src/locales/ti.json
+Auto-merging ui/src/locales/zh-TW.json
+CONFLICT (content): Merge conflict in ui/src/locales/zh-TW.json
+exit=1

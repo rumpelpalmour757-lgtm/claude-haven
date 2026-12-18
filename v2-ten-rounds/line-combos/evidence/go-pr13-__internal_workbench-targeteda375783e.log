@@ -1,0 +1,14 @@
+timestamp=2026-12-17T20:12:46Z
+worktree=<home>/r3/v2-combo-work/pr13
+head=7ed593ca82b5f1ec6d1c8bbd2edf77f60e73786f
+package=./internal/workbench regex=TestAccountNetworkBridgeAuthAndRelay|TestAccountNamespaceMasksServicesOutsideTheNamespace|TestAccountEnvironmentBrokenOrRestored|TestAgentLockedAccountKeepsJobAndStatusReadable|TestAccountRelayReturnsWhileItsNamespaceIsInUse|TestAccountRelayStaysDownWithoutBoundProcesses|TestAttachRestoresRelaysForNamespacesInUse
+stub=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf path=internal/workbench/web/index.html
+--- go vet/build package ---
+build_exit=0
+--- go test ---
+--- FAIL: TestAgentLockedAccountKeepsJobAndStatusReadable (0.08s)
+    agent_test.go:148: diagnostics.status while locked: Unlock Cage before configuring the environment. Cage 已锁定，请先登录
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	0.219s
+FAIL
+test_exit=1

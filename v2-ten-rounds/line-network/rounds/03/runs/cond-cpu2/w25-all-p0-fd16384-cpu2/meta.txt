@@ -1,0 +1,16 @@
+run_id=cond-cpu2
+version=w25
+commit=f5f7815b502ffd070f0ffeebbf00d87f56f1d441
+mode=all
+parallel=0
+fd_limit=16384
+gomaxprocs=2
+node=v22.19.0
+go=go version go1.26.10 linux/amd64
+start=2026-12-18T04:04:19,657304700+08:00
+build_exit=0
+exit=0
+start_ns=1797537860448608456
+end_ns=1797537861123853714
+elapsed_ms=675
+end=2026-12-18T04:04:21,129506325+08:00

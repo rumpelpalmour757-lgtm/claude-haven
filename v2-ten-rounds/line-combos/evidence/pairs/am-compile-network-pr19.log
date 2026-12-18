@@ -1,0 +1,7 @@
+# github.com/Lee-xeo/Claude-Cage/internal/workbench [github.com/Lee-xeo/Claude-Cage/internal/workbench.test]
+internal/workbench/account_network.go:663:1: syntax error: unexpected <<, expected }
+internal/workbench/account_network.go:664:1: syntax error: unexpected ==, expected }
+internal/workbench/account_network.go:674:1: syntax error: unexpected >>, expected }
+internal/workbench/account_network.go:674:61: newline in rune literal
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench [build failed]
+FAIL

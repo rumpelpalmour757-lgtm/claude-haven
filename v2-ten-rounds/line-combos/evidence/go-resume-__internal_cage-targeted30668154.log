@@ -1,0 +1,10 @@
+timestamp=2026-12-17T20:11:08Z
+worktree=<home>/r3/v2-combo-work/resume
+head=56265a5eb2bb2a2a8f7a3b982418b8720a178abe
+package=./internal/cage regex=TestInstalledComponentsCarryNoProductIdentity|TestClaudeDesktopInstallerReportsKeptPartialDownload|TestToolDownloadKeepsPartialAndResumes|TestProfileLimaHomeStorageLinks
+stub=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf path=internal/workbench/web/index.html
+--- go vet/build package ---
+build_exit=0
+--- go test ---
+ok  	github.com/Lee-xeo/Claude-Cage/internal/cage	1.484s
+test_exit=0

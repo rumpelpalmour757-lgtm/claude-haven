@@ -1,0 +1,5 @@
+commit=56265a5eb2bb2a2a8f7a3b982418b8720a178abe object_check_exit=0
+56265a5eb2bb2a2a8f7a3b982418b8720a178abe
+2026-12-16 16:05:07 +0000
+Claude
+Restore account relays for namespaces still in use

@@ -1,0 +1,25 @@
+diff --git a/internal/workbench/terminal_windows.go b/internal/workbench/terminal_windows.go
+index 2062535..e8bbcee 100644
+--- a/internal/workbench/terminal_windows.go
++++ b/internal/workbench/terminal_windows.go
+@@ -54,6 +54,10 @@ func startWindowsTerminal(cmd *exec.Cmd, cols, rows uint16, open func(size windo
+ 	success := false
+ 	defer func() {
+ 		if !success {
++			// Close the child ends before p.Close() starts draining p.output so
++			// synchronous Windows anonymous pipes reach EOF instead of deadlocking.
++			_ = inputRead.Close()
++			_ = outputWrite.Close()
+ 			p.Close()
+ 		}
+ 	}()
+@@ -68,6 +72,9 @@ func startWindowsTerminal(cmd *exec.Cmd, cols, rows uint16, open func(size windo
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	// CreatePseudoConsole duplicates the pipe handles; release our child ends now.
++	_ = inputRead.Close()
++	_ = outputWrite.Close()
+ 	attrs, err := windows.NewProcThreadAttributeList(1)
+ 	if err != nil {
+ 		return nil, err

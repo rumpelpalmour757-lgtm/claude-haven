@@ -1,0 +1,14 @@
+diff --git a/internal/clipboardfiles/motw_other.go b/internal/clipboardfiles/motw_other.go
+new file mode 100644
+index 0000000..ce051cc
+--- /dev/null
++++ b/internal/clipboardfiles/motw_other.go
+@@ -0,0 +1,8 @@
++//go:build !windows
++
++package clipboardfiles
++
++import "os"
++
++// Only Windows records where a file came from in an alternate data stream.
++func markFromGuest(*os.File) error { return nil }

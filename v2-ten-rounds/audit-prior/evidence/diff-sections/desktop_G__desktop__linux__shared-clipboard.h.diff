@@ -1,0 +1,20 @@
+diff --git a/desktop/linux/shared-clipboard.h b/desktop/linux/shared-clipboard.h
+index aab4cd8..8ea834c 100644
+--- a/desktop/linux/shared-clipboard.h
++++ b/desktop/linux/shared-clipboard.h
+@@ -25,6 +25,15 @@ static int clipboard_is_rich_text_target(const char *name) {
+     );
+ }
+ 
++/* Sensitive clipboard markers advertised by Linux password managers (KDE Klipper,
++ * KeePassXC, CopyQ, GPaste) and Haven's own sensitive copy handler. */
++static int clipboard_is_sensitive_target(const char *name) {
++    return name && (
++        !strcmp(name, "x-kde-passwordManagerHint") ||
++        !strcmp(name, "application/x-claude-haven-private-clipboard")
++    );
++}
++
+ /* Compare two strings after normalizing CRLF and CR line endings to LF. */
+ static int clipboard_texts_equal_normalized(const char *a, const char *b) {
+     if (!a || !b) return 0;

@@ -1,0 +1,17 @@
+run_id=par-attr8
+version=w25
+commit=f5f7815b502ffd070f0ffeebbf00d87f56f1d441
+mode=all
+parallel=1
+fd_limit=16384
+gomaxprocs=20
+rounds=2
+node=v22.19.0
+go=go version go1.26.10 linux/amd64
+start=2026-12-18T04:08:41,418347637+08:00
+build_exit=0
+exit=0
+start_ns=1797538122029939340
+end_ns=1797538122652343991
+elapsed_ms=622
+end=2026-12-18T04:08:42,657199475+08:00

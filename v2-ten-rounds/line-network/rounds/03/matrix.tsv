@@ -1,0 +1,6 @@
+version	commit	runs	passed	failed	skipped	min_ms	median_ms	max_ms	total_ms	output
+W24	aaa96e84c8b3322805498896b4d6cc0f2ab1bcd9	3	3	0	0	78608	80704	95459	254771	managedproxy: 448 passed against the bundled core
+W25	f5f7815b502ffd070f0ffeebbf00d87f56f1d441	3	3	0	0	71483	78449	81117	231049	managedproxy: 448 passed against the bundled core
+W26	d2ed0397c0188b0ab472b9334acc5ecad5c06a97	3	3	0	0	74532	79488	92831	246851	managedproxy: 448 passed against the bundled core
+W32	4a97141a3abaf4bc02fc527aca965766313ee589	3	3	0	0	72287	76094	93192	241573	managedproxy: 448 passed against the bundled core
+TOTAL		12	12	0	0	71483	78526	95459	974244	No local 9×503 reproduction

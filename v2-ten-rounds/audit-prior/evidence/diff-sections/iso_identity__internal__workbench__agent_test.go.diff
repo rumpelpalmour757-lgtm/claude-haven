@@ -1,0 +1,21 @@
+diff --git a/internal/workbench/agent_test.go b/internal/workbench/agent_test.go
+index a0c9e45..d646b04 100644
+--- a/internal/workbench/agent_test.go
++++ b/internal/workbench/agent_test.go
+@@ -139,12 +139,14 @@ func TestAgentLockedAccountKeepsJobAndStatusReadable(t *testing.T) {
+ 	}
+ 
+ 	var ae *AgentError
+-	// Diagnostics stay closed while locked, as the workbench routes do.
+-	for _, operation := range []string{"settings.get", "proxy.status", "terminals.get", "diagnostics.status"} {
++	for _, operation := range []string{"settings.get", "proxy.status", "terminals.get"} {
+ 		if _, err := AgentCall(context.Background(), s.configPath, operation, nil); !errors.As(err, &ae) || ae.Code != "account_locked" {
+ 			t.Fatalf("%s while locked: %v", operation, err)
+ 		}
+ 	}
++	if _, err := AgentCall(context.Background(), s.configPath, "diagnostics.status", nil); err != nil {
++		t.Fatalf("diagnostics.status while locked: %v", err)
++	}
+ 	if _, err := AgentJob(context.Background(), s.configPath, "0123456789ab"); !errors.As(err, &ae) || ae.Code != "job_not_found" {
+ 		t.Fatalf("unknown job while locked: %v", err)
+ 	}

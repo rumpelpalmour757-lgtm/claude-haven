@@ -1,0 +1,5 @@
+commit=d3e6f7f5f0eb4d7831a836f415ed587068993f33 object_check_exit=0
+d3e6f7f5f0eb4d7831a836f415ed587068993f33
+2026-12-16 17:32:47 +0000
+Claude
+Look for a Desktop only in the confinement helper's arguments

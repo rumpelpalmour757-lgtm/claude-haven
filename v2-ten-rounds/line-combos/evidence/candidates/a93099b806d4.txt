@@ -1,0 +1,13 @@
+commit=a93099b806d4aff39a3bc6e3113f82d3dc604074
+subject=Extend v2 link and files tests for the per-Desktop account view (c40aae8)
+author=Claude <noreply@anthropic.com>
+author_date=2026-12-16 17:29:48 +0000
+commit_date=2026-12-16 17:29:48 +0000
+parents=91f6ccd0fbfe9885af172db04fcf0b2979b391ec
+--- stat vs first parent ---
+ tests/r3-links-files/files-cgroup-server-v2.py | 33 ++++++++++++++++++++++++++
+ tests/r3-links-files/run-files-terminal-v2.sh  |  7 ++++--
+ tests/r3-links-files/run-links-matrix-v2.sh    | 23 +++++++++++++++++-
+ 3 files changed, 60 insertions(+), 3 deletions(-)
+--- merge-base with main ---
+1b0ef86e0612b49cc7ea3e36f43c133b313b777a

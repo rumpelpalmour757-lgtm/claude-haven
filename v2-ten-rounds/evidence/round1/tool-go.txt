@@ -1,0 +1,3 @@
+go version go1.26.10 linux/amd64
+exit=0
+9c2a37ae5b21ba1d5a004bb9ab4d0c64de6fc5778e9d30487adccea62678b8b5  /usr/local/go/bin/go

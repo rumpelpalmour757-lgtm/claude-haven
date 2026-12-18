@@ -1,0 +1,20 @@
+diff --git a/internal/workbench/account.go b/internal/workbench/account.go
+index 79a3c2b..6a53fa0 100644
+--- a/internal/workbench/account.go
++++ b/internal/workbench/account.go
+@@ -104,7 +104,14 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
+ 			err = s.account.changePasswordWithCleanup(input.OldPassword, input.Password, devices)
+ 		}
+ 	case "lock":
+-		err = s.account.lockAccess(false)
++		if err = s.account.lockAccess(false); err != nil {
++			// The account is already locked in this process; only saving
++			// that state failed. Revoke what an unlocked account holds.
++			s.clearBrowserVault(vaultLease)
++			s.cancelPendingAgentNative("账户状态已变更，请重新操作")
++			requestError(w, err)
++			return
++		}
+ 	case "suspend":
+ 		s.account.lock()
+ 	case "device-enroll":

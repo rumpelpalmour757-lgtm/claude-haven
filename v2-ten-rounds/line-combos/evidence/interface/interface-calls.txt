@@ -1,0 +1,31 @@
+timestamp=2026-12-17T18:08:41Z
+--- sourceRelPath occurrences (all tracked files of each worktree) ---
+main files_with_sourceRelPath=0
+p18 files_with_sourceRelPath=0
+g22 files_with_sourceRelPath=0
+pr19 files_with_sourceRelPath=0
+pr13 files_with_sourceRelPath=0
+identity files_with_sourceRelPath=0
+isolation files_with_sourceRelPath=0
+network files_with_sourceRelPath=0
+resume files_with_sourceRelPath=0
+deskint files_with_sourceRelPath=0
+testp0 files_with_sourceRelPath=0
+testfiles files_with_sourceRelPath=0
+--- grep for taskNo/taskNumber/profileTag/sourceRelPath in p18 ---
+<home>/r3/v2-combo-work/p18/ui/src/proxy-route.test.mjs:158:  const sourceRelays = [relayHop({ strategy: RELAY_STRATEGY_FALLBACK, source_id: "airport" })];
+<home>/r3/v2-combo-work/p18/ui/src/proxy-route.test.mjs:160:    restoreChainRoute(nodeHop("exit1"), sourceRelays, sources, usableIDs),
+<home>/r3/v2-combo-work/p18/ui/src/initialization.jsx:287:    if (proxySetupState?.sourceDirty) return { ready: false, text: tr("完成或取消当前来源编辑后即可安装") };
+<home>/r3/v2-combo-work/p18/ui/src/settings.jsx:124:  const [resourceDirty, setResourceDirty] = useState(false);
+<home>/r3/v2-combo-work/p18/ui/src/settings.jsx:180:      (!changed && !accountDirty && !proxyDirty && !resourceDirty) ||
+<home>/r3/v2-combo-work/p18/ui/src/settings.jsx:881:                {!status.storage_recovery?.required && <ResourceSettings status={status} onConfirm={onConfirm} onDirtyChange={setResourceDirty} />}
+<home>/r3/v2-combo-work/p18/ui/src/proxy-settings.jsx:513:  const sourceDirty = initializing && isSourceFormDirty(form, mode, manual, sources);
+<home>/r3/v2-combo-work/p18/ui/src/proxy-settings.jsx:522:    sourceDirty,
+<home>/r3/v2-combo-work/p18/ui/src/proxy-settings.jsx:534:    onDirty?.(routeChanged || sourceDirty);
+<home>/r3/v2-combo-work/p18/ui/src/proxy-settings.jsx:536:  }, [onDirty, routeChanged, sourceDirty]);
+<home>/r3/v2-combo-work/p18/ui/src/proxy-settings.jsx:541:      sourceDirty,
+<home>/r3/v2-combo-work/p18/ui/src/proxy-settings.jsx:552:    sourceDirty,
+<home>/r3/v2-combo-work/p18/ui/src/proxy-settings.jsx:1244:          {initializing && sourceDirty && (
+<home>/r3/v2-combo-work/p18/ui/src/proxy-setup-guide.mjs:137:  sourceDirty = false,
+<home>/r3/v2-combo-work/p18/ui/src/proxy-setup-guide.mjs:147:  if (sourceDirty) blockReason = "source-dirty";
+<home>/r3/v2-combo-work/p18/ui/src/proxy-setup-guide.test.mjs:113:    setupGuideProgress({ usableNodeCount: 2, route: ["relay", "exit"], routeValid: true, routeChanged: false, active: true, sourceDirty: true, chainMode: true }).blockReason,

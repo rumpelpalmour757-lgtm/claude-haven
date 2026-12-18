@@ -1,0 +1,5 @@
+commit=ba24d15f17d77fcd9d37ad05a3c1b3786666753d object_check_exit=0
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+2026-12-16 14:41:19 +0800
+rumpelpalmour757-lgtm
+fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers

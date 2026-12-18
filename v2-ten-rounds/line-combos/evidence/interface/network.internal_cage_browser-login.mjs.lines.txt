@@ -1,0 +1,2 @@
+234:      console.error(`Login browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
+273:        console.error(`Login browser navigation failed after handoff (stage=navigate): ${formatCDPDiagnostic(error)}`);

@@ -1,0 +1,32 @@
+{
+  "seed": 2044121877,
+  "index": 9000040,
+  "shape": "random",
+  "fault_point": "pause-after-commit",
+  "event_order": "lifo",
+  "initial_state": "starting",
+  "input": {
+    "value": 1,
+    "text": "s09000040",
+    "payload": [
+      101,
+      86,
+      122,
+      192
+    ],
+    "boundary": true
+  },
+  "job_count": 2,
+  "queue_limit": 0,
+  "batch_size": 6,
+  "tick_count": 15,
+  "tick_delta_us": 44,
+  "clock_kind": "monotonic-ns-controlled-pause",
+  "dependencies": {
+    "python": "3.12.10",
+    "platform": "win32",
+    "seed_prefix": 2026121810
+  },
+  "id": "S1810-ea28f01e95f697d0f9046c11",
+  "dedup_hash": "ea28f01e95f697d0f9046c11"
+}

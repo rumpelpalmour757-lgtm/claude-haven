@@ -1,0 +1,2 @@
+轮次｜版本组合｜测试编号｜执行环境｜计划数｜唯一场景数｜实际执行数｜通过数｜失败数｜执行错误数｜跳过原因｜受阻数｜未执行数｜复跑次数｜总墙钟｜单项均值｜问题编号｜证据｜未覆盖｜下一命令
+03｜G_baseline=8c552b1a10fd3d20bd894a5322255b8cd3133def；G=ba24d15f17d77fcd9d37ad05a3c1b3786666753d；W24/W25/W26/W29/W32/main｜A+B｜WSL Ubuntu24.04 Python3.12.3；Windows Node22.19.0；全合成文件｜480｜480｜480｜366｜114｜0｜无｜0｜0｜A修正capacity夹具后重跑；B修正root重复夹具后重跑｜未逐命令记录｜未逐命令记录｜V2F-001；V2F-002｜line-files/evidence/raw/A/*.jsonl；line-files/evidence/raw/B/*.jsonl；line-files/evidence/source-snapshots/｜真实VM/GUI/真实下载目录；save-download.py固定宿主入口与sudo子进程；缺完整任务原文故14字段按交付要求重建｜见findings/V2F-001.md、V2F-002.md重放命令

@@ -1,0 +1,19 @@
+72:	case "cancel":
+73:		_, err = s.cancelClaudeDraft(input.ID)
+167:func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
+206:		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+207:		defer cancel()
+213:		case "inactive", "failed":
+241:// created for it. The guest helper archives the whole directory
+257:	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+258:	defer cancel()
+260:		diagnostics.Log("warn", "accounts", fmt.Sprintf("discard unused claude login profile failed: %v", err))
+320:		checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+321:		defer cancel()
+496:// account. A cancelled waiter does not cancel another request's probe.
+513:			// A poll can archive a draft under an existing account while
+570:	ctx, cancel := context.WithTimeout(parent, claudeAccountProbeTimeout)
+571:	stop := context.AfterFunc(epoch, cancel)
+572:	defer func() { stop(); cancel() }()
+583:		diagnostics.Log("warn", "accounts", fmt.Sprintf("probe claude account failed: %v", probeErr))
+675:			_, err = s.archiveCodeReading(ctx, &list, guestID, reading)

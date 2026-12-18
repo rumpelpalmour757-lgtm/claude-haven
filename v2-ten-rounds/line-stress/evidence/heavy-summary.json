@@ -1,0 +1,15 @@
+{
+  "rounds": 10000,
+  "target": 10000,
+  "batch_rounds": 700,
+  "batch_elapsed_s": 74.4,
+  "per_round_ms": {
+    "median": 125.0,
+    "p95": 234.0,
+    "peak": 22906.0,
+    "mean": 149.84
+  },
+  "total_errors": 2,
+  "bottleneck": "real subprocess launches (3 per round) dominate; file create/rename/delete is minor",
+  "uncovered_distribution": "cross-process FD/handle persistence across a long-lived daemon not exercised (core binary unavailable)"
+}

@@ -1,0 +1,33 @@
+diff --git a/scripts/windows-common.ps1 b/scripts/windows-common.ps1
+index 8264ece..d1b8b52 100644
+--- a/scripts/windows-common.ps1
++++ b/scripts/windows-common.ps1
+@@ -510,15 +510,21 @@ function Save-ReleaseSourceTar {
+         Write-Warning "Release source download failed. Falling back to Git: $($_.Exception.Message)"
+         return $false
+     }
+-    $inputStream = [IO.File]::OpenRead($gzip)
+     try {
+-        $stream = [IO.Compression.GZipStream]::new($inputStream, [IO.Compression.CompressionMode]::Decompress)
++        $inputStream = [IO.File]::OpenRead($gzip)
+         try {
+-            $outputStream = [IO.File]::Create($Tar)
+-            try { $stream.CopyTo($outputStream) } finally { $outputStream.Dispose() }
+-        } finally { $stream.Dispose() }
+-    } finally { $inputStream.Dispose() }
+-    return $true
++            $stream = [IO.Compression.GZipStream]::new($inputStream, [IO.Compression.CompressionMode]::Decompress)
++            try {
++                $outputStream = [IO.File]::Create($Tar)
++                try { $stream.CopyTo($outputStream) } finally { $outputStream.Dispose() }
++            } finally { $stream.Dispose() }
++        } finally { $inputStream.Dispose() }
++        return $true
++    } catch {
++        Remove-Item -LiteralPath $Tar -Force -ErrorAction SilentlyContinue
++        Write-Warning "Release source decompression failed. Falling back to Git: $($_.Exception.Message)"
++        return $false
++    }
+ }
+ 
+ function Get-VerifiedGitArchive {

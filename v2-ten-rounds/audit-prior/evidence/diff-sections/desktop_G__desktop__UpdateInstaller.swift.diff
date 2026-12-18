@@ -1,0 +1,20 @@
+diff --git a/desktop/UpdateInstaller.swift b/desktop/UpdateInstaller.swift
+index 3b77189..7e64f29 100644
+--- a/desktop/UpdateInstaller.swift
++++ b/desktop/UpdateInstaller.swift
+@@ -215,10 +215,12 @@ final class CageUpdateInstaller: NSObject, NSApplicationDelegate {
+                 self.installLocks.removeAll()
+                 let configuration = NSWorkspace.OpenConfiguration(); configuration.activates = true; configuration.createsNewApplicationInstance = true; configuration.environment = CageProfile.relaunchEnvironment()
+                 NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: self.plan.target), configuration: configuration) { app, _ in
+-                    if app == nil {
+-                        let alert = NSAlert(); alert.messageText = "Cage 更新未完成"; alert.informativeText = message; alert.runModal()
++                    DispatchQueue.main.async {
++                        if app == nil {
++                            let alert = NSAlert(); alert.messageText = "Cage 更新未完成"; alert.informativeText = message; alert.runModal()
++                        }
++                        self.exitHelper()
+                     }
+-                    self.exitHelper()
+                 }
+             }
+         }

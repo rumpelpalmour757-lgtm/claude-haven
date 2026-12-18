@@ -1,0 +1,229 @@
+diff --git a/internal/cage/browser-cookies.mjs b/internal/cage/browser-cookies.mjs
+index 7c12fca..14a06c1 100644
+--- a/internal/cage/browser-cookies.mjs
++++ b/internal/cage/browser-cookies.mjs
+@@ -1,4 +1,6 @@
++import net from "node:net";
+ import { join } from "node:path";
++import { chmod, readdir } from "node:fs/promises";
+ import { link, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
+ import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
+ 
+@@ -65,8 +67,124 @@ function siteCookie(input, url) {
+   };
+ }
+ 
++// Partitioned (CHIPS) cookies whose partition key is opaque cannot be
++// re-created through Storage.setCookies, so they are dropped on save and
++// counted; embedded third-party login state therefore does not survive a
++// profile restart. The count is surfaced in list()/open() results instead
++// of being silently discarded.
++// Underscore hostnames (intranet) are accepted by Chromium, so their
++// host-only and Domain cookies carry "_" labels; IPv6 literal sites report
++// host-only cookies with a bracketed domain ("[::1]"). Both are legitimate
++// getCookies output and must not fail the whole jar save (wave27).
++const cookieDomainPattern = /^\.?[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
++function validCookieDomain(domain) {
++  if (cookieDomainPattern.test(domain)) return true;
++  // Zone ids ([fe80::1%25eth0]) pass net.isIP but cannot be recreated
++  // through Storage.setCookies; reject instead of poisoning the jar.
++  return domain.startsWith("[") && domain.endsWith("]") && !domain.includes("%") && net.isIP(domain.slice(1, -1)) === 6;
++}
++// Name/value rules mirror the cookie manager (browser-cookies.mjs):
++// internal spaces and ":" in names are manager-legal and Chromium
++// reports them back; rejecting them froze the whole jar (wave29).
++const cookieControlPattern = /[\u0000-\u001f\u007f;]/;
++// topLevelSite is a serialized site (scheme://host[:port]), never a
++// full URL with credentials/path/query.
++function validPartitionSite(raw) {
++  if (typeof raw !== "string" || !raw || raw.length > 2048) return false;
++  try {
++    const parsed = new URL(raw);
++    // Canonical serialized site only: raw must equal protocol//host
++    // exactly. "https://@example.com", trailing "/#", default port,
++    // uppercase/punycode-unencoded hosts all parse fine but are not
++    // what Chromium emits, and storing them verbatim poisons the jar
++    // for the next whole-batch setCookies (wave31).
++    if (!((parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname &&
++      raw === `${parsed.protocol}//${parsed.host}`)) return false;
++    // Round-trip alone accepts "*.example.com", "..", "-" and port 0,
++    // none of which Chromium emits as a site (wave32).
++    if (parsed.port === "0") return false;
++    return parsed.hostname.startsWith("[")
++      ? validCookieDomain(parsed.hostname)
++      : !parsed.hostname.startsWith(".") && cookieDomainPattern.test(parsed.hostname);
++  } catch { return false; }
++}
++export function serializeCookies(cookies) {
++  // Opaque partitioned cookies are dropped unvalidated: they are never
++  // persisted, so a malformed one must not freeze the whole jar (wave32).
++  const droppedPartitioned = cookies.filter((cookie) => cookie?.partitionKeyOpaque).length;
++  cookies = cookies.filter((cookie) => !cookie?.partitionKeyOpaque);
++  for (const cookie of cookies) {
++    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
++        typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
++        !validCookieDomain(cookie.domain)) {
++      throw new Error("Storage.getCookies response malformed");
++    }
++    // Optional fields are validated too: a malformed expires/path/sameSite
++    // written verbatim poisons the jar, and the next open's whole-batch
++    // Storage.setCookies is rejected, bricking the profile until rotate
++    // wipes the identity. Reject the save instead, keeping the last good
++    // jar (same fail-closed rule as the domain check above).
++    const bad =
++      cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
++      cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
++      (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
++      (cookie.sameSite === "None" && cookie.secure !== true) ||
++      // Prefix rules are case-insensitive in Chromium and cover
++      // __Secure-/__Http- too; exact-case __Host- only let poisoned
++      // jars through to brick the next open (wave29).
++      ((/^__secure-/i.test(cookie.name) || /^__http-/i.test(cookie.name)) && cookie.secure !== true) ||
++      (/^__host-/i.test(cookie.name) && (cookie.secure !== true || cookie.path !== "/" || cookie.domain.startsWith("."))) ||
++      ((/^__http-/i.test(cookie.name) || /^__host-http-/i.test(cookie.name)) && cookie.httpOnly !== true) ||
++      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
++      ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
++        (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
++      ) ||
++      (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) ||
++      (cookie.priority !== undefined && !["Low", "Medium", "High"].includes(cookie.priority)) ||
++      (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
++      (cookie.sourcePort !== undefined &&
++        (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
++      // Partitioned (CHIPS) cookies must be Secure and carry a real
++      // site; an array/empty-site partitionKey passed the old check,
++      // lost topLevelSite in JSON, and poisoned the jar so the next
++      // open's whole-batch setCookies was rejected (wave30).
++      (!cookie.partitionKeyOpaque && cookie.partitionKey !== undefined &&
++        (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
++          cookie.secure !== true ||
++          !validPartitionSite(cookie.partitionKey.topLevelSite) ||
++          (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
++            typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
++    if (bad) throw new Error("Storage.getCookies response malformed");
++  }
++  const serialized = cookies.map((cookie) => {
++      // Whitelist CookieParam fields: unknown fields from a future or
++      // malformed reply are stripped, never persisted verbatim.
++      const params = { name: cookie.name, value: cookie.value };
++      for (const field of ["path", "secure", "httpOnly", "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort"]) {
++        if (cookie[field] !== undefined) params[field] = cookie[field];
++      }
++      if (cookie.partitionKey !== undefined) {
++        // Rebuild, never copy whole: nested unknown fields must not
++        // reach disk verbatim (wave30).
++        params.partitionKey = { topLevelSite: cookie.partitionKey.topLevelSite };
++        if (cookie.partitionKey.hasCrossSiteAncestor !== undefined) {
++          params.partitionKey.hasCrossSiteAncestor = cookie.partitionKey.hasCrossSiteAncestor;
++        }
++      }
++      if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
++      if (cookie.domain.startsWith(".")) {
++        params.domain = cookie.domain;
++      } else {
++        params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
++      }
++      return params;
++    });
++  return { cookies: serialized, droppedPartitioned };
++}
++
+ export async function browserCookies(cdp, session, tab, input) {
+   if (!tab || tab.login) throw new Error("当前标签不可管理 Cookie");
++  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Cookie 操作无效");
+   // The host always forwards "url"; an empty value means the caller named no page.
+   if (input.url !== undefined && input.url !== "" && input.url !== tab.url) throw new Error("网页已切换，请重新打开 Cookie 管理");
+   const { mode = "list", scope = "site", query = "", page = 0 } = input;
+@@ -95,6 +213,9 @@ export async function browserCookies(cdp, session, tab, input) {
+   const context = tab.browserContextId ? { browserContextId: tab.browserContextId } : {};
+   const read = async () => {
+     const { cookies } = await cdp("Storage.getCookies", context);
++    if (!Array.isArray(cookies) || cookies.some(cookie => !cookie || typeof cookie !== "object" ||
++        typeof cookie.name !== "string" || typeof cookie.domain !== "string" || typeof cookie.path !== "string"))
++      throw new Error("Storage.getCookies response malformed");
+     return cookies.filter(cookie => !hostname || forHost(cookie, hostname));
+   };
+   let cookies = await read();
+@@ -125,7 +246,7 @@ export async function browserCookies(cdp, session, tab, input) {
+     cookies = await read();
+   } else if (mode === "set") {
+     const param = siteCookie(input.cookie, site);
+-    const all = async () => (await cdp("Storage.getCookies", context)).cookies;
++    const all = async () => { const r = await cdp("Storage.getCookies", context); if (!Array.isArray(r?.cookies)) throw new Error("Storage.getCookies response malformed"); return r.cookies; };
+     const before = await all();
+     const original = input.cookieKey ? before.find(cookie => key(cookie) === input.cookieKey) : undefined;
+     if (input.cookieKey && (!original || !forHost(original, site.hostname))) throw new Error("Cookie 已变化，请刷新列表");
+@@ -163,7 +284,8 @@ export async function browserCookies(cdp, session, tab, input) {
+     if (scope === "all") await cdp("Storage.clearCookies", context);
+     else {
+       if (cookies.some(cookie => cookie.partitionKeyOpaque)) throw new Error("此网站含不可单独定位的分区 Cookie，请使用清空所有网站 Cookie");
+-      for (const cookie of cookies) await remove(cookie);
++      try { for (const cookie of cookies) await remove(cookie); }
++      catch (error) { throw new Error("清空未完成，部分 Cookie 可能已删除；请刷新列表。", { cause: error }); }
+     }
+     cookies = await read();
+   }
+@@ -190,22 +312,43 @@ export class AccountLoginCookies {
+   async file(account) {
+     if (!/^[a-f0-9]{24}$/.test(account)) throw new Error("授权账号无效");
+     await mkdir(this.directory, {recursive: true, mode: 0o700});
++    // Pre-existing loose modes (backup restore) are tightened every use:
++    // the key and encrypted jars must not stay world-readable (wave32).
++    await chmod(this.directory, 0o700).catch(() => {});
+     return join(this.directory, account);
+   }
+ 
+   async key() {
+     const filename = join(this.directory, ".key");
+-    try { return await readFile(filename); }
+-    catch (error) { if (error.code !== "ENOENT") throw error; }
++    const check = (buf) => {
++      if (buf.length !== 32) {
++        const error = new Error("Cookie jar key is damaged; refusing to touch saved jars");
++        error.code = "cookie_key_invalid";
++        throw error;
++      }
++      return buf;
++    };
++    try {
++      const existing = check(await readFile(filename));
++      await chmod(filename, 0o600).catch(() => {});
++      return existing;
++    } catch (error) { if (error.code !== "ENOENT") throw error; }
++    // Clear plaintext key temps left by a crash between write and link.
++    for (const name of await readdir(this.directory).catch(() => [])) {
++      if (/^\.key\.[a-f0-9-]{36}$/.test(name)) await unlink(join(this.directory, name)).catch(() => {});
++    }
+     const key = randomBytes(32), temporary = filename + "." + randomUUID();
+-    await writeFile(temporary, key, {flag: "wx", mode: 0o600});
++    const handle = await open(temporary, "wx", 0o600);
++    try { await handle.writeFile(key); await handle.sync(); } finally { await handle.close(); }
+     try {
+       await link(temporary, filename);
++      const dir = await open(this.directory, "r").catch(() => null);
++      if (dir) { await dir.sync().catch(() => {}); await dir.close(); }
+       return key;
+     } catch (error) {
+       if (error.code !== "EEXIST") throw error;
+-      return readFile(filename);
+-    } finally { await unlink(temporary); }
++      return check(await readFile(filename));
++    } finally { await unlink(temporary).catch(() => {}); }
+   }
+ 
+   async load(account) {
+@@ -216,8 +359,13 @@ export class AccountLoginCookies {
+     try {
+       const decipher = createDecipheriv("aes-256-gcm", await this.key(), envelope.subarray(0,12));
+       decipher.setAAD(Buffer.from(account)); decipher.setAuthTag(envelope.subarray(12,28));
+-      return JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
++      const parsed = JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
++      if (!Array.isArray(parsed)) throw new Error("cookie jar malformed");
++      return parsed;
+     } catch (error) {
++      // A damaged key is not a damaged jar: never quarantine every jar
++      // for a key problem (wave32).
++      if (error?.code === "cookie_key_invalid") throw error;
+       // A crash-torn jar must not brick the profile forever: quarantine
+       // the bad file and open with an empty jar.
+       console.error(`Cookie jar corrupt, quarantining: ${error?.message || error}`);

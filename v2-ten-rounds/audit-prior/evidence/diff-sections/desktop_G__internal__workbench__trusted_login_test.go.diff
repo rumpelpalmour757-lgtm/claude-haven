@@ -1,0 +1,61 @@
+diff --git a/internal/workbench/trusted_login_test.go b/internal/workbench/trusted_login_test.go
+index d2edf9c..2d7c275 100644
+--- a/internal/workbench/trusted_login_test.go
++++ b/internal/workbench/trusted_login_test.go
+@@ -244,7 +244,7 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
+ 	d := gateway.remote.desktop
+ 	d.active = &desktopTarget{id: d.generation, mode: "local", ctx: life, session: session}
+ 	body, _ := json.Marshal(trustedLoginRequest{Action: "create", ConnectionID: d.generation})
+-	w := request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
++	w := desktopPost(t, gateway, d.generation, "/api/client/trusted-login", string(body))
+ 	if w.Code != http.StatusConflict || workload.account.view().Exists {
+ 		t.Fatalf("fresh profile bypassed registration: %d %s", w.Code, w.Body.String())
+ 	}
+@@ -259,21 +259,21 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
+ 	if err = workload.account.trustedLogin("create", "", filepath.Join(base, "Cage", "trusted-local")); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	read := gatewayRequest(gateway, "/api/account", d.generation)
++	read := desktopGet(t, gateway, d.generation, "/api/account")
+ 	var view accountView
+ 	if read.Code != 200 || json.Unmarshal(read.Body.Bytes(), &view) != nil || !view.Unlocked || !view.TrustedLocal {
+ 		t.Fatalf("local gateway cannot see unlocked account: %s", read.Body.String())
+ 	}
+ 	workload.account.lock()
+ 	body, _ = json.Marshal(trustedLoginRequest{Action: "resume", ConnectionID: d.generation})
+-	w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
++	w = desktopPost(t, gateway, d.generation, "/api/client/trusted-login", string(body))
+ 	if w.Code != http.StatusOK || !workload.account.view().Unlocked {
+ 		t.Fatalf("local resume failed: %d %s", w.Code, w.Body.String())
+ 	}
+ 	// The old launch path cannot deliver recovery credentials. It must not
+ 	// convert the profile, and neither can an automated request.
+ 	body, _ = json.Marshal(trustedLoginRequest{Action: "protect", Password: "first-password", ConnectionID: d.generation})
+-	w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
++	w = desktopPost(t, gateway, d.generation, "/api/client/trusted-login", string(body))
+ 	if w.Code != http.StatusConflict || !workload.account.view().TrustedLocal {
+ 		t.Fatal("legacy trusted-login silently changed the profile")
+ 	}
+@@ -298,11 +298,11 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
+ 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &result) != nil || !result.RecoveryReady || !result.Unlocked || result.TrustedLocal || len(result.RecoveryKey) != 71 || oldCookie == workload.currentSession() {
+ 		t.Fatal("password setup did not return a new recovery key and session", w.Code)
+ 	}
+-	if after := gatewayRequest(gateway, "/api/account", d.generation); after.Code != http.StatusOK || strings.Contains(after.Body.String(), result.RecoveryKey) {
++	if after := desktopGet(t, gateway, d.generation, "/api/account"); after.Code != http.StatusOK || strings.Contains(after.Body.String(), result.RecoveryKey) {
+ 		t.Fatal("session renewal failed or account status disclosed the recovery key", after.Code)
+ 	}
+ 	body, _ = json.Marshal(trustedLoginRequest{Action: "enable", Password: "first-password", ConnectionID: d.generation})
+-	w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
++	w = desktopPost(t, gateway, d.generation, "/api/client/trusted-login", string(body))
+ 	if w.Code != http.StatusOK {
+ 		t.Fatal("could not enable explicit trust after conversion", w.Code)
+ 	}
+@@ -312,7 +312,7 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 	body, _ = json.Marshal(trustedLoginRequest{Action: "resume", ConnectionID: d.generation})
+-	w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
++	w = desktopPost(t, gateway, d.generation, "/api/client/trusted-login", string(body))
+ 	if w.Code != http.StatusOK || !workload.account.viewFor(true).Unlocked || workload.account.viewFor(false).Unlocked {
+ 		t.Fatalf("password account did not resume privately after reload: %d %s", w.Code, w.Body.String())
+ 	}

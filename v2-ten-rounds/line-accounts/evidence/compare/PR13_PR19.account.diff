@@ -1,0 +1,163 @@
+diff --git a/internal/workbench/account.go b/internal/workbench/account.go
+index 79a3c2b..6a53fa0 100644
+--- a/internal/workbench/account.go
++++ b/internal/workbench/account.go
+@@ -104,7 +104,14 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
+ 			err = s.account.changePasswordWithCleanup(input.OldPassword, input.Password, devices)
+ 		}
+ 	case "lock":
+-		err = s.account.lockAccess(false)
++		if err = s.account.lockAccess(false); err != nil {
++			// The account is already locked in this process; only saving
++			// that state failed. Revoke what an unlocked account holds.
++			s.clearBrowserVault(vaultLease)
++			s.cancelPendingAgentNative("账户状态已变更，请重新操作")
++			requestError(w, err)
++			return
++		}
+ 	case "suspend":
+ 		s.account.lock()
+ 	case "device-enroll":
+diff --git a/ui/src/account-lock.mjs b/ui/src/account-lock.mjs
+index d8d6d19..91df890 100644
+--- a/ui/src/account-lock.mjs
++++ b/ui/src/account-lock.mjs
+@@ -5,33 +5,12 @@
+ // stale: a lock, suspend or logout starting, the account becoming locked, the
+ // session ending, or the status showing another account. binding and unlocked
+ // are the last status the provider applied, never what a write reply claims.
+-// covered says a lock, suspend or logout has covered the workspace and no
+-// status has been applied since.
+-export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding: undefined, unlocked: false, covered: false });
++export const newStatusState = () => ({ sequence: 0, locks: 0, epoch: 0, binding: undefined, unlocked: false });
+ 
+ // Lock, suspend and logout hide the workspace and any recovery key page until
+ // the controller answers.
+ export const coversWorkspace = (action) => action === "lock" || action === "suspend" || action === "logout";
+ 
+-// The account as the controller's status shows it once locked: no name,
+-// avatar or migration details (viewFor in internal/workbench), and after a
+-// manual lock or logout the account's own sign-in is required again. A cover,
+-// or a 423 from another request, shows this until a status read decides, so
+-// AccountGate neither keeps the name on the lock screen nor resumes a trusted
+-// login or an automatic device unlock that the controller would refuse.
+-export const lockedView = (view) => view && {
+-  exists: view.exists,
+-  recovery_ready: view.recovery_ready,
+-  trusted_local: view.trusted_local,
+-  trusted_login: view.trusted_login,
+-  device_binding: view.device_binding,
+-  devices: view.devices,
+-  background_running: view.background_running,
+-  username: "",
+-  unlocked: false,
+-  require_authentication: true,
+-};
+-
+ // Starts a status read. The returned check says whether its result may still
+ // be applied: no newer read, write or lock has started or ended since, and no
+ // lock request is in flight.
+@@ -106,16 +85,8 @@ export async function lockAccount({ state, request, cover, reconcile }) {
+   return value;
+ }
+ 
+-// A lock, suspend or logout covers the account menu that asked for it, so
+-// that menu can no longer show how the request ended. These fixed notices
+-// tell the user instead, never the reply's own text: the first three on the
+-// lock screen, the last two in the workspace's status line when the account
+-// is still open. account.jsx shows and translates them.
+-export const lockedNotice = "账户已锁定，但环境未停止。请检查存储和后台任务。";
+-export const logoutFailedNotice = "退出未完成，请核对账户和后台任务状态。";
+-export const lockFailedNotice = "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。";
+-export const lockNotDoneNotice = "锁定没有完成，账户仍未锁定。请重试。";
+-export const logoutNotDoneNotice = "退出没有完成，账户仍未退出。请重试。";
++const lockedNotice = "账户已锁定，但环境未停止。请检查存储和后台任务。";
++const logoutFailedNotice = "退出未完成，请核对账户和后台任务状态。";
+ // Shown, and translated, by account.jsx; they never contain the key.
+ export const staleRecoveryNotice = "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。";
+ export const staleResetNotice = "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。";
+@@ -150,7 +121,6 @@ export function createAccountController({
+   };
+   const apply = (view) => {
+     if (observeStatus(state, view)) invalidate();
+-    state.covered = false;
+     setAccount(view);
+   };
+   // Shows a pending key once a status read begun after its reply finds the
+@@ -194,11 +164,9 @@ export function createAccountController({
+   // Covers the workspace and the key page in the same step.
+   const cover = () => {
+     invalidate();
+-    state.covered = true;
+-    setAccount(lockedView);
++    setAccount((value) => value && { ...value, unlocked: false });
+   };
+-  // Lock, suspend and logout.
+-  const covering = async (action, input) => {
++  const act = async (action, input = {}) => {
+     if (action === "logout") {
+       // Stop can fail after the lock has committed. Drop stale state on
+       // either outcome, then ask the controller for the actual lock state.
+@@ -226,41 +194,19 @@ export function createAccountController({
+       await refresh().catch(() => {});
+       return result;
+     }
+-    // A status read started before or during the lock must not show the
+-    // old workspace again; a read started after it decides.
+-    return lockAccount({
+-      state,
+-      cover,
+-      request: async () => {
+-        const value = await api(`/account/${action}`, input);
+-        setLogoutNotice("");
+-        apply(value);
+-        return value;
+-      },
+-      reconcile: () => refresh(),
+-    });
+-  };
+-  // Runs once a lock, suspend or logout request has failed and its check
+-  // read is done. While the controller's status shows the account open the
+-  // workspace is back, and the account menu shows the notice in its status
+-  // line once it is mounted again; otherwise the lock screen shows it, where
+-  // logout has set its own.
+-  const failed = (action) => {
+-    if (state.unlocked && !state.covered) {
+-      setLogoutNotice("");
+-      setDeviceNotice(action === "logout" ? logoutNotDoneNotice : lockNotDoneNotice);
+-    } else if (action !== "logout") {
+-      setLogoutNotice(lockFailedNotice);
+-    }
+-  };
+-  const act = async (action, input = {}) => {
+     if (coversWorkspace(action)) {
+-      try {
+-        return await covering(action, input);
+-      } catch (error) {
+-        failed(action);
+-        throw error;
+-      }
++      // A status read started before or during the lock must not show the
++      // old workspace again; a read started after it decides.
++      return lockAccount({
++        state,
++        cover,
++        request: async () => {
++          const value = await api(`/account/${action}`, input);
++          apply(value);
++          return value;
++        },
++        reconcile: () => refresh(),
++      });
+     }
+     const operation = beginOperation(state, action);
+     const current = ++state.sequence;
+@@ -299,7 +245,7 @@ export function createAccountController({
+       invalidate();
+     }
+     setDeviceCheck(null);
+-    setAccount(lockedView);
++    setAccount((previous) => (previous ? { ...previous, unlocked: false } : previous));
+     refresh().catch(() => {});
+   };
+   return { state, refresh, act, locked };

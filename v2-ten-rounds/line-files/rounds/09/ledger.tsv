@@ -1,0 +1,2 @@
+轮次｜版本组合｜测试编号｜执行环境｜计划数｜唯一场景数｜实际执行数｜通过数｜失败数｜执行错误数｜跳过原因｜受阻数｜未执行数｜复跑次数｜总墙钟｜单项均值｜问题编号｜证据｜未覆盖｜下一命令
+09｜G_baseline=8c552b1a10fd3d20bd894a5322255b8cd3133def｜STRESS｜Windows Node22.19.0；主随机种子2026121801/02/03；DownloadManager状态机与真实文件I/O压力｜50000场景+5000状态转换+1000重型集成｜51000｜51000｜0｜0｜0｜无｜0｜0｜无｜未逐命令记录｜未逐命令记录｜无新增压力缺陷；继承V2F-001/002/003/004｜line-files/evidence/raw/stress/stress-summary.json｜逐场景业务正确性未作通过断言；101993状态转换、1000重型集成单列；未做真实VM/真实下载目录压力｜node v2-ten-rounds/line-files/replay/v2-files-stress.mjs v2-ten-rounds

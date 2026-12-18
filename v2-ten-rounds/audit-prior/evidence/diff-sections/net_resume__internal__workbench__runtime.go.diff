@@ -1,0 +1,20 @@
+diff --git a/internal/workbench/runtime.go b/internal/workbench/runtime.go
+index b6fa9b3..5d60f6a 100644
+--- a/internal/workbench/runtime.go
++++ b/internal/workbench/runtime.go
+@@ -235,6 +235,7 @@ func (s *Server) attach() error {
+ 	}
+ 	s.restoreProjectShares()
+ 	s.ensureHostTools()
++	s.requestAccountNetworkRestore()
+ 	s.desktopViews.background(s.changeDesktopVisibility)
+ 	s.browserViews.background(s.changeBrowserVisibility)
+ 	return nil
+@@ -272,6 +273,7 @@ func (s *Server) monitorHealthTick(token string, healthFailures *int) {
+ 	}
+ 	*healthFailures = 0
+ 	s.ensureHostTools()
++	s.continueAccountNetworkRestore()
+ }
+ 
+ func (s *Server) monitor(ctx context.Context) {

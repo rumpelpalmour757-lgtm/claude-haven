@@ -1,0 +1,11 @@
+PWD=<home>/r3/base
+GIT_STATUS_BEGIN
+?? r3-report/
+GIT_STATUS_END
+HEAD=b516291f98568bb664dceef5e000d6a6deaa6501
+REMOTE=https://github.com/rumpelpalmour757-lgtm/claude-haven.git
+From https://github.com/rumpelpalmour757-lgtm/claude-haven
+ * [new branch]      claude/r3-noid-identity -> origin/claude/r3-noid-identity
+   dcb6133..4a97141  fix/browser-profiles-audit -> origin/fix/browser-profiles-audit
+ * [new branch]      test/r3-joint-acceptance -> origin/test/r3-joint-acceptance
+FETCH_EXIT=0

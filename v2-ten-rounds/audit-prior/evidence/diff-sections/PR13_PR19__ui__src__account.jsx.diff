@@ -1,0 +1,56 @@
+diff --git a/ui/src/account.jsx b/ui/src/account.jsx
+index 9ece0e2..0dd4b0b 100644
+--- a/ui/src/account.jsx
++++ b/ui/src/account.jsx
+@@ -53,8 +53,6 @@ export function AccountProvider({ children }) {
+   const deviceSupport = deviceCheck?.key === deviceKey ? deviceCheck.value : null;
+   const [deviceNotice, setDeviceNotice] = useState("");
+   const [recovery, setRecovery] = useState(null);
+-  // How the last lock, suspend or logout ended, for the lock screen. A source
+-  // text from account-lock.mjs, translated where it is shown.
+   const [logoutNotice, setLogoutNotice] = useState("");
+   // Which account a key result went stale for, without the key.
+   const [missedRecovery, setMissedRecovery] = useState(null);
+@@ -294,7 +292,7 @@ export function AccountGate({ children }) {
+               ? account.trusted_local ? tr("本机工作区") : tr("输入密码，继续你的工作。")
+               : isRemoteClient() ? tr("正在读取云端账户…") : tr("正在读取本机账户…")}
+         </p>
+-        {logoutNotice && <p className="account-error" role="alert">{tr(logoutNotice)}</p>}
++        {logoutNotice && <p className="account-error" role="alert">{logoutNotice}</p>}
+         {missedRecovery && <p className="account-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</p>}
+         {account?.background_running && (
+           <div className="account-background">
+@@ -548,9 +546,6 @@ function AccountRecoveryRow({ disabled, onDirty }) {
+ export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
+   const tr = useTranslation();
+   const { account, act, deviceNotice, setDeviceNotice } = useAccount();
+-  // Also how a lock or logout ended when the account stayed open: the menu
+-  // that asked for it was covered, and this one is mounted afresh. The
+-  // status line translates catalog texts (localizeBackendMessage).
+   useEffect(() => {
+     if (deviceNotice) { onStatus(deviceNotice); setDeviceNotice(""); }
+   }, [deviceNotice]);
+@@ -586,10 +581,11 @@ export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
+       }))
+     )
+       return;
+-    // Lock and logout cover this menu before the controller answers, so it
+-    // cannot show a failure: the provider shows a notice on the lock screen,
+-    // or through deviceNotice when the account stays open.
+-    await act(action).catch(() => {});
++    try {
++      await act(action);
++    } catch (e) {
++      onStatus(e.message);
++    }
+   };
+   return (
+     <div className="account-menu-root" ref={root}>
+@@ -944,6 +940,7 @@ function AccountDeviceSettings({ onOpenPassword, passwordDisabled, recoveryDisab
+       <div className="settings-row">
+         <div className="settings-row-copy">
+           <strong>{tr("账户密码")}</strong>
++          {account.trusted_local && <small>{tr("本机工作区还没有恢复密钥。换电脑、重装系统或重置系统账户后将无法打开，建议设置密码并保存恢复密钥。")}</small>}
+         </div>
+         <div className="settings-row-control">
+           <button type="button" className="quiet-button" disabled={passwordDisabled} onClick={onOpenPassword}>

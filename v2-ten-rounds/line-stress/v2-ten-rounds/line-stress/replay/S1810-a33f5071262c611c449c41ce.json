@@ -1,0 +1,120 @@
+{
+  "case": {
+    "seed": 2028121820,
+    "index": 121820,
+    "shape": "random",
+    "fault_point": "stale-arrival",
+    "event_order": "interleave",
+    "initial_state": "committed",
+    "input": {
+      "value": -45631839,
+      "text": "s00121820",
+      "payload": [
+        198,
+        14
+      ],
+      "boundary": false
+    },
+    "job_count": 4,
+    "queue_limit": 1,
+    "batch_size": 5,
+    "tick_count": 27,
+    "tick_delta_us": 625,
+    "clock_kind": "monotonic-ns-controlled-pause",
+    "dependencies": {
+      "python": "3.12.10",
+      "platform": "win32",
+      "seed_prefix": 2026121810
+    },
+    "id": "S1810-55c8f437f39069fa04f4eb43",
+    "dedup_hash": "55c8f437f39069fa04f4eb43"
+  },
+  "result": {
+    "outcomes": {
+      "completed": 2,
+      "recovered": 1
+    },
+    "failures": [],
+    "peak_queue": 1,
+    "completed": 2,
+    "temp_files": 0,
+    "elapsed_ms": 0.0,
+    "event_count": 12,
+    "final_state": "idle"
+  },
+  "events": [
+    {
+      "e": 1,
+      "a": "precondition",
+      "t": 0,
+      "state": "committed"
+    },
+    {
+      "e": 2,
+      "a": "state:idle",
+      "t": 0,
+      "from": "committed"
+    },
+    {
+      "e": 3,
+      "a": "submit",
+      "t": 0,
+      "n": "S1810-55c8f437f39069fa04f4eb43-j0"
+    },
+    {
+      "e": 4,
+      "a": "state:queued",
+      "t": 0,
+      "n": "S1810-55c8f437f39069fa04f4eb43-j0",
+      "from": "idle"
+    },
+    {
+      "e": 5,
+      "a": "late-write",
+      "t": 0,
+      "n": "late-write"
+    },
+    {
+      "e": 6,
+      "a": "state:running",
+      "t": 0,
+      "from": "queued"
+    },
+    {
+      "e": 7,
+      "a": "late-write",
+      "t": 0,
+      "n": "late-write"
+    },
+    {
+      "e": 8,
+      "n": "S1810-55c8f437f39069fa04f4eb43-j0",
+      "a": "commit",
+      "t": 0
+    },
+    {
+      "e": 9,
+      "a": "completed",
+      "t": 0,
+      "n": "S1810-55c8f437f39069fa04f4eb43-j0"
+    },
+    {
+      "e": 10,
+      "n": "late-write",
+      "a": "commit",
+      "t": 0
+    },
+    {
+      "e": 11,
+      "a": "completed",
+      "t": 0,
+      "n": "late-write"
+    },
+    {
+      "e": 12,
+      "a": "state:idle",
+      "t": 0,
+      "from": "running"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+commit=8c552b1a10fd3d20bd894a5322255b8cd3133def object_check_exit=0
+8c552b1a10fd3d20bd894a5322255b8cd3133def
+2026-12-16 14:09:30 +0800
+L
+Point desktop updates and origin tests at the renamed claude-haven repository

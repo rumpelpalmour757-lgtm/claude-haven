@@ -1,0 +1,24 @@
+diff --git a/internal/cage/browser-opening-gate.test.mjs b/internal/cage/browser-opening-gate.test.mjs
+new file mode 100644
+index 0000000..04d93b3
+--- /dev/null
++++ b/internal/cage/browser-opening-gate.test.mjs
+@@ -0,0 +1,18 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { OpeningGate } from "./browser-opening-gate.mjs";
++
++test("wave29: tabs created during opening drain once when gate closes", () => {
++  const gate = new OpeningGate();
++  gate.begin();
++  gate.defer("dup");
++  gate.defer("dup");
++  gate.defer("gone");
++  gate.forget("gone");
++  assert.equal(gate.active, true);
++  gate.begin();
++  assert.deepEqual(gate.end(), []);
++  assert.deepEqual(gate.end(), ["dup"]);
++  assert.equal(gate.active, false);
++  assert.deepEqual(gate.end(), []);
++});

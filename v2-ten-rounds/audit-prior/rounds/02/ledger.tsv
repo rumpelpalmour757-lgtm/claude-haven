@@ -1,0 +1,2 @@
+轮次｜版本组合｜测试编号｜执行环境｜计划数｜唯一场景数｜实际执行数｜通过数｜失败数｜执行错误数｜跳过原因｜受阻数｜未执行数｜复跑次数｜总墙钟｜单项均值｜问题编号｜证据｜未覆盖｜下一命令
+02｜W25协议核心源码（与W32同哈希）｜R2-CALLCHAIN-DRAFT-ONLY｜源码逐行静态审计；未执行Go/Node｜10阶段｜10阶段｜10阶段｜10阶段｜0｜0｜非执行轮；不记录产品PASS/FAIL｜3｜真实协议核心执行；--lifecycle；交错重启503｜0｜阅读+草稿<5min｜无逐项计时｜AUDIT-V2-01｜call-order-network.md；cases/sources/W25/internal/managedproxy/protocol_core_test.go；cases/sources/W25/scripts/test-proxy-core.mjs；evidence/protocol-source-hashes.txt｜账户网络状态机；mihomo真实核心；Node24；物理网卡；503重放脚本｜lead确认调用链后生成V2 round2正式输入与断言

@@ -1,0 +1,20 @@
+diff --git a/ui/src/browser-profiles.jsx b/ui/src/browser-profiles.jsx
+index e4f40cd..ff9237f 100644
+--- a/ui/src/browser-profiles.jsx
++++ b/ui/src/browser-profiles.jsx
+@@ -98,6 +98,7 @@ function createDraft(profile, audioModels) {
+       tagsText: (profile.tags || []).join(", "),
+       notes: profile.notes || "",
+       proxy_node_id: profile.proxy_node_id || "",
++      exit_policy: profile.exit_policy || undefined,
+       auto_timezone: profile.auto_timezone !== false,
+       auto_language: profile.auto_language !== false,
+       timezone: profile.timezone || "America/New_York",
+@@ -236,6 +237,7 @@ function ProfileEditorModal({
+         tags,
+         notes: draft.notes.trim(),
+         proxy_node_id: draft.proxy_node_id,
++        ...(draft.exit_policy ? { exit_policy: draft.exit_policy } : {}),
+         auto_timezone: draft.auto_timezone,
+         auto_language: draft.auto_language,
+         timezone: draft.auto_timezone ? "" : draft.timezone.trim(),

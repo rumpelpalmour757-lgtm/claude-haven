@@ -1,0 +1,14 @@
+condition	runs	passed	failed	result	evidence
+baseline-serial-all	1 timeline-versions per W24/W25/W26/W32	4	0	18/18 delay subcases passed per version; 36 target requests per version	rounds/03/runs/timeline-versions/*
+cold-vs-ready	1 timeline run per version, 9 cold + 9 ready subcases	4	0	All cold and ready subcases passed; per-case delays in rounds/03/subcase-timeline.tsv	rounds/03/subcase-timeline.tsv
+single-vs-whole	1 single-case + 1 whole-group W25	2	0	Single case 1/1; whole group 18/18	rounds/03/runs/cond-single/*; rounds/03/runs/timeline-versions/w25-*
+serial-vs-controlled-parallel	1 corrected parallel failure + 18 corrected parallel repetitions	18	1	One W25 `vless-ws-tls_ready` api.http-503 in 19 corrected 2-round parallel runs; serial matched run passed	rounds/03/runs/cond-parallel2/*; rounds/03/runs/par-rep*; rounds/03/runs/par-attr*
+controlled-parallel-high-concurrency	2 W25 runs: 8 rounds and 20 rounds parallel	2	0	72/72 and 180/180 subcases passed	rounds/03/runs/par-rounds8/*; rounds/03/runs/par-rounds20/*
+resource-fd-1024	1 W25 serial whole-group	1	0	18/18 passed	rounds/03/runs/cond-fd1024/*
+resource-fd-512	1 W25 serial whole-group	1	0	18/18 passed	rounds/03/runs/cond-fd512/*
+resource-cpu-2	1 W25 serial whole-group	1	0	18/18 passed	rounds/03/runs/cond-cpu2/*
+resource-cpu-1	1 W25 serial whole-group	1	0	18/18 passed	rounds/03/runs/cond-cpu1/*
+preorder-1	serial-all -> single -> parallel-all	3	0	19/19, 2/2, 19/19 passed	rounds/03/runs/preorder1-*
+preorder-2	single -> serial-all -> parallel-all	3	0	2/2, 19/19, 19/19 passed	rounds/03/runs/preorder2-*
+preorder-3	parallel-all -> single -> serial-all	3	0	19/19, 2/2, 19/19 passed	rounds/03/runs/preorder3-*
+seeds	not applicable	0	0	No random input or seed-controlled scheduling in this test; only deterministic port allocation and kernel scheduling vary	cases/protocol_core_timeline_test.go

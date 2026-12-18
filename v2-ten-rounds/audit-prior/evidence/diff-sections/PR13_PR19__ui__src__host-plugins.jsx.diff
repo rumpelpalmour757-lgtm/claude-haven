@@ -1,0 +1,13 @@
+diff --git a/ui/src/host-plugins.jsx b/ui/src/host-plugins.jsx
+index 6cbdbe0..4e87c51 100644
+--- a/ui/src/host-plugins.jsx
++++ b/ui/src/host-plugins.jsx
+@@ -1149,7 +1149,7 @@ function SettingsPage({ model, status, onConfirm }) {
+       </section>
+       <ul className="plugin-facts">
+         <li><ShieldCheck size={18} /><div><strong>{tr("授权与权限")}</strong><p>{remote ? tr("需要确认时会在你本机弹出原生确认框并标明远程主机名称，可选择允许一次或始终允许。") : tr("可在插件详情中查看和撤回授权。")}</p></div></li>
+-        <li><TriangleAlert size={18} /><div><strong>{tr("不受环境隔离保护")}</strong><p>{tr("插件以你的系统账户权限运行。只安装你信任的插件。")}</p></div></li>
++        <li><TriangleAlert size={18} /><div><strong>{tr("不受环境隔离保护")}</strong><p>{tr("插件以你的系统账户权限运行，联网时走所在电脑的网络，不经过账号的专属出口。只安装你信任的插件。")}</p></div></li>
+         <li><CircleAlert size={18} /><div><strong>{tr("试验功能")}</strong><p>{tr("此功能仍在试验阶段，默认关闭。")}</p></div></li>
+       </ul>
+       {remote && syncStatus && syncStatus.state !== "unsupported" && (

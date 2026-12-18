@@ -1,0 +1,17 @@
+timestamp=2026-12-17T19:48:44Z
+worktree=<home>/r3/v2-combo-work/g22
+head=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+package=./internal/workbench regex=
+stub=75e7a6d8163e791cac4c0020259f5b567aa52bd526c0283582f03e6579b37edf path=internal/workbench/web/index.html
+--- go vet/build package ---
+build_exit=0
+--- go test ---
+--- FAIL: TestAgentParityAccountProfilePasswordAndLock (0.20s)
+    agent_parity_test.go:105: profile success preceded persistence
+--- FAIL: TestAgentLockedAccountKeepsJobAndStatusReadable (0.04s)
+    agent_test.go:148: diagnostics.status while locked: Unlock Cage before configuring the environment. Cage 已锁定，请先登录
+--- FAIL: TestTaskPanicRecordsFailureBeforeProcessExit (60.08s)
+    diagnostics_test.go:149: panic evidence missing or not redacted
+FAIL
+FAIL	github.com/Lee-xeo/Claude-Cage/internal/workbench	409.352s
+FAIL

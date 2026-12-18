@@ -1,0 +1,5 @@
+commit=5ca05597f249dc524af96d3cc362ce5ece32513a object_check_exit=0
+5ca05597f249dc524af96d3cc362ce5ece32513a
+2026-12-17 12:05:33 +0000
+Claude
+fix: name the deletion only without the owner card, keep it in the Desktop watcher's notice, and say how a held owner is checked again

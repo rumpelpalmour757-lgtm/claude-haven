@@ -1,0 +1,23 @@
+diff --git a/desktop/linux/native-input.h b/desktop/linux/native-input.h
+index 2b2dfdf..d181328 100644
+--- a/desktop/linux/native-input.h
++++ b/desktop/linux/native-input.h
+@@ -110,9 +110,16 @@ static void input_initialize(WebKitWebView *web) {
+     g_signal_connect(web, "focus-out-event", G_CALLBACK(input_focus_out), NULL);
+ }
+ 
++static const char *input_string_member(JsonObject *request, const char *name) {
++    JsonNode *node = json_object_get_member(request, name);
++    if (!node || !JSON_NODE_HOLDS_VALUE(node) || json_node_get_value_type(node) != G_TYPE_STRING) return "";
++    const char *value = json_node_get_string(node);
++    return value ? value : "";
++}
++
+ static gboolean input_handle(JsonObject *request) {
+-    const char *operation = json_object_has_member(request, "operation") ? json_object_get_string_member(request, "operation") : "";
+-    const char *owner = json_object_has_member(request, "owner") ? json_object_get_string_member(request, "owner") : "";
++    const char *operation = input_string_member(request, "operation");
++    const char *owner = input_string_member(request, "owner");
+     if (!g_uuid_string_is_valid(owner)) return FALSE;
+     if (!strcmp(operation, "activate")) {
+         if (g_strcmp0(owner, native_input.owner)) { input_cancel(); g_free(native_input.owner); native_input.owner = g_strdup(owner); }

@@ -1,0 +1,18 @@
+=== RUN   TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:34: timeline_ms=231 server_config_ready listeners=9
+    protocol_core_timeline_test.go:34: timeline_ms=242 server_core_started
+    protocol_core_timeline_test.go:34: timeline_ms=406 server_listeners_ready
+    protocol_core_timeline_test.go:34: timeline_ms=412 client_core_started
+    protocol_core_timeline_test.go:34: timeline_ms=454 group_query_ready group=CAGE
+=== RUN   TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_cold
+=== NAME  TestCoreCarriesEveryProtocolTimeline
+    protocol_core_timeline_test.go:34: timeline_ms=455 delay_request case=vless-reality-vision round=cold node=6ba63cad1fe93f634966e4c6
+    protocol_core_timeline_test.go:45: timeline_ms=464 target_request #1 method=HEAD uri=/
+    protocol_core_timeline_test.go:45: timeline_ms=466 target_request #2 method=HEAD uri=/
+    protocol_core_timeline_test.go:34: timeline_ms=467 delay_result case=vless-reality-vision round=cold status=pass delay=1 err=<nil> target_before=0 target_after=2
+    protocol_core_timeline_test.go:34: timeline_ms=468 suite_end hits=2
+    protocol_core_timeline_test.go:34: timeline_ms=476 cleanup borrowed_tls_close
+    protocol_core_timeline_test.go:34: timeline_ms=476 cleanup target_close hits=2 last_target_ms=466
+--- PASS: TestCoreCarriesEveryProtocolTimeline (0.48s)
+    --- PASS: TestCoreCarriesEveryProtocolTimeline/vless-reality-vision_cold (0.01s)
+PASS

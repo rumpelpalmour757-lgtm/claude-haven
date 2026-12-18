@@ -1,0 +1,7 @@
+NAME=desktop
+COMMIT=d3e6f7f5f0eb4d7831a836f415ed587068993f33
+HEAD=d3e6f7f5f0eb4d7831a836f415ed587068993f33
+GO=go version go1.26.10 linux/amd64
+STATUS_BEFORE=?? internal/workbench/v2_account_line_test.go 
+COMMAND=go test ./internal/workbench -count=1 -run ^(TestV2AcctMissingUnknownForeignCardGuardAndRestore|TestV2AcctMarkerOrderIsolationAcrossAB)$ -v
+?? internal/workbench/v2_account_line_test.go 

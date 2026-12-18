@@ -1,0 +1,17 @@
+diff --git a/internal/cage/claude-account.py b/internal/cage/claude-account.py
+index ad778eb..f26d017 100644
+--- a/internal/cage/claude-account.py
++++ b/internal/cage/claude-account.py
+@@ -2807,8 +2807,10 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
+                 shutil.rmtree(opener_dir, ignore_errors=True)
+             if os.name != "nt":
+                 finish = [scoped or OPEN, *owner_args, "--login-id", account_id, "--finish-login"]
+-                subprocess.run(finish, env=os.environ, timeout=8, check=False,
+-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++                done = subprocess.run(finish, env=os.environ, timeout=8, check=False,
++                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
++                if done.returncode != 0:
++                    print("警告：登录 Cookie 保存可能失败，登录状态可能未保留", file=sys.stderr)
+     if mode in ("run", "native"):
+         if os.name != "nt" and (owner_args or scoped or sys.platform == "darwin"):
+             env["BROWSER"] = _runtime["launcher"](scoped or OPEN, executable=True, arguments=owner_args, login_config=config_directory(base))

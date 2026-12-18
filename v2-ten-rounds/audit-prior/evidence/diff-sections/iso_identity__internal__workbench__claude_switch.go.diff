@@ -1,0 +1,14 @@
+diff --git a/internal/workbench/claude_switch.go b/internal/workbench/claude_switch.go
+index e34d82e..6639b98 100644
+--- a/internal/workbench/claude_switch.go
++++ b/internal/workbench/claude_switch.go
+@@ -463,6 +463,9 @@ func (s *Server) monitorClaudeAccount(terminal *terminalSession) {
+ func (s *Server) maybeSwitchClaudeAccount(ctx context.Context, id string, lastUsageCheck *time.Time, observation *codeLoginObservation) {
+ 	if observation != nil {
+ 		observation.current = codeLoginHint{}
++		// Taken before the view reads the login hint: accepting that hint
++		// is ordered from when it was read, not from when it was handled.
++		observation.hintSeq = s.claudeAccounts.beginIdentityRead()
+ 	}
+ 	view, err := s.readTerminalConversation(ctx, id, observation)
+ 	if err == nil && observation != nil && s.observeCodeLogin(ctx, view, observation) {

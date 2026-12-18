@@ -1,0 +1,52 @@
+diff --git a/desktop/windows/UpdateInstaller.cs b/desktop/windows/UpdateInstaller.cs
+index 4015148..51e8185 100644
+--- a/desktop/windows/UpdateInstaller.cs
++++ b/desktop/windows/UpdateInstaller.cs
+@@ -334,7 +334,9 @@ internal static class UpdateInstaller
+ 
+     private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+     {
+-        var directory = receipt + ".helper-" + Guid.NewGuid().ToString("N");
++        Directory.CreateDirectory(AppUpdater.Root);
++        UpdatePolicy.PlainPath(AppUpdater.Root);
++        var directory = Path.Combine(AppUpdater.Root, "helper-" + Guid.NewGuid().ToString("N"));
+         Directory.CreateDirectory(directory);
+         var script = Path.Combine(directory, "installation-files.ps1");
+         try
+@@ -377,6 +379,7 @@ internal static class UpdateInstaller
+             throw new InvalidDataException("更新备份目录位于程序目录内，无法安全备份。请使用完整安装包手动更新。");
+         UpdatePolicy.PlainPath(source); UpdatePolicy.PlainPath(target); Directory.CreateDirectory(target);
+         HashSet<string>? owned = null;
++        HashSet<string>? ownedDirs = null;
+         var manifest = Path.Combine(source, "NativeCage.install-files.json");
+         if (File.Exists(manifest) && (File.GetAttributes(manifest) & FileAttributes.ReparsePoint) == 0)
+         {
+@@ -386,6 +389,7 @@ internal static class UpdateInstaller
+                 if (document.RootElement.GetProperty("version").GetInt32() == 1)
+                 {
+                     var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
++                    var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                     foreach (var entry in document.RootElement.GetProperty("files").EnumerateArray())
+                     {
+                         var path = entry.GetProperty("path").GetString();
+@@ -394,8 +398,10 @@ internal static class UpdateInstaller
+                             path.Split('/').Any(part => part is "." or "..") || digest?.Length != 64 || !digest.All(char.IsAsciiHexDigit))
+                             throw new JsonException("Invalid installation file record");
+                         paths.Add(path);
++                        for (var slash = path.IndexOf('/'); slash > 0; slash = path.IndexOf('/', slash + 1))
++                            dirs.Add(path[..slash]);
+                     }
+-                    if (paths.Count > 0) { paths.Add("NativeCage.install-files.json"); owned = paths; }
++                    if (paths.Count > 0) { paths.Add("NativeCage.install-files.json"); owned = paths; ownedDirs = dirs; }
+                 }
+             }
+             catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
+@@ -412,7 +418,7 @@ internal static class UpdateInstaller
+             if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
+             var relative = Path.GetRelativePath(source, entry);
+             var key = relative.Replace(Path.DirectorySeparatorChar, '/');
+-            if (owned != null && !owned.Contains(key) && !owned.Any(path => path.StartsWith(key + "/", StringComparison.OrdinalIgnoreCase))) continue;
++            if (owned != null && !owned.Contains(key) && !(ownedDirs?.Contains(key) ?? false)) continue;
+             var destination = Path.Combine(target, relative);
+             if ((attributes & FileAttributes.Directory) != 0) { Directory.CreateDirectory(destination); pending.Enqueue(entry); }
+             else

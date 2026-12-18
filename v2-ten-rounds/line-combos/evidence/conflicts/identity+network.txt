@@ -1,0 +1,168 @@
+pair=identity+network
+order=identity,network
+base=b516291f98568bb664dceef5e000d6a6deaa6501
+a=5ca05597f249dc524af96d3cc362ce5ece32513a
+b=7bbe10bc571fef2539b32fc22a303a8ae3adae64
+--- merge-tree --write-tree --merge-base ---
+74db532f7a691e32875d48bc87c780f2f3b9abff
+100644 6d5249b59e9a8fded08476db603b682e5dd91796 1	README.md
+100644 80909d9041f34aa0efa66e4f6f02b4fcb7d0a78f 2	README.md
+100644 0c7fce447f294e61ad3122f5a0c8c636586c38ff 3	README.md
+100644 389e761b56fcd1420f04d5bca19a1c9cd734ab3c 1	desktop/windows/UpdateRecovery.cs
+100644 41f983a6e595f879dd2d3ffa0edeec7cfe58de65 2	desktop/windows/UpdateRecovery.cs
+100644 ad611fe1bbc1308d888fbe238188c29f15b9a18f 3	desktop/windows/UpdateRecovery.cs
+100644 3ae488426df789f05298f9791b16ed7e19575d7e 2	internal/appupdate/catalog/nativecage_test.go
+100644 cef94a968aab54a7b39c306a9efe5837aa758912 3	internal/appupdate/catalog/nativecage_test.go
+100644 4270ee61cc406e8e07a026fe0cdeb4207023ff4b 1	internal/cage/browser-agent.mjs
+100644 f62d0c644aa94a1e5f089ef5248026a5b42f2067 2	internal/cage/browser-agent.mjs
+100644 ef7109653281d2d55ab3a9311d4efbc9a0af2faf 3	internal/cage/browser-agent.mjs
+100644 510955a20dc0020e95eed56208b069e0ead32ccb 1	internal/cage/desktop-files.test.py
+100644 73900c51c5ae6b694853b64b0d4342f2518ee61b 2	internal/cage/desktop-files.test.py
+100644 f4bd132072b3389e9453e93789506520112e319d 3	internal/cage/desktop-files.test.py
+100644 262a3a12cd5ba44b99934462a6844f183e777e55 2	internal/cage/guest-opener.test.mjs
+100644 a9706367d4501c0e62cfa29ad23d9ba173e422bf 3	internal/cage/guest-opener.test.mjs
+100644 d9ac462e102fc01f4c7cf563a821c3071b16d8c8 2	internal/cage/guest_privilege_test.go
+100644 cb5578aebb047f8eec1ccbf2c03d446e44fb3aa7 3	internal/cage/guest_privilege_test.go
+100644 6ba27caaa195a5be9cca41f07d0262d96c097ce5 1	internal/workbench/account_device.go
+100644 1ae0c7960ea23b50bab5f1c89007637b29479d55 2	internal/workbench/account_device.go
+100644 286a723508b491644217ef23fe6f4065020687fd 3	internal/workbench/account_device.go
+100644 951641214da7598c7995a1ccd28eb40f75c1ec81 2	internal/workbench/account_environment.go
+100644 e4e7c077483dbba12319de6a045d3c0564bb713e 3	internal/workbench/account_environment.go
+100644 7ca83c9bee4e4d7fad164eb792d04e6dbe5dfa2b 1	internal/workbench/account_test.go
+100644 8b72edba6699b3f8c52b3be9faba83acb67c7ec6 2	internal/workbench/account_test.go
+100644 08c093a1e204eae5fcfa2de819986d83bc504d1f 3	internal/workbench/account_test.go
+100644 9108bf16a6e7c9ecf967dc5fa7181011f27c7b80 1	internal/workbench/code_terminal_login.go
+100644 c393ac55044043ee1754721e2c63c64799e3531d 2	internal/workbench/code_terminal_login.go
+100644 390f097a34f13ac27950fae6b774d926bc9d08bc 3	internal/workbench/code_terminal_login.go
+100644 afd5b4db61aa8d9c9b72198615205d7ab53066ba 1	internal/workbench/code_terminal_login_test.go
+100644 07061a23989cab3767d8097bc03ee460781ab98e 2	internal/workbench/code_terminal_login_test.go
+100644 3ddac0513963e7b028c7bc2c8e69e8488b46bbd7 3	internal/workbench/code_terminal_login_test.go
+100644 1ad7165581dd0ecff92b4e3c9323105f8f13c593 1	internal/workbench/desktop_registry.go
+100644 9844d239dffa62096c12dd31a32e770e138e569e 2	internal/workbench/desktop_registry.go
+100644 e85cd220396797183fa4fd09f3d3f2571d6f41b6 3	internal/workbench/desktop_registry.go
+100644 71f56fc3ee88ad8ed6fc9cf5eb3b217f7f81490f 1	internal/workbench/trusted_login.go
+100644 fe28943458ea40c1bf3567b11fee6c6f0e4afa48 2	internal/workbench/trusted_login.go
+100644 bddbb8144c95bc8a1da5f5cb3eb12b9afff5502a 3	internal/workbench/trusted_login.go
+100644 913ae3f867d5d647a79cab6adb054435d18c6bb8 1	ui/src/account.jsx
+100644 147b30d9caf2abe7669f05a087843a368ca52b4f 2	ui/src/account.jsx
+100644 0dd4b0bbb9fcf496913c0a8eb5eacb73551bec94 3	ui/src/account.jsx
+
+Auto-merging README.md
+CONFLICT (content): Merge conflict in README.md
+Auto-merging desktop/windows.tests/Program.cs
+Auto-merging desktop/windows/UpdateInstaller.cs
+Auto-merging desktop/windows/UpdateRecovery.cs
+CONFLICT (content): Merge conflict in desktop/windows/UpdateRecovery.cs
+Auto-merging internal/appupdate/catalog/nativecage_test.go
+CONFLICT (add/add): Merge conflict in internal/appupdate/catalog/nativecage_test.go
+Auto-merging internal/cage/browser-agent.mjs
+CONFLICT (content): Merge conflict in internal/cage/browser-agent.mjs
+Auto-merging internal/cage/browser-login.mjs
+Auto-merging internal/cage/browser-login.test.mjs
+Auto-merging internal/cage/claude-account.test.py
+Auto-merging internal/cage/desktop-files.py
+Auto-merging internal/cage/desktop-files.test.py
+CONFLICT (content): Merge conflict in internal/cage/desktop-files.test.py
+Auto-merging internal/cage/guest-open.sh
+Auto-merging internal/cage/guest-opener.test.mjs
+CONFLICT (add/add): Merge conflict in internal/cage/guest-opener.test.mjs
+Auto-merging internal/cage/guest_privilege_test.go
+CONFLICT (add/add): Merge conflict in internal/cage/guest_privilege_test.go
+Auto-merging internal/workbench/account.go
+Auto-merging internal/workbench/account_browser.go
+Auto-merging internal/workbench/account_device.go
+CONFLICT (content): Merge conflict in internal/workbench/account_device.go
+Auto-merging internal/workbench/account_environment.go
+CONFLICT (add/add): Merge conflict in internal/workbench/account_environment.go
+Auto-merging internal/workbench/account_relay_test.py
+Auto-merging internal/workbench/account_test.go
+CONFLICT (content): Merge conflict in internal/workbench/account_test.go
+Auto-merging internal/workbench/agent_parity_test.go
+Auto-merging internal/workbench/agent_test.go
+Auto-merging internal/workbench/claude_account_identity.go
+Auto-merging internal/workbench/claude_accounts.go
+Auto-merging internal/workbench/claude_accounts_discovery.go
+Auto-merging internal/workbench/claude_accounts_http.go
+Auto-merging internal/workbench/claude_switch.go
+merge_tree_exit=unknown
+--- reverse-order merge-tree ---
+e1f3fcc0666f7195a9f2e81e57e85ca358dc05c0
+100644 6d5249b59e9a8fded08476db603b682e5dd91796 1	README.md
+100644 0c7fce447f294e61ad3122f5a0c8c636586c38ff 2	README.md
+100644 80909d9041f34aa0efa66e4f6f02b4fcb7d0a78f 3	README.md
+100644 389e761b56fcd1420f04d5bca19a1c9cd734ab3c 1	desktop/windows/UpdateRecovery.cs
+100644 ad611fe1bbc1308d888fbe238188c29f15b9a18f 2	desktop/windows/UpdateRecovery.cs
+100644 41f983a6e595f879dd2d3ffa0edeec7cfe58de65 3	desktop/windows/UpdateRecovery.cs
+100644 cef94a968aab54a7b39c306a9efe5837aa758912 2	internal/appupdate/catalog/nativecage_test.go
+100644 3ae488426df789f05298f9791b16ed7e19575d7e 3	internal/appupdate/catalog/nativecage_test.go
+100644 4270ee61cc406e8e07a026fe0cdeb4207023ff4b 1	internal/cage/browser-agent.mjs
+100644 ef7109653281d2d55ab3a9311d4efbc9a0af2faf 2	internal/cage/browser-agent.mjs
+100644 f62d0c644aa94a1e5f089ef5248026a5b42f2067 3	internal/cage/browser-agent.mjs
+100644 510955a20dc0020e95eed56208b069e0ead32ccb 1	internal/cage/desktop-files.test.py
+100644 f4bd132072b3389e9453e93789506520112e319d 2	internal/cage/desktop-files.test.py
+100644 73900c51c5ae6b694853b64b0d4342f2518ee61b 3	internal/cage/desktop-files.test.py
+100644 a9706367d4501c0e62cfa29ad23d9ba173e422bf 2	internal/cage/guest-opener.test.mjs
+100644 262a3a12cd5ba44b99934462a6844f183e777e55 3	internal/cage/guest-opener.test.mjs
+100644 cb5578aebb047f8eec1ccbf2c03d446e44fb3aa7 2	internal/cage/guest_privilege_test.go
+100644 d9ac462e102fc01f4c7cf563a821c3071b16d8c8 3	internal/cage/guest_privilege_test.go
+100644 6ba27caaa195a5be9cca41f07d0262d96c097ce5 1	internal/workbench/account_device.go
+100644 286a723508b491644217ef23fe6f4065020687fd 2	internal/workbench/account_device.go
+100644 1ae0c7960ea23b50bab5f1c89007637b29479d55 3	internal/workbench/account_device.go
+100644 e4e7c077483dbba12319de6a045d3c0564bb713e 2	internal/workbench/account_environment.go
+100644 951641214da7598c7995a1ccd28eb40f75c1ec81 3	internal/workbench/account_environment.go
+100644 7ca83c9bee4e4d7fad164eb792d04e6dbe5dfa2b 1	internal/workbench/account_test.go
+100644 08c093a1e204eae5fcfa2de819986d83bc504d1f 2	internal/workbench/account_test.go
+100644 8b72edba6699b3f8c52b3be9faba83acb67c7ec6 3	internal/workbench/account_test.go
+100644 9108bf16a6e7c9ecf967dc5fa7181011f27c7b80 1	internal/workbench/code_terminal_login.go
+100644 390f097a34f13ac27950fae6b774d926bc9d08bc 2	internal/workbench/code_terminal_login.go
+100644 c393ac55044043ee1754721e2c63c64799e3531d 3	internal/workbench/code_terminal_login.go
+100644 afd5b4db61aa8d9c9b72198615205d7ab53066ba 1	internal/workbench/code_terminal_login_test.go
+100644 3ddac0513963e7b028c7bc2c8e69e8488b46bbd7 2	internal/workbench/code_terminal_login_test.go
+100644 07061a23989cab3767d8097bc03ee460781ab98e 3	internal/workbench/code_terminal_login_test.go
+100644 1ad7165581dd0ecff92b4e3c9323105f8f13c593 1	internal/workbench/desktop_registry.go
+100644 e85cd220396797183fa4fd09f3d3f2571d6f41b6 2	internal/workbench/desktop_registry.go
+100644 9844d239dffa62096c12dd31a32e770e138e569e 3	internal/workbench/desktop_registry.go
+100644 71f56fc3ee88ad8ed6fc9cf5eb3b217f7f81490f 1	internal/workbench/trusted_login.go
+100644 bddbb8144c95bc8a1da5f5cb3eb12b9afff5502a 2	internal/workbench/trusted_login.go
+100644 fe28943458ea40c1bf3567b11fee6c6f0e4afa48 3	internal/workbench/trusted_login.go
+100644 913ae3f867d5d647a79cab6adb054435d18c6bb8 1	ui/src/account.jsx
+100644 0dd4b0bbb9fcf496913c0a8eb5eacb73551bec94 2	ui/src/account.jsx
+100644 147b30d9caf2abe7669f05a087843a368ca52b4f 3	ui/src/account.jsx
+
+Auto-merging README.md
+CONFLICT (content): Merge conflict in README.md
+Auto-merging desktop/windows.tests/Program.cs
+Auto-merging desktop/windows/UpdateInstaller.cs
+Auto-merging desktop/windows/UpdateRecovery.cs
+CONFLICT (content): Merge conflict in desktop/windows/UpdateRecovery.cs
+Auto-merging internal/appupdate/catalog/nativecage_test.go
+CONFLICT (add/add): Merge conflict in internal/appupdate/catalog/nativecage_test.go
+Auto-merging internal/cage/browser-agent.mjs
+CONFLICT (content): Merge conflict in internal/cage/browser-agent.mjs
+Auto-merging internal/cage/browser-login.mjs
+Auto-merging internal/cage/browser-login.test.mjs
+Auto-merging internal/cage/claude-account.test.py
+Auto-merging internal/cage/desktop-files.py
+Auto-merging internal/cage/desktop-files.test.py
+CONFLICT (content): Merge conflict in internal/cage/desktop-files.test.py
+Auto-merging internal/cage/guest-open.sh
+Auto-merging internal/cage/guest-opener.test.mjs
+CONFLICT (add/add): Merge conflict in internal/cage/guest-opener.test.mjs
+Auto-merging internal/cage/guest_privilege_test.go
+CONFLICT (add/add): Merge conflict in internal/cage/guest_privilege_test.go
+Auto-merging internal/workbench/account.go
+Auto-merging internal/workbench/account_browser.go
+Auto-merging internal/workbench/account_device.go
+CONFLICT (content): Merge conflict in internal/workbench/account_device.go
+Auto-merging internal/workbench/account_environment.go
+CONFLICT (add/add): Merge conflict in internal/workbench/account_environment.go
+Auto-merging internal/workbench/account_relay_test.py
+Auto-merging internal/workbench/account_test.go
+CONFLICT (content): Merge conflict in internal/workbench/account_test.go
+Auto-merging internal/workbench/agent_parity_test.go
+Auto-merging internal/workbench/agent_test.go
+Auto-merging internal/workbench/claude_account_identity.go
+Auto-merging internal/workbench/claude_accounts.go
+Auto-merging internal/workbench/claude_accounts_discovery.go
+Auto-merging internal/workbench/claude_accounts_http.go
+Auto-merging internal/workbench/claude_switch.go

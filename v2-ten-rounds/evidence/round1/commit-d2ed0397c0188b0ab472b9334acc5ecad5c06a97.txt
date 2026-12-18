@@ -1,0 +1,5 @@
+commit=d2ed0397c0188b0ab472b9334acc5ecad5c06a97 object_check_exit=0
+d2ed0397c0188b0ab472b9334acc5ecad5c06a97
+2026-12-17 15:35:37 +0000
+Muse
+fix(browser-profiles): wave26 — successful dispose no longer kills foreign-owned page

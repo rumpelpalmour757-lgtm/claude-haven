@@ -1,0 +1,125 @@
+{
+  "case": {
+    "seed": 2028121890,
+    "index": 1000077,
+    "shape": "stale-write",
+    "fault_point": "peer-busy",
+    "event_order": "interleave",
+    "initial_state": "failed",
+    "input": {
+      "value": 640985757,
+      "text": "s01000077",
+      "payload": [
+        33,
+        218,
+        225,
+        149,
+        45,
+        12
+      ],
+      "boundary": false
+    },
+    "job_count": 3,
+    "queue_limit": 4,
+    "batch_size": 3,
+    "tick_count": 20,
+    "tick_delta_us": 799,
+    "clock_kind": "monotonic-ns-controlled-pause",
+    "dependencies": {
+      "python": "3.12.10",
+      "platform": "win32",
+      "seed_prefix": 2026121810
+    },
+    "id": "S1810-8a52895549278a6259898aef",
+    "dedup_hash": "8a52895549278a6259898aef"
+  },
+  "events": [
+    {
+      "e": 1,
+      "a": "precondition",
+      "t": 0,
+      "state": "failed"
+    },
+    {
+      "e": 2,
+      "a": "state:idle",
+      "t": 0,
+      "from": "failed"
+    },
+    {
+      "e": 3,
+      "a": "new-submit",
+      "t": 0,
+      "n": "S1810-8a52895549278a6259898aef-j0"
+    },
+    {
+      "e": 4,
+      "a": "state:queued",
+      "t": 0,
+      "n": "S1810-8a52895549278a6259898aef-j0",
+      "from": "idle"
+    },
+    {
+      "e": 5,
+      "a": "state:running",
+      "t": 0,
+      "from": "queued"
+    },
+    {
+      "e": 6,
+      "a": "state:applying",
+      "t": 0,
+      "from": "running"
+    },
+    {
+      "e": 7,
+      "a": "state:paused",
+      "t": 0,
+      "from": "applying"
+    },
+    {
+      "e": 8,
+      "a": "stale-arrival",
+      "t": 0,
+      "n": "stale-old"
+    },
+    {
+      "e": 9,
+      "a": "state:running",
+      "t": 0,
+      "from": "paused"
+    },
+    {
+      "e": 10,
+      "n": "S1810-8a52895549278a6259898aef-j0",
+      "a": "commit",
+      "t": 0
+    },
+    {
+      "e": 11,
+      "a": "completed",
+      "t": 0,
+      "n": "S1810-8a52895549278a6259898aef-j0"
+    },
+    {
+      "e": 12,
+      "a": "state:idle",
+      "t": 0,
+      "from": "running"
+    }
+  ],
+  "result": {
+    "outcomes": {
+      "stale_write": 1,
+      "completed": 1,
+      "recovered": 1
+    },
+    "failures": [],
+    "peak_queue": 1,
+    "completed": 1,
+    "temp_files": 0,
+    "elapsed_ms": 0.0,
+    "event_count": 12,
+    "final_state": "idle"
+  }
+}

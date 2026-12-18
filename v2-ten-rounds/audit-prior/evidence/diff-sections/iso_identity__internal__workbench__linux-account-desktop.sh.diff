@@ -1,0 +1,23 @@
+diff --git a/internal/workbench/linux-account-desktop.sh b/internal/workbench/linux-account-desktop.sh
+index f10ba07..afc4a60 100644
+--- a/internal/workbench/linux-account-desktop.sh
++++ b/internal/workbench/linux-account-desktop.sh
+@@ -143,18 +143,6 @@ fi
+ if [[ "${CAGE_ACCOUNT_LANGUAGE:-}" =~ ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$ ]]; then
+   props+=("--property=Environment=account_language=${CAGE_ACCOUNT_LANGUAGE}")
+ fi
+-# Every Desktop runs as the same user: these properties keep this one away
+-# from other accounts' data, exits, Desktops and link openers. The functions
+-# are in account-isolation.sh, sent in front of this script. A Desktop not yet
+-# given an account keeps only its own folders and the shared link opener.
+-account=${CAGE_ACCOUNT_ID:-}
+-[[ -z $account || $account =~ ^[0-9a-f]{24}$ ]]
+-account_isolation_prepare "$code" "$id"
+-account_isolation_root_prepare "$account"
+-isolation=$(account_isolation_properties account "$account" "$code" "$id")
+-while IFS= read -r line; do
+-  [[ -z $line ]] || props+=("--property=$line")
+-done <<<"$isolation"
+ program=$(mktemp "$base/session.XXXXXX")
+ trap 'rm -f -- "$program"' EXIT
+ cat >"$program" <<'SESSION'

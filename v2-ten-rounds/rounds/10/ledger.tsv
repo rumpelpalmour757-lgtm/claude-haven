@@ -1,0 +1,11 @@
+轮次｜版本组合｜测试编号｜执行环境｜计划数｜唯一场景数｜实际执行数｜通过数｜失败数｜执行错误数｜跳过及原因｜受阻数｜未执行数｜复跑次数｜总墙钟｜单项均值｜问题编号｜证据｜未覆盖｜下一轮首条命令
+01｜固定清单16提交+远端refs｜R1｜WSL2 Ubuntu24.04 Go1.26.10 Node22.19.0｜40｜40｜40｜40｜0｜0｜0｜0｜0｜0｜<2min｜无数据｜V2-ENV-01｜evidence/round1/*;versions.json｜真实设备/完整依赖树｜round1-diffs.sh
+02｜W24-W32｜R2｜WSL源码静态｜7约束｜7｜7｜7｜0｜0｜0｜0｜0｜0｜无数据｜无数据｜多问题｜rounds/02/call-order-state.md;assertion-matrix.tsv｜运行时验证｜R3 network command
+03｜W24/W25/W26/W32真实mihomo v1.19.33｜R3｜WSL Go1.26.10 Node22.19.0｜12冷启动+72时间线+条件矩阵｜12核心/72用例｜12核心/72用例/条件矩阵｜12核心/72用例｜1并行偶发503｜0｜0｜0｜历史9x503本地未复现｜0｜12/12本地通过｜分钟级｜逐项见matrix.tsv｜NET-001/002｜line-network/rounds/03/*;findings/001.md;002.md｜CI与本地环境差异根因｜run-timeline.sh cond-parallel2
+04｜13候选+16 pair｜R4｜WSL/Windows Go1.26.10 Node22.19.0｜13单选+32顺序+16施加｜49行｜36日志级结果+16 pair｜22 build exit0｜12定向通过｜10单候选断言失败+16 pair失败｜0｜0｜0｜16 pair冲突/施加失败｜9候选完整套件｜小时级｜无数据｜F-01..F-06｜line-combos/combinations.csv;findings/*｜成功合并后的完整运行时｜round04-replay.md
+05｜确定性生命周期模型｜R5｜WSL Python3.12.3｜100000随机+5000状态｜100000｜100000｜100000｜100000｜0｜0｜0｜21080队列拒绝｜0｜27｜小时级｜无数据｜D1810-001｜line-stress/results/*;findings/defects.json｜真实产品代码路径｜stress_ledger.py replay
+06｜8固定版本｜R6｜Windows Node22.19.0 WSL Python3.12.3｜A288/B192/C24组/D96｜600+51000压力｜600/51000｜600/51000｜A270/B96/C0/D66｜A18/B96/C144/D30｜0｜0｜0｜0｜真实入口未测｜小时级｜无数据｜V2F-001..004｜line-files/evidence/raw/*;findings/*｜真实VM/原生选择器/磁盘权限｜v2-files-a.py
+07｜PR19/PR13/5版本｜R7｜Windows Node22.19.0 WSL Go1.26.10｜Go15+UI20+4迟到+7版矩阵｜7版本｜所有列项｜全部完成｜35/35自定义子项｜4/4迟到断言｜0｜Go skip1/UI env fail1｜0｜0｜多批｜无数据｜V2-ACCT-001..003｜line-accounts/rounds/07;rounds/09/final-matrix.tsv｜真实桌面/手机/VM｜replay-late-account.ps1
+08｜生命周期模型｜R8｜WSL Python3.12.3｜5阶段资源采样+10000重型｜1600样本/10000重型｜1600/10000｜1600/10000｜1600/10000｜0｜2重型errors｜0｜产品FD pending｜0｜分批｜无数据｜无｜line-stress/evidence/resource-statistics.json;heavy-summary.json｜产品二进制资源趋势｜round8_resources.py
+09｜全部固定版本｜R9｜WSL/Windows｜审计与反证｜全组｜全组｜全组｜—｜多项已复现｜0｜CI queued 不算通过｜受阻已分类｜—｜多批｜无数据｜NET/F/V2F/V2ACCT｜audit-prior/*;findings/*｜对方独立回传｜gh api只读日志
+10｜最终候选=无｜R10｜WSL/Windows｜十轮回归+归档校验｜全适用｜全适用｜已完成可执行项｜见各线｜严重阻断多项｜0｜环境受限明确｜候选整合受阻｜真实设备未执行｜本人复跑多批｜无数据｜全编号｜FINAL-REPORT.md;results.csv;SHA256SUMS｜GPT独立审核｜replay/REPLAY.md

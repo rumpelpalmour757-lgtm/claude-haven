@@ -1,0 +1,14 @@
+74:  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500 } = {}) {
+77:    this.downloadBase = downloadBase;
+92:      if (previous?.profileId) {
+95:          profileId: previous.profileId,
+109:      profileId: entry.id,
+205:      if (this.downloadBase) {
+206:        // Stage GUID-named downloads in the shared Downloads base so
+207:        // DownloadManager and save-download.py can publish them cleanly.
+208:        await mkdir(this.downloadBase, { recursive: true, mode: 0o700 }).catch(() => {});
+211:          { behavior: "allowAndName", browserContextId, downloadPath: this.downloadBase, eventsEnabled: true },
+274:      console.error(`Profile browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
+307:        console.error(`Profile navigation failed after handoff: ${formatCDPDiagnostic(error)}`);
+378:    if (this.downloadBase) {
+379:      await rm(join(this.downloadBase, "profile-" + id), { recursive: true, force: true }).catch(() => {});

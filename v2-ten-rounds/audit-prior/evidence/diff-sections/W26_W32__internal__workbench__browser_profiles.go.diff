@@ -1,0 +1,127 @@
+diff --git a/internal/workbench/browser_profiles.go b/internal/workbench/browser_profiles.go
+index 5efac07..1cd219a 100644
+--- a/internal/workbench/browser_profiles.go
++++ b/internal/workbench/browser_profiles.go
+@@ -1,6 +1,7 @@
+ package workbench
+ 
+ import (
++	"context"
+ 	"crypto/rand"
+ 	"encoding/hex"
+ 	"encoding/json"
+@@ -56,21 +57,64 @@ var browserProfileDisplayPresets = [][2]int{
+ 
+ type browserProfileManager struct {
+ 	// mu guards only short store load-modify-save sections. Per-profile
+-	// lanes (striped, bounded) serialize one profile's whole operation
+-	// across guest/network calls, so a slow open/close of profile A no
+-	// longer freezes list/create/close of every other profile.
+-	mu    sync.Mutex
+-	lanes [64]sync.Mutex
++	// lanes serialize one profile's whole operation across guest/network
++	// calls, so a slow open/close of profile A no longer freezes other
++	// profiles. Lanes are per-id (no stripe collisions), ctx-cancellable
++	// while queued, and capped: the old striped Mutex queued unbounded
++	// handler goroutines that could not leave on client disconnect.
++	mu     sync.Mutex
++	laneMu sync.Mutex
++	lanes  map[string]*browserProfileLane
+ }
+ 
+-func (m *browserProfileManager) lockLane(id string) func() {
+-	h := 0
+-	for i := 0; i < len(id); i++ {
+-		h = h*31 + int(id[i])
++type browserProfileLane struct {
++	sem     chan struct{}
++	refs    int
++	pending int
++}
++
++var errProfileLaneBusy = errors.New("浏览器档案操作进行中，请稍后重试")
++
++func (m *browserProfileManager) lockLane(ctx context.Context, id string) (func(), error) {
++	m.laneMu.Lock()
++	if m.lanes == nil {
++		m.lanes = map[string]*browserProfileLane{}
++	}
++	lane := m.lanes[id]
++	if lane == nil {
++		lane = &browserProfileLane{sem: make(chan struct{}, 1)}
++		lane.sem <- struct{}{}
++		m.lanes[id] = lane
++	}
++	if lane.pending >= 16 {
++		m.laneMu.Unlock()
++		return nil, errProfileLaneBusy
++	}
++	lane.refs++
++	lane.pending++
++	m.laneMu.Unlock()
++	release := func() {
++		m.laneMu.Lock()
++		lane.refs--
++		lane.pending--
++		if lane.refs == 0 {
++			delete(m.lanes, id)
++		}
++		m.laneMu.Unlock()
++	}
++	select {
++	case <-lane.sem:
++		var once sync.Once
++		return func() {
++			once.Do(func() {
++				lane.sem <- struct{}{}
++				release()
++			})
++		}, nil
++	case <-ctx.Done():
++		release()
++		return nil, ctx.Err()
+ 	}
+-	lane := &m.lanes[(h&63+64)%64]
+-	lane.Lock()
+-	return lane.Unlock
+ }
+ 
+ // BrowserProfileFingerprint holds per-profile browser fingerprint and hardware
+@@ -158,6 +202,7 @@ type guestProfileRuntime struct {
+ 	RouteID     string   `json:"route_id,omitempty"`
+ 	Timezone    string   `json:"timezone,omitempty"`
+ 	Language    string   `json:"language,omitempty"`
++	Locale      string   `json:"locale,omitempty"`
+ 	CookieCount int      `json:"cookie_count,omitempty"`
+ 	// SessionOverrideError is set when a timezone/locale/viewport override
+ 	// was rejected for a running tab, so the configured region is not in
+@@ -206,6 +251,7 @@ type browserProfileView struct {
+ 	// See guestProfileRuntime for the meaning of these three fields.
+ 	RuntimeTimezone           string                      `json:"runtime_timezone,omitempty"`
+ 	RuntimeLanguage           string                      `json:"runtime_language,omitempty"`
++	RuntimeLocale             string                      `json:"runtime_locale,omitempty"`
+ 	CookieSaveError           string                      `json:"cookie_save_error,omitempty"`
+ 	SessionOverrideError      string                      `json:"session_override_error,omitempty"`
+ 	NavigationError           string                      `json:"navigation_error,omitempty"`
+@@ -606,11 +652,17 @@ func normalizeProfileRegion(autoTZ, autoLang bool, tz, locale, lang string) (str
+ 			return "", "", "", errors.New("时区无效，请使用标准 IANA 时区名称（如 America/New_York、Asia/Tokyo）")
+ 		}
+ 	}
+-	if !autoLang && lang != "" && !accountLanguagePattern.MatchString(lang) {
+-		return "", "", "", errors.New("浏览器语言格式无效（如 en-US、ja-JP）")
++	if lang != "" && !accountLanguagePattern.MatchString(lang) {
++		if !autoLang {
++			return "", "", "", errors.New("浏览器语言格式无效（如 en-US、ja-JP）")
++		}
++		lang = "" // auto: clear dirty stored value instead of leaking it at open
+ 	}
+-	if !autoLang && locale != "" && !profileLocalePattern.MatchString(locale) {
+-		return "", "", "", errors.New("区域设置格式无效（如 en_US.UTF-8）")
++	if locale != "" && !profileLocalePattern.MatchString(locale) {
++		if !autoLang {
++			return "", "", "", errors.New("区域设置格式无效（如 en_US.UTF-8）")
++		}
++		locale = ""
+ 	}
+ 	return tz, locale, lang, nil
+ }

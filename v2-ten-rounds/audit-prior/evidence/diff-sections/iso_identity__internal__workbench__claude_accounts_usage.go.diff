@@ -1,0 +1,28 @@
+diff --git a/internal/workbench/claude_accounts_usage.go b/internal/workbench/claude_accounts_usage.go
+index 0f79bff..31dbd5e 100644
+--- a/internal/workbench/claude_accounts_usage.go
++++ b/internal/workbench/claude_accounts_usage.go
+@@ -206,6 +206,8 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
+ 	}
+ 	call := &claudeUsageCall{done: make(chan struct{})}
+ 	m.usageActive[target.subject] = call
++	// Taken before the probe; see claudeAccountManager.identitySeq.
++	start := m.beginIdentityReadLocked()
+ 	m.mu.Unlock()
+ 	defer func() {
+ 		m.mu.Lock()
+@@ -274,7 +276,14 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
+ 	}
+ 	owner.UsageStatus, owner.UsageCheckedAt = status, now.Unix()
+ 	if target.id != "" || list.bySubject(target.subject) == owner {
++		m.keepWithdrawn(&list, readingStart(start))
+ 		err = s.saveClaudeAccounts(list)
++		// Only a successful reading of the owner's own directory that
++		// returned its identity confirms it. A failed probe read nothing.
++		if err == nil && probeErr == nil && status != "error" && status != "identity_changed" &&
++			reading.subject() == target.subject && owner.Status == "ready" {
++			m.confirmIdentity(owner.ID, start)
++		}
+ 	}
+ 	return err
+ }

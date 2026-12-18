@@ -1,0 +1,126 @@
+diff --git a/internal/cage/claude-account.py b/internal/cage/claude-account.py
+index b41e882..6ec3cbf 100644
+--- a/internal/cage/claude-account.py
++++ b/internal/cage/claude-account.py
+@@ -64,6 +64,10 @@ class SubscriptionStatusTimeout(SubscriptionStatusError):
+     pass
+ 
+ 
++class SubscriptionStatusOtherLogin(SubscriptionStatusError):
++    """A clear status reply naming a login that is not a claude.ai subscription."""
++
++
+ class ClaudeCLINotInstalled(ValueError):
+     pass
+ 
+@@ -132,6 +136,8 @@ def identity(binary, env, cwd, settings=(), timeout=10, pass_fds=(), *, desktop=
+     if not ok:
+         # A different provider or an ambiguous reply is not a clean logout.
+         if desktop and not (result.returncode == 1 and data.get("loggedIn") is False):
++            if result.returncode == 0 and data.get("loggedIn") is True:
++                raise SubscriptionStatusOtherLogin("Desktop login is not a subscription")
+             raise SubscriptionStatusError("Unverified desktop login")
+         return {"logged_in": False}
+     return {"logged_in": True, "email": data.get("email"), "organization": data.get("orgId") or data.get("orgName"),
+@@ -146,6 +152,54 @@ def subject(summary):
+     return hashlib.sha256(f"{email}\n{organization}".encode()).hexdigest()
+ 
+ 
++def requests_login(args):
++    """Whether a command line may run `claude auth login`.
++
++    Options can come before the subcommand and some take a value, so the
++    words cannot be read by position. Any `auth` word followed later by
++    `login` counts; a false match only runs the command as a checked child.
++    """
++    words = []
++    for token in args:
++        if token == "--":
++            break
++        words.append(token)
++    return "auth" in words and "login" in words[words.index("auth") + 1:]
++
++
++LOGIN_OWNER, LOGIN_OTHER, LOGIN_TIMEOUT, LOGIN_UNREADABLE = "owner", "other", "timeout", "unreadable"
++
++
++def login_holder(binary, env, expected):
++    """Who holds the profile's stored login after `auth login`.
++
++    Read from the home folder without project settings, as snapshot mode does:
++    a project may override authentication and hide the profile's own login.
++
++    LOGIN_OWNER: the expected identity, or no login at all.
++    LOGIN_OTHER: a clear reply naming a different login.
++    LOGIN_TIMEOUT / LOGIN_UNREADABLE: still unclear after a second try. This
++    is not proof of another person: a slow or broken status command must not
++    sign the owner out, so the caller keeps the login and stops instead.
++    """
++    for attempt in range(2):
++        try:
++            found = identity(binary, env, Path.home(), desktop=True)
++            break
++        except SubscriptionStatusOtherLogin:
++            return LOGIN_OTHER
++        except SubscriptionStatusError as error:
++            unclear = LOGIN_TIMEOUT if isinstance(error, SubscriptionStatusTimeout) else LOGIN_UNREADABLE
++            if attempt:
++                return unclear
++    if not found.get("logged_in"):
++        return LOGIN_OWNER
++    if not found.get("email"):
++        # Logged in, but with nothing to compare against the owner.
++        return LOGIN_UNREADABLE
++    return LOGIN_OWNER if subject(found) == expected else LOGIN_OTHER
++
++
+ def recover_login(binary, target, source_id, expected, *, archive=False):
+     """Recover a missing file-backed login without moving an account's history."""
+     if target.name == DEFAULT or (source_id == DEFAULT and not archive) or source_id == target.name:
+@@ -2840,6 +2894,8 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
+                 subprocess.run(finish, env=os.environ, timeout=8, check=False,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+     if mode in ("run", "native"):
++        # Decide before run mode puts its own options in front of the words.
++        login_request = bool(expected) and requests_login(rest)
+         if os.name != "nt" and (owner_args or scoped or sys.platform == "darwin"):
+             env["BROWSER"] = _runtime["launcher"](scoped or OPEN, executable=True, arguments=owner_args, login_config=config_directory(base))
+         # Like Desktop, the native CLI must see the account's shared defaults
+@@ -2870,6 +2926,37 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
+         # The private profile is ready. Claude and its tools must create files
+         # in the shared project using the user's usual umask.
+         os.umask(original_umask)
++        if login_request:
++            # A login is the one auth subcommand that can bring in another
++            # identity. Run it as a child, then make sure the profile still
++            # belongs to its account: another person's login must not stay in
++            # a fixed environment.
++            try:
++                code = subprocess.call([_runtime["path"](binary), *rest], env=env, pass_fds=pass_fds)
++            except KeyboardInterrupt:
++                code = 130
++            holder = login_holder(binary, env, expected)
++            if holder == LOGIN_OWNER:
++                return code
++            if holder in (LOGIN_TIMEOUT, LOGIN_UNREADABLE):
++                reason = "读取登录状态超时" if holder == LOGIN_TIMEOUT else "登录状态无法读取"
++                print(f"{reason}，暂时无法确认刚才登录的账号是否属于此环境。现有登录信息已保留，没有自动退出；确认之前此环境不能继续使用。"
++                      "请稍后重新打开此环境再试；如果登录的不是此环境原来的账号，请运行 claude auth logout 后用原来的账号登录。", file=sys.stderr)
++                return 1
++            try:
++                subprocess.run([_runtime["path"](binary), "auth", "logout"], env=env, timeout=60, cwd=Path.home(),
++                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
++            except (subprocess.TimeoutExpired, OSError):
++                pass
++            try:
++                cleared = not identity(binary, env, Path.home(), desktop=True).get("logged_in")
++            except SubscriptionStatusError:
++                cleared = False
++            if cleared:
++                print("登录的账号与此环境不符，已退出该账号。请用此环境原来的账号重新登录，或在「独立账号环境」打开对应环境。", file=sys.stderr)
++            else:
++                print("登录的账号与此环境不符，且未能自动退出。请运行 claude auth logout，再用此环境原来的账号登录。", file=sys.stderr)
++            return 1
+         if os.name == "nt":
+             return subprocess.call([_runtime["path"](binary), *rest], env=env)
+         os.execve(binary, [binary, *rest], env)

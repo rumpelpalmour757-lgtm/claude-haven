@@ -1,0 +1,15 @@
+commit=4a97141a3abaf4bc02fc527aca965766313ee589
+subject=fix(browser-profiles): wave32 — login jar validation, ENOSPC codes, key hardening, bounded waiters
+author=Muse <agent@makefun.local>
+author_date=2026-12-17 16:45:32 +0000
+commit_date=2026-12-17 16:45:32 +0000
+parents=80505a12f68d700987c3380d4b992ebbe86c1f2c
+--- stat vs first parent ---
+ internal/cage/browser-cookies.mjs       | 164 ++++++++++++++++++++++++++++--
+ internal/cage/browser-login.mjs         |  28 +++--
+ internal/cage/browser-login.test.mjs    |  40 ++++++++
+ internal/cage/browser-profiles.mjs      | 174 ++++++--------------------------
+ internal/cage/browser-profiles.test.mjs |  68 +++++++++++++
+ 5 files changed, 309 insertions(+), 165 deletions(-)
+--- merge-base with main ---
+b516291f98568bb664dceef5e000d6a6deaa6501

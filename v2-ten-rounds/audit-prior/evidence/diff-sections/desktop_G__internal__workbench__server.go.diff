@@ -1,0 +1,118 @@
+diff --git a/internal/workbench/server.go b/internal/workbench/server.go
+index c709ccd..3acd2ab 100644
+--- a/internal/workbench/server.go
++++ b/internal/workbench/server.go
+@@ -29,7 +29,7 @@ import (
+ 	"os/signal"
+ 	"path/filepath"
+ 	"reflect"
+-	"runtime/debug"
++	"slices"
+ 	"strconv"
+ 	"strings"
+ 	"sync"
+@@ -604,14 +604,16 @@ func (s *Server) handler() http.Handler {
+ 	mux.HandleFunc("GET /api/browser/files/saved", s.savedBrowserDownloads)
+ 	mux.HandleFunc("GET /api/vnc-credentials", func(w http.ResponseWriter, r *http.Request) {
+ 		s.mu.Lock()
+-		defer s.mu.Unlock()
+-		if !s.ready {
++		ready := s.ready
++		creds := s.credentials
++		s.mu.Unlock()
++		if !ready {
+ 			http.Error(w, "环境尚未就绪", 409)
+ 			return
+ 		}
+ 		// The guest scrolls its page by the viewer's distance, outside the
+ 		// display stream.
+-		jsonReply(w, map[string]any{"password": s.credentials.VNCPassword, "display_scale": s.credentials.DisplayScale, "dynamic_scale": s.credentials.DynamicScale, "pixel_wheel": true})
++		jsonReply(w, map[string]any{"password": creds.VNCPassword, "display_scale": creds.DisplayScale, "dynamic_scale": creds.DynamicScale, "pixel_wheel": true})
+ 	})
+ 	mux.HandleFunc("GET /api/vnc", s.vnc)
+ 	mux.HandleFunc("GET /api/desktop-instances", s.desktopCatalog)
+@@ -787,7 +789,8 @@ func (s *Server) handler() http.Handler {
+ 		}()
+ 		defer func() {
+ 			if failure := recover(); failure != nil {
+-				diagnostics.Log("error", "http", fmt.Sprintf("handler panic: %v\n%s", failure, debug.Stack()))
++				// Keep raw panic values and host stack traces out of diagnostic logs.
++				diagnostics.Log("error", "http", fmt.Sprintf("handler panic: %s %s", r.Method, r.Pattern))
+ 				panic(failure)
+ 			}
+ 		}()
+@@ -925,9 +928,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	running := s.vmRunning()
++	now := time.Now()
+ 	s.mu.Lock()
+-	defer s.mu.Unlock()
+-	_, e := os.Stat(filepath.Join(s.profile, "previous-profile.json"))
+ 	projectError := ""
+ 	if len(s.projectErrors) > 0 {
+ 		projectError = "部分项目文件夹尚未连接，环境和浏览器可继续使用。"
+@@ -935,27 +937,46 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+ 	if m := s.clientMounts[s.clientWorkspace]; s.clientWorkspace != "" && (m == nil || !m.live()) {
+ 		projectError = "当前本机项目已断开，请重新共享或选择其他项目。"
+ 	}
++	projectErrors := slices.Clone(s.projectErrors)
++	ready := s.ready
++	workspace := s.workspaceLocked()
++	storageRecovery := s.storageRecoveryStatusLocked()
++	storageMissing := s.deletedStorageMissing
++	keyboard := s.preferences.Keyboard
++	autoTimezone := s.preferences.AutoTimezone
++	location := s.location
++	networkError := s.currentNetworkErrorLocked()
++	networkPaused := s.networkPaused
++	networkOpen := s.networkOpenLocked(now)
++	safety := s.safety
++	guestUpdateRequired := s.guestUpdateRequired
++	guestUpdateError := s.guestUpdateError
++	outage := s.interruptionStatusLocked(now)
++	hostCLIBrowser := s.hostCLIBrowser
++	s.mu.Unlock()
++
++	_, e := os.Stat(filepath.Join(s.profile, "previous-profile.json"))
+ 	view := map[string]any{
+-		"account_desktops_supported": s.accountDesktopsSupported(),
+-		"single_desktop":             true,
+-		"desktop_catalog_revision":   s.desktopCatalogRevision.Load(),
+-		"projects":                   projects, "project_groups": groups, "ready": s.ready, "vm_running": running,
+-		"workspace": s.workspaceLocked(), "environment_directory": s.environmentDir(),
++		"account_desktops_supported":     s.accountDesktopsSupported(),
++		"single_desktop":                 true,
++		"desktop_catalog_revision":       s.desktopCatalogRevision.Load(),
++		"projects":                       projects, "project_groups": groups, "ready": ready, "vm_running": running,
++		"workspace":                      workspace, "environment_directory": s.environmentDir(),
+ 		"environment_identity_directory": cage.EnvironmentIdentityDir(s.profile),
+-		"local_vm_storage":               s.localVMStorage(), "project_error": projectError, "project_errors": s.projectErrors,
+-		"storage_recovery": s.storageRecoveryStatusLocked(),
+-		"storage_missing":  s.deletedStorageMissing,
+-		"keyboard":         s.preferences.Keyboard, "auto_timezone": s.preferences.AutoTimezone, "job": s.jobs.snapshot(),
+-		"location": s.location, "network_error": s.currentNetworkErrorLocked(), "can_restore": e == nil,
+-		"network_paused": s.networkPaused, "network_open": s.networkOpenLocked(time.Now()),
+-		"safety": s.safety, "environment_update_required": s.guestUpdateRequired, "environment_update_error": s.guestUpdateError,
+-		"abandoned_guests": s.abandonedGuestList(), "abandoned_environment": s.abandonedEnvironmentSystem(),
+-	}
+-	if outage := s.interruptionStatusLocked(time.Now()); outage != nil {
++		"local_vm_storage":               s.localVMStorage(), "project_error": projectError, "project_errors": projectErrors,
++		"storage_recovery":               storageRecovery,
++		"storage_missing":                storageMissing,
++		"keyboard":                       keyboard, "auto_timezone": autoTimezone, "job": s.jobs.snapshot(),
++		"location":                       location, "network_error": networkError, "can_restore": e == nil,
++		"network_paused":                 networkPaused, "network_open": networkOpen,
++		"safety":                         safety, "environment_update_required": guestUpdateRequired, "environment_update_error": guestUpdateError,
++		"abandoned_guests":               s.abandonedGuestList(), "abandoned_environment": s.abandonedEnvironmentSystem(),
++	}
++	if outage != nil {
+ 		view["network_interruption"] = outage
+ 	}
+-	if time.Now().Before(s.hostCLIBrowser.until) {
+-		view["host_cli_browser"] = s.hostCLIBrowser
++	if now.Before(hostCLIBrowser.until) {
++		view["host_cli_browser"] = hostCLIBrowser
+ 	}
+ 	if system, err := s.installedLinuxSystem(); err != nil {
+ 		view["guest_system_error"] = err.Error()

@@ -1,0 +1,570 @@
+﻿2026-12-17T16:47:38.4547439Z Current runner version: '2.338.2'
+2026-12-17T16:47:38.4569052Z ##[group]Runner Image Provisioner
+2026-12-17T16:47:38.4569798Z Hosted Compute Agent
+2026-12-17T16:47:38.4570305Z Version: 20261111.635
+2026-12-17T16:47:38.4571103Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-17T16:47:38.4571987Z Build Date: 2026-11-11T01:49:01Z
+2026-12-17T16:47:38.4572783Z Worker ID: {6339ed2f-19f4-4437-84a2-121b488d192b}
+2026-12-17T16:47:38.4573607Z Region: eastus2
+2026-12-17T16:47:38.4574372Z Cloud: Azure
+2026-12-17T16:47:38.4574976Z ##[endgroup]
+2026-12-17T16:47:38.4576550Z ##[group]Operating System
+2026-12-17T16:47:38.4577391Z Ubuntu
+2026-12-17T16:47:38.4578013Z 24.04.5
+2026-12-17T16:47:38.4578755Z LTS
+2026-12-17T16:47:38.4579392Z ##[endgroup]
+2026-12-17T16:47:38.4580129Z ##[group]Runner Image
+2026-12-17T16:47:38.4581090Z Image: ubuntu-24.04
+2026-12-17T16:47:38.4581790Z Version: 20261129.29.1
+2026-12-17T16:47:38.4583244Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-17T16:47:38.4585120Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+2026-12-17T16:47:38.4586347Z ##[endgroup]
+2026-12-17T16:47:38.4587722Z ##[group]GITHUB_TOKEN Permissions
+2026-12-17T16:47:38.4589591Z Contents: read
+2026-12-17T16:47:38.4590096Z Metadata: read
+2026-12-17T16:47:38.4590940Z ##[endgroup]
+2026-12-17T16:47:38.4593058Z Secret source: Actions
+2026-12-17T16:47:38.4593900Z Cache mode: write
+2026-12-17T16:47:38.4594492Z Prepare workflow directory
+2026-12-17T16:47:38.4934308Z Prepare all required actions
+2026-12-17T16:47:38.5010794Z Getting action download info
+2026-12-17T16:47:38.7688132Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-17T16:47:38.8642421Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-12-17T16:47:38.9995761Z Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+2026-12-17T16:47:39.3258830Z Uses: rumpelpalmour757-lgtm/claude-haven/.github/workflows/ci.yml@refs/pull/18/merge (d2e9e398c40bd5602eaba94710d1aeafce8fdfbf)
+2026-12-17T16:47:39.3262798Z Complete job name: platforms / linux-integration
+2026-12-17T16:47:39.3962859Z ##[group]Run actions/checkout@v4
+2026-12-17T16:47:39.3963525Z with:
+2026-12-17T16:47:39.3963880Z   persist-credentials: false
+2026-12-17T16:47:39.3964341Z   repository: rumpelpalmour757-lgtm/claude-haven
+2026-12-17T16:47:39.3967661Z   token: ***
+2026-12-17T16:47:39.3968002Z   ssh-strict: true
+2026-12-17T16:47:39.3968347Z   ssh-user: git
+2026-12-17T16:47:39.3968675Z   clean: true
+2026-12-17T16:47:39.3969030Z   sparse-checkout-cone-mode: true
+2026-12-17T16:47:39.3969442Z   fetch-depth: 1
+2026-12-17T16:47:39.3969787Z   fetch-tags: false
+2026-12-17T16:47:39.3970138Z   show-progress: true
+2026-12-17T16:47:39.3970615Z   lfs: false
+2026-12-17T16:47:39.3970945Z   submodules: false
+2026-12-17T16:47:39.3971294Z   set-safe-directory: true
+2026-12-17T16:47:39.3971708Z   allow-unsafe-pr-checkout: false
+2026-12-17T16:47:39.3972272Z ##[endgroup]
+2026-12-17T16:47:39.6525141Z Syncing repository: rumpelpalmour757-lgtm/claude-haven
+2026-12-17T16:47:39.6527145Z ##[group]Getting Git version info
+2026-12-17T16:47:39.6528051Z Working directory is '<home>/work/claude-haven/claude-haven'
+2026-12-17T16:47:39.6529162Z [command]/usr/bin/git version
+2026-12-17T16:47:39.6566320Z git version 2.56.1
+2026-12-17T16:47:39.6583563Z ##[endgroup]
+2026-12-17T16:47:39.6595609Z Temporarily overriding HOME='<home>/work/_temp/d91fd927-9676-4e4f-9c87-937bad0f6450' before making global git config changes
+2026-12-17T16:47:39.6597492Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T16:47:39.6599405Z [command]/usr/bin/git config --global --add safe.directory <home>/work/claude-haven/claude-haven
+2026-12-17T16:47:39.6641450Z Deleting the contents of '<home>/work/claude-haven/claude-haven'
+2026-12-17T16:47:39.6651898Z ##[group]Initializing the repository
+2026-12-17T16:47:39.6653355Z [command]/usr/bin/git init <home>/work/claude-haven/claude-haven
+2026-12-17T16:47:39.6726408Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-17T16:47:39.6727683Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-17T16:47:39.6728835Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-17T16:47:39.6729754Z hint: call:
+2026-12-17T16:47:39.6730230Z hint:
+2026-12-17T16:47:39.6730956Z hint: 	git config --global init.defaultBranch <name>
+2026-12-17T16:47:39.6731696Z hint:
+2026-12-17T16:47:39.6732396Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-17T16:47:39.6733553Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-17T16:47:39.6734462Z hint:
+2026-12-17T16:47:39.6734952Z hint: 	git branch -m <name>
+2026-12-17T16:47:39.6735515Z hint:
+2026-12-17T16:47:39.6736274Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-17T16:47:39.6737735Z Initialized empty Git repository in <home>/work/claude-haven/claude-haven/.git/
+2026-12-17T16:47:39.6741729Z [command]/usr/bin/git remote add origin https://github.com/rumpelpalmour757-lgtm/claude-haven
+2026-12-17T16:47:39.6805761Z ##[endgroup]
+2026-12-17T16:47:39.6806971Z ##[group]Disabling automatic garbage collection
+2026-12-17T16:47:39.6808924Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-17T16:47:39.6843266Z ##[endgroup]
+2026-12-17T16:47:39.6844231Z ##[group]Setting up auth
+2026-12-17T16:47:39.6849133Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T16:47:39.6887572Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T16:47:39.7277107Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T16:47:39.7319657Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T16:47:39.7526463Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T16:47:39.7563679Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T16:47:39.7764903Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-17T16:47:39.7871469Z ##[endgroup]
+2026-12-17T16:47:39.7872703Z ##[group]Fetching the repository
+2026-12-17T16:47:39.7874095Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +d2e9e398c40bd5602eaba94710d1aeafce8fdfbf:refs/remotes/pull/18/merge
+2026-12-17T16:47:40.9880212Z From https://github.com/rumpelpalmour757-lgtm/claude-haven
+2026-12-17T16:47:40.9881420Z  * [new ref]         d2e9e398c40bd5602eaba94710d1aeafce8fdfbf -> pull/18/merge
+2026-12-17T16:47:40.9883836Z ##[endgroup]
+2026-12-17T16:47:40.9884736Z ##[group]Determining the checkout info
+2026-12-17T16:47:40.9886615Z ##[endgroup]
+2026-12-17T16:47:40.9892063Z [command]/usr/bin/git sparse-checkout disable
+2026-12-17T16:47:40.9957057Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-17T16:47:40.9992079Z ##[group]Checking out the ref
+2026-12-17T16:47:40.9995612Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/18/merge
+2026-12-17T16:47:41.2359493Z Note: switching to 'refs/remotes/pull/18/merge'.
+2026-12-17T16:47:41.2359931Z 
+2026-12-17T16:47:41.2360171Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-17T16:47:41.2360864Z changes and commit them, and you can discard any commits you make in this
+2026-12-17T16:47:41.2361426Z state without impacting any branches by switching back to a branch.
+2026-12-17T16:47:41.2361977Z 
+2026-12-17T16:47:41.2362164Z If you want to create a new branch to retain commits you create, you may
+2026-12-17T16:47:41.2362584Z do so (now or later) by using -c with the switch command. Example:
+2026-12-17T16:47:41.2362796Z 
+2026-12-17T16:47:41.2362924Z   git switch -c <new-branch-name>
+2026-12-17T16:47:41.2363127Z 
+2026-12-17T16:47:41.2363271Z Or undo this operation with:
+2026-12-17T16:47:41.2363430Z 
+2026-12-17T16:47:41.2363520Z   git switch -
+2026-12-17T16:47:41.2363660Z 
+2026-12-17T16:47:41.2363939Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-17T16:47:41.2364202Z 
+2026-12-17T16:47:41.2364538Z HEAD is now at d2e9e39 Merge 4a97141a3abaf4bc02fc527aca965766313ee589 into b516291f98568bb664dceef5e000d6a6deaa6501
+2026-12-17T16:47:41.2371731Z ##[endgroup]
+2026-12-17T16:47:41.2418653Z [command]/usr/bin/git log -1 --format=%H
+2026-12-17T16:47:41.2448310Z d2e9e398c40bd5602eaba94710d1aeafce8fdfbf
+2026-12-17T16:47:41.2456168Z ##[group]Removing auth
+2026-12-17T16:47:41.2459078Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T16:47:41.2493394Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T16:47:41.2702303Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T16:47:41.2732559Z http.https://github.com/.extraheader
+2026-12-17T16:47:41.2738332Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-17T16:47:41.2773388Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T16:47:41.2976112Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T16:47:41.3010262Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T16:47:41.3211262Z ##[endgroup]
+2026-12-17T16:47:41.3433661Z ##[group]Run actions/setup-node@v4
+2026-12-17T16:47:41.3433930Z with:
+2026-12-17T16:47:41.3434121Z   node-version: 24
+2026-12-17T16:47:41.3434330Z   always-auth: false
+2026-12-17T16:47:41.3434542Z   check-latest: false
+2026-12-17T16:47:41.3436946Z   token: ***
+2026-12-17T16:47:41.3437148Z ##[endgroup]
+2026-12-17T16:47:41.4635004Z Found in cache @ /opt/hostedtoolcache/node/24.22.3/x64
+2026-12-17T16:47:41.4638094Z (node:2135) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T16:47:41.4639096Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T16:47:41.4640912Z ##[group]Environment details
+2026-12-17T16:47:41.7692544Z node: v24.22.3
+2026-12-17T16:47:41.7692838Z npm: 11.19.1
+2026-12-17T16:47:41.7693235Z yarn: 1.22.22
+2026-12-17T16:47:41.7694072Z ##[endgroup]
+2026-12-17T16:47:41.7841512Z ##[group]Run actions/setup-go@v5
+2026-12-17T16:47:41.7841738Z with:
+2026-12-17T16:47:41.7841907Z   go-version-file: go.mod
+2026-12-17T16:47:41.7842106Z   check-latest: false
+2026-12-17T16:47:41.7844445Z   token: ***
+2026-12-17T16:47:41.7844611Z   cache: true
+2026-12-17T16:47:41.7844771Z ##[endgroup]
+2026-12-17T16:47:41.8909897Z Setup go version spec 1.26.10
+2026-12-17T16:47:41.8912003Z Attempting to download 1.26.10...
+2026-12-17T16:47:41.9027919Z (node:2166) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T16:47:41.9028956Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T16:47:42.4537211Z matching 1.26.10...
+2026-12-17T16:47:42.4598056Z Acquiring 1.26.10 from https://github.com/actions/go-versions/releases/download/1.26.10-39437851726/go-1.26.10-linux-x64.tar.gz
+2026-12-17T16:47:42.8434815Z Extracting Go...
+2026-12-17T16:47:42.8605590Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C <home>/work/_temp/ed45afdb-b9ed-4803-9519-be9ce1ed0a52 -f <home>/work/_temp/2f96f10f-b058-4df9-97b4-212dd164a77b
+2026-12-17T16:47:44.2295134Z Successfully extracted go to <home>/work/_temp/ed45afdb-b9ed-4803-9519-be9ce1ed0a52
+2026-12-17T16:47:44.2295641Z Adding to the cache ...
+2026-12-17T16:47:48.2120436Z Successfully cached go to /opt/hostedtoolcache/go/1.26.10/x64
+2026-12-17T16:47:48.2121985Z Added go to the path
+2026-12-17T16:47:48.2124451Z Successfully set up Go version 1.26.10
+2026-12-17T16:47:48.2346616Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOMODCACHE
+2026-12-17T16:47:48.2395154Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOCACHE
+2026-12-17T16:47:48.2439067Z <home>/go/pkg/mod
+2026-12-17T16:47:48.2456537Z <home>/.cache/go-build
+2026-12-17T16:47:48.3187819Z Cache hit for: setup-go-Linux-x64-ubuntu24-go-1.26.10-7c66445b82d501c3b7ee4a3b9fa6f9bc95a53054d529dcd59b5827cc4577d25f
+2026-12-17T16:47:48.3275621Z (node:2166) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-17T16:47:48.6352827Z Received 25243326 of 25243326 (100.0%), 85.4 MBs/sec
+2026-12-17T16:47:48.6353455Z Cache Size: ~24 MB (25243326 B)
+2026-12-17T16:47:48.6373754Z [command]/usr/bin/tar -xf <home>/work/_temp/728ee737-a754-43fa-8de7-ce2254d625ea/cache.tzst -P -C <home>/work/claude-haven/claude-haven --use-compress-program unzstd
+2026-12-17T16:47:48.8142113Z Cache restored successfully
+2026-12-17T16:47:48.8158611Z Cache restored from key: setup-go-Linux-x64-ubuntu24-go-1.26.10-7c66445b82d501c3b7ee4a3b9fa6f9bc95a53054d529dcd59b5827cc4577d25f
+2026-12-17T16:47:48.8164859Z go version go1.26.10 linux/amd64
+2026-12-17T16:47:48.8165031Z 
+2026-12-17T16:47:48.8165285Z ##[group]go env
+2026-12-17T16:47:48.8297741Z AR='ar'
+2026-12-17T16:47:48.8298032Z CC='gcc'
+2026-12-17T16:47:48.8298340Z CGO_CFLAGS='-O2 -g'
+2026-12-17T16:47:48.8298622Z CGO_CPPFLAGS=''
+2026-12-17T16:47:48.8298915Z CGO_CXXFLAGS='-O2 -g'
+2026-12-17T16:47:48.8299200Z CGO_ENABLED='1'
+2026-12-17T16:47:48.8299467Z CGO_FFLAGS='-O2 -g'
+2026-12-17T16:47:48.8299749Z CGO_LDFLAGS='-O2 -g'
+2026-12-17T16:47:48.8300102Z CXX='g++'
+2026-12-17T16:47:48.8300346Z GCCGO='gccgo'
+2026-12-17T16:47:48.8300716Z GO111MODULE=''
+2026-12-17T16:47:48.8300975Z GOAMD64='v1'
+2026-12-17T16:47:48.8301232Z GOARCH='amd64'
+2026-12-17T16:47:48.8301452Z GOAUTH='netrc'
+2026-12-17T16:47:48.8301615Z GOBIN=''
+2026-12-17T16:47:48.8301845Z GOCACHE='<home>/.cache/go-build'
+2026-12-17T16:47:48.8302077Z GOCACHEPROG=''
+2026-12-17T16:47:48.8302244Z GODEBUG=''
+2026-12-17T16:47:48.8302467Z GOENV='<home>/.config/go/env'
+2026-12-17T16:47:48.8303564Z GOEXE=''
+2026-12-17T16:47:48.8303728Z GOEXPERIMENT=''
+2026-12-17T16:47:48.8303901Z GOFIPS140='off'
+2026-12-17T16:47:48.8304263Z GOFLAGS=''
+2026-12-17T16:47:48.8305323Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build476237442=/tmp/go-build -gno-record-gcc-switches'
+2026-12-17T16:47:48.8306025Z GOHOSTARCH='amd64'
+2026-12-17T16:47:48.8306223Z GOHOSTOS='linux'
+2026-12-17T16:47:48.8306405Z GOINSECURE=''
+2026-12-17T16:47:48.8306687Z GOMOD='<home>/work/claude-haven/claude-haven/go.mod'
+2026-12-17T16:47:48.8307020Z GOMODCACHE='<home>/go/pkg/mod'
+2026-12-17T16:47:48.8307259Z GONOPROXY=''
+2026-12-17T16:47:48.8307490Z GONOSUMDB=''
+2026-12-17T16:47:48.8307653Z GOOS='linux'
+2026-12-17T16:47:48.8307837Z GOPATH='<home>/go'
+2026-12-17T16:47:48.8308039Z GOPRIVATE=''
+2026-12-17T16:47:48.8308300Z GOPROXY='https://proxy.golang.org,direct'
+2026-12-17T16:47:48.8308611Z GOROOT='/opt/hostedtoolcache/go/1.26.10/x64'
+2026-12-17T16:47:48.8308865Z GOSUMDB='sum.golang.org'
+2026-12-17T16:47:48.8309076Z GOTELEMETRY='local'
+2026-12-17T16:47:48.8309337Z GOTELEMETRYDIR='<home>/.config/go/telemetry'
+2026-12-17T16:47:48.8309732Z GOTMPDIR=''
+2026-12-17T16:47:48.8309916Z GOTOOLCHAIN='auto'
+2026-12-17T16:47:48.8310256Z GOTOOLDIR='/opt/hostedtoolcache/go/1.26.10/x64/pkg/tool/linux_amd64'
+2026-12-17T16:47:48.8310727Z GOVCS=''
+2026-12-17T16:47:48.8310907Z GOVERSION='go1.26.10'
+2026-12-17T16:47:48.8311105Z GOWORK=''
+2026-12-17T16:47:48.8311294Z PKG_CONFIG='pkg-config'
+2026-12-17T16:47:48.8311414Z 
+2026-12-17T16:47:48.8311678Z ##[endgroup]
+2026-12-17T16:47:48.8523322Z ##[group]Run bash scripts/fetch-linux-proxy-core.sh
+2026-12-17T16:47:48.8523717Z [36;1mbash scripts/fetch-linux-proxy-core.sh[0m
+2026-12-17T16:47:48.8524094Z [36;1mnode scripts/test-proxy-core.mjs _output/linux-deps/mihomo --lifecycle[0m
+2026-12-17T16:47:48.8570288Z shell: /usr/bin/bash -e {0}
+2026-12-17T16:47:48.8570734Z ##[endgroup]
+2026-12-17T16:47:49.0084574Z   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+2026-12-17T16:47:49.0085961Z                                  Dload  Upload   Total   Spent    Left  Speed
+2026-12-17T16:47:49.0086693Z 
+2026-12-17T16:47:49.2177060Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T16:47:49.3629992Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T16:47:49.3630241Z 
+2026-12-17T16:47:49.3630648Z 100 21.8M  100 21.8M    0     0  61.5M      0 --:--:-- --:--:-- --:--:-- 61.5M
+2026-12-17T16:47:49.4349161Z   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+2026-12-17T16:47:49.4350365Z                                  Dload  Upload   Total   Spent    Left  Speed
+2026-12-17T16:47:49.4350827Z 
+2026-12-17T16:47:49.5821704Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T16:47:49.5822170Z   0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+2026-12-17T16:47:49.8502644Z 
+2026-12-17T16:47:49.8503464Z 100 1252k    0 1252k    0     0  3015k      0 --:--:-- --:--:-- --:--:-- 3015k
+2026-12-17T16:47:50.5723899Z go: downloading github.com/miekg/dns v1.1.73
+2026-12-17T16:47:50.5724514Z go: downloading go.yaml.in/yaml/v3 v3.0.5
+2026-12-17T16:47:50.5724974Z go: downloading golang.org/x/net v0.60.0
+2026-12-17T16:47:50.5730380Z go: downloading golang.org/x/sys v0.49.0
+2026-12-17T16:47:50.7387707Z go: downloading github.com/gorilla/websocket v1.5.3
+2026-12-17T16:47:50.7681923Z go: downloading github.com/ip2location/ip2proxy-go/v4 v4.2.0
+2026-12-17T16:47:50.7887697Z go: downloading github.com/pbnjay/memory v0.0.0-20210728143218-7b4eea64cf58
+2026-12-17T16:47:50.8712122Z go: downloading lukechampine.com/uint128 v1.2.0
+2026-12-17T16:47:50.8724548Z go: downloading golang.org/x/text v0.43.0
+2026-12-17T16:49:02.9291232Z managedproxy: 448 passed against the bundled core
+2026-12-17T16:49:02.9422254Z ##[group]Run printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null
+2026-12-17T16:49:02.9423105Z [36;1mprintf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null[0m
+2026-12-17T16:49:02.9423637Z [36;1mif [ -f /etc/apt/apt-mirrors.txt ]; then[0m
+2026-12-17T16:49:02.9423924Z [36;1m  existing=$(cat /etc/apt/apt-mirrors.txt)[0m
+2026-12-17T16:49:02.9424162Z [36;1m  {[0m
+2026-12-17T16:49:02.9424351Z [36;1m    printf '%s\n' \[0m
+2026-12-17T16:49:02.9424602Z [36;1m      http://mirrors.edge.kernel.org/ubuntu/ \[0m
+2026-12-17T16:49:02.9424896Z [36;1m      http://mirrors.mit.edu/ubuntu/ \[0m
+2026-12-17T16:49:02.9425201Z [36;1m      http://mirror.math.princeton.edu/pub/ubuntu/[0m
+2026-12-17T16:49:02.9425473Z [36;1m    printf '%s\n' "$existing"[0m
+2026-12-17T16:49:02.9425802Z [36;1m  } | awk 'NF && !seen[$0]++' | sudo tee /etc/apt/apt-mirrors.txt >/dev/null[0m
+2026-12-17T16:49:02.9426092Z [36;1mfi[0m
+2026-12-17T16:49:02.9426263Z [36;1msudo apt-get update[0m
+2026-12-17T16:49:02.9426601Z [36;1msudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf[0m
+2026-12-17T16:49:02.9427321Z [36;1mecho 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null[0m
+2026-12-17T16:49:02.9427758Z [36;1msudo udevadm control --reload-rules[0m
+2026-12-17T16:49:02.9428048Z [36;1m# Wait for the rule to be applied before checking it.[0m
+2026-12-17T16:49:02.9428362Z [36;1msudo udevadm trigger --name-match=kvm --settle[0m
+2026-12-17T16:49:02.9428614Z [36;1mls -l /dev/kvm[0m
+2026-12-17T16:49:02.9428794Z [36;1mtest -w /dev/kvm[0m
+2026-12-17T16:49:02.9467724Z shell: /usr/bin/bash -e {0}
+2026-12-17T16:49:02.9467946Z ##[endgroup]
+2026-12-17T16:49:03.1462156Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [259 B]
+2026-12-17T16:49:03.1865105Z Hit:2 http://azure.archive.ubuntu.com/ubuntu noble InRelease
+2026-12-17T16:49:03.1866255Z Get:6 https://packages.microsoft.com/ubuntu/24.04/prod noble InRelease [3600 B]
+2026-12-17T16:49:03.1882918Z Get:3 http://azure.archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]
+2026-12-17T16:49:03.1905249Z Get:4 http://azure.archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]
+2026-12-17T16:49:03.1929182Z Get:5 http://azure.archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+2026-12-17T16:49:03.3734624Z Get:7 https://packages.microsoft.com/ubuntu/24.04/prod noble/main armhf Packages [12.7 kB]
+2026-12-17T16:49:03.3995897Z Get:8 https://packages.microsoft.com/ubuntu/24.04/prod noble/main arm64 Packages [899 kB]
+2026-12-17T16:49:03.4007966Z Get:9 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [1553 kB]
+2026-12-17T16:49:03.4076540Z Get:10 http://azure.archive.ubuntu.com/ubuntu noble-updates/main Translation-en [330 kB]
+2026-12-17T16:49:03.4103006Z Get:11 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe amd64 Packages [1761 kB]
+2026-12-17T16:49:03.4178004Z Get:12 http://azure.archive.ubuntu.com/ubuntu noble-updates/universe Translation-en [365 kB]
+2026-12-17T16:49:03.4212086Z Get:13 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted amd64 Packages [2082 kB]
+2026-12-17T16:49:03.4291504Z Get:14 http://azure.archive.ubuntu.com/ubuntu noble-updates/restricted Translation-en [471 kB]
+2026-12-17T16:49:03.4323118Z Get:15 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse amd64 Packages [50.7 kB]
+2026-12-17T16:49:03.4332587Z Get:16 http://azure.archive.ubuntu.com/ubuntu noble-updates/multiverse Translation-en [14.9 kB]
+2026-12-17T16:49:03.4372647Z Get:17 https://packages.microsoft.com/ubuntu/24.04/prod noble/main amd64 Packages [977 kB]
+2026-12-17T16:49:03.4686632Z Get:18 http://azure.archive.ubuntu.com/ubuntu noble-backports/universe amd64 Packages [31.2 kB]
+2026-12-17T16:49:03.5255610Z Get:19 http://azure.archive.ubuntu.com/ubuntu noble-security/main amd64 Packages [1315 kB]
+2026-12-17T16:49:03.5784024Z Get:20 http://azure.archive.ubuntu.com/ubuntu noble-security/main Translation-en [261 kB]
+2026-12-17T16:49:03.5801441Z Get:21 http://azure.archive.ubuntu.com/ubuntu noble-security/universe amd64 Packages [1292 kB]
+2026-12-17T16:49:03.5852667Z Get:22 http://azure.archive.ubuntu.com/ubuntu noble-security/universe Translation-en [275 kB]
+2026-12-17T16:49:03.5868746Z Get:23 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted amd64 Packages [1979 kB]
+2026-12-17T16:49:03.5947079Z Get:24 http://azure.archive.ubuntu.com/ubuntu noble-security/restricted Translation-en [451 kB]
+2026-12-17T16:49:03.5967387Z Get:25 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse amd64 Packages [54.3 kB]
+2026-12-17T16:49:03.5974723Z Get:26 http://azure.archive.ubuntu.com/ubuntu noble-security/multiverse Translation-en [13.5 kB]
+2026-12-17T16:49:09.3936389Z Fetched 14.6 MB in 1s (11.3 MB/s)
+2026-12-17T16:49:10.6484616Z Reading package lists...
+2026-12-17T16:49:10.6822174Z Reading package lists...
+2026-12-17T16:49:10.9811685Z Building dependency tree...
+2026-12-17T16:49:10.9817691Z Reading state information...
+2026-12-17T16:49:11.1245689Z The following additional packages will be installed:
+2026-12-17T16:49:11.1247017Z   ipxe-qemu libbrlapi0.8 libcacard0 libdaxctl1 libfdt1 libndctl6 libpcsclite1
+2026-12-17T16:49:11.1253178Z   libpmem1 librdmacm1t64 liburing2 libusbredirparser1t64 qemu-system-common
+2026-12-17T16:49:11.1254105Z   qemu-system-data seabios
+2026-12-17T16:49:11.1260709Z Suggested packages:
+2026-12-17T16:49:11.1261005Z   pcscd samba vde2
+2026-12-17T16:49:11.1261291Z Recommended packages:
+2026-12-17T16:49:11.1261838Z   ipxe-qemu-256k-compat-efi-roms qemu-system-gui qemu-system-modules-spice
+2026-12-17T16:49:11.1262274Z   qemu-system-modules-opengl qemu-block-extra cpu-checker
+2026-12-17T16:49:11.1447475Z The following NEW packages will be installed:
+2026-12-17T16:49:11.1448522Z   ipxe-qemu libbrlapi0.8 libcacard0 libdaxctl1 libfdt1 libndctl6 libpcsclite1
+2026-12-17T16:49:11.1453319Z   libpmem1 librdmacm1t64 liburing2 libusbredirparser1t64 ovmf
+2026-12-17T16:49:11.1454108Z   qemu-system-common qemu-system-data qemu-system-x86 qemu-utils seabios
+2026-12-17T16:49:11.1635916Z 0 upgraded, 17 newly installed, 0 to remove and 205 not upgraded.
+2026-12-17T16:49:11.1636525Z Need to get 23.8 MB of archives.
+2026-12-17T16:49:11.1637091Z After this operation, 112 MB of additional disk space will be used.
+2026-12-17T16:49:11.1637725Z Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [259 B]
+2026-12-17T16:49:11.1824311Z Get:2 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 ipxe-qemu all 1.21.1+git-20220113.fbbdc3926-0ubuntu2 [1565 kB]
+2026-12-17T16:49:11.3655733Z Get:3 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libbrlapi0.8 amd64 6.6-4ubuntu5 [31.4 kB]
+2026-12-17T16:49:11.3705308Z Get:4 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libpcsclite1 amd64 2.0.3-1build1 [21.4 kB]
+2026-12-17T16:49:11.3748318Z Get:5 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libcacard0 amd64 1:2.8.0-3build4 [36.5 kB]
+2026-12-17T16:49:11.3828434Z Get:6 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libdaxctl1 amd64 77-2ubuntu2 [21.4 kB]
+2026-12-17T16:49:11.3907184Z Get:7 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libndctl6 amd64 77-2ubuntu2 [62.8 kB]
+2026-12-17T16:49:11.3985607Z Get:8 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libpmem1 amd64 1.13.1-1.1ubuntu2 [84.8 kB]
+2026-12-17T16:49:11.4097453Z Get:9 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 librdmacm1t64 amd64 50.0-2ubuntu0.2 [70.7 kB]
+2026-12-17T16:49:11.4186205Z Get:10 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 liburing2 amd64 2.5-1build1 [21.1 kB]
+2026-12-17T16:49:11.4228233Z Get:11 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libusbredirparser1t64 amd64 0.13.0-2.1build1 [16.5 kB]
+2026-12-17T16:49:11.4263641Z Get:12 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 qemu-system-common amd64 1:8.2.2+ds-0ubuntu1.20 [1255 kB]
+2026-12-17T16:49:11.5773175Z Get:13 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 qemu-system-data all 1:8.2.2+ds-0ubuntu1.20 [1797 kB]
+2026-12-17T16:49:11.7814821Z Get:14 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 libfdt1 amd64 1.7.0-2build1 [20.1 kB]
+2026-12-17T16:49:11.7848219Z Get:15 http://azure.archive.ubuntu.com/ubuntu noble/main amd64 seabios all 1.16.3-2 [175 kB]
+2026-12-17T16:49:11.8069630Z Get:16 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 qemu-system-x86 amd64 1:8.2.2+ds-0ubuntu1.20 [11.2 MB]
+2026-12-17T16:49:13.1403542Z Get:17 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 qemu-utils amd64 1:8.2.2+ds-0ubuntu1.20 [2222 kB]
+2026-12-17T16:49:13.4066641Z Get:18 http://azure.archive.ubuntu.com/ubuntu noble-updates/main amd64 ovmf all 2024.02-2ubuntu0.10 [5188 kB]
+2026-12-17T16:49:14.2361554Z Fetched 23.8 MB in 3s (8353 kB/s)
+2026-12-17T16:49:14.2567970Z Selecting previously unselected package ipxe-qemu.
+2026-12-17T16:49:14.2760171Z (Reading database ... 
+2026-12-17T16:49:14.2760648Z (Reading database ... 5%
+2026-12-17T16:49:14.2760979Z (Reading database ... 10%
+2026-12-17T16:49:14.2761271Z (Reading database ... 15%
+2026-12-17T16:49:14.2761489Z (Reading database ... 20%
+2026-12-17T16:49:14.2761930Z (Reading database ... 25%
+2026-12-17T16:49:14.2762143Z (Reading database ... 30%
+2026-12-17T16:49:14.2762403Z (Reading database ... 35%
+2026-12-17T16:49:14.2762679Z (Reading database ... 40%
+2026-12-17T16:49:14.2762911Z (Reading database ... 45%
+2026-12-17T16:49:14.2763116Z (Reading database ... 50%
+2026-12-17T16:49:14.2892754Z (Reading database ... 55%
+2026-12-17T16:49:14.4163609Z (Reading database ... 60%
+2026-12-17T16:49:14.5747131Z (Reading database ... 65%
+2026-12-17T16:49:14.7169338Z (Reading database ... 70%
+2026-12-17T16:49:14.9251098Z (Reading database ... 75%
+2026-12-17T16:49:15.0679764Z (Reading database ... 80%
+2026-12-17T16:49:15.1828944Z (Reading database ... 85%
+2026-12-17T16:49:15.3308230Z (Reading database ... 90%
+2026-12-17T16:49:15.4500100Z (Reading database ... 95%
+2026-12-17T16:49:15.4500684Z (Reading database ... 100%
+2026-12-17T16:49:15.4501274Z (Reading database ... 217194 files and directories currently installed.)
+2026-12-17T16:49:15.4543906Z Preparing to unpack .../00-ipxe-qemu_1.21.1+git-20220113.fbbdc3926-0ubuntu2_all.deb ...
+2026-12-17T16:49:15.4613162Z Unpacking ipxe-qemu (1.21.1+git-20220113.fbbdc3926-0ubuntu2) ...
+2026-12-17T16:49:15.4996469Z Selecting previously unselected package libbrlapi0.8:amd64.
+2026-12-17T16:49:15.5120789Z Preparing to unpack .../01-libbrlapi0.8_6.6-4ubuntu5_amd64.deb ...
+2026-12-17T16:49:15.5133552Z Unpacking libbrlapi0.8:amd64 (6.6-4ubuntu5) ...
+2026-12-17T16:49:15.5336385Z Selecting previously unselected package libpcsclite1:amd64.
+2026-12-17T16:49:15.5461316Z Preparing to unpack .../02-libpcsclite1_2.0.3-1build1_amd64.deb ...
+2026-12-17T16:49:15.5467974Z Unpacking libpcsclite1:amd64 (2.0.3-1build1) ...
+2026-12-17T16:49:15.5676270Z Selecting previously unselected package libcacard0:amd64.
+2026-12-17T16:49:15.5801472Z Preparing to unpack .../03-libcacard0_1%3a2.8.0-3build4_amd64.deb ...
+2026-12-17T16:49:15.5807654Z Unpacking libcacard0:amd64 (1:2.8.0-3build4) ...
+2026-12-17T16:49:15.6004774Z Selecting previously unselected package libdaxctl1:amd64.
+2026-12-17T16:49:15.6128162Z Preparing to unpack .../04-libdaxctl1_77-2ubuntu2_amd64.deb ...
+2026-12-17T16:49:15.6134499Z Unpacking libdaxctl1:amd64 (77-2ubuntu2) ...
+2026-12-17T16:49:15.6329392Z Selecting previously unselected package libndctl6:amd64.
+2026-12-17T16:49:15.6451415Z Preparing to unpack .../05-libndctl6_77-2ubuntu2_amd64.deb ...
+2026-12-17T16:49:15.6457492Z Unpacking libndctl6:amd64 (77-2ubuntu2) ...
+2026-12-17T16:49:15.6657053Z Selecting previously unselected package libpmem1:amd64.
+2026-12-17T16:49:15.6781687Z Preparing to unpack .../06-libpmem1_1.13.1-1.1ubuntu2_amd64.deb ...
+2026-12-17T16:49:15.6788972Z Unpacking libpmem1:amd64 (1.13.1-1.1ubuntu2) ...
+2026-12-17T16:49:15.7021988Z Selecting previously unselected package librdmacm1t64:amd64.
+2026-12-17T16:49:15.7145984Z Preparing to unpack .../07-librdmacm1t64_50.0-2ubuntu0.2_amd64.deb ...
+2026-12-17T16:49:15.7152849Z Unpacking librdmacm1t64:amd64 (50.0-2ubuntu0.2) ...
+2026-12-17T16:49:15.7370088Z Selecting previously unselected package liburing2:amd64.
+2026-12-17T16:49:15.7491480Z Preparing to unpack .../08-liburing2_2.5-1build1_amd64.deb ...
+2026-12-17T16:49:15.7497494Z Unpacking liburing2:amd64 (2.5-1build1) ...
+2026-12-17T16:49:15.7695040Z Selecting previously unselected package libusbredirparser1t64:amd64.
+2026-12-17T16:49:15.7820036Z Preparing to unpack .../09-libusbredirparser1t64_0.13.0-2.1build1_amd64.deb ...
+2026-12-17T16:49:15.7825895Z Unpacking libusbredirparser1t64:amd64 (0.13.0-2.1build1) ...
+2026-12-17T16:49:15.8030829Z Selecting previously unselected package qemu-system-common.
+2026-12-17T16:49:15.8157434Z Preparing to unpack .../10-qemu-system-common_1%3a8.2.2+ds-0ubuntu1.20_amd64.deb ...
+2026-12-17T16:49:15.8310984Z Unpacking qemu-system-common (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:15.9175915Z Selecting previously unselected package qemu-system-data.
+2026-12-17T16:49:15.9300797Z Preparing to unpack .../11-qemu-system-data_1%3a8.2.2+ds-0ubuntu1.20_all.deb ...
+2026-12-17T16:49:15.9306407Z Unpacking qemu-system-data (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:15.9941821Z Selecting previously unselected package libfdt1:amd64.
+2026-12-17T16:49:16.0065603Z Preparing to unpack .../12-libfdt1_1.7.0-2build1_amd64.deb ...
+2026-12-17T16:49:16.0071329Z Unpacking libfdt1:amd64 (1.7.0-2build1) ...
+2026-12-17T16:49:16.0258728Z Selecting previously unselected package seabios.
+2026-12-17T16:49:16.0381692Z Preparing to unpack .../13-seabios_1.16.3-2_all.deb ...
+2026-12-17T16:49:16.0387350Z Unpacking seabios (1.16.3-2) ...
+2026-12-17T16:49:16.0620908Z Selecting previously unselected package qemu-system-x86.
+2026-12-17T16:49:16.0744657Z Preparing to unpack .../14-qemu-system-x86_1%3a8.2.2+ds-0ubuntu1.20_amd64.deb ...
+2026-12-17T16:49:16.0811368Z Unpacking qemu-system-x86 (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:16.4275236Z Selecting previously unselected package qemu-utils.
+2026-12-17T16:49:16.4399353Z Preparing to unpack .../15-qemu-utils_1%3a8.2.2+ds-0ubuntu1.20_amd64.deb ...
+2026-12-17T16:49:16.4404807Z Unpacking qemu-utils (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:16.5171488Z Selecting previously unselected package ovmf.
+2026-12-17T16:49:16.5294950Z Preparing to unpack .../16-ovmf_2024.02-2ubuntu0.10_all.deb ...
+2026-12-17T16:49:16.5300572Z Unpacking ovmf (2024.02-2ubuntu0.10) ...
+2026-12-17T16:49:16.6629972Z Setting up libfdt1:amd64 (1.7.0-2build1) ...
+2026-12-17T16:49:16.6646581Z Setting up ovmf (2024.02-2ubuntu0.10) ...
+2026-12-17T16:49:16.6660306Z Setting up libpcsclite1:amd64 (2.0.3-1build1) ...
+2026-12-17T16:49:16.6674363Z Setting up libdaxctl1:amd64 (77-2ubuntu2) ...
+2026-12-17T16:49:16.6687648Z Setting up qemu-system-data (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:16.6700938Z Setting up seabios (1.16.3-2) ...
+2026-12-17T16:49:16.6714860Z Setting up libusbredirparser1t64:amd64 (0.13.0-2.1build1) ...
+2026-12-17T16:49:16.6727307Z Setting up ipxe-qemu (1.21.1+git-20220113.fbbdc3926-0ubuntu2) ...
+2026-12-17T16:49:16.6739856Z Setting up libndctl6:amd64 (77-2ubuntu2) ...
+2026-12-17T16:49:16.6752091Z Setting up librdmacm1t64:amd64 (50.0-2ubuntu0.2) ...
+2026-12-17T16:49:16.6764893Z Setting up libbrlapi0.8:amd64 (6.6-4ubuntu5) ...
+2026-12-17T16:49:16.6787704Z Setting up liburing2:amd64 (2.5-1build1) ...
+2026-12-17T16:49:16.6805191Z Setting up libpmem1:amd64 (1.13.1-1.1ubuntu2) ...
+2026-12-17T16:49:16.6819934Z Setting up libcacard0:amd64 (1:2.8.0-3build4) ...
+2026-12-17T16:49:16.6834536Z Setting up qemu-utils (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:16.6849275Z Setting up qemu-system-common (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:16.7735356Z Created symlink /etc/systemd/system/multi-user.target.wants/qemu-kvm.service → /usr/lib/systemd/system/qemu-kvm.service.
+2026-12-17T16:49:16.7735861Z 
+2026-12-17T16:49:17.0267003Z Setting up qemu-system-x86 (1:8.2.2+ds-0ubuntu1.20) ...
+2026-12-17T16:49:17.0326494Z Processing triggers for hicolor-icon-theme (0.17-2) ...
+2026-12-17T16:49:17.5200252Z Processing triggers for libc-bin (2.39-0ubuntu8.12) ...
+2026-12-17T16:49:17.6871732Z Processing triggers for man-db (2.12.0-4build2) ...
+2026-12-17T16:49:17.6889497Z Not building database; man-db/auto-update is not 'true'.
+2026-12-17T16:49:18.4121822Z 
+2026-12-17T16:49:18.4122554Z Running kernel seems to be up-to-date.
+2026-12-17T16:49:18.4122855Z 
+2026-12-17T16:49:18.4123060Z No services need to be restarted.
+2026-12-17T16:49:18.4123288Z 
+2026-12-17T16:49:18.4123518Z No containers need to be restarted.
+2026-12-17T16:49:18.4123721Z 
+2026-12-17T16:49:18.4123952Z No user sessions are running outdated binaries.
+2026-12-17T16:49:18.4124252Z 
+2026-12-17T16:49:18.4124559Z No VM guests are running outdated hypervisor (qemu) binaries on this host.
+2026-12-17T16:49:19.6056731Z crw-rw-rw- 1 root kvm 10, 232 Dec 17 16:49 /dev/kvm
+2026-12-17T16:49:19.6094774Z ##[group]Run make test-vm
+2026-12-17T16:49:19.6095183Z [36;1mmake test-vm[0m
+2026-12-17T16:49:19.6133206Z shell: /usr/bin/bash -e {0}
+2026-12-17T16:49:19.6133530Z ##[endgroup]
+2026-12-17T16:49:19.6485820Z CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+2026-12-17T16:49:19.6487009Z 	-ldflags "-s -w -X github.com/lima-vm/lima/v2/pkg/version.Version=v2.3.0-beta.0-98-g928babab" \
+2026-12-17T16:49:19.6487812Z 	-o internal/limaembed/assets/lima-guestagent.Linux-x86_64 github.com/lima-vm/lima/v2/cmd/lima-guestagent
+2026-12-17T16:49:19.6613321Z go: downloading github.com/mdlayher/vsock v1.3.0
+2026-12-17T16:49:19.6618057Z go: downloading github.com/spf13/cobra v1.10.2
+2026-12-17T16:49:19.6619174Z go: downloading github.com/sirupsen/logrus v1.10.2
+2026-12-17T16:49:19.6780231Z go: downloading github.com/mikefarah/yq/v4 v4.53.6
+2026-12-17T16:49:19.7235403Z go: downloading google.golang.org/grpc v1.83.2
+2026-12-17T16:49:19.7560349Z go: downloading google.golang.org/protobuf v1.36.12
+2026-12-17T16:49:20.1010965Z go: downloading github.com/cilium/ebpf v0.22.0
+2026-12-17T16:49:20.2214066Z go: downloading github.com/goccy/go-yaml v1.19.2
+2026-12-17T16:49:20.2215401Z go: downloading github.com/inetaf/tcpproxy v0.0.0-20250222171855-c4b9df066048
+2026-12-17T16:49:20.2217849Z go: downloading github.com/coreos/go-semver v0.3.1
+2026-12-17T16:49:20.2561935Z go: downloading github.com/mdlayher/socket v0.6.0
+2026-12-17T16:49:20.2577822Z go: downloading github.com/spf13/pflag v1.0.10
+2026-12-17T16:49:20.2614845Z go: downloading github.com/docker/go-units v0.5.0
+2026-12-17T16:49:20.2748824Z go: downloading github.com/mdlayher/netlink v1.11.2
+2026-12-17T16:49:20.2990411Z go: downloading github.com/lima-vm/go-qcow2reader v0.8.0
+2026-12-17T16:49:20.3002589Z go: downloading github.com/opencontainers/go-digest v1.0.0
+2026-12-17T16:49:20.3301970Z go: downloading google.golang.org/genproto/googleapis/rpc v0.0.0-20260526163538-3dc84a4a5aaa
+2026-12-17T16:49:20.3339456Z go: downloading github.com/a8m/envsubst v1.4.3
+2026-12-17T16:49:20.3347688Z go: downloading github.com/alecthomas/participle/v2 v2.1.4
+2026-12-17T16:49:20.3541990Z go: downloading github.com/dimchansky/utfbom v1.1.1
+2026-12-17T16:49:20.3542645Z go: downloading github.com/elliotchance/orderedmap v1.8.0
+2026-12-17T16:49:20.3628423Z go: downloading github.com/fatih/color v1.19.0
+2026-12-17T16:49:20.3657634Z go: downloading github.com/go-ini/ini v1.67.0
+2026-12-17T16:49:20.3699337Z go: downloading github.com/goccy/go-json v0.10.6
+2026-12-17T16:49:20.3734923Z go: downloading github.com/hashicorp/hcl/v2 v2.24.0
+2026-12-17T16:49:20.4116838Z go: downloading github.com/jinzhu/copier v0.4.0
+2026-12-17T16:49:20.4327380Z go: downloading github.com/magiconair/properties v1.18.11
+2026-12-17T16:49:20.4454183Z go: downloading github.com/pelletier/go-toml/v2 v2.4.3
+2026-12-17T16:49:20.4455022Z go: downloading github.com/zclconf/go-cty v1.19.0
+2026-12-17T16:49:20.4455762Z go: downloading github.com/yuin/gopher-lua v1.1.2
+2026-12-17T16:49:20.4748865Z go: downloading go.yaml.in/yaml/v4 v4.0.0-rc.6
+2026-12-17T16:49:20.4924918Z go: downloading golang.org/x/sync v0.24.0
+2026-12-17T16:49:20.5209100Z go: downloading github.com/mattn/go-colorable v0.1.15
+2026-12-17T16:49:20.5211146Z go: downloading github.com/mattn/go-isatty v0.0.24
+2026-12-17T16:49:20.5247741Z go: downloading github.com/agext/levenshtein v1.2.1
+2026-12-17T16:49:20.5302903Z go: downloading github.com/apparentlymart/go-textseg/v15 v15.0.0
+2026-12-17T16:49:20.5426113Z go: downloading github.com/mitchellh/go-wordwrap v1.0.1
+2026-12-17T16:49:20.5435675Z go: downloading github.com/google/go-cmp v0.7.0
+2026-12-17T16:49:46.3759366Z gzip -9 -n -f internal/limaembed/assets/lima-guestagent.Linux-x86_64
+2026-12-17T16:49:49.3525398Z rm -rf internal/limaembed/assets/templates && cp -R third_party/lima/templates internal/limaembed/assets/templates
+2026-12-17T16:49:49.3587210Z go test -tags e2e,yq_noxml,yq_nolua,yq_noini,yq_nohcl,yq_notoml,yq_noprops,yq_nocsv,yq_nouri,yq_nobase64,yq_nosh,yq_noshell -timeout 45m -run '^TestLimaBoot$' ./internal/vm/
+2026-12-17T16:49:49.3661416Z go: downloading al.essio.dev/pkg/shellescape v1.6.1
+2026-12-17T16:49:49.3688326Z go: downloading github.com/containerd/continuity v0.5.0
+2026-12-17T16:49:49.3884034Z go: downloading github.com/digitalocean/go-qemu v0.0.0-20221209210016-f035778c97f7
+2026-12-17T16:49:49.5721179Z go: downloading github.com/mattn/go-shellwords v1.0.15
+2026-12-17T16:49:49.5722255Z go: downloading github.com/spakin/netpbm v1.3.2
+2026-12-17T16:49:49.5722811Z go: downloading golang.org/x/image v0.47.0
+2026-12-17T16:49:49.5788052Z go: downloading github.com/google/yamlfmt v0.21.0
+2026-12-17T16:49:49.6124898Z go: downloading gopkg.in/op/go-logging.v1 v1.0.0-20160211212156-b2cb9fa56473
+2026-12-17T16:49:49.6366492Z go: downloading github.com/nxadm/tail v1.4.11
+2026-12-17T16:49:49.6508809Z go: downloading github.com/apparentlymart/go-cidr v1.1.1
+2026-12-17T16:49:49.6510680Z go: downloading github.com/balajiv113/fd v0.0.0-20230330094840-143eec500f3e
+2026-12-17T16:49:49.6581160Z go: downloading github.com/rjeczalik/notify v0.9.3
+2026-12-17T16:49:49.6684918Z go: downloading github.com/sethvargo/go-password v0.4.0
+2026-12-17T16:49:49.6738290Z go: downloading github.com/digitalocean/go-libvirt v0.0.0-20220804181439-8648fbde413e
+2026-12-17T16:49:49.6860603Z go: downloading github.com/containerd/log v0.1.0
+2026-12-17T16:49:49.6872248Z go: downloading github.com/diskfs/go-diskfs v1.9.4
+2026-12-17T16:49:49.7867625Z go: downloading github.com/cheggaaa/pb/v3 v3.2.1
+2026-12-17T16:49:49.8069161Z go: downloading github.com/bmatcuk/doublestar/v4 v4.7.1
+2026-12-17T16:49:49.8258571Z go: downloading github.com/sabhiram/go-gitignore v0.0.0-20210923224102-525f6e181f06
+2026-12-17T16:49:49.8419787Z go: downloading github.com/mitchellh/mapstructure v1.5.0
+2026-12-17T16:49:49.8599224Z go: downloading gvisor.dev/gvisor v0.0.0-20240916094835-a174eb65023f
+2026-12-17T16:49:50.2323800Z go: downloading gopkg.in/tomb.v1 v1.0.0-20141024135613-dd632973f1e7
+2026-12-17T16:49:50.2491367Z go: downloading github.com/kr/fs v0.1.0
+2026-12-17T16:49:50.2654080Z go: downloading golang.org/x/crypto v0.58.0
+2026-12-17T16:49:50.3826677Z go: downloading github.com/AlecAivazis/survey/v2 v2.3.7
+2026-12-17T16:49:50.4112156Z go: downloading github.com/coreos/go-systemd/v22 v22.7.0
+2026-12-17T16:49:50.4498378Z go: downloading github.com/VividCortex/ewma v1.2.0
+2026-12-17T16:49:50.4649235Z go: downloading github.com/mattn/go-runewidth v0.0.31
+2026-12-17T16:49:50.5331529Z go: downloading github.com/google/btree v1.1.3
+2026-12-17T16:49:50.5509538Z go: downloading golang.org/x/time v0.15.0
+2026-12-17T16:49:50.5669357Z go: downloading github.com/fsnotify/fsnotify v1.8.0
+2026-12-17T16:49:50.5932494Z go: downloading github.com/insomniacslk/dhcp v0.0.0-20260901064844-234b97448fae
+2026-12-17T16:49:50.6317693Z go: downloading github.com/google/gopacket v1.1.19
+2026-12-17T16:49:50.7148576Z go: downloading github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
+2026-12-17T16:49:50.7300631Z go: downloading golang.org/x/term v0.47.0
+2026-12-17T16:49:50.7472929Z go: downloading github.com/clipperhouse/uax29/v2 v2.7.0
+2026-12-17T16:49:50.7799717Z go: downloading github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701
+2026-12-17T16:49:50.7993392Z go: downloading github.com/mgutz/ansi v0.0.0-20170206155736-9520e82c474b
+2026-12-17T16:49:50.8138426Z go: downloading github.com/pierrec/lz4/v4 v4.1.26
+2026-12-17T16:49:53.0662642Z go: downloading github.com/djherbis/times v1.6.0
+2026-12-17T16:51:15.4982982Z ok  	github.com/Lee-xeo/Claude-Cage/internal/vm	54.141s
+2026-12-17T16:51:15.7794445Z Post job cleanup.
+2026-12-17T16:51:15.8809856Z (node:13829) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T16:51:15.8811521Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T16:51:15.8882804Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOMODCACHE
+2026-12-17T16:51:15.8922100Z [command]/opt/hostedtoolcache/go/1.26.10/x64/bin/go env GOCACHE
+2026-12-17T16:51:15.8948930Z <home>/go/pkg/mod
+2026-12-17T16:51:15.8971253Z <home>/.cache/go-build
+2026-12-17T16:51:15.8982050Z Cache hit occurred on the primary key setup-go-Linux-x64-ubuntu24-go-1.26.10-7c66445b82d501c3b7ee4a3b9fa6f9bc95a53054d529dcd59b5827cc4577d25f, not saving cache.
+2026-12-17T16:51:15.9146420Z Post job cleanup.
+2026-12-17T16:51:16.0251747Z (node:13852) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-17T16:51:16.0252805Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-17T16:51:16.0446630Z Post job cleanup.
+2026-12-17T16:51:16.1160239Z [command]/usr/bin/git version
+2026-12-17T16:51:16.1226749Z git version 2.56.1
+2026-12-17T16:51:16.1256501Z Temporarily overriding HOME='<home>/work/_temp/adc412ec-7085-4b72-82dd-aa9b81fa61e1' before making global git config changes
+2026-12-17T16:51:16.1257748Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-17T16:51:16.1260322Z [command]/usr/bin/git config --global --add safe.directory <home>/work/claude-haven/claude-haven
+2026-12-17T16:51:16.1293820Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-17T16:51:16.1324566Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-17T16:51:16.1550976Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-17T16:51:16.1586095Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-17T16:51:16.1877388Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-17T16:51:16.1948516Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-17T16:51:16.2369766Z Cleaning up orphan processes
+2026-12-17T16:51:16.2689718Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5, actions/setup-node@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+

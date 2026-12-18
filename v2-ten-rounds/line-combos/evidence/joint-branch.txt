@@ -1,0 +1,410 @@
+--- tree of test/r3-joint-acceptance 926a2ea ---
+.github/ISSUE_TEMPLATE/01-bug-report.yml
+internal/cage/novnc-patch.py
+internal/workbench/safety_evidence_test.go
+patches/gvisor-tap-vsock/0001-outbound-policy.patch
+patches/gvisor-tap-vsock/0002-dns-policy.patch
+patches/gvisor-tap-vsock/0003-accept-ended-by-context.patch
+patches/gvisor-tap-vsock/0004-cage-proxy-egress.patch
+patches/gvisor-tap-vsock/0005-ipv6-guest-link-drop.patch
+patches/gvisor-tap-vsock/0006-recheck-outbound-on-dial.patch
+patches/gvisor-tap-vsock/0007-close-abandoned-tcp.patch
+patches/gvisor-tap-vsock/0008-dns-tests-use-fixed-upstream.patch
+patches/gvisor-tap-vsock/0009-dns-edns-size-and-logging.patch
+patches/gvisor-tap-vsock/0010-abandoned-tcp-test-waits-for-the-close.patch
+patches/lima/0001-mounts-add-sshfs.readonlyNames.patch
+patches/lima/0002-hostagent-relay-host-deletions.patch
+patches/lima/0003-hostagent-keep-sshfs-options-on-retry.patch
+patches/lima/0004-portfwd-not-next-to-a-host-program.patch
+patches/lima/0005-network-isolation-hooks.patch
+patches/lima/0006-instance-hostagent-outlives-start-context.patch
+patches/lima/0007-qemu-features-own-outputs.patch
+patches/lima/0008-qemu-dgram-netdev.patch
+patches/lima/0009-start-channels-buffered.patch
+patches/lima/0010-cage-proxy-egress.patch
+patches/lima/0011-windows-native-usernet-socket.patch
+patches/lima/0012-dynamic-memory.patch
+patches/lima/0013-resumable-image-downloads.patch
+patches/lima/0014-configurable-image-cache.patch
+patches/lima/0015-stable-cage-storage-anchor.patch
+patches/lima/0016-workbench-image-progress.patch
+patches/lima/0017-download-inactivity-timeout.patch
+patches/lima/0018-windows-bundled-firmware-path.patch
+patches/lima/0019-whpx-qemu64-cpu-features.patch
+patches/lima/0020-windows-resource-probe-ssh.patch
+patches/lima/0021-whpx-interrupt-controller-compatibility.patch
+patches/lima/0022-qemu-exit-network-channel-ownership.patch
+patches/lima/0023-hide-windows-background-console.patch
+patches/lima/0024-resource-probe-errors.patch
+patches/lima/0025-guestagent-shutdown.patch
+patches/lima/0026-guestagent-probe-deadline.patch
+patches/lima/0031-vz-stop-retain-owner.patch
+patches/lima/0033-cage-ipv6-link-observer.patch
+patches/lima/0035-yq-concurrency.patch
+patches/lima/0036-driver-instance-ownership.patch
+patches/lima/0037-random-guest-identity.patch
+patches/lima/0038-configurable-guest-hostname.patch
+patches/lima/0040-virgl-rendering-backend.patch
+patches/lima/0041-windows-exited-pid-file.patch
+patches/lima/0042-windows-ascii-qemu-sockets.patch
+patches/lima/0042-windows-reused-pid-file.patch
+patches/lima/0043-utc-cidata-timestamps.patch
+patches/lima/0044-empty-default-user-comment.patch
+patches/lima/0045-first-boot-idle-timeout.patch
+patches/lima/0046-resource-probe-session.patch
+patches/lima/0047-qemu-smbios-serials.patch
+patches/lima/0048-cloud-init-journal-sudo.patch
+patches/lima/0049-first-boot-idle-progress.patch
+patches/lima/0050-sshd-max-startups.patch
+patches/lima/0051-windows-final-path-qemu-sockets.patch
+patches/lima/0052-deferred-host-identity.patch
+patches/lima/0053-qemu-discard-unmap.patch
+patches/lima/0054-portfwd-follow-reconnected-guestagent.patch
+patches/lima/0055-cloud-init-watch-completion.patch
+patches/lima/0056-cloud-init-completion-fallback.patch
+patches/lima/0057-windows-cloud-init-ssh.patch
+patches/lima/0058-qemu-exec-errors-and-default-driver.patch
+patches/lima/0059-first-boot-readiness-deadline.patch
+patches/lima/0060-linux-poll-hostagent-event-logs.patch
+patches/lima/0061-background-daemons-own-working-directory.patch
+patches/lima/0062-repeat-power-button-until-exit.patch
+patches/lima/0063-hostagent-start-registration.patch
+patches/lima/0064-qemu-first-powerdown-timeout.patch
+patches/lima/0065-readable-system-firmware.patch
+patches/lima/0066-first-boot-apt-indexes.patch
+patches/qemu-intel-macos/0001-hvf-unmap-only-mapped-ranges.patch
+patches/qemu/0001-windows-balloon-discard.patch
+patches/qemu/0002-optional-install-bundle.patch
+patches/qemu/0003-windows-utf8-paths.patch
+patches/qemu/0004-mkvenv-unresolvable-path.patch
+patches/sftp/0001-sequential.patch
+patches/sftp/0002-664-handle-file.patch
+patches/sftp/0003-mkdir-attrs.patch
+patches/sftp/0004-robustness.patch
+patches/sftp/0005-fuzz-request-server.patch
+patches/sftp/0006-reads-concurrent-with-sequential-writes.patch
+patches/sshocker/0001-rooted-server-readonly-names.patch
+patches/sshocker/0002-expect-remove.patch
+patches/sshocker/0003-append-fix.patch
+patches/sshocker/0004-664-sequential.patch
+patches/sshocker/0005-append-mkdir-guards.patch
+patches/sshocker/0006-robustness.patch
+patches/sshocker/0007-name-folding-fuzz.patch
+patches/sshocker/0008-write-guard.patch
+patches/sshocker/0009-relay-ignore-own-removals.patch
+patches/sshocker/0010-confined-transport-server.patch
+patches/sshocker/0011-client-project-transport.patch
+patches/sshocker/0012-virtual-confined-root.patch
+patches/sshocker/0013-project-git-permissions.patch
+patches/sshocker/0014-presented-owner-chown.patch
+patches/sshocker/0015-reads-concurrent-with-sequential-writes.patch
+patches/vz/0001-own-the-virtio-socket-descriptor.patch
+patches/vz/0002-virtio-socket-half-close.patch
+r3-joint/JOINT-ACCEPTANCE.md
+r3-joint/evidence/A/REPORT.md
+r3-joint/evidence/A/artifacts/boundary-cases.json
+r3-joint/evidence/A/artifacts/cross-cases.json
+r3-joint/evidence/A/artifacts/kill-cases.json
+r3-joint/evidence/A/artifacts/restart51-pr22.json
+r3-joint/evidence/A/artifacts/restart51-target.json
+r3-joint/evidence/A/batch-A-tests.patch
+r3-joint/evidence/A/commands-final.txt
+r3-joint/evidence/A/copies/pr22/internal/cage/desktop-downloads.py
+r3-joint/evidence/A/copies/target/internal/cage/desktop-downloads.py
+r3-joint/evidence/A/logs/baseline-pr22.stderr.txt
+r3-joint/evidence/A/logs/baseline-pr22.stdout.txt
+r3-joint/evidence/A/logs/baseline-target.stderr.txt
+r3-joint/evidence/A/logs/baseline-target.stdout.txt
+r3-joint/evidence/A/logs/boundary.log
+r3-joint/evidence/A/logs/cross.log
+r3-joint/evidence/A/logs/kill-pr22-cleanup-child.log
+r3-joint/evidence/A/logs/kill-pr22-product-child.log
+r3-joint/evidence/A/logs/kill-pr22-stage-child.log
+r3-joint/evidence/A/logs/kill-target-cleanup-child.log
+r3-joint/evidence/A/logs/kill-target-product-child.log
+r3-joint/evidence/A/logs/kill-target-stage-child.log
+r3-joint/evidence/A/logs/kill.log
+r3-joint/evidence/A/logs/restart51.log
+r3-joint/evidence/A/results/all-commands.txt
+r3-joint/evidence/A/results/baseline-summary.txt
+r3-joint/evidence/A/results/boundary-summary.json
+r3-joint/evidence/A/results/compact-summary.txt
+r3-joint/evidence/A/results/cross-summary.json
+r3-joint/evidence/A/results/kill-summary.json
+r3-joint/evidence/A/results/restart51-summary.json
+r3-joint/evidence/A/tests/__pycache__/independent_a_tests.cpython-312.pyc
+r3-joint/evidence/A/tests/independent_a_tests.py
+r3-joint/evidence/A/tests/make_patch.py
+r3-joint/evidence/A/tests/run_all.sh
+r3-joint/evidence/A/tests/run_baseline.sh
+r3-joint/evidence/A/tests/summarize.py
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-pr22-35c09bc3/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-pr22-36cb4c7c/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-pr22-f59b61c2/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-target-4bcdaf5d/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-target-4bcdaf5d/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-target-7c964a6b/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-target-7c964a6b/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-target-dc4c76cc/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-canceled-normal-none-target-dc4c76cc/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-pr22-0d30f0db/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-pr22-0d30f0db/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-pr22-3c56d8b9/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-pr22-7f58c5bb/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-target-4d0b3583/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-target-4d0b3583/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-target-a81822d2/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-target-a81822d2/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-target-b689de38/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-retryable-normal-none-target-b689de38/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-pr22-2c4bb00f/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-pr22-8f2ae30c/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-pr22-99cca581/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-target-64ca5649/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-target-64ca5649/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-target-9a7c3c51/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-target-9a7c3c51/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-target-b6662ac6/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-saved-normal-none-target-b6662ac6/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-pr22-2e1d4332/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-pr22-33a21440/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-pr22-e468f4a1/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-target-33bfddba/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-target-33bfddba/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-target-c4ea4a64/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-target-c4ea4a64/stage/state.json
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-target-c9fb3356/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b100-saving-normal-none-target-c9fb3356/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-pr22-20cc962c/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-pr22-5c668510/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-pr22-d96ee34e/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-target-0a5f062b/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-target-0a5f062b/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-target-325c02a3/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-target-325c02a3/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-target-6fd19a6e/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b101-canceled-normal-none-target-6fd19a6e/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-pr22-1993988e/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-pr22-3c1834ea/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-pr22-8ad775e8/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-target-50f8cc0b/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-target-50f8cc0b/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-target-a7b41f36/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-target-a7b41f36/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-target-ae65ef53/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b101-retryable-normal-none-target-ae65ef53/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-saved-normal-none-pr22-02a05f0e/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-saved-normal-none-pr22-71f5885c/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-saved-normal-none-pr22-ec68b1b8/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-saved-normal-none-target-66051f7e/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+r3-joint/evidence/A/work/boundary-b101-saved-normal-none-target-66051f7e/stage/state.json
+r3-joint/evidence/A/work/boundary-b101-saved-normal-none-target-cd9715fd/stage/00000000-0000-0000-0000-000000000001/oldest.txt
+--- full stat ---
+926a2eaa6b3c79817240f8a31b4edfb86c5c7d48 test(r3-joint): independent acceptance reports, patches and evidence
+b516291f98568bb664dceef5e000d6a6deaa6501
+
+ r3-joint/JOINT-ACCEPTANCE.md                       |    92 +
+ r3-joint/evidence/A/REPORT.md                      |    61 +
+ r3-joint/evidence/A/artifacts/boundary-cases.json  |  1218 ++
+ r3-joint/evidence/A/artifacts/cross-cases.json     |   298 +
+ r3-joint/evidence/A/artifacts/kill-cases.json      |   460 +
+ r3-joint/evidence/A/artifacts/restart51-pr22.json  |   231 +
+ .../evidence/A/artifacts/restart51-target.json     |   228 +
+ r3-joint/evidence/A/batch-A-tests.patch            |   922 ++
+ r3-joint/evidence/A/commands-final.txt             |    36 +
+ .../copies/pr22/internal/cage/desktop-downloads.py |   622 +
+ .../target/internal/cage/desktop-downloads.py      |   600 +
+ r3-joint/evidence/A/logs/baseline-pr22.stderr.txt  |     0
+ r3-joint/evidence/A/logs/baseline-pr22.stdout.txt  |     8 +
+ .../evidence/A/logs/baseline-target.stderr.txt     |     0
+ .../evidence/A/logs/baseline-target.stdout.txt     |     8 +
+ r3-joint/evidence/A/logs/boundary.log              |    16 +
+ r3-joint/evidence/A/logs/cross.log                 |   305 +
+ .../evidence/A/logs/kill-pr22-cleanup-child.log    |     0
+ .../evidence/A/logs/kill-pr22-product-child.log    |     0
+ r3-joint/evidence/A/logs/kill-pr22-stage-child.log |     0
+ .../evidence/A/logs/kill-target-cleanup-child.log  |     0
+ .../evidence/A/logs/kill-target-product-child.log  |     0
+ .../evidence/A/logs/kill-target-stage-child.log    |     0
+ r3-joint/evidence/A/logs/kill.log                  |   469 +
+ r3-joint/evidence/A/logs/restart51.log             |   467 +
+ r3-joint/evidence/A/results/all-commands.txt       |     4 +
+ r3-joint/evidence/A/results/baseline-summary.txt   |     2 +
+ r3-joint/evidence/A/results/boundary-summary.json  |    16 +
+ r3-joint/evidence/A/results/compact-summary.txt    |    38 +
+ r3-joint/evidence/A/results/cross-summary.json     |   305 +
+ r3-joint/evidence/A/results/kill-summary.json      |   469 +
+ r3-joint/evidence/A/results/restart51-summary.json |   467 +
+ .../independent_a_tests.cpython-312.pyc            |   Bin 0 -> 49972 bytes
+ r3-joint/evidence/A/tests/independent_a_tests.py   |   847 ++
+ r3-joint/evidence/A/tests/make_patch.py            |    14 +
+ r3-joint/evidence/A/tests/run_all.sh               |    18 +
+ r3-joint/evidence/A/tests/run_baseline.sh          |    13 +
+ r3-joint/evidence/A/tests/summarize.py             |    44 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+ .../oldest.txt                                     |     1 +
+ .../stage/state.json                               |     1 +
+--- current available refs exact heads ---
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+0a9f2a3d609cd27f724a75d500eb4ce5c84e4707
+dcb61338128cb08f00f7bf5856239973442608fa
+fatal: ambiguous argument 'refs/base/joint-b/heads/claude/r3-noid-identity': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+refs/base/joint-b/heads/claude/r3-noid-identity

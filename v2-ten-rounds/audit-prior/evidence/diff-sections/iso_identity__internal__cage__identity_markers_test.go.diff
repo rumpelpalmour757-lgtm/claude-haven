@@ -1,0 +1,15 @@
+diff --git a/internal/cage/identity_markers_test.go b/internal/cage/identity_markers_test.go
+index 648d796..f764f4d 100644
+--- a/internal/cage/identity_markers_test.go
++++ b/internal/cage/identity_markers_test.go
+@@ -55,10 +55,6 @@ var identityMarkerAllowed = map[string]string{
+ 	// Pre-relocation plugin registries may still record the former data path;
+ 	// claude-account recognizes it on read and writes back the neutral path.
+ 	".local/share/cage/claude-accounts": "read-only normalization of pre-relocation plugin registries",
+-	// The former root download grant is deleted in the same step that
+-	// installs its least-privilege replacement, so no setup order can leave
+-	// both in place. Only the removal names it.
+-	"/etc/sudoers.d/cage-download": "removal of the former root download grant",
+ }
+ 
+ func identityMarkers(script string, p *guestprofile.Profile) []string {

@@ -1,0 +1,68 @@
+diff --git a/internal/workbench/mobile_cli.go b/internal/workbench/mobile_cli.go
+index 1305448..d5dbe84 100644
+--- a/internal/workbench/mobile_cli.go
++++ b/internal/workbench/mobile_cli.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	_ "embed"
+ 	"errors"
++	"fmt"
+ 	"os"
+ 	"os/exec"
+ 	"regexp"
+@@ -13,6 +14,7 @@ import (
+ 
+ 	"al.essio.dev/pkg/shellescape"
+ 	"github.com/Lee-xeo/Claude-Cage/internal/cliconversation"
++	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+ 	"github.com/google/uuid"
+ )
+ 
+@@ -111,15 +113,45 @@ func (s *Server) prepareMobileLaunch(record *mobileRecord) (claudeSelection, str
+ 		}
+ 		// An existing default subscription can use the same guest-side subject
+ 		// check as a registered account, without enrolling it in scheduling.
+-		if launcher == "claude" && selection.ID == "" && !update {
++		// Only an unpinned profile gets here without an identity (a pinned
++		// one resolved it in selectClaudeAccount, or refused). There a failed
++		// check keeps the launch as before, like the unpinned terminal entry,
++		// but is recorded rather than dropped.
++		if launcher == "claude" && selection.ID == "" && selection.Subject == "" && !update {
+ 			if epoch, ok := s.account.access(); ok {
+-				if status, _, err := s.inspectClaudeDefault(epoch, true); err == nil && status.subject() != "" {
++				status, _, err := s.inspectClaudeDefault(epoch, true)
++				if err != nil {
++					diagnostics.Log("warn", "accounts", fmt.Sprintf("mobile launch: default login check failed in an unpinned profile, launching without an identity check err=%v", err))
++				} else if status.subject() != "" {
+ 					selection = claudeSelection{GuestID: "default", Subject: status.subject()}
+ 				}
+ 			}
+ 		}
+ 	} else if launcher != configured {
+ 		return selection, "", empty, errors.New("主机已更改 Claude 启动命令。请恢复原配置或新建会话")
++	} else if launcher == "claude" {
++		// A resumed conversation saved before the pin, bound to another
++		// identity, is refused for the same reason as a terminal resume.
++		if pin, err := s.environmentPin(); err != nil {
++			return claudeSelection{}, "", empty, err
++		} else if pin != "" {
++			if err := s.checkResumeIdentity(selection); err != nil {
++				return claudeSelection{}, "", empty, err
++			}
++		}
++	}
++	if launcher != "claude" {
++		// A CCS launch, new or resumed.
++		if err := s.checkCCSLaunch(); err != nil {
++			return claudeSelection{}, "", empty, err
++		}
++	}
++	if launcher == "claude" {
++		// A resumed conversation is held to the same rule as a new one.
++		var err error
++		if selection, err = s.pinnedLaunch(selection); err != nil {
++			return selection, "", empty, err
++		}
+ 	}
+ 	if selection.ID != "" {
+ 		if update {

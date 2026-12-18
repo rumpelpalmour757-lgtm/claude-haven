@@ -1,0 +1,123 @@
+diff --git a/internal/workbench/r3_noid_v5_test.go b/internal/workbench/r3_noid_v5_test.go
+new file mode 100644
+index 0000000..20a5380
+--- /dev/null
++++ b/internal/workbench/r3_noid_v5_test.go
+@@ -0,0 +1,117 @@
++package workbench
++
++// R3-7-NOID, fifth round: coordinator ruling 9 and the independent review of
++// a114635. Only fictitious identities and temporary directories are used;
++// nothing signs in and no VM runs.
++
++import (
++	"testing"
++	"time"
++
++	"github.com/google/uuid"
++)
++
++// A second conversation bound to the fixture's owner, in the same login
++// directory, with its own terminal tab.
++func (f *r3Fixture) addSibling(connection, terminalID string) (*mobileRecord, *terminalSession) {
++	f.t.Helper()
++	id := uuid.NewString()
++	if _, err := f.s.mobileCLI.create(f.s.profile, f.project, id); err != nil {
++		f.t.Fatal(err)
++	}
++	f.s.mobileCLI.mu.Lock()
++	record, err := f.s.mobileCLI.record(f.s.profile, id)
++	f.s.mobileCLI.mu.Unlock()
++	if err != nil {
++		f.t.Fatal(err)
++	}
++	snapshot := *record
++	snapshot.Terminal, snapshot.TerminalID = true, terminalID
++	snapshot.Launcher, snapshot.Connection = "claude", connection
++	snapshot.Account = claudeSelection{ID: f.owner.ID, GuestID: f.owner.guestID(), Subject: f.owner.subject()}
++	f.writeRecord(&snapshot)
++	return &snapshot, f.addTerminal(terminalID, id, connection, f.owner.ID)
++}
++
++func r3TabNotice(tab *terminalSession) (bool, string) {
++	tab.mu.Lock()
++	defer tab.mu.Unlock()
++	return tab.closed, tab.loginNotice
++}
++
++// Coordinator ruling 9. A check that did not start the login read a foreign
++// identity; before it acts it reads the owner's directory again, and that
++// re-read returns the owner. While the re-read was in flight, a newer check
++// (another conversation in the same login directory, which started after
++// the re-read) found the foreign login and withdrew the owner. The re-read
++// is older than that withdrawal and must not count as a confirmation: the
++// session is sealed, as 7d2526c did on this path, and the owner stays
++// withdrawn.
++func TestNoidV5NewerWithdrawalDuringReReadSealsSession(t *testing.T) {
++	for _, kind := range r3Kinds {
++		t.Run(kind, func(t *testing.T) {
++			f := newR3Fixture(t, kind, true)
++			ctx := t.Context()
++			siblingRecord, siblingTab := f.addSibling(r3ConnNew, "r3-terminal-9")
++			// The old check: another program's login (owner r3ConnOther).
++			state := codeLoginObservation{current: r3Hint("2", r3Intruder, r3ConnOther), connection: r3ConnOld}
++			h, done := f.startHeld(ctx, &state, r3Intruder)
++			reRead := f.probe.holdNext(r3Owner)
++			close(h.release)
++			select {
++			case <-reRead.entered:
++			case <-done:
++				t.Fatal("the outdated foreign reading acted without reading the owner's directory again")
++			case <-time.After(10 * time.Second):
++				t.Fatal("the re-read never reached the status probe")
++			}
++			// The newer check owns its login and reads the foreign identity.
++			f.probe.setTruth(r3Intruder)
++			newer := codeLoginObservation{current: r3Hint("3", r3Intruder, r3ConnNew), connection: r3ConnNew}
++			f.s.observeCodeLoginWithConfirmation(ctx, siblingRecord.snapshot(), &newer, r3AcceptAll)
++			if closed, _ := r3TabNotice(siblingTab); !closed {
++				t.Fatal("precondition: the newer check did not stop its own session")
++			}
++			if status := f.ownerStatus(); status == "ready" {
++				t.Fatal("precondition: the newer check did not withdraw the owner")
++			}
++			close(reRead.release)
++			select {
++			case <-done:
++			case <-time.After(30 * time.Second):
++				t.Fatal("the old check did not return")
++			}
++			closed, notice := r3TabNotice(f.tab)
++			if !closed || notice == "" {
++				t.Errorf("an owner reading older than the newer withdrawal kept the session running (closed=%v notice=%q)", closed, notice)
++			}
++			if status := f.ownerStatus(); status == "ready" {
++				t.Errorf("an owner reading older than the newer withdrawal marked the owner ready again")
++			}
++			if sel, err := f.s.selectClaudeAccount(f.owner.ID, false, ""); err == nil {
++				t.Errorf("new work can be assigned to the owner after the newer check withdrew it: %+v", sel)
++			}
++		})
++	}
++}
++
++// Independent review of a114635, minor 1: the stop notice of a login the
++// session started itself (owner path) is a pinned-environment refusal too
++// and carries the recovery hint of ruling 5. The owner's card exists here,
++// so the hint does not talk about a deleted account (coordinator ruling
++// 13.2, noidV7PinHint).
++func TestNoidV5OwnerPathStopNoticeHasPinHint(t *testing.T) {
++	for _, kind := range r3Kinds {
++		t.Run(kind, func(t *testing.T) {
++			f := newR3Fixture(t, kind, true)
++			f.probe.setTruth(r3Intruder)
++			state := codeLoginObservation{current: r3Hint("2", r3Intruder, r3ConnOld), connection: r3ConnOld}
++			f.tick(t.Context(), &state)
++			closed, notice := r3TabNotice(f.tab)
++			if !closed {
++				t.Fatal("precondition: the foreign login was not stopped")
++			}
++			noidV7PinHint(t, "stop notice", notice, false)
++		})
++	}
++}

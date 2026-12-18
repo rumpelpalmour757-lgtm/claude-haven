@@ -1,0 +1,6 @@
+run_id=smoke
+start=2026-12-18T02:08:19,739139719+08:00
+node=v22.19.0
+go=go version go1.26.10 linux/amd64
+uname=Linux <host> 6.6.87.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun  5 18:30:46 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+done=2026-12-18T02:09:41,443911202+08:00

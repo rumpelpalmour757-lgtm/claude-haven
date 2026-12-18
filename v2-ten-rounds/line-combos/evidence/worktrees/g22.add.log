@@ -1,0 +1,2 @@
+Preparing worktree (detached HEAD ba24d15)
+HEAD is now at ba24d15 fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers

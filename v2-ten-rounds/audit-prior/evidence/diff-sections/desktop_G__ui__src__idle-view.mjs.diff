@@ -1,0 +1,27 @@
+diff --git a/ui/src/idle-view.mjs b/ui/src/idle-view.mjs
+index a0ec853..07496f7 100644
+--- a/ui/src/idle-view.mjs
++++ b/ui/src/idle-view.mjs
+@@ -34,15 +34,19 @@ export function createIdleView({ clock } = {}) {
+   let reduced = false, previous;
+   return eligible => {
+     const now = clock ? clock.now() : Math.floor(performance.now());
+-    const stale = reduced && now - previous > MAX_GAP_MS;
++    const stale = reduced && (now < previous || now - previous > MAX_GAP_MS);
+     previous = now;
+     const next = eligible === true && !stale ? input.sample(data) : input.request();
+     if (next.available) {
+       const action = executor.claim({ gateClosed: true, pendingWork: false, data });
+-      if (!action) return false;
++      if (!action) {
++        reduced = false;
++        return false;
++      }
+       reduced = action.op === "pause";
+       return executor.complete({ ...action, ok: true }).phase === "paused";
+     }
+-    return next.phase === "paused";
++    reduced = next.phase === "paused";
++    return reduced;
+   };
+ }

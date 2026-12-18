@@ -1,0 +1,45 @@
+=== RUN   TestAccountEnvironmentABOnlyPrivateIsolationAndExplicitShare
+--- PASS: TestAccountEnvironmentABOnlyPrivateIsolationAndExplicitShare (0.79s)
+=== RUN   TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB
+=== RUN   TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB/lock
+=== RUN   TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB/device-revoke
+=== RUN   TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB/silent-epoch-reset
+--- PASS: TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB (2.85s)
+    --- PASS: TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB/lock (0.38s)
+    --- PASS: TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB/device-revoke (0.53s)
+    --- PASS: TestAccountLockAndRevokeIsolateClaimedVsPendingNativeQueueAcrossAB/silent-epoch-reset (1.94s)
+=== RUN   TestObservedLoginAndRotationDelayedLostRefusedNoFalseCloseOrReplay
+--- PASS: TestObservedLoginAndRotationDelayedLostRefusedNoFalseCloseOrReplay (0.53s)
+=== RUN   TestLockedDefaultDenyExhaustiveRouteTraversalAndZeroLeak
+--- PASS: TestLockedDefaultDenyExhaustiveRouteTraversalAndZeroLeak (0.91s)
+=== RUN   TestLockedDisconnectsApprovalSSEAndCancelsQueuedNativeWork
+--- PASS: TestLockedDisconnectsApprovalSSEAndCancelsQueuedNativeWork (0.05s)
+=== RUN   TestWorkspaceControlBridgeRejectsAllRoutesWhenLocked
+--- PASS: TestWorkspaceControlBridgeRejectsAllRoutesWhenLocked (0.03s)
+=== RUN   TestPasswordChangeLogoutAndRevocationInvalidateSessionsAndCredentials
+--- PASS: TestPasswordChangeLogoutAndRevocationInvalidateSessionsAndCredentials (0.89s)
+=== RUN   TestRecoveryHTTPRegistrationEnrollmentAndLockedReset
+--- PASS: TestRecoveryHTTPRegistrationEnrollmentAndLockedReset (0.35s)
+=== RUN   TestNativeClaimSkipsDisconnectedWindow
+--- PASS: TestNativeClaimSkipsDisconnectedWindow (0.00s)
+=== RUN   TestNativeRunningRequestExpires
+--- PASS: TestNativeRunningRequestExpires (0.00s)
+=== RUN   TestClaudeAccountPanelConcurrentWindowsAndLock
+--- PASS: TestClaudeAccountPanelConcurrentWindowsAndLock (0.04s)
+=== RUN   TestClaudeCrossAccountTranscriptResume
+    claude_handoff_cli_test.go:29: requires an absolute CAGE_TEST_CLAUDE_CLI and macOS sandbox-exec
+--- SKIP: TestClaudeCrossAccountTranscriptResume (0.00s)
+=== RUN   TestClaudeAccountSwitchThroughSharedSession
+=== RUN   TestClaudeAccountSwitchThroughSharedSession/manual
+    claude_switch_e2e_test.go:40: requires official CLI and macOS sandbox
+=== RUN   TestClaudeAccountSwitchThroughSharedSession/automatic
+    claude_switch_e2e_test.go:40: requires official CLI and macOS sandbox
+--- PASS: TestClaudeAccountSwitchThroughSharedSession (0.00s)
+    --- SKIP: TestClaudeAccountSwitchThroughSharedSession/manual (0.00s)
+    --- SKIP: TestClaudeAccountSwitchThroughSharedSession/automatic (0.00s)
+=== RUN   TestMobileCLIAccountAndConnectionBoundaries
+--- PASS: TestMobileCLIAccountAndConnectionBoundaries (0.02s)
+=== RUN   TestSessionSummaryAccountAfterRestartAndSwitch
+--- PASS: TestSessionSummaryAccountAfterRestartAndSwitch (0.01s)
+PASS
+ok  	github.com/Lee-xeo/Claude-Cage/internal/workbench	6.507s

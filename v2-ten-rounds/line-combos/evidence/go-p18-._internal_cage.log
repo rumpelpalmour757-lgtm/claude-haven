@@ -1,0 +1,6 @@
+timestamp=2026-12-17T17:58:21Z
+worktree=<home>/r3/v2-combo-work/p18
+head=4a97141a3abaf4bc02fc527aca965766313ee589
+package=./internal/cage regex=
+--- go build ./... ---
+internal/workbench/server.go:41:12: pattern web/*: no matching files found

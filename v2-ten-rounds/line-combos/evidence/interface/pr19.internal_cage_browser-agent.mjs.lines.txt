@@ -1,0 +1,33 @@
+22:import { DownloadManager } from "./browser-downloads.mjs";
+51:  if (tab && !tab.login && !tab.incognito && !tab.routeScoped && !tab.profileId)
+58:const downloadPath = "<home>/Downloads";
+59:mkdirSync(downloadPath, { recursive: true });
+118:const profileBrowser = new ProfileBrowser(cdp, new AccountLoginCookies("<home>/BrowserProfiles"), { downloadBase: downloadPath });
+119:const privateBrowser = new PrivateBrowser(cdp, downloadPath);
+194:const downloads = new DownloadManager({
+197:  cancel: id => cdp("Browser.cancelDownload", { guid: id }),
+201:      output = (await runFile("/usr/local/libexec/save-download", [id, name], { maxBuffer: 16384 })).stdout;
+354:      uploads.cancelTab(p.targetId);
+365:    if (event.method === "Browser.downloadWillBegin")
+366:      downloads.begin(p.guid, p.suggestedFilename);
+367:    if (event.method === "Browser.downloadProgress") downloads.progress(p);
+384:      uploads.cancelTab(uploadTab);
+410:    console.error(`Chromium control pipe failed: ${error?.code || error?.name || "unknown"}`);
+734:    downloads: downloads.snapshot(),
+741:      profile_id: t.profileId || undefined,
+838:    child.on("close", (code) => code === 0 ? resolve() : reject(new Error("Image paste failed")));
+872:    if (req.method === "GET" && route.pathname === "/download-file") {
+873:      const source = downloads.sourceFile(route.searchParams.get("id"));
+960:    if (req.url === "/upload-cancel") { uploads.cancel(input.id); res.end('{"ok":true}'); return; }
+961:    if (req.url === "/download-retry") {
+962:      res.end(JSON.stringify(downloads.retry(input.id)));
+965:    if (req.url === "/download-discard") {
+966:      res.end(JSON.stringify(downloads.discard(input.id)));
+978:      // sample out and looks like a timezone failure.
+994:        const failure = classifyAuditFailure(error);
+995:        res.writeHead(failure.status);
+996:        res.end(JSON.stringify({ error: failure.error, stage: failure.stage, code: failure.code }));
+1126:        if (input.target === "browser" && input.mode !== "cancel" &&
+1228:    // well as on /audit. Other failures stay HTTP 400 with their own message.
+1356:    downloadPath,
+1372:  console.error("Browser startup failed:", error.message);

@@ -1,0 +1,147 @@
+{
+  "case": {
+    "seed": 2028121850,
+    "index": 1000037,
+    "shape": "stale-write",
+    "fault_point": "cancel-window",
+    "event_order": "fifo",
+    "initial_state": "committed",
+    "input": {
+      "value": 1394596106,
+      "text": "s01000037",
+      "payload": [
+        166,
+        81,
+        240,
+        12
+      ],
+      "boundary": false
+    },
+    "job_count": 3,
+    "queue_limit": 8,
+    "batch_size": 7,
+    "tick_count": 16,
+    "tick_delta_us": 746,
+    "clock_kind": "monotonic-ns-controlled-pause",
+    "dependencies": {
+      "python": "3.12.10",
+      "platform": "win32",
+      "seed_prefix": 2026121810
+    },
+    "id": "S1810-6c2b6e123a822737c441ef69",
+    "dedup_hash": "6c2b6e123a822737c441ef69"
+  },
+  "events": [
+    {
+      "e": 1,
+      "a": "precondition",
+      "t": 0,
+      "state": "committed"
+    },
+    {
+      "e": 2,
+      "a": "state:idle",
+      "t": 0,
+      "from": "committed"
+    },
+    {
+      "e": 3,
+      "a": "new-submit",
+      "t": 0,
+      "n": "S1810-6c2b6e123a822737c441ef69-j0"
+    },
+    {
+      "e": 4,
+      "a": "state:queued",
+      "t": 0,
+      "n": "S1810-6c2b6e123a822737c441ef69-j0",
+      "from": "idle"
+    },
+    {
+      "e": 5,
+      "a": "state:running",
+      "t": 0,
+      "from": "queued"
+    },
+    {
+      "e": 6,
+      "a": "state:applying",
+      "t": 0,
+      "from": "running"
+    },
+    {
+      "e": 7,
+      "a": "state:paused",
+      "t": 0,
+      "from": "applying"
+    },
+    {
+      "e": 8,
+      "a": "stale-arrival",
+      "t": 0,
+      "n": "stale-old"
+    },
+    {
+      "e": 9,
+      "a": "state:running",
+      "t": 0,
+      "from": "paused"
+    },
+    {
+      "e": 10,
+      "a": "state:cancelling",
+      "t": 0,
+      "from": "running"
+    },
+    {
+      "e": 11,
+      "a": "state:cancelled",
+      "t": 0,
+      "from": "cancelling"
+    },
+    {
+      "e": 12,
+      "a": "state:idle",
+      "t": 0,
+      "from": "cancelled"
+    },
+    {
+      "e": 13,
+      "a": "state:running",
+      "t": 0,
+      "from": "idle"
+    },
+    {
+      "e": 14,
+      "n": "S1810-6c2b6e123a822737c441ef69-j0",
+      "a": "commit",
+      "t": 0
+    },
+    {
+      "e": 15,
+      "a": "completed",
+      "t": 0,
+      "n": "S1810-6c2b6e123a822737c441ef69-j0"
+    },
+    {
+      "e": 16,
+      "a": "state:idle",
+      "t": 0,
+      "from": "running"
+    }
+  ],
+  "result": {
+    "outcomes": {
+      "stale_write": 1,
+      "completed": 1,
+      "recovered": 1
+    },
+    "failures": [],
+    "peak_queue": 1,
+    "completed": 1,
+    "temp_files": 0,
+    "elapsed_ms": 0.0,
+    "event_count": 16,
+    "final_state": "idle"
+  }
+}
