@@ -301,6 +301,10 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 	}
 	// The local transport authenticates to its controller on behalf of the
 	// gateway. Check the requesting window before forwarding that credential.
+	if strings.HasPrefix(r.URL.Path, "/api/account-queue/") && (remote || !s.approvalFromWindow(r)) {
+		http.Error(w, "请在本机 Cage 窗口管理独立环境", http.StatusForbidden)
+		return true
+	}
 	if r.URL.Path == "/api/standard-desktops" || (strings.HasPrefix(r.URL.Path, "/api/desktop-instances/") && strings.HasSuffix(r.URL.Path, "/preferences")) {
 		if remote || !s.approvalFromWindow(r) {
 			http.Error(w, "请在本机工作台设置标准桌面", http.StatusForbidden)

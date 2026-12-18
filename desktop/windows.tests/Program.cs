@@ -1,5 +1,10 @@
 using Cage.Windows;
 
+#if WINDOWS
+if (args is ["--account-pipe-child"]) { await AccountPipeTests.Child(); return; }
+if (args is ["--account-pipe"]) { await AccountPipeTests.Run(); return; }
+#endif
+
 if (args is ["smoke-wait", var smokeRelease])
 {
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -33,6 +38,7 @@ if (args is ["prepare-update", "--json", "--stop"])
 ClipboardPrivacyTests.Run();
 if (args is ["--clipboard-privacy"]) return;
 AccountEnvironmentTests.Run();
+AccountQueueTests.Run();
 if (args is ["--account-environments"]) return;
 await AppUpdaterTests.Run();
 await CliUpdateTests.Run();
@@ -40,6 +46,7 @@ if (args is ["--updater-tests"]) return;
 if (args is ["--app-updater-only"]) return;
 
 #if WINDOWS
+await AccountPipeTests.Run();
 WebMessageReplyTests.Run();
 NativeInputTests.Run();
 TrayMenuTests.Run();

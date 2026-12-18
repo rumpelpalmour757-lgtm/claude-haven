@@ -21,6 +21,12 @@ var ErrLimaSocketPathTooLong = errors.New(LimaSocketPathReason)
 // ProfileLimaHome is the home Cage passes to its embedded Lima. A managed
 // move preserves the logical state link, anchored under the resolved profile.
 func ProfileLimaHome(profile string, custom bool) (string, error) {
+	if custom && IsAccountEnvironment(profile) {
+		return "", errAccountStorage
+	}
+	if err := ValidateAccountStorage(profile); err != nil {
+		return "", err
+	}
 	if custom {
 		real, err := paths.Resolve(profile)
 		if err != nil {

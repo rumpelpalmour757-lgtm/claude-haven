@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace Cage.Windows;
 
 internal sealed class AccountEnvironmentDialog : Form
@@ -10,6 +8,8 @@ internal sealed class AccountEnvironmentDialog : Form
     private readonly Button open = new() { Text = "打开所选环境", AutoSize = true, Enabled = false };
     private readonly Button create = new() { Text = "新建并打开", AutoSize = true, Enabled = false };
     private readonly AccountEnvironments catalog = AccountEnvironments.Local;
+
+    internal AccountEnvironment? Selected { get; private set; }
 
     internal AccountEnvironmentDialog()
     {
@@ -52,7 +52,7 @@ internal sealed class AccountEnvironmentDialog : Form
         try {
             entries.Items.Clear();
             entries.Items.AddRange(catalog.List(out var skipped).ToArray());
-            note.Text = "每个环境只绑定一个 Claude 账号，初次打开需要单独设置。旧环境不会迁入。切换前请保存工作并停止上一个独立环境。"
+            note.Text = "每个环境只绑定一个 Claude 账号，初次打开需要单独设置。旧环境不会迁入。切换会等待当前环境停止。请先保存工作。"
                 + (skipped == 0 ? "" : $"\n有 {skipped} 个环境记录异常，已保留原目录。");
             if (entries.Items.Count == 0) name.Focus();
         }
@@ -64,8 +64,7 @@ internal sealed class AccountEnvironmentDialog : Form
         try {
             var selection = newEnvironment ? catalog.Create(name.Text) : entries.SelectedItem as AccountEnvironment;
             if (selection == null) return;
-            using var process = Process.Start(catalog.Launch(selection, Environment.ProcessPath!))
-                ?? throw new IOException("无法启动独立环境，请重试。");
+            Selected = selection;
             DialogResult = DialogResult.OK;
         }
         catch (Exception error) { Reload(); MessageBox.Show(this, error.Message, Text); }

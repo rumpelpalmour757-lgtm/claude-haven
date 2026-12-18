@@ -13,6 +13,7 @@ import (
 
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
 // Keep the first QEMU stderr messages from this failed start visible through
@@ -54,6 +55,13 @@ func vmStartError(cause error, instanceDir string, since time.Time) error {
 	stream := diagnostics.NewStream(diagnostics.Default(), "vm/start", "error", nil)
 	_, _ = stream.Write(b)
 	_ = stream.Close()
+	// Only the fixed, single-line refusal is sent back by a managed agent
+	// before it starts QEMU. Never display arbitrary guest or process text.
+	for _, refusal := range []error{host.ErrLocalVMBusy, host.ErrLocalVMCheck} {
+		if strings.TrimSpace(string(b)) == refusal.Error() {
+			return refusal
+		}
+	}
 	var messages []string
 	for _, line := range strings.Split(string(b), "\n") {
 		var record struct {

@@ -3845,5 +3845,19 @@
   "启用标准模式": "Activer le mode standard",
   "桌面设置": "Réglages du bureau",
   "多个桌面共用虚拟机、系统用户、项目和音频。请只添加自己的账号，粘贴前确认目标窗口。": "Les bureaux partagent la machine virtuelle, le compte système, les projets et l’audio. Ajoutez uniquement vos propres comptes et vérifiez la fenêtre cible avant de coller.",
-  "保存后，下次启动这个 Desktop 时生效。默认 Desktop 跟随全局设置。": "Les réglages seront appliqués au prochain démarrage de ce Desktop. Le Desktop par défaut utilise les réglages globaux."
+  "保存后，下次启动这个 Desktop 时生效。默认 Desktop 跟随全局设置。": "Les réglages seront appliqués au prochain démarrage de ce Desktop. Le Desktop par défaut utilise les réglages globaux.",
+  "暂时无法读取切换状态": "État du changement de compte temporairement indisponible",
+  "正在启动": "Démarrage en cours",
+  "等待当前任务结束": "En attente de la fin de la tâche en cours",
+  "请回到当前窗口确认": "Revenez à la fenêtre active pour confirmer",
+  "正在停止": "Arrêt en cours",
+  "切换失败": "Échec du changement de compte",
+  "下一位": "Compte suivant",
+  "取消排队": "Quitter la file d’attente",
+  "一个账号一台虚拟机": "Une machine virtuelle par compte",
+  "在侧栏点下一个账号，当前任务会在后台继续跑。请保留主窗口，一次只能排一个账号。": "Sélectionnez le compte suivant dans la barre latérale. La tâche en cours continuera en arrière-plan. Gardez la fenêtre principale ouverte. Un seul compte peut être en attente à la fois.",
+  "什么时候停机？怎么接着做项目？": "Quand la machine virtuelle s’arrête-t-elle ? Comment reprendre mon projet ?",
+  "没有排队时，后台虚拟机连续空闲 2 分钟才会停止。有账号排队时，连续空闲 30 秒后停止，再启动下一个。无法判断时，请回到原窗口确认。": "Si aucun compte n’est en attente, la machine virtuelle en arrière-plan s’arrête après 2 minutes d’inactivité continue. Si un compte est en attente, elle s’arrête après 30 secondes d’inactivité, puis la suivante démarre. Si l’inactivité ne peut pas être établie, revenez à la fenêtre d’origine pour confirmer.",
+  "在两个环境里分别授权同一个本机项目目录。切换前先保存文件，登录信息和聊天记录不会跟着切换。": "Dans chaque environnement, autorisez l’accès au même dossier de projet local. Enregistrez vos fichiers avant de changer de compte. Les données de connexion et l’historique des discussions ne sont pas transférés.",
+  "此环境只绑定一个账号。切换前请保存文件，回到主窗口选择下一个账号。": "Cet environnement est lié à un seul compte. Avant de changer de compte, enregistrez vos fichiers et revenez à la fenêtre principale pour choisir le compte suivant."
 }

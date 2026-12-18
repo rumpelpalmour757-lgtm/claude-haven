@@ -195,7 +195,10 @@ func TestEnvironmentForeignLiveDesktop(t *testing.T) {
 }
 func TestEnvironmentNativeRequestsNeverQueued(t *testing.T) {
 	s := testServer(t)
-	for _, action := range []string{"openAccountEnvironment", "listAccountEnvironments", "accountEnvironments"} {
+	for _, action := range []string{
+		"openAccountEnvironment", "listAccountEnvironments", "accountEnvironments",
+		"accountQueueReply", "accountQueueStatus", "cancelAccountQueue",
+	} {
 		body := `{"request":{"action":"` + action + `"},"connection_id":"test"}`
 		r := httptest.NewRequest("POST", s.origin+"/api/agent/native", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")

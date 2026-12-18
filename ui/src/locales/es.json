@@ -3845,5 +3845,19 @@
   "启用标准模式": "Activar modo estándar",
   "桌面设置": "Ajustes del escritorio",
   "多个桌面共用虚拟机、系统用户、项目和音频。请只添加自己的账号，粘贴前确认目标窗口。": "Los escritorios comparten máquina virtual, usuario del sistema, proyectos y audio. Añade solo cuentas propias y comprueba la ventana de destino antes de pegar.",
-  "保存后，下次启动这个 Desktop 时生效。默认 Desktop 跟随全局设置。": "Los cambios se aplicarán al volver a iniciar este Desktop. El Desktop predeterminado usa los ajustes globales."
+  "保存后，下次启动这个 Desktop 时生效。默认 Desktop 跟随全局设置。": "Los cambios se aplicarán al volver a iniciar este Desktop. El Desktop predeterminado usa los ajustes globales.",
+  "暂时无法读取切换状态": "No se puede consultar el estado del cambio en este momento",
+  "正在启动": "Iniciando",
+  "等待当前任务结束": "Esperando a que termine la tarea actual",
+  "请回到当前窗口确认": "Vuelve a la ventana actual para confirmar",
+  "正在停止": "Deteniendo",
+  "切换失败": "No se pudo cambiar de cuenta",
+  "下一位": "Siguiente cuenta",
+  "取消排队": "Salir de la cola",
+  "一个账号一台虚拟机": "Una máquina virtual por cuenta",
+  "在侧栏点下一个账号，当前任务会在后台继续跑。请保留主窗口，一次只能排一个账号。": "Selecciona la siguiente cuenta en la barra lateral. La tarea actual seguirá en segundo plano. Mantén abierta la ventana principal. Solo puede haber una cuenta en espera.",
+  "什么时候停机？怎么接着做项目？": "¿Cuándo se detiene la máquina virtual? ¿Cómo sigo trabajando en mi proyecto?",
+  "没有排队时，后台虚拟机连续空闲 2 分钟才会停止。有账号排队时，连续空闲 30 秒后停止，再启动下一个。无法判断时，请回到原窗口确认。": "Si no hay ninguna cuenta en espera, la máquina virtual en segundo plano se detiene tras 2 minutos seguidos de inactividad. Si hay una cuenta en espera, se detiene tras 30 segundos de inactividad y se inicia la siguiente. Si no se puede determinar si está inactiva, vuelve a la ventana original para confirmarlo.",
+  "在两个环境里分别授权同一个本机项目目录。切换前先保存文件，登录信息和聊天记录不会跟着切换。": "Autoriza el acceso a la misma carpeta local del proyecto en ambos entornos. Guarda los archivos antes de cambiar de cuenta. Los datos de inicio de sesión y el historial de chat no se transfieren.",
+  "此环境只绑定一个账号。切换前请保存文件，回到主窗口选择下一个账号。": "Este entorno está vinculado a una sola cuenta. Antes de cambiar, guarda los archivos y vuelve a la ventana principal para elegir la siguiente cuenta."
 }

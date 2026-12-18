@@ -6,22 +6,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
-	"unsafe"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 	"golang.org/x/sys/windows"
 )
-
-// ProcessCommandLineInformation (Windows 8.1+) returns the target process's
-// command line as an NTUnicodeString using only PROCESS_QUERY_LIMITED_INFORMATION.
-const processCommandLineInformation int32 = 60
 
 func isWindowsQEMU(pid int, dir, name string) bool {
 	if command, ok := windowsProcessCommandLine(pid); ok {
@@ -41,37 +35,7 @@ func windowsProcessCommandLine(pid int) (string, bool) {
 	}
 	defer windows.CloseHandle(handle)
 
-	size := uint32(4096)
-	for range 6 {
-		buf := make([]byte, size)
-		var retLen uint32
-		err := windows.NtQueryInformationProcess(handle, processCommandLineInformation, unsafe.Pointer(&buf[0]), size, &retLen)
-		if err == windows.STATUS_INFO_LENGTH_MISMATCH || err == windows.STATUS_BUFFER_TOO_SMALL || err == windows.STATUS_BUFFER_OVERFLOW {
-			if retLen > size {
-				size = retLen
-			} else {
-				size *= 2
-			}
-			if size > 1<<20 {
-				return "", false
-			}
-			continue
-		}
-		if err != nil {
-			return "", false
-		}
-		if uint32(len(buf)) < uint32(unsafe.Sizeof(windows.NTUnicodeString{})) {
-			return "", false
-		}
-		u := (*windows.NTUnicodeString)(unsafe.Pointer(&buf[0]))
-		if u.Length == 0 || u.Buffer == nil {
-			return "", false
-		}
-		cmd := u.String()
-		runtime.KeepAlive(buf)
-		return cmd, cmd != ""
-	}
-	return "", false
+	return host.WindowsCommandLine(handle)
 }
 
 func windowsProcessCommandLineCIM(pid int) (string, bool) {

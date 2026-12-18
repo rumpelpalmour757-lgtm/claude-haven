@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace Cage.Windows;
+
+// A private, short-lived channel between the launcher and one account window.
+// Never pass the address on the command line or on to a backend or WebView.
+internal sealed class AccountPipe : IDisposable
+{
+    private const string Variable = "NATIVECAGE_ACCOUNT_PIPE";
+    private const string Prefix = "NativeCage-Account-";
+    private const int Limit = 32;
+    private readonly PipeStream pipe;
+    private readonly SemaphoreSlim writing = new(1, 1);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out int pid);
+
+    private AccountPipe(PipeStream pipe) => this.pipe = pipe;
+    public void Dispose() => pipe.Dispose();
+
+    internal static string? TakeAddress()
+    {
+        var value = Environment.GetEnvironmentVariable(Variable);
+        Environment.SetEnvironmentVariable(Variable, null);
+        return value;
+    }
+
+    internal static AccountPipe Create(ProcessStartInfo start)
+    {
+        var name = Prefix + Guid.NewGuid().ToString("N");
+        // A Windows named pipe can also be opened over SMB. CurrentUserOnly
+        // replaces a custom server ACL, so grant the user explicitly here.
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = identity.User ?? throw new IOException("无法确认当前用户");
+        var security = new PipeSecurity();
+        security.SetOwner(user);
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
+            PipeAccessRights.FullControl, AccessControlType.Deny));
+        security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
+        var server = NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, 0, 0, security);
+        start.Environment[Variable] = FormattableString.Invariant($"{Environment.ProcessId}:{name}");
+        return new AccountPipe(server);
+    }
+
+    internal async Task Accept(Process child, CancellationToken token)
+    {
+        var server = (NamedPipeServerStream)pipe;
+        await server.WaitForConnectionAsync(token).ConfigureAwait(false);
+        if (!GetNamedPipeClientProcessId(server.SafePipeHandle, out int pid) || pid != child.Id || child.HasExited)
+        {
+            Dispose();
+            throw new IOException("账号窗口进程与启动的进程不符");
+        }
+    }
+
+    internal static async Task<AccountPipe> Connect(string address, CancellationToken token)
+    {
+        var split = address.IndexOf(':');
+        if (split is < 1 or > 10 || !int.TryParse(address.AsSpan(0, split), NumberStyles.None,
+                CultureInfo.InvariantCulture, out int pid) || pid <= 0)
+            throw new InvalidDataException("账号启动器进程号无效");
+        var name = address[(split + 1)..];
+        if (name.Length != Prefix.Length + 32 || !name.StartsWith(Prefix, StringComparison.Ordinal) ||
+            !Guid.TryParseExact(name.AsSpan(Prefix.Length), "N", out _))
+            throw new InvalidDataException("账号窗口连接地址无效");
+
+        var client = new NamedPipeClientStream(".", name, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
+        try
+        {
+            await client.ConnectAsync(5000, token).ConfigureAwait(false);
+            if (!CliUpdatePipe.GetNamedPipeServerProcessId(client.SafePipeHandle, out int peer) || peer != pid)
+                throw new IOException("账号启动器进程号不符");
+            using var parent = Process.GetProcessById(peer);
+            if (!Backend.SameFile(Backend.ProcessImage(parent), Environment.ProcessPath!) || parent.HasExited)
+                throw new IOException("账号启动器与当前应用不符");
+            return new AccountPipe(client);
+        }
+        catch { client.Dispose(); throw; }
+    }
+
+    // One reader per endpoint. Serialise status updates into length-prefixed
+    // frames so a partial read, a malformed peer or an EOF cannot mimic "idle".
+    internal async Task Send(string msg, CancellationToken token)
+    {
+        if (msg.Length is < 1 or > Limit || msg.Any(c => c is < ' ' or > '~'))
+            throw new InvalidDataException("账号窗口消息无效");
+        var frame = new byte[1 + msg.Length];
+        frame[0] = (byte)msg.Length;
+        Encoding.ASCII.GetBytes(msg, frame.AsSpan(1));
+        await writing.WaitAsync(token).ConfigureAwait(false);
+        try { await pipe.WriteAsync(frame, token).ConfigureAwait(false); }
+        finally { writing.Release(); }
+    }
+
+    internal async Task<string> Read(CancellationToken token)
+    {
+        var buffer = new byte[Limit];
+        await pipe.ReadExactlyAsync(buffer.AsMemory(0, 1), token).ConfigureAwait(false);
+        int length = buffer[0];
+        if (length is < 1 or > Limit) throw new InvalidDataException("账号窗口消息长度无效");
+        await pipe.ReadExactlyAsync(buffer.AsMemory(0, length), token).ConfigureAwait(false);
+        if (buffer.AsSpan(0, length).IndexOfAnyExceptInRange((byte)' ', (byte)'~') >= 0)
+            throw new InvalidDataException("账号窗口消息内容无效");
+        return Encoding.ASCII.GetString(buffer, 0, length);
+    }
+}

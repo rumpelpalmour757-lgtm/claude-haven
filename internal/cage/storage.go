@@ -332,6 +332,9 @@ func openStorageLock(profile string, exclusive bool) (*os.File, error) {
 }
 
 func openStorageLockWithRuntime(ctx context.Context, profile string, exclusive bool, runtime StorageRuntime) (*os.File, error) {
+	if err := accountStorageRoot(profile); err != nil {
+		return nil, err
+	}
 	f, err := os.OpenFile(filepath.Join(profile, "environment-storage.lock"), os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
@@ -342,6 +345,10 @@ func openStorageLockWithRuntime(ctx context.Context, profile string, exclusive b
 		if err == nil {
 			err = errors.New("环境正在运行或迁移中，请停止环境并等待当前操作完成")
 		}
+		return nil, err
+	}
+	if err = ValidateAccountStorage(profile); err != nil {
+		f.Close()
 		return nil, err
 	}
 	if _, err = os.Stat(filepath.Join(profile, pendingFile)); errors.Is(err, os.ErrNotExist) {
@@ -378,6 +385,9 @@ func ValidateStorageTarget(profile, directory string) error {
 }
 
 func validateStorageTarget(profile, directory, app, platform string) error {
+	if IsAccountEnvironment(profile) {
+		return errAccountStorage
+	}
 	if _, err := os.Readlink(storageAnchor(profile)); err == nil {
 		r, err := readStorageRecord(profile)
 		if err != nil {

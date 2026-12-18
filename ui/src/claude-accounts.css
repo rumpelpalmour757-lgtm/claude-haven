@@ -659,3 +659,22 @@
 }
 .claude-standard-note p { flex: 1 1 280px; margin: 0; line-height: 1.5; }
 .claude-standard-note strong { display: block; margin-bottom: 4px; }
+.claude-queue-note details {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: .9rem;
+}
+.claude-queue-note summary { cursor: pointer; color: var(--ink); }
+.claude-queue-note details p { margin-top: 6px; }
+.account-queue {
+  margin: 6px 8px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--accent);
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.account-queue strong { color: var(--ink); }
+.account-queue[data-phase="failed"] strong { color: var(--danger); }
+.account-queue .text-button { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; }

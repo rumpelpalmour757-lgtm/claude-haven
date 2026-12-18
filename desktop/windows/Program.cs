@@ -10,9 +10,11 @@ namespace Cage.Windows;
 internal static class Program
 {
     public static string? SmokeOutput { get; private set; }
+    internal static string? QueueAddress { get; private set; }
     [STAThread]
     private static int Main(string[] args)
     {
+        QueueAddress = AccountPipe.TakeAddress();
         if (args is ["--install-update"]) return UpdateInstaller.Run().GetAwaiter().GetResult();
         if (args is ["--cli-update"])
         {

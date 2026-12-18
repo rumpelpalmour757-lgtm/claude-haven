@@ -40,12 +40,17 @@ internal sealed class AccountEnvironmentShortcuts(AccountEnvironments catalog)
         return new { environments, unavailable };
     }
 
-    internal ProcessStartInfo Launch(string generation, string id, string executable)
+    internal bool Matches(string? generation) => connection != null && generation == connection;
+
+    internal ProcessStartInfo Launch(string generation, string id, string executable) =>
+        catalog.Launch(Take(generation, id), executable);
+
+    internal AccountEnvironment Take(string generation, string id)
     {
         if (generation != connection || !entries.TryGetValue(id, out var item))
             throw new InvalidDataException("环境列表已变化，请重新选择。");
         Clear();
-        return catalog.Launch(item, executable);
+        return item;
     }
 
     // Use the authenticated, peer-checked CLI transport, not the connection

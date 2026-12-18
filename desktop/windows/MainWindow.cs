@@ -19,7 +19,7 @@ internal sealed record SavedAppearance(
     string? Selected,
     string? Danger);
 
-internal sealed class MainWindow : Form
+internal sealed partial class MainWindow : Form
 {
     private WebView2 web = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly NativeInput nativeInput;
@@ -60,8 +60,15 @@ internal sealed class MainWindow : Form
     private async Task<object> AccountLauncher(string action, string? connection, string handle = "")
     {
         RequireLauncher();
+        if (action is "accountQueueStatus" or "cancelAccountQueue")
+        {
+            if (!shortcuts.Matches(connection)) throw new InvalidOperationException("请刷新独立环境列表。");
+            if (action == "cancelAccountQueue") accountQueue.Cancel();
+            return accountQueue.Snapshot();
+        }
         if (action != "openAccountEnvironment") shortcuts.Clear();
         var revision = shortcuts.Revision;
+        var epoch = pageEpoch;
         try
         {
             var core = web.CoreWebView2;
@@ -75,20 +82,23 @@ internal sealed class MainWindow : Form
             var generation = await AccountEnvironmentShortcuts.RequireLocalUnlock(connection,
                 args => Backend.Json(args, lifetime.Token, TimeSpan.FromSeconds(12), 4 << 20));
             RequireLauncher();
-            if (shortcuts.Revision != revision || core != web.CoreWebView2)
+            if ((action != "accountEnvironments" && shortcuts.Revision != revision) || core != web.CoreWebView2 || epoch != pageEpoch)
                 throw new InvalidOperationException();
             if (action == "listAccountEnvironments") return shortcuts.List(generation);
             if (action == "openAccountEnvironment")
             {
                 if (Form.ActiveForm != this) throw new InvalidOperationException();
-                // Same process handoff as the native picker. Program.cs wakes
-                // an existing matching window and refuses concurrent profiles.
-                using var process = Process.Start(shortcuts.Launch(generation, handle, Environment.ProcessPath!))
-                    ?? throw new IOException();
+                SelectAccount(shortcuts.Take(generation, handle), generation);
                 return true;
             }
             if (action != "accountEnvironments") throw new InvalidOperationException();
-            ManageAccountEnvironments();
+            var selected = ManageAccountEnvironments();
+            if (selected != null)
+            {
+                await VerifyLauncher(generation);
+                if (core != web.CoreWebView2 || epoch != pageEpoch) throw new InvalidOperationException();
+                SelectAccount(selected, generation);
+            }
             return true;
         }
         catch
@@ -99,13 +109,13 @@ internal sealed class MainWindow : Form
         }
     }
 
-    private void ManageAccountEnvironments()
+    private AccountEnvironment? ManageAccountEnvironments()
     {
         pickerOpen = true;
         try
         {
             using var picker = new AccountEnvironmentDialog();
-            picker.ShowDialog(this);
+            return picker.ShowDialog(this) == DialogResult.OK ? picker.Selected : null;
         }
         finally { pickerOpen = false; }
     }
@@ -145,6 +155,7 @@ internal sealed class MainWindow : Form
                 RestoreWindow();
                 try { await AccountLauncher("accountEnvironments", null); }
                 catch (InvalidOperationException error) { if (!IsDisposed) MessageBox.Show(this, error.Message, Text); }
+                finally { Script("window.dispatchEvent(new Event('cage-account-environments-changed'))"); }
             });
         AddTrayItem("重新加载界面", TrayIconKind.CheckUpdates, async (_, _) => await ReloadWorkbench());
         AddTrayItem("检查应用更新…", TrayIconKind.CheckUpdates, (_, _) => updater!.Handle("check"));
@@ -179,6 +190,7 @@ internal sealed class MainWindow : Form
         updater = new AppUpdater(PublishUpdate, () => { allowQuit = true; Close(); }, () => _ = Bootstrap(), report: message => _ = Backend.Report(message));
         Shown += async (_, _) => {
             if (Program.SmokeOutput != null) _ = SmokeDeadline();
+            if (ManagedAccount) _ = ServeAccount(Program.QueueAddress!);
             await Initialize();
         };
         Resize += (_, _) => PublishVisibility(); VisibleChanged += (_, _) => PublishVisibility();
@@ -427,7 +439,7 @@ internal sealed class MainWindow : Form
             core.Settings.IsPasswordAutosaveEnabled = false; core.Settings.IsGeneralAutofillEnabled = false;
             core.NavigationStarting += (_, e) => {
                 if (!UpdatePolicy.IsWorkbench(e.Uri, expectedPort)) e.Cancel = true;
-                else shortcuts.Clear();
+                else InvalidateAccountPage();
             };
             core.WebResourceResponseReceived += (_, e) => {
                 if (!UpdatePolicy.IsWorkbench(e.Request.Uri, expectedPort)) return;
@@ -436,7 +448,7 @@ internal sealed class MainWindow : Form
                     path is "/api/account/lock" or "/api/account/logout" or "/api/account/suspend" or
                         "/api/account/password" or "/api/account/recovery-reset" or
                         "/api/client/commit" or "/api/client/disconnect"))
-                    shortcuts.Clear();
+                    InvalidateAccountPage();
             };
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.DownloadStarting += (_, e) => e.Cancel = true;
@@ -453,7 +465,7 @@ internal sealed class MainWindow : Form
                     or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
                 {
                     webFailed = true;
-                    shortcuts.Clear();
+                    InvalidateAccountPage();
                     Error(InterfaceLanguage.Text("工作台显示进程已退出。后台任务保留，可重试连接。"));
                 }
             };
@@ -470,7 +482,8 @@ internal sealed class MainWindow : Form
                 status.Hide(); web.Show(); web.Focus(); PublishVisibility(force: true);
             };
             var mode = Backend.ClientOnly ? "unavailable" : workspace == null ? "launcher" : "isolated";
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript.Replace("__ACCOUNT_MODE__", mode));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript.Replace("__ACCOUNT_MODE__", mode)
+                .Replace("__QUEUE_MANAGED__", ManagedAccount ? "true" : "false"));
             if (Program.SmokeOutput != null) await core.AddScriptToExecuteOnDocumentCreatedAsync(SmokeDiagnosticsScript);
             webFailed = false;
             await Bootstrap(bootstrapOptions);
@@ -699,6 +712,11 @@ internal sealed class MainWindow : Form
                 throw new InvalidOperationException("独立账号环境不自动同步系统剪贴板。");
             switch (request.Text("action"))
             {
+                case "accountQueueReply":
+                    result = sender == web.CoreWebView2 && new Uri(e.Source).AbsolutePath == "/" && AccountReply(request);
+                    break;
+                case "accountQueueStatus":
+                case "cancelAccountQueue":
                 case "accountEnvironments":
                 case "listAccountEnvironments":
                 case "openAccountEnvironment":
@@ -991,6 +1009,7 @@ internal sealed class MainWindow : Form
           if (window !== window.top || location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return;
           window.cageNativeIMEAvailable = true;
           Object.defineProperty(window, 'cageAccountMode', { value: '__ACCOUNT_MODE__' });
+          Object.defineProperty(window, 'cageAccountQueueManaged', { value: __QUEUE_MANAGED__ });
           const pending = new Map();
           const fileActions = new Set([
             'accountEnvironments', 'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',

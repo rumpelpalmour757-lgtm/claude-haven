@@ -61,6 +61,7 @@ type Server struct {
 	browserViews                                     displayViewDemand
 	desktopStatus                                    desktopStatusCache
 	agentNativeQueue                                 agentNativeQueue
+	accountQueue                                     accountQueue
 	clipboardSelections                              clipboardSelections
 	clipboardCancel                                  context.CancelFunc
 	clipboardDone                                    chan struct{}
@@ -210,6 +211,9 @@ func ServeDesktop(fullConfigPath string) error {
 }
 
 func serve(configPath string, clientOnly bool, fullConfigPath string) (returned error) {
+	if err := cage.ValidateAccountStorage(filepath.Dir(configPath)); err != nil {
+		return err
+	}
 	store := diagnostics.New(filepath.Dir(configPath))
 	diagnostics.SetDefault(store)
 	if err := store.Clean(); err != nil {
@@ -614,6 +618,8 @@ func (s *Server) handler() http.Handler {
 		jsonReply(w, map[string]any{"password": s.credentials.VNCPassword, "display_scale": s.credentials.DisplayScale, "dynamic_scale": s.credentials.DynamicScale, "pixel_wheel": true})
 	})
 	mux.HandleFunc("GET /api/vnc", s.vnc)
+	mux.HandleFunc("POST /api/account-queue/probe", s.probeAccountQueue)
+	mux.HandleFunc("POST /api/account-queue/stop", s.stopAccountQueue)
 	mux.HandleFunc("POST /api/standard-desktops", s.activateStandard)
 	mux.HandleFunc("GET /api/desktop-instances/{id}/preferences", s.desktopPreferences)
 	mux.HandleFunc("PUT /api/desktop-instances/{id}/preferences", s.desktopPreferences)
@@ -799,6 +805,13 @@ func (s *Server) handler() http.Handler {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
+		}
+		if cage.IsAccountEnvironment(s.profile) && queueWorkRequest(r) {
+			if !s.accountQueue.work.TryRLock() {
+				http.Error(w, "独立环境正在安全停机，暂不接受新任务", http.StatusConflict)
+				return
+			}
+			defer s.accountQueue.work.RUnlock()
 		}
 		if r.Method != "GET" && r.Method != "HEAD" {
 			// Writes may change session records; do not reuse a discovery

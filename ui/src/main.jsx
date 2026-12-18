@@ -65,6 +65,7 @@ import {
 import { ClaudeDesktop } from "./claude-desktop";
 import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
 import { AccountProvider, AccountGate, useAccount } from "./account";
+import { AccountQueueChild, useAccountQueueView } from "./account-queue-child.jsx";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
 import { BrowserUploads } from "./browser-uploads";
@@ -113,7 +114,7 @@ function readStoredProjectAppearances(key) {
   catch { return {}; }
 }
 
-function App() {
+function App({ queue }) {
   const tr = useTranslation();
   const { account } = useAccount();
   const [, refreshClientPreferences] = useState(0);
@@ -636,13 +637,14 @@ function App() {
   const downloads = [...(browser.downloads || []), ...desktopFiles.downloads];
   useDownloadNotifications(downloads, notify, Boolean(browser.uploads?.length || desktopFiles.uploads.length));
   const reducedPolling = useRef(false);
-  const mayIdle = !windowVisible && canIdleView({
+  const activity = {
     context: getClientContext(), unlocked: account?.unlocked, status, browser, desktopFiles: desktopFiles.activity || desktopFiles, mic,
     liveTerminals: liveTerminalCount(tabs),
     blocked: Boolean(fatal || connectionError || browserError || transfer || projectRefreshing || dialog ||
       startRequest || quitting || enrollmentID || openingSession || accountDesktops.pending ||
       ["checking", "downloading", "downloaded", "verifying", "installing"].includes(appUpdates.state.phase)),
-  });
+  };
+  const mayIdle = !windowVisible && canIdleView(activity);
   useEffect(() => {
     const apply = reduced => {
       const restored = reducedPolling.current && !reduced;
@@ -771,17 +773,33 @@ function App() {
   };
   const starting = useRef(false);
   const startEnvironment = async (options = {}) => {
-    if (starting.current) return;
+    if (starting.current || queue.current.child?.frozen()) return;
     starting.current = true;
     setStartRequest({ id: null });
     try {
       const result = await action("/start", options);
       setStartRequest(result ? { id: result.id } : null);
       if (result) refreshStatus.current?.();
+      return result;
     } finally {
       starting.current = false;
     }
   };
+  useAccountQueueView(queue, {
+    status, settings, setupProxy, desktopOpen, isolated: claudeProfiles.isolated, catalog: accountDesktops.catalog,
+    starting: Boolean(startRequest || starting.current),
+    fault: Boolean(fatal || connectionError || browserError || claudeProfiles.error || claudeProfiles.legacyConflict),
+    activity: {
+      ...activity,
+      blocked: Boolean(activity.blocked || settingsOpen || projectDialog || rename || safetyOpen || details ||
+        sessionAccount || terminalChoice || tailnetLogin || recoveringEditor || openingSession || sessionOpenError ||
+        floatingPages.length || managementPage === "plugin-view" || sidebarResizing || dropTarget),
+    },
+    canOpen: windowVisible && !managementPage && showHome && !desktopOpen && !defaultDesktopStopped &&
+      !accountDesktops.blocked && !accountDesktops.pending,
+    start: () => startEnvironment(),
+    open: entry => accountDesktops.act(entry, "start"),
+  });
   const openBrowserPage = async (
     url = settings?.browser_home_url || "https://www.bing.com/",
     incognito = Boolean(current?.incognito),
@@ -3032,5 +3050,9 @@ function App() {
   );
 }
 export default function Workbench() {
-  return <AccountProvider><AppearanceProvider><AccountGate><InitializationGate><App /></InitializationGate></AccountGate></AppearanceProvider></AccountProvider>;
+  const queue = useRef({});
+  return <AccountProvider><AppearanceProvider>
+    <AccountQueueChild queue={queue} />
+    <AccountGate><InitializationGate><App queue={queue} /></InitializationGate></AccountGate>
+  </AppearanceProvider></AccountProvider>;
 }

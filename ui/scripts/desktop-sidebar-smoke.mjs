@@ -5,7 +5,10 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 const rows = [{id:"default",label:"主桌面",number:0}, {id:"a".repeat(24),label:"项目开发",number:2}];
 const windows = {mode:"local",connection_id:"windows-main",client_platform:"windows",server_platform:"windows",connection:{state:"disconnected"}};
 let mode = "launcher", strict = true, conflict = false, version = 0, added = false, fail = true;
-const requests = [], opened = [];
+const requests = [], opened = [], queueRequests = [];
+const idle = {phase:"idle", active:"", pending:"", message:"", canCancel:false};
+const active = {...idle, phase:"active", active:"文档整理"};
+let queue = idle;
 const { browser, page, state, errors } = await createWorkbench({
   url: process.env.CAGE_UI_URL, clientContext: windows,
   nativeRequest(request) {
@@ -18,9 +21,20 @@ const { browser, page, state, errors } = await createWorkbench({
     }
     if (action === "openAccountEnvironment") {
       opened.push(request);
+      if (id === "another-" + version) {
+        assert.equal(queue.phase,"active");
+        queue = {...active, phase:"waiting", pending:"资料库", canCancel:true};
+        return true;
+      }
       assert.equal(id, "handle-" + version);
       if (fail) throw new Error("请先停止原环境");
+      if (queue.phase === "idle") queue = active;
       return true;
+    }
+    if (action === "accountQueueStatus" || action === "cancelAccountQueue") {
+      queueRequests.push(request);
+      if (action === "cancelAccountQueue") queue = active;
+      return queue;
     }
     if (action === "accountEnvironments") { added = true; return true; }
     return null;
@@ -79,21 +93,49 @@ try {
   assert.equal(opened[1].connection_id,windows.connection_id);
   await nav.getByRole("button",{name:"独立账号环境",exact:true}).click();
   await button("资料库").waitFor();
+  const status = nav.locator(".account-queue");
+  await status.getByText("运行中",{exact:true}).waitFor();
+  // The main VM can be off while the launcher is supervising another one.
+  state.status.vm_running = false;
+  await page.reload();
+  await status.getByText("运行中",{exact:true}).waitFor();
+  await button("资料库").click();
+  await status.getByText("等待当前任务结束",{exact:true}).waitFor();
+  assert.equal(await button("资料库").isDisabled(),true);
+  assert.equal(await row.isEnabled(),true);
+  await row.click(); // Wake the current desktop without replacing the queue.
+  await status.getByText("资料库",{exact:true}).waitFor();
+  queue = {...queue,phase:"review",message:"测试任务需要确认"};
+  await status.getByText("测试任务需要确认",{exact:true}).waitFor();
+  await status.getByRole("button",{name:"取消排队"}).click();
+  await status.getByText("运行中",{exact:true}).waitFor();
+  assert.equal(await button("资料库").isEnabled(),true);
+  assert.equal(await status.getByRole("button",{name:"取消排队"}).count(),0);
+  assert.equal(queueRequests.filter(r => r.action === "cancelAccountQueue").length,1);
+  for (const request of queueRequests) {
+    assert.deepEqual(Object.keys(request).sort(),["action","connection_id"]);
+    assert.equal(request.connection_id,windows.connection_id);
+  }
   await button("Claude 账号管理").click();
+  await page.locator(".claude-queue-note summary").click();
+  await page.locator(".claude-queue-note").getByText(/同一个本机项目目录/).waitFor();
   await button("多环境工作台").waitFor();
   assert.equal(await button("均衡分配").count(),0);
   assert.equal(await button("添加账号").count(),0);
   conflict = true;
+  state.status.vm_running = true;
   await page.reload();
   await nav.getByRole("alert").waitFor();
   assert.equal(await nav.getByRole("button",{name:"Claude Desktop",exact:true}).isDisabled(),true);
   await row.click();
-  assert.equal(opened.length,3);
+  await status.getByText("运行中",{exact:true}).waitFor();
+  assert.equal(opened.length,5);
   assert.deepEqual(requests,[]);
   conflict = false;
   const before = version;
   await changeMode("isolated");
   await local.waitFor();
+  const beforeIsolated = queueRequests.length;
   assert.equal(await row.count(),0);
   assert.equal(version,before);
   await assertDirectNavigation();
@@ -106,8 +148,9 @@ try {
   await nav.getByRole("button",{name:/项目开发/}).click();
   await page.locator("#desktop-pane-" + rows[1].id).waitFor();
   assert.deepEqual(requests,["/api/desktop-instances/" + rows[1].id + "/start"]);
+  assert.equal(queueRequests.length,beforeIsolated);
   assert.deepEqual(errors,[]);
-  console.log("PASS: direct click, single desktop, stale handle retry, account launcher, legacy conflict and old-server compatibility");
+  console.log("PASS: direct click, single desktop, stale handle retry, queue, cancel, wake, account launcher, legacy conflict and old-server compatibility");
 } finally {
   await browser.close();
 }

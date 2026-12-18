@@ -673,6 +673,18 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
     window.location.reload();
   };
   return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
+    {picker && <div className="claude-standard-note claude-queue-note">
+      <p><strong>{tr("一个账号一台虚拟机")}</strong>
+        {tr("在侧栏点下一个账号，当前任务会在后台继续跑。请保留主窗口，一次只能排一个账号。")}
+      </p>
+      <button type="button" className={standard ? "quiet-button" : "primary"} disabled={busy || !!enrollmentID}
+        onClick={() => perform(manageAccountEnvironments)}><Plus size={15} />{tr("独立账号环境")}</button>
+      <details>
+        <summary>{tr("什么时候停机？怎么接着做项目？")}</summary>
+        <p>{tr("没有排队时，后台虚拟机连续空闲 2 分钟才会停止。有账号排队时，连续空闲 30 秒后停止，再启动下一个。无法判断时，请回到原窗口确认。")}</p>
+        <p>{tr("在两个环境里分别授权同一个本机项目目录。切换前先保存文件，登录信息和聊天记录不会跟着切换。")}</p>
+      </details>
+    </div>}
     {(canEnable || standard) && <div className="claude-standard-note">
       <p><strong>{tr("标准模式")}</strong>{sharingNotice}</p>
       {canEnable && <button type="button" className="primary" disabled={busy || environmentBusy || !!enrollmentID}
@@ -681,7 +693,8 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
         onClick={() => perform(() => openAccountDesktop())}><Plus size={15} />{tr("新建 Desktop")}</button>}
     </div>}
     {(store.legacyConflict || (picker && !isolated && !standard)) && <p className="claude-profile-note">{tr("同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。")}</p>}
-    {isolated && !canEnable && !store.legacyConflict && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
+    {dedicated && !store.legacyConflict && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存文件，回到主窗口选择下一个账号。")}</p>}
+    {isolated && !dedicated && !picker && !canEnable && !store.legacyConflict && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
     <div className="claude-toolbar">
       <div className="claude-toolbar-title">
         <h4>{tr("账号列表")}<span>{visibleProfiles?.length ?? "—"}</span></h4>
@@ -697,8 +710,6 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
           <SlidersHorizontal size={14} />
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
         </button>}
-        {picker && <button type="button" className={standard || canEnable ? "quiet-button" : "primary"} disabled={busy || !!enrollmentID}
-          onClick={() => perform(manageAccountEnvironments)}><Plus size={15} />{tr("独立账号环境")}</button>}
         {(!picker || standard) && canEnroll && <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
           aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(false); setBrowserLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>}
       </div>

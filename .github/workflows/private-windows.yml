@@ -1,7 +1,7 @@
 name: Haven Windows installer and guest checks
 on:
   push:
-    branches: [private/desktop-integration, codex/windows-vm-single-account, codex/windows-vm-standard]
+    branches: [private/desktop-integration, codex/windows-vm-single-account, codex/windows-vm-standard, codex/windows-vm-queue]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 24
       - name: Check desktop routing and session settings
-        run: node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state}.test.mjs
+        run: node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state,account-queue-*}.test.mjs
       - name: Check busy input and attachment handoff with a temporary session
         run: |
           sudo apt-get update -qq
@@ -35,7 +35,9 @@ jobs:
         run: |
           npm --prefix ui ci --no-audit --no-fund
           npm --prefix ui run build
-          go test -count=1 -run 'Test(Standard|Environment|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+          npm --prefix ui run lint
+          npm --prefix ui test
+          go test -count=1 -run 'Test(AccountQueue|Standard|Environment|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
   windows:
     uses: ./.github/workflows/windows-build.yml
     with:

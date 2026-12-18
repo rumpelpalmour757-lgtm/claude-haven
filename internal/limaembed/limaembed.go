@@ -5,6 +5,8 @@ package limaembed
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -29,6 +31,7 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/cage"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
 	"github.com/Lee-xeo/Claude-Cage/internal/guard"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 	"github.com/Lee-xeo/Claude-Cage/internal/netguard"
 	"github.com/Lee-xeo/Claude-Cage/internal/state"
 	"github.com/Lee-xeo/Claude-Cage/internal/vmname"
@@ -96,6 +99,18 @@ func Run(args []string) bool {
 			logrus.Fatal(err)
 		}
 		if err = cfg.RequireManagedProxy(filepath.Dir(path)); err != nil {
+			logrus.Fatal(err)
+		}
+		// Only the long-lived agent owns the VM slot, including base builds.
+		// Reserve before publishing a running record or opening a guest gate.
+		if err := host.ClaimLocalVM(); err != nil {
+			message := host.ErrLocalVMCheck
+			if errors.Is(err, host.ErrLocalVMBusy) {
+				message = host.ErrLocalVMBusy
+			}
+			// Managed diagnostics normally redirect stderr. Return a fixed,
+			// private-path-free reason to the launcher as well.
+			fmt.Fprintln(os.Stderr, message)
 			logrus.Fatal(err)
 		}
 		usernet.Names, usernet.Answered = nil, nil

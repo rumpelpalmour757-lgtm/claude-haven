@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
 func TestVMStartErrorPreservesQEMUFailureAndRedactsSecrets(t *testing.T) {
@@ -103,5 +104,18 @@ func TestVMStartErrorFindsGuestMemoryFailureAfterQEMUStartupMessages(t *testing.
 	err := vmStartError(errors.New("exit status 1"), dir, time.Time{})
 	if !strings.Contains(err.Error(), "QEMU 启动失败：cannot set up guest memory") {
 		t.Fatal(err)
+	}
+}
+
+func TestVMStartErrorExplainsLocalVMRefusal(t *testing.T) {
+	dir := t.TempDir()
+	cause := errors.New("host agent process has exited")
+	for _, refusal := range []error{host.ErrLocalVMBusy, host.ErrLocalVMCheck} {
+		if err := os.WriteFile(filepath.Join(dir, "ha.stderr.log"), []byte(refusal.Error()+"\r\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := vmStartError(cause, dir, time.Time{}); !errors.Is(err, refusal) {
+			t.Fatalf("lost actionable refusal: %v", err)
+		}
 	}
 }
