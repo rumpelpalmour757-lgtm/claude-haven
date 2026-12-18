@@ -188,10 +188,20 @@ function Compiler-TemporaryFolder {
     if ($PSVersionTable.PSEdition -ne 'Desktop' -or (Test-AnsiPath $temporary)) { return $null }
     if ($env:SystemRoot) {
         $private = Join-Path $env:SystemRoot ('Temp\cage-' + [guid]::NewGuid().ToString('N'))
+        # Only a folder this call created may be removed after a failure.
+        $existed = [IO.Directory]::Exists($private)
         try {
-            [IO.Directory]::CreateDirectory($private) | Out-Null
+            # New folders under the shared system temporary folder inherit a
+            # rule that lets other local users add files. The compiler writes
+            # its working files and the assembly here, so give the folder the same
+            # private owner and DACL as the installation stage.
+            New-PrivateInstallDirectory $private
             return @{path = $private; created = $true}
-        } catch { }
+        } catch {
+            try {
+                if (!$existed -and [IO.Directory]::Exists($private) -and ![IO.Directory]::EnumerateFileSystemEntries($private).GetEnumerator().MoveNext()) { [IO.Directory]::Delete($private) }
+            } catch { }
+        }
     }
     try {
         $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($temporary).ShortPath
