@@ -27,6 +27,13 @@ import { TokenUsagePanel } from "./token-usage.jsx";
 import { translate, useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { LanguageSettings } from "./language-settings";
+import {
+  createAccountController,
+  staleRecoveryNotice,
+  staleResetNotice,
+  visibleMissedRecovery,
+  visibleRecovery,
+} from "./account-lock.mjs";
 
 const AccountContext = createContext(null);
 export const useAccount = () => useContext(AccountContext);
@@ -46,61 +53,18 @@ export function AccountProvider({ children }) {
   const deviceSupport = deviceCheck?.key === deviceKey ? deviceCheck.value : null;
   const [deviceNotice, setDeviceNotice] = useState("");
   const [recovery, setRecovery] = useState(null);
+  // How the last lock, suspend or logout ended, for the lock screen. A source
+  // text from account-lock.mjs, translated where it is shown.
   const [logoutNotice, setLogoutNotice] = useState("");
-  const sequence = useRef(0);
-  const refresh = async () => {
-    const current = ++sequence.current;
-    try {
-      const value = await api("/account");
-      if (sequence.current === current) {
-        setAccount(value);
-        setError("");
-      }
-      return value;
-    } catch (e) {
-      if (sequence.current === current) {
-        if (e.status === 401 || e.status === 423) {
-          setAccount(null);
-          setRecovery(null);
-          setDeviceCheck(null);
-        }
-        setError(e.message);
-      }
-      throw e;
-    }
-  };
-  const act = async (action, input = {}) => {
-    if (action === "logout") {
-      // Stop can fail after the lock has committed. Drop stale state on
-      // either outcome, then ask the controller for the actual lock state.
-      let result;
-      try {
-        result = await api("/account/logout", input);
-        setLogoutNotice(result.error ? "账户已锁定，但环境未停止。请检查存储和后台任务。" : "");
-        return result;
-      } catch (e) {
-        setLogoutNotice("退出未完成，请核对账户和后台任务状态。");
-        throw e;
-      } finally {
-        setAccount(null);
-        setRecovery(null);
-        setDeviceCheck(null);
-        setDeviceNotice("");
-        await refresh().catch(() => {});
-      }
-    }
-    const current = ++sequence.current;
-    const value = await api(`/account/${action}`, input);
-    const { recovery_key: recoveryKey, ...view } = value;
-    if (recoveryKey) {
-      // A status read started during this write must not replace its result or
-      // discard the only response containing the newly generated secret.
-      ++sequence.current;
-      setRecovery({ key: recoveryKey, binding: view.device_binding, username: view.username, reset: action === "recovery-reset" });
-      setAccount(view);
-    } else if (sequence.current === current) setAccount(view);
-    return value;
-  };
+  // Which account a key result went stale for, without the key.
+  const [missedRecovery, setMissedRecovery] = useState(null);
+  const controller = useRef(null);
+  if (!controller.current) {
+    controller.current = createAccountController({
+      api, setAccount, setError, setRecovery, setMissedRecovery, setDeviceCheck, setDeviceNotice, setLogoutNotice,
+    });
+  }
+  const { state: statusState, refresh, act } = controller.current;
   useEffect(() => {
     if (account?.unlocked) setLogoutNotice("");
   }, [account?.unlocked]);
@@ -150,26 +114,18 @@ export function AccountProvider({ children }) {
         if (live) setError(e.message);
       }
     };
-    const locked = () => {
-      // A 423 can follow a controller restart or directory change. Do not
-      // auto-unlock using the previous account's cached Keychain status.
-      setDeviceCheck(null);
-      setAccount((previous) =>
-        previous ? { ...previous, unlocked: false } : previous,
-      );
-      refresh().catch(() => {});
-    };
+    const { locked } = controller.current;
     start();
     window.addEventListener("cage-account-locked", locked);
     return () => {
       live = false;
-      sequence.current++;
+      statusState.sequence++;
       clearTimeout(timer);
       window.removeEventListener("cage-account-locked", locked);
     };
   }, []);
   return (
-    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: recovery?.binding === account?.device_binding ? recovery : null, dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
+    <AccountContext.Provider value={{ account, error, logoutNotice, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recovery: visibleRecovery(statusState, recovery, account), missedRecovery: visibleMissedRecovery(missedRecovery, account), dismissRecovery: () => setRecovery(null), recheckDevices: () => setDeviceCheck(null) }}>
       {children}
     </AccountContext.Provider>
   );
@@ -226,7 +182,7 @@ function PasswordField({
 
 export function AccountGate({ children }) {
   const tr = useTranslation();
-  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery } = useAccount();
+  const { account, error: connectionError, logoutNotice, refresh, act, deviceSupport, deviceAction, setDeviceNotice, recovery, missedRecovery } = useAccount();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -338,7 +294,8 @@ export function AccountGate({ children }) {
               ? account.trusted_local ? tr("本机工作区") : tr("输入密码，继续你的工作。")
               : isRemoteClient() ? tr("正在读取云端账户…") : tr("正在读取本机账户…")}
         </p>
-        {logoutNotice && <p className="account-error" role="alert">{logoutNotice}</p>}
+        {logoutNotice && <p className="account-error" role="alert">{tr(logoutNotice)}</p>}
+        {missedRecovery && <p className="account-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</p>}
         {account?.background_running && (
           <div className="account-background">
             <i />
@@ -531,7 +488,7 @@ function AccountRecovery({ onBack, onReset }) {
 
 function AccountRecoveryRow({ disabled, onDirty }) {
   const tr = useTranslation();
-  const { account, act } = useAccount();
+  const { account, act, missedRecovery } = useAccount();
   const [password, setPassword] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -555,6 +512,7 @@ function AccountRecoveryRow({ disabled, onDirty }) {
       <div className="settings-row-copy">
         <strong>{tr("恢复密钥")}</strong>
         {error && <small className="account-inline-error" role="alert">{tr(error)}</small>}
+        {missedRecovery && !error && <small className="account-inline-error" role="status">{tr(missedRecovery.action === "recovery-reset" ? staleResetNotice : staleRecoveryNotice)}</small>}
       </div>
       {showForm ? (
         <form className="account-inline-form" onSubmit={submit}>
@@ -590,6 +548,9 @@ function AccountRecoveryRow({ disabled, onDirty }) {
 export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
   const tr = useTranslation();
   const { account, act, deviceNotice, setDeviceNotice } = useAccount();
+  // Also how a lock or logout ended when the account stayed open: the menu
+  // that asked for it was covered, and this one is mounted afresh. The
+  // status line translates catalog texts (localizeBackendMessage).
   useEffect(() => {
     if (deviceNotice) { onStatus(deviceNotice); setDeviceNotice(""); }
   }, [deviceNotice]);
@@ -625,11 +586,10 @@ export function AccountMenu({ onSettings, onConfirm, onStatus, busy }) {
       }))
     )
       return;
-    try {
-      await act(action);
-    } catch (e) {
-      onStatus(e.message);
-    }
+    // Lock and logout cover this menu before the controller answers, so it
+    // cannot show a failure: the provider shows a notice on the lock screen,
+    // or through deviceNotice when the account stays open.
+    await act(action).catch(() => {});
   };
   return (
     <div className="account-menu-root" ref={root}>
