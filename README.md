@@ -13,11 +13,13 @@
 | 运行方式 | 在 Windows 或 macOS 的独立用户账户里 | 在电脑上启动一台 Linux 虚拟机 |
 | 隔离范围 | 日常账户和工作账户各有自己的用户目录，共用同一个操作系统 | 虚拟机有自己的操作系统，按需授权访问电脑上的文件 |
 | 资源与操作 | 不用启动虚拟机，需要切换系统用户 | 需要开启硬件虚拟化，额外占用内存和磁盘 |
-| 当前进度 | Windows 和 macOS 内部测试中 | 本仓库保留基础版和 Windows x64 桌面测试版 |
+| 当前进度 | Windows 和 macOS 测试源码已公开 | 本仓库保留基础版和 Windows x64 桌面测试版 |
 
-**本仓库提供 [Haven VM 虚拟机版](#haven-vm-虚拟机版) 源码。** [Haven Local 本机版](#haven-local-本机版) 单独开发，暂未在本仓库提供下载。
+[Haven Local 本机版源码](local/) · [本机版构建与验证](local/DEVELOPMENT.md) · [Haven VM 虚拟机版](#haven-vm-虚拟机版)
 
 ## Haven Local 本机版
+
+本机版在 [`main` 分支的 `local/`](local/) 独立维护。主程序和 Windows 管理端在 [product](local/product/)，macOS 系统扩展在 [mac-filter](local/mac-filter/)。本次公开的是 0.5.0 修订 2 的源码，暂不提供正式安装包。
 
 例如，你可以把微信和日常浏览器留在主账户，另建一个标准用户运行 Claude 桌面端、命令行和工作用的浏览器。两个用户各自登录，仍共用系统服务。
 
@@ -49,7 +51,7 @@ Windows 桌面测试包尚未签名，真机安装和升级仍待验证。安装
 
 Haven VM 虚拟机版基于 [Claude Cage](https://github.com/Lee-xeo/Claude-Cage) 改造，沿用了 [agent-vm](https://github.com/sylvinus/agent-vm) 的虚拟机工作环境。感谢原作者和贡献者。Haven 与 Anthropic 无隶属关系。
 
-本项目采用 [MIT 许可](LICENSE)。各组件沿用各自的许可，详见 [版权声明](NOTICE) 和 [第三方许可](THIRD_PARTY_LICENSES)。
+本项目采用 [MIT 许可](LICENSE)。本机版的来源及第三方许可见 [Local 来源说明](local/NOTICES.txt) 和 [许可文件](local/LICENSES/)。各组件沿用各自的许可，详见 [版权声明](NOTICE) 和 [第三方许可](THIRD_PARTY_LICENSES)。
 
 <details>
 <summary>桌面界面支持的语言与参考文档</summary>
