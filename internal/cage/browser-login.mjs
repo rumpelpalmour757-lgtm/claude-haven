@@ -380,7 +380,7 @@ export class LoginBrowser {
     let saveError = null;
     try {
       if (profile && !entry.private) {
-        const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId});
+        const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId}, undefined, this.commandTimeout);
         if (!Array.isArray(cookies)) throw new Error("Storage.getCookies response malformed");
         // Same whitelist validation as profiles: malformed/future fields
         // persisted verbatim poisoned the account jar permanently, with
@@ -409,7 +409,15 @@ export class LoginBrowser {
       try { requireVoid(await this.cdp("Target.disposeBrowserContext", {browserContextId:profile.browserContextId}, undefined, this.commandTimeout), "Target.disposeBrowserContext"); }
       catch (error) { if (error?.message !== `Failed to find context with id ${profile.browserContextId}`) disposeError = error; }
       profile.proxy?.close();
-    } else await Promise.all([...entry.targets].map(targetId=>this.cdp("Target.closeTarget", {targetId}).catch(()=>{})));
+    } else {
+      // Shared/default context: closeTarget failure was swallowed and
+      // finish reported success with the auth tab alive and untracked
+      // (wave47). Verify void replies; failures surface like dispose.
+      const results = await Promise.allSettled([...entry.targets].map(async targetId =>
+        requireVoid(await this.cdp("Target.closeTarget", {targetId}, undefined, this.commandTimeout), "Target.closeTarget")));
+      const failed = results.find(r => r.status === "rejected");
+      if (failed) disposeError = failed.reason;
+    }
     const finishedTargetIds = [...entry.targets]; entry.targets.clear();
     if (profile && tombstone) {
       const cur = this.finishingContexts.get(profile.browserContextId);

@@ -19,6 +19,7 @@ function storage(initial) {
     deletions.push(params);
     cookies = cookies.filter(item => !(item.name === params.name && item.domain === params.domain && item.path === params.path &&
       JSON.stringify(item.partitionKey) === JSON.stringify(params.partitionKey)));
+    return {};
   };
   return { cdp, deletions, run: input => browserCookies(cdp, async () => 'sid', tab, { scope: 'all', ...input }) };
 }
@@ -159,6 +160,7 @@ function writableStorage(initial, { suffixes = ['co.uk'], reject = () => false, 
     assert.equal(session, 'sid');
     cookies = cookies.filter(item => !(item.name === params.name && item.domain === params.domain && item.path === params.path &&
       JSON.stringify(item.partitionKey) === JSON.stringify(params.partitionKey)));
+    return {};
   };
   const run = (input, target = tab) => browserCookies(cdp, async () => 'sid', target, { scope: 'site', ...input });
   return { cdp, calls, run, cookies: () => cookies };
@@ -511,4 +513,39 @@ test('wave46: malformed cookie domain shapes rejected on save, isolated on load'
     ...bad.map((domain, i) => ({ name: `bad-${i}`, value: '1', domain, path: '/' })),
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
+});
+
+test('wave47: profile/private tab without browserContextId fails closed, never default context', async () => {
+  const calls = [];
+  const cdp = async (method, params) => { calls.push({ method, params }); return { cookies: [] }; };
+  for (const bad of [
+    { targetId: 't', url: 'https://example.test/', profileId: 'a'.repeat(24) },
+    { targetId: 't', url: 'https://example.test/', incognito: true },
+    { targetId: 't', url: 'https://example.test/', routeScoped: true },
+  ]) {
+    await assert.rejects(browserCookies(cdp, async () => 'sid', bad, { mode: 'clear', scope: 'all' }), /不可管理|上下文/);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test('wave47: delete/clear void failure and surviving cookie are not reported success', async () => {
+  const jar = [cookie('sub.example.test')];
+  const cdp = async (method) => {
+    if (method === 'Storage.getCookies') return { cookies: jar };
+    if (method === 'Network.deleteCookies') return { success: false };
+    if (method === 'Storage.clearCookies') return undefined;
+    throw new Error(method);
+  };
+  const data = await browserCookies(cdp, async () => 'sid', tab, { mode: 'list', scope: 'all' });
+  await assert.rejects(browserCookies(cdp, async () => 'sid', tab,
+    { mode: 'delete', scope: 'all', cookieKey: data.cookies[0].key }));
+  await assert.rejects(browserCookies(cdp, async () => 'sid', tab, { mode: 'clear', scope: 'all' }));
+});
+
+test('wave47: overlong cookie domain label/total rejected on save', async () => {
+  const { serializeCookies } = await import('./browser-cookies.mjs');
+  for (const domain of ['.' + 'a'.repeat(64) + '.test',
+    '.' + Array(4).fill('a'.repeat(63)).join('.')]) {
+    assert.throws(() => serializeCookies([{ name: 'n', value: '1', domain, path: '/' }]), /malformed/);
+  }
 });

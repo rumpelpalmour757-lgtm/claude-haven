@@ -12,7 +12,7 @@ const forHost = (cookie, hostname) => cookie.domain.startsWith(".")
   : hostname === cookie.domain;
 // The stored attributes of one cookie, used to restore what a write changed.
 const state = cookie => JSON.stringify([cookie.value, Boolean(cookie.secure), Boolean(cookie.httpOnly),
-  cookie.sameSite || "", Boolean(cookie.session), cookie.session ? 0 : cookie.expires]);
+  cookie.sameSite || "", Boolean(cookie.session), cookie.session ? 0 : cookie.expires, Boolean(cookie.sameParty)]);
 const cookieParam = cookie => ({
   name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path,
   secure: Boolean(cookie.secure), httpOnly: Boolean(cookie.httpOnly),
@@ -22,6 +22,7 @@ const cookieParam = cookie => ({
   ...(cookie.sourceScheme ? { sourceScheme: cookie.sourceScheme } : {}),
   ...(Number.isInteger(cookie.sourcePort) && cookie.sourcePort > 0 ? { sourcePort: cookie.sourcePort } : {}),
   ...(cookie.partitionKey ? { partitionKey: cookie.partitionKey } : {}),
+  ...(cookie.sameParty ? { sameParty: true } : {}),
 });
 const control = /[\u0000-\u001f\u007f;]/;
 const ipAddress = hostname => hostname.startsWith("[") || /^\d+(\.\d+){3}$/.test(hostname);
@@ -79,6 +80,11 @@ function siteCookie(input, url) {
 const cookieDomainPattern = /^\.?[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]*[A-Za-z0-9_])?)*$/;
 function validCookieDomain(domain) {
   if (typeof domain !== "string" || domain.length > 1024) return false;
+  // DNS limits: label <=63, total <=253. Overlong hosts passed the
+  // URL round-trip, saved fine, then whole-batch setCookies was
+  // rejected at next open (wave47).
+  const bare = domain.startsWith(".") ? domain.slice(1) : domain;
+  if (!domain.startsWith("[") && (bare.length > 253 || bare.split(".").some(label => label.length > 63))) return false;
   if (cookieDomainPattern.test(domain)) {
     // Regex alone accepted non-hosts (.999.999.999.999, .example.123,
     // single-label/public-suffix .com, dotted .127.0.0.1) and
@@ -206,8 +212,21 @@ export function serializeCookies(cookies) {
   return { cookies: serialized, droppedPartitioned };
 }
 
+// Void CDP methods resolve {}; undefined/{success:false} is not proof
+// a delete/clear landed (wave47, profiles/login enforced since wave40).
+function requireVoid(result, what) {
+  if (!result || typeof result !== "object" || Array.isArray(result) || result.success === false)
+    throw new Error(`${what} response malformed`);
+  return result;
+}
+
 export async function browserCookies(cdp, session, tab, input) {
   if (!tab || tab.login) throw new Error("当前标签不可管理 Cookie");
+  // A profile/private/route tab reported without browserContextId must
+  // not fall through to the default context: list/clear/set would read
+  // or wipe the wrong jar while reporting success (wave47).
+  if ((tab.profileId || tab.incognito || tab.routeScoped) && !tab.browserContextId)
+    throw new Error("当前标签上下文未知，不可管理 Cookie");
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Cookie 操作无效");
   // The host always forwards "url"; an empty value means the caller named no page.
   if (input.url !== undefined && input.url !== "" && input.url !== tab.url) throw new Error("网页已切换，请重新打开 Cookie 管理");
@@ -246,10 +265,10 @@ export async function browserCookies(cdp, session, tab, input) {
   const remove = async cookie => {
     // Opaque partition keys cannot be addressed exactly by Network.deleteCookies.
     if (cookie.partitionKeyOpaque) throw new Error("此 Cookie 的分区不可单独定位，请使用清空所有网站 Cookie");
-    await cdp("Network.deleteCookies", {
+    requireVoid(await cdp("Network.deleteCookies", {
       name: cookie.name, domain: cookie.domain, path: cookie.path,
       ...(cookie.partitionKey ? { partitionKey: cookie.partitionKey } : {}),
-    }, await session(tab.targetId));
+    }, await session(tab.targetId)), "Network.deleteCookies");
   };
   if (mode === "delete" || mode === "details") {
     const cookie = cookies.find(cookie => key(cookie) === input.cookieKey);
@@ -257,6 +276,7 @@ export async function browserCookies(cdp, session, tab, input) {
     if (mode === "details") return { value: cookie.value };
     await remove(cookie);
     cookies = await read();
+    if (cookies.some(item => key(item) === key(cookie))) throw new Error("Cookie 删除未生效，请刷新列表后重试");
   } else if (mode === "delete-selected") {
     const available = new Map(cookies.filter(matches).map(cookie => [key(cookie), cookie]));
     const selected = [...new Set(input.cookieKeys)].map(value => available.get(value));
@@ -268,6 +288,8 @@ export async function browserCookies(cdp, session, tab, input) {
       throw new Error("批量删除未完成，部分 Cookie 可能已删除；请刷新列表后重新选择。", { cause: error });
     }
     cookies = await read();
+    if (selected.some(cookie => cookies.some(item => key(item) === key(cookie))))
+      throw new Error("批量删除未完成，部分 Cookie 可能已删除；请刷新列表后重新选择。");
   } else if (mode === "set") {
     const param = siteCookie(input.cookie, site);
     const all = async () => { const r = await cdp("Storage.getCookies", context); if (!Array.isArray(r?.cookies)) throw new Error("Storage.getCookies response malformed"); return r.cookies; };
@@ -276,6 +298,7 @@ export async function browserCookies(cdp, session, tab, input) {
     if (input.cookieKey && (!original || !forHost(original, site.hostname))) throw new Error("Cookie 已变化，请刷新列表");
     if (original && (original.partitionKey || original.partitionKeyOpaque)) throw new Error("暂不支持新增或编辑分区 Cookie");
     if (original?.priority) param.priority = original.priority;
+    if (original?.sameParty) param.sameParty = true;
     const target = key(param);
     if (before.some(cookie => key(cookie) === target && cookie !== original))
       throw new Error("已存在名称、域名和路径相同的 Cookie，请编辑该条");
@@ -305,13 +328,14 @@ export async function browserCookies(cdp, session, tab, input) {
     }
     cookies = await read();
   } else if (mode === "clear") {
-    if (scope === "all") await cdp("Storage.clearCookies", context);
+    if (scope === "all") requireVoid(await cdp("Storage.clearCookies", context), "Storage.clearCookies");
     else {
       if (cookies.some(cookie => cookie.partitionKeyOpaque)) throw new Error("此网站含不可单独定位的分区 Cookie，请使用清空所有网站 Cookie");
       try { for (const cookie of cookies) await remove(cookie); }
       catch (error) { throw new Error("清空未完成，部分 Cookie 可能已删除；请刷新列表。", { cause: error }); }
     }
     cookies = await read();
+    if (cookies.length) throw new Error("清空未完成，部分 Cookie 可能仍存在；请刷新列表。");
   }
   cookies = cookies.filter(matches)
     .sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name) || a.path.localeCompare(b.path));

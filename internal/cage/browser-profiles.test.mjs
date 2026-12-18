@@ -3256,3 +3256,30 @@ test("wave46: repeat close after save-failed close reports save failure, not suc
     await browser.close(PROFILE_B);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave47: group/other-writable download ancestor denies isolation, sticky ancestor allows", async (t) => {
+  if (process.platform === "win32") { t.skip("POSIX mode bits"); return; }
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave47-ancestor-"));
+  try {
+    const loose = join(dir, "loose");
+    mkdirSync(loose); chmodSync(loose, 0o777);
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(loose, "downloads"), navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (target) => `sid-${target.targetId}`);
+    assert.equal(opened.downloads_isolated, false, "0777 ancestor still reported isolated: base can be renamed away and swapped");
+    assert.equal(opened.downloads_denied, true);
+    assert.notEqual(opened.downloads_reason, "");
+    await browser.close(PROFILE_A);
+    // Sticky ancestor (/tmp model): others cannot rename our base.
+    chmodSync(loose, 0o1777);
+    const opened2 = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (target) => `sid-${target.targetId}`);
+    assert.equal(opened2.downloads_isolated, true, "sticky ancestor wrongly denied");
+    await browser.close(PROFILE_A);
+    // Group-writable without sticky is also a rename route.
+    chmodSync(loose, 0o775);
+    const opened3 = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (target) => `sid-${target.targetId}`);
+    assert.equal(opened3.downloads_isolated, false, "0775 ancestor still reported isolated");
+    assert.equal(opened3.downloads_denied, true);
+    await browser.close(PROFILE_A);
+  } finally { chmodSync(join(dir, "loose"), 0o700); rmSync(dir, { recursive: true, force: true }); }
+});

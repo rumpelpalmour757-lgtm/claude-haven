@@ -440,12 +440,19 @@ func randomBrowserFingerprint(avoid *BrowserProfileFingerprint) (BrowserProfileF
 func normalizeFingerprint(in *BrowserProfileFingerprint, base BrowserProfileFingerprint) (BrowserProfileFingerprint, error) {
 	fp := base
 	if in != nil {
-		if in.DisplayWidth != 0 || in.DisplayHeight != 0 {
+		// Each dimension merges independently like every other field:
+		// paired assignment zeroed the omitted dimension, which then
+		// silently reset to the hardcoded default (wave47).
+		if in.DisplayWidth != 0 {
 			fp.DisplayWidth = in.DisplayWidth
+		}
+		if in.DisplayHeight != 0 {
 			fp.DisplayHeight = in.DisplayHeight
 		}
-		if in.BrowserWidth != 0 || in.BrowserHeight != 0 {
+		if in.BrowserWidth != 0 {
 			fp.BrowserWidth = in.BrowserWidth
+		}
+		if in.BrowserHeight != 0 {
 			fp.BrowserHeight = in.BrowserHeight
 		}
 		if in.DisplayScale != 0 {
@@ -668,6 +675,13 @@ func normalizeProfileRegion(autoTZ, autoLang bool, tz, locale, lang string) (str
 	tz = strings.TrimSpace(tz)
 	locale = strings.TrimSpace(locale)
 	lang = strings.TrimSpace(lang)
+	if autoTZ && tz != "" {
+		if tz == "Local" {
+			tz = "" // auto: clear dirty stored value like lang/locale (wave47)
+		} else if _, err := time.LoadLocation(tz); err != nil {
+			tz = ""
+		}
+	}
 	if !autoTZ && tz != "" {
 		if tz == "Local" {
 			return "", "", "", errors.New("不能使用宿主机 Local 时区，请指定标准 IANA 时区（如 America/New_York）")

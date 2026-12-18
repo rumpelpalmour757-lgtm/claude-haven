@@ -300,16 +300,27 @@ export class ProfileBrowser {
   // downloads (and remove's recursive delete) into the link target
   // while reporting isolation (wave43). Missing components stop the
   // walk: nothing below them can exist yet, mkdir creates them 0700.
+  // Ancestors above the base must also not be group/other-writable
+  // (wave47): the base/leaf 0700 modes do not stop a writer of the
+  // parent from renaming the whole base away and swapping in a
+  // symlink after allow. Sticky ancestors (/tmp model) are exempt:
+  // others cannot rename entries they do not own there. The base
+  // itself is exempt because ensureDownloadIsolation chmods it 0700.
+  // POSIX mode bits only; Windows reports synthetic modes.
   async assertDownloadBaseAncestors() {
     const parts = this.downloadBase.split(sep).filter(Boolean);
     let current = sep;
-    for (const part of parts) {
+    for (const [index, part] of parts.entries()) {
       current = join(current, part);
       let stat;
       try { stat = await lstat(current); }
       catch (error) { if (error?.code === "ENOENT") return; throw error; }
       if (stat.isSymbolicLink() || !stat.isDirectory()) {
         throw new Error("profile download base ancestor is not a real directory");
+      }
+      if (index < parts.length - 1 && process.platform !== "win32"
+        && (stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0) {
+        throw new Error("profile download base ancestor is group/other-writable");
       }
     }
   }

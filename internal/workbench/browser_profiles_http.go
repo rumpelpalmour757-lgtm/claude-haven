@@ -335,7 +335,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if view.Running && (p.AutoTimezone || p.AutoLanguage) {
+		if view.Running {
 			// Region is resolved only at open; a global/node switch does
 			// not replay it, so flag runtime lagging the current exit
 			// instead of silently showing the new region as in effect.
@@ -344,8 +344,11 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			// was unknown (runtime empty, host region) then exit detected,
 			// or override left after switching to an exit with no
 			// suggestion. Requiring both non-empty hid both directions.
-			if (p.AutoTimezone && wantTZ != view.RuntimeTimezone) ||
-				(p.AutoLanguage && wantLang != view.RuntimeLanguage) {
+			// Manual edits while running lag too (wave47), and auto
+			// that cannot resolve (want empty) silently falls back to
+			// the host region: both must warn, not just auto lag.
+			if wantTZ != view.RuntimeTimezone || wantLang != view.RuntimeLanguage ||
+				(p.AutoTimezone && wantTZ == "") || (p.AutoLanguage && wantLang == "") {
 				warning := "档案时区/语言与当前出口不一致（切换节点后未自动更新）；请关闭并重新打开档案"
 				if view.SessionOverrideError == "" {
 					view.SessionOverrideError = warning
