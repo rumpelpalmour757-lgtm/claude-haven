@@ -83,7 +83,14 @@ internal static class AccountPipeTests
             using var raw = new NamedPipeClientStream(".", address.Split(':')[1], PipeDirection.InOut, PipeOptions.Asynchronous);
             await raw.ConnectAsync(5000, token);
             await accept;
-            var rules = raw.GetAccessControl().GetAccessRules(true, false, typeof(SecurityIdentifier));
+            using var current = WindowsIdentity.GetCurrent();
+            var security = raw.GetAccessControl();
+            Check(current.Owner != null && current.Owner.Equals(security.GetOwner(typeof(SecurityIdentifier))),
+                "Pipe owner differs from the client's default token owner");
+            var rules = security.GetAccessRules(true, false, typeof(SecurityIdentifier));
+            var allow = rules.OfType<PipeAccessRule>().Where(rule => rule.AccessControlType == AccessControlType.Allow).ToArray();
+            Check(allow.Length == 1 && allow[0].IdentityReference.Equals(current.User),
+                "Only the launching user's SID should be granted access");
             Check(rules.OfType<PipeAccessRule>().Any(rule => rule.AccessControlType == AccessControlType.Deny &&
                 ((SecurityIdentifier)rule.IdentityReference).IsWellKnown(WellKnownSidType.NetworkSid)),
                 "Remote network logons were not excluded");

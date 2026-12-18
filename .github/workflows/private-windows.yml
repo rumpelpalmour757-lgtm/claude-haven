@@ -41,6 +41,33 @@ jobs:
           npm --prefix ui run lint
           npm --prefix ui test
           go test -count=1 -run 'Test(AccountQueue|Standard|Environment|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+  windows-queue:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore Windows checkout links
+        run: ./scripts/link-windows.ps1
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Verify launcher and real child pipe before packaging
+        run: |
+          dotnet run --project desktop/windows.tests/Cage.Windows.Tests.csproj -- --account-pipe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project desktop/windows.tests/Cage.Windows.Tests.csproj --no-build -- --account-environments
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm --prefix ui ci --no-audit --no-fund
+      - run: npm --prefix ui run build
+      - name: Exercise Windows VM lock, storage and stop policies
+        run: go test -count=1 -v -run '^Test(AccountStorage|AccountQueue|VMEventSurvivesLauncherAndRecoversAfterCrash|EnvironmentNativeRequestsNeverQueued)' ./internal/host ./internal/cage ./internal/workbench
   windows:
     uses: ./.github/workflows/windows-build.yml
     with:

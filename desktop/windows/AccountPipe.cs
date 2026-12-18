@@ -40,7 +40,10 @@ internal sealed class AccountPipe : IDisposable
         using var identity = WindowsIdentity.GetCurrent();
         var user = identity.User ?? throw new IOException("无法确认当前用户");
         var security = new PipeSecurity();
-        security.SetOwner(user);
+        // CurrentUserOnly on the .NET client compares the token's default
+        // owner. With elevation it may differ from User. The allow rule
+        // below still belongs only to the launching user's SID.
+        security.SetOwner(identity.Owner ?? throw new IOException("无法确认窗口通道所有者"));
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
             PipeAccessRights.FullControl, AccessControlType.Deny));
         security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
