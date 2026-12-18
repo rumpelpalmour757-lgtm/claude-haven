@@ -1009,7 +1009,7 @@ internal sealed partial class MainWindow : Form
           if (window !== window.top || location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return;
           window.cageNativeIMEAvailable = true;
           Object.defineProperty(window, 'cageAccountMode', { value: '__ACCOUNT_MODE__' });
-          Object.defineProperty(window, 'cageAccountQueueManaged', { value: __QUEUE_MANAGED__ });
+          Object.defineProperty(window, 'cageAccountQueueManaged', { value: '__QUEUE_MANAGED__' === 'true' });
           const pending = new Map();
           const fileActions = new Set([
             'accountEnvironments', 'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',

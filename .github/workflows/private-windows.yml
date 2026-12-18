@@ -20,7 +20,10 @@ jobs:
         with:
           node-version: 24
       - name: Check desktop routing and session settings
-        run: node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state,account-queue-*}.test.mjs
+        run: |
+          node scripts/check-native-actions.mjs
+          node --test scripts/windows-native-bridge.test.mjs
+          node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state,account-queue-*}.test.mjs
       - name: Check busy input and attachment handoff with a temporary session
         run: |
           sudo apt-get update -qq

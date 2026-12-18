@@ -13,12 +13,12 @@ assert.ok(script);
 const fileActions = [...(script.match(/const fileActions = new Set\(\[([\s\S]*?)\]\)/)?.[1] ?? '').matchAll(/'(\w+)'/g)].map(m => m[1]);
 const manifest = loadManifest();
 
-function bridge() {
+function bridge(injected = script) {
   let reply, sent;
   const timers = new Map();
   const window = {};
   window.top = window;
-  vm.runInNewContext(script, {
+  vm.runInNewContext(injected, {
     window, location: { protocol: 'http:', hostname: '127.0.0.1' }, crypto: { randomUUID },
     chrome: { webview: {
       addEventListener: (_, callback) => { reply = callback; },
@@ -28,6 +28,7 @@ function bridge() {
     clearTimeout: id => timers.delete(id),
   });
   return {
+    window,
     call: request => window.webkit.messageHandlers.cage.postMessage(request),
     reply: value => reply({ data: { id: sent.id, ...value } }),
     get sent() { return sent; },
@@ -94,4 +95,16 @@ test('ordinary native commands retain their bounded timeout', async () => {
   timer.callback();
   await assert.rejects(pending, /原生操作超时/);
   fixture.reply({ result: true });
+});
+
+test('the account queue bridge requires an explicit native opt-in', () => {
+  for (const value of [undefined, 'false', 'true', 'unexpected']) {
+    const injected = value === undefined ? script : script.replace('__QUEUE_MANAGED__', value);
+    const { window } = bridge(injected);
+    assert.equal(window.cageAccountQueueManaged, value === 'true');
+    assert.throws(() => { window.cageAccountQueueManaged = !window.cageAccountQueueManaged; }, TypeError);
+    for (const action of ['accountQueueReply', 'accountQueueStatus', 'cancelAccountQueue']) {
+      assert.ok(manifest.actions.has(action) && !manifest.unsupported[action]?.windows);
+    }
+  }
 });

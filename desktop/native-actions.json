@@ -3,10 +3,13 @@
   "actions": [
     "accountDevice",
     "accountEnvironments",
+    "accountQueueReply",
+    "accountQueueStatus",
     "appReference",
     "appUpdate",
     "appearance",
     "browserDownloadAction",
+    "cancelAccountQueue",
     "chooseFolder",
     "chooseUploadFiles",
     "clipboardRead",
@@ -43,6 +46,18 @@
     "accountEnvironments": {
       "macos": "The account environment picker is limited to the private Windows pilot.",
       "linux": "The account environment picker is limited to the private Windows pilot."
+    },
+    "accountQueueReply": {
+      "macos": "Independent account VM switching is only available on Windows.",
+      "linux": "Independent account VM switching is only available on Windows."
+    },
+    "accountQueueStatus": {
+      "macos": "Independent account VM switching is only available on Windows.",
+      "linux": "Independent account VM switching is only available on Windows."
+    },
+    "cancelAccountQueue": {
+      "macos": "Independent account VM switching is only available on Windows.",
+      "linux": "Independent account VM switching is only available on Windows."
     },
     "listAccountEnvironments": {
       "macos": "Only the Windows launcher owns the independent environment catalog.",
