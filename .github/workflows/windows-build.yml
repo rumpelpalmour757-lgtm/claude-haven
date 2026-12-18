@@ -106,7 +106,7 @@ jobs:
             _output/releases/*/windows/qemu-*-source.tar.gz
           if-no-files-found: error
           overwrite: true
-          retention-days: 3
+          retention-days: ${{ github.ref == 'refs/heads/codex/windows-vm-single-account' && 10 || 3 }}
       - name: Preserve internal test diagnostics
         if: ${{ success() && github.event.repository.private }}
         uses: actions/upload-artifact@v4

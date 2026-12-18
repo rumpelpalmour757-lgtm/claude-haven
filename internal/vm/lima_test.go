@@ -838,6 +838,34 @@ func TestLimaEditConcurrent(t *testing.T) {
 	}
 }
 
+func TestLimaEditConcurrentKeepsBothSettings(t *testing.T) {
+	ctx := context.Background()
+	l := newTestLima(t)
+	none := []Mount{}
+	const name = "p-87654321"
+	if err := l.Create(ctx, name, "template:debian-13", Settings{Mounts: &none, CPUs: 1, MemoryGiB: 2}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, change := range []Settings{{CPUs: 2}, {MemoryGiB: 3}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if err := l.Edit(ctx, name, change); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	p, err := l.Get(ctx, name)
+	if err != nil || p.CPUs != 2 || p.Memory != 3<<30 {
+		t.Fatalf("concurrent settings lost: %v %+v", err, p)
+	}
+}
+
 func TestLimaEditFlushesTheInstanceDirectory(t *testing.T) {
 	ctx := context.Background()
 	l := newTestLima(t)

@@ -236,3 +236,93 @@ test("a signed-in Claude homepage can resume its own Code authorization in the s
   await browser.finish(id);
   await assert.rejects(browser.resumeAuthorization("tab-1", async () => "original"));
 });
+
+function slowLogin(t, slowSession = "opening") {
+  const account = "a".repeat(24);
+  const events = [];
+  let release, reject;
+  const gate = new Promise((resolve, fail) => { release = resolve; reject = fail; });
+  const watchdog = setTimeout(release, 3000);
+  t.after(() => { clearTimeout(watchdog); release(); });
+  const browser = new LoginBrowser(async (method, params, session) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx" };
+    if (method === "Target.createTarget") return { targetId: "tab" };
+    if (method === "Page.navigate") {
+      if (session === slowSession) {
+        await gate;
+        events.push("committed");
+      }
+      return { frameId: "frame" };
+    }
+    if (method === "Storage.getCookies") { events.push("read"); return { cookies: [] }; }
+    if (method === "Target.disposeBrowserContext") events.push("disposed");
+    return {};
+  }, { load: async () => [], save: async () => { events.push("saved"); } }, { navigateWait: 5 });
+  const open = () => browser.open(account, "https://claude.ai/oauth/authorize?state=fixture",
+    async () => "opening", { private: false, account });
+  return { browser, account, open, events, release, reject };
+}
+
+test("finish waits for the handed-off login before saving and closes exactly once", async t => {
+  const { browser, account, open, events, release } = slowLogin(t);
+  await open();
+  const finishing = browser.finish(account);
+  let early = false;
+  const duplicate = browser.finish(account).then(() => { early = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, []);
+  assert.equal(early, false);
+  release();
+  await Promise.all([finishing, duplicate]);
+  assert.deepEqual(events, ["committed", "read", "saved", "disposed"]);
+  assert.equal(browser.logins.size, 0);
+});
+
+test("shutdown waits for handed-off authorization resumption", async t => {
+  const { browser, open, events, release } = slowLogin(t, "resuming");
+  await open();
+  await browser.resumeAuthorization("tab", async () => "resuming");
+  const closing = browser.shutdown();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, []);
+  release();
+  await closing;
+  assert.deepEqual(events, ["committed", "read", "saved", "disposed"]);
+  await assert.rejects(open(), /退出/);
+});
+
+test("a failed navigation cannot overwrite a saved login with an incomplete snapshot", async t => {
+  const { browser, account, open, events, reject } = slowLogin(t);
+  await open();
+  const finishing = browser.finish(account);
+  reject(new Error("Browser command timed out: Page.navigate"));
+  await finishing;
+  assert.deepEqual(events, ["disposed"]);
+});
+
+test("finish during activation never opens the stale page or disposes it twice", async () => {
+  const account = "b".repeat(24);
+  const commands = [];
+  const browser = new LoginBrowser(async method => {
+    commands.push(method);
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx" };
+    if (method === "Target.createTarget") return { targetId: "tab" };
+    return { frameId: "frame" };
+  });
+  await assert.rejects(browser.open(account, "https://claude.ai/login", async () => {
+    await browser.finish(account);
+    return "stale";
+  }), /未能打开/);
+  assert.ok(!commands.includes("Page.navigate"));
+  assert.equal(commands.filter(command => command === "Target.disposeBrowserContext").length, 1);
+});
+
+test("finishing during reattachment cancels authorization before dispatch", async t => {
+  const { browser, account, open, events } = slowLogin(t, "resuming");
+  await open();
+  await assert.rejects(browser.resumeAuthorization("tab", async () => {
+    await browser.finish(account);
+    return "resuming";
+  }), /关闭/);
+  assert.deepEqual(events, ["read", "saved", "disposed"]);
+});

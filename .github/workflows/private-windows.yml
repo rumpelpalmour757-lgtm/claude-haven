@@ -1,7 +1,7 @@
 name: Haven Windows installer and guest checks
 on:
   push:
-    branches: [private/desktop-integration]
+    branches: [private/desktop-integration, codex/windows-vm-single-account]
   workflow_dispatch:
 permissions:
   contents: read

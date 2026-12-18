@@ -52,6 +52,7 @@ try {
     Invoke-BuildTool 'node' @('scripts/check-version.mjs')
     Invoke-BuildTool 'uv' @('run', '--no-project', '--python', '3.13', 'internal/workbench/cache_maintenance_test.py')
     Invoke-BuildTool 'node' @('--test', 'internal/cage/browser-clipboard.test.mjs', 'internal/cage/browser-visibility.test.mjs', 'scripts/windows-native-bridge.test.mjs', 'scripts/fetch-build-artifact.test.mjs')
+    Invoke-BuildTool 'node' @('--test', 'internal/cage/browser-login.test.mjs', 'internal/cage/browser-cookies.test.mjs', 'internal/cage/browser-profiles.test.mjs')
     if ($Release) {
         Enter-CiPhase 'Release signing configuration'
         if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch') { throw 'Release candidates require an explicitly dispatched release workflow.' }
@@ -129,14 +130,11 @@ try {
         # this build bundled, the way cage.exe puts its runtime on PATH.
         $testPath = $env:PATH
         $env:PATH = (Join-Path $repository '_output/windows-amd64/app/resources/runtime/qemu') + [IO.Path]::PathSeparator + $env:PATH
-        # 已知 Windows 差异，待修：以下测试揭示了产品在 Windows 上的真实缺陷，
-        # 修复后从清单中移除，其余测试照常运行。
-        # - TestLimaEditConcurrent：internal/vm/lima.go 的 Lima.Edit 先 os.ReadFile
-        #   再以临时文件 os.Rename 覆盖 lima.yaml；Windows 上一方读取时另一方的
-        #   改名被拒（Access is denied），改名时读取也失败，同时编辑不能各自完成。
-        $knownWindowsGaps = '^(TestLimaEditConcurrent)$'
         try {
-            Invoke-BuildTool 'go' @('test', '-skip', $knownWindowsGaps, './cmd/...', './internal/...', './packaging/windows')
+            Invoke-BuildTool 'go' @('test', './cmd/...', './internal/...', './packaging/windows')
+            if (-not $Release) {
+                Invoke-BuildTool 'go' @('test', '-v', '-count=5', '-run', '^(TestControllerRetiresStaleRecordAfterReaderCloses|TestControllerStartIgnoresStaleRecordOnFreedPort|TestLimaEditConcurrent|TestLimaEditConcurrentKeepsBothSettings)$', './internal/workbench', './internal/vm')
+            }
         } finally {
             $env:PATH = $testPath
         }

@@ -51,6 +51,7 @@ import (
 // limaembed.Run).
 type Lima struct {
 	stateDir string
+	editMu   sync.Mutex
 
 	once  sync.Once
 	share *limaembed.Share
@@ -655,6 +656,14 @@ func editLimaConfig(ctx context.Context, inst *limatype.Instance, expression str
 // Edit applies s as `limactl edit` does: the same checks, and nothing is
 // written when one fails.
 func (l *Lima) Edit(ctx context.Context, name string, s Settings) error {
+	// Serialize the entire read-modify-replace, including inspect's reads.
+	// Windows won't replace a file still open in a second edit. Even where
+	// rename succeeds, two edits based on the same snapshot lose one change.
+	l.editMu.Lock()
+	defer l.editMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	inst, err := l.inspect(ctx, name)
 	if err != nil {
 		return err

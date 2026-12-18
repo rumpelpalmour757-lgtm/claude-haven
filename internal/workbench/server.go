@@ -230,7 +230,7 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 		return err
 	}
 	defer lock.Close()
-	if err = lockControllerForStart(lock); err != nil {
+	if err = waitForControllerProbe(func() error { return lockController(lock) }, controllerLockContended); err != nil {
 		if controllerLockContended(err) {
 			return errors.New("此配置已有工作台服务正在运行")
 		}
@@ -243,7 +243,7 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 	// that exited uncleanly. Remove it before listening: a caller that sees
 	// the lock held would otherwise send that controller's token to this
 	// listener and treat the 401 as an unauthenticated live owner.
-	if err := os.Remove(filepath.Join(profile, "control.json")); err != nil && !os.IsNotExist(err) {
+	if err := removeStaleControlRecord(profile); err != nil {
 		return err
 	}
 	if err := store.ImportLegacy(filepath.Dir(configPath)); err != nil {

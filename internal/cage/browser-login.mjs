@@ -64,6 +64,7 @@ export class LoginBrowser {
     this.contexts = new Map();
     this.targets = new Map();
     this.accountProfiles = new Map();
+    this.shuttingDown = false;
   }
 
   tab(raw, previous) {
@@ -87,6 +88,7 @@ export class LoginBrowser {
   }
 
   async open(login, address, activate, { private: privateLogin = true, route, account, external = false } = {}) {
+    if (this.shuttingDown) throw new Error("浏览器正在退出");
     if (typeof login !== "string" || !/^[a-f0-9-]{16,64}$/.test(login)) throw new Error("登录任务无效");
     const url = new URL(address);
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
@@ -97,10 +99,11 @@ export class LoginBrowser {
     if (key && !/^[a-f0-9]{24}$/.test(key)) throw new Error("授权账号无效");
     if (route && !/^[a-f0-9]{24}$/.test(route)) throw new Error("账号出口无效");
     let stage = "finish-previous";
-    let profile, proxy, createdProfile = false;
+    let profile, proxy, registered, createdProfile = false;
     const profileKey = key ? (route || "shared") + ":" + key : "";
     try {
       await this.finish(login);
+      if (this.shuttingDown) throw new Error("浏览器正在退出");
       profile = !privateLogin && profileKey ? this.accountProfiles.get(profileKey) : undefined;
       if (!profile && (privateLogin || profileKey)) {
         if (route) {
@@ -116,10 +119,13 @@ export class LoginBrowser {
           const cookies = await this.cookies.load(key);
           if (cookies.length) await this.cdp("Storage.setCookies", { browserContextId, cookies }, undefined, this.commandTimeout);
         }
+        if (this.shuttingDown) throw new Error("浏览器正在退出");
         if (!privateLogin && profileKey) this.accountProfiles.set(profileKey, profile);
       }
       if (profile) profile.users++;
-      const entry = { login, key, profileKey, external, private: privateLogin, profile, targets: new Set() };
+      const entry = { login, key, profileKey, external, private: privateLogin, profile,
+        targets: new Set(), navigations: new Set(), canSave: false };
+      registered = entry;
       this.logins.set(login, entry);
       if (privateLogin) this.contexts.set(profile.browserContextId, entry);
       if (!external) {
@@ -129,6 +135,10 @@ export class LoginBrowser {
       const context = profile ? { browserContextId: profile.browserContextId } : {};
       stage = "create-target";
       const { targetId } = await this.cdp("Target.createTarget", { ...context, url: "about:blank", newWindow: true }, undefined, this.commandTimeout);
+      if (entry.finishing || this.logins.get(login) !== entry || this.shuttingDown) {
+        await this.cdp("Target.closeTarget", { targetId }).catch(() => {});
+        throw new Error("授权页面已关闭");
+      }
       // Keep the original request only in this live browser session. The host
       // receives a button state and never receives the OAuth query string.
       if (!external && official.has(url.hostname) && /^\/(?:cai\/)?oauth\/authorize\/?$/.test(url.pathname) && url.search) {
@@ -139,12 +149,16 @@ export class LoginBrowser {
       stage = "activate-target";
       const sessionId = await activate({ targetId, ...context, type: "page", url: url.href });
       stage = "navigate";
-      await this.navigate(url.href, sessionId);
+      this.assertLive(entry, targetId);
+      const result = await this.navigate(url.href, sessionId, entry);
+      this.assertLive(entry, targetId);
+      if (result?.errorText || result?.isDownload) throw new Error("授权页面未能打开");
       return { id: targetId, incognito: privateLogin };
     } catch (error) {
       console.error(`Login browser open failed (stage=${stage}): ${formatCDPDiagnostic(error)}`);
-      if (this.logins.has(login)) {
-        await this.finish(login).catch(() => {});
+      if (registered) {
+        // Never roll back a replacement login or dispose an already retired context.
+        if (this.logins.get(login) === registered) await this.finish(login).catch(() => {});
       } else if (createdProfile && profile) {
         if (!privateLogin && profileKey && this.accountProfiles.get(profileKey) === profile) {
           this.accountProfiles.delete(profileKey);
@@ -158,12 +172,28 @@ export class LoginBrowser {
     }
   }
 
-  async navigate(url, sessionId) {
+  assertLive(entry, id) {
+    if (this.shuttingDown || entry.finishing || this.logins.get(entry.login) !== entry ||
+        this.targets.get(id) !== entry || !entry.targets.has(id)) throw new Error("授权页面已关闭");
+  }
+
+  async navigate(url, sessionId, entry) {
     // Page.navigate waits for response headers/commit, which on a slow proxy
     // can exceed a short command timeout. Once the prepared tab is active and
     // navigation has been dispatched, wait briefly for immediate CDP errors
     // without destroying the tab if the remote server is still responding.
     const navigation = Promise.resolve(this.cdp("Page.navigate", { url }, sessionId, this.navigateTimeout));
+    if (entry) {
+      // Handoff only stops waiting in the UI. The command still owns this
+      // login until it commits or reaches the existing CDP timeout.
+      entry.navigations.add(navigation);
+      const settled = ok => {
+        entry.navigations.delete(navigation);
+        if (!ok) entry.navigationFailed = true;
+        entry.canSave = !entry.navigationFailed;
+      };
+      void navigation.then(result => settled(!result?.errorText && !result?.isDownload), () => settled(false));
+    }
     let deferred = false;
     let waitTimer, result;
     try {
@@ -188,10 +218,15 @@ export class LoginBrowser {
   }
 
   async resumeAuthorization(id, session) {
-    const request = this.targets.get(id)?.authorization;
+    const entry = this.targets.get(id);
+    const request = entry?.authorization;
     if (!request || request.targetId !== id) throw new Error("授权页面已关闭");
-    const result = await this.navigate(request.url, await session(id));
-    if (result?.errorText) throw new Error("授权页面未能打开");
+    this.assertLive(entry, id);
+    const sessionId = await session(id);
+    this.assertLive(entry, id);
+    const result = await this.navigate(request.url, sessionId, entry);
+    this.assertLive(entry, id);
+    if (result?.errorText || result?.isDownload) throw new Error("授权页面未能打开");
   }
 
   async targetClosed(id) {
@@ -205,17 +240,26 @@ export class LoginBrowser {
   async finish(login) {
     const entry = this.logins.get(login);
     if (!entry) return;
-    this.logins.delete(login);
+    if (!entry.finishing) {
+      entry.finishing = Promise.resolve().then(() => this.finishEntry(entry)).finally(() => {
+        if (this.logins.get(login) === entry) this.logins.delete(login);
+      });
+    }
+    return entry.finishing;
+  }
+
+  async finishEntry(entry) {
     clearTimeout(entry.expiry);
+    if (entry.navigations.size) await Promise.allSettled(entry.navigations);
     const profile = entry.profile;
     const dispose = profile && --profile.users === 0;
     if (dispose) {
       this.contexts.delete(profile.browserContextId);
-      this.accountProfiles.delete(entry.profileKey);
+      if (this.accountProfiles.get(entry.profileKey) === profile) this.accountProfiles.delete(entry.profileKey);
     }
     for (const id of entry.targets) this.targets.delete(id);
     try {
-      if (profile && !entry.private) {
+      if (profile && !entry.private && entry.canSave) {
         const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId});
         await this.cookies.save(entry.key,cookies.filter(cookie=>!cookie.partitionKeyOpaque).map(cookie=>{
           const {size,session,partitionKeyOpaque,...params} = cookie;
@@ -237,6 +281,9 @@ export class LoginBrowser {
   }
 
   async shutdown() {
-    for (const login of [...this.logins.keys()]) await this.finish(login);
+    this.shuttingDown = true;
+    const results = await Promise.allSettled([...this.logins.keys()].map(login => this.finish(login)));
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
   }
 }
