@@ -326,3 +326,65 @@ test("finishing during reattachment cancels authorization before dispatch", asyn
   }), /关闭/);
   assert.deepEqual(events, ["read", "saved", "disposed"]);
 });
+
+test("a stuck navigation cannot hold shutdown or replace the last saved login", async t => {
+  const { browser, open, events, release } = slowLogin(t);
+  await open();
+  browser.navigationDrainMs = 25;
+  await assert.rejects(browser.shutdown(), /超时/);
+  assert.deepEqual(events, ["disposed"]);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["disposed", "committed"]);
+});
+
+test("shutdown serializes two saves to the same account and drains after a failure", async () => {
+  const account = "a".repeat(24);
+  let counter = 0, active = 0, peak = 0, saves = 0, disposed = 0;
+  const browser = new LoginBrowser(async method => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx" };
+    if (method === "Target.createTarget") return { targetId: "tab" + ++counter };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.disposeBrowserContext") disposed++;
+    return { frameId: "frame" };
+  }, { load: async () => [], save: async () => {
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    if (++saves === 1) throw new Error("simulated disk failure");
+  } });
+  for (const id of ["a", "b"]) {
+    await browser.open(id.repeat(24), "https://claude.ai/login", async () => "session",
+      { private: false, account });
+  }
+  await assert.rejects(browser.shutdown(), /simulated disk failure/);
+  assert.deepEqual({ peak, saves, disposed }, { peak: 1, saves: 2, disposed: 1 });
+});
+
+test("a successful authorization retry can be saved after a failed attempt", async () => {
+  const account = "c".repeat(24);
+  let saves = 0;
+  const browser = new LoginBrowser(async (method, params, session) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx" };
+    if (method === "Target.createTarget") return { targetId: "tab" };
+    if (method === "Page.navigate" && session === "failed") return { errorText: "cancelled" };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    return { frameId: "frame" };
+  }, { load: async () => [], save: async () => { saves++; } });
+  await browser.open(account, "https://claude.ai/oauth/authorize?state=fixture",
+    async () => "initial", { private: false, account });
+  await assert.rejects(browser.resumeAuthorization("tab", async () => "failed"), /未能打开/);
+  await browser.resumeAuthorization("tab", async () => "retry");
+  await browser.finish(account);
+  assert.equal(saves, 1);
+  assert.equal(browser.finishTails.size, 0);
+});
+
+test("a late error from the initial page cannot undo a completed retry", async t => {
+  const { browser, account, open, events, reject } = slowLogin(t);
+  await open();
+  await browser.resumeAuthorization("tab", async () => "retry");
+  reject(new Error("cancelled"));
+  await browser.finish(account);
+  assert.deepEqual(events, ["read", "saved", "disposed"]);
+});

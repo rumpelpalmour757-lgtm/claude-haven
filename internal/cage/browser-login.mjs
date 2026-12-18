@@ -64,6 +64,8 @@ export class LoginBrowser {
     this.contexts = new Map();
     this.targets = new Map();
     this.accountProfiles = new Map();
+    this.finishTails = new Map();
+    this.navigationDrainMs = 600;
     this.shuttingDown = false;
   }
 
@@ -184,13 +186,16 @@ export class LoginBrowser {
     // without destroying the tab if the remote server is still responding.
     const navigation = Promise.resolve(this.cdp("Page.navigate", { url }, sessionId, this.navigateTimeout));
     if (entry) {
-      // Handoff only stops waiting in the UI. The command still owns this
-      // login until it commits or reaches the existing CDP timeout.
+      // Handoff stops waiting in the UI, but does not confirm a commit.
       entry.navigations.add(navigation);
+      entry.latestNavigation = navigation;
+      entry.canSave = false;
       const settled = ok => {
         entry.navigations.delete(navigation);
-        if (!ok) entry.navigationFailed = true;
-        entry.canSave = !entry.navigationFailed;
+        if (entry.latestNavigation === navigation) {
+          entry.canSave = ok;
+          entry.latestNavigation = null;
+        }
       };
       void navigation.then(result => settled(!result?.errorText && !result?.isDownload), () => settled(false));
     }
@@ -241,16 +246,37 @@ export class LoginBrowser {
     const entry = this.logins.get(login);
     if (!entry) return;
     if (!entry.finishing) {
-      entry.finishing = Promise.resolve().then(() => this.finishEntry(entry)).finally(() => {
+      // Different windows (even different routes) may use the same on-disk
+      // login. Never snapshot or dispose that shared context concurrently.
+      const key = entry.private ? entry : entry.key || entry;
+      const prior = this.finishTails.get(key) || Promise.resolve();
+      const deadline = Date.now() + this.navigationDrainMs;
+      entry.finishing = prior.then(() => this.finishEntry(entry, deadline)).finally(() => {
         if (this.logins.get(login) === entry) this.logins.delete(login);
+        if (this.finishTails.get(key) === tail) this.finishTails.delete(key);
       });
+      const tail = entry.finishing.catch(() => {});
+      this.finishTails.set(key, tail);
     }
     return entry.finishing;
   }
 
-  async finishEntry(entry) {
+  async finishEntry(entry, deadline) {
     clearTimeout(entry.expiry);
-    if (entry.navigations.size) await Promise.allSettled(entry.navigations);
+    // The agent has a two-second SIGTERM budget. Reserve time for context
+    // disposal, and do not overwrite a good snapshot on a stalled request.
+    let timedOut = false;
+    if (entry.navigations.size && entry.profile && !entry.private) {
+      let timer;
+      try {
+        timedOut = await Promise.race([
+          Promise.allSettled(entry.navigations).then(() => false),
+          new Promise(resolve => { timer = setTimeout(() => resolve(true), Math.max(0, deadline - Date.now())); }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     const profile = entry.profile;
     const dispose = profile && --profile.users === 0;
     if (dispose) {
@@ -259,6 +285,7 @@ export class LoginBrowser {
     }
     for (const id of entry.targets) this.targets.delete(id);
     try {
+      if (timedOut) throw new Error("授权页面响应超时，已保留上次登录状态");
       if (profile && !entry.private && entry.canSave) {
         const {cookies} = await this.cdp("Storage.getCookies", {browserContextId:profile.browserContextId});
         await this.cookies.save(entry.key,cookies.filter(cookie=>!cookie.partitionKeyOpaque).map(cookie=>{
