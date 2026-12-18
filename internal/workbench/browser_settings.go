@@ -30,7 +30,7 @@ func (s *Server) browserPreferences(w http.ResponseWriter, r *http.Request) {
 func validateBrowserHome(value string) (string, error) {
 	home := strings.TrimSpace(value)
 	parsed, err := url.Parse(home)
-	if err != nil || len(home) > 8192 || parsed == nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" || parsed.User != nil {
+	if err != nil || len(home) > 8192 || parsed == nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Hostname() == "" || parsed.User != nil || !validURLPort(parsed) {
 		return "", errors.New("新标签页地址必须是完整的 HTTP 或 HTTPS 网址，且不能包含用户名或密码")
 	}
 	return home, nil

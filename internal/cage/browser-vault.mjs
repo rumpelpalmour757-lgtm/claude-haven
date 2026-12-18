@@ -94,11 +94,16 @@ export class BrowserVault {
     if (this.tab(tab)?.login || this.tab(tab)?.incognito) return;
     const entry = { tab, sid, top: "", document: 0, contexts: new Map() };
     this.sessions.set(sid, entry);
-    // No Runtime domain on website sessions; see browser-clipboard.mjs.
-    const { frameTree } = await this.cdp("Page.getFrameTree", {}, sid);
-    entry.top = frameTree.frame.id;
-    await this.cdp("Page.addScriptToEvaluateOnNewDocument", { source, worldName: world }, sid);
-    await this.bind(entry);
+    try {
+      // No Runtime domain on website sessions; see browser-clipboard.mjs.
+      const { frameTree } = await this.cdp("Page.getFrameTree", {}, sid);
+      entry.top = frameTree.frame.id;
+      await this.cdp("Page.addScriptToEvaluateOnNewDocument", { source, worldName: world }, sid);
+      await this.bind(entry);
+    } catch (error) {
+      if (this.sessions.get(sid) === entry) this.sessions.delete(sid);
+      throw error;
+    }
   }
   // Binds the top document's isolated world; a newer document supersedes it.
   async bind(entry) {

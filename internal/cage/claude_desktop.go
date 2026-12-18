@@ -43,6 +43,9 @@ var guestOpen string
 //go:embed browser-login.mjs
 var browserLogin string
 
+//go:embed browser-ownership.mjs
+var browserOwnershipDesktop string
+
 //go:embed desktop-finish.sh
 var desktopFinish string
 
@@ -64,6 +67,7 @@ func AccountBrowserSupportScript() string {
 func guestOpenScript() string {
 	return "sudo tee /usr/local/lib/desktop-identity.py >/dev/null <<'DESKTOP_IDENTITY'\n" + desktopIdentity + "\nDESKTOP_IDENTITY\n" +
 		AccountBrowserSupportScript() +
+		"sudo tee /usr/local/lib/browser-ownership.mjs >/dev/null <<'CAGE_BROWSER_OWNERSHIP'\n" + browserOwnershipDesktop + "\nCAGE_BROWSER_OWNERSHIP\n" +
 		"sudo tee /usr/local/lib/browser-login.mjs >/dev/null <<'CAGE_BROWSER_LOGIN'\n" + browserLogin + "\nCAGE_BROWSER_LOGIN\n" +
 		"sudo tee /usr/local/bin/.xdg-open.new >/dev/null <<'OPEN_URL'\n" + guestOpen + "\nOPEN_URL\n" +
 		// Replace the file in one step: earlier versions installed a link here.

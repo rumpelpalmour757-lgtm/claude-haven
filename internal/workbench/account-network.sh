@@ -1,6 +1,6 @@
 set -euo pipefail
 id=$1
-[[ $id =~ ^[0-9a-f]{24}$ ]]
+[[ $id =~ ^(prof-)?[0-9a-f]{24}$ ]]
 ns="net-$id"
 exec 9>/run/account-network.lock
 flock -w 20 9
@@ -29,11 +29,17 @@ install -d -m 2750 -o "${SUDO_UID:?}" -g "$group" "/run/account-routes/$id"
 sed -E 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf >"/etc/netns/$ns/nsswitch.conf"
 dir="/usr/local/lib/account-routes/$id"
 install -d -m 0755 "$dir"
+if [[ $id == prof-* ]]; then
+  # Profile egress has no external-link opener path (guest-open/login
+  # only accept account routes); do not leave a dead opener behind.
+  rm -f "$dir/open"
+  exit 0
+fi
 cat >"$dir/open" <<'OPEN'
 #!/bin/bash
 set -euo pipefail
 id=${0%/open}; id=${id##*/}
-[[ $id =~ ^[a-f0-9]{24}$ ]]
+[[ $id =~ ^(prof-)?[a-f0-9]{24}$ ]]
 args=(--route-id "$id")
 while [[ $# -ge 3 ]]; do
   [[ $1 == --account-id || $1 == --login-id ]] && [[ $2 =~ ^[a-f0-9]{24}$ ]] || exit 2
