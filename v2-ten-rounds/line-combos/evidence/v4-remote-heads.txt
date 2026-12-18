@@ -1,0 +1,30 @@
+timestamp=2026-12-18T04:21:01Z
+--- ls-remote #22 / main / desktop-integration ---
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d	refs/heads/gemini/haven-0.2.6-optimizations
+cd0fd5f64bc2755e9298c2a1a90808bd7db6bb56	refs/heads/main
+8c552b1a10fd3d20bd894a5322255b8cd3133def	refs/heads/private/desktop-integration
+--- local objects matching lead clues 78f9e0e / 61c ---
+--- #22 branch history (recent 20) ---
+ba24d15 fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+8cfd420 fix(desktop): pin Windows Authenticode handle and add macOS/Linux sensitive clipboard parity
+c20fa90 fix(ci,packaging): gate Windows release caches, strip trailing NSIS /D slashes, and harden scripts
+971ce37 fix(desktop): fix Windows NativeInput P/Invoke overflow, UI-thread deadlock, shell hardening, and macOS/Linux bugs
+f9ee128 fix(ui): fix BrowserProfiles modals & proxy link, retainBrowser typo, audio capture race, terminal refs, and idle clock regression
+253eb23 fix(guest): fix ProfileBrowser focus crash, profile downloads, extension ZIP extraction, UTF-8 chunks, and IME/download leaks
+669b7d0 fix(workbench): fix Windows ConPTY deadlock, clipboard/paste isolation, panic redaction, proxy bypass, and I/O contention
+a1a9628 fix(security): harden Host Mode protection boundary, edit_local_file approval oracle, and Windows NTFS junction checks
+11b4646 fix(security): enforce ServeDesktop trusted-view boundary on gateway cookies and trusted-login
+12c697f fix(vm): serialize concurrent Lima config edits and enable TestLimaEditConcurrent on Windows
+8c552b1 Point desktop updates and origin tests at the renamed claude-haven repository
+83ea459 Preserve the test user's staging directory when simulating a cancelled Windows upgrade
+dd58600 Create per-user installer test folders on elevated Windows runners and verify owner rejection
+aaebb25 Read installer directory security directly in the NSIS host and restore the desktop language index
+70aa490 Remove a local profile path from the project notes and check tracked documentation for home paths
+cdead1f Haven 0.2.6: test the installed Windows QEMU before accepting packages
+3584c27 Integrate guarded idle decisions into Haven and exercise pause/wake on isolated Linux guests
+92f9589 Resolve Haven QA findings and add two-account regression tests
+63b1ae3 Apply pending Haven R1 account and desktop safety fixes
+34c9e41 Remove the redundant Desktop picker and keep sidebar navigation
+--- fixed G and baseline metadata ---
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d 8cfd420a70d9d15d7ee04b74141942802c8e965b 2026-12-16 14:41:19 +0800 fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+8c552b1a10fd3d20bd894a5322255b8cd3133def 83ea4591e7670797c6d640bb1340385e574db291 2026-12-16 14:09:30 +0800 Point desktop updates and origin tests at the renamed claude-haven repository

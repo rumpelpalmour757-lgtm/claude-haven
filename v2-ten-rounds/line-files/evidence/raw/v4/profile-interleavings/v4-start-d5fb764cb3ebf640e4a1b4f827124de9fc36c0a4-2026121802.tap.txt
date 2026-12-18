@@ -1,0 +1,88 @@
+TAP version 13
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"1-queued","openResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"},"contextsBefore":1,"contextsAfter":1,"hasProfile":false,"loaded":["A-q-2026121802"]}
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":1,"returnedBeforeRelease":false,"summaryBeforeRelease":null,"summaryAfterRelease":{"closed":["a1b2c3d4e5f6a1b2c3d4e5f6","b1b2c3d4e5f6b1b2c3d4e5f6"],"failures":[]},"aLoaded":["A-old-2026121802"],"bLoaded":["B-val-2026121802"],"profilesLeft":[]}
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":1,"seen":[{"openResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"},"contextsBefore":1,"contextsAfter":1,"hasProfile":false,"loaded":["A-q-2026121802"]},{"check":"queued-stale-code","pass":true,"openResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"}},{"check":"queued-stale-no-context","pass":true},{"check":"queued-stale-no-profile","pass":true},{"returnedBeforeRelease":false,"summaryBeforeRelease":null,"summaryAfterRelease":{"closed":["a1b2c3d4e5f6a1b2c3d4e5f6","b1b2c3d4e5f6b1b2c3d4e5f6"],"failures":[]},"aLoaded":["A-old-2026121802"],"bLoaded":["B-val-2026121802"],"profilesLeft":[]},{"check":"shutdown-returns-by-deadline","pass":false},{"check":"timed-out-A-is-failure","pass":false},{"check":"B-closed-not-dragged","pass":false},{"check":"no-old-over-new","pass":false,"aLoaded":["A-old-2026121802"]}],"failures":["shutdown-returns-by-deadline","timed-out-A-is-failure","B-closed-not-dragged","no-old-over-new"],"error":"G1 subcheck failures: shutdown-returns-by-deadline,timed-out-A-is-failure,B-closed-not-dragged,no-old-over-new\\n+ actual - expected\\n\\n+ [\\n+   'shutdown-returns-by-deadline',\\n+   'timed-out-A-is-failure',\\n+   'B-closed-not-dragged',\\n+   'no-old-over-new'\\n+ ]\\n- []\\n"}
+# Subtest: V4 G1 shutdown timeout: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+not ok 1 - V4 G1 shutdown timeout: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+  ---
+  duration_ms: 982.9918
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\v4-profile-interleavings.test.mjs:106:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    G1 subcheck failures: shutdown-returns-by-deadline,timed-out-A-is-failure,B-closed-not-dragged,no-old-over-new
+    + actual - expected
+    
+    + [
+    +   'shutdown-returns-by-deadline',
+    +   'timed-out-A-is-failure',
+    +   'B-closed-not-dragged',
+    +   'no-old-over-new'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'shutdown-returns-by-deadline'
+    1: 'timed-out-A-is-failure'
+    2: 'B-closed-not-dragged'
+    3: 'no-old-over-new'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/v4-profile-interleavings.test.mjs:157:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Profile cookie save failed: Cookie save failed fictional <workspace>/cookies
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":2,"firstError":"Cookie save failed fictional <workspace>/cookies","errorAfterFirst":"Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留","seqAfterFirst":null,"attemptsAtExhaustion":1,"seqAtExhaustion":null,"errorAtExhaustion":"Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留","loadedAfterExplicit":["A-v2-2026121802"],"loadedLater":["A-v2-2026121802"],"attemptsAfterExplicit":2,"attemptsLater":2,"listedSaveError":"","onDiskMatchesListed":true}
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":2,"seen":[{"firstError":"Cookie save failed fictional <workspace>/cookies","errorAfterFirst":"Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留","seqAfterFirst":null,"attemptsAtExhaustion":1,"seqAtExhaustion":null,"errorAtExhaustion":"Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留","loadedAfterExplicit":["A-v2-2026121802"],"loadedLater":["A-v2-2026121802"],"attemptsAfterExplicit":2,"attemptsLater":2,"listedSaveError":"","onDiskMatchesListed":true}],"error":"bounded retries should have run"}
+# Subtest: V4 G2 retry exhaustion: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+not ok 2 - V4 G2 retry exhaustion: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+  ---
+  duration_ms: 630.1907
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\v4-profile-interleavings.test.mjs:164:1'
+  failureType: 'testCodeFailure'
+  error: 'bounded retries should have run'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/v4-profile-interleavings.test.mjs:196:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"3-switch","aLoaded":["A-login-2026121802"],"bLoaded":["B-switched-2026121802"],"bHashSame":true}
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"3-rotate-stale","rotateResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"},"jarAfterStale":["A-login-2026121802"]}
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"3-rotate-retry","bLoaded":["B-switched-2026121802"],"bHashSame":true,"jarAfterRetry":false}
+# Subtest: V4 G3 close/rotate interleavings: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+ok 3 - V4 G3 close/rotate interleavings: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+  ---
+  duration_ms: 58.0425
+  type: 'test'
+  ...
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"4-new-valid","openNew":{"id":"a1b2c3d4e5f6a1b2c3d4e5f6","running":true,"tab_id":"target-1","tab_count":1,"route_id":"","cookie_count":1,"cookie_save_error":"","cookie_save_error_code":"","session_override_error":"","navigation_error":"启动页面未能打开，请检查网络或出口后重试","downloads_isolated":true,"downloads_denied":false},"dirExists":true,"behavior":[{"behavior":"allowAndName","downloadPath":"<workspace>\\\\AppData\\\\Local\\\\Temp\\\\v4-profile-2026121802-Aeux4K\\\\downloads\\\\profile-a1b2c3d4e5f6a1b2c3d4e5f6","browserContextId":"ctx-1"}]}
+# Profile download isolation failed: EEXIST: file already exists, mkdir '<workspace>\\AppData\\Local\\Temp\\v4-profile-2026121802-Aeux4K\\downloads\\profile-a1b2c3d4e5f6a1b2c3d4e5f6'
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"4-reuse-deny-fail","reuseResult":{"ok":false,"error":"浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试"},"stillLive":false,"behavior":[{"behavior":"deny","downloadPath":"","browserContextId":"ctx-1"}]}
+# Profile download isolation failed: EEXIST: file already exists, mkdir '<workspace>\\AppData\\Local\\Temp\\v4-profile-2026121802-jf485m\\downloads\\profile-b1b2c3d4e5f6b1b2c3d4e5f6'
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"4-fresh-validation-fail","openDenied":{"ok":true,"v":{"id":"b1b2c3d4e5f6b1b2c3d4e5f6","running":true,"tab_id":"target-1","tab_count":1,"route_id":"","cookie_count":1,"cookie_save_error":"","cookie_save_error_code":"","session_override_error":"","navigation_error":"启动页面未能打开，请检查网络或出口后重试","downloads_isolated":false,"downloads_denied":true}},"behavior":[{"behavior":"deny","downloadPath":"","browserContextId":"ctx-1"}]}
+# {"label":"start","commit":"d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4","seed":"2026121802","group":"4-symlink","symlinkNote":"symlink-created"}
+# Subtest: V4 G4 download isolation windows: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+ok 4 - V4 G4 download isolation windows: start@d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4 2026121802
+  ---
+  duration_ms: 29.2007
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 2
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1839.185

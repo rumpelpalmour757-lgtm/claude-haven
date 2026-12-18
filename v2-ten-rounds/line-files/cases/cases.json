@@ -17,7 +17,7 @@
     "versions": ["G_baseline", "G", "W24", "W25", "W26", "W29", "W32", "main"],
     "C_receipts": [false, "failed request receipt", null, {"ok": false, "error": "error"}, {"ok": true, "request_id": "another-request"}, {"ok": true}],
     "D_cases": ["normal", "save-failure", "missing-record", "partial-delete"],
-    "replay": "{{SECRET_fh7mht2y}}"
+    "replay": "node v2-ten-rounds/line-files/replay/v2-files-cd.mjs v2-ten-rounds"
   },
   "stress": {
     "target_unique": 50000,

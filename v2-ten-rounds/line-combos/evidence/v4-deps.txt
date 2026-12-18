@@ -1,0 +1,76 @@
+timestamp=2026-12-18T04:25:35Z
+=== #3 09739122e45dcb4627e8aaadaea9d1713900e36c ===
+subject=Bring four Windows Go tests in line with Haven's own hardening
+parents=83ea4591e7670797c6d640bb1340385e574db291
+author_date=2026-12-16 05:30:27 +0000
+-- stat --
+ internal/cage/identity_markers_test.go  |  4 ++++
+ internal/workbench/agent_parity_test.go |  3 ++-
+ internal/workbench/agent_test.go        |  6 ++---
+ internal/workbench/diagnostics_test.go  | 40 ---------------------------------
+ 4 files changed, 8 insertions(+), 45 deletions(-)
+-- Windows rollback-relevant hunks --
+
+=== #4 570cb81fb78a592916637590a382af4b489fdd11 ===
+subject=Create the updater's rollback and helper folders for the current user only
+parents=f3a709290b7136f6ea82707dc68740f7fc0a52a8
+author_date=2026-12-16 06:17:41 +0000
+-- stat --
+ desktop/windows/UpdateInstaller.cs | 35 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 34 insertions(+), 1 deletion(-)
+-- Windows rollback-relevant hunks --
+17:+                    // The helper accepts only a restore root owned by this user's
+18:+                    // SID. A plain folder made with an elevated token belongs to
+19:+                    // Administrators, so give it the installer's own owner and DACL.
+20:+                    CreatePrivateDirectory(restored);
+31:+        // files, an inherited ACL would let another account replace it.
+40:+    // Same owner and protected DACL as New-InstallAcl in installation-files.ps1:
+49:+        security.SetOwner(user);
+60:+            directory.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || owner != user)
+
+=== #5 16597fe03a23c36cdbfa175d69306f00bf5f0b7f ===
+subject=Keep rollback to this account's processes and this run's backup
+parents=570cb81fb78a592916637590a382af4b489fdd11
+author_date=2026-12-16 06:56:52 +0000
+-- stat --
+ desktop/windows.tests/Program.cs     |  5 ++
+ desktop/windows/UpdateInstaller.cs   | 10 +++-
+ desktop/windows/UpdateRecovery.cs    | 40 +++++++++++++--
+ scripts/test-windows-update-flow.ps1 | 97 ++++++++++++++++++++++++++++++++++++
+ 4 files changed, 147 insertions(+), 5 deletions(-)
+-- Windows rollback-relevant hunks --
+46:+    // folder to come free then stops the rollback before any file moves.
+77:+    // A process whose session or owner cannot be read is treated as another
+78:+    // account's: leaving it running only delays the rollback.
+89:+                using var owner = new WindowsIdentity(token.DangerousGetHandle());
+91:+                return owner.User is { } user && current.User is { } me && user == me;
+189:+        Check (!(Test-Path -LiteralPath ($target + '.cage-installation.json'))) 'A refused or cancelled update left a recovery receipt.'
+202:+            Check ((Get-ItemProperty $registration).InstallLocation -eq $target) 'Fixture registration changed owner; retained for inspection.'
+
+=== #14 66076e4dba966fe51f4b9baab1aad1dc094bc352 ===
+subject=Leave a folder that already existed when the compiler folder cannot be made
+parents=71e679b66dfefbd0df0bad120ff47ff93bbdacbf
+author_date=2026-12-16 11:01:47 +0000
+-- stat --
+ packaging/windows/installation-files.ps1 | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+-- Windows rollback-relevant hunks --
+
+=== #22 ba24d15f17d77fcd9d37ad05a3c1b3786666753d ===
+subject=fix(ci,release): gate setup-node cache-dependency-path on release builds and block NativeCage unsigned installers
+parents=8cfd420a70d9d15d7ee04b74141942802c8e965b
+author_date=2026-12-16 14:41:19 +0800
+-- stat --
+ .github/workflows/linux-build.yml       | 2 +-
+ .github/workflows/macos-build.yml       | 2 +-
+ .github/workflows/macos-intel-build.yml | 2 +-
+ scripts/prepare-release-assets.mjs      | 2 +-
+ scripts/prepare-release-assets.test.mjs | 4 ++++
+ 5 files changed, 8 insertions(+), 4 deletions(-)
+-- Windows rollback-relevant hunks --
+
+--- dependency ancestry ---
+#4 IS ancestor of #5 (do not apply #4 twice)
+--- #22 head vs #14 ---
+--- DisplayVersion write/restore sites at #22 head ---
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/Cage.nsi:739:  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"

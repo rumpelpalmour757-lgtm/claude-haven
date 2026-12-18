@@ -1,0 +1,8 @@
+# Subtest: wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'
+ok 38 - wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'
+# Subtest: wave17: reuse nav retry targets the failed tab, not the last tab
+ok 39 - wave17: reuse nav retry targets the failed tab, not the last tab
+# Subtest: wave17: trailing persist failure retries once
+ok 40 - wave17: trailing persist failure retries once
+# Subtest: wave17: failed fresh reopen keeps prior cookie save warning
+ok 41 - wave17: failed fresh reopen keeps prior cookie save warning

@@ -1,0 +1,27 @@
+## <workspace>/r3/v2-files-V4-snapshot
+3c1f2e077fbc0bb57109cbe509eb5dcfef376bf0
+d411a28e9f74f4724790cbc1b8523550728bea38
+2026-12-18T03:55:33+00:00
+fix(browser-profiles): wave43 — shutdown deadline, persist retry budget reset, downloadBase ancestor check, final deny-first, remove stale gates
+f0736df801a7fd1ebe55a415cb9fdf553df608ffb6e52bbf26960894805ad880  <workspace>/r3/v2-files-V4-snapshot/internal/cage/browser-profiles.mjs
+09f4d4c797e01d9a4da1fc3a0d681e3169b78587b8607b60b6e302dc55ddffaf  <workspace>/r3/v2-files-V4-snapshot/internal/cage/browser-profiles.test.mjs
+11be1bcd4b29c2cef5695ce5367c7fa107a946f910939d009d2c792b6cc72444  <workspace>/r3/v2-files-V4-snapshot/internal/cage/browser-uploads.mjs
+47880d6fa3fdb2684d9f1cad8df13af1970a208bdf52ad0f18806421fb96d3c8  <workspace>/r3/v2-files-V4-snapshot/internal/cage/browser-downloads.mjs
+## <workspace>/r3/v2-files-V4-pr18-start
+d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4
+05b4c392a53dbf65f89eb9b41eb04a8aa598d62e
+2026-12-17T18:54:25+00:00
+fix(browser-profiles): wave35 — cookie delete persists, load-side per-cookie isolation, tab stamp re-verified
+6aeaba96b6bd51d929eef51e03785f3583d42d9a841fe3a566308b16d63aa5ec  <workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.mjs
+584c8ed5a61316324c0d9ac6c217551d91324027cf90c42ba17e93abc355ceae  <workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs
+11be1bcd4b29c2cef5695ce5367c7fa107a946f910939d009d2c792b6cc72444  <workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-uploads.mjs
+47880d6fa3fdb2684d9f1cad8df13af1970a208bdf52ad0f18806421fb96d3c8  <workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-downloads.mjs
+## <workspace>/r3/v2-files-V4-pr18-merge
+69db29319db67038aedbfdda70b6465c1e9e3454
+cd0fd5f64bc2755e9298c2a1a90808bd7db6bb56 3c1f2e077fbc0bb57109cbe509eb5dcfef376bf0
+2026-12-18T03:55:39+00:00
+Merge 3c1f2e077fbc0bb57109cbe509eb5dcfef376bf0 into cd0fd5f64bc2755e9298c2a1a90808bd7db6bb56
+f0736df801a7fd1ebe55a415cb9fdf553df608ffb6e52bbf26960894805ad880  <workspace>/r3/v2-files-V4-pr18-merge/internal/cage/browser-profiles.mjs
+09f4d4c797e01d9a4da1fc3a0d681e3169b78587b8607b60b6e302dc55ddffaf  <workspace>/r3/v2-files-V4-pr18-merge/internal/cage/browser-profiles.test.mjs
+11be1bcd4b29c2cef5695ce5367c7fa107a946f910939d009d2c792b6cc72444  <workspace>/r3/v2-files-V4-pr18-merge/internal/cage/browser-uploads.mjs
+47880d6fa3fdb2684d9f1cad8df13af1970a208bdf52ad0f18806421fb96d3c8  <workspace>/r3/v2-files-V4-pr18-merge/internal/cage/browser-downloads.mjs

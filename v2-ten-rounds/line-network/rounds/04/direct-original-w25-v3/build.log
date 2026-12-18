@@ -1,0 +1,4 @@
+# ./internal/managedproxy
+stat <workspace>/r3/v2-net-w25/internal/managedproxy/internal/managedproxy: directory not found
+FAIL	./internal/managedproxy [setup failed]
+FAIL

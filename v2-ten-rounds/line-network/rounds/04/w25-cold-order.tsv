@@ -1,0 +1,4 @@
+order_index	run_id	version	commit	mode	start_utc	end_utc	elapsed_ms	exit	stdout_summary
+8	v4-w25-cold-8	w25	f5f7815b502ffd070f0ffeebbf00d87f56f1d441	independent-cold-start	2026-12-18T04:48:32.769587616Z	2026-12-18T04:49:45.249501345Z	72477	0	managedproxy: 448 passed against the bundled core 
+9	v4-w25-cold-9	w25	f5f7815b502ffd070f0ffeebbf00d87f56f1d441	independent-cold-start	2026-12-18T04:49:45.297499762Z	2026-12-18T04:50:55.232569412Z	69931	0	managedproxy: 448 passed against the bundled core 
+10	v4-w25-cold-10	w25	f5f7815b502ffd070f0ffeebbf00d87f56f1d441	independent-cold-start	2026-12-18T04:50:55.298771850Z	2026-12-18T04:52:09.486786014Z	74182	0	managedproxy: 448 passed against the bundled core 

@@ -1,0 +1,21 @@
+=== RUN   TestCoreCarriesEveryProtocol
+=== RUN   TestCoreCarriesEveryProtocol/vless-reality-vision
+=== RUN   TestCoreCarriesEveryProtocol/vless-reality-no-fingerprint
+=== RUN   TestCoreCarriesEveryProtocol/vless-ws-tls
+=== RUN   TestCoreCarriesEveryProtocol/vmess-grpc-tls
+=== RUN   TestCoreCarriesEveryProtocol/vmess-ws
+=== RUN   TestCoreCarriesEveryProtocol/trojan
+=== RUN   TestCoreCarriesEveryProtocol/hysteria2
+=== RUN   TestCoreCarriesEveryProtocol/tuic
+=== RUN   TestCoreCarriesEveryProtocol/shadowsocks
+--- PASS: TestCoreCarriesEveryProtocol (0.98s)
+    --- PASS: TestCoreCarriesEveryProtocol/vless-reality-vision (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocol/vless-reality-no-fingerprint (0.01s)
+    --- PASS: TestCoreCarriesEveryProtocol/vless-ws-tls (0.01s)
+    --- PASS: TestCoreCarriesEveryProtocol/vmess-grpc-tls (0.01s)
+    --- PASS: TestCoreCarriesEveryProtocol/vmess-ws (0.00s)
+    --- PASS: TestCoreCarriesEveryProtocol/trojan (0.01s)
+    --- PASS: TestCoreCarriesEveryProtocol/hysteria2 (0.04s)
+    --- PASS: TestCoreCarriesEveryProtocol/tuic (0.01s)
+    --- PASS: TestCoreCarriesEveryProtocol/shadowsocks (0.01s)
+PASS

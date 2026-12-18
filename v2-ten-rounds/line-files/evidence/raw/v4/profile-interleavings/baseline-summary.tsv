@@ -1,0 +1,4 @@
+version	commit	exit	log
+snapshot	3c1f2e077fbc0bb57109cbe509eb5dcfef376bf0	1	baseline-snapshot-3c1f2e077fbc0bb57109cbe509eb5dcfef376bf0.tap.txt
+start	d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4	1	baseline-start-d5fb764cb3ebf640e4a1b4f827124de9fc36c0a4.tap.txt
+temp-merge	69db29319db67038aedbfdda70b6465c1e9e3454	1	baseline-temp-merge-69db29319db67038aedbfdda70b6465c1e9e3454.tap.txt

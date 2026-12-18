@@ -1,0 +1,16 @@
+--- usage/CLI lines ---
+== check-doc-privacy.mjs ==
+40:  const file = process.argv[2];
+42:    console.error("Usage: node scripts/check-doc-privacy.mjs relative-document-name < document");
+47:    console.error(findings.join("\n"));
+48:    process.exitCode = 1;
+== check-script-syntax.mjs ==
+66:  const args = process.argv.slice(2);
+71:    console.error(`Script syntax errors:\n${failures.join("\n\n")}`);
+== check-repository-files.mjs ==
+32:  console.error("Replace local home paths with relative paths or placeholders:");
+33:  console.error(privacyFindings.join("\n"));
+36:if (process.argv.includes("--untracked")) {
+== check-version.mjs ==
+== check-native-actions.mjs ==
+102:    console.error(errors.join("\n"));

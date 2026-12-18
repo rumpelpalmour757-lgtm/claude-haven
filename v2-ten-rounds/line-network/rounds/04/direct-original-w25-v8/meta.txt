@@ -1,0 +1,13 @@
+run_id=direct-original-w25-v8
+version=w25
+commit=f5f7815b502ffd070f0ffeebbf00d87f56f1d441
+platform=Linux Ubuntu-24.04 WSL2 x86_64
+command=go test -c + managedproxy.test -test.v -test.run=^TestCoreCarriesEveryProtocol$
+mode=direct-underlying-test-binary CAGE_PROXY_INTEGRATION=1
+start_utc=2026-12-18T04:46:20.871581001Z
+code=0
+exit=0
+start_ns=1797569180874076279
+end_ns=1797569183070483727
+elapsed_ms=2196
+end_utc=2026-12-18T04:46:23.072766977Z

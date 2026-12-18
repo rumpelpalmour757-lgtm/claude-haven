@@ -1,0 +1,74 @@
+TAP version 13
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"1-queued","openResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"},"contextsBefore":1,"contextsAfter":1,"hasProfile":false,"loaded":["A-q-2026121801"]}
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":1,"returnedBeforeRelease":true,"summaryBeforeRelease":{"closed":["b1b2c3d4e5f6b1b2c3d4e5f6"],"failures":[{"id":"a1b2c3d4e5f6a1b2c3d4e5f6","error":"shutdown timed out before profile close/persist completed"}]},"summaryAfterRelease":{"closed":["b1b2c3d4e5f6b1b2c3d4e5f6"],"failures":[{"id":"a1b2c3d4e5f6a1b2c3d4e5f6","error":"shutdown timed out before profile close/persist completed"}]},"aLoaded":["A-old-2026121801"],"bLoaded":["B-val-2026121801"],"profilesLeft":[]}
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":1,"seen":[{"openResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"},"contextsBefore":1,"contextsAfter":1,"hasProfile":false,"loaded":["A-q-2026121801"]},{"check":"queued-stale-code","pass":true,"openResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"}},{"check":"queued-stale-no-context","pass":true},{"check":"queued-stale-no-profile","pass":true},{"returnedBeforeRelease":true,"summaryBeforeRelease":{"closed":["b1b2c3d4e5f6b1b2c3d4e5f6"],"failures":[{"id":"a1b2c3d4e5f6a1b2c3d4e5f6","error":"shutdown timed out before profile close/persist completed"}]},"summaryAfterRelease":{"closed":["b1b2c3d4e5f6b1b2c3d4e5f6"],"failures":[{"id":"a1b2c3d4e5f6a1b2c3d4e5f6","error":"shutdown timed out before profile close/persist completed"}]},"aLoaded":["A-old-2026121801"],"bLoaded":["B-val-2026121801"],"profilesLeft":[]},{"check":"shutdown-returns-by-deadline","pass":true},{"check":"timed-out-A-is-failure","pass":true},{"check":"B-closed-not-dragged","pass":true},{"check":"no-old-over-new","pass":false,"aLoaded":["A-old-2026121801"]}],"failures":["no-old-over-new"],"error":"G1 subcheck failures: no-old-over-new\\n+ actual - expected\\n\\n+ [\\n+   'no-old-over-new'\\n+ ]\\n- []\\n"}
+# Subtest: V4 G1 shutdown timeout: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+not ok 1 - V4 G1 shutdown timeout: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+  ---
+  duration_ms: 313.9028
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-merge\\internal\\cage\\v4-profile-interleavings.test.mjs:106:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    G1 subcheck failures: no-old-over-new
+    + actual - expected
+    
+    + [
+    +   'no-old-over-new'
+    + ]
+    - []
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+    0: 'no-old-over-new'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-merge/internal/cage/v4-profile-interleavings.test.mjs:157:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Profile cookie save failed: Cookie save failed fictional <workspace>/cookies
+# Profile cookie save failed: Cookie save failed fictional <workspace>/cookies
+# Profile cookie save failed: Cookie save failed fictional <workspace>/cookies
+# Profile cookie save failed: Cookie save failed fictional <workspace>/cookies
+# Profile cookie save failed: Cookie save failed fictional <workspace>/cookies
+# Profile cookie save failed: Cookie save failed fictional <workspace>/cookies
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":2,"firstError":"Cookie save failed fictional <workspace>/cookies","errorAfterFirst":"Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留","seqAfterFirst":1,"attemptsAtExhaustion":6,"seqAtExhaustion":6,"errorAtExhaustion":"Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留","loadedAfterExplicit":["A-v2-2026121801"],"loadedLater":["A-v2-2026121801"],"attemptsAfterExplicit":7,"attemptsLater":7,"listedSaveError":"","onDiskMatchesListed":true}
+# Subtest: V4 G2 retry exhaustion: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+ok 2 - V4 G2 retry exhaustion: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+  ---
+  duration_ms: 1039.4173
+  type: 'test'
+  ...
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"3-switch","aLoaded":["A-login-2026121801"],"bLoaded":["B-switched-2026121801"],"bHashSame":true}
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"3-rotate-stale","rotateResult":{"code":"browser_stale","message":"浏览器操作已过期，请重试"},"jarAfterStale":["A-login-2026121801"]}
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"3-rotate-retry","bLoaded":["B-switched-2026121801"],"bHashSame":true,"jarAfterRetry":false}
+# Subtest: V4 G3 close/rotate interleavings: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+ok 3 - V4 G3 close/rotate interleavings: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+  ---
+  duration_ms: 78.5676
+  type: 'test'
+  ...
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"4-new-valid","openNew":{"id":"a1b2c3d4e5f6a1b2c3d4e5f6","running":true,"tab_id":"target-1","tab_count":1,"route_id":"","cookie_count":1,"cookie_save_error":"","cookie_save_error_code":"","session_override_error":"","navigation_error":"启动页面未能打开，请检查网络或出口后重试","dropped_partitioned_cookies":0,"downloads_isolated":true,"downloads_denied":false,"downloads_reason":""},"dirExists":true,"behavior":[{"behavior":"allowAndName","downloadPath":"<workspace>\\\\AppData\\\\Local\\\\Temp\\\\v4-profile-2026121801-mq9p7Z\\\\downloads\\\\profile-a1b2c3d4e5f6a1b2c3d4e5f6","browserContextId":"ctx-1"},{"behavior":"deny","downloadPath":"","browserContextId":"ctx-1"},{"behavior":"allowAndName","downloadPath":"<workspace>\\\\AppData\\\\Local\\\\Temp\\\\v4-profile-2026121801-mq9p7Z\\\\downloads\\\\profile-a1b2c3d4e5f6a1b2c3d4e5f6","browserContextId":"ctx-1"}]}
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"4-reuse-deny-fail","reuseResult":{"ok":false,"error":"浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试"},"stillLive":false,"behavior":[{"behavior":"deny","downloadPath":"","browserContextId":"ctx-1"}]}
+# Profile download isolation failed: EEXIST: file already exists, mkdir '<workspace>\\AppData\\Local\\Temp\\v4-profile-2026121801-6BhlBi\\downloads\\profile-b1b2c3d4e5f6b1b2c3d4e5f6'
+# Profile download isolation failed: EEXIST: file already exists, mkdir '<workspace>\\AppData\\Local\\Temp\\v4-profile-2026121801-6BhlBi\\downloads\\profile-b1b2c3d4e5f6b1b2c3d4e5f6'
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"4-fresh-validation-fail","openDenied":{"ok":true,"v":{"id":"b1b2c3d4e5f6b1b2c3d4e5f6","running":true,"tab_id":"target-1","tab_count":1,"route_id":"","cookie_count":1,"cookie_save_error":"","cookie_save_error_code":"","session_override_error":"","navigation_error":"启动页面未能打开，请检查网络或出口后重试","dropped_partitioned_cookies":0,"downloads_isolated":false,"downloads_denied":true,"downloads_reason":"EEXIST"}},"behavior":[{"behavior":"deny","downloadPath":"","browserContextId":"ctx-1"},{"behavior":"deny","downloadPath":"","browserContextId":"ctx-1"},{"behavior":"deny","downloadPath":"","browserContextId":"ctx-1"}]}
+# {"label":"temp-merge","commit":"69db29319db67038aedbfdda70b6465c1e9e3454","seed":"2026121801","group":"4-symlink","symlinkNote":"symlink-created"}
+# Subtest: V4 G4 download isolation windows: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+ok 4 - V4 G4 download isolation windows: temp-merge@69db29319db67038aedbfdda70b6465c1e9e3454 2026121801
+  ---
+  duration_ms: 40.0323
+  type: 'test'
+  ...
+1..4
+# tests 4
+# suites 0
+# pass 3
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1664.4425

@@ -1,0 +1,856 @@
+TAP version 13
+# Subtest: ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate
+ok 1 - ProfileBrowser opens isolated context, applies TZ/locale without Runtime.enable, persists encrypted cookies, and wipes on rotate
+  ---
+  duration_ms: 40.4498
+  type: 'test'
+  ...
+# Profile cookie save failed: disk full
+# Profile cookie save failed: disk full
+# Subtest: ProfileBrowser serializes concurrent opens and replays settings on reuse
+ok 2 - ProfileBrowser serializes concurrent opens and replays settings on reuse
+  ---
+  duration_ms: 9.0335
+  type: 'test'
+  ...
+# Subtest: ProfileBrowser surfaces cookie save and wipe failures and unisolated downloads
+not ok 3 - ProfileBrowser surfaces cookie save and wipe failures and unisolated downloads
+  ---
+  duration_ms: 4.3441
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:229:1'
+  failureType: 'testCodeFailure'
+  error: 'Missing expected rejection.'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs:261:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: rotate/remove fail closed when context dispose and tab close both fail, then retry succeeds
+ok 4 - rotate/remove fail closed when context dispose and tab close both fail, then retry succeeds
+  ---
+  duration_ms: 20.7886
+  type: 'test'
+  ...
+# Profile download isolation failed: ENOTDIR: not a directory, mkdir '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-q4NTGm\\blocker'
+# Profile download isolation failed: ENOTDIR: not a directory, mkdir '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-q4NTGm\\blocker'
+# Profile browser open failed (stage=deny-downloads): setDownloadBehavior deny failed (simulated)
+# Subtest: download isolation failure denies downloads, and aborting startup when deny also fails
+ok 5 - download isolation failure denies downloads, and aborting startup when deny also fails
+  ---
+  duration_ms: 19.3736
+  type: 'test'
+  ...
+# Profile cookie save failed: disk full
+# Profile cookie save failed: disk full
+# Profile cookie save failed: disk full
+# Profile cookie save failed: disk full
+# Subtest: in-flight cookie persist cannot resurrect a rotated identity
+ok 6 - in-flight cookie persist cannot resurrect a rotated identity
+  ---
+  duration_ms: 44.8781
+  type: 'test'
+  ...
+# Subtest: stale cookie save error clears on reopen and rotate; open reports it
+ok 7 - stale cookie save error clears on reopen and rotate; open reports it
+  ---
+  duration_ms: 3.489
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: close confirms closure despite an untracked tab in the context
+ok 8 - close confirms closure despite an untracked tab in the context
+  ---
+  duration_ms: 5.5344
+  type: 'test'
+  ...
+# Profile reuse failed, window confirmed gone, rebuilding: profile window gone
+# Subtest: reuse falls back to a fresh window when the tracked tab is dead
+ok 9 - reuse falls back to a fresh window when the tracked tab is dead
+  ---
+  duration_ms: 18.2349
+  type: 'test'
+  ...
+# Subtest: activation timeout with live window keeps profile, never rebuilds
+ok 10 - activation timeout with live window keeps profile, never rebuilds
+  ---
+  duration_ms: 12.487
+  type: 'test'
+  ...
+# Subtest: reuse activates a live tab when the last tracked tab died unnoticed
+ok 11 - reuse activates a live tab when the last tracked tab died unnoticed
+  ---
+  duration_ms: 10.4396
+  type: 'test'
+  ...
+# Subtest: shutdown waits for in-flight cookie persist before closing
+ok 12 - shutdown waits for in-flight cookie persist before closing
+  ---
+  duration_ms: 51.2979
+  type: 'test'
+  ...
+# Subtest: shutdown is terminal: opens and rotates started after it begins cannot resurrect a profile
+ok 13 - shutdown is terminal: opens and rotates started after it begins cannot resurrect a profile
+  ---
+  duration_ms: 22.8472
+  type: 'test'
+  ...
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated)
+# Subtest: region override failure is surfaced instead of silently claiming the configured timezone
+ok 14 - region override failure is surfaced instead of silently claiming the configured timezone
+  ---
+  duration_ms: 11.2602
+  type: 'test'
+  ...
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated)
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated)
+# Subtest: reuse pruning a silently dead tab also clears its stale region override error
+ok 15 - reuse pruning a silently dead tab also clears its stale region override error
+  ---
+  duration_ms: 8.8555
+  type: 'test'
+  ...
+# Subtest: startup navigation failure (Page.navigate errorText) is surfaced instead of reporting a clean open
+ok 16 - startup navigation failure (Page.navigate errorText) is surfaced instead of reporting a clean open
+  ---
+  duration_ms: 7.9472
+  type: 'test'
+  ...
+# Profile navigation failed: Page/navigate failed (simulated CDP rejection)
+# Subtest: startup navigation CDP rejection is surfaced, not fatal to the whole profile
+ok 17 - startup navigation CDP rejection is surfaced, not fatal to the whole profile
+  ---
+  duration_ms: 7.5069
+  type: 'test'
+  ...
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated)
+# Subtest: reuse with cleared region settings clears the tab's stale overrides
+ok 18 - reuse with cleared region settings clears the tab's stale overrides
+  ---
+  duration_ms: 8.1968
+  type: 'test'
+  ...
+# Profile settings replay failed: attachToTarget failed (simulated)
+# Subtest: reuse replays updated region settings to every live tab, not just the activated one
+ok 19 - reuse replays updated region settings to every live tab, not just the activated one
+  ---
+  duration_ms: 12.5541
+  type: 'test'
+  ...
+# Subtest: failed reuse activation with changed region settings surfaces that tabs still run the old region
+ok 20 - failed reuse activation with changed region settings surfaces that tabs still run the old region
+  ---
+  duration_ms: 10.569
+  type: 'test'
+  ...
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated stale session)
+# Subtest: concurrent region replays on one tab cannot let a stale failure overwrite a later success
+ok 21 - concurrent region replays on one tab cannot let a stale failure overwrite a later success
+  ---
+  duration_ms: 27.2094
+  type: 'test'
+  ...
+# Profile close pre-check failed: Target/getTargets response malformed
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile close verification failed: Target/getTargets response malformed
+# Profile close verification failed: Target/getTargets response malformed
+# Profile browser open failed (stage=create-context): Target/createBrowserContext response malformed
+# Profile browser open failed (stage=create-target): Target/createTarget response malformed
+# Subtest: malformed CDP responses fail closed instead of confirming closure or opening unisolated
+ok 22 - malformed CDP responses fail closed instead of confirming closure or opening unisolated
+  ---
+  duration_ms: 7.7871
+  type: 'test'
+  ...
+# Subtest: download isolation refuses a symlinked profile directory and tightens existing permissions
+not ok 23 - download isolation refuses a symlinked profile directory and tightens existing permissions
+  ---
+  duration_ms: 1.8656
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:1020:1'
+  failureType: 'testCodeFailure'
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-0gaOX4\\shared' -> '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-0gaOX4\\downloads\\profile-a1b2c3d4e5f6a1b2c3d4e5f6'"
+  code: 'EPERM'
+  stack: |-
+    symlinkSync (node:fs:1889:11)
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs:1030:5)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile close pre-check failed: Target/getTargets response malformed
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile close verification failed: Target/getTargets response malformed
+# Profile close verification failed: Target/getTargets response malformed
+# Profile browser open failed (stage=create-context): Target/createBrowserContext returned duplicate id
+# Subtest: team audit: malformed cookie/target/navigate replies and duplicate context fail closed
+ok 24 - team audit: malformed cookie/target/navigate replies and duplicate context fail closed
+  ---
+  duration_ms: 29.0049
+  type: 'test'
+  ...
+# Subtest: team audit: download base symlink and reuse swap are re-verified; tab opener cannot steal foreign tab
+not ok 25 - team audit: download base symlink and reuse swap are re-verified; tab opener cannot steal foreign tab
+  ---
+  duration_ms: 1.6968
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:1105:1'
+  failureType: 'testCodeFailure'
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-cPXmvL\\shared' -> '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-cPXmvL\\downloads'"
+  code: 'EPERM'
+  stack: |-
+    symlinkSync (node:fs:1889:11)
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs:1112:5)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated)
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated)
+# Profile Emulation.setTimezoneOverride failed: setTimezoneOverride failed (simulated)
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile shutdown close failed (profile a1b2c3d4e5f6a1b2c3d4e5f6): 浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留
+# Profile shutdown close failed (profile 11223344556677889900aabb): 浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave2: destroyed tab cannot resurrect, replay session detaches, shutdown reports failures, nav warning retries
+ok 26 - wave2: destroyed tab cannot resurrect, replay session detaches, shutdown reports failures, nav warning retries
+  ---
+  duration_ms: 22.082
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave3: strict spec types, unknown tombstone, apply coalesce, poison cookie, queue cap
+ok 27 - wave3: strict spec types, unknown tombstone, apply coalesce, poison cookie, queue cap
+  ---
+  duration_ms: 10.7502
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave4: reuse adoption guards, error-code bound, remove symlink base
+not ok 28 - wave4: reuse adoption guards, error-code bound, remove symlink base
+  ---
+  duration_ms: 25.9088
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:1252:1'
+  failureType: 'testCodeFailure'
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-09tzOm\\victim' -> '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-09tzOm\\linkbase'"
+  code: 'EPERM'
+  stack: |-
+    symlinkSync (node:fs:1889:11)
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs:1287:45)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave5: active_url sanitize, remove precheck, reuse evict, stale code, navTokens
+not ok 29 - wave5: active_url sanitize, remove precheck, reuse evict, stale code, navTokens
+  ---
+  duration_ms: 26.0245
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:1294:1'
+  failureType: 'testCodeFailure'
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-QoBOsp\\victim2' -> '<workspace>\\AppData\\Local\\Temp\\nc-profiles-test-QoBOsp\\linkbase2'"
+  code: 'EPERM'
+  stack: |-
+    symlinkSync (node:fs:1889:11)
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs:1336:46)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: wave6: route must equal id, active_url strips oauth params, orphan context retried
+ok 30 - wave6: route must equal id, active_url strips oauth params, orphan context retried
+  ---
+  duration_ms: 9.6004
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: wave9: shutdown reports orphan failure, navTokens pruned
+ok 31 - wave9: shutdown reports orphan failure, navTokens pruned
+  ---
+  duration_ms: 13.0722
+  type: 'test'
+  ...
+# Subtest: wave10: nav token monotonic, waiter overflow shares, orphan drop counted
+ok 32 - wave10: nav token monotonic, waiter overflow shares, orphan drop counted
+  ---
+  duration_ms: 10.1254
+  type: 'test'
+  ...
+# Profile browser open failed (stage=create-context): duplicate browser context
+# Subtest: wave11: concurrent duplicate context rejected without disposing victim; non-last persist throttled
+ok 33 - wave11: concurrent duplicate context rejected without disposing victim; non-last persist throttled
+  ---
+  duration_ms: 43.0248
+  type: 'test'
+  ...
+# Subtest: wave12: targetClosed releases claim; reuse does not adopt foreign tab
+ok 34 - wave12: targetClosed releases claim; reuse does not adopt foreign tab
+  ---
+  duration_ms: 9.7135
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: wave15: refused closeTarget must not tombstone a still-live tab; reuse retry works
+ok 35 - wave15: refused closeTarget must not tombstone a still-live tab; reuse retry works
+  ---
+  duration_ms: 6.6708
+  type: 'test'
+  ...
+# Subtest: wave15: bare route rejected; orphan cap eviction releases claim; wipe removes crash temp files
+ok 36 - wave15: bare route rejected; orphan cap eviction releases claim; wipe removes crash temp files
+  ---
+  duration_ms: 4.4376
+  type: 'test'
+  ...
+# Subtest: wave15: reuse download reverify happens before activation; deny failure surfaces
+not ok 37 - wave15: reuse download reverify happens before activation; deny failure surfaces
+  ---
+  duration_ms: 5.7509
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:1511:1'
+  failureType: 'testCodeFailure'
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-wave15c-qtQ17O' -> '<workspace>\\AppData\\Local\\Temp\\nc-wave15c-qtQ17O\\d\\profile-a1b2c3d4e5f6a1b2c3d4e5f6'"
+  code: 'EPERM'
+  stack: |-
+    symlinkSync (node:fs:1889:11)
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs:1521:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'
+ok 38 - wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'
+  ---
+  duration_ms: 4.8277
+  type: 'test'
+  ...
+# Subtest: wave17: reuse nav retry targets the failed tab, not the last tab
+ok 39 - wave17: reuse nav retry targets the failed tab, not the last tab
+  ---
+  duration_ms: 9.7915
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave17: trailing persist failure retries once
+ok 40 - wave17: trailing persist failure retries once
+  ---
+  duration_ms: 221.9596
+  type: 'test'
+  ...
+# Profile browser open failed (stage=create-target): Target/createTarget response malformed
+# Subtest: wave17: failed fresh reopen keeps prior cookie save warning
+ok 41 - wave17: failed fresh reopen keeps prior cookie save warning
+  ---
+  duration_ms: 6.1138
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave18: persist retry is bounded with backoff, error retained
+ok 42 - wave18: persist retry is bounded with backoff, error retained
+  ---
+  duration_ms: 1017.4444
+  type: 'test'
+  ...
+# Subtest: wave19: inner-queue stale rotate/open never land after host timeout
+ok 43 - wave19: inner-queue stale rotate/open never land after host timeout
+  ---
+  duration_ms: 15.6881
+  type: 'test'
+  ...
+# Profile reuse failed, window confirmed gone, rebuilding: profile window gone
+# Subtest: wave20: leftover service-worker target does not brick reuse rebuild when all pages are gone
+ok 44 - wave20: leftover service-worker target does not brick reuse rebuild when all pages are gone
+  ---
+  duration_ms: 13.7363
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: wave20: close confirms gone when only a service-worker target remains and dispose fails
+ok 45 - wave20: close confirms gone when only a service-worker target remains and dispose fails
+  ---
+  duration_ms: 9.3834
+  type: 'test'
+  ...
+# Profile context dispose failed: EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-wave21-C7789j\\victim' -> '<workspace>\\AppData\\Local\\Temp\\nc-wave21-C7789j\\Downloads'
+# Subtest: wave21: remove does not follow a download base swapped for a symlink during close
+not ok 46 - wave21: remove does not follow a download base swapped for a symlink during close
+  ---
+  duration_ms: 12.5725
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:1724:1'
+  failureType: 'testCodeFailure'
+  error: '下载目录在删除期间发生变化，已拒绝删除下载文件'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    enqueue.stale.stale (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.mjs:1351:21)
+  ...
+# Subtest: wave21: rotate re-checks stale after close before wiping cookies
+ok 47 - wave21: rotate re-checks stale after close before wiping cookies
+  ---
+  duration_ms: 9.5206
+  type: 'test'
+  ...
+# Subtest: wave22: targetCreated event before createTarget reply does not brick fresh open
+ok 48 - wave22: targetCreated event before createTarget reply does not brick fresh open
+  ---
+  duration_ms: 13.5491
+  type: 'test'
+  ...
+# Profile browser open failed (stage=create-target): Target/createTarget returned duplicate id
+# Profile cookie save failed: no space
+# Profile cookie save failed: no space
+# Profile cookie save failed: no space
+# Profile shutdown close failed (profile a1b2c3d4e5f6a1b2c3d4e5f6): 浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留
+# Subtest: wave22: createTarget returning a pre-existing tab id still fails closed
+ok 49 - wave22: createTarget returning a pre-existing tab id still fails closed
+  ---
+  duration_ms: 5.1596
+  type: 'test'
+  ...
+# Subtest: wave23: failed insurance persist stays throttled on later tab closes
+ok 50 - wave23: failed insurance persist stays throttled on later tab closes
+  ---
+  duration_ms: 1.5321
+  type: 'test'
+  ...
+# Subtest: wave24: foreign-owned page in context blocks close confirmation
+ok 51 - wave24: foreign-owned page in context blocks close confirmation
+  ---
+  duration_ms: 5.2873
+  type: 'test'
+  ...
+# Profile cookie save failed: no space
+# Profile cookie save failed: no space
+# Profile cookie save failed: no space
+# Profile shutdown close failed (profile a1b2c3d4e5f6a1b2c3d4e5f6): 浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留
+# Subtest: wave24: reuse deny failure closes live window instead of leaving it downloadable
+not ok 52 - wave24: reuse deny failure closes live window instead of leaving it downloadable
+  ---
+  duration_ms: 7.8724
+  type: 'test'
+  location: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\claude\\r3\\v2-files-V4-pr18-start\\internal\\cage\\browser-profiles.test.mjs:1855:1'
+  failureType: 'testCodeFailure'
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-wave24b-UosDjC' -> '<workspace>\\AppData\\Local\\Temp\\nc-wave24b-UosDjC\\d\\profile-a1b2c3d4e5f6a1b2c3d4e5f6'"
+  code: 'EPERM'
+  stack: |-
+    symlinkSync (node:fs:1889:11)
+    TestContext.<anonymous> (file://wsl.localhost/Ubuntu-24.04<workspace>/r3/v2-files-V4-pr18-start/internal/cage/browser-profiles.test.mjs:1862:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: wave24: tab close during persist backoff does not leading-persist
+ok 53 - wave24: tab close during persist backoff does not leading-persist
+  ---
+  duration_ms: 1.4668
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave25: malformed optional cookie fields do not poison the saved jar
+ok 54 - wave25: malformed optional cookie fields do not poison the saved jar
+  ---
+  duration_ms: 10.9364
+  type: 'test'
+  ...
+# Subtest: wave26: successful dispose must not kill a foreign-owned page in the context
+ok 55 - wave26: successful dispose must not kill a foreign-owned page in the context
+  ---
+  duration_ms: 4.7143
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave27: IPv6 and underscore-host cookies do not block the whole jar save
+ok 56 - wave27: IPv6 and underscore-host cookies do not block the whole jar save
+  ---
+  duration_ms: 21.272
+  type: 'test'
+  ...
+# Profile browser open failed (stage=create-context): 浏览器操作已过期，请重试
+# Subtest: wave28: open stale flipping mid-execution does not land a window
+ok 57 - wave28: open stale flipping mid-execution does not land a window
+  ---
+  duration_ms: 21.4527
+  type: 'test'
+  ...
+# Subtest: wave28: tab() does not adopt non-page targets
+ok 58 - wave28: tab() does not adopt non-page targets
+  ---
+  duration_ms: 4.579
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave28: malformed cookie name/value/path and zone-id domain do not poison jar
+ok 59 - wave28: malformed cookie name/value/path and zone-id domain do not poison jar
+  ---
+  duration_ms: 12.1097
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile shutdown close failed (profile a1b2c3d4e5f6a1b2c3d4e5f6): 浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试
+# Subtest: wave28: shutdown re-drains work enqueued during failed close batch
+ok 60 - wave28: shutdown re-drains work enqueued during failed close batch
+  ---
+  duration_ms: 8.9616
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Profile browser open failed (stage=create-context): 浏览器操作已过期，请重试
+# Subtest: wave29: stale after createContext disposes the unclaimed context
+ok 61 - wave29: stale after createContext disposes the unclaimed context
+  ---
+  duration_ms: 22.3394
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave29: manager-legal cookie name/value save; prefix bypass rejected
+ok 62 - wave29: manager-legal cookie name/value save; prefix bypass rejected
+  ---
+  duration_ms: 14.1825
+  type: 'test'
+  ...
+# Subtest: wave29: locale visible in list; invalid locale not silently dropped
+ok 63 - wave29: locale visible in list; invalid locale not silently dropped
+  ---
+  duration_ms: 13.3288
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave30: malformed partitionKey does not poison jar; nested fields stripped
+ok 64 - wave30: malformed partitionKey does not poison jar; nested fields stripped
+  ---
+  duration_ms: 15.3882
+  type: 'test'
+  ...
+# Subtest: wave31: reuse stale flipping during activate does not replay region
+ok 65 - wave31: reuse stale flipping during activate does not replay region
+  ---
+  duration_ms: 6.6839
+  type: 'test'
+  ...
+# Profile browser open failed (stage=activate-target): 浏览器操作已过期，请重试
+# Subtest: wave31: fresh open stale flipping during activate rolls back window
+ok 66 - wave31: fresh open stale flipping during activate rolls back window
+  ---
+  duration_ms: 6.4651
+  type: 'test'
+  ...
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: wave31: failed close does not cancel pending cookie persist retry
+ok 67 - wave31: failed close does not cancel pending cookie persist retry
+  ---
+  duration_ms: 163.2655
+  type: 'test'
+  ...
+# Subtest: wave34: persist retry still runs when entry has zero tracked targets
+ok 68 - wave34: persist retry still runs when entry has zero tracked targets
+  ---
+  duration_ms: 158.2662
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave31: non-canonical partition topLevelSite does not poison jar
+ok 69 - wave31: non-canonical partition topLevelSite does not poison jar
+  ---
+  duration_ms: 14.0665
+  type: 'test'
+  ...
+# Subtest: wave31: close is not rejected by full inner queue
+ok 70 - wave31: close is not rejected by full inner queue
+  ---
+  duration_ms: 8.19
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Subtest: wave32: illegal partition hosts and malformed opaque cookies do not poison jar
+ok 71 - wave32: illegal partition hosts and malformed opaque cookies do not poison jar
+  ---
+  duration_ms: 9.5021
+  type: 'test'
+  ...
+# Profile cookie save failed: no space /secret/path
+# Profile cookie save failed: no space /secret/path
+# Subtest: wave32: close save ENOSPC keeps its code; pre-change stale adds no false region warning
+ok 72 - wave32: close save ENOSPC keeps its code; pre-change stale adds no false region warning
+  ---
+  duration_ms: 6.3675
+  type: 'test'
+  ...
+# Subtest: wave32: applySession waiters stay bounded behind a hung round
+ok 73 - wave32: applySession waiters stay bounded behind a hung round
+  ---
+  duration_ms: 15.7707
+  type: 'test'
+  ...
+# Subtest: wave35: tab() previous stamp requires live entry, same id and context, no foreign owner
+ok 74 - wave35: tab() previous stamp requires live entry, same id and context, no foreign owner
+  ---
+  duration_ms: 5.7672
+  type: 'test'
+  ...
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile cookie save failed: Storage/getCookies response malformed
+# Profile context dispose failed: disposeBrowserContext failed (simulated)
+# Subtest: wave35: failed close with save error schedules persist retry even without pending timer
+ok 75 - wave35: failed close with save error schedules persist retry even without pending timer
+  ---
+  duration_ms: 260.2608
+  type: 'test'
+  ...
+# Subtest: wave35: persistCookiesLocked writes jar after explicit cookie mutation
+ok 76 - wave35: persistCookiesLocked writes jar after explicit cookie mutation
+  ---
+  duration_ms: 12.6327
+  type: 'test'
+  ...
+1..76
+# tests 76
+# suites 0
+# pass 68
+# fail 8
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2965.4905

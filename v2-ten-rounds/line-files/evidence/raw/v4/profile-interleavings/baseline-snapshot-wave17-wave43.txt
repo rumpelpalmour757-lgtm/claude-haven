@@ -1,0 +1,25 @@
+# Subtest: wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'
+ok 38 - wave17: wipe removes quarantined corrupt cookie jars, keeps other profiles'
+# Subtest: wave17: reuse nav retry targets the failed tab, not the last tab
+ok 39 - wave17: reuse nav retry targets the failed tab, not the last tab
+# Subtest: wave17: trailing persist failure retries once
+ok 40 - wave17: trailing persist failure retries once
+# Subtest: wave17: failed fresh reopen keeps prior cookie save warning
+ok 41 - wave17: failed fresh reopen keeps prior cookie save warning
+# Subtest: wave43: shutdown summary returns by deadline despite hung queue
+not ok 94 - wave43: shutdown summary returns by deadline despite hung queue
+# Subtest: wave43: explicit mutation failure resets persist retry budget
+ok 95 - wave43: explicit mutation failure resets persist retry budget
+# Subtest: wave43: ancestor symlink / unnormalized / relative downloadBase fail closed
+not ok 96 - wave43: ancestor symlink / unnormalized / relative downloadBase fail closed
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-wave43-dl-r97Z3Q\\shared' -> '<workspace>\\AppData\\Local\\Temp\\nc-wave43-dl-r97Z3Q\\link'"
+# Profile browser open failed (stage=activate-target): EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-wave43-deny-0t1AaB\\shared' -> '<workspace>\\AppData\\Local\\Temp\\nc-wave43-deny-0t1AaB\\downloads\\profile-a1b2c3d4e5f6a1b2c3d4e5f6'
+# Subtest: wave43: fresh final deny failure retained window reports honestly; final verify denies first
+not ok 97 - wave43: fresh final deny failure retained window reports honestly; final verify denies first
+# Subtest: wave43: reuse deny failure with window closed but save failed reports closed
+not ok 98 - wave43: reuse deny failure with window closed but save failed reports closed
+  error: "EPERM: operation not permitted, symlink '<workspace>\\AppData\\Local\\Temp\\nc-wave43-deny2-Pe5muT\\shared' -> '<workspace>\\AppData\\Local\\Temp\\nc-wave43-deny2-Pe5muT\\downloads\\profile-a1b2c3d4e5f6a1b2c3d4e5f6'"
+# Subtest: wave43: remove stale flipping during wipe must not delete downloads or land success
+ok 99 - wave43: remove stale flipping during wipe must not delete downloads or land success
+# Subtest: wave43: open rollback dispose carries command timeout
+ok 100 - wave43: open rollback dispose carries command timeout

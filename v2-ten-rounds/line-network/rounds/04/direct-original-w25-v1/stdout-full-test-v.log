@@ -1,0 +1,4 @@
+=== RUN   TestCoreCarriesEveryProtocol
+    protocol_core_test.go:138: requires a test binary beside the bundled Mihomo
+--- SKIP: TestCoreCarriesEveryProtocol (0.00s)
+PASS

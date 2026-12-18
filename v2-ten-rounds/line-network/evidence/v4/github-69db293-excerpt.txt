@@ -1,0 +1,16 @@
+﻿# source_url=https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50220804065/job/154888157705
+# api_url=gh api repos/rumpelpalmour757-lgtm/claude-haven/actions/jobs/154888157705/logs
+# reported_merge=69db29319db67038aedbfdda70b6465c1e9e3454; job_metadata_head_sha=3c1f2e077fbc0bb57109cbe509eb5dcfef376bf0
+# redaction=runner IDs, worker UUIDs and token-like values omitted
+---
+L227: 2026-12-18T03:57:27.1691063Z GOVCS=''
+L228: 2026-12-18T03:57:27.1691432Z GOVERSION='go1.26.10'
+L229: 2026-12-18T03:57:27.1691811Z GOWORK=''
+---
+L234: 2026-12-18T03:57:27.1913995Z [36;1mbash scripts/fetch-linux-proxy-core.sh[0m
+L235: 2026-12-18T03:57:27.1914469Z [36;1mnode scripts/test-proxy-core.mjs _output/linux-deps/mihomo --lifecycle[0m
+L236: 2026-12-18T03:57:27.2211711Z shell: /usr/bin/bash -e {0}
+---
+L260: 2026-12-18T03:57:29.2035618Z go: downloading golang.org/x/text v0.43.0
+L261: 2026-12-18T03:58:48.8573494Z managedproxy: 448 passed against the bundled core
+L262: 2026-12-18T03:58:48.8742117Z ##[group]Run printf 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null

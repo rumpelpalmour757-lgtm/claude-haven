@@ -1,0 +1,4 @@
+=== RUN   TestCoreCarriesEveryProtocol
+    protocol_core_test.go:142: Cage 随附代理核心缺失：mihomo 应与 cage 可执行文件位于同一目录，或位于其上级目录的 proxy-core 中；请重新安装完整应用，源码构建请运行 make cage-core
+--- FAIL: TestCoreCarriesEveryProtocol (0.01s)
+FAIL

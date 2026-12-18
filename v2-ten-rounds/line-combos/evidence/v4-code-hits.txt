@@ -1,0 +1,363 @@
+worktree=<workspace>/r3/v2-combo-work/g22 head=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+--- C7/C8 case labels ---
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:385:    $scenario = Join-Path $root 'rollback'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:388:    Write-File (Join-Path $old 'project.txt') 'rollback project'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:389:    Write-File (Join-Path $old 'NativeCageData/state/lima/disk') 'rollback disk'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:397:    Check ((Get-Content (Join-Path $old 'project.txt') -Raw) -eq 'rollback project') 'Failed replacement lost the original project.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:399:    Check ((Get-Content (Join-Path $old 'NativeCageData/state/lima/disk') -Raw) -eq 'rollback disk') 'Failed replacement changed NativeCageData.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:404:    Check ((Get-Content (Join-Path $old 'project.txt') -Raw) -eq 'rollback project') 'Failed preparation changed a locked project.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:454:    $scenario = Join-Path $root 'move-rollback'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:467:    Check ((Get-Content (Join-Path $old 'first-project/work.txt') -Raw) -eq 'first user project') 'Rollback missed an already moved project.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:468:    Check ((Get-Content (Join-Path $old 'second-project/work.txt') -Raw) -eq 'second user project') 'Rollback changed the project whose move failed.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:469:    Check ((Read-Link (Join-Path $old 'first-project/link.txt')) -eq 'work.txt') 'Rollback changed a relative project link.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:512:        $scenario = Join-Path $root 'detach-rollback'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:549:        $recover = @('-Operation','recover-rollback','-Target',$old)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:551:        $verify = @('-Operation','verify-rollback','-Target',$old)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:623:    $scenario = Join-Path $root 'legacy-automatic-rollback'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:152:                # A historical installer removed its stage after a failed rollback
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:232:            Check ((Get-Content -LiteralPath (Join-Path $target 'my-project/work.txt') -Raw) -eq $project) 'Update or rollback lost the latest project contents.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:234:            Check ((Get-Item -LiteralPath (Join-Path $target 'linked-project')).LinkType -eq 'Junction') 'Update or rollback replaced the project junction.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:241:                Check (@(Get-ChildItem -LiteralPath $scenario -Directory -Filter '*.restore-*').Count -eq 0) 'Installer rejection created an unnecessary rollback tree.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:244:                $rollback = Wait-File (Join-Path $profile 'handoff-0.1.7.json')
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:246:                Check ($rollback.stop -and $rollback.executable.StartsWith($backupPrefix, [StringComparison]::OrdinalIgnoreCase)) 'Rollback did not stop the environment through the backed-up original backend.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:247:                Check (!(Test-Path -LiteralPath (Join-Path $profile 'handoff-0.1.8.json'))) 'Rollback executed the failed candidate backend.'
+<workspace>/r3/v2-combo-work/g22/scripts/windows-qemu-cache.test.ps1:270:    Write-Output "PASS: QEMU cache locking, rollback, interrupted rebuild recovery, custom output ownership, compiler preflight diagnosis$environmentChecked, Node copy preflight, dependency retry, and GitHub mirror downloads."
+<workspace>/r3/v2-combo-work/g22/scripts/ci-windows-build.ps1:159:        Enter-CiPhase 'Signed automatic update and rollback transactions'
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:67:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:241:                    await UpdateRecovery.PrepareRollback(backup);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:246:                    if (await UpdateRecovery.StopInstalledApps(plan.Target) || appStopped) await UpdateRecovery.PrepareRollback(backup);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:416:            // User links remain in the installed tree. NSIS and rollback move
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:36:    public static async Task PrepareRollback(string backup, CancellationToken cancellation = default)
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:45:    // left running from the installation restarts the controller that rollback
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:66:    // Rollback moves the installed program folders. Windows refuses to move a
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:85:    // files to the cleanup retention path rather than failing the rollback.
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:90:        try { await PrepareRollback(backup); }
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:208:    Check(!Directory.Exists(Path.Combine(snapshotTarget, "my-project")), "update snapshot copied live user data into the program rollback snapshot");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:227:    Check(UpdateRecovery.OriginalIntact(intactApp, intactBackup), "unchanged original was sent through replacement rollback");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:267:    await UpdateRecovery.PrepareRollback(backup);
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:273:    try { await UpdateRecovery.PrepareRollback(backup); } catch (IOException) { rejected = true; }
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:289:            Check(!await UpdateRecovery.StopInstalledApps(backup), "rollback stopped an App of another installation");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:291:            Check(await UpdateRecovery.StopInstalledApps(running), "rollback left the candidate App running");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:292:            Check(runningApp.HasExited && !runningChild.HasExited, "rollback stopped more than the exact candidate launcher");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:296:            Check(blocked, "rollback continued while a candidate process still ran from the installation");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:299:            Check(runningChild.HasExited, "rollback continued before the candidate process exited");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:321:            Check(File.Exists(controllerInvoked), "rollback did not stop a controller the detached App may have restarted");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:328:            Check(!File.Exists(controllerInvoked), "rollback stopped the environment again with no candidate running");
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:435:; Only discard the staged payload once the helper confirms rollback is complete.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:498:    nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation recover-rollback -Target "$INSTDIR" $DiagnosticArguments'
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:4:    [Parameter(Mandatory)][ValidateSet('create-stage', 'prepare', 'move', 'restore', 'cleanup', 'complete', 'abandon', 'verify-rollback', 'recover-rollback', 'uninstall', 'detach', 'attach', 'lock-key')][string]$Operation,
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:61:# accept a link in place of an application, staging or rollback directory.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:454:    if ($rootEntry -and $Operation -in @('prepare', 'detach', 'attach', 'recover-rollback', 'uninstall')) {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:503:            # A legacy rollback snapshot also contains old personal files.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:639:    # application during a rollback. Target is the installation folder.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:646:} elseif ($Operation -in @('verify-rollback', 'recover-rollback')) {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:651:    $recover = $Operation -eq 'recover-rollback'
+--- DisplayVersion / update receipt ---
+<workspace>/r3/v2-combo-work/g22/scripts/test-macos-install.mjs:120:  result.uninstall = { account_preserved: true, preserved: await verify(qaHome, manifest) };
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:51:    Write-File (Join-Path $Path 'Uninstall.exe') ('uninstaller-' + $Version)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:88:    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:117:                foreach ($path in @($report, "$report.helper.json", "$report.uninstall.json", "$report.uninstall.json.helper.json")) {
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:155:        Check (!(Test-Path -LiteralPath ($target + '.cage-installation.json'))) 'NSIS left the first-install receipt unfinished.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:160:        $receipt = "$target.cage-installation.json"
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:166:        Prepare $target $cancelled $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:167:        $receiptHash = (Get-FileHash -LiteralPath $receipt).Hash
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:171:        Check ($archive.Count -eq 1 -and (Get-FileHash -LiteralPath $archive[0].FullName).Hash -eq $receiptHash) 'Standalone installer did not recover the stranded upgrade.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:172:        Check (!(Test-Path -LiteralPath $receipt)) 'Standalone reinstall left future updates blocked.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:176:            Run-Fixture (Join-Path $target 'Uninstall.exe') @('/S',('/DIAGNOSTICS="' + $report + '.uninstall.json"'))
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:186:        foreach ($path in @("$report.uninstall.json", "$report.uninstall.json.helper.json")) {
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:187:            if ((Test-Path -LiteralPath $path) -and (Get-Item -LiteralPath $path).Length -le 8192) { Write-Output ('Quick NSIS uninstall diagnostic: ' + (Get-Content -LiteralPath $path -Raw)) }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:190:    Check (!($remaining.Values -contains $true)) ('NSIS fixture did not finish uninstalling owned artifacts: ' + ($remaining | ConvertTo-Json -Compress))
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:191:    Write-Output 'PASS: production NSIS silently installed/uninstalled its text-only fixture through PowerShell 5.1 transactions; no application or VM was started.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:238:    $old = Join-Path $scenario 'empty-destination'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:241:    Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:242:    $transfer = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:245:    Invoke-Helper @('-Operation','complete','-Target',$old,'-Receipt',$receipt) -WithoutFileHash
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:246:    Check (!(Test-Path -LiteralPath $receipt)) 'First install did not finish its transaction.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:251:    $old = Join-Path $scenario 'empty-destination'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:254:    Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:257:    Invoke-Helper @('-Operation','complete','-Target',$old,'-Receipt',$receipt) -WithoutFileHash
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:259:    Check (!(Test-Path -LiteralPath $receipt)) 'First-install attach did not finish its transaction.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:261:    # Abandoning a failed first install removes the receipt only when neither
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:264:    $missing = Join-Path $scenario 'missing'; $stage = Join-Path $scenario 'staged-missing'; $receipt = Join-Path $scenario 'missing.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:266:    Invoke-Helper @('-Operation','prepare','-Source',$missing,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:267:    Invoke-Helper @('-Operation','abandon','-Target',$missing,'-Receipt',$receipt) -WithoutFileHash
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:268:    Check (!(Test-Path -LiteralPath $receipt)) 'Abandon left a receipt when the target did not exist.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:270:    $emptyTarget = Join-Path $scenario 'empty-dir'; $stage = Join-Path $scenario 'staged-empty'; $receipt = Join-Path $scenario 'empty.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:273:    Invoke-Helper @('-Operation','prepare','-Source',$emptyTarget,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:274:    Invoke-Helper @('-Operation','abandon','-Target',$emptyTarget,'-Receipt',$receipt) -WithoutFileHash
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:275:    Check (!(Test-Path -LiteralPath $receipt)) 'Abandon left a receipt for an empty pre-created install directory.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:278:    $nonEmpty = Join-Path $scenario 'non-empty'; $stage = Join-Path $scenario 'staged-nonempty'; $receipt = Join-Path $scenario 'nonempty.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:281:    Invoke-Helper @('-Operation','prepare','-Source',$nonEmpty,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:283:    Invoke-Helper @('-Operation','abandon','-Target',$nonEmpty,'-Receipt',$receipt) 1
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:284:    Check (Test-Path -LiteralPath $receipt) 'Abandon deleted a receipt when the target directory was non-empty.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:287:    $fileTarget = Join-Path $scenario 'regular-file'; $stage = Join-Path $scenario 'staged-file'; $receipt = Join-Path $scenario 'file.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:289:    Invoke-Helper @('-Operation','prepare','-Source',$fileTarget,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:291:    Invoke-Helper @('-Operation','abandon','-Target',$fileTarget,'-Receipt',$receipt) 1
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:292:    Check (Test-Path -LiteralPath $receipt) 'Abandon deleted a receipt when the target path was a regular file.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:295:    $otherInstall = Join-Path $scenario 'other-install'; $otherEmpty = Join-Path $scenario 'other-empty'; $stage = Join-Path $scenario 'staged-other'; $receipt = Join-Path $scenario 'other.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:299:    Invoke-Helper @('-Operation','prepare','-Source',$otherInstall,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:301:    Invoke-Helper @('-Operation','abandon','-Target',$otherEmpty,'-Receipt',$receipt) 1
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:302:    Check (Test-Path -LiteralPath $receipt) 'Abandon deleted a receipt when installPath still held files.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:304:    $linkTarget = Join-Path $scenario 'link-real-empty'; $linkInstall = Join-Path $scenario 'link-install'; $stage = Join-Path $scenario 'staged-link'; $receipt = Join-Path $scenario 'link.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:307:    Invoke-Helper @('-Operation','prepare','-Source',$linkInstall,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:312:    Invoke-Helper @('-Operation','abandon','-Target',$otherEmpty,'-Receipt',$receipt) 1
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:313:    Check (Test-Path -LiteralPath $receipt) 'Abandon deleted a receipt when installPath was a link.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:316:    $old = Join-Path $scenario 'empty-destination'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:319:    Invoke-Helper @('-Operation','prepare','-Target',$old,'-Receipt',$receipt,'-Diagnostics',$diagnostic) 1
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:327:        $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:339:        Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:341:        $backup = Commit $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:355:        Invoke-Helper @('-Operation','uninstall','-Target',$old,'-Manifest',$embedded)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:356:        Check (!(Test-Path (Join-Path $old 'program.txt'))) 'Uninstaller retained an unchanged program file.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:357:        Check ((Get-Content (Join-Path $old 'my-project/work.txt') -Raw) -eq 'project data') 'Uninstall deleted a project.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:358:        Check ((Get-Content (Join-Path $old 'resources/customizable.txt') -Raw) -eq 'new customization') 'Uninstall deleted a modified program file.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:359:        Check (Test-Path (Join-Path $old 'empty-project') -PathType Container) 'Uninstall deleted an unknown empty project.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:362:            Check ((Get-Content (Join-Path $old ('NativeCageData/' + $file)) -Raw) -eq ('persistent-' + $file)) 'Uninstall changed NativeCageData.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:365:        Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:366:        $null = Commit $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:367:        Check ((Get-Content (Join-Path $old 'my-project/work.txt') -Raw) -eq 'project data') 'Reinstall after uninstall lost the project.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:373:    $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:376:    Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:380:    $null = Commit $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:386:    $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:390:    Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:396:    Invoke-Helper @('-Operation','complete','-Target',$old,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:402:    try { Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt) 1 }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:407:    Invoke-Helper @('-Operation','uninstall','-Target',$fresh,'-Manifest',$embedded)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:410:    $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:421:    Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:422:    $null = Commit $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:428:    Invoke-Helper @('-Operation','uninstall','-Target',$old,'-Manifest',$embedded)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:429:    Check ((Get-Content (Join-Path $scenario 'outside/target.txt') -Raw) -eq 'external link target') 'Uninstall changed an external link target.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:430:    Check ((Read-Link (Join-Path $old 'my-project/relative.txt')) -eq '../../outside/target.txt') 'Uninstall removed a project link.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:440:    Invoke-Helper @('-Operation','uninstall','-Target',$old,'-Manifest',$embedded)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:441:    Check ((Get-Content (Join-Path $scenario 'outside/customizable.txt') -Raw) -eq 'default-old') 'Uninstall followed a replaced program directory link.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:442:    Check ([bool]((Get-Item (Join-Path $old 'resources') -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) 'Uninstall removed a user directory link.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:444:    $actual = Join-Path $scenario 'actual'; $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:451:    Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt) 1
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:453:    Check (!(Test-Path $receipt)) 'Preparation published a transaction for a redirected installation root.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:455:    $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:460:    Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:461:    $moves = @((Get-Content $receipt -Raw | ConvertFrom-Json).moves)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:464:    Invoke-Helper @('-Operation','move','-Source',$backup,'-Target',$stage,'-Receipt',$receipt) 1
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:465:    Invoke-Helper @('-Operation','restore','-Source',$stage,'-Target',$backup,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:471:    $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:477:    Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:478:    $null = Commit $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:488:    $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:495:        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','NativeCageData')
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:496:        Check (!(@((Get-Content $receipt -Raw | ConvertFrom-Json).moves) | Where-Object { $_.path -like 'NativeCageData*' })) 'Preparation scheduled the kept data folder for a move.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:497:        Invoke-Helper @('-Operation','detach','-Source',$old,'-Target',$backup,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:500:        Invoke-Helper @('-Operation','move','-Source',$backup,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:501:        Invoke-Helper @('-Operation','attach','-Source',$stage,'-Target',$old,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:503:        Invoke-Helper @('-Operation','cleanup','-Source',$backup,'-Target',$old,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:508:    Check (!(Test-Path -LiteralPath $backup) -and !(Test-Path -LiteralPath $receipt)) 'The kept-data update left its backup or receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:513:        $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:519:        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','NativeCageData')
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:521:        try { Invoke-Helper @('-Operation','detach','-Source',$old,'-Target',$backup,'-Receipt',$receipt,'-Diagnostics',$diagnostic) 1 }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:529:        Invoke-Helper @('-Operation','complete','-Target',$old,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:530:        Check (!(Test-Path -LiteralPath $receipt)) 'Completing a failed detach left its receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:532:        # #1208: verify a legacy stranded receipt without changing it, even
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:534:        # manual archival. Use the actual receipt written by prepare.
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:535:        $scenario = Join-Path $root 'stranded-receipt'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:537:        $receipt = "$old.cage-installation.json"; $backup = "$old-backup"
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:548:        Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',$backup,'-KeepInPlace','NativeCageData')
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:554:        $receiptHash = (Get-FileHash -LiteralPath $receipt).Hash
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:558:        Check ((Get-FileHash -LiteralPath $receipt).Hash -eq $receiptHash) 'Verification modified the receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:562:        Check ((Get-FileHash -LiteralPath $receipt).Hash -eq $receiptHash) 'Verification discarded evidence after a mismatch.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:568:        Check ($archived.Count -eq 1 -and (Get-FileHash -LiteralPath $archived[0].FullName).Hash -eq $receiptHash) 'Recovery did not archive the exact original receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:569:        Check (!(Test-Path -LiteralPath $receipt) -and [IO.File]::ReadAllText($disk) -eq 'original disk') 'Recovery left the update blocked or changed user data.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:573:        # bytes stay behind; anything else keeps the receipt until it moves.
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:576:            $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:579:            Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:581:            Invoke-Helper @('-Operation','move','-Source',$backup,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:585:            try { Invoke-Helper @('-Operation','cleanup','-Source',$backup,'-Target',$old,'-Receipt',$receipt) ([int]$withUserFile) }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:589:                Check (Test-Path -LiteralPath $receipt) 'Cleanup completed while a user file stayed in the old folder.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:592:                Invoke-Helper @('-Operation','cleanup','-Source',$backup,'-Target',$old,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:600:            Check (!(Test-Path -LiteralPath $receipt)) 'Cleanup kept its receipt after the old folder was resolved.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:607:        $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:610:        Prepare $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:612:        Invoke-Helper @('-Operation','move','-Source',$backup,'-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:616:        try { Invoke-Helper @('-Operation','cleanup','-Source',$backup,'-Target',$old,'-Receipt',$receipt) }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:618:        Check (!(Test-Path -LiteralPath $receipt)) 'A file pending deletion kept the cleanup receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:624:    $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'restored'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:633:    Invoke-Helper @('-Operation','prepare','-Source',$old,'-Target',$stage,'-Receipt',$receipt,'-Backup',($old+'-backup'),'-LegacyTarget')
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:634:    $null = Commit $old $stage $receipt
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:647:        $stage = Join-Path $scenario 'installed'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:661:            Invoke-Helper @('-Operation','prepare','-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:662:            Invoke-Helper @('-Operation','complete','-Target',$stage,'-Receipt',$receipt)
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:668:        Check (!(Test-Path -LiteralPath $receipt)) 'A temporary folder outside the ANSI code page kept the receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:675:        $stage = Join-Path $scenario 'installed'; $receipt = Join-Path $scenario 'receipt.json'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:692:                    $output = & $HelperShell -NoProfile -File $entry $helper -Operation $operation -Target $stage -Receipt $receipt 2>&1 | Out-String
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:699:        Check (!(Test-Path -LiteralPath $receipt)) 'A missing LIB search path kept the receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:15:$registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:216:                    Check ($archived.Count -eq 1 -and (Get-FileHash -LiteralPath $archived[0].FullName).Hash -eq $staleHash) 'Automatic update failed to archive the original stranded receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-update-flow.ps1:237:            Check (!(Test-Path -LiteralPath ($target + '.cage-installation.json'))) 'A completed failure left a blocking recovery receipt.'
+<workspace>/r3/v2-combo-work/g22/scripts/sign-windows-file.ps1:2:# Called by NSIS for the generated uninstaller; contains no credentials.
+<workspace>/r3/v2-combo-work/g22/scripts/esigner.mjs:156:  // NSIS passes a temporary uninstaller with no .exe suffix. Check the file format.
+<workspace>/r3/v2-combo-work/g22/scripts/browser-settings-smoke.mjs:60:  checks.push('uninstall removes the extension and persistent installation record');
+<workspace>/r3/v2-combo-work/g22/scripts/build-windows.ps1:25:if (Test-Path -LiteralPath (Join-Path $OutputDirectory 'Uninstall.exe')) { throw 'Do not build over an installed application. Choose a separate output directory and use the installer to upgrade.' }
+<workspace>/r3/v2-combo-work/g22/scripts/build-windows.ps1:147:    foreach ($serverFile in @('sshd.exe', 'sshd-session.exe', 'sshd-auth.exe', 'install-sshd.ps1', 'uninstall-sshd.ps1')) {
+<workspace>/r3/v2-combo-work/g22/scripts/build-windows.ps1:195:    Remove-Item -LiteralPath (Join-Path $qemuTarget 'qemu-uninstall.exe') -Force -ErrorAction SilentlyContinue
+<workspace>/r3/v2-combo-work/g22/scripts/test-linux-install.sh:51:  echo 'FAIL: uninstaller removed a running Cage backend.' >&2
+<workspace>/r3/v2-combo-work/g22/scripts/test-linux-install.sh:63:[[ ! -e /usr/bin/cage-desktop && ! -e /usr/lib/claude-cage/cage ]] || { echo 'Uninstall left installed executables.' >&2; exit 1; }
+<workspace>/r3/v2-combo-work/g22/scripts/test-linux-install.sh:65:printf '{"success":true,"install":true,"nativeWorkbench":true,"runningUpgradeRefused":true,"runningRemovalRefused":true,"reinstall":true,"uninstallPreservedData":true}\n' > "$report_dir/install.json"
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:9:$savedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:53:    foreach ($name in @('Claude Haven.lnk', 'Uninstall Claude Haven.lnk')) {
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:124:Rename-Item -LiteralPath (Join-Path $startMenuDirectory 'Uninstall Claude Haven.lnk') -NewName 'Uninstall NativeCage.lnk'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:144:$uninstall = Start-Process -FilePath (Join-Path $target 'Uninstall.exe') -ArgumentList @('/S') -PassThru
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:145:if (-not $uninstall.WaitForExit(120000) -or $uninstall.ExitCode -ne 0) { throw 'Uninstall failed.' }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:146:# NSIS may relaunch its uninstaller from TEMP so that it can delete the original.
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:152:if (Test-Path -LiteralPath (Join-Path $target 'NativeCage.exe')) { throw 'Uninstall left NativeCage.exe behind.' }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:153:if (Test-Path -LiteralPath (Join-Path $target 'Uninstall.exe')) { throw 'Uninstall left its launcher behind.' }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:154:if (Test-Path -LiteralPath $target) { throw 'Uninstall left packaged files or directories that would block installation into the same folder.' }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:155:if (Test-Path $savedKey) { throw 'Uninstall left the Cage registration behind.' }
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-install.ps1:158:Write-Host 'Install, WebView2 workbench, reinstall, uninstall and user-data preservation passed.'
+<workspace>/r3/v2-combo-work/g22/scripts/check-windows-signing.ps1:40:    $probe = Join-Path $stage 'uninstaller-probe'
+<workspace>/r3/v2-combo-work/g22/scripts/ci-windows-build.ps1:156:    Enter-CiPhase 'Install, update and uninstall with isolated data'
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:60:        var receipt = target + ".cage-installation.json";
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:61:        if (!File.Exists(receipt)) return;
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:66:        if (File.Exists(receipt))
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:67:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:251:                    var receipt = plan.Target + ".cage-installation.json";
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:252:                    await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:255:                    await PreserveFiles("detach", plan.Target, failed, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:258:                        await PreserveFiles("move", failed, restored, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:259:                        await PreserveFiles("attach", restored, plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:263:                        await PreserveFiles("restore", restored, failed, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:264:                        await PreserveFiles("attach", failed, plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:265:                        await PreserveFiles("complete", "", plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:269:                    await PreserveFiles("cleanup", failed, plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:319:        var receipt = target + ".cage-installation.json";
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:320:        if (!File.Exists(receipt) && Directory.Exists(target)) return;
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:321:        var message = "安装目录或个人文件仍需恢复，已停止自动启动。请保留并检查 " + receipt;
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:322:        if (File.Exists(receipt) && new FileInfo(receipt).Length <= 16 * 1024 * 1024)
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:326:                using var document = JsonDocument.Parse(File.ReadAllText(receipt));
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:335:    private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:353:                "-Operation", operation, "-Source", source, "-Target", target, "-Receipt", receipt, "-LegacyTarget", "-KeepInPlace", "NativeCageData" };
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:100:        var receipt = target + ".cage-installation.json";
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:101:        if (File.Exists(receipt))
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateRecovery.cs:102:            throw new IOException("上一次安装或更新尚未完成恢复，本次更新未开始，原应用未改动。请先处理 " + receipt + " 中记录的目录");
+<workspace>/r3/v2-combo-work/g22/desktop/windows/SharedClipboard.cs:200:        catch { /* The receipt remains available for the next ownership check. */ }
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:246:    Check(File.Exists(recoveryReceipt), "recovery validation removed the persistent receipt");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:250:    Check(pendingUpdate != null && pendingUpdate.Contains(recoveryReceipt), "update started an installer that a pending receipt blocks");
+<workspace>/r3/v2-combo-work/g22/desktop/windows.tests/Program.cs:251:    Check(File.Exists(recoveryReceipt), "pending transaction check removed the persistent receipt");
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:32:!define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:147:!macro UninstallPhase NAME
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:159:  !insertmacro UninstallPhase "completed"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:540:  ; first so .onInstFailed can write it. WriteUninstaller only sets the
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:556:  StrCpy $HelperExit "write_uninstaller"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:557:  !insertmacro InstallPhase "writing_uninstaller"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:558:  WriteUninstaller "$StageDir\Uninstall.exe"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:701:      ; A first installation has nothing to restore: remove its receipt so a
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:739:  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:742:  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:743:  WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '$\"$INSTDIR\Uninstall.exe$\" /S'
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:756:    CreateShortcut "$SMPROGRAMS\${DISPLAY_NAME}\Uninstall ${DISPLAY_NAME}.lnk" "$INSTDIR\Uninstall.exe"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:759:    Delete "$SMPROGRAMS\${DISPLAY_NAME}\Uninstall ${DISPLAY_NAME}.lnk"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:772:      Delete "$SMPROGRAMS\NativeCage\Uninstall NativeCage.lnk"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:804:  !insertmacro UninstallPhase "checking_installation_identity"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:816:  !insertmacro UninstallPhase "checking_stopped_processes"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:823:Section "Uninstall"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:824:  !insertmacro UninstallPhase "acquiring_installation_lock"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:826:  !insertmacro UninstallPhase "checking_pending_transaction"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:841:  !insertmacro UninstallPhase "checking_powershell_language"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:844:  !insertmacro UninstallPhase "removing_owned_files"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:845:  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation uninstall -Target "$INSTDIR" -Manifest "$PLUGINSDIR\install-files.json" $DiagnosticArguments'
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:855:  !insertmacro UninstallPhase "removing_shortcuts_and_registration"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:862:  Delete "$SMPROGRAMS\${DISPLAY_NAME}\Uninstall ${DISPLAY_NAME}.lnk"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:865:  !insertmacro UninstallPhase "removing_install_directory"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:13:// WriteUninstaller only sets the error flag and does continue. The two steps
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:16:func TestSilentInstallerDistinguishesUnpackFromUninstaller(t *testing.T) {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:23:	uninstall := functionBody(t, text, "un.WriteInstallDiagnostic")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:24:	if strings.Contains(uninstall, "NativeCage-setup-diagnostics.json") {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:25:		t.Fatal("uninstall diagnostics are outside this installer change")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:41:	uninstaller := strings.Index(section, `StrCpy $HelperExit "write_uninstaller"`)
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:42:	write := strings.Index(section, `WriteUninstaller "$StageDir\Uninstall.exe"`)
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:43:	if unpack < 0 || fileWindows < 0 || fileUnix < 0 || uninstaller < 0 || write < 0 {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:44:		t.Fatal("payload extraction and WriteUninstaller are not marked as separate steps")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:46:	if !(unpack < fileWindows && fileWindows < fileUnix && fileUnix < uninstaller && uninstaller < write) {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:47:		t.Fatal("unpack_files must be recorded before File /r, and write_uninstaller only after that copy returns")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:54:	if firstAbort < fileUnix || firstAbort > uninstaller {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:55:		t.Fatal("the extraction error check must sit between File /r and the uninstaller step")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:59:		t.Fatal("WriteUninstaller failure must abort on its own")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:62:		t.Fatal("the uninstaller check still covers payload extraction")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/diagnostics_test.go:66:		t.Fatal("a successful uninstaller write must not leave that step on later phases")
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Burmese.nlf:18:# ^UninstallCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Burmese.nlf:36:# ^UninstallingSubCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Burmese.nlf:52:# ^UninstallBtn
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Burmese.nlf:66:# ^ClickUninstall
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Burmese.nlf:118:# ^UninstallingText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Burmese.nlf:120:# ^UninstallingSubText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Burmese.nlf:144:# ^CreatedUninstaller
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Dari.nlf:18:# ^UninstallCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Dari.nlf:36:# ^UninstallingSubCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Dari.nlf:52:# ^UninstallBtn
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Dari.nlf:66:# ^ClickUninstall
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Dari.nlf:118:# ^UninstallingText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Dari.nlf:120:# ^UninstallingSubText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Dari.nlf:144:# ^CreatedUninstaller
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Tigrinya.nlf:18:# ^UninstallCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Tigrinya.nlf:36:# ^UninstallingSubCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Tigrinya.nlf:52:# ^UninstallBtn
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Tigrinya.nlf:66:# ^ClickUninstall
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Tigrinya.nlf:118:# ^UninstallingText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Tigrinya.nlf:120:# ^UninstallingSubText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Tigrinya.nlf:144:# ^CreatedUninstaller
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Amharic.nlf:18:# ^UninstallCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Amharic.nlf:36:# ^UninstallingSubCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Amharic.nlf:52:# ^UninstallBtn
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Amharic.nlf:66:# ^ClickUninstall
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Amharic.nlf:118:# ^UninstallingText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Amharic.nlf:120:# ^UninstallingSubText
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Amharic.nlf:144:# ^CreatedUninstaller
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Somali.nlf:18:# ^UninstallCaption
+<workspace>/r3/v2-combo-work/g22/packaging/windows/languages/Somali.nlf:36:# ^UninstallingSubCaption
+--- PreserveFiles / temp / ACL ---
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:19:    Check ($rules.Count -eq 3 -and !(Compare-Object $expected @($rules | ForEach-Object { $_.IdentityReference.Value }))) 'Unexpected principal in install directory ACL.'
+<workspace>/r3/v2-combo-work/g22/scripts/test-windows-installation-files.ps1:216:        # Reproduce the native helper host with unusable ACL cmdlets. Check
+<workspace>/r3/v2-combo-work/g22/scripts/prepare-release-assets.mjs:148:  const staging = await mkdtemp(join(tmpdir(), 'cage-release-assets-'));
+<workspace>/r3/v2-combo-work/g22/scripts/prepare-release-assets.mjs:155:      await verifyAndStage(asset.source, asset.digest, asset.first ? join(staging, asset.name) : undefined, asset.installer);
+<workspace>/r3/v2-combo-work/g22/scripts/prepare-release-assets.mjs:164:      await copyFile(join(staging, name), join(target, name), constants.COPYFILE_EXCL);
+<workspace>/r3/v2-combo-work/g22/scripts/prepare-release-assets.mjs:178:    await rm(staging, { recursive: true, force: true });
+<workspace>/r3/v2-combo-work/g22/scripts/windows-common.ps1:61:    # FAT-family volumes store no owner or ACL, so the workbench never starts
+<workspace>/r3/v2-combo-work/g22/scripts/windows-common.ps1:110:    $icacls = Get-BuildCommand @('icacls.exe', 'icacls') -Optional
+<workspace>/r3/v2-combo-work/g22/scripts/windows-common.ps1:111:    if ($icacls -and (Test-Path -LiteralPath $Directory)) {
+<workspace>/r3/v2-combo-work/g22/scripts/windows-common.ps1:115:            $lines = @(& $icacls $Directory 2>$null)
+<workspace>/r3/v2-combo-work/g22/scripts/windows-workbench-smoke.test.ps1:169:    Assert-SmokeContract (Test-WindowsLowIntegrityText @('C:\sandbox\repo Mandatory Label\Low Mandatory Level:(OI)(CI)(NW)')) 'English icacls Low Mandatory Level was not detected.'
+<workspace>/r3/v2-combo-work/g22/scripts/windows-workbench-smoke.test.ps1:170:    Assert-SmokeContract (Test-WindowsLowIntegrityText @('C:\sandbox\repo Mandatory Label\低强制级别:(OI)(CI)(NW)')) 'Chinese icacls Low Mandatory Level was not detected.'
+<workspace>/r3/v2-combo-work/g22/desktop/windows/MainWindow.cs:2:using System.Security.AccessControl;
+<workspace>/r3/v2-combo-work/g22/desktop/windows/MainWindow.cs:646:        var security = fileInfo.GetAccessControl();
+<workspace>/r3/v2-combo-work/g22/desktop/windows/MainWindow.cs:647:        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/MainWindow.cs:650:        security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl, AccessControlType.Allow));
+<workspace>/r3/v2-combo-work/g22/desktop/windows/MainWindow.cs:651:        fileInfo.SetAccessControl(security);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:67:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:252:                    await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:255:                    await PreserveFiles("detach", plan.Target, failed, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:258:                        await PreserveFiles("move", failed, restored, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:259:                        await PreserveFiles("attach", restored, plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:263:                        await PreserveFiles("restore", restored, failed, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:264:                        await PreserveFiles("attach", failed, plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:265:                        await PreserveFiles("complete", "", plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:269:                    await PreserveFiles("cleanup", failed, plan.Target, receipt);
+<workspace>/r3/v2-combo-work/g22/desktop/windows/UpdateInstaller.cs:335:    private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:512:  !insertmacro InstallPhase "creating_staging_directory"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:522:    StrCpy $HelperExit "cannot_create_private_staging_directory"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:532:    StrCpy $HelperExit "cannot_enter_staging_directory"
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:595:    ; protected ACL and refuses any pre-existing backup.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/Cage.nsi:677:    ; Security software can briefly hold files just extracted to the staging
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:52:# directly, without depending on the host's ACL cmdlets or resolving names.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:55:    $sections = [Security.AccessControl.AccessControlSections]'Owner,Access'
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:56:    if ($PSVersionTable.PSEdition -eq 'Desktop') { return $directory.GetAccessControl($sections) }
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:57:    return [IO.FileSystemAclExtensions]::GetAccessControl($directory, $sections)
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:61:# accept a link in place of an application, staging or rollback directory.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:72:    $acl = [Security.AccessControl.DirectorySecurity]::new()
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:74:    $acl.SetAccessRuleProtection($true, $false)
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:76:        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:85:    # Supply the protected DACL at creation time, not after extraction.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:96:        if ($sid -notin $expected -or $rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:97:            $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl -or
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:98:            $rule.InheritanceFlags -ne [Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit') {
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:296:        # installer's rename. Do not change ACLs on an existing data tree.
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:300:            if ($PSVersionTable.PSEdition -eq 'Desktop') { $directory.SetAccessControl($acl) }
+<workspace>/r3/v2-combo-work/g22/packaging/windows/installation-files.ps1:301:            else { [IO.FileSystemAclExtensions]::SetAccessControl($directory, $acl) }

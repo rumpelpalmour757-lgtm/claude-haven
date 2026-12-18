@@ -1,0 +1,3 @@
+doc=addendum-v4-windows-rollback.md
+command=node scripts/check-doc-privacy.mjs addendum-v4-windows-rollback.md < doc
+exit=0

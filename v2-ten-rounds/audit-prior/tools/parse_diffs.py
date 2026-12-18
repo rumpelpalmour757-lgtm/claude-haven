@@ -60,7 +60,7 @@ def scope_for(path: str) -> str:
 def owner_for(path: str) -> str:
     p = path.lower()
     if "browser-profile" in p or "browser-download" in p or "save-download" in p:
-        return "缪斯/Gemini"
+        return "Muse/Gemini"
     if "desktop-download" in p:
         return "Gemini"
     if "account_network" in p or "relay" in p:

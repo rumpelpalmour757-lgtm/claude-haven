@@ -1,0 +1,13 @@
+run_id=v4-w25-cold-5
+order_index=5
+version=w25
+commit=f5f7815b502ffd070f0ffeebbf00d87f56f1d441
+platform=Linux Ubuntu-24.04 WSL2 x86_64
+command=node scripts/test-proxy-core.mjs _output/linux-deps/mihomo --lifecycle
+mode=independent-cold-start
+start_utc=2026-12-18T04:31:01.647871095Z
+exit=0
+start_ns=1797568261649099167
+end_ns=1797568332423479278
+elapsed_ms=70774
+end_utc=2026-12-18T04:32:12.426241236Z

@@ -1,0 +1,4 @@
+file=cases/win-rollback-c7-c8.ps1
+parse_errors=0
+parser=System.Management.Automation.Language.Parser::ParseFile
+executed=STATIC-ONLY on this host; scenario execution NOT run

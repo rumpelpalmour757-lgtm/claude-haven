@@ -1,0 +1,527 @@
+=== constructor/enqueue 105-185 ===
+  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000, shutdownTimeoutMs = 45000 } = {}) {
+    this.ownership = ownership || new OwnershipRegistry();
+    this.persistThrottleMs = persistThrottleMs;
+    // Host SIGTERM deadline is 60s (browser-agent); summary must return
+    // inside it even if a queued op hangs with no CDP timeout (wave43).
+    this.shutdownTimeoutMs = Number.isFinite(shutdownTimeoutMs) && shutdownTimeoutMs > 0 ? shutdownTimeoutMs : 45000;
+    this.cdp = cdp;
+    this.cookies = cookies;
+    // Normalize once: trailing "/"/"/." made lstat/open follow a
+    // symlinked base the leaf check meant to reject, ".." made the
+    // checked directory differ from the join()ed download path, and a
+    // relative base is resolved by Chromium against its own cwd, not
+    // the agent's. Non-absolute fails closed to no base -> deny.
+    this.downloadBase = typeof downloadBase === "string" && isAbsolute(downloadBase) ? resolve(downloadBase) : "";
+    this.commandTimeout = commandTimeout;
+    this.navigateTimeout = navigateTimeout;
+    this.navigateWait = navigateWait;
+    this.profiles = new Map();
+    this.contexts = new Map();
+    this.targets = new Map();
+    this.queues = new Map();
+    this.applyChains = new Map();
+    this.cookieSaveErrors = new Map();
+    // Monotonic save-error sequence: shutdown baseline compared error
+    // strings, but the message is fixed text, so a drain-time re-failure
+    // with the same string read as the pre-existing record (wave43).
+    this.cookieSaveErrorSeq = new Map();
+    this.cookieSaveErrorCounter = 0;
+    this.orphanContexts = new Set();
+    this.cookieSaveErrorCodes = new Map();
+    this.queuePending = new Map();
+    // Tombstones for destroyed target ids: a late tab-state snapshot
+    // replayed through tab() must not resurrect a dead tab into the
+    // tracking tables (no second destroy notice will ever clean it).
+    // CDP target ids are not reused, so this cannot false-positive.
+    this.destroyedIds = new Map();
+    this.shuttingDown = false;
+  }
+
+  // Serialize open/close/rotate/remove per profile so concurrent calls
+  // cannot create duplicate contexts/proxies or race cookie persistence.
+  enqueue(id, operation, { force = false, stale } = {}) {
+    const pending = this.queuePending.get(id) || 0;
+    if (!force && pending >= 16) {
+      const error = new Error("浏览器档案操作进行中，请稍后重试");
+      error.code = "profile_busy";
+      return Promise.reject(error);
+    }
+    this.queuePending.set(id, pending + 1);
+    const previous = this.queues.get(id) || Promise.resolve();
+    // Stale is re-checked when the operation actually leaves the inner
+    // queue, not only when the outer mutate lane released it: internal
+    // work (targetClosed persist/dispose) can block this queue past the
+    // host timeout, and a destructive rotate/remove/open landing after
+    // the user was told it failed forks host/guest state.
+    const guarded = () => {
+      if (stale?.()) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+      // After the shutdown deadline summary is final: queued-but-not-
+      // started work must not persist/close after it (wave43). Work
+      // already running cannot be cancelled; caller exits on summary.
+      if (this.shutdownDeadlineExceeded) { const e = new Error("浏览器退出超时，操作已放弃"); e.code = "shutdown_deadline"; throw e; }
+      return operation();
+    };
+    const run = previous.then(guarded, guarded);
+    const tail = run.then(
+      () => {},
+      () => {},
+    );
+    this.queues.set(id, tail);
+    // Release the slot on run itself, registered before the caller can
+    // await it: hanging it off tail freed the slot a microtask after the
+    // waiter resumed, so a just-drained queue still rejected profile_busy.
+    const releaseSlot = () => {
+      const left = (this.queuePending.get(id) || 1) - 1;
+      if (left <= 0) this.queuePending.delete(id); else this.queuePending.set(id, left);
+      if (this.queues.get(id) === tail) this.queues.delete(id);
+    };
+    void run.then(releaseSlot, releaseSlot);
+    return run;
+  }
+
+=== download verify 300,385 ===
+  // closeLocked also throws after a confirmed close when cookie save
+  // failed (entry already gone): reporting "close also failed, window
+  // may still download" then is false and swallows the save loss.
+  denyCloseError(id, closeError) {
+    if (!this.profiles.has(id)) {
+      const closed = new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口；且 Cookie 保存失败，登录状态可能未保留，请重试");
+      if (closeError?.code) closed.code = closeError.code;
+      return closed;
+    }
+    const retained = new Error("浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试");
+    retained.code = "downloads_deny_failed";
+    return retained;
+  }
+
+  // Verify (or re-verify on reuse) download isolation for a context.
+  // Both the base and the leaf must be real directories: a symlinked
+  // base routes every profile's downloads into the link target while
+  // reporting isolation, and a leaf swapped after open must be caught
+  // on reuse instead of replaying the cached flag. Throws only when
+  // even deny cannot be enforced.
+  async ensureDownloadIsolation(id, browserContextId, { denyFirst = false } = {}) {
+    // Reuse re-verify: the old allowAndName stays in effect during the
+    // filesystem checks, and a leaf swapped for a symlink resolves at
+    // download time, so a page download in that window escapes before
+    // deny lands. Deny first, then verify, then re-allow. A deny that
+    // cannot be enforced throws to the caller's gone/close handling.
+    if (denyFirst) {
+      requireVoid(await this.cdp(
+        "Browser.setDownloadBehavior",
+        { behavior: "deny", browserContextId, eventsEnabled: true },
+        undefined,
+        this.commandTimeout,
+      ), "Browser.setDownloadBehavior");
+    }
+    let isolated = false;
+    let reason = this.downloadBase ? "" : "no_download_base";
+    if (this.downloadBase) {
+      const profileDownloads = join(this.downloadBase, "profile-" + id);
+      try {
+        // Before mkdir: creating directories inside a link target is
+        // already the escape, even if we deny afterwards.
+        await this.assertDownloadBaseAncestors();
+        await mkdir(this.downloadBase, { recursive: true, mode: 0o700 });
+        const baseStat = await lstat(this.downloadBase);
+        if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+          throw new Error("profile download base is not a real directory");
+        }
+        // mkdir mode does not tighten a pre-existing base: a 0777 base
+        // lets other local users rename a 0700 leaf away and swap in a
+        // symlink, so the leaf mode alone is not isolation.
+        await chmod(this.downloadBase, 0o700);
+        await mkdir(profileDownloads, { recursive: true, mode: 0o700 });
+        const stat = await lstat(profileDownloads);
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+          throw new Error("profile download path is not a real directory");
+        }
+        await chmod(profileDownloads, 0o700);
+        // Race backstop: a component swapped after the walk must not
+        // resolve elsewhere at allow time.
+        if (await realpath(this.downloadBase) !== this.downloadBase || await realpath(profileDownloads) !== profileDownloads) {
+          throw new Error("profile download path resolves through a symlink");
+        }
+        requireVoid(await this.cdp(
+          "Browser.setDownloadBehavior",
+          { behavior: "allowAndName", browserContextId, downloadPath: profileDownloads, eventsEnabled: true },
+          undefined,
+          this.commandTimeout,
+        ), "Browser.setDownloadBehavior");
+        isolated = true;
+      } catch (error) {
+        reason = String(error?.code || "isolation_failed").slice(0, 64);
+        console.error(`Profile download isolation failed: ${formatCDPDiagnostic(error)}`);
+      }
+    }
+    if (isolated) return { downloadsIsolated: true, downloadsDenied: false, downloadsReason: "" };
+    requireVoid(await this.cdp(
+      "Browser.setDownloadBehavior",
+      { behavior: "deny", browserContextId, eventsEnabled: true },
+      undefined,
+      this.commandTimeout,
+    ), "Browser.setDownloadBehavior");
+    return { downloadsIsolated: false, downloadsDenied: true, downloadsReason: reason };
+  }
+
+  // Serialize region replays per tab: the agent applies overrides when it
+  // attaches to a tab while profile reuse replays updated settings to the
+=== open dispatch 545,565 ===
+    return items;
+  }
+
+  async open(spec, activateTab, { stale } = {}) {
+    const id = typeof spec?.id === "string" ? spec.id : "";
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    // Shutdown is terminal: a request queued elsewhere (e.g. an HTTP
+    // mutation pending when SIGTERM arrived) must not resurrect a profile
+    // after shutdown has snapshotted what to close and persist. Work
+    // already enqueued before shutdown began is awaited and then closed.
+    if (this.shuttingDown) throw new Error("浏览器正在退出，无法打开档案");
+    return this.enqueue(id, () => this.openLocked(spec, activateTab, stale), { stale });
+  }
+
+  async openLocked(spec, activateTab, stale) {
+    if (this.orphanContexts.size) await this.retryOrphanContexts();
+    let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
+    const id = typeof spec?.id === "string" ? spec.id : "";
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (spec?.route !== undefined && spec.route !== null && spec.route !== "" && typeof spec.route !== "string") {
+      throw new Error("账号出口无效");
+=== persist 1195,1310 ===
+    }
+  }
+
+  // Caller must already hold the per-profile queue (agent /cookies path):
+  // explicit cookie delete/clear/set must land in the jar before success
+  // is reported, else a crash before tab close resurrects deleted
+  // cookies on reopen (wave35).
+  async persistCookiesLocked(id) {
+    const entry = this.profiles.get(id);
+    if (!entry) throw new Error("浏览器档案无效");
+    entry.lastPersistAt = Date.now();
+    try {
+      await this.persistCookies(entry);
+    } catch (error) {
+      // Explicit mutation already landed in the live context; without a
+      // retry the jar stays frozen (deleted cookies resurrect / new
+      // logins lost on crash) until some unrelated tab close (wave40).
+      this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
+      throw error;
+    }
+  }
+
+  async persistCookies(entry) {
+    try {
+      const result = await this.cdp(
+        "Storage.getCookies",
+        { browserContextId: entry.browserContextId },
+        undefined,
+        this.commandTimeout,
+      );
+      // A truncated reply without a cookies array is not evidence of an
+      // empty jar: treating it as [] would overwrite saved login state.
+      if (!Array.isArray(result?.cookies)) throw new Error("Storage.getCookies response malformed");
+      const { cookies: serialized, droppedPartitioned } = serializeCookies(result.cookies);
+      entry.droppedPartitionedCookies = droppedPartitioned;
+      await this.cookies.save(entry.id, serialized);
+      entry.cookieCount = serialized.length;
+      entry.cookieSaveError = "";
+      entry.cookieSaveErrorCode = "";
+      // Success ends the episode: a pending timer kept as insurance
+      // must not carry the old attempt budget into the next failure.
+      entry.persistRetryAttempt = 0;
+      this.cookieSaveErrors.delete(entry.id);
+      this.cookieSaveErrorCodes.delete(entry.id);
+      this.cookieSaveErrorSeq.delete(entry.id);
+    } catch (error) {
+      entry.cookieSaveError = error?.code === "ENOSPC" || error?.code === "EDQUOT"
+        ? "Cookie 保存失败（客机磁盘空间不足），登录状态可能未保留"
+        : "Cookie 保存失败，登录状态可能未保留";
+      entry.cookieSaveErrorCode = String(error?.code || "").slice(0, 64);
+      if (entry.cookieSaveErrorCode) this.cookieSaveErrorCodes.set(entry.id, entry.cookieSaveErrorCode); else this.cookieSaveErrorCodes.delete(entry.id);
+      this.cookieSaveErrors.delete(entry.id);
+      this.cookieSaveErrors.set(entry.id, entry.cookieSaveError);
+      this.cookieSaveErrorSeq.set(entry.id, ++this.cookieSaveErrorCounter);
+      // Bounded: error-only records for profiles never reopened would
+      // otherwise grow list() without limit. Keep the most recent 128.
+      while (this.cookieSaveErrors.size > 128) {
+        const evicted = this.cookieSaveErrors.keys().next().value;
+        this.cookieSaveErrors.delete(evicted);
+        this.cookieSaveErrorCodes.delete(evicted);
+        this.cookieSaveErrorSeq.delete(evicted);
+      }
+      console.error(`Profile cookie save failed: ${formatCDPDiagnostic(error)}`);
+      throw error;
+    }
+  }
+
+  schedulePersistRetry(entry, generation, delay, attempt = 0, { reset = false } = {}) {
+    // Shutdown is terminal: a retry armed by a failed shutdown close
+    // would fire after shutdown returns and race Browser.close/exit,
+    // persisting after the summary is final (wave39).
+    if (this.shuttingDown) return;
+    // A new failure event (explicit mutation / close / rebuild) must
+    // not inherit the old chain's remaining budget: attempt lived only
+    // in the timer closure, so a mutation landing in the last pending
+    // window got one retry then capped forever (wave43). Reset the
+    // counter on the entry, keep the pending fire time (backoff and
+    // trailing-throttle semantics unchanged).
+    if (entry.persistTimer) { if (reset) entry.persistRetryAttempt = 0; return; }
+    entry.persistRetryAttempt = attempt;
+    // Bounded retries with backoff: a persistent failure (ENOSPC, malformed
+    // getCookies) previously retried every throttle interval forever,
+    // hammering a full disk and the profile queue. The save error stays
+    // recorded after the cap; close/reopen still attempts a fresh persist.
+    if (attempt >= 5) return;
+    entry.persistTimer = setTimeout(() => {
+      entry.persistTimer = null;
+      if (this.shuttingDown) return;
+      void this.enqueue(entry.id, async () => {
+        // Zero tracked targets is not proof the context is gone: last-tab
+        // close failure retains the entry, and persist reads cookies by
+        // browserContextId. Identity+generation guards suffice (wave34).
+        if (this.profiles.get(entry.id) !== entry || (entry.persistGeneration || 0) !== generation) return;
+        entry.lastPersistAt = Date.now();
+        await this.persistCookies(entry).catch(() => {
+          // Keep lastPersistAt at the failed attempt: clearing it let the
+          // next tab close persist immediately, defeating throttle/backoff
+          // and hammering a full disk on every close.
+          const effective = entry.persistRetryAttempt ?? attempt;
+          const backoff = Math.min(30000, this.persistThrottleMs * 2 ** effective);
+          this.schedulePersistRetry(entry, generation, backoff, effective + 1);
+        });
+      }, { force: true }).catch(() => {});
+    }, delay);
+    entry.persistTimer.unref?.();
+  }
+
+  async targetClosed(targetId) {
+    const known = this.targets.get(targetId);
+    if (!known) { this.rememberDestroyed(targetId); return; }
+    // Serialize with open/close/rotate/remove for this profile: an
+    // in-flight cookie persist must not land after a rotate/remove wipe
+    // and resurrect the old identity, and a late close notice must not
+    // kill a window opened after it.
+    this.rememberDestroyed(targetId);
+    return this.enqueue(known.id, async () => {
+=== close 1345,1480 ===
+    }, { force: true });
+  }
+
+  async close(id, options = {}) {
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    // Cleanup must not be dropped by the queue cap (internal force
+    // notices can fill it): same rule as targetClosed/shutdown.
+    return this.enqueue(id, () => this.closeLocked(id, options), { force: true });
+  }
+
+  async closeLocked(id, { persistCookies = true } = {}) {
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    const entry = this.profiles.get(id);
+    if (!entry) return;
+    // Do NOT cancel pending persist retries yet: if close fails the
+    // entry stays live and cancelling here silently kills the bounded
+    // retry/trailing snapshot, freezing login state unpersisted until
+    // the next manual action (wave31). Cancellation happens after
+    // closure is confirmed below; a retry queued meanwhile is dropped
+    // by its entry-identity guard once the entry is gone.
+    let saveError = null;
+    if (persistCookies) {
+      // Dispose destroys the cookie source: one retry before giving up.
+      await this.persistCookies(entry).catch(async () => {
+        await this.persistCookies(entry).catch((error) => { saveError = error; });
+      });
+    }
+    // The old window must be confirmed gone before tracking records are
+    // dropped; otherwise rotate/remove could report success while the old
+    // identity is still running. On failure the entry (and its proxy) stay
+    // registered so the caller can retry.
+    let confirmedClosed = false;
+    let disposeFailed = false;
+    const residualIds = new Set();
+    // disposeBrowserContext closes every page in the context, so the
+    // foreign-owned-page rule from the failure path below must also
+    // gate the success path: check for a foreign blocker BEFORE
+    // disposing, and fail closed (entry retained, nothing closed)
+    // instead of killing another owner's page and reporting success.
+    // A getTargets error is not evidence of a foreign page; log it and
+    // fall through to dispose rather than bricking every close on a
+    // verification outage.
+    let foreignBlocker = false;
+    try {
+      const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+      foreignBlocker = targetInfos.some(
+        (target) =>
+          target.type === "page" &&
+          (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) &&
+          this.ownership.ownerOf(target.targetId) &&
+          !this.ownership.isOwner(target.targetId, "profile:" + entry.id),
+      );
+    } catch (verifyError) {
+      console.error(`Profile close pre-check failed: ${formatCDPDiagnostic(verifyError)}`);
+    }
+    if (foreignBlocker) {
+      // Entry retained with a save error and no pending timer: schedule
+      // the bounded retry instead of freezing login state (wave35).
+      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
+      throw new Error(
+        "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
+          (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
+      );
+    }
+    try {
+      requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext");
+      confirmedClosed = true;
+    } catch (disposeError) {
+      disposeFailed = true;
+      console.error(`Profile context dispose failed: ${formatCDPDiagnostic(disposeError)}`);
+      // Close tracked tabs plus any untracked tabs still in this context
+      // (opened by the user, never tagged), then verify; a residual tab
+      // must not make every retry fail forever.
+      for (let round = 0; round < 3 && !confirmedClosed; round++) {
+        let residual = [...entry.targets];
+        try {
+          const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          // Blocker != closable: a foreign-owned page inside this
+          // context shares its storage partition, so it blocks close
+          // confirmation, but must never be closed by us.
+          const blockers = targetInfos.filter((target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)));
+          residual = blockers
+            .filter((target) => !this.ownership.ownerOf(target.targetId) || this.ownership.isOwner(target.targetId, "profile:" + entry.id))
+            .map((target) => target.targetId);
+          if (!blockers.length) {
+            confirmedClosed = true;
+            break;
+          }
+        } catch (verifyError) {
+          console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+          break;
+        }
+        for (const targetId of residual) residualIds.add(targetId);
+        // A fulfilled closeTarget is not proof the tab died (success:false
+        // or a beforeunload veto leaves it live): tombstoning it here would
+        // make every later reuse skip the still-live tab and fail forever.
+        // Tombstones are written below only after getTargets confirms the
+        // residual tabs are actually gone.
+        await Promise.allSettled(
+          residual.map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
+        );
+      }
+      if (!confirmedClosed) {
+        try {
+          const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+          confirmedClosed = !targetInfos.some(
+            // Page targets only: a leftover service worker is not a
+            // window; the orphan dispose retry below owns the context.
+            (target) => target.type === "page" && (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)),
+          );
+        } catch (verifyError) {
+          console.error(`Profile close verification failed: ${formatCDPDiagnostic(verifyError)}`);
+        }
+      }
+    }
+    if (!confirmedClosed) {
+      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
+      throw new Error(
+        "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
+          (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
+      );
+    }
+    entry.persistGeneration = (entry.persistGeneration || 0) + 1;
+    if (entry.persistTimer) { clearTimeout(entry.persistTimer); entry.persistTimer = null; }
+    // Closure is confirmed: now tombstone residual tabs (including
+    // untracked ones entry.targets never held) so a late tab-state
+    // snapshot cannot resurrect them.
+    for (const targetId of residualIds) this.rememberDestroyed(targetId);
+    if (disposeFailed) {
+      // Tabs are gone but the context storage partition may live on:
+      // retry dispose once, else register orphan for shutdown/open retry.
+      try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext"); }
+      catch { this.addOrphanContext(entry.browserContextId); }
+    }
+    this.profiles.delete(id);
+    this.contexts.delete(entry.browserContextId);
+=== rotate/remove 1520,1600 ===
+    if (stale?.()) { const e = new Error("浏览器操作已过期，请重试"); e.code = "browser_stale"; throw e; }
+  }
+
+  async rotate(id, { stale } = {}) {
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (this.shuttingDown) throw new Error("浏览器正在退出，无法轮换档案");
+    return this.enqueue(id, async () => {
+      await this.closeLocked(id, { persistCookies: false });
+      // Stale can flip during the long close; re-check before the
+      // destructive wipe so a host-timed-out rotate does not delete
+      // the jar after the user was told it failed.
+      this.throwIfStale(stale);
+      await this.wipeCookieFile(id);
+      // Stale flipping during the wipe must not land success (wave41
+      // handoff rule); retry is idempotent.
+      this.throwIfStale(stale);
+      this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); this.cookieSaveErrorSeq.delete(id);
+    }, { stale });
+  }
+
+  async remove(id, { stale } = {}) {
+    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (this.shuttingDown) throw new Error("浏览器正在退出，无法删除档案");
+    return this.enqueue(id, async () => {
+      // Pin the download base by fd before destroying identity: a
+      // rejected remove must leave cookies/profile intact for retry,
+      // and deleting by path after the long close followed a base
+      // swapped for a symlink in the window (TOCTOU). ENOENT pins
+      // "nothing to delete" instead of re-resolving the path later.
+      let baseHandle = null;
+      if (this.downloadBase) {
+        // Ancestor symlink: fd pin would pin the victim inode and the
+        // recursive delete would follow it. Reject before any wipe.
+        try { await this.assertDownloadBaseAncestors(); }
+        catch { throw new Error("下载目录不安全，已拒绝删除"); }
+        try {
+          baseHandle = await open(this.downloadBase, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | (fsConstants.O_NOFOLLOW || 0));
+        } catch (e) {
+          if (e?.code === "ENOENT") baseHandle = null;
+          else if (e?.code === "ELOOP" || e?.code === "ENOTDIR") throw new Error("下载目录不安全，已拒绝删除");
+          else throw e;
+        }
+      }
+      try {
+        await this.closeLocked(id, { persistCookies: false });
+        this.throwIfStale(stale);
+        await this.wipeCookieFile(id);
+        // Second destructive segment (downloads) gets its own gate:
+        // stale flipping during the wipe must not start it (wave43).
+        this.throwIfStale(stale);
+        this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); this.cookieSaveErrorSeq.delete(id);
+        if (baseHandle) {
+          // /proc/self/fd pins the validated inode; leaf/nested symlinks
+          // are unlinked, not followed, by rm. Fall back to a dev/ino
+          // recheck where procfs is unavailable.
+          const leaf = "profile-" + id;
+          const procBase = `/proc/self/fd/${baseHandle.fd}`;
+          const procUsable = await access(procBase).then(() => true, () => false);
+          if (procUsable) {
+            await removeAndVerify(`${procBase}/${leaf}`, { recursive: true, force: true });
+          } else {
+            const pinned = await baseHandle.stat();
+            const now = await lstat(this.downloadBase).catch(() => null);
+            if (!now || now.isSymbolicLink() || now.dev !== pinned.dev || now.ino !== pinned.ino) {
+              throw new Error("下载目录在删除期间发生变化，已拒绝删除下载文件");
+            }
+            await removeAndVerify(join(this.downloadBase, leaf), { recursive: true, force: true });
+          }
+        }
+        this.throwIfStale(stale);
+      } finally {
+        await baseHandle?.close().catch(() => {});
+      }
+    }, { stale });
+  }
+
+  addOrphanContext(ctx) {
+    this.orphanContexts.delete(ctx);
+    this.orphanContexts.add(ctx);
+    while (this.orphanContexts.size > 64) {
+      const evicted = this.orphanContexts.keys().next().value;

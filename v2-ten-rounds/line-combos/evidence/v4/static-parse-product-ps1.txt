@@ -1,0 +1,3 @@
+g22-scripts_test-windows-update-flow.ps1	parse_errors=0
+g22-packaging_windows_installation-files.ps1	parse_errors=0
+g22-scripts_test-windows-installation-files.ps1	parse_errors=0

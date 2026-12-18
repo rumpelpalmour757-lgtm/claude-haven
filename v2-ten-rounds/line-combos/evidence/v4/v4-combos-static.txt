@@ -1,0 +1,189 @@
+timestamp=2026-12-18T04:28:55Z
+base=8c552b1a10fd3d20bd894a5322255b8cd3133def
+=== 22x3 ===
+--- diff stats vs base (target files) ---
+commit=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+ desktop/windows/UpdateInstaller.cs   | 12 +++++++++---
+ desktop/windows/UpdateRecovery.cs    |  4 ++--
+ scripts/test-windows-update-flow.ps1 |  1 +
+ 3 files changed, 12 insertions(+), 5 deletions(-)
+commit=09739122e45dcb4627e8aaadaea9d1713900e36c
+--- merge-tree ---
+--- UpdateInstaller.cs conflict hunks ---
+
+=== 22x4 ===
+--- diff stats vs base (target files) ---
+commit=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+ desktop/windows/UpdateInstaller.cs   | 12 +++++++++---
+ desktop/windows/UpdateRecovery.cs    |  4 ++--
+ scripts/test-windows-update-flow.ps1 |  1 +
+ 3 files changed, 12 insertions(+), 5 deletions(-)
+commit=570cb81fb78a592916637590a382af4b489fdd11
+ desktop/windows/UpdateInstaller.cs   | 35 ++++++++++++++++++++++++++++++++++-
+ scripts/test-windows-update-flow.ps1 |  9 ++++++++-
+ 2 files changed, 42 insertions(+), 2 deletions(-)
+--- merge-tree ---
+Auto-merging desktop/windows/UpdateInstaller.cs
+CONFLICT (content): Merge conflict in desktop/windows/UpdateInstaller.cs
+Auto-merging scripts/test-windows-update-flow.ps1
+--- UpdateInstaller.cs conflict hunks ---
+Auto-merging scripts/test-windows-update-flow.ps1
+
+=== 22x5 ===
+--- diff stats vs base (target files) ---
+commit=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+ desktop/windows/UpdateInstaller.cs   | 12 +++++++++---
+ desktop/windows/UpdateRecovery.cs    |  4 ++--
+ scripts/test-windows-update-flow.ps1 |  1 +
+ 3 files changed, 12 insertions(+), 5 deletions(-)
+commit=16597fe03a23c36cdbfa175d69306f00bf5f0b7f
+ desktop/windows/UpdateInstaller.cs   |  45 ++++++++++++++-
+ desktop/windows/UpdateRecovery.cs    |  40 ++++++++++++-
+ scripts/test-windows-update-flow.ps1 | 106 ++++++++++++++++++++++++++++++++++-
+ 3 files changed, 184 insertions(+), 7 deletions(-)
+--- merge-tree ---
+Auto-merging desktop/windows.tests/Program.cs
+Auto-merging desktop/windows/UpdateInstaller.cs
+CONFLICT (content): Merge conflict in desktop/windows/UpdateInstaller.cs
+Auto-merging desktop/windows/UpdateRecovery.cs
+Auto-merging scripts/test-windows-update-flow.ps1
+--- UpdateInstaller.cs conflict hunks ---
+Auto-merging desktop/windows/UpdateRecovery.cs
+Auto-merging scripts/test-windows-update-flow.ps1
+
+=== 22x14 ===
+--- diff stats vs base (target files) ---
+commit=ba24d15f17d77fcd9d37ad05a3c1b3786666753d
+ desktop/windows/UpdateInstaller.cs   | 12 +++++++++---
+ desktop/windows/UpdateRecovery.cs    |  4 ++--
+ scripts/test-windows-update-flow.ps1 |  1 +
+ 3 files changed, 12 insertions(+), 5 deletions(-)
+commit=66076e4dba966fe51f4b9baab1aad1dc094bc352
+ packaging/windows/installation-files.ps1 | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+--- merge-tree ---
+--- UpdateInstaller.cs conflict hunks ---
+
+=== 5x14 ===
+--- diff stats vs base (target files) ---
+commit=16597fe03a23c36cdbfa175d69306f00bf5f0b7f
+ desktop/windows/UpdateInstaller.cs   |  45 ++++++++++++++-
+ desktop/windows/UpdateRecovery.cs    |  40 ++++++++++++-
+ scripts/test-windows-update-flow.ps1 | 106 ++++++++++++++++++++++++++++++++++-
+ 3 files changed, 184 insertions(+), 7 deletions(-)
+commit=66076e4dba966fe51f4b9baab1aad1dc094bc352
+ packaging/windows/installation-files.ps1 | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+--- merge-tree ---
+--- UpdateInstaller.cs conflict hunks ---
+
+=== PreserveFiles signature and callers at each commit ===
+-- 09739122e45dcb4627e8aaadaea9d1713900e36c --
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:67:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:252:                    await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:255:                    await PreserveFiles("detach", plan.Target, failed, receipt);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:258:                        await PreserveFiles("move", failed, restored, receipt);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:259:                        await PreserveFiles("attach", restored, plan.Target, receipt);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:263:                        await PreserveFiles("restore", restored, failed, receipt);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:264:                        await PreserveFiles("attach", failed, plan.Target, receipt);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:265:                        await PreserveFiles("complete", "", plan.Target, receipt);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:269:                    await PreserveFiles("cleanup", failed, plan.Target, receipt);
+09739122e45dcb4627e8aaadaea9d1713900e36c:desktop/windows/UpdateInstaller.cs:335:    private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+09739122e45dcb4627e8aaadaea9d1713900e36c:packaging/windows/installation-files.ps1:70:function New-InstallAcl {
+09739122e45dcb4627e8aaadaea9d1713900e36c:packaging/windows/installation-files.ps1:84:    $acl = New-InstallAcl
+09739122e45dcb4627e8aaadaea9d1713900e36c:packaging/windows/installation-files.ps1:186:function Compiler-TemporaryFolder {
+09739122e45dcb4627e8aaadaea9d1713900e36c:packaging/windows/installation-files.ps1:187:    $temporary = [IO.Path]::GetTempPath()
+09739122e45dcb4627e8aaadaea9d1713900e36c:packaging/windows/installation-files.ps1:210:    $folder = Compiler-TemporaryFolder
+09739122e45dcb4627e8aaadaea9d1713900e36c:packaging/windows/installation-files.ps1:299:            $acl = New-InstallAcl
+DisplayVersion write sites:
+09739122e45dcb4627e8aaadaea9d1713900e36c:packaging/windows/Cage.nsi:739:  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+
+-- 570cb81fb78a592916637590a382af4b489fdd11 --
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:69:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:258:                    await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:261:                    await PreserveFiles("detach", plan.Target, failed, receipt);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:264:                        await PreserveFiles("move", failed, restored, receipt);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:265:                        await PreserveFiles("attach", restored, plan.Target, receipt);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:269:                        await PreserveFiles("restore", restored, failed, receipt);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:270:                        await PreserveFiles("attach", failed, plan.Target, receipt);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:271:                        await PreserveFiles("complete", "", plan.Target, receipt);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:275:                    await PreserveFiles("cleanup", failed, plan.Target, receipt);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:341:    private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:255:                    CreatePrivateDirectory(restored);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:347:        CreatePrivateDirectory(directory);
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:380:    // Same owner and protected DACL as New-InstallAcl in installation-files.ps1:
+570cb81fb78a592916637590a382af4b489fdd11:desktop/windows/UpdateInstaller.cs:382:    private static void CreatePrivateDirectory(string path)
+570cb81fb78a592916637590a382af4b489fdd11:packaging/windows/installation-files.ps1:70:function New-InstallAcl {
+570cb81fb78a592916637590a382af4b489fdd11:packaging/windows/installation-files.ps1:84:    $acl = New-InstallAcl
+570cb81fb78a592916637590a382af4b489fdd11:packaging/windows/installation-files.ps1:186:function Compiler-TemporaryFolder {
+570cb81fb78a592916637590a382af4b489fdd11:packaging/windows/installation-files.ps1:187:    $temporary = [IO.Path]::GetTempPath()
+570cb81fb78a592916637590a382af4b489fdd11:packaging/windows/installation-files.ps1:210:    $folder = Compiler-TemporaryFolder
+570cb81fb78a592916637590a382af4b489fdd11:packaging/windows/installation-files.ps1:299:            $acl = New-InstallAcl
+DisplayVersion write sites:
+570cb81fb78a592916637590a382af4b489fdd11:packaging/windows/Cage.nsi:739:  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+
+-- 16597fe03a23c36cdbfa175d69306f00bf5f0b7f --
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:69:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:264:                    await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:267:                    await PreserveFiles("detach", plan.Target, failed, receipt);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:270:                        await PreserveFiles("move", failed, restored, receipt);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:271:                        await PreserveFiles("attach", restored, plan.Target, receipt);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:275:                        await PreserveFiles("restore", restored, failed, receipt);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:276:                        await PreserveFiles("attach", failed, plan.Target, receipt);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:277:                        await PreserveFiles("complete", "", plan.Target, receipt);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:281:                    await PreserveFiles("cleanup", failed, plan.Target, receipt);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:347:    private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:148:            CreatePrivateDirectory(backupPath);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:261:                    CreatePrivateDirectory(restored);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:353:        CreatePrivateDirectory(directory);
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:386:    // Same owner and protected DACL as New-InstallAcl in installation-files.ps1:
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:desktop/windows/UpdateInstaller.cs:388:    private static void CreatePrivateDirectory(string path)
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:packaging/windows/installation-files.ps1:70:function New-InstallAcl {
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:packaging/windows/installation-files.ps1:84:    $acl = New-InstallAcl
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:packaging/windows/installation-files.ps1:186:function Compiler-TemporaryFolder {
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:packaging/windows/installation-files.ps1:187:    $temporary = [IO.Path]::GetTempPath()
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:packaging/windows/installation-files.ps1:210:    $folder = Compiler-TemporaryFolder
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:packaging/windows/installation-files.ps1:299:            $acl = New-InstallAcl
+DisplayVersion write sites:
+16597fe03a23c36cdbfa175d69306f00bf5f0b7f:packaging/windows/Cage.nsi:739:  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+
+-- 66076e4dba966fe51f4b9baab1aad1dc094bc352 --
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:67:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:252:                    await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:255:                    await PreserveFiles("detach", plan.Target, failed, receipt);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:258:                        await PreserveFiles("move", failed, restored, receipt);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:259:                        await PreserveFiles("attach", restored, plan.Target, receipt);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:263:                        await PreserveFiles("restore", restored, failed, receipt);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:264:                        await PreserveFiles("attach", failed, plan.Target, receipt);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:265:                        await PreserveFiles("complete", "", plan.Target, receipt);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:269:                    await PreserveFiles("cleanup", failed, plan.Target, receipt);
+66076e4dba966fe51f4b9baab1aad1dc094bc352:desktop/windows/UpdateInstaller.cs:335:    private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+66076e4dba966fe51f4b9baab1aad1dc094bc352:packaging/windows/installation-files.ps1:70:function New-InstallAcl {
+66076e4dba966fe51f4b9baab1aad1dc094bc352:packaging/windows/installation-files.ps1:84:    $acl = New-InstallAcl
+66076e4dba966fe51f4b9baab1aad1dc094bc352:packaging/windows/installation-files.ps1:186:function Compiler-TemporaryFolder {
+66076e4dba966fe51f4b9baab1aad1dc094bc352:packaging/windows/installation-files.ps1:187:    $temporary = [IO.Path]::GetTempPath()
+66076e4dba966fe51f4b9baab1aad1dc094bc352:packaging/windows/installation-files.ps1:220:    $folder = Compiler-TemporaryFolder
+66076e4dba966fe51f4b9baab1aad1dc094bc352:packaging/windows/installation-files.ps1:309:            $acl = New-InstallAcl
+DisplayVersion write sites:
+66076e4dba966fe51f4b9baab1aad1dc094bc352:packaging/windows/Cage.nsi:739:  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+
+-- ba24d15f17d77fcd9d37ad05a3c1b3786666753d --
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:67:            await PreserveFiles("recover-rollback", "", target, receipt, cancellation: cancellation);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:252:                    await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:255:                    await PreserveFiles("detach", plan.Target, failed, receipt);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:258:                        await PreserveFiles("move", failed, restored, receipt);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:259:                        await PreserveFiles("attach", restored, plan.Target, receipt);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:263:                        await PreserveFiles("restore", restored, failed, receipt);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:264:                        await PreserveFiles("attach", failed, plan.Target, receipt);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:265:                        await PreserveFiles("complete", "", plan.Target, receipt);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:269:                    await PreserveFiles("cleanup", failed, plan.Target, receipt);
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:desktop/windows/UpdateInstaller.cs:335:    private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/installation-files.ps1:70:function New-InstallAcl {
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/installation-files.ps1:84:    $acl = New-InstallAcl
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/installation-files.ps1:186:function Compiler-TemporaryFolder {
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/installation-files.ps1:187:    $temporary = [IO.Path]::GetTempPath()
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/installation-files.ps1:210:    $folder = Compiler-TemporaryFolder
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/installation-files.ps1:299:            $acl = New-InstallAcl
+DisplayVersion write sites:
+ba24d15f17d77fcd9d37ad05a3c1b3786666753d:packaging/windows/Cage.nsi:739:  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+
