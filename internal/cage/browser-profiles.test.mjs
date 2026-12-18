@@ -2048,7 +2048,11 @@ test("wave28: shutdown re-drains work enqueued during failed close batch", async
   const dir = mkdtempSync(join(tmpdir(), "nc-wave28d-"));
   try {
     const { cdp, faults, liveTargets } = createMockCDP();
-    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const gated = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext") await new Promise((r) => setTimeout(r, 40));
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
     const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
     faults.dispose = true; faults.closeTarget = true;
     const shutting = browser.shutdown();
@@ -2416,5 +2420,88 @@ test("wave38: extra startup tabs open in background, first tab keeps focus", asy
     assert.deepEqual(creates.slice(1).map((p) => p.newWindow), [false, false]);
     assert.deepEqual(focuses, [true, false, false]);
     assert.equal(opened.tab_count, 3);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave39: shutdown closes idle profiles despite a hung queued op on another", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave39a-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    await browser.open({ id: PROFILE_B, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    // Queued op with no CDP timeout (e.g. cookies.save hang) on A.
+    void browser.enqueue(PROFILE_A, () => gate, { force: true });
+    const shutting = browser.shutdown();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(browser.profiles.has(PROFILE_B), false, "idle profile B not closed while A hung");
+    release();
+    const summary = await shutting;
+    assert.deepEqual(summary.failures, []);
+    assert.equal(browser.profiles.size, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave39: no persist retry runs after shutdown returns", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave39b-"));
+  try {
+    const { cdp, faults, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, persistThrottleMs: 30 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.malformedGetCookies = true; faults.dispose = true; faults.closeTarget = true;
+    const summary = await browser.shutdown();
+    assert.ok(summary.failures.length >= 1);
+    const atReturn = calls.filter((c) => c.method === "Storage.getCookies").length;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(calls.filter((c) => c.method === "Storage.getCookies").length, atReturn, "persist retry ran after shutdown returned");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave39: shutdown summary reflects profile closed during drain", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave39c-"));
+  try {
+    const { cdp, faults, liveTargets } = createMockCDP();
+    const gated = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext") await new Promise((r) => setTimeout(r, 40));
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.dispose = true; faults.closeTarget = true;
+    const shutting = browser.shutdown();
+    // Hold shutdown in its drain phase past the failed close batch, then
+    // the late destroy notice closes the profile successfully there.
+    setTimeout(() => { void browser.enqueue(PROFILE_B, () => new Promise((r) => setTimeout(r, 90)), { force: true }); }, 10);
+    setTimeout(() => { liveTargets.delete(opened.tab_id); void browser.targetClosed(opened.tab_id); }, 70);
+    const summary = await shutting;
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.ok(summary.closed.includes(PROFILE_A), `closed=${JSON.stringify(summary.closed)} failures=${JSON.stringify(summary.failures)}`);
+    assert.equal(summary.failures.some((f) => f.id === PROFILE_A), false, "drain-closed profile still reported failed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave39: shutdown drains more than ten rounds of late work", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave39d-"));
+  try {
+    const { cdp } = createMockCDP();
+    const gated = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext") await new Promise((r) => setTimeout(r, 40));
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(gated, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const shutting = browser.shutdown();
+    let n = 0;
+    const step = async () => {
+      await new Promise((r) => setTimeout(r, 2));
+      n++;
+      if (n < 60) void browser.enqueue(PROFILE_B, step, { force: true });
+    };
+    setTimeout(() => { void browser.enqueue(PROFILE_B, step, { force: true }); }, 10);
+    await shutting;
+    assert.equal(n, 60, `shutdown returned after ${n}/60 late rounds`);
+    assert.equal(browser.queues.size, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

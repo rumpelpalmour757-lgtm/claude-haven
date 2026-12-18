@@ -1053,6 +1053,10 @@ export class ProfileBrowser {
   }
 
   schedulePersistRetry(entry, generation, delay, attempt = 0) {
+    // Shutdown is terminal: a retry armed by a failed shutdown close
+    // would fire after shutdown returns and race Browser.close/exit,
+    // persisting after the summary is final (wave39).
+    if (this.shuttingDown) return;
     if (entry.persistTimer) return;
     // Bounded retries with backoff: a persistent failure (ENOSPC, malformed
     // getCookies) previously retried every throttle interval forever,
@@ -1061,6 +1065,7 @@ export class ProfileBrowser {
     if (attempt >= 5) return;
     entry.persistTimer = setTimeout(() => {
       entry.persistTimer = null;
+      if (this.shuttingDown) return;
       void this.enqueue(entry.id, async () => {
         // Zero tracked targets is not proof the context is gone: last-tab
         // close failure retains the entry, and persist reads cookies by
@@ -1385,29 +1390,63 @@ export class ProfileBrowser {
 
   async shutdown() {
     this.shuttingDown = true;
-    while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
-    const ids = [...this.profiles.keys()];
-    const results = await Promise.allSettled(ids.map((id) => this.enqueue(id, () => this.closeLocked(id, { persistCookies: true }), { force: true })));
-    // Work enqueued during the close batch (late destroy notices, late
-    // close/cookie ops) must not run after shutdown returns and races
-    // Browser.close/exit or persists after the summary is final.
-    for (let round = 0; round < 10 && this.queues.size; round++) {
-      await Promise.allSettled([...this.queues.values()]);
+    // Close every known profile first, each on its own queue: draining
+    // all queues before snapshotting let one hung queued op (a
+    // cookies.save / activateTab wait with no CDP timeout) block the
+    // persist+close of every idle profile until the host killed the
+    // process (wave39). Work queued before shutdown for a profile not
+    // yet in the snapshot (a pending open) is drained below and the
+    // profile it creates is closed in the next round; open/rotate/
+    // remove arriving after shutdown began are already rejected.
+    const attempted = new Set();
+    const resultsById = new Map();
+    for (;;) {
+      const ids = [...this.profiles.keys()].filter((id) => !attempted.has(id));
+      if (ids.length) {
+        for (const id of ids) attempted.add(id);
+        const results = await Promise.allSettled(
+          ids.map((id) => this.enqueue(id, () => this.closeLocked(id, { persistCookies: true }), { force: true })),
+        );
+        ids.forEach((id, index) => resultsById.set(id, results[index]));
+        continue;
+      }
+      if (this.queues.size) {
+        await Promise.allSettled([...this.queues.values()]);
+        continue;
+      }
+      break;
+    }
+    // Work enqueued during the close batch / orphan retry (late destroy
+    // notices, late close/cookie ops) must not run after shutdown
+    // returns and race Browser.close/exit or persist after the summary
+    // is final. No fixed round cap: the old 10-round limit returned
+    // with queues still pending under staggered late arrivals (wave39).
+    // Self-perpetuating sources are already cut off (persist retries
+    // do not arm during shutdown), so this drains external work only.
+    for (;;) {
+      await this.retryOrphanContexts();
+      if (!this.queues.size) break;
+      while (this.queues.size) await Promise.allSettled([...this.queues.values()]);
+      if (!this.orphanContexts.size) break;
     }
     // Report a summary instead of swallowing failures into an
     // id-less log line: the caller (SIGTERM handler) can log which
     // profiles lost login state and exit non-zero. Still never throws,
     // so existing callers that ignore the result are unaffected.
+    // A profile whose batch close failed but which a late destroy
+    // notice then closed (and persisted) during the drain is closed,
+    // not failed: judge by the final state, not the batch result
+    // alone. Closed-but-save-failed keeps its cookieSaveErrors record
+    // and stays a failure: the login state really was lost.
     const failures = [];
-    results.forEach((result, index) => {
-      if (result.status === "rejected") {
-        console.error(`Profile shutdown close failed (profile ${ids[index]}): ${formatCDPDiagnostic(result.reason)}`);
-        failures.push({ id: ids[index], error: String(result.reason?.message || result.reason) });
+    for (const [id, result] of resultsById) {
+      if (result.status === "rejected" && (this.profiles.has(id) || this.cookieSaveErrors.has(id))) {
+        console.error(`Profile shutdown close failed (profile ${id}): ${formatCDPDiagnostic(result.reason)}`);
+        failures.push({ id, error: String(result.reason?.message || result.reason) });
       }
-    });
-    await this.retryOrphanContexts();
+    }
     for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });
     if (this.droppedOrphans) failures.push({ id: "orphan-contexts", error: `${this.droppedOrphans} orphan browser contexts dropped (cap) without dispose` });
-    return { closed: ids.filter((id) => !failures.some((failure) => failure.id === id)), failures };
+    return { closed: [...attempted].filter((id) => !this.profiles.has(id) && !failures.some((f) => f.id === id)), failures };
   }
 }
