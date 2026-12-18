@@ -1,0 +1,55 @@
+name: Haven VM first boot and download checks
+on:
+  push:
+    branches: [codex/windows-vm-readiness]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  debian-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare QEMU on the disposable runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage python3-yaml
+      - name: Verify and boot the pinned Debian 13 x64 image without user data
+        run: bash scripts/vm-check/debian-boot.sh
+  desktop-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the configured package source and simulate a Debian 13 installation
+        run: |
+          docker run --rm -i -v "$PWD/internal/cage/claude-desktop-install.sh:/installer:ro" \
+            debian:13-slim bash -s < scripts/vm-check/desktop-source.sh
+  windows-check:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check installer verification with disposable fixtures
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'haven-check'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Copy-Item scripts/vm-check/Haven-Windows-Check.cmd $dir
+          Set-Location $dir
+          $name = 'NativeCage-0.2.6-windows-amd64-setup-unsigned.exe'
+          'Test data only' | Set-Content -Encoding ascii $name
+          $hash = (Get-FileHash -LiteralPath $name -Algorithm SHA256).Hash
+          "$hash  $name" | Set-Content -Encoding ascii SHA256SUMS
+          $text = .\Haven-Windows-Check.cmd --batch | Out-String
+          if ($LASTEXITCODE -ne 0 -or $text -notmatch '与同目录清单一致') { throw 'Valid fixture rejected' }
+          'Changed' | Add-Content $name
+          $text = .\Haven-Windows-Check.cmd --batch | Out-String
+          if ($LASTEXITCODE -ne 0 -or $text -notmatch '哈希不符') { throw 'Changed fixture not rejected' }
