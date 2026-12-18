@@ -2138,7 +2138,7 @@ test("wave30: malformed partitionKey does not poison jar; nested fields stripped
     const good = { name: "good", value: "1", domain: "example.com", path: "/" };
     // Valid CHIPS cookie: saved, unknown nested fields stripped.
     contextCookies.set(entry.browserContextId, [good,
-      { name: "part", value: "v", domain: "example.com", path: "/", secure: true,
+      { name: "part", value: "v", domain: "example.com", path: "/", secure: true, sameSite: "None",
         partitionKey: { topLevelSite: "https://example.com", hasCrossSiteAncestor: true, evil: { x: 1 } } }]);
     await browser.persistCookies(entry);
     let jar = await cookieStore.load(PROFILE_A);
@@ -2783,5 +2783,44 @@ test("wave41: tab closed during final re-verify is not reported running with dea
     const jar = await new AccountLoginCookies(join(dir, "c")).load(PROFILE_A);
     assert.equal(jar.length, 1, "cookie persist lost when tab closed during reuse");
     assert.notEqual(opened.tab_id, "");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave42: array/success-false void CDP replies fail closed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave42-void-"));
+  try {
+    for (const [label, reply] of [["array", []], ["success-false", { success: false }]]) {
+      const { cdp, liveTargets } = createMockCDP();
+      let badDispose = false;
+      const wrapped = async (m, p, s) => (badDispose && m === "Target.disposeBrowserContext") ? reply : cdp(m, p, s);
+      const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, label)), { navigateWait: 5 });
+      await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+      badDispose = true;
+      await browser.close(PROFILE_A);
+      assert.equal(liveTargets.size, 0, `${label} dispose reply left live tab tracked as closed`);
+      assert.equal(browser.orphanContexts.size, 1, `${label} dispose reply must register orphan`);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave42: shutdown summary reports save failure of profile created and closed during drain", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave42-shutdown-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    void browser.enqueue(PROFILE_A, () => gate, { force: true });
+    const opening = browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    opening.catch(() => {});
+    const closing = browser.close(PROFILE_A);
+    closing.catch(() => {});
+    faults.malformedGetCookies = true;
+    const shutting = browser.shutdown();
+    release();
+    const summary = await shutting;
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+    assert.equal(summary.closed.includes(PROFILE_A), false, `save-failed drain profile reported closed: ${JSON.stringify(summary)}`);
+    assert.ok(summary.failures.some((f) => f.id === PROFILE_A), `failures missing drain profile: ${JSON.stringify(summary)}`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

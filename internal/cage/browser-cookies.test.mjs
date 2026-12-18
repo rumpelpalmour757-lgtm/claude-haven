@@ -399,3 +399,72 @@ test('wave41: load isolates non-canonical stored cookie urls', async () => {
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good', 'ipv6', 'under_score']);
 });
+
+test('wave42: load strips unknown fields and isolates malformed opposite url/domain', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave42-load-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'a'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', evil: { x: 1 }, size: 9 },
+    { name: 'badurl', value: '1', url: 123, domain: '.example.test', path: '/' },
+    { name: 'baddomain', value: '1', domain: 123, url: 'https://example.test/', path: '/' },
+    { name: 'emptyurl', value: '1', url: '', domain: '.example.test', path: '/' },
+    { name: 'emptydomain', value: '1', domain: '', url: 'https://example.test/', path: '/' },
+    { name: 'pkextra', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'None',
+      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true, evil: 1 } },
+  ]);
+  const loaded = await jar.load(account);
+  assert.deepEqual(loaded.map(c => c.name), ['good', 'pkextra']);
+  assert.equal('evil' in loaded[0], false, 'unknown field passed through to setCookies');
+  assert.equal('size' in loaded[0], false);
+  assert.deepEqual(loaded[1].partitionKey, { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true });
+});
+
+test('wave42: partitioned cookies require SameSite=None on save and load', async () => {
+  const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const base = { name: 'p', value: 'v', domain: 'example.test', path: '/', secure: true,
+    partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } };
+  for (const sameSite of ['Lax', 'Strict', undefined]) {
+    assert.throws(() => serializeCookies([{ ...base, sameSite }]), /malformed/, `partitioned+${sameSite} saved`);
+  }
+  assert.equal(serializeCookies([{ ...base, sameSite: 'None' }]).cookies.length, 1);
+  const dir = await mkdtemp(join(tmpdir(), 'wave42-pk-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'b'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'None',
+      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
+    { name: 'lax', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'Lax',
+      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
+    { name: 'none', value: '1', url: 'https://example.test/', path: '/', secure: true,
+      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
+});
+
+test('wave42: serialize canonicalizes host so saved cookies survive load', async () => {
+  const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { cookies } = serializeCookies([
+    { name: 'upper', value: '1', domain: 'EXAMPLE.test', path: '/' },
+    { name: 'dotupper', value: '1', domain: '.EXAMPLE.test', path: '/' },
+    { name: 'v6', value: '1', domain: '[0:0:0:0:0:0:0:1]', path: '/' },
+    { name: 'v6u', value: '1', domain: '[FE80::1]', path: '/' },
+  ]);
+  assert.deepEqual(cookies.map(c => c.url || c.domain),
+    ['http://example.test/', '.example.test', 'http://[::1]/', 'http://[fe80::1]/']);
+  const dir = await mkdtemp(join(tmpdir(), 'wave42-canon-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'c'.repeat(24);
+  await jar.save(account, cookies);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['upper', 'dotupper', 'v6', 'v6u']);
+});

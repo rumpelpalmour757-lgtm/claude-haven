@@ -72,7 +72,12 @@ function targetInfosOf(result) {
 // reading it as success reported downloads isolated/denied, region
 // applied, cookies restored and contexts disposed when none was proven.
 function requireVoid(result, what) {
-  if (!result || typeof result !== "object") throw new Error(`${what} response malformed`);
+  // Arrays and {success:false} are not the {} a void method resolves:
+  // reading them as proof reported contexts disposed / downloads
+  // denied when nothing was proven (wave42).
+  if (!result || typeof result !== "object" || Array.isArray(result) || result.success === false) {
+    throw new Error(`${what} response malformed`);
+  }
   return result;
 }
 
@@ -1525,6 +1530,11 @@ export class ProfileBrowser {
     // remove arriving after shutdown began are already rejected.
     const attempted = new Set();
     const resultsById = new Map();
+    // Baseline for save errors recorded during the drain by profiles
+    // that never entered the snapshot (created and closed by queued
+    // work): without it their lost login state summary as clean and
+    // the caller exits zero (wave42).
+    const saveErrorBaseline = new Map(this.cookieSaveErrors);
     for (;;) {
       const ids = [...this.profiles.keys()].filter((id) => !attempted.has(id));
       if (ids.length) {
@@ -1574,6 +1584,11 @@ export class ProfileBrowser {
         // rejection belonged to that discarded caller, but login state
         // was still lost and must not summary as clean closed (wave40).
         failures.push({ id, error: this.cookieSaveErrors.get(id) });
+      }
+    }
+    for (const [id, error] of this.cookieSaveErrors) {
+      if (!resultsById.has(id) && saveErrorBaseline.get(id) !== error) {
+        failures.push({ id, error });
       }
     }
     for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });

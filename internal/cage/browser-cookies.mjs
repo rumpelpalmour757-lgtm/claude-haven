@@ -148,13 +148,14 @@ export function serializeCookies(cookies) {
       (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
       (cookie.sourcePort !== undefined &&
         (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort === 0 || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
-      // Partitioned (CHIPS) cookies must be Secure and carry a real
+      // Partitioned (CHIPS) cookies must be Secure, SameSite=None and
+      // carry a real
       // site; an array/empty-site partitionKey passed the old check,
       // lost topLevelSite in JSON, and poisoned the jar so the next
       // open's whole-batch setCookies was rejected (wave30).
       (!cookie.partitionKeyOpaque && cookie.partitionKey !== undefined &&
         (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
-          cookie.secure !== true ||
+          cookie.secure !== true || cookie.sameSite !== "None" ||
           !validPartitionSite(cookie.partitionKey.topLevelSite) ||
           (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
             typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
@@ -176,10 +177,17 @@ export function serializeCookies(cookies) {
         }
       }
       if (!cookie.session && cookie.expires !== undefined) params.expires = cookie.expires;
+      // Canonicalize the host: load-side only accepts the canonical
+      // form (wave41), so persisting EXAMPLE.test / [0:...:1] verbatim
+      // reported a successful save and then silently dropped the
+      // cookie on the next open (wave42).
+      const host = cookie.domain.startsWith("[")
+        ? new URL("http://" + cookie.domain + "/").hostname
+        : cookie.domain.toLowerCase();
       if (cookie.domain.startsWith(".")) {
-        params.domain = cookie.domain;
+        params.domain = host;
       } else {
-        params.url = (cookie.secure ? "https://" : "http://") + cookie.domain + "/";
+        params.url = (cookie.secure ? "https://" : "http://") + host + "/";
       }
       return params;
     });
@@ -318,6 +326,11 @@ function validStoredCookie(cookie) {
       typeof cookie.value !== "string" || cookie.value.trim() !== cookie.value ||
       cookieControlPattern.test(cookie.value) ||
       Buffer.byteLength(cookie.name + cookie.value) > 4096) return false;
+  // A present-but-malformed opposite field (url:123 beside a valid
+  // domain) used to pass and reach setCookies verbatim, rejecting the
+  // whole batch (wave42).
+  if (cookie.url !== undefined && (typeof cookie.url !== "string" || !cookie.url)) return false;
+  if (cookie.domain !== undefined && (typeof cookie.domain !== "string" || !cookie.domain)) return false;
   const hasUrl = typeof cookie.url === "string" && cookie.url;
   const hasDomain = typeof cookie.domain === "string" && cookie.domain;
   if (Boolean(hasUrl) === Boolean(hasDomain)) return false;
@@ -358,7 +371,8 @@ function validStoredCookie(cookie) {
       (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires) || cookie.expires <= Date.now() / 1000)) return false;
   if (cookie.partitionKey !== undefined &&
       (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
-        cookie.secure !== true || !validPartitionSite(cookie.partitionKey.topLevelSite) ||
+        cookie.secure !== true || cookie.sameSite !== "None" ||
+        !validPartitionSite(cookie.partitionKey.topLevelSite) ||
         (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
           typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean"))) return false;
   return true;
@@ -462,7 +476,23 @@ export class AccountLoginCookies {
       decipher.setAAD(Buffer.from(account)); decipher.setAuthTag(envelope.subarray(12,28));
       const parsed = JSON.parse(Buffer.concat([decipher.update(envelope.subarray(28)),decipher.final()]).toString("utf8"));
       if (!Array.isArray(parsed)) throw new Error("cookie jar malformed");
-      const kept = parsed.filter(validStoredCookie);
+      // Whitelist-rebuild like serializeCookies: unknown stored fields
+      // (size/session/future or malformed extras, nested partitionKey
+      // extras) must not reach whole-batch setCookies verbatim (wave42).
+      const kept = parsed.filter(validStoredCookie).map((cookie) => {
+        const params = {};
+        for (const field of ["name", "value", "url", "domain", "path", "secure", "httpOnly",
+          "sameSite", "priority", "sameParty", "sourceScheme", "sourcePort", "expires"]) {
+          if (cookie[field] !== undefined) params[field] = cookie[field];
+        }
+        if (cookie.partitionKey !== undefined) {
+          params.partitionKey = { topLevelSite: cookie.partitionKey.topLevelSite };
+          if (cookie.partitionKey.hasCrossSiteAncestor !== undefined) {
+            params.partitionKey.hasCrossSiteAncestor = cookie.partitionKey.hasCrossSiteAncestor;
+          }
+        }
+        return params;
+      });
       if (kept.length !== parsed.length) {
         console.error(`Cookie jar: dropped ${parsed.length - kept.length} malformed/expired stored cookies`);
       }
