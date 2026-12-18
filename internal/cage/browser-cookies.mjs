@@ -12,7 +12,8 @@ const forHost = (cookie, hostname) => cookie.domain.startsWith(".")
   : hostname === cookie.domain;
 // The stored attributes of one cookie, used to restore what a write changed.
 const state = cookie => JSON.stringify([cookie.value, Boolean(cookie.secure), Boolean(cookie.httpOnly),
-  cookie.sameSite || "", Boolean(cookie.session), cookie.session ? 0 : cookie.expires, Boolean(cookie.sameParty)]);
+  cookie.sameSite || "", Boolean(cookie.session), cookie.session ? 0 : cookie.expires, Boolean(cookie.sameParty),
+  cookie.priority || ""]);
 const cookieParam = cookie => ({
   name: cookie.name, value: cookie.value, domain: cookie.domain, path: cookie.path,
   secure: Boolean(cookie.secure), httpOnly: Boolean(cookie.httpOnly),
@@ -131,6 +132,13 @@ export function serializeCookies(cookies) {
   // persisted, so a malformed one must not freeze the whole jar (wave32).
   const droppedPartitioned = cookies.filter((cookie) => cookie?.partitionKeyOpaque).length;
   cookies = cookies.filter((cookie) => !cookie?.partitionKeyOpaque);
+  // Already-expired persistent cookies are dead in the live context too:
+  // persisting them reported a successful save and load then dropped
+  // them silently (wave48). Drop here so save/load agree. Session
+  // cookies legitimately carry expires -1 and are kept.
+  const nowSeconds = Date.now() / 1000;
+  cookies = cookies.filter((cookie) => cookie?.session || typeof cookie?.expires !== "number" ||
+    !Number.isFinite(cookie.expires) || cookie.expires > nowSeconds);
   for (const cookie of cookies) {
     if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
         typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
@@ -157,7 +165,10 @@ export function serializeCookies(cookies) {
       ((/^__secure-/i.test(cookie.name) || /^__http-/i.test(cookie.name)) && cookie.secure !== true) ||
       (/^__host-/i.test(cookie.name) && (cookie.secure !== true || cookie.path !== "/" || cookie.domain.startsWith("."))) ||
       ((/^__http-/i.test(cookie.name) || /^__host-http-/i.test(cookie.name)) && cookie.httpOnly !== true) ||
-      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires))) ||
+      (cookie.expires !== undefined && (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires) ||
+        // Beyond 9999-12-31 Chromium cannot rebuild the expiry; a huge
+        // value poisoned the jar and rejected the whole restore batch.
+        (!cookie.session && cookie.expires > 253402300799))) ||
       ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
         (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
       ) ||
@@ -309,17 +320,50 @@ export async function browserCookies(cdp, session, tab, input) {
     // Chromium caps the expiry, so only the session flag is compared for it.
     const accepted = Boolean(saved) && saved.value === param.value && Boolean(saved.secure) === param.secure &&
       Boolean(saved.httpOnly) === param.httpOnly && (saved.sameSite || "") === (param.sameSite || "") &&
-      Boolean(saved.session) === !param.expires;
-    // Undo what the write changed besides the accepted target: a rejected
-    // target, or a cookie Chromium moved to another host such as a public
-    // suffix. Only the written name and path are considered, so cookies the
-    // page itself sets meanwhile are left alone.
+      Boolean(saved.session) === !param.expires && Boolean(saved.sameParty) === Boolean(param.sameParty) &&
+      // Priority only compared when preserved from the original: a new
+      // cookie gets Chromium's default, which is not a dropped attribute.
+      (!param.priority || (saved.priority || "") === param.priority);
+    // Undo only what this write provably changed: the target itself, or
+    // a public-suffix move (param .example.test stored host-only on
+    // example.test with the written value). Same-name cookies elsewhere
+    // may be the page's own concurrent rotation; deleting/restoring
+    // those logged the user out (wave48). Undo is verified by readback
+    // like delete/clear: a void-malformed or no-op undo must not be
+    // reported as a clean rejection/success.
     const previous = new Map(before.map(cookie => [key(cookie), cookie]));
+    const undoChecks = [];
+    let undoError = null;
     for (const cookie of after.filter(cookie => cookie.name === param.name && cookie.path === param.path)) {
       const id = key(cookie), earlier = previous.get(id);
       if (accepted && id === target) continue;
-      if (!earlier) await remove(cookie);
-      else if (state(earlier) !== state(cookie)) await cdp("Storage.setCookies", { cookies: [cookieParam(earlier)], ...context });
+      const moved = param.domain.startsWith(".") && cookie.domain === param.domain.slice(1) &&
+        cookie.value === param.value;
+      if (id !== target && !moved) continue;
+      try {
+        if (!earlier) { await remove(cookie); undoChecks.push({ id, gone: true }); }
+        else if (state(earlier) !== state(cookie)) {
+          requireVoid(await cdp("Storage.setCookies", { cookies: [cookieParam(earlier)], ...context }),
+            "Storage.setCookies");
+          undoChecks.push({ id, state: state(earlier) });
+        }
+      } catch (error) { undoError = undoError || error; }
+    }
+    if (undoChecks.length && !undoError) {
+      try {
+        const verify = new Map((await all()).map(cookie => [key(cookie), cookie]));
+        for (const check of undoChecks) {
+          const current = verify.get(check.id);
+          if (check.gone ? current : (!current || state(current) !== check.state)) {
+            undoError = new Error("undo readback mismatch");
+            break;
+          }
+        }
+      } catch (error) { undoError = error; }
+    }
+    if (undoError) {
+      throw new Error("Cookie 写入的撤销恢复未完成，部分变更可能已留下；请刷新列表后核对。",
+        { cause: undoError });
     }
     if (!accepted) throw new Error("浏览器未接受此 Cookie；公共后缀域名（如 co.uk）及不符合 Secure、SameSite 规则的设置会被拒绝");
     if (original && key(original) !== target) {
@@ -409,7 +453,8 @@ function validStoredCookie(cookie) {
       (cookie.secure !== true || cookie.path !== "/" || (hasDomain && cookie.domain.startsWith(".")))) return false;
   if ((/^__http-/i.test(cookie.name) || /^__host-http-/i.test(cookie.name)) && cookie.httpOnly !== true) return false;
   if (cookie.expires !== undefined &&
-      (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires) || cookie.expires <= Date.now() / 1000)) return false;
+      (typeof cookie.expires !== "number" || !Number.isFinite(cookie.expires) ||
+        cookie.expires <= Date.now() / 1000 || cookie.expires > 253402300799)) return false;
   if (cookie.partitionKey !== undefined &&
       (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
         cookie.secure !== true || cookie.sameSite !== "None" ||
@@ -426,7 +471,7 @@ export class AccountLoginCookies {
   constructor(directory) { this.directory = directory; }
 
   async file(account) {
-    if (!/^[a-f0-9]{24}$/.test(account)) throw new Error("授权账号无效");
+    if (typeof account !== "string" || !/^[a-f0-9]{24}$/.test(account)) throw new Error("授权账号无效");
     await mkdir(this.directory, {recursive: true, mode: 0o700});
     // Pre-existing loose modes (backup restore) are tightened every use:
     // the key and encrypted jars must not stay world-readable (wave32).

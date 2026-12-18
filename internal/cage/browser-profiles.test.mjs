@@ -3283,3 +3283,94 @@ test("wave47: group/other-writable download ancestor denies isolation, sticky an
     await browser.close(PROFILE_A);
   } finally { chmodSync(join(dir, "loose"), 0o700); rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave48: non-string profile id rejected, close does not fake success", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave48-id-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    await assert.rejects(browser.close([PROFILE_A]), /档案无效/);
+    assert.equal(browser.profiles.has(PROFILE_A), true, "array id closed the real profile");
+    await assert.rejects(browser.rotate([PROFILE_A]), /档案无效/);
+    await assert.rejects(browser.remove(new String(PROFILE_A)), /档案无效/);
+    await browser.close(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave48: invalid language with valid locale does not claim host fallback or mask timezone failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave48-region-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    faults.timezoneOverride = true;
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open(
+      { id: PROFILE_A, startup_urls: [], browser_language: "zh_CN", locale: "ja_JP.UTF-8", timezone: "Asia/Tokyo" },
+      async (t) => `sid-${t.targetId}`);
+    assert.match(opened.session_override_error, /时区/, "timezone failure masked by language warning");
+    assert.doesNotMatch(opened.session_override_error, /回退宿主机语言/,
+      "valid locale applied but warning claims host-language fallback");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave48: residual startup close save failure is reported, not swallowed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave48-residual-"));
+  try {
+    const { cdp, liveTargets, contextCookies } = createMockCDP();
+    let denyCount = 0; let browser;
+    const wrapped = async (m, p, s) => {
+      const result = await cdp(m, p, s);
+      if (m === "Browser.setDownloadBehavior" && p.behavior === "deny" && ++denyCount === 3) {
+        const [tabId] = [...liveTargets.keys()];
+        liveTargets.delete(tabId);
+        void browser.targetClosed(tabId);
+      }
+      return result;
+    };
+    const store = {
+      directory: join(dir, "b"),
+      load: async () => [],
+      save: async () => { throw new Error("disk full (simulated)"); },
+    };
+    browser = new ProfileBrowser(wrapped, store, { navigateWait: 5 });
+    const activate = async (t) => {
+      contextCookies.set(t.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
+      return `sid-${t.targetId}`;
+    };
+    await assert.rejects(
+      browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/", "https://example.org/"] }, activate),
+      /Cookie 保存失败/, "save failure during residual close swallowed");
+    assert.equal(browser.profiles.has(PROFILE_A), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave48: force orphan retry is not swallowed by an in-flight non-force flight", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave48-orphan-"));
+  try {
+    const { cdp } = createMockCDP();
+    const disposed = [];
+    let releaseB;
+    const gateB = new Promise((r) => { releaseB = r; });
+    const wrapped = async (m, p, s, t) => {
+      if (m === "Target.disposeBrowserContext") {
+        disposed.push(p.browserContextId);
+        if (p.browserContextId === "ctx-b") await gateB;
+        return {};
+      }
+      return cdp(m, p, s, t);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    browser.addOrphanContext("ctx-a");
+    browser.orphanAttemptedAt.set("ctx-a", Date.now()); // in cooldown
+    browser.addOrphanContext("ctx-b");
+    const flight = browser.retryOrphanContexts(); // non-force: ctx-b only, gated
+    const forced = browser.retryOrphanContexts({ force: true });
+    releaseB();
+    await flight;
+    await forced;
+    assert.ok(disposed.includes("ctx-a"), "force retry never attempted cooled-down orphan");
+    assert.equal(browser.orphanContexts.size, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

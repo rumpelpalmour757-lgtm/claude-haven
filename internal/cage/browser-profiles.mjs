@@ -281,11 +281,14 @@ export class ProfileBrowser {
   }
 
   sessionOverrideError(entry, liveTabIds) {
-    if (entry.regionInputError) return entry.regionInputError;
+    // Combine instead of prioritising: the input warning used to mask
+    // a tab's timezone/viewport failure until the language was fixed.
+    const errors = [];
+    if (entry.regionInputError) errors.push(entry.regionInputError);
     for (const [targetId, error] of entry.overrideErrors || []) {
-      if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) return error;
+      if (entry.targets.has(targetId) && (!liveTabIds || liveTabIds.has(targetId))) { errors.push(error); break; }
     }
-    return "";
+    return errors.join("；");
   }
 
   navigationError(entry, liveTabIds) {
@@ -575,7 +578,7 @@ export class ProfileBrowser {
 
   async open(spec, activateTab, { stale } = {}) {
     const id = typeof spec?.id === "string" ? spec.id : "";
-    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     // Shutdown is terminal: a request queued elsewhere (e.g. an HTTP
     // mutation pending when SIGTERM arrived) must not resurrect a profile
     // after shutdown has snapshotted what to close and persist. Work
@@ -588,7 +591,7 @@ export class ProfileBrowser {
     if (this.orphanContexts.size) await this.retryOrphanContexts();
     let rebuildSaveError = ""; let rebuildSaveErrorCode = "";
     const id = typeof spec?.id === "string" ? spec.id : "";
-    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     if (spec?.route !== undefined && spec.route !== null && spec.route !== "" && typeof spec.route !== "string") {
       throw new Error("账号出口无效");
     }
@@ -614,10 +617,17 @@ export class ProfileBrowser {
     const locale = validLocale(spec?.locale);
     // Non-empty but invalid language/locale used to silently fall back
     // to the host language while list reported the config as applied.
+    // Only claim host fallback when neither source produced a usable
+    // language: an invalid browser_language beside a valid locale
+    // still applies the locale, and the old warning contradicted the
+    // reported locale (wave48).
+    const localeInvalid = typeof spec?.locale === "string" && spec.locale.trim() && !locale;
     const regionInputError =
-      (rawLanguage && !language) || (typeof spec?.locale === "string" && spec.locale.trim() && !locale)
-        ? "区域设置未生效（语言）：配置的语言/区域格式无效，已回退宿主机语言"
-        : "";
+      rawLanguage && !language && !locale ? "区域设置未生效（语言）：配置的语言格式无效，已回退宿主机语言"
+      : localeInvalid && !language ? "区域设置未生效（语言）：配置的区域格式无效，已回退宿主机语言"
+      : rawLanguage && !language ? "区域设置部分未生效（语言）：配置的语言格式无效，已使用区域语言"
+      : localeInvalid ? "区域设置部分未生效（语言）：配置的区域格式无效，已使用配置语言"
+      : "";
     const viewport = validViewport(spec?.viewport);
     const webrtcPolicy =
       spec?.webrtc_policy === "disabled" || spec?.webrtc_policy === "disable_non_proxied_udp"
@@ -1160,8 +1170,17 @@ export class ProfileBrowser {
         const entry = this.profiles.get(id);
         const residual = entry ? [...entry.targets].filter((t) => !this.destroyedIds.has(t)) : [];
         if (entry && residual.length && residual.every((t) => freshCreated.has(t))) {
-          const cleaned = await this.closeLocked(id, { persistCookies: true }).then(() => true, () => false);
-          if (!cleaned && this.profiles.has(id)) {
+          const closeError = await this.closeLocked(id, { persistCookies: true }).then(() => null, (e) => e);
+          if (closeError && !this.profiles.has(id)) {
+            // Closed but the cookie save failed: reporting only
+            // "window closed" swallowed the lost login state (wave48,
+            // same rule as denyCloseError).
+            const failure = new Error("浏览器档案窗口已关闭，但 Cookie 保存失败，登录状态可能未保留，请重试");
+            failure.code = "window_closed_during_open";
+            if (closeError?.code) failure.cause = closeError;
+            throw failure;
+          }
+          if (closeError && this.profiles.has(id)) {
             const retained = this.profiles.get(id);
             retained.downloadsIsolated = false; retained.downloadsDenied = false;
             if (retained.downloadsReason !== "deny_failed") retained.downloadsReason = "verify_stale";
@@ -1296,6 +1315,7 @@ export class ProfileBrowser {
   // is reported, else a crash before tab close resurrects deleted
   // cookies on reopen (wave35).
   async persistCookiesLocked(id) {
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
     if (!entry) throw new Error("浏览器档案无效");
     entry.lastPersistAt = Date.now();
@@ -1442,14 +1462,14 @@ export class ProfileBrowser {
   }
 
   async close(id, options = {}) {
-    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     // Cleanup must not be dropped by the queue cap (internal force
     // notices can fill it): same rule as targetClosed/shutdown.
     return this.enqueue(id, () => this.closeLocked(id, options), { force: true });
   }
 
   async closeLocked(id, { persistCookies = true } = {}) {
-    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
     if (!entry) {
       // Already closed but its cookie save failed: repeat close
@@ -1612,7 +1632,7 @@ export class ProfileBrowser {
   }
 
   async wipeCookieFile(id) {
-    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     const file = join(this.cookies.directory, id);
     await removeAndVerify(file, { force: true });
     // Crash-residual save temp files (<id>.<uuid>) and quarantined
@@ -1632,7 +1652,7 @@ export class ProfileBrowser {
   }
 
   async rotate(id, { stale } = {}) {
-    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法轮换档案");
     return this.enqueue(id, async () => {
       await this.closeLocked(id, { persistCookies: false });
@@ -1649,7 +1669,7 @@ export class ProfileBrowser {
   }
 
   async remove(id, { stale } = {}) {
-    if (!idPattern.test(id)) throw new Error("浏览器档案无效");
+    if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     if (this.shuttingDown) throw new Error("浏览器正在退出，无法删除档案");
     return this.enqueue(id, async () => {
       if (this.downloadBaseInvalid) throw new Error("下载目录配置无效，已拒绝删除");
@@ -1724,7 +1744,15 @@ export class ProfileBrowser {
     // Coalesce concurrent retries (parallel opens of other profiles each
     // retry at openLocked): without an in-flight gate N opens fan out N
     // disposes per orphan and each open waits on the duplicate timeout.
-    if (this.orphanRetryPromise) return this.orphanRetryPromise;
+    // A force (shutdown) retry must not be swallowed by an in-flight
+    // non-force flight whose snapshot/cooldown excludes orphans the
+    // force call exists to attempt (wave48): wait it out, then run.
+    while (this.orphanRetryPromise) {
+      const flight = this.orphanRetryPromise;
+      if (!force) return flight;
+      await flight.catch(() => {});
+      if (this.orphanRetryPromise === flight) this.orphanRetryPromise = null;
+    }
     const timeout = Math.min(this.commandTimeout || 12000, 2000);
     // Snapshot + per-ctx cooldown (wave46): the old flight kept
     // absorbing late orphans (unbounded rounds) and left no failure

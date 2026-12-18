@@ -549,3 +549,108 @@ test('wave47: overlong cookie domain label/total rejected on save', async () => 
     assert.throws(() => serializeCookies([{ name: 'n', value: '1', domain, path: '/' }]), /malformed/);
   }
 });
+
+test('wave48: set undo is verified and page-concurrent cookies are left alone', async () => {
+  // (a) Restore write returning void-malformed must not report success.
+  {
+    let jar = [cookie('sub.example.test', { name: 'added', value: 'old' })];
+    let writes = 0;
+    const cdp = async (method, params) => {
+      if (method === 'Storage.getCookies') return { cookies: jar.map(c => ({ ...c })) };
+      if (method === 'Storage.setCookies') {
+        writes++;
+        if (writes === 1) { jar = [{ ...jar[0], value: 'moved-by-chromium' }]; return {}; }
+        return undefined; // restore never lands
+      }
+      throw new Error(method);
+    };
+    const list = await browserCookies(cdp, async () => 'sid', tab, { mode: 'list', scope: 'all' });
+    await assert.rejects(browserCookies(cdp, async () => 'sid', tab,
+      { mode: 'set', scope: 'site', cookieKey: list.cookies[0].key, cookie: fresh({ value: 'new' }) }),
+      /撤销|恢复|部分/);
+  }
+  // (b) Undo delete that no-ops (suffix-moved cookie survives) must say so.
+  {
+    let jar = [];
+    const cdp = async (method, params) => {
+      if (method === 'Storage.getCookies') return { cookies: jar.map(c => ({ ...c })) };
+      if (method === 'Storage.setCookies') {
+        jar = params.cookies.map(p => ({ ...p, domain: p.domain.slice(1), session: true, expires: -1 }));
+        return {};
+      }
+      if (method === 'Network.deleteCookies') return {}; // no-op
+      throw new Error(method);
+    };
+    await assert.rejects(browserCookies(cdp, async () => 'sid', tab,
+      { mode: 'set', scope: 'site', cookie: fresh({ domain: '.example.test' }) }),
+      /撤销|恢复|部分/);
+  }
+  // (c) A same-name parent cookie the page sets during the write is not ours to delete.
+  {
+    let jar = [];
+    const cdp = async (method, params) => {
+      if (method === 'Storage.getCookies') return { cookies: jar.map(c => ({ ...c })) };
+      if (method === 'Storage.setCookies') {
+        jar = params.cookies.map(p => ({ ...p, session: true, expires: -1 }))
+          .concat([cookie('.example.test', { name: 'added', value: 'page-rotated' })]);
+        return {};
+      }
+      if (method === 'Network.deleteCookies') {
+        jar = jar.filter(c => !(c.name === params.name && c.domain === params.domain && c.path === params.path));
+        return {};
+      }
+      throw new Error(method);
+    };
+    await browserCookies(cdp, async () => 'sid', tab, { mode: 'set', scope: 'site', cookie: fresh() });
+    assert.ok(jar.some(c => c.domain === '.example.test' && c.value === 'page-rotated'),
+      'page-concurrent cookie deleted by undo');
+  }
+  // (d) sameParty/priority dropped by Chromium is not an accepted edit.
+  {
+    const f = writableStorage([cookie('sub.example.test', { name: 'added', sameParty: true, priority: 'High', secure: true })]);
+    const keyOf = (await f.run({ mode: 'list' })).cookies[0].key;
+    // writableStorage stores param verbatim; strip sameParty via a wrapper instead:
+    let wrote = false;
+    const cdp = async (method, params, session) => {
+      const result = await f.cdp(method, params, session);
+      if (method === 'Storage.setCookies') wrote = true;
+      if (method === 'Storage.getCookies' && wrote) {
+        return { cookies: result.cookies.map(c => ({ ...c, sameParty: undefined })) };
+      }
+      return result;
+    };
+    await assert.rejects(browserCookies(cdp, async () => 'sid', tab,
+      { mode: 'set', scope: 'site', cookieKey: keyOf, cookie: fresh({ value: 'changed' }) }),
+      /未接受|撤销|恢复|部分/);
+  }
+});
+
+test('wave48: expires range enforced on save, expired dropped, session -1 kept', async () => {
+  const { serializeCookies, AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const base = { name: 'n', value: '1', domain: 'example.test', path: '/' };
+  assert.throws(() => serializeCookies([{ ...base, session: false, expires: 1e308 }]), /malformed/);
+  assert.deepEqual(serializeCookies([{ ...base, session: false, expires: 1000 }]).cookies, [],
+    'already-expired cookie persisted only to be dropped on load');
+  const session = serializeCookies([{ ...base, session: true, expires: -1 }]).cookies;
+  assert.equal(session.length, 1);
+  assert.equal(session[0].expires, undefined);
+  const dir = await mkdtemp(join(tmpdir(), 'wave48-expires-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'e'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    { name: 'huge', value: '1', url: 'https://example.test/', path: '/', expires: 1e308 },
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good'],
+    'huge-expires stored cookie reaches whole-batch setCookies');
+});
+
+test('wave48: non-string account id rejected, not coerced', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const jar = new AccountLoginCookies('/tmp/wave48-never-created');
+  await assert.rejects(jar.file(['a'.repeat(24)]), /无效/);
+  await assert.rejects(jar.file(new String('a'.repeat(24))), /无效/);
+});
