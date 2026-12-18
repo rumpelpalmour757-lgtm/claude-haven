@@ -2,6 +2,12 @@ name: Haven VM first boot and download checks
 on:
   push:
     branches: [codex/windows-vm-readiness]
+    paths:
+      - 'scripts/vm-check/debian-boot.sh'
+      - 'scripts/vm-check/desktop-source.sh'
+      - 'scripts/vm-check/Haven-Windows-Check.cmd'
+      - 'internal/cage/claude-desktop-install.sh'
+      - 'third_party/lima/templates/_images/debian-13.yaml'
   workflow_dispatch:
 permissions:
   contents: read

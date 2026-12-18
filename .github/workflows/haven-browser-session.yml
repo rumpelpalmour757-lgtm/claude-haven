@@ -1,0 +1,23 @@
+name: Haven VM isolated browser session
+on:
+  push:
+    branches: [codex/windows-vm-readiness]
+    paths: ['scripts/vm-check/browser-session.mjs', '.github/workflows/haven-browser-session.yml', 'internal/cage/browser-login.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  login:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check anonymous browser contexts and delayed login without contacting a service
+        run: |
+          google-chrome --version
+          node --test scripts/vm-check/browser-session.mjs
