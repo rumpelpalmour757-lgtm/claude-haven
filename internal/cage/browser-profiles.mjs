@@ -116,10 +116,17 @@ async function removeAndVerify(path, options) {
 export class ProfileBrowser {
   constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000, shutdownTimeoutMs = 45000 } = {}) {
     this.ownership = ownership || new OwnershipRegistry();
-    this.persistThrottleMs = persistThrottleMs;
+    // Timer config is validated like spec fields (wave54): >2^31-1
+    // overflowed setTimeout to 1ms and shutdown reported orphan
+    // failure without waiting; NaN/negative command/navigate timeouts
+    // expired every CDP call instantly.
+    const timerMs = (value, fallback, max) =>
+      Number.isFinite(value) && value >= 0 && value <= max ? value : fallback;
+    this.persistThrottleMs = timerMs(persistThrottleMs, 1000, 60000);
     // Host SIGTERM deadline is 60s (browser-agent); summary must return
     // inside it even if a queued op hangs with no CDP timeout (wave43).
-    this.shutdownTimeoutMs = Number.isFinite(shutdownTimeoutMs) && shutdownTimeoutMs > 0 ? shutdownTimeoutMs : 45000;
+    this.shutdownTimeoutMs = Number.isFinite(shutdownTimeoutMs) && shutdownTimeoutMs > 0
+      ? Math.min(shutdownTimeoutMs, 55000) : 45000;
     this.cdp = cdp;
     this.cookies = cookies;
     // Normalize once: trailing "/"/"/." made lstat/open follow a
@@ -134,9 +141,9 @@ export class ProfileBrowser {
     // "not configured": remove() would skip download deletion and
     // report success leaving data behind (wave44).
     this.downloadBaseInvalid = Boolean(downloadBase) && !this.downloadBase;
-    this.commandTimeout = commandTimeout;
-    this.navigateTimeout = navigateTimeout;
-    this.navigateWait = navigateWait;
+    this.commandTimeout = timerMs(commandTimeout, 12000, 120000) || 12000;
+    this.navigateTimeout = timerMs(navigateTimeout, 25000, 300000) || 25000;
+    this.navigateWait = timerMs(navigateWait, 2500, 60000);
     this.profiles = new Map();
     this.contexts = new Map();
     this.targets = new Map();
@@ -469,6 +476,10 @@ export class ProfileBrowser {
   // newer success (and vice versa, clear a real failure). A queued replay
   // reads the entry's settings when it runs, so it applies the latest.
   async applySession(targetId, sessionId) {
+    // No region replay after shutdown began (wave54): applySession had
+    // no gate and shutdown never drained applyChains, so Emulation CDP
+    // landed after the summary claimed final state, racing exit.
+    if (this.shuttingDown) return;
     // Coalesce to 1 running + 1 queued-latest sharing one promise: a
     // queued replay reads the latest settings when it runs, so overflow
     // callers await the same round instead of piling up waiter closures
@@ -479,11 +490,13 @@ export class ProfileBrowser {
     if (chain.running && chain.queued) {
       chain.queued.sessionId = sessionId;
       chain.queued.generation = generation;
+      chain.promise = chain.queued.promise;
       return chain.queued.promise;
     }
     let resolveRound, rejectRound;
     const promise = new Promise((resolve, reject) => { resolveRound = resolve; rejectRound = reject; });
     const round = { sessionId, generation, promise, resolve: resolveRound, reject: rejectRound };
+    chain.promise = promise;
     if (chain.running) { chain.queued = round; return promise; }
     chain.running = true;
     chain.queued = round;
@@ -769,7 +782,9 @@ export class ProfileBrowser {
         existing.webrtcPolicy = webrtcPolicy;
         if (previousRegion !== nextRegion) existing.regionGeneration = (existing.regionGeneration || 0) + 1;
         settingsRewritten = true;
-        let firstTab = [...existing.targets].at(-1);
+        // Destroyed-but-not-yet-pruned last tab must not be the fallback
+        // activation target when the live check itself fails (wave54).
+        let firstTab = [...existing.targets].filter((t) => !this.destroyedIds.has(t)).at(-1);
         // The last tracked tab may have died without its destroy notice
         // reaching us while other tabs in the context are still alive.
         // Verify against live targets first: prune dead tracking records
@@ -995,7 +1010,8 @@ export class ProfileBrowser {
           { const closed = new Error("浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试"); closed.code = "downloads_deny_failed"; throw closed; }
         }
         if (error?.code === "browser_stale") {
-          existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "verify_stale";
+          existing.downloadsIsolated = false;
+          if (!existing.downloadsDenied) existing.downloadsReason = "verify_stale";
           // Settings were already rewritten above; if the region
           // changed but replay was cut short, surface the gap instead
           // of list() reporting the new region as applied (wave31).
@@ -1033,7 +1049,8 @@ export class ProfileBrowser {
           console.error(`Profile reuse verification failed: ${formatCDPDiagnostic(verifyError)}`);
         }
         if (!confirmedGone) {
-          existing.downloadsIsolated = false; existing.downloadsDenied = false; existing.downloadsReason = "verify_stale";
+          existing.downloadsIsolated = false;
+          if (!existing.downloadsDenied) existing.downloadsReason = "verify_stale";
           const unreplayed = [...existing.targets].filter((targetId) => !regionReplayed.has(targetId));
           if (previousRegion !== nextRegion && unreplayed.length) {
             existing.regionGeneration = (existing.regionGeneration || 0) + 1;
@@ -1052,11 +1069,17 @@ export class ProfileBrowser {
           // user just shut (wave53). Persist first; the queued
           // targetClosed may no-op once mappings are pruned, so clean
           // up here rather than leaving a zombie entry.
+          let earlySaveFailed = false;
           await this.persistCookies(existing).catch(() => {
+            earlySaveFailed = true;
             this.schedulePersistRetry(existing, existing.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
           });
           await this.closeLocked(id, { persistCookies: false });
-          const closed = new Error("浏览器档案窗口已关闭，请重试");
+          // Persist failure here was swallowed (wave54): closeLocked
+          // clears the just-armed retry on confirmed close, so the
+          // reply must carry the save loss like wave48's branch.
+          const closed = new Error("浏览器档案窗口已关闭，请重试" +
+            (earlySaveFailed ? "；且 Cookie 保存失败，登录状态可能未保留" : ""));
           closed.code = "window_closed_during_open";
           throw closed;
         }
@@ -1289,8 +1312,8 @@ export class ProfileBrowser {
           }
           if (closeError && this.profiles.has(id)) {
             const retained = this.profiles.get(id);
-            retained.downloadsIsolated = false; retained.downloadsDenied = false;
-            if (retained.downloadsReason !== "deny_failed") retained.downloadsReason = "verify_stale";
+            retained.downloadsIsolated = false;
+            if (!retained.downloadsDenied && retained.downloadsReason !== "deny_failed") retained.downloadsReason = "verify_stale";
             const failure = new Error("浏览器档案窗口已关闭，但残留窗口清理失败，已保留档案，请重试");
             failure.code = "window_closed_during_open";
             throw failure;
@@ -1313,8 +1336,8 @@ export class ProfileBrowser {
         // flag is stale by rollback time (leaf may have been swapped
         // during activate/navigate); do not claim it (wave44).
         const retainedEntry = this.profiles.get(id);
-        retainedEntry.downloadsIsolated = false; retainedEntry.downloadsDenied = false;
-        if (retainedEntry.downloadsReason !== "deny_failed") retainedEntry.downloadsReason = "verify_stale";
+        retainedEntry.downloadsIsolated = false;
+        if (!retainedEntry.downloadsDenied && retainedEntry.downloadsReason !== "deny_failed") retainedEntry.downloadsReason = "verify_stale";
         const cleaned = await this.closeLocked(id, { persistCookies: false }).then(() => true, () => false);
         if (!cleaned) {
           const retained = new Error("浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试");
@@ -1629,6 +1652,23 @@ export class ProfileBrowser {
     // the next manual action (wave31). Cancellation happens after
     // closure is confirmed below; a retry queued meanwhile is dropped
     // by its entry-identity guard once the entry is gone.
+    // Deny downloads FIRST (wave54): pre-check + persist retries +
+    // dispose can span minutes, and a page download in that window
+    // escaped isolation (swapped leaf / deny_failed state) or landed
+    // while remove() deleted the directory under it. Deny failure
+    // does not block close, but the retained entry must report it.
+    try {
+      requireVoid(await this.cdp(
+        "Browser.setDownloadBehavior",
+        { behavior: "deny", browserContextId: entry.browserContextId, eventsEnabled: true },
+        undefined, this.commandTimeout,
+      ), "Browser.setDownloadBehavior");
+      entry.downloadsIsolated = false; entry.downloadsDenied = true;
+      if (!entry.downloadsReason) entry.downloadsReason = "closing";
+    } catch (denyError) {
+      console.error(`Profile close download deny failed: ${formatCDPDiagnostic(denyError)}`);
+      entry.downloadsIsolated = false; entry.downloadsDenied = false; entry.downloadsReason = "deny_failed";
+    }
     let saveError = null;
     const persistForClose = async () => {
       if (!persistCookies) return;
@@ -2031,6 +2071,14 @@ export class ProfileBrowser {
       }
       if (this.queues.size) {
         await waitBounded(Promise.allSettled([...this.queues.values()]));
+        if (timedOut) break;
+        continue;
+      }
+      if (this.applyChains.size) {
+        // In-flight region replay (wave54): summary must not go final
+        // while Emulation CDP is still landing.
+        await waitBounded(Promise.allSettled(
+          [...this.applyChains.values()].map((chain) => chain.promise).filter(Boolean)));
         if (timedOut) break;
         continue;
       }

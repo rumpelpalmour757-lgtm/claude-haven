@@ -733,3 +733,44 @@ test('wave52: set edit verifies old cookie actually deleted, no-op delete not su
     { mode: 'set', scope: 'site', cookieKey: list.cookies[0].key, cookie: fresh({ path: '/new' }) }),
     /未能删除原来的 Cookie/);
 });
+
+test('wave54: serialize/load dedupe identity and cap path length', async () => {
+  const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const base = { name: 's', domain: '.example.test', path: '/', secure: true, httpOnly: true, session: true, expires: -1 };
+  const { cookies } = serializeCookies([{ ...base, value: 'old' }, { ...base, value: 'new' }]);
+  assert.equal(cookies.length, 1, 'duplicate identity kept on save');
+  assert.equal(cookies[0].value, 'new');
+  assert.throws(() => serializeCookies([{ ...base, value: 'v', path: '/' + 'a'.repeat(2000) }]), /malformed/);
+  const dir = await mkdtemp(join(tmpdir(), 'wave54-dedupe-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'f'.repeat(24);
+  await jar.save(account, [
+    { name: 's', value: 'old', domain: '.example.test', path: '/' },
+    { name: 's', value: 'new', domain: '.EXAMPLE.test', path: '/' },
+    { name: 'long', value: 'v', domain: '.example.test', path: '/' + 'a'.repeat(2000) },
+  ]);
+  const loaded = await jar.load(account);
+  assert.deepEqual(loaded.map(c => [c.name, c.value]), [['s', 'new']]);
+});
+
+test('wave54: key temp residue cleaned and corrupt jar blocks key minting', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, writeFile, rename, unlink, access } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave54-key-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'a'.repeat(24);
+  await jar.save(account, [{ name: 's', value: 'v', domain: '.example.test', path: '/' }]);
+  const temp = join(dir, '.key.' + '12345678-1234-1234-1234-123456789abc');
+  await writeFile(temp, Buffer.alloc(32, 7), { mode: 0o600 });
+  await jar.load(account);
+  await assert.rejects(access(temp), (e) => e.code === 'ENOENT', 'plaintext key temp left behind');
+  await rename(join(dir, account), join(dir, account + '.corrupt-123'));
+  await unlink(join(dir, '.key'));
+  await assert.rejects(jar.load(account), (e) => e.code === 'cookie_key_missing',
+    'new key minted over corrupt-only jar');
+});

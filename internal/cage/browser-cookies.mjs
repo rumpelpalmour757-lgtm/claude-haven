@@ -153,7 +153,7 @@ export function serializeCookies(cookies) {
     const bad =
       cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
       cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
-      (cookie.path !== undefined && (typeof cookie.path !== "string" || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
+      (cookie.path !== undefined && (typeof cookie.path !== "string" || cookie.path.length > 1024 || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
       (cookie.sameSite === "None" && cookie.secure !== true) ||
       // SameParty requires Secure and SameSite != Strict in Chromium;
       // oversize name+value is likewise rejected whole-batch (wave35).
@@ -220,7 +220,15 @@ export function serializeCookies(cookies) {
       }
       return params;
     });
-  return { cookies: serialized, droppedPartitioned };
+  // Duplicate identity (wave54): Chromium keeps one cookie per
+  // name/host/path/partition; keeping both made whole-batch restore
+  // order-dependent and cookieCount lie. Last wins, like the browser.
+  const byIdentity = new Map();
+  for (const params of serialized) {
+    const host = params.domain || new URL(params.url).hostname;
+    byIdentity.set(`${params.name}\n${host.toLowerCase()}\n${params.path || "/"}\n${params.partitionKey?.topLevelSite || ""}`, params);
+  }
+  return { cookies: [...byIdentity.values()], droppedPartitioned };
 }
 
 // Void CDP methods resolve {}; undefined/{success:false} is not proof
@@ -437,7 +445,7 @@ function validStoredCookie(cookie) {
       if (!validCookieDomain(parsed.hostname) || parsed.hostname.startsWith(".")) return false;
     } catch { return false; }
   }
-  if (cookie.path !== undefined && (typeof cookie.path !== "string" ||
+  if (cookie.path !== undefined && (typeof cookie.path !== "string" || cookie.path.length > 1024 ||
       (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) return false;
   if (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) return false;
   if (cookie.sameSite === "None" && cookie.secure !== true) return false;
@@ -506,6 +514,15 @@ export class AccountLoginCookies {
     try {
       const existing = check(await readFile(filename));
       await chmod(filename, 0o600).catch(() => {});
+      // Crash-residual plaintext key temps were only cleared on the
+      // missing-key branch (wave54): with .key present they stayed
+      // forever as extra key copies. key() is serialized in-process;
+      // a cross-process creator's temp loss is retried by its link
+      // loop (wave34).
+      const names = await readdir(this.directory).catch(() => []);
+      for (const name of names) {
+        if (/^\.key\.[a-f0-9-]{36}$/.test(name)) await unlink(join(this.directory, name)).catch(() => {});
+      }
       return existing;
     } catch (error) { if (error.code !== "ENOENT") throw error; }
     // A missing key with jars on disk is a key problem, not a fresh
@@ -519,7 +536,9 @@ export class AccountLoginCookies {
       if (error.code === "ENOENT") return [];
       throw error;
     });
-    if (names.some((name) => /^[a-f0-9]{24}(\.[a-f0-9-]{36})?$/.test(name))) {
+    // Quarantined jars count too (wave54): corrupt-only + missing key
+    // minted a fresh key and made the quarantined jar unrecoverable.
+    if (names.some((name) => /^[a-f0-9]{24}(\.[a-f0-9-]{36}|\.corrupt-\d+)?$/.test(name))) {
       const error = new Error("Cookie jar key is missing; refusing to touch saved jars");
       error.code = "cookie_key_missing";
       throw error;
@@ -601,10 +620,19 @@ export class AccountLoginCookies {
         }
         return params;
       });
-      if (kept.length !== parsed.length) {
-        console.error(`Cookie jar: dropped ${parsed.length - kept.length} malformed/expired stored cookies`);
+      // Duplicate identity in a stored jar (wave54): EXAMPLE.test and
+      // example.test normalize to one cookie in Chromium; restore
+      // must not send both and let batch order decide the value.
+      const byIdentity = new Map();
+      for (const params of kept) {
+        const host = params.domain || new URL(params.url).hostname;
+        byIdentity.set(`${params.name}\n${host.toLowerCase()}\n${params.path || "/"}\n${params.partitionKey?.topLevelSite || ""}`, params);
       }
-      return kept;
+      const deduped = [...byIdentity.values()];
+      if (deduped.length !== parsed.length) {
+        console.error(`Cookie jar: dropped ${parsed.length - deduped.length} malformed/expired stored cookies`);
+      }
+      return deduped;
     } catch (error) {
       // A damaged key is not a damaged jar: never quarantine every jar
       // for a key problem (wave32).
@@ -612,7 +640,15 @@ export class AccountLoginCookies {
       // A crash-torn jar must not brick the profile forever: quarantine
       // the bad file and open with an empty jar.
       console.error(`Cookie jar corrupt, quarantining: ${error?.message || error}`);
-      await rename(file, file + ".corrupt-" + Date.now()).catch(() => {});
+      // Rename failure was swallowed (wave54): bad jar stayed in place
+      // and every open silently returned an empty jar. Surface it;
+      // uuid suffix stops same-ms quarantines overwriting each other.
+      // delete() also matches corrupt-<uuid> below.
+      try {
+        await rename(file, file + ".corrupt-" + randomUUID());
+      } catch (renameError) {
+        if (renameError?.code !== "ENOENT") throw renameError;
+      }
       return [];
     }
   }
@@ -632,7 +668,7 @@ export class AccountLoginCookies {
       await unlink(file).catch((e) => { if (e?.code !== "ENOENT") throw e; });
       const names = await readdir(this.directory).catch((e) => { if (e?.code === "ENOENT") return []; throw e; });
       for (const name of names) {
-        if (name.startsWith(account + ".") && (/^[a-f0-9-]{36}$/.test(name.slice(account.length + 1)) || /^corrupt-\d+$/.test(name.slice(account.length + 1)))) {
+        if (name.startsWith(account + ".") && (/^[a-f0-9-]{36}$/.test(name.slice(account.length + 1)) || /^corrupt-(\d+|[a-f0-9-]{36})$/.test(name.slice(account.length + 1)))) {
           await unlink(join(this.directory, name)).catch((e) => { if (e?.code !== "ENOENT") throw e; });
         }
       }

@@ -3071,7 +3071,9 @@ test("wave44: pre-final failure retained window must not claim isolation", async
     assert.equal(browser.profiles.has(PROFILE_A), true, "window not retained");
     const listed = browser.list().find((i) => i.id === PROFILE_A);
     assert.equal(listed.downloads_isolated, false, "retained pre-final window claims isolation");
-    assert.equal(listed.downloads_denied, false);
+    // wave54: rollback closeLocked denies first and it landed, so the
+    // retained window honestly reports denied (reason stays stale).
+    assert.equal(listed.downloads_denied, true);
     assert.equal(listed.downloads_reason, "verify_stale");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -3801,6 +3803,104 @@ test("wave53: persistCookiesLocked transient save failure retried once, success 
     await browser.enqueue(PROFILE_A, () => browser.persistCookiesLocked(PROFILE_A));
     assert.equal(saved.length, 1, "retry save never landed");
     assert.equal(entry.cookieSaveError || "", "", "stale save error kept after successful retry");
+    await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave54: close denies downloads before persist/dispose window", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave54-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { downloadBase: join(dir, "dl"), navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    calls.length = 0;
+    await browser.close(PROFILE_A);
+    const seq = calls.map((c) => c.method === "Browser.setDownloadBehavior" ? `dl:${c.params.behavior}` : c.method);
+    assert.equal(seq[0], "dl:deny", `close did not deny first: ${seq.join(",")}`);
+    assert.ok(seq.indexOf("dl:deny") < seq.indexOf("Target.disposeBrowserContext"));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave54: applySession after shutdown emits no CDP; shutdown drains in-flight apply", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave54-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    let gate = null;
+    const wrapped = async (m, p, s) => { if (gate && m.startsWith("Emulation.")) await gate; return cdp(m, p, s); };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    let release; gate = new Promise((r) => { release = r; });
+    let applied = false;
+    const applying = browser.applySession(opened.tab_id, `sid-${opened.tab_id}`).then(() => { applied = true; });
+    let shut = false;
+    const shutting = browser.shutdown().then(() => { shut = true; });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(shut, false, "shutdown returned while applySession still in flight");
+    release(); gate = null;
+    await applying; await shutting;
+    assert.equal(applied, true);
+    calls.length = 0;
+    await browser.applySession(opened.tab_id, `sid-${opened.tab_id}`);
+    assert.equal(calls.some((c) => c.method.startsWith("Emulation.")), false, "applySession ran after shutdown summary");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave54: malformed timer config falls back instead of overflowing", async () => {
+  const { cdp } = createMockCDP();
+  const browser = new ProfileBrowser(cdp, { load: async () => [], save: async () => {}, delete: async () => {} },
+    { shutdownTimeoutMs: 2 ** 31, commandTimeout: NaN, navigateTimeout: -1, navigateWait: Infinity, persistThrottleMs: -5 });
+  assert.ok(browser.shutdownTimeoutMs <= 55000, `shutdownTimeoutMs=${browser.shutdownTimeoutMs}`);
+  assert.equal(browser.commandTimeout, 12000);
+  assert.equal(browser.navigateTimeout, 25000);
+  assert.equal(browser.navigateWait, 2500);
+  assert.equal(browser.persistThrottleMs, 1000);
+});
+
+test("wave54: early-close persist failure is reported, not swallowed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave54-"));
+  try {
+    const { cdp, liveTargets } = createMockCDP();
+    let denyCount = 0; let killAt = 0; let browser;
+    const wrapped = async (m, p, s) => {
+      const result = await cdp(m, p, s);
+      if (m === "Browser.setDownloadBehavior" && p.behavior === "deny" && ++denyCount === killAt) {
+        const [tabId] = [...liveTargets.keys()];
+        liveTargets.delete(tabId);
+        void browser.targetClosed(tabId);
+      }
+      return result;
+    };
+    const store = { directory: join(dir, "c"), load: async () => [], delete: async () => {},
+      save: async () => { const e = new Error("disk full (simulated)"); e.code = "ENOSPC"; throw e; } };
+    browser = new ProfileBrowser(wrapped, store, { navigateWait: 5 });
+    const activate = async (t) => `sid-${t.targetId}`;
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, activate);
+    denyCount = 0; killAt = 1;
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate),
+      (e) => e.code === "window_closed_during_open" && /Cookie 保存失败/.test(e.message));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave54: reuse fallback skips destroyed last tab when live check fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave54-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const activated = [];
+    const activate = async (t) => { activated.push(t.targetId); return `sid-${t.targetId}`; };
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: ["https://a.test/", "https://b.test/"] }, activate);
+    const entry = browser.profiles.get(PROFILE_A);
+    const dead = [...entry.targets].at(-1);
+    assert.notEqual(dead, opened.tab_id);
+    browser.rememberDestroyed(dead);
+    faults.getTargets = true;
+    const reopened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => {
+      if (t.targetId === dead) throw new Error("activate dead tab (simulated)");
+      return `sid-${t.targetId}`;
+    });
+    assert.equal(reopened.running, true);
+    assert.equal(reopened.tab_id, opened.tab_id);
+    faults.getTargets = false;
     await browser.close(PROFILE_A);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
