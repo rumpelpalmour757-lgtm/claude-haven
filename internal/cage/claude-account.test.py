@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import importlib.util
 import json
 import os
+import re
 import runpy
 import shlex
 import shutil
@@ -23,19 +24,49 @@ helper = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(helper)
 FIRST = "1" * 24
 SECOND = "2" * 24
+# The helper's own user-facing errors, by the start of each message.
+HELPER_ERRORS = {
+    "读取 Claude 订阅状态超时": "SubscriptionStatusTimeout",
+    "无法读取 Claude 订阅状态": "SubscriptionStatusError",
+    "Claude Code 正在安装": "ClaudeCLIInstalling",
+    "未找到官方 Claude Code CLI": "ClaudeCLINotInstalled",
+    "终端运行路径发生冲突": "RuntimePathConflict",
+    "无法打开授权页": "LauncherNotExecutable",
+    "Code 登录与此环境不符": "DesktopLoginMismatch",
+}
+
+
+def helper_failure(mode, result):
+    """Describe a failed helper run by step, exit code and error class only.
+
+    CI logs are public: never include account IDs, file contents or paths."""
+    category = "unclassified"
+    for line in result.stderr.splitlines():
+        if line.startswith("account helper:"):
+            kind = line.split(":", 1)[1].strip()
+            category = kind if re.fullmatch(r"[A-Za-z_]+( E[A-Z0-9]+)?", kind) else "unclassified"
+            break
+        known = next((name for start, name in HELPER_ERRORS.items() if line.startswith(start)), None)
+        if known:
+            category = known
+            break
+    return f"account helper step {mode!r} exited with {result.returncode}: {category}"
 
 
 class ClaudeAccountTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        # A guest's HOME has no symlinked parent, and the desktop helper
+        # refuses a profile directory whose real path differs. macOS puts
+        # temporary directories under /var, a symlink to /private/var.
+        self.home = Path(tmp.name).resolve()
         # A guest's temporary directory is outside HOME; the usage query relies
         # on that to run the CLI from a directory without project settings.
         # Create it before in-process temporary files are redirected into HOME.
         scratch = tempfile.TemporaryDirectory(prefix="account-scratch-")
         self.addCleanup(scratch.cleanup)
-        self.scratch = Path(scratch.name)
+        self.scratch = Path(scratch.name).resolve()
         if self.scratch.is_relative_to(self.home):
             raise AssertionError("the helper's temporary directory must be outside HOME")
         temp_patch = patch.object(tempfile, "tempdir", str(self.home))
@@ -64,9 +95,12 @@ printf '%s\\n' "$@"
                     "ACCOUNT_SUBJECT": self.subject, "PYTHONDONTWRITEBYTECODE": "1", "TMPDIR": str(self.scratch)}
 
     def run_helper(self, mode, account, *args, data=None, env=None, check=True, cwd=None):
-        return subprocess.run([sys.executable, str(source), mode, account, *args], env=env or self.env,
-                              cwd=cwd or self.home, input=json.dumps(data) if data else None, text=True,
-                              capture_output=True, check=check)
+        result = subprocess.run([sys.executable, str(source), mode, account, *args], env=env or self.env,
+                                cwd=cwd or self.home, input=json.dumps(data) if data else None, text=True,
+                                capture_output=True)
+        if check and result.returncode != 0:
+            raise AssertionError(helper_failure(mode, result))
+        return result
 
     def test_isolated_cli_snapshot_and_subject_bound_quota(self):
         reset = int(time.time()) + 3600

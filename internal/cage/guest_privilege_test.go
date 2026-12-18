@@ -150,7 +150,15 @@ func TestGuestOpenUsesUnixSocketWithoutSudoUnderNoNewPrivileges(t *testing.T) {
 		t.Skip("node unavailable")
 	}
 	dir := t.TempDir()
-	sockPath := filepath.Join(dir, "open.sock")
+	// t.TempDir() under macOS's per-user temporary directory gives a socket
+	// path of about 130 bytes, past the 104-byte Unix socket limit, and Node
+	// then exits without listening. Keep the socket in a short /tmp folder.
+	sockDir, err := os.MkdirTemp("/tmp", "cage-open-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "open.sock")
 	// Start a minimal Node Unix-socket listener to verify guest-open never invokes sudo.
 	serverJS := filepath.Join(dir, "srv.mjs")
 	recorded := filepath.Join(dir, "req.json")
@@ -169,6 +177,8 @@ s.listen(process.argv[2], () => console.log("READY"));
 		t.Fatal(err)
 	}
 	srv := exec.Command(node, serverJS, sockPath, recorded)
+	var srvErr strings.Builder
+	srv.Stderr = &srvErr
 	stdout, err := srv.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +189,8 @@ s.listen(process.argv[2], () => console.log("READY"));
 	defer func() { _ = srv.Process.Kill(); _ = srv.Wait() }()
 	buf := make([]byte, 16)
 	if _, err := stdout.Read(buf); err != nil {
-		t.Fatalf("socket server did not become ready: %v", err)
+		_ = srv.Wait()
+		t.Fatalf("socket server did not become ready: %v\n%s", err, srvErr.String())
 	}
 	// Provide a poison sudo stub that fails if invoked.
 	if err := os.WriteFile(filepath.Join(dir, "sudo"), []byte("#!/bin/sh\necho 'sudo must not be called' >&2\nexit 99\n"), 0755); err != nil {
