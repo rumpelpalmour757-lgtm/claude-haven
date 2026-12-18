@@ -636,3 +636,26 @@
 .claude-add-form > div {display:flex;gap:8px;}
 
 .claude-add-form > div {flex-wrap:wrap;}
+
+.account-desktop-preferences {
+  display: grid;
+  gap: 14px;
+  padding: 12px 22px 22px;
+  overflow-wrap: anywhere;
+}
+.account-desktop-preferences small { color: var(--muted); line-height: 1.5; }
+.account-desktop-preferences .inline-select-trigger { width: 100%; }
+.claude-standard-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.claude-standard-note p { flex: 1 1 280px; margin: 0; line-height: 1.5; }
+.claude-standard-note strong { display: block; margin-bottom: 4px; }

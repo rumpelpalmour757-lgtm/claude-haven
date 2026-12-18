@@ -1,7 +1,7 @@
 name: Haven Windows installer and guest checks
 on:
   push:
-    branches: [private/desktop-integration, codex/windows-vm-single-account]
+    branches: [private/desktop-integration, codex/windows-vm-single-account, codex/windows-vm-standard]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,6 +9,32 @@ concurrency:
   group: private-windows-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  desktop-regressions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check desktop routing and session settings
+        run: node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state}.test.mjs
+      - name: Check busy input and attachment handoff with a temporary session
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-gi python3-dbus dbus-x11
+          /usr/bin/python3 -B internal/cage/native-ime.test.py
+          dbus-run-session -- /usr/bin/python3 -B internal/cage/desktop-files.test.py
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Exercise standard mode and local control channels
+        run: |
+          npm --prefix ui ci --no-audit --no-fund
+          npm --prefix ui run build
+          go test -count=1 -run 'Test(Standard|Environment|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
   windows:
     uses: ./.github/workflows/windows-build.yml
     with:

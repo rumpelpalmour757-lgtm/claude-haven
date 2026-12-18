@@ -3840,5 +3840,10 @@
   "隔离环境 #{0} · {1}": "Isolated Profile #{0} · {1}",
   "隔离环境": "Isolated Profile",
   "多环境工作台": "Profiles Workbench",
-  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench"
+  "多环境指纹工作台": "Multi-Profile Fingerprint Workbench",
+  "标准模式": "Modo estándar",
+  "启用标准模式": "Activar modo estándar",
+  "桌面设置": "Ajustes del escritorio",
+  "多个桌面共用虚拟机、系统用户、项目和音频。请只添加自己的账号，粘贴前确认目标窗口。": "Los escritorios comparten máquina virtual, usuario del sistema, proyectos y audio. Añade solo cuentas propias y comprueba la ventana de destino antes de pegar.",
+  "保存后，下次启动这个 Desktop 时生效。默认 Desktop 跟随全局设置。": "Los cambios se aplicarán al volver a iniciar este Desktop. El Desktop predeterminado usa los ajustes globales."
 }

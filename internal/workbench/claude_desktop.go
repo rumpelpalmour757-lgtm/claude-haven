@@ -20,12 +20,13 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
 )
 
-// The unit is written the first time Desktop opens. An environment that has
-// never opened it has nothing to stop, which must not fail an update (#1476).
-// A unit file systemd has not loaded (older environment images) has nothing
-// running either: stop then exits 5, "not loaded", which also counts as
-// stopped (#1577). Any other stop failure still fails the caller.
-const stopDefaultDesktop = "if systemctl cat desktop-session.service >/dev/null 2>&1; then sudo systemctl stop desktop-session.service || [ $? -eq 5 ]; fi"
+// Before the first launch and on older images the service can be absent
+// (#1476, #1577). Only an explicit not-found is safe to skip. A failed
+// query or stop must block the install or archive and preserve its status.
+const stopDefaultDesktop = `desktop_load=$(systemctl show --property=LoadState --value desktop-session.service) || exit $?
+if [ "$desktop_load" != not-found ]; then
+  sudo systemctl stop desktop-session.service
+fi`
 
 type claudeDesktopTestHooks struct {
 	inspect      func(context.Context) (map[string]desktopObservation, error)
@@ -134,9 +135,15 @@ func (s *Server) claudeDesktopAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) updateClaudeDesktop() error {
-	allowedID, policyErr := s.soleEnvironmentDesktop()
-	if policyErr != nil {
-		return policyErr
+	// Preserve the one-desktop guard in older and dedicated environments.
+	s.claudeAccounts.mu.Lock()
+	list, err := s.loadClaudeAccounts()
+	s.claudeAccounts.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if !list.Standard && list.desktopCount() != 1 {
+		return errEnvironmentShared
 	}
 	ctx := s.operationContext()
 	s.mu.Lock()
@@ -172,12 +179,29 @@ func (s *Server) updateClaudeDesktop() error {
 		observed["default"] = desktopObservation{Running: strings.TrimSpace(string(out)) == "running"}
 	}
 
-	// The guest can remain stopped after a package error or controller restart.
-	// Record the active instances and their native login before stopping any.
+	// The operation lock covers observation, maintenance and reopening. Never
+	// adopt a directory or change a binding based on an old recovery file.
 	recoveryPath := filepath.Join(s.instanceDir(), "claude-desktop-update.json")
 	pending := map[string]*claudeGuestSnapshot{}
 	if data, err := os.ReadFile(recoveryPath); err == nil {
-		if err := json.Unmarshal(data, &pending); err != nil || pending == nil {
+		var readErr error
+		if list.Standard {
+			// In shared mode a previous run is allowed to reopen only the same
+			// registered account on the same display. Never replay a login.
+			var owners map[string]string
+			readErr = json.Unmarshal(data, &owners)
+			if readErr == nil {
+				for id, ownerID := range owners {
+					if owner := list.desktopOwner(id); owner != nil && owner.ID == ownerID &&
+						owner.subject() != "" && !observed[id].Running && list.hasDesktop(id) {
+						pending[id] = nil
+					}
+				}
+			}
+		} else {
+			readErr = json.Unmarshal(data, &pending)
+		}
+		if readErr != nil || pending == nil {
 			// Recovery state is auxiliary: a truncated record from an
 			// interrupted update must not block every later update.
 			_ = diagnostics.New(s.profile).Record("warn", "claude-desktop-update",
@@ -192,8 +216,13 @@ func (s *Server) updateClaudeDesktop() error {
 		if !window.Running {
 			continue
 		}
-		if id != allowedID {
-			return errEnvironmentShared
+		if err := s.allowEnvironmentDesktop(id); err != nil {
+			return err
+		}
+		if window.Identity != nil {
+			if err := s.checkDesktopIdentity(&list, id, *window.Identity); err != nil {
+				return err
+			}
 		}
 		if window.BrowserOnly {
 			continue
@@ -205,10 +234,8 @@ func (s *Server) updateClaudeDesktop() error {
 		}
 		pending[id] = captured
 	}
-	if len(pending) > 0 {
-		if err := writePrivate(recoveryPath, pending); err != nil {
-			return err
-		}
+	if err := saveDesktopRecovery(recoveryPath, &list, pending); err != nil {
+		return err
 	}
 	defer func() { s.desktopStatus.invalidate(); s.desktopCatalogRevision.Add(1) }()
 	slices.Sort(active)
@@ -232,7 +259,14 @@ func (s *Server) updateClaudeDesktop() error {
 			err = s.stopDesktopInstance(ctx, id)
 		}
 		if err != nil {
-			// Maintenance has not started. Reopen only the windows we closed.
+			// A failed or unattempted stop is not a reason to reopen that
+			// window later. Keep outstanding retries from earlier runs.
+			for _, untouched := range active[len(stopped):] {
+				delete(pending, untouched)
+			}
+			if len(stopped) == 0 {
+				return errors.Join(err, saveDesktopRecovery(recoveryPath, &list, pending))
+			}
 			return errors.Join(err, s.restoreUpdatedDesktops(ctx, recoveryPath, pending, stopped, observed))
 		}
 		stopped = append(stopped, id)
@@ -242,7 +276,6 @@ func (s *Server) updateClaudeDesktop() error {
 	}
 	s.setMessage("正在把 Claude Desktop 更新到官方最新版本，可在操作详情查看进度…")
 	script := "set -e\n" + stopDefaultDesktop + "\n" + cage.InstallTLS12Prelude(tls12Compat) + cage.ClaudeDesktopInstallScript()
-	var err error
 	if s.claudeDesktopHooks != nil && s.claudeDesktopHooks.maintenance != nil {
 		err = s.claudeDesktopHooks.maintenance(ctx, script)
 	} else {
@@ -254,6 +287,29 @@ func (s *Server) updateClaudeDesktop() error {
 	ids := slices.Sorted(maps.Keys(pending))
 	if err := s.restoreUpdatedDesktops(ctx, recoveryPath, pending, ids, observed); err != nil {
 		return fmt.Errorf("Claude Desktop 已更新，但重新打开失败：%w", err)
+	}
+	return nil
+}
+
+// A shared VM keeps only stable owner IDs for retry. A first-login window
+// without a verified owner can reopen in the current operation, but never
+// from a previous run. The independent profile retains its old file format.
+func saveDesktopRecovery(path string, list *claudeAccountList, pending map[string]*claudeGuestSnapshot) error {
+	if list.Standard {
+		owners := make(map[string]string)
+		for id := range pending {
+			if owner := list.desktopOwner(id); owner != nil && owner.subject() != "" && list.hasDesktop(id) {
+				owners[id] = owner.ID
+			}
+		}
+		if len(owners) != 0 {
+			return writePrivate(path, owners)
+		}
+	} else if len(pending) > 0 {
+		return writePrivate(path, pending)
+	}
+	if err := os.Remove(path); !os.IsNotExist(err) {
+		return err
 	}
 	return nil
 }
@@ -273,7 +329,7 @@ func (s *Server) restoreUpdatedDesktops(ctx context.Context, path string, pendin
 		changed := false
 		for _, id := range ids {
 			if identity := pending[id]; identity != nil && list.DesktopRedirects[id] == "" {
-				if err = s.checkEnvironmentSubject(identity.subject(), false); err != nil {
+				if err = s.checkDesktopIdentity(&list, id, *identity); err != nil {
 					break
 				}
 				if !list.hasDesktop(id) {
@@ -327,11 +383,7 @@ func (s *Server) restoreUpdatedDesktops(ctx context.Context, path string, pendin
 		}
 		delete(pending, id)
 	}
-	if len(pending) > 0 {
-		err = writePrivate(path, pending)
-	} else {
-		err = os.Remove(path)
-	}
+	err = saveDesktopRecovery(path, &list, pending)
 	return errors.Join(append(failures, err)...)
 }
 

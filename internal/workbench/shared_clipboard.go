@@ -356,7 +356,31 @@ func (s *Server) sharedClipboard(w http.ResponseWriter, r *http.Request) {
 	s.sharedDesktopClipboard(w, r, "")
 }
 
+func (s *Server) blockSharedClipboard(w http.ResponseWriter) bool {
+	list, err := s.registeredFileDesktops()
+	if err != nil || list.Standard {
+		http.Error(w, "无法在该环境同步剪贴板，请使用桌面中的附件按钮传递文件", http.StatusForbidden)
+		return true
+	}
+	return false
+}
+
+// Stop any bridge opened before the user opted into shared-VM desktops.
+func (s *Server) stopStandardClipboard() {
+	s.mu.Lock()
+	cancel := s.clipboardCancel
+	s.clipboardGuestSession = ""
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	s.clearClipboardFiles()
+}
+
 func (s *Server) sharedDesktopClipboard(w http.ResponseWriter, r *http.Request, desktopID string) {
+	if s.blockSharedClipboard(w) {
+		return
+	}
 	if cage.IsAccountEnvironment(s.profile) {
 		http.Error(w, "独立账号环境不自动同步系统剪贴板", http.StatusForbidden)
 		return
@@ -367,6 +391,10 @@ func (s *Server) sharedDesktopClipboard(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	defer releaseSlot()
+	// Opt-in may have raced the first check while waiting for an old slot.
+	if s.blockSharedClipboard(w) {
+		return
+	}
 	// 以当前后端配套的辅助脚本启动连接，保留 stdin/stdout 传输剪贴板数据。
 	cmd, source, err := s.clipboardCommand(ctx, "stream", clipboardFileSelection{DesktopID: desktopID})
 	if err != nil {
@@ -492,6 +520,9 @@ func (s *Server) sharedDesktopClipboard(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) clipboardArchive(w http.ResponseWriter, r *http.Request) {
+	if s.blockSharedClipboard(w) {
+		return
+	}
 	if r.Method == http.MethodDelete {
 		s.releaseClipboardFiles(r.PathValue("id"))
 		jsonReply(w, map[string]bool{"ok": true})
@@ -544,6 +575,10 @@ func (s *Server) clipboardArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer prepared.Close()
+	// The upload may have started before the user enabled standard mode.
+	if s.blockSharedClipboard(w) {
+		return
+	}
 	if prepared.Unclean {
 		w.Header().Set("X-Cage-Metadata-Warning", "metadata-may-remain")
 	}

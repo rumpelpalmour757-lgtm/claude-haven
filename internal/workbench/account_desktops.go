@@ -16,7 +16,9 @@ import (
 )
 
 //go:embed linux-account-desktop.sh
-var linuxAccountDesktop string
+var linuxAccountDesktopBody string
+var linuxAccountDesktop = "stop_default_desktop() {\n" + stopDefaultDesktop + "\n}\n" +
+	strings.Replace(linuxAccountDesktopBody, "@desktop_start_seconds@", fmt.Sprint(int(cage.ClaudeDesktopStartTimeout/time.Second)), 1)
 
 type desktopEntry struct {
 	Generation     int    `json:"generation,omitempty"`
@@ -94,7 +96,7 @@ func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 		// A session with a settings manager renders at the density its viewer
 		// names. One started by an earlier version keeps 96 DPI: its viewer
 		// sizes the display in CSS pixels.
-		b, err := s.guest(ctx, "systemctl is-active --quiet desktop-"+id+".service && cat "+run+`/password && `+cage.NativeInputProbe(`$HOME/.local/share/desktop-profiles/`+id+`/home`)+` && if test -f `+run+`/xsettings.pid; then printf ' %s' "$(cat `+run+`/base-display-scale 2>/dev/null)"; fi`)
+		b, err := s.guest(ctx, "systemctl is-active --quiet desktop-"+id+".service && cat "+run+`/password && `+cage.NativeInputProbe(`$HOME/.local/share/desktop-profiles/`+id+`/home`)+` && if test -f `+run+`/xsettings.pid; then printf ' '; if test -f `+run+`/fixed-display-scale; then printf 'fixed='; fi; printf '%s' "$(cat `+run+`/base-display-scale 2>/dev/null)"; fi`)
 		reply, ok := accountDesktopCredentials(b)
 		if err != nil || !ok {
 			http.Error(w, "此 Desktop 尚未启动", 409)
@@ -159,8 +161,18 @@ func accountDesktopCredentials(b []byte) (map[string]any, bool) {
 	dynamic, density := len(b) > 9, 1.0
 	if dynamic {
 		density = 2
-		if strings.TrimSpace(string(b[10:])) == "1.5" {
+		scale, fixed := strings.CutPrefix(strings.TrimSpace(string(b[10:])), "fixed=")
+		dynamic = !fixed
+		switch scale {
+		case "1":
+			density = 1
+		case "1.5":
 			density = 1.5
+		case "2":
+		default:
+			if fixed {
+				return nil, false
+			}
 		}
 	}
 	return map[string]any{"password": string(b[:8]), "native_input": b[8] == '1', "display_scale": density, "dynamic_scale": dynamic}, true
@@ -278,16 +290,21 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 			s.syncHostToolsConfigNow(parent)
 		}
 	}
-	ctx, cancel := context.WithTimeout(parent, 100*time.Second)
+	timeout := 100 * time.Second
+	if action == "start" {
+		timeout = cage.ClaudeDesktopOpenTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	envPrefix := ""
-	if starting && account.ProxyNodeID != "" {
-		tz, lang := s.accountRegionOverrides(account.ProxyNodeID)
-		if tz != "" {
-			envPrefix += "CAGE_ACCOUNT_TZ=" + shellescape.Quote(tz) + " "
+	if starting {
+		p, err := s.desktopLaunchPreferences(instance, account)
+		if err != nil {
+			return err
 		}
-		if lang != "" {
-			envPrefix += "CAGE_ACCOUNT_LANGUAGE=" + shellescape.Quote(lang) + " "
+		envPrefix = p.envPrefix()
+		if s.standardDesktops() {
+			envPrefix += "CAGE_STANDARD_DESKTOP=1 "
 		}
 	}
 	profile := "legacy"

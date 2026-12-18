@@ -81,7 +81,13 @@ func (s *Server) rememberDesktopFileOwner(id, desktopID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if existing, ok := s.desktopFileOwners[id]; ok {
-		return existing == desktopID
+		if existing != desktopID {
+			// Follow-up native actions carry only the request ID. Two brokers
+			// claiming it must invalidate both, whichever was polled first.
+			s.desktopFileOwners[id] = ""
+			return false
+		}
+		return true
 	}
 	if s.desktopFileOwners == nil || len(s.desktopFileOwners) >= 1024 {
 		s.desktopFileOwners = map[string]string{}
@@ -160,15 +166,66 @@ func (s *Server) desktopFilePollResult(desktopID string, raw map[string]any) (ma
 }
 
 func (s *Server) pollAllDesktopFiles(ctx context.Context) (map[string]any, error) {
-	desktopID, err := s.soleEnvironmentDesktop()
+	return s.pollRegisteredDesktopFiles(func(desktopID string) (map[string]any, error) {
+		return s.guestFilesForDesktop(ctx, desktopID, "desktop", "GET", "/requests", nil, "")
+	})
+}
+
+// Validate the account list and its mode in a single snapshot. A corrupt
+// standard manifest must never silently downgrade to legacy default routing.
+func (s *Server) registeredFileDesktops() (claudeAccountList, error) {
+	s.claudeAccounts.mu.Lock()
+	defer s.claudeAccounts.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return claudeAccountList{}, err
+	}
+	if !list.Standard && list.desktopCount() != 1 {
+		return claudeAccountList{}, errEnvironmentShared
+	}
+	return list, nil
+}
+
+// The host registry is the allowlist. Never scan /run for other brokers or
+// accept a guest-provided map of sources. Separate replies also keep a
+// malformed response from adding requests under a sibling desktop's name.
+func (s *Server) pollRegisteredDesktopFiles(poll func(string) (map[string]any, error)) (map[string]any, error) {
+	list, err := s.registeredFileDesktops()
 	if err != nil {
 		return nil, err
 	}
-	raw, err := s.guestFilesForDesktop(ctx, desktopID, "desktop", "GET", "/requests", nil, "")
-	if err != nil {
-		return nil, err
+	var results []map[string]any
+	available := false
+	for _, entry := range list.desktopInstances(nil) {
+		raw, err := poll(entry.ID)
+		if err != nil {
+			return nil, err
+		}
+		result, err := s.desktopFilePollResult(entry.ID, raw)
+		if err != nil {
+			return nil, err
+		}
+		available = available || result["available"] == true
+		results = append(results, result)
 	}
-	return s.desktopFilePollResult(desktopID, raw)
+	// A late reply may have invalidated an earlier ID. Check after all
+	// brokers have replied, including before showing any native chooser.
+	merged := map[string]any{"available": available}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, field := range []string{"uploads", "downloads", "opens"} {
+		items := []any{}
+		for _, result := range results {
+			for _, value := range result[field].([]any) {
+				item := value.(map[string]any)
+				if s.desktopFileOwners[item["id"].(string)] == item["desktop"] {
+					items = append(items, item)
+				}
+			}
+		}
+		merged[field] = items
+	}
+	return merged, nil
 }
 
 // Desktop requests use the private session socket, carried over the existing
@@ -378,8 +435,12 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 	if input.Target == "desktop" {
 		var err error
 		if action == "start" {
-			if desktopID == "" {
+			if desktopID == "" && !s.standardDesktops() {
 				desktopID = "default"
+			}
+			if !validDesktopInstance(desktopID) || s.allowEnvironmentDesktop(desktopID) != nil {
+				http.Error(w, errDesktopFileExpired.Error(), http.StatusConflict)
+				return
 			}
 		} else {
 			desktopID, err = s.desktopFileOwner(input.ID, input.Desktop)
@@ -468,7 +529,7 @@ func (s *Server) desktopFileRequests(w http.ResponseWriter, r *http.Request) {
 // Register completed exports before the UI can ask a native bridge to save them.
 // Guest paths are never accepted as arbitrary host paths.
 func (s *Server) rememberDesktopDownloads(result map[string]any) error {
-	desktopID, err := s.soleEnvironmentDesktop()
+	list, err := s.registeredFileDesktops()
 	if err != nil {
 		return err
 	}
@@ -478,18 +539,33 @@ func (s *Server) rememberDesktopDownloads(result map[string]any) error {
 		item, _ := value.(map[string]any)
 		id, _ := item["id"].(string)
 		name, _ := item["name"].(string)
-		if owner, tagged := item["desktop"]; (tagged && owner != desktopID) || !browserFileID.MatchString(id) || !browserFileName(name) {
+		if !browserFileID.MatchString(id) || !browserFileName(name) {
 			continue
 		}
+		var desktop string
+		if list.Standard {
+			desktop, _ = item["desktop"].(string)
+			s.mu.Lock()
+			bound := s.desktopFileOwners[id]
+			s.mu.Unlock()
+			if !list.hasDesktop(desktop) || bound != desktop {
+				continue
+			}
+		} else if owner, tagged := item["desktop"]; tagged {
+			tag, _ := owner.(string)
+			if !list.hasDesktop(tag) {
+				continue
+			}
+		}
 		item["target"] = "desktop"
-		s.resolveSharedDesktopDownload(item, id, name)
+		s.resolveSharedDesktopDownload(item, id, name, desktop)
 		downloads = append(downloads, item)
 	}
 	result["downloads"] = downloads
 	return nil
 }
 
-func (s *Server) resolveSharedDesktopDownload(item map[string]any, id, name string) {
+func (s *Server) resolveSharedDesktopDownload(item map[string]any, id, name, desktop string) {
 	path, _ := item["path"].(string)
 	delete(item, "path")
 	if item["state"] != "saved" {
@@ -497,6 +573,10 @@ func (s *Server) resolveSharedDesktopDownload(item map[string]any, id, name stri
 	}
 	// A host receipt survives a change of download directory or a Save As.
 	if saved, err := readSavedDownload(s.profile, id); err == nil {
+		if saved.Desktop != desktop {
+			item["state"], item["retryable"], item["error"] = "failed", false, errDesktopFileExpired.Error()
+			return
+		}
 		item["name"], item["path"] = saved.Name, saved.Path
 		return
 	}
@@ -506,7 +586,7 @@ func (s *Server) resolveSharedDesktopDownload(item map[string]any, id, name stri
 		return
 	}
 	hostPath := filepath.Join(root, "Downloads", name)
-	if err := rememberDownload(s.profile, SavedDownload{ID: id, Name: name, Path: hostPath}, true); err != nil {
+	if err := rememberDownload(s.profile, SavedDownload{ID: id, Name: name, Path: hostPath, Desktop: desktop}, true); err != nil {
 		item["state"], item["retryable"], item["error"] = "failed", false, "无法记录这次下载的本机保存位置。"
 		return
 	}

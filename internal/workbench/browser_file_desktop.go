@@ -15,6 +15,7 @@ import (
 )
 
 type SavedDownload struct {
+	Desktop    string    `json:"desktop,omitempty"`
 	InstanceID string    `json:"instance_id,omitempty"`
 	ID         string    `json:"id"`
 	Name       string    `json:"name"`
@@ -42,13 +43,13 @@ func readSavedDownload(profile, id string) (SavedDownload, error) {
 	if err = json.NewDecoder(io.LimitReader(f, 16384)).Decode(&saved); err != nil {
 		return saved, err
 	}
-	if saved.ID != id || !filepath.IsAbs(saved.Path) || !browserDownloadName(saved.Name) || filepath.Base(saved.Path) != saved.Name {
+	if saved.Desktop != "" && !validDesktopInstance(saved.Desktop) || saved.ID != id || !filepath.IsAbs(saved.Path) || !browserDownloadName(saved.Name) || filepath.Base(saved.Path) != saved.Name {
 		return saved, errors.New("下载位置记录无效")
 	}
 	return saved, nil
 }
 func rememberDownload(profile string, saved SavedDownload, firstOnly bool) error {
-	if !browserFileID.MatchString(saved.ID) {
+	if !browserFileID.MatchString(saved.ID) || saved.Desktop != "" && !validDesktopInstance(saved.Desktop) {
 		return errors.New("下载标识无效")
 	}
 	directory := filepath.Join(profile, "browser-downloads")
@@ -70,8 +71,11 @@ func rememberDownload(profile string, saved SavedDownload, firstOnly bool) error
 		time.Sleep(25 * time.Millisecond)
 	}
 	defer unlockController(lock)
-	if firstOnly {
-		if _, err = readSavedDownload(profile, saved.ID); err == nil {
+	if previous, readErr := readSavedDownload(profile, saved.ID); readErr == nil {
+		if previous.Desktop != saved.Desktop {
+			return errDesktopFileExpired
+		}
+		if firstOnly {
 			return nil
 		}
 	}
@@ -79,14 +83,21 @@ func rememberDownload(profile string, saved SavedDownload, firstOnly bool) error
 	return writePrivate(savedDownloadPath(profile, saved.ID), saved)
 }
 func (s *Server) savedBrowserDownloads(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.soleEnvironmentDesktop(); err != nil {
+	list, err := s.registeredFileDesktops()
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
-	serveSavedDownloads(w, s.profile)
+	serveRegisteredDownloads(w, s.profile, func(id string) bool {
+		return list.Standard && list.hasDesktop(id)
+	})
 }
 
 func serveSavedDownloads(w http.ResponseWriter, profile string) {
+	serveRegisteredDownloads(w, profile, nil)
+}
+
+func serveRegisteredDownloads(w http.ResponseWriter, profile string, allowed func(string) bool) {
 	entries, err := os.ReadDir(filepath.Join(profile, "browser-downloads"))
 	if err != nil && !os.IsNotExist(err) {
 		http.Error(w, "无法读取已保存的位置", 500)
@@ -99,6 +110,9 @@ func serveSavedDownloads(w http.ResponseWriter, profile string) {
 			continue
 		}
 		if saved, err := readSavedDownload(profile, name[:36]); err == nil {
+			if saved.Desktop != "" && allowed != nil && !allowed(saved.Desktop) {
+				continue
+			}
 			records = append(records, saved)
 		}
 	}
@@ -162,7 +176,7 @@ func browserFileForConnection(configPath, connectionID, action, id, destination 
 		if err != nil || status != 200 || item.ID != id || !browserDownloadName(item.Name) {
 			return result, errors.New("下载文件不可用，请确认 Cage 已解锁且下载已完成")
 		}
-		result = SavedDownload{ID: id, Name: item.Name, Path: item.Path}
+		result = SavedDownload{ID: id, Name: item.Name, Path: item.Path, Desktop: item.Desktop}
 		if connection.Mode == "remote" {
 			result.Path = ""
 			result.InstanceID = connection.InstanceID

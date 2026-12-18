@@ -68,7 +68,7 @@ import { AccountProvider, AccountGate, useAccount } from "./account";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
 import { BrowserUploads } from "./browser-uploads";
-import { nativeChooserDesktops } from "./desktop-file-routing.mjs";
+import { desktopChooserTargets } from "./standard-desktops.mjs";
 import { BrowserSettingsPage } from "./browser-settings";
 import { AudioControls, MicrophoneIndicator, useAudioInput, useAudioOutput } from "./audio";
 import { EnvironmentClock } from "./environment-clock";
@@ -242,7 +242,7 @@ function App() {
   const status = clientStatus && startRequest
     ? { ...clientStatus, job: { running: true, kind: "start", message: "正在启动 Cage 环境…" } }
     : clientStatus;
-  const claudeProfiles = useClaudeAccounts(Boolean(status?.single_desktop));
+  const claudeProfiles = useClaudeAccounts(Boolean(status?.single_desktop), Boolean(status?.standard_desktops));
   const layoutScope = terminalLayoutScope(status, clientStorageKey("cage-terminal-splits"));
   const layoutScopeRef = useRef(layoutScope);
   layoutScopeRef.current = layoutScope;
@@ -469,6 +469,7 @@ function App() {
     handleDefaultDesktopRemoved,
     Boolean(status?.account_desktops_supported && (!running || status?.ready)),
     Boolean(status?.account_desktops_supported && claudeProfiles.singleDesktop),
+    claudeProfiles.standard,
   );
   useEffect(() => {
     if (!running) {
@@ -602,8 +603,10 @@ function App() {
   const clipboardYielded = workbenchYieldsClipboard({ accountDesktopShown: viewingAccountDesktop, managementPage, page: openPage, pluginDesktopRunning });
   const clipboardRef = useRef(null);
   const accountDesktopControl = useRef(null);
+  const desktopFallback = (text, message, desktop) =>
+    setTransfer({ text, message, desktop, connection: clipboardConnection });
   useEffect(() => {
-    if (!status?.ready || clipboardYielded || !nativeAvailable() || window.cageAccountMode === "isolated") return;
+    if (!status?.ready || status.standard_desktops || clipboardYielded || !nativeAvailable() || window.cageAccountMode === "isolated") return;
     const clipboard = shareClipboard({
       connect: () => new WebSocket(runtimeSocketURL("/clipboard")), native,
       onStatus: setToast,
@@ -613,13 +616,13 @@ function App() {
     clipboardRef.current = clipboard;
     window.cageSyncClipboard = valid => clipboard.sync(valid);
     return () => { clipboardRef.current = null; clipboard.dispose(); delete window.cageSyncClipboard; };
-  }, [status?.ready, clipboardYielded, clipboardConnection]);
+  }, [status?.ready, status?.standard_desktops, clipboardYielded, clipboardConnection]);
   useEffect(() => {
     clipboardRef.current?.setVisible(windowVisible);
   }, [windowVisible]);
-  const nativeDesktops = nativeChooserDesktops({
+  const nativeDesktops = desktopChooserTargets({
     settingsOpen, storageRecovery, windowVisible, managementPage, desktopOpen,
-    accountPaneIDs: accountDesktops.panes.map((pane) => pane.id),
+    standard: status?.standard_desktops, activeDesktopID, accountDesktops,
     pluginDesktopOpen, pluginKey: pluginDesktopOpen ? openPage.key : "", pluginInstance: pluginDesktopInstance,
   });
   const confirm = (options) =>
@@ -629,12 +632,12 @@ function App() {
       title: "允许在本机显示文件位置？",
       body: "当前桌面中的应用请求在本机显示文件所在位置。只有当你刚刚发起了这个操作时才允许。",
       confirm: "在文件夹中显示",
-    }));
+    }), Boolean(status?.standard_desktops));
   const downloads = [...(browser.downloads || []), ...desktopFiles.downloads];
   useDownloadNotifications(downloads, notify, Boolean(browser.uploads?.length || desktopFiles.uploads.length));
   const reducedPolling = useRef(false);
   const mayIdle = !windowVisible && canIdleView({
-    context: getClientContext(), unlocked: account?.unlocked, status, browser, desktopFiles, mic,
+    context: getClientContext(), unlocked: account?.unlocked, status, browser, desktopFiles: desktopFiles.activity || desktopFiles, mic,
     liveTerminals: liveTerminalCount(tabs),
     blocked: Boolean(fatal || connectionError || browserError || transfer || projectRefreshing || dialog ||
       startRequest || quitting || enrollmentID || openingSession || accountDesktops.pending ||
@@ -871,6 +874,11 @@ function App() {
         !claudeProfiles.accounts?.some((profile) => profile.id === result.claude_account_id)) {
       claudeProfiles.load();
     }
+  };
+  const openAccountDesktop = async (profile) => {
+    if (!claudeProfiles.standard || claudeProfiles.singleDesktop || accountDesktops.blocked) return;
+    const opened = await accountDesktops.act({ id: profile?.id || "", desktop_instance_id: profile?.desktop_instance_id }, "start", false, true);
+    if (opened) accountDesktops.expand();
   };
   const openAccountBrowser = async (profile) => {
     if (claudeProfiles.singleDesktop && (!profile.browser_profile || accountDesktops.blocked)) return false;
@@ -1946,7 +1954,7 @@ function App() {
     const detail = tab?.terminalKind === "claude-login" ? tr("登录 · {0}", account || tr("新账号"))
       : account ? tab.claude_account_source === "default" ? tr("Claude · {0}（启动时账号）", account) : `Claude · ${account}` : "";
     const location = tab ? `heading-${tab.id}` : "heading";
-    const accountControl = !claudeProfiles.singleDesktop && tab?.cli_session_id ? (
+    const accountControl = claudeProfiles.allowHandoff && tab?.cli_session_id ? (
       <SessionAccount
         id={tab.cli_session_id}
         request={terminalAccountRequest}
@@ -2192,7 +2200,7 @@ function App() {
             onSessionOpen={openSessionTerminal}
             openingSession={openingSession}
             sessionOpenError={sessionOpenError}
-            onSessionAccount={claudeProfiles.singleDesktop ? undefined : setSessionAccount}
+            onSessionAccount={claudeProfiles.allowHandoff ? setSessionAccount : undefined}
             onSessionArchive={archiveSession}
             onSessionPin={pinSession}
             onSessionRename={session => setRename({id:session.id, title:session.title, session:true})}
@@ -2316,7 +2324,7 @@ function App() {
                   onRunningChange={(isRunning) => handlePluginDesktopRunning(openPage.key, isRunning)}
                   onInstanceChange={(id) => setPluginDesktopInstance((prev) => id ? { key: openPage.key, id } : prev?.key === openPage.key ? null : prev)}
                   plugin={openPage.plugin} app={openPage.app} status={status} uploads={desktopFiles.uploads} visible={!settingsOpen && windowVisible}
-                  keyboard={status.keyboard} systemClipboard={browser.capabilities?.systemClipboard !== false}
+                  keyboard={status.keyboard} systemClipboard={!status.standard_desktops && browser.capabilities?.systemClipboard !== false}
                   onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} onConfirm={confirm} onDetails={() => setDetails(true)}
                   onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }} />
                 : managementPage === "browser-profiles" ? <BrowserProfilesPanel
@@ -2344,6 +2352,7 @@ function App() {
                   onConfirm={confirm} onInstall={async () => {
                     await action("/tailscale/install", {});
                   }} /> : <ClaudeAccountsPanel
+                  standardAvailable={status.standard_available} openAccountDesktop={openAccountDesktop}
                   onBrowserProfiles={() => setManagementPage("browser-profiles")}
                   proxySources={proxy?.sources || []} desktopNetwork={status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
@@ -2373,18 +2382,20 @@ function App() {
               visible={!settingsOpen && !managementPage}
               windowVisible={windowVisible}
               keyboard={status.keyboard}
-              systemClipboard={browser.capabilities?.systemClipboard !== false}
+              systemClipboard={!status.standard_desktops && browser.capabilities?.systemClipboard !== false}
               uploads={desktopFiles.uploads}
               status={status}
               onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }}
               onStatus={notify}
-              onFallback={(text, message) => setTransfer({ text, message })}
+              onFallback={desktopFallback}
               onDetails={() => setDetails(true)}
-              renderDefault={(focused) => <ClaudeDesktop
+              renderDefault={(focused, desktop) => <ClaudeDesktop
                 uploads={desktopFiles.uploads}
                 onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }}
                 status={status} visible={!settingsOpen && !managementPage} remoteRef={remote} focused={focused}
-                onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })}
+                onStatus={notify} onFallback={(text, message) => {
+                  if (focused && desktopOpen && !managementPage) desktopFallback(text, message, desktop);
+                }}
                 onDetails={() => setDetails(true)}
                 refreshSignal={defaultDesktopSignal}
                 autoStart={!defaultDesktopStopped}
@@ -2424,7 +2435,7 @@ function App() {
                       {status.ready && <RemoteView ref={remote} retainWhileHidden={retainBrowser} visible={Boolean(liveBrowserVisible && !settingsOpen && liveBrowser?.kind !== "browser-settings")}
                         copyScope={webPanes.map(tab => `${tab.id}:${tab.document || ""}`).join("|")}
                         focused={dualBrowser || liveBrowser?.id === active} keyboard={status.keyboard}
-                        systemClipboard={browser.capabilities?.systemClipboard !== false}
+                        systemClipboard={!status.standard_desktops && browser.capabilities?.systemClipboard !== false}
                         tabId={liveBrowser?.id} onStatus={notify}
                         onFallback={(text, message) => setTransfer({ text, message })} />}
                       {!status.ready && <div className="view-overlay">
@@ -2909,7 +2920,7 @@ function App() {
           </form>
         </Modal>
       )}
-      {sessionAccount && !claudeProfiles.singleDesktop && (
+      {sessionAccount && claudeProfiles.allowHandoff && (
         <Modal
           title={tr("用其他账号继续")}
           onClose={() => setSessionAccount(null)}
@@ -2946,7 +2957,20 @@ function App() {
               <button
                 className="primary"
                 onClick={() => {
-                  (desktopOpen ? accountDesktopControl.current : remote.current)?.pasteText(transfer.text);
+                  if (status?.standard_desktops) {
+                    if (transfer.desktop) {
+                      if (!desktopOpen || transfer.connection !== getClientContext().connection_id ||
+                          !accountDesktopControl.current?.pasteText(transfer.text, transfer.desktop)) {
+                        notify(tr("粘贴实例已切换"), "error");
+                      }
+                    } else if (liveBrowserVisible && !desktopOpen && !managementPage) {
+                      remote.current?.pasteText(transfer.text);
+                    } else {
+                      notify(tr("粘贴实例已切换"), "error");
+                    }
+                  } else {
+                    (desktopOpen ? accountDesktopControl.current : remote.current)?.pasteText(transfer.text);
+                  }
                   setTransfer(null);
                 }}
               >

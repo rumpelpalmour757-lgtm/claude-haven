@@ -614,6 +614,9 @@ func (s *Server) handler() http.Handler {
 		jsonReply(w, map[string]any{"password": s.credentials.VNCPassword, "display_scale": s.credentials.DisplayScale, "dynamic_scale": s.credentials.DynamicScale, "pixel_wheel": true})
 	})
 	mux.HandleFunc("GET /api/vnc", s.vnc)
+	mux.HandleFunc("POST /api/standard-desktops", s.activateStandard)
+	mux.HandleFunc("GET /api/desktop-instances/{id}/preferences", s.desktopPreferences)
+	mux.HandleFunc("PUT /api/desktop-instances/{id}/preferences", s.desktopPreferences)
 	mux.HandleFunc("GET /api/desktop-instances", s.desktopCatalog)
 	mux.HandleFunc("POST /api/desktop-instances", s.newAccountDesktop)
 	mux.HandleFunc("POST /api/desktop-instances/restore-default", s.restoreDefaultDesktop)
@@ -925,6 +928,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	running := s.vmRunning()
+	standard := s.standardDesktops()
+	available := !standard && s.standardAccess(r) && s.canEnableStandard()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	_, e := os.Stat(filepath.Join(s.profile, "previous-profile.json"))
@@ -937,7 +942,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	view := map[string]any{
 		"account_desktops_supported": s.accountDesktopsSupported(),
-		"single_desktop":             true,
+		"single_desktop":             !standard,
+		"standard_desktops":          standard,
+		"standard_available":         available,
 		"desktop_catalog_revision":   s.desktopCatalogRevision.Load(),
 		"projects":                   projects, "project_groups": groups, "ready": s.ready, "vm_running": running,
 		"workspace": s.workspaceLocked(), "environment_directory": s.environmentDir(),
@@ -1143,7 +1150,7 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	})
 }
 func (s *Server) start(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.soleEnvironmentDesktop(); err != nil {
+	if err := s.checkDesktopEnvironment(); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}

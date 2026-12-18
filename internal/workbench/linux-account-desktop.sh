@@ -11,9 +11,7 @@ expected_subject=${6:-}
 if [[ $id == default && $action == restore-default ]]; then
   # Archive only the original Electron profile. Account-specific Desktop
   # homes, Claude Code data and the user's keyrings are separate.
-  # Same command as stopDefaultDesktop in claude_desktop.go: exit 5 means the
-  # unit is not loaded, so nothing is running (#1577).
-  if systemctl cat desktop-session.service >/dev/null 2>&1; then sudo systemctl stop desktop-session.service || [ $? -eq 5 ]; fi
+  stop_default_desktop
   python3 - <<'PYRESTORE'
 import os
 import tempfile
@@ -70,6 +68,12 @@ fi
 unit="desktop-$id"
 base="$HOME/.local/share/desktop-profiles/$id"
 runtime="/run/$unit"
+# A bind source must be the exact registered profile, never a sibling
+# reached via a symlink. Refuse to create a lock or delete across a link.
+if [[ $(realpath -m -- "$base") != "$base" ]]; then
+  echo '桌面资料目录无效，请保留原目录并检查链接' >&2
+  exit 1
+fi
 if [[ $scope == delete ]]; then
   if [[ -d $base ]]; then
     exec 9>"$base/launch.lock"
@@ -120,6 +124,13 @@ props=(
   "--property=InaccessiblePaths=-/run/docker.sock"
   "--property=InaccessiblePaths=-/var/run/docker.sock"
 )
+# In a standard numbered session, hide the directory of other numbered
+# desktops, including profiles created later. Keep just this profile writable.
+# This limits accidental file access. It does not replace a separate OS user.
+if [[ ${CAGE_STANDARD_DESKTOP:-} == 1 ]]; then
+  props+=("--property=TemporaryFileSystem=${base%/*}:ro"
+          "--property=BindPaths=$base")
+fi
 if getent group workbench-open >/dev/null 2>&1; then
   props+=("--property=SupplementaryGroups=workbench-open")
 fi
@@ -143,6 +154,9 @@ fi
 if [[ "${CAGE_ACCOUNT_LANGUAGE:-}" =~ ^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$ ]]; then
   props+=("--property=Environment=account_language=${CAGE_ACCOUNT_LANGUAGE}")
 fi
+case "${CAGE_ACCOUNT_SCALE:-}" in
+  1|1.5|2) props+=("--property=Environment=account_scale=$CAGE_ACCOUNT_SCALE") ;;
+esac
 program=$(mktemp "$base/session.XXXXXX")
 trap 'rm -f -- "$program"' EXIT
 cat >"$program" <<'SESSION'
@@ -255,6 +269,14 @@ display_scale=2
 if [[ -r /etc/workbench/display-scale && $(< /etc/workbench/display-scale) == 1.5 ]]; then
   display_scale=1.5
 fi
+rm -f -- "$XDG_RUNTIME_DIR/fixed-display-scale"
+case "${account_scale:-}" in
+  1|1.5|2)
+    display_scale=$account_scale
+    : > "$XDG_RUNTIME_DIR/fixed-display-scale"
+    ;;
+esac
+unset account_scale
 printf '%s\n' "$display_scale" > "$XDG_RUNTIME_DIR/display-scale"
 printf '%s\n' "$display_scale" > "$XDG_RUNTIME_DIR/base-display-scale"
 dpi=$(awk -v scale="$display_scale" 'BEGIN {printf "%.0f", scale * 96 * 1024}')
@@ -406,9 +428,11 @@ trap 'if [[ -z "$ok" ]]; then sudo systemctl stop "$unit.service" >/dev/null 2>&
 # No limit of its own: waits while the unit starts or runs (see desktop_start
 # in /usr/local/lib/desktop-start.sh).
 . /usr/local/lib/desktop-start.sh
+start_timeout=45
+if [[ $action == start ]]; then start_timeout=@desktop_start_seconds@; fi
 desktop_start "$runtime" "$unit.service" sudo systemd-run --quiet --collect --unit="$unit" --service-type=notify \
   --property="User=$user" --property="RuntimeDirectory=$unit" --property=RuntimeDirectoryMode=0700 \
-  --property=NotifyAccess=all --property=TimeoutStartSec=45 --property=TimeoutStopSec=8 \
+  --property=NotifyAccess=all --property="TimeoutStartSec=$start_timeout" --property=TimeoutStopSec=8 \
   --property="ExecStop=/bin/bash /usr/local/lib/desktop-finish.sh $runtime $unit.service" \
   --property=KillMode=control-group --property=PrivateTmp=yes ${props[@]+"${props[@]}"} \
   /usr/bin/dbus-run-session -- /bin/bash "$program" "$base" "$code" "$profile" "$action" "$expected_subject"

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nativeChooserDesktops, nativeChooserMatches } from "./desktop-file-routing.mjs";
+import {
+  fileInputActionPayload,
+  nativeChooserDesktops,
+  nativeChooserMatches,
+  runNativeDesktopChooser,
+  visibleDesktopFiles,
+} from "./desktop-file-routing.mjs";
 
 const codex = "0123456789abcdef01234567";
 const other = "fedcba9876543210fedcba98";
@@ -62,6 +68,101 @@ test("default and numbered Desktop views keep answering their own choosers", () 
   assert.equal(nativeChooserMatches(chooser(pane), mixed), true);
   assert.equal(nativeChooserMatches(chooser(other), mixed), false, "hidden numbered Desktop during mixed split");
   assert.equal(nativeChooserMatches(chooser(codex), mixed), false, "plugin chooser during mixed split");
+});
+
+test("fileInputActionPayload preserves desktop instance ID for desktop and plugin upload requests", () => {
+  assert.deepEqual(fileInputActionPayload({ id: "req-1" }), { id: "req-1" });
+  assert.deepEqual(fileInputActionPayload({ id: "req-2", target: "browser", desktop: codex }), { id: "req-2" });
+  assert.deepEqual(fileInputActionPayload({ id: "req-3", target: "desktop" }), { id: "req-3", target: "desktop" });
+  assert.deepEqual(
+    fileInputActionPayload({ id: "req-4", target: "desktop", desktop: codex }),
+    { id: "req-4", target: "desktop", desktop: codex },
+  );
+});
+
+test("switching desktops hides other choosers and download names without losing idle blockers", () => {
+  const files = {
+    uploads: [chooser(pane), chooser(other), chooser(undefined)],
+    downloads: [
+      { desktop: pane, name: "A.txt", state: "saving" },
+      { desktop: other, name: "B.txt", state: "saved" },
+      { desktop: "default", name: "default.txt" },
+      { name: "untagged.txt" },
+    ],
+  };
+  const extract = desktops => visibleDesktopFiles(files, desktops);
+  assert.deepEqual(extract([pane]).uploads, [chooser(pane)]);
+  assert.deepEqual(extract([other]).downloads.map(item => item.name), ["B.txt"]);
+  assert.deepEqual(extract(["default"]).downloads.map(item => item.name), ["default.txt"]);
+  assert.deepEqual(extract([pane, other]).downloads.map(item => item.name), ["A.txt", "B.txt"]);
+  assert.deepEqual(extract(null), { uploads: [], downloads: [], activity: files });
+});
+
+test("a failed upload preserves the original error and only retries an unconfirmed cancellation", async () => {
+  const calls = [], statuses = [];
+  const options = {
+    request: chooser(codex), connection: "local", assertConnection() {},
+    native: async (action) => {
+      calls.push(action);
+      if (action === "chooseUploadFiles") return { fileSelection: "sel-1" };
+      throw new Error("unsupported metadata");
+    },
+    api: async (path, body) => {
+      calls.push([path, body]);
+      if (calls.length === 3) throw new Error("service unavailable");
+    },
+    onStatus: message => statuses.push(message),
+  };
+  const state = await runNativeDesktopChooser(options);
+  assert.equal(await runNativeDesktopChooser({ ...options, state }), "done");
+  const cancel = ["/input/files/cancel", { id: "req-" + codex, target: "desktop", desktop: codex }];
+  assert.deepEqual(calls, ["chooseUploadFiles", "uploadHostFiles", cancel, cancel]);
+  assert.deepEqual(statuses, ["unsupported metadata"]);
+});
+
+test("a native chooser finishes only in its original visible desktop", async () => {
+  for (const leaveAt of ["chooseUploadFiles", "uploadHostFiles", null]) {
+    let visible = [pane];
+    const calls = [];
+    const state = await runNativeDesktopChooser({
+      request: chooser(pane), connection: "local", assertConnection() {},
+      stillVisible: request => nativeChooserMatches(request, visible),
+      native: async (action, input) => {
+        calls.push(action);
+        if (action === "uploadHostFiles") assert.equal(input.id, chooser(pane).id);
+        if (action === leaveAt) visible = [other];
+        return { fileSelection: "sel-1" };
+      },
+      api: async (path, body) => calls.push([path, body]),
+    });
+    assert.equal(state, "done");
+    const terminalAction = leaveAt ? "cancel" : "finish";
+    assert.deepEqual(calls.pop(), ["/input/files/" + terminalAction, {
+      target: "desktop", id: chooser(pane).id, desktop: pane,
+    }]);
+    assert.deepEqual(calls, leaveAt === "chooseUploadFiles" ? [leaveAt] : ["chooseUploadFiles", "uploadHostFiles"]);
+  }
+});
+
+test("switching connections during file selection or upload never acts on the new connection", async () => {
+  for (const changeAt of ["chooseUploadFiles", "uploadHostFiles"]) {
+    const calls = [];
+    let connection = "local";
+    await assert.rejects(runNativeDesktopChooser({
+      request: chooser(codex), connection,
+      assertConnection(expected) {
+        if (connection !== expected) throw new Error("connection changed");
+      },
+      native: async action => {
+        calls.push(action);
+        if (action === changeAt) connection = "other";
+        return { fileSelection: "sel-1" };
+      },
+      api: async path => calls.push(path),
+      onStatus: message => calls.push(message),
+    }), /connection changed/);
+    assert.deepEqual(calls, changeAt === "chooseUploadFiles" ? [changeAt] : ["chooseUploadFiles", changeAt]);
+  }
 });
 
 test("a guest file request needs explicit, current consent in its own desktop", async () => {

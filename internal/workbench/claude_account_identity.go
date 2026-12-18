@@ -101,7 +101,7 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 			if owner == dest {
 				continue
 			}
-			if owner.BrowserProfile && (owner.Email != "" || dest != nil) {
+			if (owner.BrowserProfile || list.Standard) && (owner.Email != "" || dest != nil) {
 				return empty, errAccountBrowserIdentity
 			}
 			if owner.Email == "" && dest == nil {

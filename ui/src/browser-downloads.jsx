@@ -21,7 +21,7 @@ import {
   runtimeURL,
 } from "./client-context.mjs";
 import { translate, useTranslation } from "./interface-language.mjs";
-import { nativeChooserMatches, confirmFileReveal } from "./desktop-file-routing.mjs";
+import { nativeChooserMatches, confirmFileReveal, runNativeDesktopChooser, visibleDesktopFiles } from "./desktop-file-routing.mjs";
 
 export function useDownloadNotifications(
   downloads = [],
@@ -29,6 +29,8 @@ export function useDownloadNotifications(
   uploading = false,
 ) {
   const previous = useRef(new Map());
+  const currentDownloads = useRef(downloads);
+  currentDownloads.current = downloads;
   const mountedAt = useRef(Date.now());
   const observed = useRef(new Set()),
     prompted = useRef(new Set()),
@@ -70,9 +72,16 @@ export function useDownloadNotifications(
             item.retryable))
       ) {
         prompted.current.add(item.id);
+        const connection = getClientContext().connection_id;
+        const current = () => connection === getClientContext().connection_id &&
+          currentDownloads.current.some(d => d.id === item.id && d.desktop === item.desktop && d.target === item.target);
         queue.current = queue.current
-          .then(() => saveDownload(item))
-          .catch((error) => onStatus(error.message, "error"));
+          .then(() => {
+            // A previous save dialog can outlive the desktop that queued this one.
+            if (current()) return saveDownload(item);
+            prompted.current.delete(item.id);
+          })
+          .catch((error) => { if (current()) onStatus(error.message, "error"); });
       }
     }
     previous.current = new Map(downloads.map((item) => [item.id, { state: item.state, openError: item.openError }]));
@@ -87,7 +96,7 @@ function desktopFilesPollDelay(failures, windowVisible) {
 
 // nativeDesktops lists the desktop IDs on screen whose choosers the native
 // bridge may answer (see nativeChooserDesktops); null answers none.
-export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible = true, confirmReveal) {
+export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible = true, confirmReveal, standard = false) {
   const ask = useRef(confirmReveal);
   ask.current = confirmReveal;
   const connection = getClientContext().connection_id;
@@ -99,6 +108,7 @@ export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible =
     if (windowVisible) wake.current?.();
   }, [windowVisible]);
   const [files, setFiles] = useState({ uploads: [], downloads: [] });
+  const filesConnection = useRef(connection);
   const viewDesktops = useRef(nativeDesktops);
   viewDesktops.current = nativeDesktops;
   const desktopsKey = nativeDesktops?.join(",") || "";
@@ -116,46 +126,36 @@ export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible =
     let disposed = false,
       timer,
       failures = 0;
-    const handled = new Set();
+    const handled = new Map();
     let polling = false;
     const poll = async () => {
       polling = true;
       try {
         const value = await api("/input/files/desktop/requests");
         failures = 0;
-        if (!disposed)
+        if (!disposed) {
+          filesConnection.current = connection;
           setFiles({
             uploads: value.uploads || [],
             downloads: value.downloads || [],
           });
+        }
         for (const request of value.uploads || []) {
           if (disposed || !nativeAvailable()) break;
-          if (request.directory || (request.kind && request.kind !== "chooser") || handled.has(request.id)) continue;
+          if (request.directory || (request.kind && request.kind !== "chooser") || handled.get(request.id) === "done") continue;
           // Re-read for each request: the view may change while a chooser is open.
           if (!nativeChooserMatches(request, viewDesktops.current)) continue;
-          const body = { target: "desktop", id: request.id, ...(request.desktop ? { desktop: request.desktop } : {}) };
-          try {
-            assertConnection(connection);
-            const selection = await native("chooseUploadFiles", { multiple: request.multiple });
-            assertConnection(connection);
-            if (selection.canceled) {
-              await api("/input/files/cancel", body);
-            } else {
-              // The upload reaches the broker that the poll recorded as this request's owner.
-              await native("uploadHostFiles", { target: "desktop", id: request.id, selection: selection.fileSelection });
-              await api("/input/files/finish", body);
-              status.current?.("所选文件已交给应用，请在应用中确认上传结果");
-            }
-          } catch (error) {
-            assertConnection(connection);
-            await api("/input/files/cancel", body);
-            status.current?.(error.message);
-          }
-          handled.add(request.id);
+          const state = await runNativeDesktopChooser({
+            request, state: handled.get(request.id), connection, assertConnection, native, api,
+            stillVisible: item => !disposed && nativeChooserMatches(item, viewDesktops.current),
+            onStatus: message => { if (!disposed) status.current?.(message); },
+          });
+          handled.set(request.id, state);
         }
         for (const request of value.opens || []) {
           if (disposed || handled.has(request.id)) continue;
-          handled.add(request.id);
+          if (standard && !nativeChooserMatches(request, viewDesktops.current)) continue;
+          handled.set(request.id, "done");
           try {
             assertConnection(connection);
             if (!nativeAvailable()) {
@@ -210,8 +210,9 @@ export function useDesktopFiles(ready, onStatus, nativeDesktops, windowVisible =
       wake.current = null;
       clearTimeout(timer);
     };
-  }, [ready, connection]);
-  return files;
+  }, [ready, connection, standard]);
+  if (!ready || filesConnection.current !== connection) return { uploads: [], downloads: [] };
+  return standard ? visibleDesktopFiles(files, nativeDesktops) : files;
 }
 
 async function saveDownload(item) {

@@ -84,14 +84,15 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       account,
       accounts,
       manual: manualAccount.current,
+      manualOnly: profiles.standard,
     });
     if (next !== account) applyAccount(next);
-  }, [configuring, account, accounts, profiles.scheduling?.switch_policy]);
+  }, [configuring, account, accounts, profiles.scheduling?.switch_policy, profiles.standard]);
   const configureCode = () => {
     if (!usesOfficialCLI) { onSelect("claude"); return; }
     manualAccount.current = false;
     manualHandoff.current = false;
-    applyAccount(defaultTerminalAccount(accounts));
+    applyAccount(defaultTerminalAccount(accounts, profiles.standard));
     setConfiguring(true);
     void profiles.load();
   };
@@ -108,17 +109,17 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       role="group" aria-label={tr("新建 Claude Code 终端")}>
       <label>{tr("启动账号")}
         <InlineSelect inline aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
-          <option value="auto" disabled={autoDisabled}>{tr("自动选择账号")}</option>
+          {!profiles.standard && <option value="auto" disabled={autoDisabled}>{tr("自动选择账号")}</option>}
           {(accounts || []).map(a => <option key={a.id} value={a.id}>
             {`#${String(a.number).padStart(2, "0")} ${a.label}${a.status === "ready" ? "" : " · " + tr("需要登录")}`}
           </option>)}
           <option value="login">{tr("在此终端登录")}</option>
         </InlineSelect>
       </label>
-      {!profiles.singleDesktop && <label className="check-line"><input type="checkbox" checked={handoff} disabled={busy}
+      {profiles.allowHandoff && <label className="check-line"><input type="checkbox" checked={handoff} disabled={busy}
         onChange={e => { manualHandoff.current = true; setHandoff(e.target.checked); }} />{tr("额度用尽后自动接续")}</label>}
-      {!profiles.singleDesktop && handoff && <small>{tr(handoffNote)}</small>}
-      <button className="primary" disabled={busy || (autoDisabled && account === "auto")} onClick={() => onSelect("claude", account, !profiles.singleDesktop && handoff)}>{tr("创建 Claude Code 终端")}</button>
+      {profiles.allowHandoff && handoff && <small>{tr(handoffNote)}</small>}
+      <button className="primary" disabled={busy || ((profiles.standard || autoDisabled) && account === "auto")} onClick={() => onSelect("claude", account, profiles.allowHandoff && handoff)}>{tr("创建 Claude Code 终端")}</button>
     </div>;
   }
   return (

@@ -77,18 +77,20 @@ type restoredDefaultDesktop struct {
 }
 
 type claudeAccountList struct {
-	OwnerPinned           bool                    `json:"owner_pinned,omitempty"`
-	RestoredDefault       *restoredDefaultDesktop `json:"restored_default,omitempty"`
-	DefaultDesktopRemoved bool                    `json:"default_desktop_removed,omitempty"`
-	PendingDesktop        string                  `json:"pending_desktop,omitempty"`
-	DesktopRedirects      map[string]string       `json:"desktop_redirects,omitempty"`
-	DesktopLabels         map[string]string       `json:"desktop_labels,omitempty"`
-	DismissedDefaults     []string                `json:"dismissed_defaults,omitempty"`
-	PendingProxyNode      string                  `json:"pending_proxy_node,omitempty"`
-	LastNumber            uint32                  `json:"last_number,omitempty"`
-	Accounts              []claudeAccount         `json:"accounts"`
-	PendingLogin          string                  `json:"pending_login,omitempty"`
-	Scheduling            claudeScheduling        `json:"scheduling"`
+	Standard              bool                          `json:"standard_desktops,omitempty"`
+	DesktopPreferences    map[string]desktopPreferences `json:"desktop_preferences,omitempty"`
+	OwnerPinned           bool                          `json:"owner_pinned,omitempty"`
+	RestoredDefault       *restoredDefaultDesktop       `json:"restored_default,omitempty"`
+	DefaultDesktopRemoved bool                          `json:"default_desktop_removed,omitempty"`
+	PendingDesktop        string                        `json:"pending_desktop,omitempty"`
+	DesktopRedirects      map[string]string             `json:"desktop_redirects,omitempty"`
+	DesktopLabels         map[string]string             `json:"desktop_labels,omitempty"`
+	DismissedDefaults     []string                      `json:"dismissed_defaults,omitempty"`
+	PendingProxyNode      string                        `json:"pending_proxy_node,omitempty"`
+	LastNumber            uint32                        `json:"last_number,omitempty"`
+	Accounts              []claudeAccount               `json:"accounts"`
+	PendingLogin          string                        `json:"pending_login,omitempty"`
+	Scheduling            claudeScheduling              `json:"scheduling"`
 }
 
 type claudeScheduling struct {
@@ -179,6 +181,9 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 }
 
 func (s *Server) readEnvironmentAccounts() (claudeAccountList, error) {
+	if err := s.finishStandardWrite(); err != nil {
+		return claudeAccountList{}, err
+	}
 	list := claudeAccountList{Accounts: []claudeAccount{}, Scheduling: (claudeScheduling{}).defaults()}
 	if fi, err := os.Lstat(filepath.Join(s.profile, "claude-accounts.json")); err == nil && !fi.Mode().IsRegular() || err != nil && !os.IsNotExist(err) {
 		return list, errEnvironmentDamaged
@@ -265,6 +270,9 @@ func (list *claudeAccountList) assignNumbers() error {
 }
 
 func (s *Server) saveClaudeAccounts(list claudeAccountList) error {
+	if err := s.finishStandardWrite(); err != nil {
+		return err
+	}
 	if err := list.validateDesktopBindings(); err != nil {
 		return err
 	}
@@ -278,6 +286,9 @@ func (s *Server) saveClaudeAccounts(list claudeAccountList) error {
 		return errors.New("Claude 账号设置未保存，请检查配置目录权限和磁盘空间")
 	}
 	s.desktopCatalogRevision.Add(1)
+	if list.Standard {
+		return s.finishStandardWrite()
+	}
 	return nil
 }
 
@@ -530,6 +541,9 @@ func (s *Server) selectClaudeAccount(requestedID string, login bool, workspace s
 	}
 	if requestedID != "" && requestedID != "auto" {
 		return list.explicitCodeAccount(requestedID)
+	}
+	if list.Standard {
+		return empty, errors.New("标准模式需要手动选择 Claude 账号")
 	}
 	if !slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return !a.browserDraft() }) {
 		return empty, nil

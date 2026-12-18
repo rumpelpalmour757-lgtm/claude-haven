@@ -294,6 +294,10 @@ func TestDesktopInstanceCredentialsReportDensity(t *testing.T) {
 		// A session started by an earlier version keeps 96 DPI.
 		{"abcd12341", true, false, 1},
 		{"abcd12340 2\n", true, true, 2},
+		{"abcd12340 fixed=1", true, false, 1},
+		{"abcd12341 fixed=1.5", true, false, 1.5},
+		{"abcd12341 fixed=2", true, false, 2},
+		{"abcd12341 fixed=9", false, false, 0},
 		{"abcd12341 1.5\n", true, true, 1.5},
 		// A missing configured density falls back to the default one.
 		{"abcd12340 ", true, true, 2},
@@ -621,6 +625,9 @@ func TestRestoreDefaultArchivesOnlyLegacyGUIData(t *testing.T) {
 	home := t.TempDir()
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\n[ \"$*\" = 'systemctl stop desktop-session.service' ]\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\necho loaded\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	moved := []string{".config/Claude/file", ".cache/Claude/file", ".local/share/Claude/file"}

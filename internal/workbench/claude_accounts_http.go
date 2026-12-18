@@ -44,7 +44,7 @@ type claudeAccountInput struct {
 
 func (s *Server) listClaudeAccounts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if _, err := s.soleEnvironmentDesktop(); err != nil {
+	if err := s.checkDesktopEnvironment(); err != nil {
 		jsonReply(w, claudePanel{SingleDesktop: true, LegacyConflict: true, Accounts: []claudePanelAccount{}, DetectionStatus: "unavailable", DetectionError: err.Error()})
 		return
 	}
@@ -621,7 +621,11 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 			switch {
 			case reading.subject() != "":
 				if existing := list.bySubject(reading.subject()); existing != nil {
-					if existing.Source == "default" || existing.CodeUnlinked {
+					if list.Standard && existing.BrowserProfile && existing.CodeUnlinked && existing.guestID() != id {
+						// Only the original account browser may link Code to this desktop.
+						notice = "请在原账号卡片中授权 Code，已保留原登录目录"
+						discard = true
+					} else if existing.Source == "default" || existing.CodeUnlinked {
 						existing.CodeUnlinked = false
 						// Keep the identity and terminal labels stable while future
 						// sessions use this independently authenticated directory.

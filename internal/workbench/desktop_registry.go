@@ -141,8 +141,13 @@ func (list *claudeAccountList) renameDesktop(id, raw string) (desktopEntry, erro
 	return list.desktopEntry(id), nil
 }
 
+func (list *claudeAccountList) pendingBrowserDesktop(id string) bool {
+	owner := list.desktopOwner(id)
+	return list.Standard && owner != nil && owner.browserDraft()
+}
+
 func (list *claudeAccountList) deleteDesktop(id string) bool {
-	if !list.hasDesktop(id) || list.desktopCount() <= 1 {
+	if list.pendingBrowserDesktop(id) || !list.hasDesktop(id) || list.desktopCount() <= 1 {
 		return false
 	}
 	if id == "default" {
@@ -240,7 +245,7 @@ func (s *Server) restoreDefaultDesktop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !list.hasDefaultDesktop() {
-		if list.desktopCount() != 0 {
+		if !list.Standard && list.desktopCount() != 0 {
 			http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
 			return
 		}
@@ -249,7 +254,9 @@ func (s *Server) restoreDefaultDesktop(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		list.DefaultDesktopRemoved = false
-		list.RestoredDefault = &restoredDefaultDesktop{}
+		if !list.Standard {
+			list.RestoredDefault = &restoredDefaultDesktop{}
+		}
 		delete(list.DesktopRedirects, "default")
 		if err := s.saveClaudeAccounts(list); err != nil {
 			requestError(w, err)
@@ -281,9 +288,8 @@ func (s *Server) newAccountDesktop(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
-	// A previous client may ask to reopen the existing desktop. Never
-	// allocate a new directory in an already occupied environment.
-	if input.AccountID == "" || list.find(input.AccountID) == nil || list.find(input.AccountID).DesktopInstanceID == "" {
+	// Only explicitly enrolled profiles may allocate an additional instance.
+	if !list.Standard && (input.AccountID == "" || list.find(input.AccountID) == nil || list.find(input.AccountID).DesktopInstanceID == "") {
 		http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
 		return
 	}
@@ -381,6 +387,12 @@ func (s *Server) deleteAccountDesktop(w http.ResponseWriter, r *http.Request) {
 	}
 	if !exists {
 		http.NotFound(w, r)
+		return
+	}
+	// Deleting the files of an unfinished browser would leave an empty
+	// account that cannot be persisted. Cancel it from its account card.
+	if list.pendingBrowserDesktop(id) {
+		http.Error(w, "请先关闭账号浏览器，再从账号管理撤销添加", http.StatusConflict)
 		return
 	}
 	if remaining <= 1 {
@@ -586,7 +598,7 @@ func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desk
 			}
 			continue
 		}
-		if err := s.checkEnvironmentSubject(v.Identity.subject(), false); err != nil {
+		if err := s.checkDesktopIdentity(&list, id, *v.Identity); err != nil {
 			m.mu.Unlock()
 			stopErr := s.stopDesktopInstance(ctx, id)
 			if stopErr == nil {
@@ -642,7 +654,7 @@ func (s *Server) stopDesktopInstance(ctx context.Context, id string) error {
 
 func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if _, err := s.soleEnvironmentDesktop(); err != nil {
+	if err := s.checkDesktopEnvironment(); err != nil {
 		jsonReply(w, map[string]any{"single_desktop": true, "legacy_conflict": true, "supported": false, "accounts": []desktopEntry{}, "instances": []desktopEntry{}, "default_removed": true})
 		return
 	}
@@ -686,7 +698,7 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 		accounts = append(accounts, e)
 	}
 	instances := list.desktopInstances(observed)
-	jsonReply(w, map[string]any{"single_desktop": true, "supported": supported, "accounts": accounts, "instances": instances, "redirects": list.DesktopRedirects, "default_removed": list.DefaultDesktopRemoved})
+	jsonReply(w, map[string]any{"single_desktop": !list.Standard, "supported": supported, "accounts": accounts, "instances": instances, "redirects": list.DesktopRedirects, "default_removed": list.DefaultDesktopRemoved})
 }
 
 // desktopInstances serves both the workbench and the picker. Listing a

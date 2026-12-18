@@ -4,6 +4,8 @@ import { Modal, TerminalView } from "./views";
 import { api } from "./api";
 import { isRemoteClient } from "./client-context.mjs";
 import { canManageAccountEnvironments, manageAccountEnvironments } from "./account-environments";
+import { DesktopPreferences } from "./desktop-preferences";
+import { canEnableStandard } from "./standard-desktops.mjs";
 import { InlineSelect } from "./inline-select";
 import crabIcon from "./claude-account-crab.svg";
 import "./claude-accounts.css";
@@ -11,7 +13,7 @@ import { activeInterfaceLanguage, translate, useTranslation } from "./interface-
 import { localizeBackendMessage } from "./backend-message.mjs";
 
 // Ordinary reads never start an upstream usage query.
-export function useClaudeAccounts(singleDesktop = false) {
+export function useClaudeAccounts(singleDesktop = false, standard = false) {
   const [registry, setRegistry] = useState(null);
   const [error, setError] = useState("");
   const generation = useRef(0);
@@ -39,8 +41,9 @@ export function useClaudeAccounts(singleDesktop = false) {
     }
   }, []);
   useEffect(() => { load(); return () => { generation.current++; }; }, [load]);
+  const single = singleDesktop || Boolean(registry?.single_desktop || registry?.legacy_conflict);
   return { accounts: registry?.accounts ?? null, detected: registry?.detected, isolated: Boolean(registry?.isolated),
-    singleDesktop: singleDesktop || Boolean(registry?.single_desktop || registry?.legacy_conflict),
+    singleDesktop: single, standard, allowHandoff: !standard && !single,
     legacyConflict: Boolean(registry?.legacy_conflict),
     detectionStatus: registry?.detection_status, detectionError: registry?.detection_error,
     usageRunning: registry?.usage_panel_running, usageUnavailable: registry?.usage_unavailable_reason,
@@ -314,7 +317,7 @@ function AccountNameForm({ profile, busy, perform, change }) {
   </form>;
 }
 
-function ProfileCard({ isolated, singleDesktop, proxySources, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, onConfirm }) {
+function ProfileCard({ isolated, standard, openAccountDesktop, singleDesktop, proxySources, desktopNetwork, profile, index, total, reorderable, dragState, onDragStart, onDragOver, onDrop, onDragEnd, onMove, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, removeAccount, openAccountBrowser, onConfirm }) {
   const tr = useTranslation();
   const [renaming, setRenaming] = useState(false);
   const [configOpen, setConfigOpen] = useState(false);
@@ -401,11 +404,11 @@ function ProfileCard({ isolated, singleDesktop, proxySources, desktopNetwork, pr
           </span>}
         </div>
       </div>
-      <label className="check-line claude-participation" title={profile.enabled ? tr("参与分配") : tr("仅手动选择")}>
+      {!standard && <label className="check-line claude-participation" title={profile.enabled ? tr("参与分配") : tr("仅手动选择")}>
         <input type="checkbox" aria-label={tr("参与自动分配")} checked={profile.enabled} disabled={busy}
           onChange={(e) => { const enabled = e.target.checked; perform(() => change({ action: "update", id: profile.id, enabled })); }} />
         <span className="claude-switch-track" aria-hidden="true" />
-      </label>
+      </label>}
     </div>
     <p className="claude-profile-command">
       <span>{tr(profile.name ? "终端" : "账号命令名")}</span>
@@ -458,7 +461,7 @@ function ProfileCard({ isolated, singleDesktop, proxySources, desktopNetwork, pr
             </optgroup>)}
           </InlineSelect>
         </label>}
-        {!isolated && <form className="claude-account-setting-form" onSubmit={event => { event.preventDefault(); perform(() => change({action:"update",id:profile.id,handoff_group:group})); }}>
+        {!standard && !isolated && <form className="claude-account-setting-form" onSubmit={event => { event.preventDefault(); perform(() => change({action:"update",id:profile.id,handoff_group:group})); }}>
           <label><span>{tr("接续分组")}</span><input aria-label={tr("{0} 的接续分组", (displayName))} value={group} maxLength={32} placeholder={tr("未分组，不跨账号接续")} onChange={event => setGroup(event.target.value)} /></label>
           <button disabled={busy || group === (profile.handoff_group || "")}>{tr("保存")}</button>
         </form>}
@@ -476,6 +479,10 @@ function ProfileCard({ isolated, singleDesktop, proxySources, desktopNetwork, pr
     {profile.desktop_status === "identity_conflict" && <p className="field-help">{desktopStatusTitle}。{tr("请用原账号重新登录。")}</p>}
     <ProfileNotices notices={profile.notices} />
     <div className="claude-profile-actions">
+      {standard && <button type="button" className="quiet-button" disabled={busy || !!environment}
+        onClick={() => perform(() => openAccountDesktop(profile))}>{tr("打开 Desktop")}</button>}
+      {standard && <DesktopPreferences key={profile.desktop_instance_id} id={profile.desktop_instance_id}
+        name={accountCaption(profile)} disabled={busy} />}
       {canOpenBrowser && <button className="quiet-button" disabled={busy || !!environment}
         onClick={() => perform(() => openAccountBrowser(profile))}>
         <Globe2 size={14} />{tr("打开账号浏览器")}
@@ -509,13 +516,16 @@ function ProfileCard({ isolated, singleDesktop, proxySources, desktopNetwork, pr
   </article>;
 }
 
-export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
+export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onBrowserProfiles, proxySources, desktopNetwork, store, running, environmentBusy, tabs, login, enrollmentID, cancelLogin, openAccountBrowser, onConfirm, onLoginTab, onStatus, terminalVisible }) {
   const tr = useTranslation();
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const local = !isRemoteClient();
   const picker = canManageAccountEnvironments();
   const dedicated = store.isolated || (local && window.cageAccountMode === "isolated");
   const isolated = dedicated || store.singleDesktop;
+  const standard = store.standard && !isolated && !store.legacyConflict;
+  const canEnable = canEnableStandard({ available: standardAvailable, launcher: picker, isolated: dedicated,
+    conflict: store.legacyConflict, standard: store.standard, accounts });
   const canEnroll = !store.legacyConflict && (!isolated || accounts?.length === 0);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -528,7 +538,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
   const [requestingUsage, setRequestingUsage] = useState(false);
   const [actionError, setActionError] = useState("");
   const [dragState, setDragState] = useState(null);
-  const reorderable = !isolated && store.scheduling.mode === "sequential" && (accounts?.length || 0) > 1;
+  const reorderable = !standard && !isolated && store.scheduling.mode === "sequential" && (accounts?.length || 0) > 1;
   const applyOrder = (order) => {
     perform(() => load({ action: "scheduling", scheduling: store.scheduling, order }));
   };
@@ -652,31 +662,48 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
       throw e;
     }
   };
+  const sharingNotice = tr("多个桌面共用虚拟机、系统用户、项目和音频。请只添加自己的账号，粘贴前确认目标窗口。");
+  const enableStandard = async () => {
+    const confirmed = await onConfirm({
+      title: tr("启用标准模式"), body: sharingNotice, confirm: tr("启用标准模式"),
+    });
+    if (!confirmed) return;
+    await api("/standard-desktops", { confirm: true });
+    // Drop the old account registry and any in-flight single-desktop requests.
+    window.location.reload();
+  };
   return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
-    {(store.legacyConflict || (picker && !isolated)) && <p className="claude-profile-note">{tr("同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。")}</p>}
-    {isolated && !store.legacyConflict && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
+    {(canEnable || standard) && <div className="claude-standard-note">
+      <p><strong>{tr("标准模式")}</strong>{sharingNotice}</p>
+      {canEnable && <button type="button" className="primary" disabled={busy || environmentBusy || !!enrollmentID}
+        onClick={() => perform(enableStandard)}>{tr("启用标准模式")}</button>}
+      {standard && local && <button type="button" className="primary" disabled={busy || environmentBusy || !running || !!enrollmentID}
+        onClick={() => perform(() => openAccountDesktop())}><Plus size={15} />{tr("新建 Desktop")}</button>}
+    </div>}
+    {(store.legacyConflict || (picker && !isolated && !standard)) && <p className="claude-profile-note">{tr("同一环境的多个 Desktop 共用系统用户，账号资料没有相互隔离。需要分开保存时，请使用「独立账号环境」。")}</p>}
+    {isolated && !canEnable && !store.legacyConflict && <p className="claude-profile-note">{tr("此环境只绑定一个账号。切换前请保存工作并停止当前环境。")}</p>}
     <div className="claude-toolbar">
       <div className="claude-toolbar-title">
         <h4>{tr("账号列表")}<span>{visibleProfiles?.length ?? "—"}</span></h4>
         {requestingUsage || checking ? (
           <small className="claude-toolbar-status" role="status"><RefreshCw size={12} className="spin" />{tr("正在查询账号用量…")}</small>
-        ) : !isolated && accounts?.length > 0 && (
+        ) : !standard && !isolated && accounts?.length > 0 && (
           <small className="claude-toolbar-status">{accounts.filter((a) => a.enabled).length}{" " + tr("个启用调度")}</small>
         )}
       </div>
       <div className="claude-toolbar-actions">
         {!dedicated && onBrowserProfiles && <button type="button" onClick={onBrowserProfiles}><Layers size={14} />{tr("多环境工作台")}</button>}
-        {!isolated && <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
+        {!standard && !isolated && <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
           <SlidersHorizontal size={14} />
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
         </button>}
-        {picker ? <button type="button" className="primary" disabled={busy || !!enrollmentID}
-          onClick={() => perform(manageAccountEnvironments)}><Plus size={15} />{tr("独立账号环境")}</button>
-        : canEnroll && <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
+        {picker && <button type="button" className={standard || canEnable ? "quiet-button" : "primary"} disabled={busy || !!enrollmentID}
+          onClick={() => perform(manageAccountEnvironments)}><Plus size={15} />{tr("独立账号环境")}</button>}
+        {(!picker || standard) && canEnroll && <button className="primary" disabled={busy || !!enrollmentID || environmentBusy || !!environment}
           aria-expanded={adding} onClick={() => { setAdding(!adding); setBrowserFirst(false); setBrowserLabel(""); }}><Plus size={15} />{tr("添加账号")}</button>}
       </div>
     </div>
-    {!isolated && schedulingOpen && (
+    {!standard && !isolated && schedulingOpen && (
       <div className="claude-scheduling-card">
         <div className="claude-scheduling-grid">
           <label>{tr("新会话分配")}<InlineSelect inline aria-label={tr("新会话分配")} value={store.scheduling.mode} disabled={busy}
@@ -691,7 +718,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
         {reorderable && <p className="claude-order-hint">{tr("直接拖动下方账号卡片调整优先顺序。")}</p>}
       </div>
     )}
-    {!picker && canEnroll && adding && <form className="claude-add-form" onSubmit={e=>{
+    {(!picker || standard) && canEnroll && adding && <form className="claude-add-form" onSubmit={e=>{
       e.preventDefault();
       if (!nodeAvailable) return;
       perform(async () => {
@@ -745,7 +772,7 @@ export function ClaudeAccountsPanel({ onBrowserProfiles, proxySources, desktopNe
         {canEnroll && detected && <DetectedProfile key={detected.identity} profile={detected} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
           perform={perform} change={load}
           join={() => perform(joinDetected)} />}
-        {accounts?.map((profile, index) => <ProfileCard isolated={isolated} singleDesktop={store.singleDesktop} proxySources={proxySources} desktopNetwork={desktopNetwork} key={profile.id} profile={profile} index={index} total={accounts.length} reorderable={reorderable} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd} onMove={moveAccount} environment={environment} usageEnvironment={usageEnvironment}
+        {accounts?.map((profile, index) => <ProfileCard isolated={isolated} standard={standard} openAccountDesktop={openAccountDesktop} singleDesktop={store.singleDesktop} proxySources={proxySources} desktopNetwork={desktopNetwork} key={profile.id} profile={profile} index={index} total={accounts.length} reorderable={reorderable} dragState={dragState} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop} onDragEnd={onDragEnd} onMove={moveAccount} environment={environment} usageEnvironment={usageEnvironment}
           busy={busy || environmentBusy || Boolean(enrollmentID)} perform={perform} change={load} login={login} cancelDraft={cancelDraft} removeAccount={removeAccount} openAccountBrowser={openAccountBrowser} onConfirm={onConfirm}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>

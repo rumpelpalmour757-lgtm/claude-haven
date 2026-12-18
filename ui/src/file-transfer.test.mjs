@@ -4,15 +4,18 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const source = readFileSync(new URL("./file-transfer.js", import.meta.url), "utf8")
-  .replace(/^import .*;\n/, "").replaceAll("export ", "");
-function fixture({ fail, switchAfterUpload = false } = {}) {
+  .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
+function fixture({ fail, switchAfterUpload = false, reconnectAfterUpload = false } = {}) {
   const calls = []; let active = true;
+  let connection = "local";
   const functions = vm.runInNewContext(source + "\n({sendFiles,shellFilePaths})", {
     URLSearchParams,
+    getClientContext: () => ({ connection_id: connection }),
     api: async (path, body) => { calls.push([path, body]); return { id: "upload-id" }; },
     uploadFile: async (path, file) => {
       calls.push([path, file]); if (fail === file.name) throw Error("connection lost");
       if (switchAfterUpload) active = false;
+      if (reconnectAfterUpload) connection = "other";
       return { ok: true, path: "/home/cage/attachments/" + file.name };
     },
     native: async (action, body) => { calls.push([action, body]); return { ok: true, paths: ["/home/cage/attachments/video.mp4"] }; },
@@ -55,14 +58,30 @@ test("attachment paths preserve apostrophes in both PowerShell and POSIX shells"
   assert.equal(f.shellFilePaths(["/home/cage/O'Brien.txt"]), "'/home/cage/O'\\''Brien.txt' ");
 });
 
-test("desktop instance id is forwarded on start and omitted when absent", async () => {
+test("the default and numbered desktop are explicit throughout the transfer", async () => {
   const f = fixture();
   const instance = "a".repeat(24);
   await f.sendFiles({ files: [{ name: "doc.pdf", size: 42 }], kind: "drop" }, "desktop", undefined, { desktop: instance });
   assert.equal(f.calls[0][0], "/input/files/start");
   assert.equal(f.calls[0][1].desktop, instance);
+  assert.equal(f.calls.at(-1)[1].desktop, instance);
 
   const g = fixture();
   await g.sendFiles({ files: [{ name: "doc.pdf", size: 42 }], kind: "drop" }, "desktop", undefined);
-  assert.equal("desktop" in g.calls[0][1], false);
+  assert.equal(g.calls[0][1].desktop, "default");
+  assert.equal(g.calls.at(-1)[1].desktop, "default");
+});
+
+test("changing panes only cancels the original upload, changing connections sends nothing further", async () => {
+  const desktop = "b".repeat(24);
+  for (const reconnectAfterUpload of [false, true]) {
+    const f = fixture({ switchAfterUpload: true, reconnectAfterUpload });
+    await assert.rejects(f.sendFiles({ files: [{ name: "report.pdf", size: 42 }] },
+      "desktop", undefined, { desktop, valid: f.valid }));
+    assert.equal(f.calls.length, reconnectAfterUpload ? 2 : 3);
+    if (!reconnectAfterUpload) {
+      assert.equal(f.calls.at(-1)[0], "/input/files/cancel");
+      assert.equal(f.calls.at(-1)[1].desktop, desktop);
+    }
+  }
 });

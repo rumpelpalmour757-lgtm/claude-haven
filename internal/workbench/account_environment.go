@@ -108,6 +108,16 @@ func singleEnvironmentSlot(accounts int, login, desktop bool) bool {
 }
 
 func (s *Server) checkEnvironmentAccounts(list *claudeAccountList, save bool) error {
+	m, err := s.readStandardManifest()
+	if err != nil {
+		return err
+	}
+	if m != nil {
+		return s.checkStandardAccounts(m, list, save)
+	}
+	if list.Standard || len(list.DesktopPreferences) != 0 {
+		return errEnvironmentDamaged
+	}
 	// Count the implicit default too. A blank pending account is still a
 	// second desktop when the default is present, even before anyone logs in.
 	if list.desktopCount() > 1 || !singleEnvironmentSlot(len(list.Accounts), list.PendingLogin != "", list.PendingDesktop != "") || list.Scheduling.SwitchPolicy == "allow" {
@@ -161,6 +171,9 @@ func (s *Server) soleEnvironmentDesktop() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if list.desktopCount() != 1 {
+		return "", errEnvironmentShared
+	}
 	if list.hasDefaultDesktop() {
 		return "default", nil
 	}
@@ -174,11 +187,13 @@ func (s *Server) soleEnvironmentDesktop() (string, error) {
 }
 
 func (s *Server) allowEnvironmentDesktop(id string) error {
-	allowed, err := s.soleEnvironmentDesktop()
+	s.claudeAccounts.mu.Lock()
+	defer s.claudeAccounts.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
 	if err != nil {
 		return err
 	}
-	if id != allowed {
+	if !list.hasDesktop(id) {
 		return errEnvironmentShared
 	}
 	return nil

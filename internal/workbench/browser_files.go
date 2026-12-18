@@ -143,6 +143,7 @@ func (s *Server) proxyBrowserFile(w http.ResponseWriter, r *http.Request, token,
 }
 
 type browserDownloadInfo struct {
+	Desktop   string `json:"desktop,omitempty"`
 	Target    string `json:"target,omitempty"`
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -157,7 +158,18 @@ func (s *Server) downloadInfo(ctx context.Context, id string) (browserDownloadIn
 		return browserDownloadInfo{}, errors.New("下载标识无效")
 	}
 	if saved, err := readSavedDownload(s.profile, id); err == nil {
-		return browserDownloadInfo{ID: id, Name: saved.Name, Path: saved.Path, State: "saved"}, nil
+		if saved.Desktop != "" {
+			if !s.standardDesktops() || s.allowEnvironmentDesktop(saved.Desktop) != nil {
+				return browserDownloadInfo{}, errDesktopFileExpired
+			}
+			s.mu.Lock()
+			owner, known := s.desktopFileOwners[id]
+			s.mu.Unlock()
+			if known && owner != saved.Desktop {
+				return browserDownloadInfo{}, errDesktopFileExpired
+			}
+		}
+		return browserDownloadInfo{ID: id, Name: saved.Name, Path: saved.Path, State: "saved", Desktop: saved.Desktop}, nil
 	}
 	s.mu.Lock()
 	ready, token := s.ready, s.credentials.Token
@@ -176,7 +188,7 @@ func (s *Server) downloadInfo(ctx context.Context, id string) (browserDownloadIn
 			return browserDownloadInfo{}, errors.New("下载保存位置无效")
 		}
 		item.Path = filepath.Join(root, "Downloads", item.Name)
-		if err = rememberDownload(s.profile, SavedDownload{ID: id, Name: item.Name, Path: item.Path}, true); err != nil {
+		if err = rememberDownload(s.profile, SavedDownload{ID: id, Name: item.Name, Path: item.Path, Desktop: item.Desktop}, true); err != nil {
 			return browserDownloadInfo{}, err
 		}
 	} else {
@@ -217,6 +229,23 @@ func (s *Server) guestDownloadInfo(ctx context.Context, token, id string) (brows
 				if !browserDownloadName(item.Name) {
 					return browserDownloadInfo{}, errors.New("下载文件记录无效")
 				}
+				if target == "desktop" && s.standardDesktops() {
+					if _, err := s.desktopFileOwner(id, item.Desktop); err != nil || !validDesktopInstance(item.Desktop) {
+						return browserDownloadInfo{}, errDesktopFileExpired
+					}
+				} else {
+					// Browser tabs cannot assert that a download came from
+					// another desktop, even if they know the request ID.
+					item.Desktop = ""
+					if target == "browser" && s.standardDesktops() {
+						s.mu.Lock()
+						_, known := s.desktopFileOwners[id]
+						s.mu.Unlock()
+						if known {
+							return browserDownloadInfo{}, errDesktopFileExpired
+						}
+					}
+				}
 				item.Target = target
 				return item, nil
 			}
@@ -229,7 +258,7 @@ func (s *Server) guestDownloadInfo(ctx context.Context, token, id string) (brows
 }
 
 func (s *Server) browserDownload(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.soleEnvironmentDesktop(); err != nil {
+	if err := s.checkDesktopEnvironment(); err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
@@ -258,7 +287,7 @@ func (s *Server) browserDownload(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, item.Name, info.ModTime(), cancelableDownload{ReadSeeker: file, ctx: r.Context()})
 		return
 	}
-	if item.State != "failed" || !item.Retryable {
+	if item.State != "failed" || !item.Retryable || item.Desktop != "" {
 		http.Error(w, "文件尚未下载完成或已不可用", 409)
 		return
 	}

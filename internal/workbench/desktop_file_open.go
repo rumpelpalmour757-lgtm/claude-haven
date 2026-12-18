@@ -123,11 +123,14 @@ func checkRevealTarget(target string) error {
 	return nil
 }
 
-func (s *Server) resolveDesktopDownloadOpen(downloadID, guest string, directory bool) (string, error) {
+func (s *Server) resolveDesktopDownloadOpen(downloadID, guest string, directory bool, desktop string) (string, error) {
 	if !browserFileID.MatchString(downloadID) {
 		return "", errors.New("下载标识无效")
 	}
 	if saved, err := readSavedDownload(s.profile, downloadID); err == nil {
+		if saved.Desktop != desktop {
+			return "", errDesktopFileExpired
+		}
 		if file, openErr := openDownloadedFile(saved.Path); openErr == nil {
 			file.Close()
 			return saved.Path, nil
@@ -139,6 +142,10 @@ func (s *Server) resolveDesktopDownloadOpen(downloadID, guest string, directory 
 					return resolved, nil
 				}
 			}
+		}
+	} else if desktop != "" {
+		if _, err := s.desktopFileOwner(downloadID, desktop); err != nil {
+			return "", errDesktopFileExpired
 		}
 	}
 	// The publishing Desktop already supplied its staged path in the claim.
@@ -228,7 +235,14 @@ func (s *Server) desktopRevealClaim(id string, result map[string]any) (desktopFi
 	var target string
 	var err error
 	if hasDownload {
-		target, err = s.resolveDesktopDownloadOpen(downloadID, guest, directory)
+		var desktop string
+		if s.standardDesktops() {
+			desktop, err = s.desktopFileOwner(id, "")
+			if err != nil {
+				return desktopFileOpen{}, err
+			}
+		}
+		target, err = s.resolveDesktopDownloadOpen(downloadID, guest, directory, desktop)
 	} else if resolved, matched, resolveErr := resolveDownloadDirFilePath(guest, s.environmentDir()); matched {
 		target, err = resolved, resolveErr
 	} else {

@@ -173,7 +173,7 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 	}
 	// A managed environment cannot offer a second account, even if
 	// the request came from a session saved before the isolation policy.
-	if len(list.Accounts) < 2 {
+	if list.Standard || len(list.Accounts) < 2 {
 		return errEnvironmentShared
 	}
 	s.account.mu.Lock()
@@ -474,7 +474,7 @@ func (s *Server) maybeSwitchClaudeAccount(ctx context.Context, id string, lastUs
 	s.claudeAccounts.mu.Lock()
 	list, err := s.loadClaudeAccounts()
 	s.claudeAccounts.mu.Unlock()
-	if err != nil || len(list.Accounts) < 2 {
+	if err != nil || list.Standard || len(list.Accounts) < 2 {
 		return
 	}
 	s.mobileCLI.mu.Lock()
