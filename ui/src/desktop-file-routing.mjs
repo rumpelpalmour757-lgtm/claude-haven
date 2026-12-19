@@ -57,6 +57,38 @@ export function fileInputActionPayload(request) {
   };
 }
 
+const invalidReceipt = () => new Error("上传文件后未收到有效确认。请先核对目标是否已收到文件，避免重复上传；仍失败时导出诊断包。");
+const validCount = count => Number.isSafeInteger(count) && count >= 1 && count <= 100;
+const validPath = path => typeof path === "string" && path.length > 0 && !/[\0\r\n]/.test(path);
+
+export function nativeSelectionCount(selection, multiple) {
+  const count = selection?.count === undefined && Array.isArray(selection?.files)
+    ? selection.files.length : selection?.count;
+  if (typeof selection?.fileSelection !== "string" || !selection.fileSelection.trim() ||
+      !validCount(count) || (!multiple && count !== 1)) throw invalidReceipt();
+  return count;
+}
+
+// Go returns {ok, count, paths} for native uploads, while guest brokers may
+// reply with just {ok} on finish. Check ownership whenever an ID is supplied.
+export function checkFileReceipt(receipt, request, { count, native = false, file } = {}) {
+  const target = request.target || "browser";
+  if (receipt?.ok !== true || Array.isArray(receipt) ||
+      ("id" in receipt && receipt.id !== request.id) ||
+      ("target" in receipt && receipt.target !== target) ||
+      ("desktop" in receipt && receipt.desktop !== (target === "desktop" ? desktopKey(request.desktop) : request.desktop)) ||
+      ((native || "count" in receipt) && (!validCount(receipt.count) ||
+        (count !== undefined && receipt.count !== count)))) throw invalidReceipt();
+  // A cleaner may remove metadata, changing the byte count.
+  if (file && (("name" in receipt && receipt.name !== file.name) ||
+      ("size" in receipt && (!Number.isSafeInteger(receipt.size) || receipt.size < 0 ||
+        receipt.size > 2 * 1024 ** 3)))) throw invalidReceipt();
+  if (native && ("paths" in receipt || target === "terminal") &&
+      (!Array.isArray(receipt.paths) || !receipt.paths.every(validPath) ||
+        (target === "terminal" && receipt.paths.length !== receipt.count))) throw invalidReceipt();
+  if (file && ("path" in receipt || target === "terminal") && !validPath(receipt.path)) throw invalidReceipt();
+}
+
 // The next poll can still report a chooser if its cancellation didn't reach
 // the application. Only repeat the cancellation, never the user's selection.
 export async function runNativeDesktopChooser({
@@ -69,20 +101,24 @@ export async function runNativeDesktopChooser({
     try {
       const selection = await native("chooseUploadFiles", { multiple: request.multiple });
       assertConnection(connection);
-      if (!selection.canceled && stillVisible(request)) {
-        await native("uploadHostFiles", { target: "desktop", id: request.id, selection: selection.fileSelection });
+      if (!selection?.canceled && stillVisible(request)) {
+        const count = nativeSelectionCount(selection, request.multiple);
+        const upload = await native("uploadHostFiles", { target: "desktop", id: request.id, selection: selection.fileSelection });
         assertConnection(connection);
         // The account can change without changing the VM connection.
         if (stillVisible(request)) {
-          await api("/input/files/finish", body);
-          onStatus?.("所选文件已交给应用，请在应用中确认上传结果");
+          checkFileReceipt(upload, body, { native: true, count });
+          const finish = await api("/input/files/finish", body);
+          assertConnection(connection);
+          checkFileReceipt(finish, body, { count });
+          if (stillVisible(request)) onStatus?.("所选文件已交给应用，请在应用中确认上传结果");
           return "done";
         }
       }
     } catch (error) {
       assertConnection(connection);
       failed = true;
-      onStatus?.(error.message);
+      if (stillVisible(request)) onStatus?.(error.message);
     }
   }
   try {
@@ -90,7 +126,7 @@ export async function runNativeDesktopChooser({
     return "done";
   } catch (error) {
     assertConnection(connection);
-    if (!failed && !state && error.status !== 409) onStatus?.(error.message);
+    if (!failed && !state && error.status !== 409 && stillVisible(request)) onStatus?.(error.message);
     return "cancel";
   }
 }

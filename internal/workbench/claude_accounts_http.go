@@ -579,6 +579,11 @@ func (s *Server) refreshClaude(ctx context.Context, id string, finished bool) er
 		return errors.New("未找到 Claude 账号")
 	}
 	call := m.claim(id)
+	call.reauth = m.managedReauth[id]
+	if finished {
+		// Even a failed or timed-out completion consumes this login attempt.
+		delete(m.managedReauth, id)
+	}
 	m.mu.Unlock()
 	s.runClaudeRefresh(ctx, id, guestID, call, finished)
 	return call.err
@@ -644,8 +649,22 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 		err = s.checkEnvironmentSubject(reading.subject(), false)
 	}
 	if err == nil {
-		if a := list.find(id); revision != m.loginRevisions[guestID] || (a != nil && (a.guestID() != guestID || a.Status == "changed")) {
+		a := list.find(id)
+		if revision != m.loginRevisions[guestID] || (a != nil && a.guestID() != guestID) {
 			err = errCodeRecheck
+			return
+		}
+		attempt := call.reauth
+		if attempt.epoch != nil || (a != nil && a.Status == "changed") {
+			if a == nil || a.Status != "changed" || a.Source != "managed" || a.CodeUnlinked ||
+				attempt.epoch == nil || attempt.epoch.Err() != nil || attempt.guest != guestID ||
+				attempt.revision != revision || attempt.subject != a.subject() || reading.subject() != attempt.subject {
+				err = errCodeRecheck
+				return
+			}
+			if finished {
+				err = s.commitChangedLogin(&list, a, reading)
+			}
 			return
 		}
 		if id != "" && id == list.PendingLogin {

@@ -573,6 +573,9 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
+	if action == "finish" || action == "cancel" {
+		s.clearUploadReceipts(input.Target, input.ID)
+	}
 	body, _ := json.Marshal(input)
 	if action == "directory" {
 		if input.Workspace == "" {
@@ -753,11 +756,19 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 	if prepared.Unclean {
 		w.Header().Set("X-Cage-Metadata-Warning", "metadata-may-remain")
 	}
+	item, valid := s.beginUploadReceipt(r, desktopID)
+	if !valid {
+		w.Header().Set("X-Haven-Upload-Check", "receipt")
+		http.Error(w, "文件确认请求无效", http.StatusConflict)
+		return
+	}
+	defer s.completeUploadReceipt(item, nil, -1)
 	result, err := s.guestFilesForDesktop(ctx, desktopID, target, "POST", desktopUploadPath(id, name), prepared.Body, name)
 	if err != nil {
 		requestError(w, err)
 		return
 	}
+	s.completeUploadReceipt(item, result, prepared.Size)
 	if target == "terminal" {
 		path, _ := result["path"].(string)
 		// A desktop helper started before the environment was updated still

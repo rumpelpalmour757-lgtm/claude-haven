@@ -2,23 +2,28 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { checkFileReceipt } from "./desktop-file-routing.mjs";
 
 const source = readFileSync(new URL("./file-transfer.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replaceAll("export ", "");
-function fixture({ fail, switchAfterUpload = false, reconnectAfterUpload = false } = {}) {
+function fixture({ fail, replies = {}, switchAfterUpload = false, reconnectAfterUpload = false } = {}) {
   const calls = []; let active = true;
   let connection = "local";
   const functions = vm.runInNewContext(source + "\n({sendFiles,shellFilePaths})", {
-    URLSearchParams,
+    URLSearchParams, checkFileReceipt,
     getClientContext: () => ({ connection_id: connection }),
-    api: async (path, body) => { calls.push([path, body]); return { id: "upload-id" }; },
+    api: async (path, body) => {
+      calls.push([path, body]);
+      if (path.endsWith("/finish")) return replies.finish ?? { ok: true };
+      return { id: body.target === "terminal" ? body.id : "upload-id" };
+    },
     uploadFile: async (path, file) => {
       calls.push([path, file]); if (fail === file.name) throw Error("connection lost");
       if (switchAfterUpload) active = false;
       if (reconnectAfterUpload) connection = "other";
-      return { ok: true, path: "/home/cage/attachments/" + file.name };
+      return replies.upload ?? { ok: true, path: "/home/cage/attachments/" + file.name };
     },
-    native: async (action, body) => { calls.push([action, body]); return { ok: true, paths: ["/home/cage/attachments/video.mp4"] }; },
+    native: async (action, body) => { calls.push([action, body]); return replies.native ?? { ok: true, count: 1, paths: ["/home/cage/attachments/video.mp4"] }; },
   });
   return { ...functions, calls, valid: () => active };
 }
@@ -44,7 +49,7 @@ test("a failed file or switched target cancels a batch without delivering partia
 
 test("native copied files consume an opaque selection handle for the original destination", async () => {
   const f = fixture();
-  const result = await f.sendFiles({ fileSelection: "selected-files" }, "terminal", "original-terminal");
+  const result = await f.sendFiles({ fileSelection: "selected-files" }, "terminal", "upload-id");
   assert.equal(f.calls[1][0], "uploadHostFiles");
   assert.equal(f.calls[1][1].selection, "selected-files");
   assert.equal(f.calls[1][1].target, "terminal");
@@ -83,5 +88,28 @@ test("changing panes only cancels the original upload, changing connections send
       assert.equal(f.calls.at(-1)[0], "/input/files/cancel");
       assert.equal(f.calls.at(-1)[1].desktop, desktop);
     }
+  }
+});
+
+test("invalid paste and drop receipts cancel only the original batch", async () => {
+  const file = { name: "sample.txt", size: 1 };
+  for (const replies of [{ upload: { ok: false } }, { upload: { ok: true, id: "other" } },
+    { finish: { ok: false } }, { finish: { ok: true, desktop: "other" } }]) {
+    const f = fixture({ replies });
+    await assert.rejects(f.sendFiles({ files: [file] }, "desktop"), /未收到有效确认/);
+    assert.equal(f.calls.filter(([path]) => path === "/input/files/finish").length, replies.finish ? 1 : 0);
+    const [path, body] = f.calls.at(-1);
+    assert.equal(path, "/input/files/cancel");
+    assert.equal(body.id, "upload-id");
+    assert.equal(body.desktop, "default");
+  }
+});
+
+test("a terminal paste needs one confirmed path per selected file", async () => {
+  for (const native of [{ ok: true, count: 1 }, { ok: true, count: 2, paths: ["/file"] },
+    { ok: true, count: 1, paths: [""] }, { ok: false, count: 1, paths: ["/file"] }]) {
+    const f = fixture({ replies: { native } });
+    await assert.rejects(f.sendFiles({ fileSelection: "sel", count: 1 }, "terminal", "abc"), /未收到有效确认/);
+    assert.deepEqual(f.calls.map(([action]) => action), ["/input/files/start", "uploadHostFiles", "/input/files/cancel"]);
   }
 });

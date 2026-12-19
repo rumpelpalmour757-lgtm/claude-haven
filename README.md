@@ -2,7 +2,7 @@
 
 **在同一台 Windows 电脑上，给每个 Claude 账号留一张自己的桌面。**
 
-Windows x64 测试版 0.2.7-parallel.5 可以同时运行多个独立桌面。每个独立桌面用一台虚拟机。常用桌面可以点「保持运行」。普通网页统一在主窗口的一个浏览器里打开，可同时开多个标签。切换桌面不改变网页登录状态。主窗口可按组接续 Claude Code 会话，桌面聊天各自保留。
+Windows x64 测试版 0.2.7-parallel.6 可以同时运行多个独立桌面。每个独立桌面用一台虚拟机。常用桌面可以点「保持运行」。普通网页统一在主窗口的一个浏览器里打开，可同时开多个标签。切换桌面不改变网页登录状态。主窗口可按组接续 Claude Code 会话，桌面聊天各自保留。
 
 [安装与首次启动](packaging/windows/README.txt) · [切号与项目交接](docs/releases/haven-parallel.md) · [标准模式说明](docs/releases/haven-standard.md) · [MIT 许可证](LICENSE)
 

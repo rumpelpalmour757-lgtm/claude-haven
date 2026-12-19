@@ -700,7 +700,7 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
       terminal.dispose();
       instance.current = null;
     };
-  }, [session.id, session.cli_session_id]);
+  }, [session.id, session.cli_session_id, session.claude_account_id, session.generation]);
   useEffect(() => {
     socket.current?.setVisible(visible);
     if (visible) {
@@ -735,7 +735,7 @@ function OpenedTerminalView({ session, visible, focused = true, onStatus, onCont
             ? session.login_notice || tr("终端会话已结束。可点击项目右侧的终端图标新建终端。")
             : tr("正在连接终端…")}
           {!session.closed && !connected && (
-            <button onClick={() => { setScreenReady(false); socket.current?.reconnect(); }}>
+            <button onClick={() => socket.current?.reconnect()}>
               <RefreshCw size={13} />
               {tr("重新连接")}
             </button>

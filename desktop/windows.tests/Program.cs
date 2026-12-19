@@ -1,4 +1,5 @@
 using Cage.Windows;
+using Microsoft.Win32;
 
 #if WINDOWS
 if (args is ["--wake-window-child"]) { await AccountPipeTests.WakeChild(); return; }
@@ -181,14 +182,36 @@ Check(UpdatePolicy.DownloadPath(good, root) == good, "private download rejected"
 foreach (var path in new[] { Path.Combine(root + "-other", "download-abc", "NativeCage-setup.exe"), Path.Combine(root, "verified-abc", "NativeCage-setup.exe"), Path.Combine(root, "download-abc", "nested", "NativeCage-setup.exe"), Path.Combine(root, "download-abc", "NativeCage.exe") })
     Reject(() => UpdatePolicy.DownloadPath(path, root), "untrusted download path accepted: " + path);
 Console.WriteLine($"Windows update/bridge policy: {assertions} assertions passed.");
+assertions = 0;
 
 var integration = Path.Combine(OperatingSystem.IsMacOS() ? "/private/tmp" : Path.GetTempPath(), "cage-recovery-" + Guid.NewGuid());
 Directory.CreateDirectory(integration);
 var savedProfile = Environment.GetEnvironmentVariable("NATIVECAGE_CONFIG");
 try
 {
-    var selectedProfile = Path.Combine(integration, "selected profile", "config.json");
+    // Exercise the real account layout entirely under this test's temporary home.
+    var home = Path.Combine(integration, "selected profile");
+    var profiles = new AccountEnvironments(home);
+    var first = profiles.Create("fixture A");
+    var second = profiles.Create("fixture B");
+    var markers = new Dictionary<string, byte[]>();
+    foreach (var account in new[] { first, second })
+    {
+        var folder = Path.Combine(home, ".nativecage", "a", account.Id);
+        Check(profiles.Launch(account, Environment.ProcessPath!).Environment["NATIVECAGE_CONFIG"] == Path.Combine(folder, "config.json"),
+            "test profile differs from the account launcher");
+        foreach (var name in new[] { "config.json", "account-owner.json", "webview2/Default/Preferences", "state/lima/persistent/disk" })
+        {
+            var path = Path.Combine(folder, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            markers[path] = System.Security.Cryptography.RandomNumberGenerator.GetBytes(128);
+            File.WriteAllBytes(path, markers[path]);
+        }
+    }
+    var selectedProfile = Path.Combine(home, ".nativecage", "a", first.Id, "config.json");
     Environment.SetEnvironmentVariable("NATIVECAGE_CONFIG", Path.GetRelativePath(Environment.CurrentDirectory, selectedProfile));
+    var updateRoot = Path.Combine(Path.GetDirectoryName(selectedProfile)!, "updates");
+    Check(AppUpdater.Root == updateRoot, "updater left the selected account's profile");
     var backup = Path.Combine(integration, "old application");
     var candidate = Path.Combine(integration, "new application");
     void InstallFixture(string app, bool broken)
@@ -202,6 +225,65 @@ try
         if (broken) File.WriteAllText(Path.Combine(resources, "broken-backend"), "cannot start");
     }
     InstallFixture(backup, false); InstallFixture(candidate, true);
+    Check(UpdateRecovery.MatchesRegistration(candidate, "0.1.8", candidate + Path.DirectorySeparatorChar, "0.1.8"),
+        "rollback missed its candidate registration");
+    Check(!UpdateRecovery.MatchesRegistration(candidate, "0.1.8", backup, "0.1.8"), "rollback accepted another installation");
+    Check(!UpdateRecovery.MatchesRegistration(candidate, "0.1.8", null, "0.1.8"), "rollback accepted an absent registration");
+    Check(!UpdateRecovery.MatchesRegistration(candidate, "0.1.8", candidate, "0.1.7"), "rollback touched an unchanged registration");
+    Check(!UpdateRecovery.MatchesRegistration(candidate, "0.1.8", candidate, "0.1.9"), "rollback accepted a later version");
+    foreach (var folder in new[] { true, false })
+    {
+        var existing = Path.Combine(integration, "previous-" + Guid.NewGuid());
+        if (folder) Directory.CreateDirectory(existing);
+        var sentinel = folder ? Path.Combine(existing, "original.bin") : existing;
+        var originalBytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(4096);
+        File.WriteAllBytes(sentinel, originalBytes);
+        string? reserved = null;
+        var collisionRejected = false;
+        try { reserved = UpdateInstaller.ReserveBackup(existing); }
+        catch (IOException) { collisionRejected = true; }
+        finally { UpdateRecovery.CleanupDirectory(reserved); }
+        Check(collisionRejected && File.ReadAllBytes(sentinel).SequenceEqual(originalBytes), "existing backup overwritten or deleted");
+    }
+    if (OperatingSystem.IsWindows())
+    {
+        var fresh = UpdateInstaller.ReserveBackup(Path.Combine(integration, "previous-" + Guid.NewGuid()));
+        Check(Directory.Exists(fresh), "new backup not reserved");
+        UpdateRecovery.CleanupDirectory(fresh);
+        Check(!Directory.Exists(fresh), "cancelled update retained its own backup");
+
+        // Two isolated entries stand in for two profiles. Never open the real
+        // uninstall registration. Volatile keys also disappear on hive unload.
+        using var hive = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
+        var testKey = @"Software\NativeCage-Update-Test-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using var test = hive.CreateSubKey(testKey, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryOptions.Volatile);
+            using var a = test.CreateSubKey("A", RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryOptions.Volatile);
+            using var b = test.CreateSubKey("B", RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryOptions.Volatile);
+            foreach (var entry in new[] { a, b })
+            {
+                entry.SetValue("InstallLocation", candidate);
+                entry.SetValue("DisplayVersion", "0.1.8");
+                entry.SetValue("DesktopShortcut", 1, RegistryValueKind.DWord);
+            }
+            UpdateRecovery.RestoreDisplayVersion(a, candidate, "0.1.8", () => "0.1.7");
+            Check((string?)a.GetValue("DisplayVersion") == "0.1.7" && a.GetValueKind("DisplayVersion") == RegistryValueKind.String,
+                "rollback left the candidate version in the current registration");
+            Check((string?)b.GetValue("DisplayVersion") == "0.1.8", "rollback changed the second registration");
+            Check((string?)a.GetValue("InstallLocation") == candidate && (int?)a.GetValue("DesktopShortcut") == 1,
+                "rollback changed registration settings");
+            UpdateRecovery.RestoreDisplayVersion(a, candidate, "0.1.8", () => throw new Exception("already restored"));
+            UpdateRecovery.RestoreDisplayVersion(b, backup, "0.1.8", () => throw new Exception("wrong installation"));
+            UpdateRecovery.RestoreDisplayVersion(null, candidate, "0.1.8", () => throw new Exception("missing registration"));
+            var invalid = false;
+            try { UpdateRecovery.RestoreDisplayVersion(b, candidate, "0.1.8", () => "0.1.9"); }
+            catch (IOException) { invalid = true; }
+            Check(invalid && (string?)b.GetValue("DisplayVersion") == "0.1.8", "rollback wrote an invalid restored version");
+        }
+        finally { hive.DeleteSubKeyTree(testKey, throwOnMissingSubKey: false); }
+        Console.WriteLine("Windows rollback registration: isolated HKCU version and ownership checks passed.");
+    }
     var snapshotSource = Path.Combine(integration, "snapshot source");
     var snapshotTarget = Path.Combine(integration, "snapshot target");
     Directory.CreateDirectory(Path.Combine(snapshotSource, "my-project"));
@@ -294,6 +376,11 @@ try
         using var runningChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "resources", "ncage.exe"), "smoke-wait", runningRelease))!;
         try
         {
+            // Rollback stops only this Windows account's processes in this
+            // session. A system service stands in for another account here.
+            Check(UpdateRecovery.OwnedByCurrentUser(runningApp), "rollback did not recognise this account's own App");
+            foreach (var service in System.Diagnostics.Process.GetProcessesByName("services"))
+                using (service) Check(!UpdateRecovery.OwnedByCurrentUser(service), "rollback treated another account's process as its own");
             Check(!await UpdateRecovery.StopInstalledApps(backup), "rollback stopped an App of another installation");
             Check(!runningApp.HasExited, "another installation's App exited");
             Check(await UpdateRecovery.StopInstalledApps(running), "rollback left the candidate App running");
@@ -343,10 +430,10 @@ try
         }
     }
 
-    var garbage = Path.Combine(integration, "locked backup"); Directory.CreateDirectory(garbage);
+    var garbage = Path.Combine(updateRoot, "previous-" + Guid.NewGuid()); Directory.CreateDirectory(garbage);
     var lockedFile = Path.Combine(garbage, "old.dll"); File.WriteAllText(lockedFile, "old version");
-    var download = Path.Combine(integration, "download"); Directory.CreateDirectory(download);
-    var marker = Path.Combine(integration, "ack.json"); File.WriteAllText(marker, "confirmed");
+    var download = Path.Combine(updateRoot, "download-" + Guid.NewGuid()); Directory.CreateDirectory(download);
+    var marker = Path.Combine(updateRoot, "launch-" + Guid.NewGuid() + ".json"); File.WriteAllText(marker, "confirmed");
     var liveApp = Path.Combine(candidate, "NativeCage.exe"); File.WriteAllText(liveApp, "healthy new application");
     FileStream? locked = null;
     if (OperatingSystem.IsWindows()) locked = new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.Read);
@@ -357,13 +444,17 @@ try
         Check(File.ReadAllText(liveApp) == "healthy new application", "cleanup changed the confirmed new application");
         Check(File.Exists(lockedFile), "fixture did not cause the intended cleanup failure");
         Check(!Directory.Exists(download) && !File.Exists(marker), "one cleanup failure prevented independent cleanup");
+        profiles.CheckCurrent(first);
+        profiles.CheckCurrent(second);
+        foreach (var (path, bytes) in markers)
+            Check(File.ReadAllBytes(path).SequenceEqual(bytes), "rollback or cleanup changed an account's data");
     }
     finally
     {
         locked?.Dispose();
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(garbage, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
-    Console.WriteLine($"Windows snapshot/recovery integration: {assertions - 22} assertions passed; actual child process and filesystem failures exercised.");
+    Console.WriteLine($"Windows snapshot/recovery integration: {assertions} assertions passed; actual child process and filesystem failures exercised.");
 
     // Exercise the production updater's streamed state and process-exit path.
     var nativeResources = Path.Combine(AppContext.BaseDirectory, "resources");

@@ -909,6 +909,7 @@ button.large {
   margin: 0 0 20px;
 }
 .status-bar {
+  position: relative;
   height: 27px;
   display: flex;
   align-items: center;
@@ -940,6 +941,7 @@ button.large {
   background: var(--line);
 }
 .status-spacer {
+  container: status-space / inline-size;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -949,6 +951,28 @@ button.large {
 }
 .status-spacer > .status-feedback {
   min-width: 0;
+}
+/* A wide sidebar or long system labels can leave no room for feedback. */
+@container status-space (max-width: 160px) {
+  .status-spacer > .status-feedback:not(:empty) {
+    display: flex;
+    position: absolute;
+    inset-inline-end: 8px;
+    bottom: calc(100% + 8px);
+    z-index: 6;
+    max-width: calc(100% - 16px);
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-shadow: var(--shadow-sm);
+    background: var(--paper);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+  }
+  .status-feedback .safety-checklist-link {
+    pointer-events: auto;
+  }
 }
 .status-latency {
   flex-shrink: 0;

@@ -30,6 +30,8 @@ try {
       title: "Claude 1",
       kind: "claude",
       workspace: state.settings.workspace,
+      claude_account_id: "first",
+      generation: 1,
       cli_session_id: "fixture-cli",
       cli_starting: false,
     };
@@ -101,6 +103,16 @@ try {
       socket.close();
       await page.getByRole("button", { name: "重新连接", exact: true }).click();
     }
+  }
+  // The server may reuse the tab and conversation IDs for another account
+  // or process. Neither replacement can keep the old screen or socket.
+  for (const change of [{ claude_account_id: "second" }, { generation: 2 }]) {
+    const previous = connections;
+    state.terminals = [{ ...state.terminals[0], ...change }];
+    await page.waitForFunction((n) => document.querySelector(".xterm-rows")?.textContent.includes("Live ready " + n), previous + 1, { timeout: 12000 });
+    assert.equal(connections, previous + 1);
+    const screen = await page.locator(".xterm-rows").textContent();
+    assert.ok(!screen.includes("Live ready " + previous));
   }
   assert.deepEqual(fixture.errors, []);
   console.log("PASS: 10 reconnects; historical queries suppressed; live replies and typing preserved");

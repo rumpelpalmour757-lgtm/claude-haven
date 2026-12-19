@@ -100,3 +100,40 @@ func TestHostFileUploadStopsAfterRejectedFile(t *testing.T) {
 		t.Fatal("continued a rejected batch", err, calls)
 	}
 }
+
+func TestHostFileUploadChecksEachReceiptBeforeAdvancing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sample.png")
+	if err := os.WriteFile(path, []byte("content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	files := hostUploadFixture(t, []string{path, path})
+	for _, tc := range []struct {
+		name, receipt string
+		valid         bool
+	}{
+		{"plain", `{"ok":true}`, true},
+		{"cleaned", `{"ok":true,"name":"sample.png","size":2,"id":"` + testBrowserFileID + `","target":"desktop"}`, true},
+		{"wrong id", `{"ok":true,"id":"other"}`, false},
+		{"null id", `{"ok":true,"id":null}`, false},
+		{"wrong target", `{"ok":true,"target":"browser"}`, false},
+		{"wrong name", `{"ok":true,"name":"other.png"}`, false},
+		{"wrong count", `{"ok":true,"count":2}`, false},
+		{"non-numeric count", `{"ok":true,"count":true}`, false},
+		{"invalid size", `{"ok":true,"size":-1}`, false},
+		{"missing", `null`, false},
+		{"rejected", `{"ok":false}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				_, _ = io.WriteString(w, tc.receipt)
+			}))
+			defer server.Close()
+			_, err := streamSelectedHostFiles(server.Client(), server.URL, "desktop", testBrowserFileID, files)
+			if tc.valid && (err != nil || calls != 2) || !tc.valid && (err == nil || calls != 1) {
+				t.Fatalf("unexpected receipt decision: err=%v calls=%d", err, calls)
+			}
+		})
+	}
+}

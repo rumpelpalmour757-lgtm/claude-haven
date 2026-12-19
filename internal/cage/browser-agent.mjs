@@ -1064,9 +1064,11 @@ const server = http.createServer(async (req, res) => {
         }
       }
       if (req.url === "/profile-close") {
-        await profileBrowser.close(input.id);
-        broadcastState();
-        return { ok: true };
+        try {
+          return await profileBrowser.close(input.id) || { ok: false };
+        } finally {
+          broadcastState();
+        }
       }
       if (req.url === "/profile-rotate") {
         await profileBrowser.rotate(input.id);

@@ -1,6 +1,11 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security;
 using System.Security.Cryptography;
+using System.Security.Principal;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
 
 namespace Cage.Windows;
 
@@ -31,6 +36,34 @@ internal static class UpdateRecovery
         catch (UnauthorizedAccessException) { return false; }
     }
 
+    internal static bool MatchesRegistration(string target, string candidateVersion, string? location, string? version) =>
+        !string.IsNullOrWhiteSpace(location) && Path.IsPathFullyQualified(location) &&
+        string.Equals(Path.TrimEndingDirectorySeparator(location), Path.TrimEndingDirectorySeparator(target), StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(version, candidateVersion, StringComparison.Ordinal);
+
+    // NSIS writes the candidate's DisplayVersion before its first launch.
+    // Reconcile it under the install lock after the old files are back. Do not
+    // create a key or overwrite a different installation's registration.
+    internal static void RestoreDisplayVersion(string target, string candidateVersion)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var user = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
+        using var registration = user.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage", writable: true);
+        RestoreDisplayVersion(registration, target, candidateVersion,
+            () => FileVersionInfo.GetVersionInfo(Path.Combine(target, "NativeCage.exe")).ProductVersion);
+    }
+
+    internal static void RestoreDisplayVersion(RegistryKey? registration, string target, string candidateVersion, Func<string?> restoredVersion)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        if (registration == null || !MatchesRegistration(target, candidateVersion,
+            registration.GetValue("InstallLocation") as string, registration.GetValue("DisplayVersion") as string)) return;
+        var restored = restoredVersion();
+        if (string.IsNullOrWhiteSpace(restored) || !UpdatePolicy.IsNewer(candidateVersion, restored))
+            throw new IOException("无法确认已恢复的程序版本，Windows 卸载登记未修改。");
+        registration.SetValue("DisplayVersion", restored, RegistryValueKind.String);
+    }
+
     // The installed candidate may be unable to start. Use the existing backup's
     // verified controller to check the shared profile and stop any new process.
     public static async Task PrepareRollback(string backup, CancellationToken cancellation = default)
@@ -44,7 +77,11 @@ internal static class UpdateRecovery
     // the launched process need not be the one showing the candidate. An App
     // left running from the installation restarts the controller that rollback
     // stopped and holds program files open. Only its exact launcher path is
-    // matched; other Cage installations keep running.
+    // matched; other Cage installations keep running. Several Windows accounts
+    // can run one shared program folder, and an elevated updater could stop
+    // their windows too: only this account's processes in this Windows session
+    // are stopped. Another account's App keeps running, and the wait for the
+    // folder to come free then stops the rollback before any file moves.
     public static async Task<bool> StopInstalledApps(string target)
     {
         var launcher = Path.Combine(target, "NativeCage.exe");
@@ -52,7 +89,7 @@ internal static class UpdateRecovery
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(launcher)))
             using (process)
             {
-                if (!string.Equals(ImagePath(process), launcher, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!OwnedByCurrentUser(process) || !string.Equals(ImagePath(process), launcher, StringComparison.OrdinalIgnoreCase)) continue;
                 try
                 {
                     process.Kill(); stopped = true;
@@ -73,7 +110,7 @@ internal static class UpdateRecovery
         while (RunningFrom(prefix) is { } running)
         {
             if (DateTime.UtcNow >= deadline)
-                throw new IOException("新版 Claude Haven 的 " + running + " 仍在运行，安装目录尚未改动。请退出 Claude Haven 后重试恢复");
+                throw new IOException("新版 Claude Haven 的 " + running + " 仍在运行（也可能是其他 Windows 账号打开的），安装目录尚未改动。请退出所有账号中的 Claude Haven 后重试恢复");
             await Task.Delay(250);
         }
     }
@@ -109,6 +146,31 @@ internal static class UpdateRecovery
                 if (ImagePath(process) is { } path && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     return Path.GetFileName(path);
         return null;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(SafeProcessHandle process, uint access, out SafeAccessTokenHandle token);
+
+    // A process whose session or owner cannot be read is treated as another
+    // account's: leaving it running only delays the rollback.
+    internal static bool OwnedByCurrentUser(Process process)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            using var self = Process.GetCurrentProcess();
+            if (process.SessionId != self.SessionId) return false;
+            // Pin this process through Kill instead of looking it up by PID again.
+            if (!OpenProcessToken(process.SafeHandle, 0x0008 /* TOKEN_QUERY */, out var token)) return false;
+            using (token)
+            {
+                using var owner = new WindowsIdentity(token.DangerousGetHandle());
+                using var current = WindowsIdentity.GetCurrent();
+                return owner.User is { } user && current.User is { } me && user == me;
+            }
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException or ArgumentException or
+                                      UnauthorizedAccessException or SecurityException or NotSupportedException) { return false; }
     }
 
     private static string? ImagePath(Process process)

@@ -138,7 +138,35 @@ export async function api(path, body, method, headers = {}, { signal } = {}) {
   if (path !== "/session" && !path.startsWith("/agent/native") && (!path.startsWith("/client/") || isProjectSharesPath(path))) assertConnection(connection);
   return value;
 }
-export async function uploadFile(path, file, { signal, onProgress } = {}) {
+// A transfer may have completed even if its HTTP reply was lost. Ask only
+// about this exact file. Never retry the upload to discover its status.
+async function recoverUploadReceipt(probe, meta, signal) {
+  if (signal?.aborted || !accountRequestCurrent(meta)) return;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(abort, 3500);
+  try {
+    const path = "/input/files/receipt";
+    const response = await fetch("/api" + path, {
+      method: "POST", signal: controller.signal,
+      headers: { ...connectionHeaders(path), "Content-Type": "application/json" },
+      body: JSON.stringify(probe),
+    });
+    if (response.status === 423) dispatchAccountEvent("cage-account-locked", meta);
+    if (response.status !== 200) return;
+    const result = await response.json();
+    if (!controller.signal.aborted && accountRequestCurrent(meta) && result?.ok === true &&
+        Object.keys(probe).every(key => result[key] === probe[key])) return result;
+  } catch {
+    // Unknown, expired and unsupported receipts all cancel the original batch.
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
+export async function uploadFile(path, file, { signal, onProgress, owner } = {}) {
   const headers = connectionHeaders(path);
   const connection = getClientContext().connection_id;
   const eventMeta = captureAccountEventMeta(connection, "upload", path);
@@ -150,11 +178,31 @@ export async function uploadFile(path, file, { signal, onProgress } = {}) {
     request.open("POST", "/api" + path);
     request.setRequestHeader("Content-Type", "application/octet-stream");
     for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    let probe;
+    if (["browser", "desktop"].includes(owner?.target) && globalThis.crypto?.randomUUID &&
+        path === `/input/files/${owner.target}/${owner.id}?${new URLSearchParams({ name: file.name })}`) {
+      probe = { target: owner.target, id: owner.id, name: file.name, receipt: crypto.randomUUID() };
+      if (owner.target === "desktop") probe.desktop = owner.desktop || "default";
+      request.setRequestHeader("X-Haven-Upload-Receipt", probe.receipt);
+    }
     request.upload.onprogress = event => onProgress?.(event.loaded, event.total || file.size);
-    request.onerror = () => { cleanup(); reject(new Error(translate("上传文件失败：与 Cage 后台的连接中断。请恢复连接后核对目标是否已收到文件，再重新选择文件。"))); };
-    request.onabort = () => { cleanup(); reject(new DOMException(translate("上传已取消"), "AbortError")); };
-    request.onload = () => {
+    const recovered = async () => {
+      const confirmed = probe && await recoverUploadReceipt(probe, eventMeta, signal);
+      if (!confirmed || signal?.aborted || !accountRequestCurrent(eventMeta)) return false;
+      resolve(confirmed);
+      return true;
+    };
+    request.onerror = async () => {
       cleanup();
+      if (!await recovered()) reject(new Error(translate("上传文件失败：与 Cage 后台的连接中断。请恢复连接后核对目标是否已收到文件，再重新选择文件。")));
+    };
+    request.onabort = () => { cleanup(); reject(new DOMException(translate("上传已取消"), "AbortError")); };
+    request.onload = async () => {
+      cleanup();
+      // Some engines retry a POST internally after a lost response. Only
+      // a receipt conflict can be resolved this way, never a normal 409.
+      if (request.status === 409 && probe && request.getResponseHeader("X-Haven-Upload-Check") === "receipt" &&
+          await recovered()) return;
       if (request.status === 423 && !path.startsWith("/client/")) {
         dispatchAccountEvent("cage-account-locked", eventMeta);
       }

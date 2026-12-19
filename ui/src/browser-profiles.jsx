@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Copy,
@@ -696,6 +696,14 @@ function ProfileEditorModal({
   );
 }
 
+function profileStatus(profile, tr, card) {
+  if (profile.runtime_unknown) return tr("状态未知");
+  if (profile.close_issue === "save_failed") return "Cookie · " + tr("保存失败");
+  if (profile.close_issue === "close_failed") return tr("关闭环境失败");
+  if (!profile.running) return tr("已停止");
+  return card ? tr("运行中 · {0} 标签", profile.tab_count || 0) : tr("运行中 ({0})", profile.tab_count || 0);
+}
+
 export function BrowserProfilesPanel({
   status,
   running,
@@ -730,16 +738,20 @@ export function BrowserProfilesPanel({
   const [modalError, setModalError] = useState("");
   const [actingId, setActingId] = useState("");
 
+  const refreshVersion = useRef(0);
   const refresh = useCallback(async (silent = false) => {
+    const version = ++refreshVersion.current;
     if (!silent) setLoading(true);
     try {
       const next = await api("/browser-profiles");
+      if (version !== refreshVersion.current) return;
       setData(next);
       setLoadError("");
-    } catch (error) {
-      setLoadError(error.message || tr("无法读取多环境列表"));
+      return next;
+    } catch {
+      if (version === refreshVersion.current) setLoadError(tr("无法读取多环境列表"));
     } finally {
-      if (!silent) setLoading(false);
+      if (version === refreshVersion.current) setLoading(false);
     }
   }, [tr]);
 
@@ -859,14 +871,23 @@ export function BrowserProfilesPanel({
   };
 
   const handleClose = async (profile) => {
+    ++refreshVersion.current;
     setActingId(profile.id);
+    let message = tr("状态未知");
     try {
-      await api(`/browser-profiles/${profile.id}/close`, {}, "POST");
-      onNotify?.(tr("已关闭环境并加密保存 Cookie"));
-      await refresh(true);
-    } catch (error) {
-      onNotify?.(error.message || tr("关闭环境失败"));
+      const receipt = await api(`/browser-profiles/${profile.id}/close`, {}, "POST");
+      if (receipt?.id === profile.id && receipt.ok === true &&
+          receipt.closed === true && receipt.cookie_saved === true) {
+        message = tr("已关闭环境并加密保存 Cookie");
+      }
+    } catch {
+      message = tr("关闭环境失败");
     } finally {
+      const latest = await refresh(true);
+      const current = latest?.profiles?.find((p) => p.id === profile.id);
+      if (current?.close_issue || current?.runtime_unknown) message = profileStatus(current, tr, false);
+      else if (!current || current.running !== false) message = tr("状态未知");
+      onNotify?.(message);
       setActingId("");
     }
   };
@@ -1161,7 +1182,7 @@ export function BrowserProfilesPanel({
                     <td>
                       <span className={`bp-state ${p.running ? "running" : "idle"}`}>
                         <i aria-hidden="true" />
-                        {p.running ? tr("运行中 ({0})", p.tab_count || 1) : tr("已停止")}
+                        {profileStatus(p, tr, false)}
                       </span>
                     </td>
                     <td>{renderProxySummary(p)}</td>
@@ -1178,13 +1199,13 @@ export function BrowserProfilesPanel({
                         <button
                           type="button"
                           className="bp-btn bp-btn-primary bp-btn-sm"
-                          disabled={!vmReady || busy || isActing}
+                          disabled={!vmReady || p.runtime_unknown || busy || isActing}
                           onClick={() => void handleOpen(p)}
                         >
                           <Play size={13} aria-hidden="true" />
                           {p.running ? tr("切换") : tr("打开")}
                         </button>
-                        {p.running && (
+                        {(p.running || p.close_issue) && (
                           <button
                             type="button"
                             className="bp-btn bp-btn-ghost bp-btn-sm"
@@ -1256,7 +1277,7 @@ export function BrowserProfilesPanel({
                   </div>
                   <span className={`bp-state ${p.running ? "running" : "idle"}`}>
                     <i aria-hidden="true" />
-                    {p.running ? tr("运行中 · {0} 标签", p.tab_count || 1) : tr("已停止")}
+                    {profileStatus(p, tr, true)}
                   </span>
                 </header>
 
@@ -1295,13 +1316,13 @@ export function BrowserProfilesPanel({
                     <button
                       type="button"
                       className="bp-btn bp-btn-primary bp-btn-sm"
-                      disabled={!vmReady || busy || isActing}
+                      disabled={!vmReady || p.runtime_unknown || busy || isActing}
                       onClick={() => void handleOpen(p)}
                     >
                       <Play size={13} aria-hidden="true" />
                       {isActing ? tr("处理中…") : p.running ? tr("切入窗口") : tr("打开环境")}
                     </button>
-                    {p.running && (
+                    {(p.running || p.close_issue) && (
                       <button
                         type="button"
                         className="bp-btn bp-btn-ghost bp-btn-sm"

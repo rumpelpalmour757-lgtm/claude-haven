@@ -118,6 +118,7 @@ type Server struct {
 	networkIntentError                               string
 	credentials                                      guestCredentials
 	desktopFileOwners                                map[string]string
+	uploadReceipts                                   map[string]*uploadReceipt
 	terminals                                        terminalManager
 	notifications                                    notificationHub
 	mobileCLI                                        mobileCLIStore
@@ -609,6 +610,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/input/text", s.textInput)
 	mux.HandleFunc("POST /api/input/paste/start", s.pasteInputStart)
 	mux.HandleFunc("POST /api/input/paste/cancel", s.pasteInputCancel)
+	mux.HandleFunc("POST /api/input/files/receipt", s.fileUploadReceipt)
 	mux.HandleFunc("POST /api/input/files/{action}", s.fileInputAction)
 	mux.HandleFunc("POST /api/input/files/{target}/{id}", s.fileInputUpload)
 	mux.HandleFunc("GET /api/input/files/desktop/requests", s.desktopFileRequests)

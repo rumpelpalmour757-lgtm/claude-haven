@@ -16,7 +16,11 @@ const shot = name => page.screenshot({ path: fileURLToPath(new URL(name + '.png'
 try {
   await page.addInitScript(() => {
     window.EventSource = class extends EventTarget {
-      constructor() { super(); window.closeBrowserEvents = this; queueMicrotask(() => this.onopen?.()); }
+      constructor(url) {
+        super();
+        if (new URL(url, location.href).pathname === '/api/browser/events') window.closeBrowserEvents = this;
+        queueMicrotask(() => this.onopen?.());
+      }
       close() {}
     };
   });
@@ -95,6 +99,7 @@ try {
   assert.equal(await close.count(), 0, 'pending creation preserves the previous view');
   releaseNewPage();
   await close.waitFor();
+  await send();
   await close.click();
   await desktop.waitFor();
   checks.push('returns to Claude Desktop after opening existing tabs or asynchronously creating a new page; pending creation preserves the previous view');
@@ -103,9 +108,16 @@ try {
   await page.getByRole('button', { name: '浏览器菜单', exact: true }).click();
   await page.getByRole('menuitem', { name: '设置', exact: true }).click();
   const settings = page.getByRole('region', { name: '浏览器设置', exact: true });
+  await settings.waitFor();
+  await send();
+  const appearance = page.waitForResponse('**/api/browser/settings');
   await settings.getByRole('navigation', { name: '浏览器设置分类' }).getByRole('button', { name: '外观', exact: true }).click();
+  await appearance;
+  await send();
   await chooseInline(page.getByRole('combobox', { name: '标签栏布局' }), 'vertical');
   await page.getByRole('button', { name: '关闭 设置', exact: true }).click();
+  await settings.waitFor({ state: 'hidden' });
+  await send();
   await page.setViewportSize({ width: 820, height: 558 });
   await page.getByRole('complementary', { name: '竖排标签栏' }).waitFor();
   await close.waitFor();
@@ -150,7 +162,8 @@ try {
 
   await page.getByRole('tab', { name: '工作终端一', exact: true }).click();
   await singlePage();
-  await page.keyboard.press('Meta+w');
+  const mac = await page.evaluate(() => /Mac/i.test(navigator.platform));
+  await page.keyboard.press(mac ? 'Meta+w' : 'Control+w');
   await page.locator('.terminal-lane:not([hidden])').waitFor();
   assert.equal(await page.getByRole('tab', { name: '工作终端一', exact: true }).getAttribute('aria-selected'), 'true');
   assert.equal(state.tabs.length, 0);
@@ -176,9 +189,12 @@ try {
   checks.push('last-tab keyboard close restores the terminal; a destruction event before the close response restores Claude Desktop');
 
   await singlePage();
-  await page.route('**/api/browser/close', route => route.fulfill({ status: 400, body: '标签尚未关闭，请重试' }));
+  await page.route('**/api/browser/close', route => route.fulfill({ status: 400, contentType: 'text/plain; charset=utf-8', body: '标签尚未关闭，请重试' }));
   await page.getByRole('button', { name: '关闭 最后一页', exact: true }).click();
-  await page.getByText('标签尚未关闭，请重试', { exact: true }).waitFor();
+  const failure = page.getByText('标签尚未关闭，请重试', { exact: true });
+  await failure.waitFor();
+  assert.ok(await failure.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().x >= 0),
+    'failed close feedback fits in the narrow window');
   assert.equal(await close.count(), 1, 'failed close preserves the browser');
   await page.unroute('**/api/browser/close');
   state.tabs = []; state.active = '';

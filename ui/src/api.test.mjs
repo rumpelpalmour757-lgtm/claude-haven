@@ -321,3 +321,89 @@ test("account switch after ticket exchange starts prevents an old write from rep
   assert.equal(calls, 1);
   assert.deepEqual(events, []);
 });
+
+for (const scenario of ["browser", "desktop", "implicit retry", "absent", "wrong receipt", "wrong owner", "different file",
+  "switched", "locked", "aborted", "server rejection", "malformed", "no matching request"]) {
+  test(`lost file acknowledgement: ${scenario}`, async (t) => {
+    const old = getClientContext();
+    const oldXHR = globalThis.XMLHttpRequest;
+    const controller = new AbortController();
+    const target = scenario === "desktop" ? "desktop" : "browser";
+    const owner = { id: crypto.randomUUID(), target, ...(target === "desktop" ? { desktop: "b".repeat(24) } : {}) };
+    let generation = 1;
+    setClientContext({ mode: "local", connection_id: "first" });
+    t.after(registerActiveAccountSession(() => ({ connectionId: "first", binding: "A", generation })));
+    t.after(() => {
+      setClientContext(old);
+      if (oldXHR === undefined) delete globalThis.XMLHttpRequest;
+      else globalThis.XMLHttpRequest = oldXHR;
+    });
+    const sent = [], probes = [], delivered = [], tokens = new Set();
+    globalThis.XMLHttpRequest = class {
+      upload = {};
+      headers = {};
+      abort() { this.onabort(); }
+      open(method, path) { assert.equal(method, "POST"); this.path = path; }
+      setRequestHeader(key, value) { this.headers[key] = value; }
+      send(file) {
+        sent.push(file.name);
+        if (file.name === "B") {
+          if (scenario === "server rejection" || scenario === "malformed") {
+            this.status = scenario === "malformed" ? 200 : 409;
+            this.responseText = "";
+            this.getResponseHeader = () => "text/plain";
+            this.onload();
+            return;
+          }
+          if (scenario === "aborted") controller.abort();
+          if (scenario === "locked") generation++;
+          tokens.add(this.headers["X-Haven-Upload-Receipt"]);
+          if (scenario === "implicit retry") {
+            this.status = 409;
+            this.getResponseHeader = key => key === "X-Haven-Upload-Check" ? "receipt" : "text/plain";
+            this.onload();
+          } else this.onerror();
+          return;
+        }
+        this.status = 200; this.responseText = '{"ok":true}'; this.onload();
+      }
+    };
+    nativeRuntime(t, async (url, options) => {
+      assert.equal(url, "/api/input/files/receipt");
+      assert.equal(options.method, "POST");
+      const probe = JSON.parse(options.body);
+      probes.push(probe.name);
+      assert.match(probe.receipt, /^[0-9a-f-]{36}$/);
+      assert.ok(tokens.has(probe.receipt));
+      assert.deepEqual(probe, { ...owner, name: "B", receipt: probe.receipt });
+      if (scenario === "absent") return json({}, 409);
+      if (scenario === "wrong receipt") probe.receipt = crypto.randomUUID();
+      if (scenario === "wrong owner") probe.id = crypto.randomUUID();
+      if (scenario === "different file") probe.name = "C";
+      if (scenario === "switched") setClientContext({ mode: "local", connection_id: "second" });
+      return json({ ok: true, ...probe });
+    });
+    const run = async () => {
+      for (const name of ["A", "B", "C"]) {
+        const path = `/input/files/${target}/${owner.id}?name=${name}`;
+        const result = await uploadFile(path, { name }, {
+          signal: controller.signal,
+          owner: scenario === "no matching request" ? undefined : owner,
+        });
+        assert.equal(result.ok, true);
+        delivered.push(name);
+      }
+    };
+    if (["browser", "desktop", "implicit retry"].includes(scenario)) {
+      await run();
+      assert.deepEqual(delivered, ["A", "B", "C"]);
+      assert.deepEqual(sent, delivered);
+    } else {
+      await assert.rejects(run());
+      assert.deepEqual(delivered, ["A"]);
+      assert.deepEqual(sent, ["A", "B"]);
+    }
+    const skipped = ["aborted", "locked", "server rejection", "malformed", "no matching request"];
+    assert.deepEqual(probes, skipped.includes(scenario) ? [] : ["B"]);
+  });
+}

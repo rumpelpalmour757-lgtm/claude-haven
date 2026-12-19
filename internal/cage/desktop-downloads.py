@@ -15,6 +15,7 @@ import select
 import signal
 import stat
 import struct
+import tempfile
 import threading
 import time
 import uuid
@@ -143,23 +144,43 @@ class Downloads:
         self._watcher_lock_fd = None
         self._watcher_stop = threading.Event()
         self.records = {}
-        try:
-            if self.manifest.stat().st_size > 1024 * 1024:
-                raise ValueError('下载记录过大')
-            records = json.loads(self.manifest.read_text())
-            for item in records[-100:]:
-                if (not re.fullmatch(r'[a-f0-9-]{36}', item['id']) or not valid_name(item['name'])
-                        or not valid_name(item['sourceName'])):
-                    continue
-                if item['state'] in ('downloading', 'saving'):
-                    item.update(state='failed', error='下载或保存被中断；已完整写入的文件可重试保存。')
-                item['retryable'] = bool(item.get('complete') and self.source(item).is_file()
-                                         and item['state'] == 'failed')
-                self.records[item['id']] = item
-        except (OSError, ValueError, TypeError, KeyError):
-            self.records = {}
+        self.mirror = self.directory / 'state.mirror.json'
+        for path in (self.manifest, self.mirror):
+            try:
+                self.records = self._load_records(path)
+                break
+            except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                continue
         if watch_user_downloads:
             self._start_user_downloads_watcher()
+
+    def _load_records(self, path):
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, 'rb') as stream:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise ValueError('无效的下载记录')
+            raw = stream.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError('下载记录过大')
+        records = json.loads(raw.decode('utf-8'))
+        if not isinstance(records, list):
+            raise ValueError('无效的下载记录')
+        result = {}
+        for item in records[-100:]:
+            if (not isinstance(item, dict) or not re.fullmatch(r'[a-f0-9-]{36}', item['id'])
+                    or not valid_name(item['name']) or not valid_name(item['sourceName'])
+                    or item['state'] not in ('downloading', 'saving', 'failed', 'saved', 'canceled')):
+                raise ValueError('无效的下载记录')
+            if item['state'] in ('downloading', 'saving'):
+                # A crash after publication but before recording the receipt is
+                # indistinguishable from a copy in progress. Never offer a replay.
+                message = ('保存结果未知，请先检查下载目录，原始文件仍保留。' if item['state'] == 'saving'
+                           else '下载已中断，请从原应用重新下载。')
+                item.update(state='failed', complete=False, error=message)
+            item['retryable'] = bool(item['state'] == 'failed' and item.get('complete') is True
+                                     and self.source(item).is_file())
+            result[item['id']] = item
+        return result
 
     def close(self):
         self._watcher_stop.set()
@@ -179,14 +200,40 @@ class Downloads:
         finished = [key for key, item in self.records.items() if item['state'] in ('saved', 'failed', 'canceled')]
         for key in finished[:-50]:
             del self.records[key]
-        temporary = self.manifest.with_suffix('.tmp')
-        with temporary.open('w') as output:
-            os.chmod(temporary, 0o600)
-            json.dump(list(self.records.values()), output, ensure_ascii=False)
-            output.flush()
-            os.fsync(output.fileno())
-        temporary.replace(self.manifest)
+        payload = json.dumps(list(self.records.values()), ensure_ascii=False).encode('utf-8')
+        # Invalidate any old retry permission before committing a new state.
+        # A hard link would share the damage if the primary were truncated.
+        self.mirror.unlink(missing_ok=True)
+        self._write_snapshot(self.manifest, payload)
+        try:
+            self._write_snapshot(self.mirror, payload)
+        except OSError:
+            pass  # The primary is already committed. Do not repeat a completed copy.
         self.state_changed.notify_all()
+
+    def _write_snapshot(self, path, payload):
+        descriptor, temporary = tempfile.mkstemp(dir=self.directory, prefix='.state-')
+        try:
+            with os.fdopen(descriptor, 'wb') as output:
+                output.write(payload)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    def _record_saved(self, item, result):
+        with self.lock:
+            item.update(state='saved', path=result['path'], name=result['name'],
+                        receivedBytes=result['bytes'], totalBytes=result['bytes'], retryable=False)
+            item.pop('error', None)
+            try:
+                self.persist()
+            except OSError:
+                # The file is already present. An error writing the receipt
+                # must not convert it back into a retryable failed transfer.
+                item['error'] = '文件已保存，下载记录未能写入，请检查客机可用空间。'
+                self.state_changed.notify_all()
 
     def snapshot(self):
         with self.lock:
@@ -295,17 +342,7 @@ class Downloads:
             try:
                 with self.copy_lock:
                     result = self.copier(fd, info.st_size, self.workspace, candidate.name)
-                with self.lock:
-                    item.update(
-                        state='saved',
-                        path=result['path'],
-                        name=result['name'],
-                        receivedBytes=result['bytes'],
-                        totalBytes=result['bytes'],
-                        retryable=False,
-                    )
-                    item.pop('error', None)
-                    self.persist()
+                self._record_saved(item, result)
                 return item
             except Exception as error:
                 self.failed(item, error)
@@ -564,11 +601,7 @@ class Downloads:
                     result = self.copier(source, info.st_size, self.workspace, item['sourceName'])
                 finally:
                     os.close(source)
-            with self.lock:
-                item.update(state='saved', path=result['path'], name=result['name'],
-                            receivedBytes=result['bytes'], totalBytes=result['bytes'], retryable=False)
-                item.pop('error', None)
-                self.persist()
+            self._record_saved(item, result)
             # Retain the private source: applications may reuse a SaveFile URI.
         except Exception as error:
             self.failed(item, error)
@@ -579,7 +612,11 @@ class Downloads:
             if not item or item['state'] != 'failed' or not item['retryable']:
                 raise ValueError('完整下载源文件不可用，请重新下载')
             item.update(state='saving', retryable=False)
-            self.persist()
+            try:
+                self.persist()
+            except OSError:
+                item.update(state='failed', retryable=True)
+                raise
             threading.Thread(target=self.save, args=(item,), daemon=True).start()
         return {'ok': True}
 

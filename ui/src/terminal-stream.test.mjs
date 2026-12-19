@@ -2,13 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openTerminalStream } from "./terminal-stream.mjs";
 
-function fixture(t, pendingControl = () => false, ended = () => false) {
+function fixture(
+  t,
+  pendingControl = () => false,
+  ended = () => false,
+  url = () => "ws://localhost/api/terminals/id/stream?connection=local",
+) {
   const sockets = [],
     written = [],
     pending = [],
     restored = [];
   let readyCount = 0;
   class Socket {
+    static CONNECTING = 0;
     static OPEN = 1;
     static CLOSED = 3;
     constructor(url) {
@@ -40,7 +46,7 @@ function fixture(t, pendingControl = () => false, ended = () => false) {
     globalThis.WebSocket = original;
   });
   const view = openTerminalStream({
-    url: () => "ws://localhost/api/terminals/id/stream?connection=local",
+    url,
     pendingControl,
     write(data, history, done) {
       written.push({ bytes: Buffer.from(data), history });
@@ -93,6 +99,102 @@ test("temporary disconnections use bounded backoff and stop once the process exi
   t.mock.timers.tick(30000);
   assert.equal(f.sockets.length, 8, "an ended process must not be retried");
   f.view.close();
+});
+
+test("manual retry joins the automatic upgrade without losing output or input", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t);
+  f.view.setVisible(true);
+  const first = f.sockets[0];
+  first.open();
+  first.message({ type: "replay", start: 0, end: 0, generation: "g" });
+  first.message(Buffer.from("one"));
+  f.flush();
+  first.close();
+  t.mock.timers.tick(1000);
+  const retry = f.sockets[1];
+  f.view.reconnect();
+  f.view.reconnect();
+  assert.equal(f.sockets.length, 2);
+  assert.equal(retry.readyState, WebSocket.CONNECTING);
+  retry.open();
+  retry.message({ type: "replay", start: 3, end: 6, generation: "g" });
+  retry.message(Buffer.from("two"));
+  f.view.reconnect(); // The click was queued before the button disappeared.
+  f.flush();
+  f.view.send(JSON.stringify({ type: "input", data: "中文\r" }));
+  t.mock.timers.tick(30000);
+  assert.equal(f.sockets.length, 2);
+  assert.equal(f.written.map((x) => x.bytes.toString()).join(""), "onetwo");
+  assert.deepEqual(retry.sent, [{ type: "input", data: "中文\r" }]);
+  f.view.close();
+});
+
+test("an expired or failed handshake permits retry, late events cannot replace it", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t);
+  f.view.setVisible(true);
+  const stalled = f.sockets[0];
+  t.mock.timers.tick(14999);
+  f.view.reconnect();
+  assert.equal(f.sockets.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(stalled.readyState, WebSocket.CLOSED);
+  t.mock.timers.tick(1000);
+  const failed = f.sockets[1];
+  failed.close();
+  f.view.reconnect();
+  const current = f.sockets[2];
+  current.open();
+  stalled.message(Buffer.from("late"));
+  failed.onclose();
+  t.mock.timers.tick(30000);
+  assert.equal(f.sockets.length, 3);
+  assert.equal(f.view.readyState, WebSocket.OPEN);
+  assert.equal(f.written.length, 0);
+  f.view.close();
+});
+
+test("a new endpoint replaces an in-flight retry without carrying over its lease", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let connection = "one";
+  const f = fixture(t, undefined, undefined, () =>
+    "ws://localhost/api/terminals/id/stream?connection=" + connection);
+  f.view.setVisible(true);
+  const first = f.sockets[0];
+  first.open();
+  first.message({ type: "replay", start: 3, end: 3, generation: "old", lease: "old" });
+  first.close();
+  t.mock.timers.tick(1000);
+  const old = f.sockets[1];
+  assert.equal(old.url.searchParams.get("lease"), "old");
+  connection = "two";
+  f.view.reconnect();
+  const next = f.sockets[2];
+  assert.equal(old.readyState, WebSocket.CLOSED);
+  assert.equal(next.url.searchParams.get("connection"), "two");
+  for (const key of ["lease", "generation", "after"])
+    assert.equal(next.url.searchParams.has(key), false);
+  old.message(Buffer.from("private"));
+  assert.equal(f.written.length, 0);
+  f.view.close();
+});
+
+test("exit or disposal during a stalled upgrade cancels further retries", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let exited = false;
+  const f = fixture(t, undefined, () => exited);
+  f.view.setVisible(true);
+  exited = true;
+  f.view.reconnect();
+  t.mock.timers.tick(15000);
+  t.mock.timers.tick(30000);
+  assert.equal(f.sockets.length, 1);
+  assert.equal(f.sockets[0].readyState, WebSocket.CLOSED);
+  f.view.close();
+  exited = false;
+  f.view.reconnect();
+  assert.equal(f.sockets.length, 1);
 });
 
 test("hiding, finishing or closing a terminal cancels automatic retries", (t) => {

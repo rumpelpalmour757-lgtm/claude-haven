@@ -81,18 +81,42 @@ func streamSelectedHostFiles(client *http.Client, origin, target, id string, fil
 		if response.StatusCode != http.StatusOK {
 			return nil, fmt.Errorf("文件传递失败（%d），请重新发起上传", response.StatusCode)
 		}
-		var result struct {
-			OK   bool   `json:"ok"`
-			Path string `json:"path"`
-		}
-		if readErr != nil || len(data) > 4096 || json.Unmarshal(data, &result) != nil || !result.OK {
+		var receipt map[string]any
+		if readErr != nil || len(data) > 4096 || json.Unmarshal(data, &receipt) != nil ||
+			!matchesHostUploadReceipt(receipt, target, id, file.name) {
 			return nil, errors.New("文件传递未返回有效结果，请重试")
 		}
-		if result.Path != "" {
-			paths = append(paths, result.Path)
+		if path, ok := receipt["path"].(string); ok && path != "" {
+			paths = append(paths, path)
 		}
 	}
 	return paths, nil
+}
+
+// Check each guest reply before summarizing it for the native bridge. Older
+// brokers return only {ok:true}. A scrubbed file may have a different size.
+func matchesHostUploadReceipt(receipt map[string]any, target, id, name string) bool {
+	if receipt["ok"] != true {
+		return false
+	}
+	for key, expected := range map[string]any{"id": id, "name": name, "target": target, "count": float64(1)} {
+		if value, present := receipt[key]; present && value != expected {
+			return false
+		}
+	}
+	if value, present := receipt["size"]; present {
+		size, ok := value.(float64)
+		if !ok || size < 0 || size > float64(browserFileLimit) || float64(int64(size)) != size {
+			return false
+		}
+	}
+	if value, present := receipt["path"]; present || target == "terminal" {
+		path, ok := value.(string)
+		if !ok || path == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // UploadHostFiles is a native-only entry point. Paths come from an OS picker or
@@ -132,5 +156,5 @@ func UploadHostFilesForConnection(configPath, connectionID, target, id string, p
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "count": len(files), "paths": pathsResult}, nil
+	return map[string]any{"ok": true, "id": id, "target": target, "count": len(files), "paths": pathsResult}, nil
 }

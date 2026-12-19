@@ -29,6 +29,9 @@ func (s *Server) browser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input != nil && (action == "upload-finish" || action == "upload-cancel") {
+		s.clearUploadReceipts("browser", input.ID)
+	}
 	data, err := s.browserAction(r.Context(), action, input)
 	if err != nil {
 		status := http.StatusBadGateway

@@ -17,7 +17,7 @@ const download = {
 const fixture = await createWorkbench({
   nativeRequest: async (body) => {
     if (body.action === "chooseUploadFiles") { nativeCalls.push(body); return { fileSelection: "fixture-selection", count: 2 }; }
-    if (body.action === "uploadHostFiles") { nativeCalls.push(body); assert.equal(body.target, "browser"); assert.equal(body.id, chooser); assert.equal(body.selection, "fixture-selection"); return {ok:true}; }
+    if (body.action === "uploadHostFiles") { nativeCalls.push(body); assert.equal(body.target, "browser"); assert.equal(body.id, chooser); assert.equal(body.selection, "fixture-selection"); return {ok:true,count:2,paths:[]}; }
     if (body.action === "saveBrowserDownload") {
       nativeCalls.push(body);
       if (cancelSave) return { canceled: true };

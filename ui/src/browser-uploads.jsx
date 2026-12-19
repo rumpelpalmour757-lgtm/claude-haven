@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, uploadFile, native, nativeAvailable } from "./api";
-import { fileInputActionPayload } from "./desktop-file-routing.mjs";
+import { checkFileReceipt, fileInputActionPayload, nativeSelectionCount } from "./desktop-file-routing.mjs";
 import { getClientContext } from "./client-context.mjs";
 import { Modal } from "./views";
 import { useTranslation } from "./interface-language.mjs";
@@ -63,10 +63,11 @@ export function BrowserUploads({ requests = [], onStatus }) {
     close();
     cancelUpload(request, pendingCancels.current, onStatus);
   };
-  const finish = async (controller) => {
+  const finish = async (controller, count) => {
     if (controller.signal.aborted || !active()) return;
-    await uploadAction(request, "finish");
+    const receipt = await uploadAction(request, "finish");
     if (controller.signal.aborted || !active()) return;
+    checkFileReceipt(receipt, request, { count });
     close();
     onStatus("所选文件已交给应用，请在应用中确认上传结果");
   };
@@ -95,10 +96,11 @@ export function BrowserUploads({ requests = [], onStatus }) {
         const file = files[i];
         setProgress(tr("正在传递 {0}/{1}：{2}", i + 1, files.length, file.name));
         setPercent(0);
-        await uploadFile(
+        const receipt = await uploadFile(
           `/input/files/${target}/${request.id}?${new URLSearchParams({ name: file.name })}`,
           file,
           {
+            owner: { ...request, target },
             signal: controller.signal,
             onProgress: (loaded, total) =>
               setPercent(
@@ -106,9 +108,11 @@ export function BrowserUploads({ requests = [], onStatus }) {
               ),
           },
         );
+        if (controller.signal.aborted || !active()) return;
+        checkFileReceipt(receipt, request, { file, count: 1 });
       }
       setProgress("正在交给应用…");
-      await finish(controller);
+      await finish(controller, files.length);
     } catch (error) {
       fail(controller, error);
     }
@@ -120,10 +124,13 @@ export function BrowserUploads({ requests = [], onStatus }) {
     try {
       const selection = await native("chooseUploadFiles", { multiple: request.multiple });
       if (controller.signal.aborted || !active()) return;
-      if (selection.canceled) { cancel(); return; }
+      if (selection?.canceled) { cancel(); return; }
+      const count = nativeSelectionCount(selection, request.multiple);
       setProgress("正在传递所选文件…");
-      await native("uploadHostFiles", { target, id: request.id, selection: selection.fileSelection });
-      await finish(controller);
+      const receipt = await native("uploadHostFiles", { target, id: request.id, selection: selection.fileSelection });
+      if (controller.signal.aborted || !active()) return;
+      checkFileReceipt(receipt, request, { count, native: true });
+      await finish(controller, count);
     } catch (error) {
       fail(controller, error);
     }

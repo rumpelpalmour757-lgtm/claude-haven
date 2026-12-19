@@ -689,3 +689,55 @@ func TestLoginConflictLateLoginCompletionCannotRestoreOwner(t *testing.T) {
 	}
 	r3ExpectStopped(t, f, f.tab)
 }
+
+func TestLoginConflictReauthenticationMustBeExplicitAndSingleUse(t *testing.T) {
+	for _, broken := range []string{"success", "wrong_account", "cancelled", "superseded"} {
+		t.Run(broken, func(t *testing.T) {
+			f := newR3Fixture(t, "main", true)
+			f.probe.setTruth(r3Intruder)
+			f.tick(t.Context(), &codeLoginObservation{current: r3Hint("wrong", r3Intruder, r3ConnOld), connection: r3ConnOld})
+			f.probe.setTruth(r3Owner)
+			id := f.owner.ID
+			if f.ownerStatus() != "changed" || f.s.confirmClaudeLogin(t.Context(), id) == nil {
+				t.Fatal("login completed without user action")
+			}
+			if _, err := f.s.selectClaudeAccount(id, true, ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.s.refreshClaudeAccount(t.Context(), id); err != nil || f.ownerStatus() != "changed" {
+				t.Fatal("passive check restored work", err)
+			}
+			if _, err := f.s.selectClaudeAccount(id, false, ""); err == nil {
+				t.Fatal("allocated before confirmation")
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			switch broken {
+			case "wrong_account":
+				f.probe.setTruth(r3Intruder)
+			case "cancelled":
+				cancel()
+			case "superseded":
+				m := &f.s.claudeAccounts
+				m.mu.Lock()
+				m.nextLoginRevision(f.owner.guestID())
+				m.mu.Unlock()
+			}
+			err := f.s.confirmClaudeLogin(ctx, id)
+			if broken == "success" {
+				if err != nil || f.ownerStatus() != "ready" {
+					t.Fatal("fresh confirmation failed", err)
+				}
+			} else {
+				if err == nil || f.ownerStatus() != "changed" {
+					t.Fatal("invalid completion restored access", err)
+				}
+				f.probe.setTruth(r3Owner)
+				if f.s.confirmClaudeLogin(t.Context(), id) == nil || f.ownerStatus() != "changed" {
+					t.Fatal("failed login attempt could be reused")
+				}
+			}
+			r3ExpectStopped(t, f, f.tab)
+		})
+	}
+}

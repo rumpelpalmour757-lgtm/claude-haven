@@ -133,6 +133,7 @@ export class ProfileBrowser {
       items.push({
         id: entry.id,
         running: tabIds.length > 0,
+        close_issue: entry.closeIssue,
         tab_count: tabIds.length,
         tab_ids: tabIds,
         active_tab_id: activeTabId,
@@ -165,6 +166,7 @@ export class ProfileBrowser {
 
     const existing = this.profiles.get(id);
     if (existing) {
+      if (existing.closing || existing.saving) throw new Error("关闭环境失败");
       if (existing.route === route && existing.targets.size > 0) {
         existing.name = name;
         existing.number = number;
@@ -308,15 +310,26 @@ export class ProfileBrowser {
   }
 
   async persistCookies(entry) {
-    const { cookies } = await this.cdp(
-      "Storage.getCookies",
-      { browserContextId: entry.browserContextId },
-      undefined,
-      this.commandTimeout,
-    );
-    const serialized = serializeCookies(cookies || []);
-    entry.cookieCount = serialized.length;
-    await this.cookies.save(entry.id, serialized);
+    if (entry.saving) throw new Error("保存失败");
+    entry.saving = true;
+    try {
+      const { cookies } = await this.cdp(
+        "Storage.getCookies",
+        { browserContextId: entry.browserContextId },
+        undefined,
+        this.commandTimeout,
+      );
+      if (!Array.isArray(cookies)) throw new Error("保存失败");
+      const serialized = serializeCookies(cookies);
+      await this.cookies.save(entry.id, serialized);
+      entry.cookieCount = serialized.length;
+      if (entry.closeIssue === "save_failed") delete entry.closeIssue;
+    } catch {
+      entry.closeIssue = "save_failed";
+      throw new Error("保存失败");
+    } finally {
+      entry.saving = false;
+    }
   }
 
   async targetClosed(targetId) {
@@ -324,10 +337,11 @@ export class ProfileBrowser {
     if (!entry) return;
     this.targets.delete(targetId);
     entry.targets.delete(targetId);
+    if (entry.closing) return;
     if (entry.targets.size === 0) {
       await this.close(entry.id, { persistCookies: true });
     } else {
-      await this.persistCookies(entry).catch(() => {});
+      await this.persistCookies(entry);
     }
   }
 
@@ -335,25 +349,28 @@ export class ProfileBrowser {
     if (!idPattern.test(id)) throw new Error("浏览器档案无效");
     const entry = this.profiles.get(id);
     if (!entry) return;
-    this.profiles.delete(id);
-    this.contexts.delete(entry.browserContextId);
-    for (const targetId of entry.targets) {
-      this.targets.delete(targetId);
-    }
+    if (entry.closing || entry.saving) throw new Error("关闭环境失败");
+    entry.closing = true;
     try {
-      if (persistCookies) {
-        await this.persistCookies(entry).catch(() => {});
-      }
-    } finally {
+      // Keep the context and its route available for a retry until both
+      // operations are acknowledged. Closing individual tabs cannot prove
+      // that the context itself was disposed.
+      if (persistCookies) await this.persistCookies(entry);
       try {
         await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout);
       } catch {
-        await Promise.all(
-          [...entry.targets].map((targetId) => this.cdp("Target.closeTarget", { targetId }).catch(() => {})),
-        );
-      } finally {
-        entry.proxy?.close();
+        entry.closeIssue = "close_failed";
+        throw new Error("关闭环境失败");
       }
+      this.profiles.delete(id);
+      this.contexts.delete(entry.browserContextId);
+      for (const targetId of entry.targets) {
+        if (this.targets.get(targetId) === entry) this.targets.delete(targetId);
+      }
+      entry.proxy?.close();
+      return { ok: true, id, closed: true, cookie_saved: persistCookies };
+    } finally {
+      entry.closing = false;
     }
   }
 

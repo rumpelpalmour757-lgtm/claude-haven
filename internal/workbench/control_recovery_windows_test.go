@@ -39,6 +39,21 @@ func TestControllerRetiresStaleRecordAfterReaderCloses(t *testing.T) {
 	}
 }
 
+func TestControllerDoesNotRetryDeniedRecordRemoval(t *testing.T) {
+	denied := &os.PathError{Op: "remove", Path: "control.json", Err: windows.ERROR_ACCESS_DENIED}
+	attempts := 0
+	err := waitForControllerProbe(func() error {
+		attempts++
+		if attempts > 1 {
+			t.Fatal("retried access denied as a sharing violation")
+		}
+		return denied
+	}, controlRecordShared)
+	if attempts != 1 || !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("removal attempts = %d, expected access denied, got %v", attempts, err)
+	}
+}
+
 func TestDesktopLocalAdministratorOwnedLock(t *testing.T) {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		t.Skip("requires an elevated Windows token")

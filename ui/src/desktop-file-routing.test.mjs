@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  checkFileReceipt,
   fileInputActionPayload,
   nativeChooserDesktops,
   nativeChooserMatches,
@@ -104,7 +105,7 @@ test("a failed upload preserves the original error and only retries an unconfirm
     request: chooser(codex), connection: "local", assertConnection() {},
     native: async (action) => {
       calls.push(action);
-      if (action === "chooseUploadFiles") return { fileSelection: "sel-1" };
+      if (action === "chooseUploadFiles") return { fileSelection: "sel-1", count: 1 };
       throw new Error("unsupported metadata");
     },
     api: async (path, body) => {
@@ -131,9 +132,9 @@ test("a native chooser finishes only in its original visible desktop", async () 
         calls.push(action);
         if (action === "uploadHostFiles") assert.equal(input.id, chooser(pane).id);
         if (action === leaveAt) visible = [other];
-        return { fileSelection: "sel-1" };
+        return action === "chooseUploadFiles" ? { fileSelection: "sel-1", count: 1 } : { ok: true, count: 1 };
       },
-      api: async (path, body) => calls.push([path, body]),
+      api: async (path, body) => { calls.push([path, body]); return { ok: true }; },
     });
     assert.equal(state, "done");
     const terminalAction = leaveAt ? "cancel" : "finish";
@@ -156,7 +157,7 @@ test("switching connections during file selection or upload never acts on the ne
       native: async action => {
         calls.push(action);
         if (action === changeAt) connection = "other";
-        return { fileSelection: "sel-1" };
+        return { fileSelection: "sel-1", count: 1 };
       },
       api: async path => calls.push(path),
       onStatus: message => calls.push(message),
@@ -178,4 +179,75 @@ test("a guest file request needs explicit, current consent in its own desktop", 
   assert.equal(await confirmFileReveal(file, options), true);
   assert.equal(seenRequest, undefined, "untrusted guest text reached the consent dialog");
   assert.equal(await confirmFileReveal(file, { ...options, confirm: () => { shown = false; return true; } }), false);
+});
+
+test("native receipt failures never finish an invalid batch or report success", async () => {
+  const upload = { ok: true, count: 2, paths: [] };
+  const finish = { ok: true };
+  const request = chooser(pane, { multiple: true });
+  const invalid = [null, {}, true, { ok: false }, { ...upload, id: "other" }, { ...upload, desktop: other },
+    { ...upload, target: "browser" }, ...[0, 1, 101, 2.5, true, "2", [2]].map(count => ({ ...upload, count }))];
+  for (const step of ["upload", "finish"]) {
+    for (const reply of [step === "upload" ? finish : null, ...invalid]) {
+      const calls = [], statuses = [];
+      const state = await runNativeDesktopChooser({
+        request, connection: "local", assertConnection() {},
+        native: async action => action === "chooseUploadFiles" ? { fileSelection: "sel", count: 2 } :
+          step === "upload" ? reply : upload,
+        api: async (path, body) => {
+          assert.equal(body.id, request.id);
+          assert.equal(body.desktop, pane);
+          calls.push(path);
+          return step === "finish" ? reply : finish;
+        },
+        onStatus: message => statuses.push(message),
+      });
+      assert.equal(state, "done");
+      assert.deepEqual(calls, step === "upload" ? ["/input/files/cancel"] : ["/input/files/finish", "/input/files/cancel"]);
+      assert.equal(statuses.length, 1);
+      assert.match(statuses[0], /未收到有效确认/);
+    }
+  }
+});
+
+test("a late native finish belongs only to the original desktop and connection", async () => {
+  for (const leave of ["desktop", "connection", null]) {
+    const statuses = [], calls = [];
+    let connected = true, visible = true;
+    const result = runNativeDesktopChooser({
+      request: chooser(pane), connection: "local", assertConnection() { assert.ok(connected, "disconnected"); },
+      stillVisible: () => visible,
+      native: async action => action === "chooseUploadFiles" ? { fileSelection: "sel", count: 1 } :
+        { ok: true, count: 1, paths: [] },
+      api: async path => {
+        calls.push(path);
+        connected = leave !== "connection";
+        visible = leave !== "desktop";
+        return { ok: true };
+      },
+      onStatus: message => statuses.push(message),
+    });
+    if (leave === "connection") await assert.rejects(result, /disconnected/);
+    else assert.equal(await result, "done");
+    assert.deepEqual(calls, ["/input/files/finish"]);
+    assert.equal(statuses.length, leave ? 0 : 1);
+  }
+});
+
+test("web receipts accept cleaned file sizes but reject mismatched or malformed metadata", () => {
+  const request = { id: "batch" };
+  const file = { name: "sample.png", size: 1200 };
+  const check = value => checkFileReceipt(value, request, { file, count: 1 });
+  check({ ok: true, name: file.name, size: 900 });
+  check({ ok: true });
+  for (const value of [null, { ok: false }, { ok: true, name: "other" }, { ok: true, id: "other" },
+    { ok: true, size: -1 }, { ok: true, size: 2 * 1024 ** 3 + 1 }]) assert.throws(() => check(value));
+});
+
+test("an untagged legacy desktop chooser accepts only the default desktop receipt", () => {
+  const request = { id: "chooser", target: "desktop" };
+  checkFileReceipt({ ok: true, desktop: "default" }, request);
+  assert.throws(() => checkFileReceipt({ ok: true, desktop: other }, request));
+  assert.throws(() => checkFileReceipt({ ok: true, desktop: "default" }, { ...request, desktop: pane }));
+  assert.throws(() => checkFileReceipt({ ok: true, desktop: "default" }, { id: "chooser", target: "browser" }));
 });

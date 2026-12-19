@@ -14,13 +14,16 @@ const cage = process.argv[2];
 assert.ok(path.isAbsolute(cage || ""), "Supply an absolute Cage helper path");
 const run = promisify(execFile);
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "cage-remember-live-"));
-const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, LOCALAPPDATA: root, CLAUDE_CAGE_CONFIG: path.join(root, "profile", "config.json") };
+const env = { ...process.env, HOME: root, USERPROFILE: root, XDG_CONFIG_HOME: root, LOCALAPPDATA: root, APPDATA: root, NATIVECAGE_CONFIG: path.join(root, "profile", "config.json") };
+// Seed only completed onboarding. A real local controller still handles every login.
+await fs.mkdir(path.join(root, "profile"), { mode: 0o700 });
+await fs.writeFile(path.join(root, "profile", "initialization.json"), JSON.stringify({ version: 1, completed: true }), { mode: 0o600 });
 const output = new URL("../../docs/test-reports/2026-11-08-remember-device/", import.meta.url);
 await fs.mkdir(output, { recursive: true });
 const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.CAGE_PLAYWRIGHT_MODULE || "playwright");
 const engine = process.env.CAGE_TEST_BROWSER === "webkit" ? webkit : chromium;
-const browser = await engine.launch({ headless: true });
+const browser = await engine.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH || undefined });
 let context, page;
 const errors = [];
 const command = async (...args) => JSON.parse((await run(cage, args, { env, timeout: 60000 })).stdout);

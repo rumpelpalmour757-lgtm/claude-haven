@@ -136,6 +136,7 @@ type guestProfileRuntime struct {
 	Language    string   `json:"language,omitempty"`
 	CookieCount int      `json:"cookie_count,omitempty"`
 	OpenedAt    string   `json:"opened_at,omitempty"`
+	CloseIssue  string   `json:"close_issue,omitempty"`
 }
 
 type browserProfileProxySummary struct {
@@ -153,13 +154,15 @@ type browserProfileProxySummary struct {
 
 type browserProfileView struct {
 	BrowserProfile
-	Running     bool                        `json:"running"`
-	TabCount    int                         `json:"tab_count"`
-	TabIDs      []string                    `json:"tab_ids,omitempty"`
-	ActiveTabID string                      `json:"active_tab_id,omitempty"`
-	ActiveURL   string                      `json:"active_url,omitempty"`
-	CookieCount int                         `json:"cookie_count,omitempty"`
-	Proxy       *browserProfileProxySummary `json:"proxy,omitempty"`
+	Running        bool                        `json:"running"`
+	TabCount       int                         `json:"tab_count"`
+	TabIDs         []string                    `json:"tab_ids,omitempty"`
+	ActiveTabID    string                      `json:"active_tab_id,omitempty"`
+	ActiveURL      string                      `json:"active_url,omitempty"`
+	CookieCount    int                         `json:"cookie_count,omitempty"`
+	Proxy          *browserProfileProxySummary `json:"proxy,omitempty"`
+	CloseIssue     string                      `json:"close_issue,omitempty"`
+	RuntimeUnknown bool                        `json:"runtime_unknown,omitempty"`
 }
 
 func profileChoose(n int) (int, error) {

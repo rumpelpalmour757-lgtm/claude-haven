@@ -382,6 +382,7 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(target)
 			p.Out.Host = target.Host
+			s.bindUploadScope(r, p.Out)
 			p.Out.Header.Del(connectionHeader)
 			query := p.Out.URL.Query()
 			query.Del("connection")

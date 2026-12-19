@@ -115,6 +115,7 @@ func (p claudeScheduling) valid() bool {
 
 type claudeAccountManager struct {
 	loginRevisions  map[string]uint64
+	managedReauth   map[string]managedReauth
 	blockedLogin    sync.Map // ID -> subject, only on failed registry writes
 	usageProbe      func(context.Context, string, string) (claudeGuestSnapshot, error)
 	usageActive     map[string]*claudeUsageCall
@@ -143,9 +144,18 @@ type claudeAccountManager struct {
 	noticesFetching bool
 }
 
+// A manual re-login is scoped to one unlocked profile, guest and owner.
+// A poll can observe this attempt, but cannot consume it or restore access.
+type managedReauth struct {
+	guest, subject string
+	revision       uint64
+	epoch          context.Context
+}
+
 type claudeRefresh struct {
-	done chan struct{}
-	err  error
+	reauth managedReauth
+	done   chan struct{}
+	err    error
 }
 
 const claudeQuotaFresh = 15 * time.Minute
@@ -537,6 +547,18 @@ func (s *Server) selectClaudeAccount(requestedID string, login bool, workspace s
 			err = errors.New("请在普通终端管理环境的默认登录")
 		}
 		if err == nil {
+			delete(m.managedReauth, requestedID)
+			if a := list.find(requestedID); a != nil && a.Status == "changed" && !a.CodeUnlinked && a.subject() != "" {
+				epoch, ok := s.account.access()
+				if !ok {
+					m.mu.Unlock()
+					return empty, errClaudeAccessLost
+				}
+				if m.managedReauth == nil {
+					m.managedReauth = make(map[string]managedReauth)
+				}
+				m.managedReauth[requestedID] = managedReauth{guest: a.guestID(), subject: a.subject(), revision: m.nextLoginRevision(a.guestID()), epoch: epoch}
+			}
 			m.loginNotice = ""
 			m.loginAccount = requestedID
 		}

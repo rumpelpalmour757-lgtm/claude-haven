@@ -26,6 +26,7 @@ export function openTerminalStream({
   ended,
 }) {
   let link = null,
+    endpoint = null,
     visible = false,
     cursor = null,
     writing = false,
@@ -125,6 +126,7 @@ export function openTerminalStream({
     outstanding = 0;
     drain = 0;
     if (old) {
+      clearTimeout(old.handshake);
       if (park && cursor?.lease && old.ws.readyState === WebSocket.OPEN) {
         old.ws.send(
           JSON.stringify({ type: "pause", position: cursor.position }),
@@ -138,6 +140,9 @@ export function openTerminalStream({
     clearRetry();
     if (!visible || link || closed) return;
     const address = new URL(url());
+    // A cursor and its lease are valid only on their original connection.
+    if (endpoint !== address.href) cursor = null;
+    endpoint = address.href;
     address.searchParams.set("replay", "1");
     if (cursor) {
       address.searchParams.set("after", String(cursor.position));
@@ -154,6 +159,13 @@ export function openTerminalStream({
       modern: false,
     };
     link = current;
+    // A slow upgrade is shared with the retry button. A hung one must
+    // eventually give way to a fresh attempt, even without an onclose.
+    current.handshake = setTimeout(() => {
+      if (link !== current || ws.readyState !== WebSocket.CONNECTING) return;
+      drop(false);
+      if (!ended()) scheduleReconnect();
+    }, 15000);
     ws.binaryType = "arraybuffer";
     const initializeLegacy = () => {
       if (current.initialized) return;
@@ -164,6 +176,7 @@ export function openTerminalStream({
     };
     ws.onopen = () => {
       if (link !== current) return;
+      clearTimeout(current.handshake);
       retryDelay = 1000;
       connection(true, false);
       // Legacy services can have no history and wait for the first keystroke.
@@ -241,6 +254,7 @@ export function openTerminalStream({
     };
     ws.onclose = () => {
       if (link !== current) return;
+      clearTimeout(current.handshake);
       const unexpected = !current.completed && !ended();
       if (unexpected) {
         link = null;
@@ -272,6 +286,15 @@ export function openTerminalStream({
       }
     },
     reconnect() {
+      if (!visible || closed || ended()) return;
+      // The button can still be on screen when the auto-retry starts or
+      // finishes. Keep the same stream and its input queue in either case.
+      if (
+        link &&
+        endpoint === new URL(url()).href &&
+        (link.ws.readyState === WebSocket.CONNECTING || open())
+      )
+        return;
       clearRetry();
       retryDelay = 1000;
       drop(false);

@@ -14,7 +14,7 @@ if (!executable) throw new Error("Set CAGE_CLIENT_BINARY to the newly built clie
 const profile = await mkdtemp(join(tmpdir(), "cage-remote-host-ui-"));
 const artifacts = resolve(process.env.CAGE_REMOTE_QA_DIR || join(profile, "artifacts"));
 await mkdir(artifacts, { recursive: true });
-const service = spawn(executable, ["serve"], { env: { ...process.env, CLAUDE_CAGE_CONFIG: join(profile, "config.json") }, stdio: "ignore" });
+const service = spawn(executable, ["serve"], { env: { ...process.env, NATIVECAGE_CONFIG: join(profile, "config.json") }, stdio: "ignore" });
 let browser;
 let page;
 try {
@@ -41,7 +41,7 @@ try {
   await sidebar.getByText("还没有远程主机", { exact: true }).waitFor();
   const agentHost = { name: "Agent 新增的测试主机", host: "example.invalid", user: "fixture", port: 22,
     platform: "linux", auth: { kind: "agent" } };
-  const agentEnv = { ...process.env, CLAUDE_CAGE_CONFIG: join(profile, "config.json") };
+  const agentEnv = { ...process.env, NATIVECAGE_CONFIG: join(profile, "config.json") };
   execFileSync(executable, ["agent", "call", "client.hosts.create", "--scope", "client", "--input", "-"],
     { env: agentEnv, encoding: "utf8", input: JSON.stringify(agentHost), timeout: 10000 });
   const listed = execFileSync(executable, ["agent", "call", "client.hosts", "--scope", "client"],

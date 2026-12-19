@@ -68,7 +68,7 @@ for (const native of [false, true]) {
     for await (const chunk of req) chunks.push(chunk);
     transfers.push([id, url.searchParams.get("name"), Buffer.concat(chunks).toString()]);
     if (id === last.id) res.writeHead(400).end("文件传递失败");
-    else res.end("{}");
+    else res.end('{"ok":true}');
   });
   let fixture;
   try {
@@ -77,11 +77,12 @@ for (const native of [false, true]) {
       nativeRequest({ action, multiple, id }) {
         if (action === "chooseUploadFiles") {
           choices.push(multiple);
-          return choices.length === 1 ? { canceled: true } : { fileSelection: "opaque" };
+          return choices.length === 1 ? { canceled: true } : { fileSelection: "opaque", count: 1 };
         }
         if (action === "uploadHostFiles") {
           transfers.push(id);
           if (id === second.id) throw new Error("文件传递失败");
+          return { ok: true, count: 1, paths: [] };
         }
         return true;
       },
@@ -108,7 +109,7 @@ for (const native of [false, true]) {
             return route.fulfill({ status: native || actions.length === 2 ? 409 : 503, body: "暂时无法取消" });
           }
           if (!native && path === "cancel" && req.postDataJSON().id === last.id) await delayedCancel;
-          return route.fulfill({ json: {} });
+          return route.fulfill({ json: { ok: true } });
         });
       },
     });
@@ -123,8 +124,17 @@ for (const native of [false, true]) {
     const canvas = page.locator(".plugin-desktop-app canvas");
     await canvas.waitFor();
     const dialog = page.locator(".browser-upload-body");
-    const waitActions = async count => {
-      for (let i = 0; i < 80 && actions.length < count; i++) await page.waitForTimeout(25);
+    const waitActions = async (count, advanceMs = 0) => {
+      for (let i = 0; i < 80 && actions.length < count; i++) {
+        // The route sees finish before its response schedules the next poll.
+        // Step the paused clock within the same budget while the reply settles.
+        if (advanceMs > 0) {
+          const step = Math.min(100, advanceMs);
+          await page.clock.fastForward(step);
+          advanceMs -= step;
+        }
+        await page.waitForTimeout(25);
+      }
       assert.equal(actions.length, count);
     };
     const nextPoll = async () => {
@@ -161,8 +171,7 @@ for (const native of [false, true]) {
       assert.ok(!await dialog.isVisible());
     } else {
       await waitActions(3);
-      await page.clock.fastForward(5000);
-      await waitActions(5);
+      await waitActions(5, 5000);
       assert.deepEqual(choices, [true, false, false], "reopening a native chooser or blocking other uploads");
       assert.deepEqual(transfers, [second.id, last.id]);
       assert.deepEqual(actions, [["cancel", body(first)], ["cancel", body(second)], ["finish", body(last)], ["cancel", body(first)], ["cancel", body(second)]]);

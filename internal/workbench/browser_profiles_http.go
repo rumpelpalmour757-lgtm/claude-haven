@@ -18,19 +18,19 @@ func (s *Server) queryGuestProfiles(ctx context.Context) map[string]guestProfile
 	ready, token := s.ready, s.credentials.Token
 	s.mu.Unlock()
 	if !ready || token == "" {
-		return result
+		return nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	data, err := s.guestAPI(probeCtx, token, http.MethodPost, "/profile-list", []byte("{}"))
 	if err != nil {
-		return result
+		return nil
 	}
 	var payload struct {
 		Profiles []guestProfileRuntime `json:"profiles"`
 	}
-	if json.Unmarshal(data, &payload) != nil {
-		return result
+	if json.Unmarshal(data, &payload) != nil || payload.Profiles == nil {
+		return nil
 	}
 	for _, item := range payload.Profiles {
 		result[item.ID] = item
@@ -65,7 +65,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 		if p.Group != "" && !slices.Contains(groups, p.Group) {
 			groups = append(groups, p.Group)
 		}
-		view := browserProfileView{BrowserProfile: p}
+		view := browserProfileView{BrowserProfile: p, RuntimeUnknown: ready && runtimeMap == nil}
 		if rt, ok := runtimeMap[p.ID]; ok {
 			view.Running = rt.Running
 			view.TabCount = rt.TabCount
@@ -73,6 +73,10 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 			view.ActiveTabID = rt.ActiveTabID
 			view.ActiveURL = rt.ActiveURL
 			view.CookieCount = rt.CookieCount
+			switch rt.CloseIssue {
+			case "close_failed", "save_failed":
+				view.CloseIssue = rt.CloseIssue
+			}
 		}
 		if p.ProxyNodeID != "" {
 			if summary, ok := nodeByID[p.ProxyNodeID]; ok {
@@ -506,6 +510,18 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Older guests only returned ok, even when saving or disposal failed.
+func confirmedBrowserProfileClose(data []byte, id string) bool {
+	var receipt struct {
+		ID          string `json:"id"`
+		OK          bool   `json:"ok"`
+		Closed      bool   `json:"closed"`
+		CookieSaved bool   `json:"cookie_saved"`
+	}
+	return json.Unmarshal(data, &receipt) == nil && receipt.ID == id && receipt.OK &&
+		receipt.Closed && receipt.CookieSaved
+}
+
 func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !validClaudeID(id) {
@@ -515,15 +531,18 @@ func (s *Server) closeBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	ready, token := s.ready, s.credentials.Token
 	s.mu.Unlock()
-	if ready && token != "" {
-		payload, _ := json.Marshal(map[string]string{"id": id})
-		if _, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload); err != nil {
-			requestError(w, err)
-			return
-		}
+	if !ready || token == "" {
+		http.Error(w, "关闭环境失败", http.StatusConflict)
+		return
+	}
+	payload, _ := json.Marshal(map[string]string{"id": id})
+	data, err := s.guestAPI(r.Context(), token, http.MethodPost, "/profile-close", payload)
+	if err != nil || !confirmedBrowserProfileClose(data, id) {
+		http.Error(w, "关闭环境失败", http.StatusConflict)
+		return
 	}
 	s.stopAccountNetworkLink(id)
-	jsonReply(w, map[string]any{"ok": true, "id": id})
+	jsonReply(w, map[string]any{"ok": true, "id": id, "closed": true, "cookie_saved": true})
 }
 
 func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {

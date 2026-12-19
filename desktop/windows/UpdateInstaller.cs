@@ -139,8 +139,8 @@ internal static class UpdateInstaller
             // snapshot, replacement and potential recovery in a single transaction.
             transaction = new Mutex(false, TransactionMutex(plan.Target), out bool onlyInstaller);
             if (!onlyInstaller) { Console.WriteLine("BUSY"); await Console.Out.FlushAsync(); return 1; }
-            backup = Path.Combine(AppUpdater.Root, "previous-" + plan.Confirmation);
-            if (Directory.Exists(backup)) throw new IOException("更新备份目录已存在");
+            // The finally block can delete only a directory we reserved.
+            backup = ReserveBackup(Path.Combine(AppUpdater.Root, "previous-" + plan.Confirmation));
             // Preparation is reversible and completes before the controller stops.
             CopyTree(plan.Target, backup);
             if (plan.UnsignedSource)
@@ -229,6 +229,7 @@ internal static class UpdateInstaller
                     if (UpdateRecovery.OriginalIntact(plan.Target, backup))
                     {
                         if (!plan.UnsignedSource) Authenticode.SamePublisher(Path.Combine(plan.Target, "NativeCage.exe"), plan.Publisher);
+                        if (installerStarted) UpdateRecovery.RestoreDisplayVersion(plan.Target, plan.Version);
                         Result(false, "更新未完成，原应用已保留：" + detail);
                         UpdateRecovery.CleanupDirectory(backup); backup = null;
                         // The restored App refuses to start while the transaction lock exists.
@@ -274,6 +275,7 @@ internal static class UpdateInstaller
                     await UpdateRecovery.StopDetachedCandidate(backup, failed, TimeSpan.FromSeconds(30));
                     await PreserveFiles("cleanup", failed, plan.Target, receipt);
                     EnsureInstallationComplete(plan.Target);
+                    UpdateRecovery.RestoreDisplayVersion(plan.Target, plan.Version);
                     UpdateRecovery.CleanupDirectory(backup); backup = null;
                     Result(false, "更新未完成，已恢复原应用：" + detail);
                     installationLock.Dispose(); transaction?.Dispose(); transaction = null;
@@ -374,6 +376,27 @@ internal static class UpdateInstaller
         finally
         {
             UpdateRecovery.CleanupDirectory(directory);
+        }
+    }
+
+    internal static string ReserveBackup(string destination)
+    {
+        if (Directory.Exists(destination) || File.Exists(destination))
+            throw new IOException("更新备份目录已存在，本次更新未开始，已有备份未改动");
+        // Directory.Create can reuse an existing folder. A rename on this
+        // volume must fail if another transaction claimed the name meanwhile.
+        var staging = Path.Combine(Path.GetDirectoryName(destination)!, "reserve-" + Guid.NewGuid().ToString("N"));
+        CreatePrivateDirectory(staging);
+        try
+        {
+            Directory.Move(staging, destination);
+            return destination;
+        }
+        catch
+        {
+            try { Directory.Delete(staging); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            throw;
         }
     }
 

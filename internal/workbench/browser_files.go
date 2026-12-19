@@ -109,6 +109,17 @@ func (s *Server) browserUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) proxyBrowserFile(w http.ResponseWriter, r *http.Request, token, method, path string, body io.Reader, length int64) {
+	var item *uploadReceipt
+	if method == "POST" && r.PathValue("target") == "browser" {
+		var valid bool
+		item, valid = s.beginUploadReceipt(r, "")
+		if !valid {
+			w.Header().Set("X-Haven-Upload-Check", "receipt")
+			http.Error(w, "文件确认请求无效", http.StatusConflict)
+			return
+		}
+		defer s.completeUploadReceipt(item, nil, -1)
+	}
 	response, err := s.browserClient().file(r.Context(), token, method, path, body, length)
 	if err != nil {
 		http.Error(w, browserTransportError("传递浏览器文件", err, "请恢复环境连接后核对文件是否已收到，再重新选择文件。").Error(), 502)
@@ -132,6 +143,12 @@ func (s *Server) proxyBrowserFile(w http.ResponseWriter, r *http.Request, token,
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if item != nil {
+			var reply map[string]any
+			if json.Unmarshal(receipt, &reply) == nil {
+				s.completeUploadReceipt(item, reply, length)
+			}
+		}
 		_, _ = w.Write(receipt)
 		return
 	}

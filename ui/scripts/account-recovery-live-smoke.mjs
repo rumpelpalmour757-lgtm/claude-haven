@@ -17,11 +17,11 @@ await fs.mkdir(profile, { mode: 0o700 });
 // This scenario exercises account settings without provisioning a VM. Seed only
 // the completed-onboarding marker; account, vault and recovery use real APIs.
 await fs.writeFile(path.join(profile, "initialization.json"), JSON.stringify({ version: 1, completed: true }), { mode: 0o600 });
-const env = { ...process.env, CLAUDE_CAGE_CONFIG: path.join(profile, "config.json") };
+const env = { ...process.env, HOME: root, USERPROFILE: root, XDG_CONFIG_HOME: root, LOCALAPPDATA: root, APPDATA: root, NATIVECAGE_CONFIG: path.join(profile, "config.json") };
 const require = createRequire(import.meta.url);
 const engines = require(process.env.CAGE_PLAYWRIGHT_MODULE || "playwright");
 const engine = engines[process.env.CAGE_TEST_BROWSER || "chromium"];
-const browser = await engine.launch({ headless: true });
+const browser = await engine.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH || undefined });
 let context, page, service;
 const errors = [];
 const output = process.env.CAGE_RECOVERY_OUTPUT;
@@ -132,6 +132,20 @@ try {
   assert.equal((await call("/account")).value.recovery_ready, true);
   assert.equal((await call("/account")).value.recovery_key, undefined);
   assert.equal((await call("/vault", { action: "save", entry: { origin: "https://example.com", username: "recovery-live", password: "existing-login-secret" } })).status, 200);
+  // One user, two real tabs. Verify the second tab loses both UI and API access.
+  const peer = await context.newPage();
+  peer.on("pageerror", (e) => errors.push(e.message));
+  await peer.goto(new URL(page.url()).origin);
+  const peerMenu = peer.getByRole("button", { name: /^账户菜单，/ });
+  await peerMenu.waitFor();
+  const vaultStatus = () => peer.evaluate(async () => (await fetch("/api/vault")).status);
+  assert.equal(await vaultStatus(), 200);
+  await lock();
+  assert.equal(await vaultStatus(), 423);
+  await peer.getByRole("region", { name: "解锁 Claude Haven", exact: true }).waitFor();
+  assert.equal(await peerMenu.count(), 0);
+  await peer.close();
+  await unlock("original-test-password");
   const vaultPath = path.join(profile, "password-vault.json");
   const vaultBefore = await fs.readFile(vaultPath);
   const sentinel = path.join(profile, "personal-disk.fixture");
@@ -198,7 +212,7 @@ try {
   await saveKey(true);
   await unlock("final-test-password");
   assert.deepEqual(errors, []);
-  console.log("PASS: production UI/controller registration, key download/confirmation, native-save contract (cancel/failure/success) and copy, legacy enrollment, locked recovery, replacement key reuse after restart, confirmation errors, narrow layout, unchanged vault and personal data");
+  console.log("PASS: production UI/controller registration, cross-tab lock and vault denial, key download/confirmation, native-save contract (cancel/failure/success) and copy, legacy enrollment, locked recovery, replacement key reuse after restart, confirmation errors, narrow layout, unchanged vault and personal data");
 } catch (error) {
   if (output && page && !page.isClosed()) {
     await page.screenshot({ path: path.join(output, "failure.png"), mask: [page.locator("input,textarea")] }).catch(() => {});

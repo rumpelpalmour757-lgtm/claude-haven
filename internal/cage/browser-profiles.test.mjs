@@ -114,3 +114,87 @@ test("ProfileBrowser opens isolated context, applies TZ/locale without Runtime.e
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("failed profile save retains the context and last saved count until a confirmed retry", async () => {
+  const { cdp, calls, contextCookies } = createMockCDP();
+  let fail = true;
+  const saved = [];
+  const browser = new ProfileBrowser(cdp, {
+    load: async () => [],
+    save: async (id, items) => {
+      if (fail) throw new Error("ENOSPC /private/synthetic");
+      saved.push({ id, items });
+    },
+  });
+  const { tab_id } = await browser.open({ id: PROFILE_A }, async () => "session");
+  const entry = browser.profiles.get(PROFILE_A);
+  contextCookies.set(entry.browserContextId, [{ domain: ".example.invalid", name: "test", value: "synthetic" }]);
+  await assert.rejects(browser.close(PROFILE_A), { message: "保存失败" });
+  assert.equal(calls.some(({ method }) => method === "Target.disposeBrowserContext"), false);
+  assert.equal(browser.list()[0].cookie_count, 0);
+  assert.equal(browser.list()[0].close_issue, "save_failed");
+  assert.equal(browser.targets.get(tab_id), entry);
+  // Closing the last tab manually must not make a failed save invisible.
+  await assert.rejects(browser.targetClosed(tab_id), { message: "保存失败" });
+  assert.equal(browser.list()[0].tab_count, 0);
+  assert.equal(browser.list()[0].running, false);
+  assert.equal(browser.list()[0].close_issue, "save_failed");
+  fail = false;
+  assert.deepEqual(await browser.close(PROFILE_A), { ok: true, id: PROFILE_A, closed: true, cookie_saved: true });
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].items.length, 1);
+  assert.equal(browser.list().length, 0);
+  assert.equal(await browser.close(PROFILE_A), undefined);
+});
+
+test("failed context disposal never closes another target or loses retry state", async () => {
+  const { cdp, calls, contextCookies } = createMockCDP();
+  let fail = true;
+  const saved = [];
+  const browser = new ProfileBrowser(async (method, ...args) => {
+    if (fail && method === "Target.disposeBrowserContext") throw new Error("timeout /private/synthetic");
+    return cdp(method, ...args);
+  }, { load: async () => [], save: async (id) => saved.push(id) });
+  const a = await browser.open({ id: PROFILE_A }, async () => "session-a");
+  const b = await browser.open({ id: PROFILE_B }, async () => "session-b");
+  await assert.rejects(browser.close(PROFILE_A), { message: "关闭环境失败" });
+  assert.deepEqual(saved, [PROFILE_A]);
+  assert.equal(browser.list()[0].close_issue, "close_failed");
+  assert.equal(browser.targets.get(a.tab_id).id, PROFILE_A);
+  assert.equal(browser.targets.get(b.tab_id).id, PROFILE_B);
+  assert.equal(contextCookies.size, 2);
+  assert.equal(calls.some(({ method }) => method === "Target.closeTarget"), false);
+  fail = false;
+  assert.equal((await browser.close(PROFILE_A)).closed, true);
+  assert.equal(browser.list().length, 1);
+  assert.equal(browser.list()[0].id, PROFILE_B);
+  assert.equal(contextCookies.size, 1);
+});
+
+test("incomplete cookie responses cannot overwrite the stored jar", async () => {
+  const { cdp } = createMockCDP();
+  let writes = 0;
+  const browser = new ProfileBrowser(async (method, ...args) => {
+    if (method === "Storage.getCookies") return {};
+    return cdp(method, ...args);
+  }, { load: async () => [], save: async () => { writes++; } });
+  await browser.open({ id: PROFILE_A }, async () => "session");
+  await assert.rejects(browser.close(PROFILE_A), { message: "保存失败" });
+  assert.equal(writes, 0);
+  assert.equal(browser.list()[0].close_issue, "save_failed");
+});
+
+test("a delayed close cannot race a new session or a destructive reset", async () => {
+  const { cdp } = createMockCDP();
+  let rejectSave;
+  const save = new Promise((_, reject) => { rejectSave = reject; });
+  const browser = new ProfileBrowser(cdp, { load: async () => [], save: () => save });
+  await browser.open({ id: PROFILE_A }, async () => "session");
+  const pending = browser.close(PROFILE_A);
+  await assert.rejects(browser.open({ id: PROFILE_A }, async () => "other"), /关闭环境失败/);
+  await assert.rejects(browser.rotate(PROFILE_A), /关闭环境失败/);
+  await assert.rejects(browser.close(PROFILE_A), /关闭环境失败/);
+  rejectSave(new Error("delayed failure"));
+  await assert.rejects(pending, { message: "保存失败" });
+  assert.equal(browser.list()[0].close_issue, "save_failed");
+});

@@ -146,7 +146,15 @@ func (s *Server) recheckChangedLogin(parent context.Context, owner claudeAccount
 	if err = s.checkEnvironmentSubject(reading.subject(), false); err != nil {
 		return err
 	}
-	if err = list.observe(a.ID, reading, time.Now()); err != nil {
+	return s.commitChangedLogin(&list, a, reading)
+}
+
+// Called with the registry locked after a fresh user-initiated check. This
+// changes availability for new work only. No terminal is reopened.
+func (s *Server) commitChangedLogin(list *claudeAccountList, a *claudeAccount, reading claudeGuestSnapshot) error {
+	m := &s.claudeAccounts
+	guest := a.guestID()
+	if err := list.observe(a.ID, reading, time.Now()); err != nil {
 		return err
 	}
 	if a.Status != "ready" {
@@ -156,9 +164,10 @@ func (s *Server) recheckChangedLogin(parent context.Context, owner claudeAccount
 		a.UsageStatus = ""
 		a.UsageCheckedAt = 0
 	}
-	if err = s.saveClaudeAccounts(list); err != nil {
+	if err := s.saveClaudeAccounts(*list); err != nil {
 		return err
 	}
+	delete(m.managedReauth, a.ID)
 	m.nextLoginRevision(guest)
 	m.blockedLogin.Delete(a.ID)
 	if guest == "default" {

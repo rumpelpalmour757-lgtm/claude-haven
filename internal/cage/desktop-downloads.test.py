@@ -188,6 +188,58 @@ class DesktopDownloadsTests(unittest.TestCase):
         self.assertFalse(interrupted.snapshot()[0]['retryable'])
         with self.assertRaises(ValueError): interrupted.retry(item['id'])
 
+    def test_damaged_manifest_keeps_completed_exports_without_republishing(self):
+        target = Path(self.manager.begin('completed.txt'))
+        target.write_bytes(b'only-one-copy')
+        original = self.wait()
+        self.assertEqual(original['state'], 'saved')
+        for damaged in (b'', b'[{"id":', b'{}', b'[null]'):
+            self.manager.manifest.write_bytes(damaged)
+            restored = downloads.Downloads(self.manager.directory, str(self.workspace), copy.copy_to_workspace)
+            for _ in range(5):
+                self.assertEqual(restored.snapshot(), [original])
+            with self.assertRaises(ValueError):
+                restored.retry(original['id'])
+        self.assertEqual(target.read_bytes(), b'only-one-copy')
+        self.assertEqual(list((self.workspace / 'Downloads').iterdir()), [Path(original['path'])])
+
+    def test_failed_export_is_recoverable_after_truncation_but_only_once(self):
+        self.manager.copier = mock.Mock(side_effect=OSError(errno.ENOSPC, 'full'))
+        target = Path(self.manager.begin('retry.txt'))
+        target.write_bytes(b'original')
+        item = self.wait()
+        self.assertTrue(item['retryable'])
+        self.manager.manifest.write_bytes(b'[')
+        restored = downloads.Downloads(self.manager.directory, str(self.workspace), copy.copy_to_workspace)
+        restored.retry(item['id'])
+        with restored.lock:
+            restored._wait_for_item(restored.records[item['id']], timeout=5)
+        self.assertEqual(restored.snapshot()[0]['state'], 'saved')
+        restored.manifest.write_bytes(b'')
+        again = downloads.Downloads(self.manager.directory, str(self.workspace), copy.copy_to_workspace)
+        with self.assertRaises(ValueError):
+            again.retry(item['id'])
+        self.assertEqual(len(list((self.workspace / 'Downloads').iterdir())), 1)
+        self.assertEqual(Path(again.snapshot()[0]['path']).read_bytes(), target.read_bytes())
+
+    def test_receipt_write_failure_never_offers_duplicate_export(self):
+        persist = self.manager.persist
+        def stop_after_copy():
+            if self.manager.snapshot()[0]['state'] == 'saved':
+                self.finished.set()
+                raise OSError(errno.ENOSPC, 'full')
+            persist()
+        self.manager.persist = stop_after_copy
+        Path(self.manager.begin('receipt.txt')).write_bytes(b'published')
+        item = self.wait()
+        self.assertEqual(item['state'], 'saved')
+        for manager in (self.manager, downloads.Downloads(self.manager.directory, str(self.workspace),
+                                                         copy.copy_to_workspace)):
+            self.assertFalse(manager.snapshot()[0]['retryable'])
+            with self.assertRaises(ValueError):
+                manager.retry(item['id'])
+        self.assertEqual(Path(item['path']).read_bytes(), b'published')
+
     def test_download_name_policy_matches_publisher(self):
         for name in ['CON', 'nul.txt', 'COM9 .zip', 'Lpt1.pdf', 'a\u202efile', 'a\u2068b',
                      'file\x7f.txt', 'a\x80b', 'trailing.', 'trailing ', 'a:b', 'x<y', '名' * 86]:

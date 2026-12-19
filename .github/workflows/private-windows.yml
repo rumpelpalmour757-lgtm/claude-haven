@@ -22,7 +22,7 @@ jobs:
       - name: Check desktop routing and session settings
         run: |
           node scripts/check-native-actions.mjs
-          node --test scripts/windows-native-bridge.test.mjs internal/cage/browser-login.test.mjs
+          node --test scripts/windows-native-bridge.test.mjs internal/cage/browser-login.test.mjs internal/cage/browser-profiles.test.mjs
           node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state,account-queue-*}.test.mjs
       - name: Check busy input and attachment handoff with a temporary session
         run: |
@@ -30,6 +30,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends python3-gi python3-dbus dbus-x11
           /usr/bin/python3 -B internal/cage/native-ime.test.py
           dbus-run-session -- /usr/bin/python3 -B internal/cage/desktop-files.test.py
+          dbus-run-session -- /usr/bin/python3 -B internal/cage/desktop-downloads.test.py
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -44,8 +45,30 @@ jobs:
           python3 -B -m unittest discover -s internal/workbench -p terminal_job_test.py
           go test -count=1 -run '^Test(DNSRecoversBusyTunnel|GateReportsGuestDNSOutage|DNSSlowFreshTunnel|MemoryPolicy|Apt|APT|SingleBrowserDesktopOpener)' ./internal/cage
           go test -count=1 -run '^Test(NodeHosts|VergeNodeHosts|ImportRejectsHostInterfaceAddress)' ./internal/managedproxy ./internal/proxyimport
-          go test -count=1 ./internal/host ./internal/limaembed ./internal/vm
-          go test -count=1 -run 'Test(ObservedLogin|R3Late|R3Real|LoginConflict|LoginProbeReturning|ClaudeUsage|StandardTerminal|.*Worktree|.*Bulk|HostTerminalAutoDismiss|DesktopRefresh|DesktopFile|SlowStatus|TerminalBurst|TerminalLongOutput|TerminalSlowSubscriber|TerminalParkedView|TerminalViewFallsBack|TerminalReplay|TerminalQueueBoundary|MissingCLI|SingleBrowser|BrowserSettingsSummary|AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+          go test -count=1 ./internal/uilocale ./internal/host ./internal/limaembed ./internal/vm
+          go test -count=1 -run 'Test(ClaudeReauthentication|BrowserProfile|HostUpload|HostFileUpload|FileInput|UploadReceipt|ObservedLogin|R3Late|R3Real|LoginConflict|LoginProbeReturning|ClaudeUsage|StandardTerminal|.*Worktree|.*Bulk|HostTerminalAutoDismiss|DesktopRefresh|DesktopFile|SlowStatus|TerminalBurst|TerminalLongOutput|TerminalSlowSubscriber|TerminalParkedView|TerminalViewFallsBack|TerminalReplay|TerminalQueueBoundary|MissingCLI|SingleBrowser|BrowserSettingsSummary|AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+      - name: Exercise local locks and recovery against the built controller
+        run: |
+          helper="$RUNNER_TEMP/haven-test-controller"
+          go build -o "$helper" ./cmd/cage
+          npm install --prefix "$RUNNER_TEMP/haven-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.65.0
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/haven-browser/node_modules/playwright-core"
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          test -x "$CAGE_TEST_BROWSER_PATH"
+          node ui/scripts/account-recovery-live-smoke.mjs "$helper"
+          node ui/scripts/account-remember-live-smoke.mjs "$helper"
+      - name: Check file receipts, window focus and terminal reconnects in Chrome
+        run: |
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/haven-browser/node_modules/playwright-core"
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          export CAGE_UI_URL="http://127.0.0.1:5198/"
+          python3 -m http.server 5198 --bind 127.0.0.1 --directory internal/workbench/web > /dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 5 --retry-connrefused -fsS "$CAGE_UI_URL" > /dev/null
+          for check in upload-receipt desktop-focus desktop-uploads browser-close browser-profile-close terminal-history account-device-recheck account-switch-lock; do
+            node "ui/scripts/$check-smoke.mjs"
+          done
   windows-queue:
     runs-on: windows-2025
     timeout-minutes: 20
