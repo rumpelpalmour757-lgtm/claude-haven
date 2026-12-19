@@ -121,3 +121,24 @@ func TestOrphanLayerAndConflictingFieldsDoNotAuthorize(t *testing.T) {
 		t.Fatal("touched unknown filter")
 	}
 }
+
+// A missing display name must not hide an otherwise exact Haven object, while
+// an unmarked object with any other mismatch stays unattributed.
+func TestRecoveryUsesDataWhenDisplayIsMissing(t *testing.T) {
+	const sid = "S-1-5-21-123456789-498765432-669972283-1001"
+	p, e := plan(sid)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i := range p.rules {
+		raw := p.rules[i]
+		raw.Display = displayData{}
+		if got, err := candidateFilter(&raw); err != nil || got != sid {
+			t.Fatalf("missing display hid own object %d: got=%q err=%v", i, got, err)
+		}
+		raw.Weight.Kind = 0
+		if got, err := candidateFilter(&raw); got != "" || err != nil {
+			t.Fatalf("unmarked mismatched object attributed %d: got=%q err=%v", i, got, err)
+		}
+	}
+}
