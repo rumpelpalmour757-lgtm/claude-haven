@@ -1,26 +1,43 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { InlineSelect } from "./inline-select";
+import { inSelectPopup } from "./select-popup";
 import "./session-account.css";
 import { useTranslation } from "./interface-language.mjs";
 
 const failures = {rate_limit:"请求受到限流，请核对额度后选择等待或接续",authentication_failed:"账号登录失效，请重新登录",account_on_hold:"账号受限，自动接续已停止",overloaded:"服务暂时过载，保留原账号",server_error:"服务暂时异常，保留原账号"};
 
 // Desktop and mobile use the same session operation and durable request ID.
-export function SessionAccount({ id, request, onChanged, compact = false, inline = false, minimal = false, defaultOpen = false, paused = false }) {
+export function SessionAccount(props) {
+  return <SessionAccountView key={props.id} {...props} />;
+}
+
+function SessionAccountView({ id, terminalId, request, onChanged, compact = false, inline = false, minimal = false, defaultOpen = false, paused = false }) {
   const tr = useTranslation();
   const [open,setOpen]=useState(defaultOpen), [view,setView]=useState(null), [busy,setBusy]=useState(false), [error,setError]=useState("");
   const [target,setTarget]=useState(""), [confirmed,setConfirmed]=useState(false), [continueTask,setContinueTask]=useState(false);
   const pending=useRef(null), current=useRef({request,onChanged}), root=useRef(null); current.current={request,onChanged};
-  const terminalID=useRef(null);
+  const terminalID=useRef(terminalId), generation=useRef(0);
   const path="/sessions/"+id+"/account";
+  useLayoutEffect(() => () => { generation.current++; }, []);
+  // A refresh may remove the selected account or replace the source transcript.
+  // Both permissions belong to the exact source and destination the user saw.
+  useLayoutEffect(() => {
+    setConfirmed(false);
+    setContinueTask(false);
+    pending.current = null;
+  }, [open, view?.source_id, view?.session?.account_id, target]);
   useEffect(() => {
     if (!inline || !open) return;
     const dismiss = (event) => {
-      if (!root.current?.contains(event.target)) setOpen(false);
+      if (!root.current?.contains(event.target) && !inSelectPopup(root.current, event.target)) setOpen(false);
     };
     const onKey = (event) => {
-      if (event.key === "Escape") { event.stopPropagation(); setOpen(false); }
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.stopPropagation();
+        root.current?.querySelector(".session-account-pill")?.focus();
+        setOpen(false);
+      }
     };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", onKey);
@@ -30,27 +47,48 @@ export function SessionAccount({ id, request, onChanged, compact = false, inline
     };
   }, [inline, open]);
   useEffect(() => {
+    if (busy) return;
+    const version = generation.current;
     let live=true,timer;
     const load=async()=>{
       try {
         const result=await current.current.request(path,{body:{action:"inspect"}});
-        if(live) {
+        if(live && generation.current === version) {
           setView(result); setTarget(previous=>result.candidates.some(a=>a.id===previous)?previous:(result.candidates[0]?.id || ""));
           const next=result.session.desktop_terminal_id;
-          if(terminalID.current && next && next!==terminalID.current)current.current.onChanged?.(result.session);
-          terminalID.current=next;
+          // The source PTY can disappear before the replacement is ready.
+          // Keep its ID so that the next poll reconnects the current tab.
+          if (next && next !== terminalID.current) {
+            if (terminalID.current) current.current.onChanged?.(result.session);
+            terminalID.current = next;
+          }
         }
-      } catch(e) { if(live && open) setError(e.message); }
+      } catch(e) { if(live && generation.current === version && open) setError(e.message); }
       if(live) timer=setTimeout(load,open?2000:10000);
     };
     void load(); return()=>{live=false;clearTimeout(timer);};
-  },[id,path,open]);
+  },[path,open,busy]);
   const change=async(body)=>{
-    if(busy)return; setBusy(true);setError("");
+    if (busy) return;
+    const version = ++generation.current;
+    setBusy(true);
+    setError("");
     try {
-      const result=await current.current.request(path,{body}); setView(result);current.current.onChanged?.(result.session);
-      if(body.action==="switch") {pending.current=null;setConfirmed(false);}
-    } catch(e){setError(e.message);} finally{setBusy(false);}
+      const result = await current.current.request(path, {body});
+      if (generation.current !== version) return;
+      setView(result);
+      if (result.session.desktop_terminal_id) terminalID.current = result.session.desktop_terminal_id;
+      if (body.action === "switch") {
+        pending.current = null;
+        setConfirmed(false);
+        setContinueTask(false);
+      }
+      current.current.onChanged?.(result.session);
+    } catch (e) {
+      if (generation.current === version) setError(e.message);
+    } finally {
+      if (generation.current === version) setBusy(false);
+    }
   };
   if(!view) {
     if(!defaultOpen)return null;
@@ -92,13 +130,13 @@ export function SessionAccount({ id, request, onChanged, compact = false, inline
         <option value="ask">{tr("每次询问")}</option><option value="allow">{tr("额度耗尽后自动接续")}</option><option value="wait">{tr("始终等待原账号")}</option>
       </InlineSelect></label>
       {!switching && <>
-        <label>{tr("接续账号")}<InlineSelect aria-label={tr("接续账号")} value={target} disabled={busy || !view.candidates.length} onValueChange={value=>{setTarget(value);setConfirmed(false);pending.current=null;}}>
+        <label>{tr("接续账号")}<InlineSelect aria-label={tr("接续账号")} value={target} disabled={busy || !view.candidates.length} onValueChange={setTarget}>
           {view.candidates.length?view.candidates.map(a=><option key={a.id} value={a.id}>{a.label}</option>):<option value="">{tr("无可用账号")}</option>}
         </InlineSelect></label>
         {!view.candidates.length && <p>{tr("在账号设置中，将允许共享会话历史的账号设为同一接续分组。")}</p>}
         <p>{tr("目标账号将基于历史副本继续处理，原账号会话保留不动，缓存可能重建。执行中的工具、后台任务和未确认结果会阻止切换。")}</p>
-        <label className="check-line"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} />{tr("允许将此会话历史交给所选账号")}</label>
-        <label className="check-line"><input type="checkbox" checked={continueTask} onChange={e=>{setContinueTask(e.target.checked);pending.current=null;}} />{tr("恢复后继续未完成的任务")}</label>
+        <label className="check-line"><input type="checkbox" disabled={busy || !target} checked={confirmed} onChange={e=>{setConfirmed(e.target.checked); if (!e.target.checked) pending.current=null;}} />{tr("允许将此会话历史交给所选账号")}</label>
+        <label className="check-line"><input type="checkbox" disabled={busy || !target} checked={continueTask} onChange={e=>{setContinueTask(e.target.checked);pending.current=null;}} />{tr("恢复后继续未完成的任务")}</label>
         <button type="button" disabled={busy || occupied || !target || !confirmed} onClick={()=>{
           pending.current ||= {action:"switch",target,request_id:crypto.randomUUID(),source_id:view.source_id,confirm:true,continue:continueTask};
           void change(pending.current);

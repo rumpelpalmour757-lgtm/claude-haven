@@ -3,7 +3,9 @@ import { readFile } from "node:fs/promises";
 import { createWorkbench, chooseInline } from "./workbench-fixture.mjs";
 
 // Drives the shared workbench with an isolated account registry. No real credentials or VM.
-const { browser, page, state, errors } = await createWorkbench();
+const { browser, page, state, errors } = await createWorkbench({
+  beforeNavigate: (_, state) => { state.status.standard_desktops = true; },
+});
 const profiles = [];
 const starts = [];
 let assignedProfile = 0;
@@ -214,7 +216,7 @@ try {
     if (body?.action === "refresh" && heldRefresh) await heldRefresh.promise;
     const refreshed = body?.action === "refresh" && profiles.find(a => a.id === body.id);
     if (refreshed?.source === "default") Object.assign(refreshed, { usage_status: "unavailable", usage_checked_at: now });
-    return route.fulfill({ json: { accounts: profiles, detection_status: offlineUsage ? "offline" : detectionError ? "unavailable" : defaultLogin ? "ready" : "signed_out",
+    return route.fulfill({ json: { accounts: profiles, single_desktop: false, terminal_handoff: true, detection_status: offlineUsage ? "offline" : detectionError ? "unavailable" : defaultLogin ? "ready" : "signed_out",
       detection_error: detectionError, login_notice: lastLoginNotice, usage_panel_running: panelWorker,
       usage_unavailable_reason: usageUnavailable } });
   });

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Buffers.Binary;
+using System.Drawing;
 using System.Globalization;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -91,6 +93,71 @@ internal sealed class AccountPipe : IDisposable
             return new AccountPipe(client);
         }
         catch { client.Dispose(); throw; }
+    }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+    internal static string ValidateWorkspace(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Length < 4 || !char.IsAsciiLetter(path[0]) ||
+            path[1] != ':' || path[2] != '\\' || path.IndexOf(':', 2) >= 0 || path.Any(char.IsControl) ||
+            !Path.IsPathFullyQualified(path) || Path.GetFullPath(path) != path ||
+            new DriveInfo(path[..3]).DriveType != DriveType.Fixed)
+            throw new InvalidDataException("请选择本机磁盘中的项目文件夹。");
+        // Check parents first. Looking up a descendant of a junction may
+        // already take us off the fixed drive the user approved.
+        var chain = new Stack<DirectoryInfo>();
+        for (DirectoryInfo? dir = new(path); dir != null; dir = dir.Parent) chain.Push(dir);
+        foreach (var dir in chain)
+            if (!dir.Exists || (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("请选择真实存在的本机项目文件夹，路径中不能包含链接或目录联接。");
+        return path;
+    }
+
+    // Used only immediately after a fixed "project" verb on a PID-verified
+    // connection. The launcher serializes the entire command and response.
+    internal async Task SendWorkspace(string workspace, CancellationToken token)
+    {
+        var bytes = StrictUtf8.GetBytes(ValidateWorkspace(workspace));
+        if (bytes.Length > 65535) throw new IOException();
+        byte[] header = new byte[2];
+        BinaryPrimitives.WriteUInt16LittleEndian(header, (ushort)bytes.Length);
+        await pipe.WriteAsync(header, token).ConfigureAwait(false);
+        await pipe.WriteAsync(bytes, token).ConfigureAwait(false);
+    }
+
+    internal async Task<string> ReadWorkspace(CancellationToken token)
+    {
+        byte[] header = new byte[2];
+        await pipe.ReadExactlyAsync(header, token).ConfigureAwait(false);
+        byte[] data = new byte[BinaryPrimitives.ReadUInt16LittleEndian(header)];
+        await pipe.ReadExactlyAsync(data, token).ConfigureAwait(false);
+        return ValidateWorkspace(StrictUtf8.GetString(data));
+    }
+
+    internal static Rectangle Half(Rectangle bounds, bool left)
+    {
+        int middle = bounds.Left + bounds.Width / 2;
+        return Rectangle.FromLTRB(left ? bounds.Left : middle, bounds.Top, left ? middle : bounds.Right, bounds.Bottom);
+    }
+
+    internal async Task SendBounds(Rectangle region, CancellationToken token)
+    {
+        byte[] frame = new byte[16];
+        BinaryPrimitives.WriteInt32LittleEndian(frame, region.X);
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(4), region.Y);
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(8), region.Width);
+        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(12), region.Height);
+        await pipe.WriteAsync(frame, token).ConfigureAwait(false);
+    }
+
+    internal async Task<Rectangle> ReadBounds(CancellationToken token)
+    {
+        byte[] frame = new byte[16];
+        await pipe.ReadExactlyAsync(frame, token).ConfigureAwait(false);
+        return new Rectangle(BinaryPrimitives.ReadInt32LittleEndian(frame),
+            BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(4)),
+            BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(8)),
+            BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(12)));
     }
 
     // One reader per endpoint. Serialise status updates into length-prefixed

@@ -50,16 +50,39 @@ func canSwitchClaudeRecord(record *mobileRecord) bool {
 func switchCandidates(list claudeAccountList, record *mobileRecord) []claudeSwitchOption {
 	options := []claudeSwitchOption{}
 	source := list.find(record.Account.ID)
-	if source == nil || source.HandoffGroup == "" || !validClaudeGuestID(record.Account.GuestID) || claudeIdentityHash(source.Email, source.Organization) != record.Account.Subject {
+	if source == nil || source.HandoffGroup == "" || !validClaudeGuestID(record.Account.GuestID) ||
+		(record.Account.GuestID != source.guestID() && record.Account.GuestID != "default") ||
+		record.Account.Subject == "" || source.subject() != record.Account.Subject {
 		return options
 	}
 	for _, a := range list.Accounts {
 		_, available := a.headroom(time.Now())
-		if a.ID != source.ID && a.Enabled && a.Status == "ready" && a.HandoffGroup == source.HandoffGroup && available {
+		if a.ID != source.ID && a.Enabled && !a.CodeUnlinked && a.Status == "ready" && a.HandoffGroup == source.HandoffGroup && available {
 			options = append(options, claudeSwitchOption{a.ID, a.Label})
 		}
 	}
 	return options
+}
+
+// Recheck both registrations when recovering a frozen transcript. A retry
+// can arrive after the user changed a group or removed a target. The guest
+// verifies the exact path and receipt before starting the official CLI.
+func (list claudeAccountList) validHandoffResume(record *mobileRecord) bool {
+	sw := record.Switch
+	if sw == nil || !mobileID(sw.ID) || !canSwitchClaudeRecord(record) ||
+		(sw.Phase != "prepared" && sw.Phase != "starting" && sw.Phase != "completed") ||
+		record.Account != sw.Target || record.CLIID != sw.TargetID || !validCLIUUID(sw.TargetID) ||
+		len(record.Executions) == 0 || record.Executions[len(record.Executions)-1] != sw.Source {
+		return false
+	}
+	if record.ResumeTranscript != "" && !strings.HasSuffix(record.ResumeTranscript, "/cli-account-switches/"+sw.ID+"/history.jsonl") {
+		return false
+	}
+	source, target := list.find(sw.Source.Account.ID), list.find(sw.Target.ID)
+	return source != nil && target != nil && source.ID != target.ID &&
+		source.HandoffGroup != "" && source.HandoffGroup == target.HandoffGroup &&
+		source.subject() == sw.Source.Account.Subject && target.subject() == sw.Target.Subject &&
+		target.guestID() == sw.Target.GuestID && target.Enabled && !target.CodeUnlinked && target.Status == "ready"
 }
 
 func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
@@ -90,15 +113,20 @@ func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "切换授权无效", 400)
 			return
 		}
-		if input.Policy != "wait" {
-			http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
-			return
-		}
 		if !s.op.TryLock() {
 			http.Error(w, errTerminalBusy.Error(), 409)
 			return
 		}
 		defer s.op.Unlock()
+		if input.Policy != "wait" {
+			s.claudeAccounts.mu.Lock()
+			list, err := s.loadClaudeAccounts()
+			s.claudeAccounts.mu.Unlock()
+			if err != nil || !list.Standard {
+				http.Error(w, errEnvironmentShared.Error(), http.StatusConflict)
+				return
+			}
+		}
 		s.account.mu.Lock()
 		if !s.mobileAuthorized(r.Context()) {
 			s.account.mu.Unlock()
@@ -153,6 +181,13 @@ func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
 	sourceID := record.CLIID
 	options := []claudeSwitchOption{}
 	supported, policy := false, "wait"
+	if list.Standard {
+		policy = effectiveSwitchPolicy(record.SwitchPolicy, list.Scheduling.SwitchPolicy)
+		supported = canSwitchClaudeRecord(record)
+		if supported {
+			options = switchCandidates(list, record)
+		}
+	}
 	unopened := record.Connection == "" && record.Launcher == ""
 	s.mobileCLI.mu.Unlock()
 	jsonReply(w, map[string]any{"session": snapshot, "source_id": sourceID, "switch_policy": policy, "candidates": options, "supported": supported, "unopened": unopened})
@@ -173,7 +208,7 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 	}
 	// A managed environment cannot offer a second account, even if
 	// the request came from a session saved before the isolation policy.
-	if list.Standard || len(list.Accounts) < 2 {
+	if !list.Standard || len(list.Accounts) < 2 {
 		return errEnvironmentShared
 	}
 	s.account.mu.Lock()
@@ -230,7 +265,7 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 		a := list.find(input.Target)
 		selection := claudeSelection{ID: a.ID, GuestID: a.guestID(), Subject: claudeIdentityHash(a.Email, a.Organization)}
 		// Check the official CLI identity before stopping any existing work.
-		status, probeErr := s.probeClaude(ctx, selection.GuestID)
+		status, probeErr := s.probeCodeLogin(ctx, selection.GuestID, selection.ID)
 		if probeErr != nil || status.subject() != selection.Subject {
 			return errors.New("无法确认目标账号登录，请先检查账号状态")
 		}
@@ -273,7 +308,7 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 		if !eligible || target == nil || target.guestID() != sw.Target.GuestID || claudeIdentityHash(target.Email, target.Organization) != sw.Target.Subject {
 			return fail(errors.New("目标账号或接续分组已变化，请取消本次交接后重新选择"))
 		}
-		status, err := s.probeClaude(ctx, sw.Target.GuestID)
+		status, err := s.probeCodeLogin(ctx, sw.Target.GuestID, sw.Target.ID)
 		if err != nil || status.subject() != sw.Target.Subject {
 			return fail(errors.New("目标账号登录已变化，请取消交接后检查账号"))
 		}
@@ -474,7 +509,7 @@ func (s *Server) maybeSwitchClaudeAccount(ctx context.Context, id string, lastUs
 	s.claudeAccounts.mu.Lock()
 	list, err := s.loadClaudeAccounts()
 	s.claudeAccounts.mu.Unlock()
-	if err != nil || list.Standard || len(list.Accounts) < 2 {
+	if err != nil || !list.Standard || len(list.Accounts) < 2 {
 		return
 	}
 	s.mobileCLI.mu.Lock()
@@ -492,9 +527,12 @@ func (s *Server) maybeSwitchClaudeAccount(ctx context.Context, id string, lastUs
 	}
 	// One bounded quota refresh on the failure path. The CLI owns this
 	// query and its tokens; no model prompt is generated for probing.
-	if time.Since(*lastUsageCheck) >= claudeUsageInterval {
+	if !list.Scheduling.ManualUsageOnly && time.Since(*lastUsageCheck) >= claudeUsageInterval {
 		*lastUsageCheck = time.Now()
-		_ = s.refreshClaudeUsage(ctx, claudeAccountInput{Action: "refresh", ID: record.Account.ID})
+		// switchCandidates matched the session's identity. After /login its
+		// archived profile may differ from the terminal's original directory.
+		account := list.find(record.Account.ID)
+		_ = s.checkClaudeUsage(ctx, claudeUsageTarget{account.ID, account.guestID(), record.Account.Subject}, usageHandoff)
 	}
 	// Apply the same scheduling mode to eligible handoff targets.
 	candidates := claudeAccountList{Scheduling: list.Scheduling}

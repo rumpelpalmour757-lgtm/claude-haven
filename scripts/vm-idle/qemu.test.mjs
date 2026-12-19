@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {PassThrough} from "node:stream";
-import {bounded, monitor, parseBeat} from "./qemu.mjs";
+import {bounded, monitor, parseBeat, exercisePair} from "./qemu.mjs";
 import {exercise} from "./exercise.mjs";
 
 function fixture(reply) {
@@ -60,3 +60,20 @@ for (const [name, change, pattern] of [
     await assert.rejects(exercise(guest), pattern);
   });
 }
+
+test("dual acceptance requires overlapping activity and distinct guest boots", async () => {
+  const pair = (offset, duplicate = false) => {
+    let index = 0;
+    return exercisePair(async record => {
+      const i = index++, id = duplicate ? "same" : "vm" + i;
+      record(id, i * offset);
+      record(id, i * offset + 61000);
+      record(id, i * offset + 260000); // post-wake cannot inflate the overlap
+      return {worker:i};
+    });
+  };
+  assert.deepEqual(await pair(1000), {worker:0, peer:{worker:1}, simultaneousBusyMs:60000});
+  await assert.rejects(pair(1000,true), /independent guest/);
+  await assert.rejects(pair(32000), /simultaneous guest/);
+  await assert.rejects(exercisePair(async () => { throw new Error("missing VM"); }), /missing VM/);
+});

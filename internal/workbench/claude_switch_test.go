@@ -21,6 +21,9 @@ import (
 
 func TestClaudeSwitchUnopenedSessionWhenSourceLoggedOut(t *testing.T) {
 	s, _, project := metadataFixture(t)
+	if err := s.enableStandardDesktops(); err != nil {
+		t.Fatal(err)
+	}
 	s.ready = true
 	s.terminals.sessions = nil
 	s.projectShares = map[string]*projectShare{project: {done: make(chan struct{})}}
@@ -72,7 +75,8 @@ func TestClaudeSwitchUnopenedSessionWhenSourceLoggedOut(t *testing.T) {
 
 	a, b := strings.Repeat("a", 24), strings.Repeat("b", 24)
 	list := claudeAccountList{Accounts: []claudeAccount{
-		{ID: a, Label: "Account A", Email: "a@example.test", Enabled: true, Status: "signed_out"},
+		{ID: a, Label: "Account A", Email: "a@example.test", Enabled: true, Status: "signed_out", HandoffGroup: "team"},
+		{ID: b, Label: "Account B", Email: "b@example.test", Enabled: true, Status: "ready", HandoffGroup: "team"},
 	}}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
@@ -138,14 +142,13 @@ func TestClaudeSwitchUnopenedSessionWhenSourceLoggedOut(t *testing.T) {
 		t.Fatalf("did not discover unopened session from Account A (response: %s)", listResp.Body.String())
 	}
 
-	// An unopened history remains visible only to its original owner.
+	// Inspect must report supported=true, unopened=true, and candidate B even though A is signed_out.
 	inspectResp := request(s, "POST", "/api/cli/sessions/"+discoveredID+"/account", s.origin, `{"action":"inspect"}`, true)
 	if inspectResp.Code != 200 {
 		t.Fatalf("inspect failed: %d %s", inspectResp.Code, inspectResp.Body.String())
 	}
 	var inspected struct {
 		Supported  bool                 `json:"supported"`
-		Policy     string               `json:"switch_policy"`
 		Unopened   bool                 `json:"unopened"`
 		SourceID   string               `json:"source_id"`
 		Candidates []claudeSwitchOption `json:"candidates"`
@@ -153,7 +156,7 @@ func TestClaudeSwitchUnopenedSessionWhenSourceLoggedOut(t *testing.T) {
 	if err := json.Unmarshal(inspectResp.Body.Bytes(), &inspected); err != nil {
 		t.Fatal(err)
 	}
-	if inspected.Supported || !inspected.Unopened || inspected.Policy != "wait" || inspected.SourceID != sourceCLIID || len(inspected.Candidates) != 0 {
+	if !inspected.Supported || !inspected.Unopened || inspected.SourceID != sourceCLIID || len(inspected.Candidates) != 1 || inspected.Candidates[0].ID != b {
 		t.Fatalf("unexpected inspect payload: %+v", inspected)
 	}
 
@@ -164,7 +167,7 @@ func TestClaudeSwitchUnopenedSessionWhenSourceLoggedOut(t *testing.T) {
 	blockedReqID := uuid.NewString()
 	blockedBody, _ := json.Marshal(claudeSwitchInput{Action: "switch", Target: b, RequestID: blockedReqID, SourceID: sourceCLIID, Confirm: true})
 	blockedResp := request(s, "POST", "/api/cli/sessions/"+discoveredID+"/account", s.origin, string(blockedBody), true)
-	if blockedResp.Code != 409 || !strings.Contains(blockedResp.Body.String(), errEnvironmentShared.Error()) {
+	if blockedResp.Code != 409 || !strings.Contains(blockedResp.Body.String(), "正在运行") {
 		t.Fatalf("expected active-session rejection, got %d %s", blockedResp.Code, blockedResp.Body.String())
 	}
 	// Cancel the blocked preparing attempt cleanly.
@@ -174,15 +177,15 @@ func TestClaudeSwitchUnopenedSessionWhenSourceLoggedOut(t *testing.T) {
 		t.Fatalf("cancel failed: %d %s", cancelResp.Code, cancelResp.Body.String())
 	}
 
-	// A confirmed switch is still forbidden after the original process exits.
+	// Once no process owns the session, continuing directly in Account B succeeds without probing A.
 	if err := writePrivate(registry, []any{}); err != nil {
 		t.Fatal(err)
 	}
 	reqID := uuid.NewString()
 	switchBody, _ := json.Marshal(claudeSwitchInput{Action: "switch", Target: b, RequestID: reqID, SourceID: sourceCLIID, Confirm: true})
 	switchResp := request(s, "POST", "/api/cli/sessions/"+discoveredID+"/account", s.origin, string(switchBody), true)
-	if switchResp.Code != 409 || !strings.Contains(switchResp.Body.String(), errEnvironmentShared.Error()) {
-		t.Fatalf("unexpected switch response: %d %s", switchResp.Code, switchResp.Body.String())
+	if switchResp.Code != 200 {
+		t.Fatalf("switch failed: %d %s", switchResp.Code, switchResp.Body.String())
 	}
 	if probedSource.Load() != 0 {
 		t.Fatalf("source account should not be probed when unopened, got %d probes", probedSource.Load())
@@ -192,24 +195,27 @@ func TestClaudeSwitchUnopenedSessionWhenSourceLoggedOut(t *testing.T) {
 	if err != nil || string(afterHistory) != string(originalHistory) {
 		t.Fatalf("source history modified or missing: %v %q", err, afterHistory)
 	}
-	if checkpointData, err := os.ReadFile(checkpoint); err != nil || string(checkpointData) != "before-edit" {
-		t.Fatal("checkpoint changed", err)
+	// Frozen switch directory must contain history + file-history + empty-connection receipt.
+	switchDir := filepath.Join(home, ".local/share/workbench/cli-account-switches", reqID)
+	frozenCheckpoint, err := os.ReadFile(filepath.Join(switchDir, "file-history", sourceCLIID, "snap@v1"))
+	if err != nil || string(frozenCheckpoint) != "before-edit" {
+		t.Fatalf("frozen file-history missing: %v %q", err, frozenCheckpoint)
 	}
-	for _, path := range []string{
-		filepath.Join(home, ".local/share/workbench/cli-account-switches", blockedReqID),
-		filepath.Join(home, ".local/share/workbench/cli-account-switches", reqID),
-		filepath.Join(home, ".local/share/workbench/claude-accounts", b),
-		filepath.Join(home, "launched.json"),
-	} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatal("rejected switch left guest data", path, err)
-		}
+	var receipt struct {
+		Binding struct {
+			CLIID      string `json:"cli_id"`
+			Connection string `json:"connection"`
+		} `json:"binding"`
+	}
+	rawReceipt, err := os.ReadFile(filepath.Join(switchDir, "receipt.json"))
+	if err != nil || json.Unmarshal(rawReceipt, &receipt) != nil || receipt.Binding.CLIID != sourceCLIID || receipt.Binding.Connection != "" {
+		t.Fatalf("unexpected switch receipt: %v %s", err, rawReceipt)
 	}
 	updated, err := s.mobileCLI.record(s.profile, discoveredID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Account.ID != a || updated.Launcher != "" || len(updated.Executions) != 0 || updated.CLIID != sourceCLIID || updated.Switch != nil {
+	if updated.Account.ID != b || updated.Launcher != "claude" || len(updated.Executions) != 1 || updated.Executions[0].CLIID != sourceCLIID {
 		t.Fatalf("unexpected updated record: %+v", updated)
 	}
 }
@@ -253,6 +259,9 @@ func TestMatchDiscoveredAccountSupportsDefaultAndManaged(t *testing.T) {
 // global scheduling policy, before a rate limit can refresh usage or switch.
 func TestRateLimitAfterClearFollowsCurrentSession(t *testing.T) {
 	s, oldID, project := metadataFixture(t)
+	if err := s.enableStandardDesktops(); err != nil {
+		t.Fatal(err)
+	}
 	s.ready = true
 	t.Cleanup(func() {
 		s.beginClose()
@@ -264,14 +273,18 @@ func TestRateLimitAfterClearFollowsCurrentSession(t *testing.T) {
 	}
 	a, b := strings.Repeat("a", 24), strings.Repeat("b", 24)
 	subject := claudeIdentityHash("a@example.test", "")
-	list := claudeAccountList{Scheduling: claudeScheduling{Mode: "balanced", SwitchPolicy: "wait"}, Accounts: []claudeAccount{
-		{ID: a, Label: "A", Email: "a@example.test", Enabled: true, Status: "ready", Source: "managed"},
+	list := claudeAccountList{Standard: true, Scheduling: claudeScheduling{Mode: "balanced", SwitchPolicy: "wait"}, Accounts: []claudeAccount{
+		{ID: a, Label: "A", Email: "a@example.test", Enabled: true, Status: "ready", HandoffGroup: "team", Source: "managed"},
+		{ID: b, Label: "B", Email: "b@example.test", Enabled: true, Status: "ready", HandoffGroup: "team", Source: "managed"},
 	}}
 	if err := s.saveClaudeAccounts(list); err != nil {
 		t.Fatal(err)
 	}
 	var probes atomic.Int32
-	s.claudeAccounts.usageProbe = func(context.Context, string, string) (claudeGuestSnapshot, error) {
+	s.claudeAccounts.usageProbe = func(_ context.Context, guest, identity string) (claudeGuestSnapshot, error) {
+		if guest != a || identity != subject {
+			t.Errorf("quota check did not use the archived login of the same account: %q %q", guest, identity)
+		}
 		probes.Add(1)
 		return claudeGuestSnapshot{LoggedIn: true, Email: "a@example.test", UsageStatus: "reported"}, nil
 	}
@@ -303,7 +316,9 @@ sys.stdout.write(open(%q+"/"+cli+".json").read())
 	}
 	connection := uuid.NewString()
 	config := filepath.Join(home, ".claude")
-	selection := claudeSelection{ID: a, GuestID: a, Subject: subject}
+	// After /login the running terminal keeps its original directory. The
+	// same subscription's verified login is archived under the account ID.
+	selection := claudeSelection{ID: a, GuestID: "default", Subject: subject}
 	oldRecord, err := s.mobileCLI.record(s.profile, oldID)
 	if err != nil {
 		t.Fatal(err)
@@ -366,7 +381,7 @@ sys.stdout.write(open(%q+"/"+cli+".json").read())
 		}
 		return string(data)
 	}
-	for _, scenario := range []struct{ record, global string }{{"", "wait"}, {"", "ask"}, {"wait", "wait"}} {
+	for _, scenario := range []struct{ record, global string }{{"", "wait"}, {"", "ask"}, {"wait", "allow"}} {
 		setPolicy(scenario.record, scenario.global)
 		if err := os.WriteFile(logPath, nil, 0600); err != nil {
 			t.Fatal(err)
@@ -378,6 +393,18 @@ sys.stdout.write(open(%q+"/"+cli+".json").read())
 		}
 	}
 	setPolicy("allow", "wait")
+	list.Scheduling.ManualUsageOnly = true
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	s.maybeSwitchClaudeAccount(ctx, newID, &lastUsage, nil)
+	if probes.Load() != 0 || !lastUsage.IsZero() {
+		t.Fatal("manual usage mode allowed an automatic rate-limit check")
+	}
+	list.Scheduling.ManualUsageOnly = false
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(logPath, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -385,18 +412,14 @@ sys.stdout.write(open(%q+"/"+cli+".json").read())
 	lastUsage = time.Time{}
 	s.maybeSwitchClaudeAccount(ctx, newID, &lastUsage, nil)
 	stored, err := s.mobileCLI.record(s.profile, newID)
-	if err != nil || probes.Load() != 0 || stored.Switch != nil || stored.Account != selection {
-		t.Fatalf("stale allow with remaining quota: probes=%d record=%v err=%v log=%q", probes.Load(), stored, err, viewLog())
+	if err != nil || probes.Load() == 0 || stored.Switch != nil {
+		t.Fatalf("explicit allow with remaining quota: probes=%d switch=%v err=%v log=%q", probes.Load(), stored.Switch, err, viewLog())
 	}
 	loaded, err := s.loadClaudeAccounts()
 	if err != nil {
 		t.Fatal(err)
 	}
 	loaded.Scheduling.SwitchPolicy = "allow"
-	if err := s.saveClaudeAccounts(loaded); !errors.Is(err, errEnvironmentShared) {
-		t.Fatal("automatic switch policy admitted", err)
-	}
-	loaded.Scheduling.SwitchPolicy = "wait"
 	for i := range loaded.Accounts {
 		if loaded.Accounts[i].ID == a {
 			loaded.Accounts[i].Quota = &claudeQuota{FiveHour: &claudeWindow{UsedPercentage: 100, ResetsAt: time.Now().Add(time.Hour).Unix(), ObservedAt: time.Now().Unix()}}
@@ -405,7 +428,7 @@ sys.stdout.write(open(%q+"/"+cli+".json").read())
 	if err := s.saveClaudeAccounts(loaded); err != nil {
 		t.Fatal(err)
 	}
-	setPolicy("allow", "wait")
+	setPolicy("", "allow")
 	terminal := s.terminals.get(oldRecord.TerminalID)
 	terminal.mu.Lock()
 	terminal.closed, terminal.connectionID, terminal.sharedID = false, connection, oldID
@@ -430,25 +453,17 @@ sys.stdout.write(open(%q+"/"+cli+".json").read())
 	terminal.sharedID = newID
 	terminal.mu.Unlock()
 	deadline = time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) && !strings.Contains(viewLog(), newRecord.CLIID) {
+	var handedOff *mobileRecord
+	for time.Now().Before(deadline) {
+		data := viewLog()
+		record, readErr := s.mobileCLI.record(s.profile, newID)
+		if readErr == nil && strings.Contains(data, newRecord.CLIID) && probes.Load() > 0 && record.Switch != nil && record.SwitchPolicy == "" {
+			handedOff = record
+			break
+		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !strings.Contains(viewLog(), newRecord.CLIID) {
-		t.Fatal("monitor did not follow the cleared session", viewLog())
-	}
-	// Wait until the in-flight monitor read has applied its state, then
-	// verify the exhausted account has no transfer or candidate to probe.
-	s.conversationMu.Lock()
-	s.conversationMu.Unlock()
-	for _, sessionID := range []string{oldID, newID} {
-		s.mobileCLI.mu.Lock()
-		current, readErr := s.mobileCLI.record(s.profile, sessionID)
-		s.mobileCLI.mu.Unlock()
-		if readErr != nil || current.Switch != nil || current.Account != selection || probes.Load() != 0 || len(current.Executions) > 0 {
-			t.Fatalf("unexpected handoff for %s: probes=%d record=%+v err=%v", sessionID, probes.Load(), current, readErr)
-		}
-		if sessionID == newID && current.AccountFailure != "rate_limit" {
-			t.Fatal("current rate limit not observed")
-		}
+	if handedOff == nil {
+		t.Fatalf("rate limit on the cleared session did not refresh usage and switch: probes=%d log=%q", probes.Load(), viewLog())
 	}
 }

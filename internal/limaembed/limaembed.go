@@ -103,7 +103,7 @@ func Run(args []string) bool {
 		}
 		// Only the long-lived agent owns the VM slot, including base builds.
 		// Reserve before publishing a running record or opening a guest gate.
-		if err := host.ClaimLocalVM(); err != nil {
+		if err := host.ClaimLocalVM(os.Getenv("LIMA_HOME")); err != nil {
 			message := host.ErrLocalVMCheck
 			if errors.Is(err, host.ErrLocalVMBusy) {
 				message = host.ErrLocalVMBusy

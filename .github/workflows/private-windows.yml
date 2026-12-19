@@ -1,7 +1,7 @@
 name: Haven Windows installer and guest checks
 on:
   push:
-    branches: [private/desktop-integration, codex/windows-vm-single-account, codex/windows-vm-standard, codex/windows-vm-queue]
+    branches: [private/desktop-integration, codex/windows-vm-single-account, codex/windows-vm-standard, codex/windows-vm-queue, codex/windows-multi-desktop]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
 jobs:
   desktop-regressions:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,7 +40,9 @@ jobs:
           npm --prefix ui run build
           npm --prefix ui run lint
           npm --prefix ui test
-          go test -count=1 -run 'Test(AccountQueue|Standard|Environment|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+          python3 -B -m unittest discover -s internal/workbench -p cli_channel_test.py
+          go test -count=1 ./internal/host ./internal/limaembed ./internal/vm
+          go test -count=1 -run 'Test(AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
   windows-queue:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -68,7 +70,7 @@ jobs:
       - run: npm --prefix ui ci --no-audit --no-fund
       - run: npm --prefix ui run build
       - name: Exercise Windows VM lock, storage and stop policies
-        run: go test -count=1 -v -run '^Test(AccountStorage|AccountQueue|VMEventSurvivesLauncherAndRecoversAfterCrash|EnvironmentNativeRequestsNeverQueued)' ./internal/host ./internal/cage ./internal/workbench
+        run: go test -count=1 -v -run '^Test(AccountStorage|AccountQueue|StandardTerminal|LocalVMEvent|ManagedVMCommand|VMEventSurvivesLauncherAndRecoversAfterCrash|EnvironmentNativeRequestsNeverQueued)' ./internal/host ./internal/cage ./internal/workbench
   windows:
     uses: ./.github/workflows/windows-build.yml
     with:

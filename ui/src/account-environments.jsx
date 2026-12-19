@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Clock, Monitor, Plus, RefreshCw, X } from "lucide-react";
+import { Clock, Columns2, FolderOpen, Monitor, Plus, RefreshCw, X } from "lucide-react";
 import { native, nativeAvailable } from "./api";
 import { getClientContext } from "./client-context.mjs";
 import { accountQueueMonitor } from "./account-queue-view.mjs";
@@ -37,6 +37,14 @@ export function AccountEnvironmentRows() {
 
 function QueueStatus({ queue, busy, cancel }) {
   const tr = useTranslation();
+  if (queue?.windows) {
+    if (!queue.windows.length && !queue.message) return null;
+    return <div className="account-queue" role="status">
+      <div>{tr("已打开的独立桌面")} · {queue.windows.length}
+        {queue.message && <div>{queue.message}</div>}
+      </div>
+    </div>;
+  }
   if (queue === undefined || queue?.phase === "idle") return null;
   if (!queue) return <p className="desktop-access-note" role="status">{tr("暂时无法读取切换状态")}</p>;
   const labels = {
@@ -130,6 +138,8 @@ function LocalRows({ connection }) {
     try {
       if (action === "cancel") snapshot = await native("cancelAccountQueue");
       else if (action === "open") await native("openAccountEnvironment", { id: row.id });
+      else if (action === "share") await native("shareAccountProject");
+      else if (action === "tile") await native("tileAccountWindows");
       else await manageAccountEnvironments();
     } catch (e) {
       if (current()) setError(e.message || tr("操作失败"));
@@ -142,18 +152,26 @@ function LocalRows({ connection }) {
       } else void refresh();
     }
   }
+  const phases = new Map(queue?.windows?.map(win => [win.id,win.phase]));
+  const available = rows.filter(row => phases.get(row.id) === "active").length;
   return (
     <div className="account-desktop-list" role="group" aria-label={tr("独立账号环境")} aria-busy={busy}>
       <QueueStatus queue={queue} busy={busy} cancel={() => act("cancel")} />
       {rows.map(row => (
         <button type="button" key={row.id} className="sidebar-link account-environment-row"
-          title={row.name} disabled={busy || Boolean(queue?.pending && row.name !== queue.active)}
+          title={row.name} disabled={busy || phases.get(row.id) === "stopping" || Boolean(queue?.pending && row.name !== queue.active)}
           onClick={() => act("open", row)}>
-          {row.name === queue?.pending ? <Clock size={17} /> : <Monitor size={17} />}
+          {row.name === queue?.pending || ["starting", "stopping"].includes(phases.get(row.id)) ? <Clock size={17} /> : <Monitor size={17} />}
           <bdi className="account-desktop-label">{row.name}</bdi>
-          {row.name === queue?.active && <span className="account-desktop-status" aria-hidden="true">●</span>}
+          {(row.name === queue?.active || phases.get(row.id) === "active") && <span className="account-desktop-status" aria-hidden="true">●</span>}
         </button>
       ))}
+      {available >= 2 && <button type="button" className="sidebar-link" disabled={busy} onClick={() => act("tile")}>
+        <Columns2 size={16} />{tr("并排显示")}
+      </button>}
+      {available >= 1 && <button type="button" className="sidebar-link" disabled={busy} onClick={() => act("share")}>
+        <FolderOpen size={16} />{tr("共享本机项目")}
+      </button>}
       <button type="button" className="sidebar-link" disabled={busy || Boolean(queue?.pending)} onClick={() => act("manage")}>
         <Plus size={16} />{tr("独立账号环境")}
       </button>

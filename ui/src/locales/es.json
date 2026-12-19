@@ -3859,5 +3859,22 @@
   "什么时候停机？怎么接着做项目？": "¿Cuándo se detiene la máquina virtual? ¿Cómo sigo trabajando en mi proyecto?",
   "没有排队时，后台虚拟机连续空闲 2 分钟才会停止。有账号排队时，连续空闲 30 秒后停止，再启动下一个。无法判断时，请回到原窗口确认。": "Si no hay ninguna cuenta en espera, la máquina virtual en segundo plano se detiene tras 2 minutos seguidos de inactividad. Si hay una cuenta en espera, se detiene tras 30 segundos de inactividad y se inicia la siguiente. Si no se puede determinar si está inactiva, vuelve a la ventana original para confirmarlo.",
   "在两个环境里分别授权同一个本机项目目录。切换前先保存文件，登录信息和聊天记录不会跟着切换。": "Autoriza el acceso a la misma carpeta local del proyecto en ambos entornos. Guarda los archivos antes de cambiar de cuenta. Los datos de inicio de sesión y el historial de chat no se transfieren.",
-  "此环境只绑定一个账号。切换前请保存文件，回到主窗口选择下一个账号。": "Este entorno está vinculado a una sola cuenta. Antes de cambiar, guarda los archivos y vuelve a la ventana principal para elegir la siguiente cuenta."
+  "此环境只绑定一个账号。切换前请保存文件，回到主窗口选择下一个账号。": "Este entorno está vinculado a una sola cuenta. Antes de cambiar, guarda los archivos y vuelve a la ventana principal para elegir la siguiente cuenta.",
+  "在侧栏打开多个独立桌面，切换窗口时其他桌面可以继续运行。": "Abra varios escritorios independientes desde la barra lateral. Al cambiar de ventana, los demás escritorios pueden seguir funcionando.",
+  "终端多账号": "Varias cuentas en el terminal",
+  "在主窗口启用标准模式，添加 Claude Code 账号并设置接续分组。只有同组账号可以接续终端历史。": "Active el modo estándar en la ventana principal, añada cuentas de Claude Code y configure los grupos de continuación. Solo las cuentas del mismo grupo pueden retomar el historial del terminal.",
+  "仅手动查询额度": "Consultar la cuota solo manualmente",
+  "点击“检查状态”更新额度。没有有效读数时，自动接续会等待。": "Pulse «Comprobar estado» para actualizar la cuota. La continuación automática esperará hasta que haya datos válidos.",
+  "共享本机项目": "Compartir proyecto local",
+  "并排显示": "Mostrar en paralelo",
+  "已打开的独立桌面": "Escritorios independientes abiertos",
+  "目标桌面未就绪或已切换，请重新打开。": "El escritorio de destino aún no está listo o ha cambiado. Vuelva a abrirlo.",
+  "请使用不超过 32 MB 的 Claude conversations.json，或直接粘贴对话。": "Elija un archivo conversations.json de Claude de hasta 32 MB o pegue la conversación directamente.",
+  "粘贴或编辑对话，删掉不想分享的内容": "Pegue o edite la conversación y elimine lo que no quiera compartir",
+  "接续聊天": "Continuar el chat",
+  "粘贴草稿": "Pegar borrador",
+  "先点目标 Desktop 的新聊天输入框，再选择解压后的 conversations.json 或粘贴对话。只粘贴草稿，不迁移云端历史。": "Primero, haga clic en el campo de un nuevo chat en el Desktop de destino. Luego elija el archivo conversations.json descomprimido o pegue la conversación. Solo se pegará el borrador. El historial en la nube no se transferirá.",
+  "选择对话": "Elegir conversación",
+  "只保留了对话末尾，请检查上下文是否完整。": "Solo se ha conservado el final de la conversación. Compruebe si falta contexto.",
+  "我已核对内容和目标输入框": "He revisado el contenido y el campo donde se pegará"
 }

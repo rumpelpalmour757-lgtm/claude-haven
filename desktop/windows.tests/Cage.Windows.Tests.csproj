@@ -14,6 +14,7 @@
     <EmbeddedResource Include="../../packaging/windows/installation-files.ps1" LogicalName="Cage.InstallationFiles.ps1" />
     <EmbeddedResource Include="../../packaging/windows/verified-file-deletion.cs" LogicalName="Cage.VerifiedFileDeletion.cs" />
     <Compile Include="../windows/ClipboardPrivacy.cs" Link="ClipboardPrivacy.cs" />
+    <Compile Include="../windows/AccountWindows.cs" Link="AccountWindows.cs" />
     <Compile Include="../windows/AccountQueue.cs" Link="AccountQueue.cs" />
     <Compile Include="../windows/AccountEnvironments.cs" Link="AccountEnvironments.cs" />
     <Compile Include="../windows/UpdatePolicy.cs" Link="UpdatePolicy.cs" />

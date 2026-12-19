@@ -13,16 +13,20 @@ import (
 // The handle is intentionally retained until process exit, including startup
 // failure, so another agent cannot start during shutdown. Windows closes it
 // on a crash too. Global covers multiple logon sessions of this same SID.
-func ClaimLocalVM() error {
+func ClaimLocalVM(home string) error {
 	sid, err := privateSID()
 	if err != nil {
 		return err
 	}
-	event, err := claimVMEvent(sid, "Global\\NativeCage.LocalVM."+sid.String())
+	key, err := localVMEventName(sid.String(), home)
 	if err != nil {
 		return err
 	}
-	if err := checkPreviousVM(sid); err != nil {
+	event, err := claimVMEvent(sid, key)
+	if err != nil {
+		return err
+	}
+	if err := checkPreviousVM(sid, home); err != nil {
 		windows.CloseHandle(event)
 		return err
 	}
@@ -49,7 +53,7 @@ func claimVMEvent(sid *windows.SID, name string) (windows.Handle, error) {
 	return event, err
 }
 
-func checkPreviousVM(sid *windows.SID) error {
+func checkPreviousVM(sid *windows.SID, home string) error {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return err
@@ -63,7 +67,7 @@ func checkPreviousVM(sid *windows.SID) error {
 		if p.ProcessID == uint32(os.Getpid()) || !qemu && !strings.EqualFold(exe, "ncage.exe") {
 			continue
 		}
-		if err := checkVMProcess(p.ProcessID, sid, qemu); err != nil {
+		if err := checkVMProcess(p.ProcessID, sid, qemu, home); err != nil {
 			return err
 		}
 	}
@@ -73,7 +77,7 @@ func checkPreviousVM(sid *windows.SID) error {
 	return err
 }
 
-func checkVMProcess(pid uint32, sid *windows.SID, qemu bool) error {
+func checkVMProcess(pid uint32, sid *windows.SID, qemu bool, home string) error {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		// Processes of other users and exited processes may not be opened.
@@ -85,7 +89,7 @@ func checkVMProcess(pid uint32, sid *windows.SID, qemu bool) error {
 	defer windows.CloseHandle(h)
 	// A short-lived CLI command can exit between the process snapshot
 	// and a token or command-line query. An exited process owns no VM.
-	err = checkLiveVM(h, pid, sid, qemu)
+	err = checkLiveVM(h, pid, sid, qemu, home)
 	if err != nil {
 		var code uint32
 		if windows.GetExitCodeProcess(h, &code) == nil && code != 259 {
@@ -95,7 +99,7 @@ func checkVMProcess(pid uint32, sid *windows.SID, qemu bool) error {
 	return err
 }
 
-func checkLiveVM(h windows.Handle, pid uint32, sid *windows.SID, qemu bool) error {
+func checkLiveVM(h windows.Handle, pid uint32, sid *windows.SID, qemu bool, home string) error {
 	var token windows.Token
 	if err := windows.OpenProcessToken(h, windows.TOKEN_QUERY, &token); err != nil {
 		return err
@@ -113,7 +117,7 @@ func checkLiveVM(h windows.Handle, pid uint32, sid *windows.SID, qemu bool) erro
 	if err != nil {
 		return err
 	}
-	if managedVMCommand(args, pid, qemu) {
+	if managedVMCommand(args, pid, qemu, home) {
 		return ErrLocalVMBusy
 	}
 	return nil

@@ -32,6 +32,7 @@ type claudePanelAccount struct {
 }
 
 type claudePanel struct {
+	TerminalHandoff        bool                 `json:"terminal_handoff,omitempty"`
 	SingleDesktop          bool                 `json:"single_desktop"`
 	LegacyConflict         bool                 `json:"legacy_conflict,omitempty"`
 	Isolated               bool                 `json:"isolated,omitempty"`
@@ -209,6 +210,7 @@ func (s *Server) claudePanelView(ctx context.Context) (claudePanel, claudeAccoun
 	}
 	view.Accounts, view.LoginNotice = make([]claudePanelAccount, len(list.Accounts)), m.loginNotice
 	view.Scheduling = list.Scheduling
+	view.TerminalHandoff = list.Standard && !view.Isolated && !view.SingleDesktop
 	view.UsagePanelRunning = m.panelRunning
 	for i := range view.Accounts {
 		view.Accounts[i].claudeAccount = list.Accounts[i]

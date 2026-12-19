@@ -4,6 +4,7 @@ import {
   isClientProjectPath,
   mergeBrowserTabs,
   mergeTabs,
+  replacementTerminalID,
   orderedProjects,
   persistProjectAppearance,
   projectAppearance,
@@ -144,4 +145,20 @@ test("projectSaveOpens skips activation only for a direct sidebar edit", () => {
   assert.equal(projectSaveOpens("browse", "/p/b"), true);
   assert.equal(projectSaveOpens("browse", ""), true);
   assert.equal(projectSaveOpens("edit", ""), true);
+});
+
+test("a terminal refresh keeps the active CLI history after a handoff only for a unique live replacement", () => {
+  const source = { id: "terminal:1", kind: "terminal", cli_session_id: "history", workspace: "/project" };
+  const other = { ...source, id: "terminal:2", cli_session_id: "other" };
+  const replacement = { ...source, id: "terminal:3" };
+  const select = (...tabs) => replacementTerminalID(source.id, [source, other], tabs);
+  assert.equal(select(other, replacement), replacement.id);
+  assert.equal(select(source, other, replacement), "");
+  assert.equal(select(replacement, { ...replacement, id: "terminal:4" }), "");
+  assert.equal(select(other), "");
+  for (const invalid of [{ closed: true }, { kind: "web" }, { workspace: "/elsewhere" }]) {
+    assert.equal(select(other, { ...replacement, ...invalid }), "");
+  }
+  assert.equal(replacementTerminalID("", [source], [replacement]), "");
+  assert.equal(replacementTerminalID(source.id, [{ ...source, cli_session_id: "" }], [replacement]), "");
 });

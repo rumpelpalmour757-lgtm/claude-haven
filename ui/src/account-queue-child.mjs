@@ -36,6 +36,18 @@ function canStart(status) {
     !status.abandoned_environment && !status.environment_update_required && !status.environment_update_error;
 }
 
+function readyProfile(registry) {
+  if (registry?.isolated !== true || registry.single_desktop !== true ||
+      registry.legacy_conflict || registry.accounts?.length !== 1) return;
+  const profile = registry.accounts[0];
+  if (profile?.id && (profile.desktop_instance_id ? profile.desktop_status : profile.status) === "ready") return profile;
+}
+
+function localFolder(path) {
+  return typeof path === "string" && /^[a-z]:\\/i.test(path) &&
+    path.slice(3).split("\\").every(part => part && !/[. ]$|[\x00-\x1f<>:"/|?*]/.test(part));
+}
+
 const unknown = { state: "unknown" };
 const busy = { state: "busy" };
 const setup = { state: "setup" };
@@ -120,10 +132,8 @@ export function createAccountQueueChild({ context, account, view, request, reply
     if (blocked() || opening) return unknown;
     const [status, registry] = await Promise.all([request("/status"), request("/claude-accounts")]);
     if (!valid(token) || blocked() || status?.job?.running || status?.vm_running !== ui.status.vm_running) return unknown;
-    if (!canStart(status) || registry?.isolated !== true || registry.single_desktop !== true ||
-        registry.legacy_conflict || registry.accounts?.length !== 1) return setup;
-    const profile = registry.accounts[0];
-    if (!profile?.id || (profile.desktop_instance_id ? profile.desktop_status : profile.status) !== "ready") return setup;
+    const profile = readyProfile(registry);
+    if (!canStart(status) || !profile) return setup;
     let job;
     if (!status.vm_running) {
       const guest = await request("/environment/guest-systems");
@@ -143,13 +153,50 @@ export function createAccountQueueChild({ context, account, view, request, reply
     return active;
   }
 
-  async function handle({ op, confirmed, queued }) {
-    if (stopped) return op === "activate" ? unknown : { state: "stopped" };
+  async function projectScope(token, binding) {
+    const [status, registry] = await Promise.all([request("/status"), request("/claude-accounts")]);
+    const profile = readyProfile(registry);
+    const ui = view();
+    if (!valid(token) || account().device_binding !== binding || !profile || ui?.isolated !== true ||
+        ui.fault || ui.setupProxy || ui.starting || opening || blocked() ||
+        ![status, ui.status].every(s => canStart(s) && s.vm_running === true && s.ready === true) ||
+        (profile.desktop_instance_id && !boundDesktop(profile, ui.catalog))) return;
+    return { id: profile.id, desktop: profile.desktop_instance_id };
+  }
+
+  // The DOM event carries no authority to name a host directory. Only the
+  // pending, confirmed native picker command can return it, exactly once.
+  async function shareProject(id, token) {
+    const ui = view();
+    if (!valid(token) || !ui?.isolated || !ui.status || ui.fault || ui.setupProxy) return setup;
+    if (blocked() || ui.starting || opening || ui.status.job?.running) return busy;
+    const binding = account().device_binding;
+    const deadline = now() + 180000; // Leave time for the mount before the native command expires.
+    if (!await verify(token) || !valid(token)) return unknown;
+    const before = await projectScope(token, binding);
+    if (!before || !valid(token) || now() >= deadline) return setup;
+    const grant = await reply("accountQueueReply", { requestId: id, state: "projectGrant", reason: "" });
+    const workspace = grant?.workspace;
+    if (!localFolder(workspace) || !await verify(token) || !valid(token)) return unknown;
+    const after = await projectScope(token, binding);
+    if (!after || !valid(token) || before.id !== after.id || before.desktop !== after.desktop ||
+        now() >= deadline || blocked()) return unknown;
+    const result = await request("/projects/open", { workspace, add: true, activate: true });
+    if (!result?.workspace || !current() || !unlocked(account()) || account().device_binding !== binding) return unknown;
+    // An ordinary status poll also picks up the new grant. A refresh error
+    // must not cause the launcher to repeat a successful mutation.
+    try { await view()?.refreshProject?.(result.workspace); } catch { /* Next poll will refresh. */ }
+    return { state: "shared" };
+  }
+
+  async function handle({ id, op, confirmed, queued }) {
+    if (stopped) return op === "activate" || op === "project" ? unknown : { state: "stopped" };
     if (op === "probe" && queued) invalidate();
     if (op === "stop") pending = null;
     const probe = previous;
     previous = null;
     const token = revision;
+    if (op === "project") return confirmed && !queued ? shareProject(id, token) : unknown;
     if (!account()) return unknown;
     if (!unlocked(account())) return op === "activate" ? setup : unknown;
     if (op !== "activate" && !view()?.isolated) return unknown;
@@ -192,7 +239,7 @@ export function createAccountQueueChild({ context, account, view, request, reply
   async function command(detail) {
     if (!current() || typeof detail?.id !== "string" ||
         !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(detail.id) ||
-        !["activate", "probe", "stop"].includes(detail.op) || typeof detail.confirmed !== "boolean" ||
+        !["activate", "probe", "stop", "project"].includes(detail.op) || typeof detail.confirmed !== "boolean" ||
         typeof detail.queued !== "boolean") return;
     const { id, op, confirmed, queued } = detail;
     if (seen.has(id)) return;
@@ -201,7 +248,7 @@ export function createAccountQueueChild({ context, account, view, request, reply
     let result = busy;
     if (!inFlight) {
       inFlight = id;
-      try { result = await handle({ op, confirmed, queued }); }
+      try { result = await handle({ id, op, confirmed, queued }); }
       catch { result = unknown; }
       finally { inFlight = null; }
     } else if (!stopping && (queued || op === "stop")) invalidate();

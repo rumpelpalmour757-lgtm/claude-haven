@@ -8,7 +8,8 @@ let mode = "launcher", strict = true, conflict = false, version = 0, added = fal
 const requests = [], opened = [], queueRequests = [];
 const idle = {phase:"idle", active:"", pending:"", message:"", canCancel:false};
 const active = {...idle, phase:"active", active:"文档整理"};
-let queue = idle;
+let queue = idle, parallel = false;
+const commands = [];
 const { browser, page, state, errors } = await createWorkbench({
   url: process.env.CAGE_UI_URL, clientContext: windows,
   nativeRequest(request) {
@@ -21,6 +22,10 @@ const { browser, page, state, errors } = await createWorkbench({
     }
     if (action === "openAccountEnvironment") {
       opened.push(request);
+      if (parallel) {
+        assert.ok(["another-" + version, "handle-" + version].includes(id));
+        return true;
+      }
       if (id === "another-" + version) {
         assert.equal(queue.phase,"active");
         queue = {...active, phase:"waiting", pending:"资料库", canCancel:true};
@@ -33,8 +38,15 @@ const { browser, page, state, errors } = await createWorkbench({
     }
     if (action === "accountQueueStatus" || action === "cancelAccountQueue") {
       queueRequests.push(request);
+      if (parallel) return {...idle, windows:["handle-", "another-"].map(prefix => ({id:prefix + version,phase:"active"}))};
       if (action === "cancelAccountQueue") queue = active;
       return queue;
+    }
+    if (["shareAccountProject","tileAccountWindows"].includes(action)) {
+      assert.equal(parallel,true);
+      assert.deepEqual(Object.keys(request).sort(),["action","connection_id"]);
+      commands.push(action);
+      return true;
     }
     if (action === "accountEnvironments") { added = true; return true; }
     return null;
@@ -116,6 +128,16 @@ try {
     assert.deepEqual(Object.keys(request).sort(),["action","connection_id"]);
     assert.equal(request.connection_id,windows.connection_id);
   }
+  parallel = true;
+  await status.getByText(/已打开的独立桌面.*2/).waitFor();
+  await button("资料库").click();
+  await row.click();
+  await button("并排显示").click();
+  await button("共享本机项目").click();
+  await status.getByText(/已打开的独立桌面.*2/).waitFor();
+  assert.deepEqual(commands,["tileAccountWindows","shareAccountProject"]);
+  assert.equal(await nav.locator(".account-environment-row .account-desktop-status").count(),2);
+  parallel = false;
   await button("Claude 账号管理").click();
   await page.locator(".claude-queue-note summary").click();
   await page.locator(".claude-queue-note").getByText(/同一个本机项目目录/).waitFor();
@@ -129,7 +151,7 @@ try {
   assert.equal(await nav.getByRole("button",{name:"Claude Desktop",exact:true}).isDisabled(),true);
   await row.click();
   await status.getByText("运行中",{exact:true}).waitFor();
-  assert.equal(opened.length,5);
+  assert.equal(opened.length,7);
   assert.deepEqual(requests,[]);
   conflict = false;
   const before = version;
@@ -150,7 +172,7 @@ try {
   assert.deepEqual(requests,["/api/desktop-instances/" + rows[1].id + "/start"]);
   assert.equal(queueRequests.length,beforeIsolated);
   assert.deepEqual(errors,[]);
-  console.log("PASS: direct click, single desktop, stale handle retry, queue, cancel, wake, account launcher, legacy conflict and old-server compatibility");
+  console.log("PASS: direct click, single desktop, stale handle retry, queue, cancel, concurrent desktops, tile, share, wake, account launcher, legacy conflict and old-server compatibility");
 } finally {
   await browser.close();
 }

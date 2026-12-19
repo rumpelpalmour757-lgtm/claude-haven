@@ -9,11 +9,13 @@ import {
   defaultTerminalAccount,
   eligibleAutoAccounts,
   reconcileTerminalAccount,
+  terminalHandoffChoice,
 } from "./terminal-menu-state.mjs";
 
 export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOfficialCLI, onClose, onSelect }) {
   const tr = useTranslation();
   const accounts = useMemo(() => profiles.accounts?.filter(profile => !profile.browser_profile || profile.email) ?? null, [profiles.accounts]);
+  const manualOnly = profiles.standard && !profiles.allowHandoff;
   const menu = useRef(null);
   const [configuring, setConfiguring] = useState(false);
   const [account, setAccount] = useState("auto");
@@ -74,7 +76,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     }
     setAccount(id);
     if (userInitiated || !manualHandoff.current) {
-      setHandoff(id === "auto" && profiles.scheduling.switch_policy === "allow");
+      setHandoff(profiles.allowHandoff && id === "auto" && profiles.scheduling.switch_policy === "allow");
     }
   };
   const selectAccount = (id) => applyAccount(id, { userInitiated: true });
@@ -84,15 +86,22 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       account,
       accounts,
       manual: manualAccount.current,
-      manualOnly: profiles.standard,
+      manualOnly,
+      requireReselection: profiles.allowHandoff,
     });
-    if (next !== account) applyAccount(next);
-  }, [configuring, account, accounts, profiles.scheduling?.switch_policy, profiles.standard]);
+    if (next !== account) {
+      // Do not carry a consent checkbox over to a different account.
+      manualHandoff.current = false;
+      applyAccount(next);
+    } else if (!manualHandoff.current) {
+      setHandoff(profiles.allowHandoff && next === "auto" && profiles.scheduling.switch_policy === "allow");
+    }
+  }, [configuring, account, accounts, profiles.scheduling.switch_policy, manualOnly, profiles.allowHandoff]);
   const configureCode = () => {
     if (!usesOfficialCLI) { onSelect("claude"); return; }
     manualAccount.current = false;
     manualHandoff.current = false;
-    applyAccount(defaultTerminalAccount(accounts, profiles.standard));
+    applyAccount(defaultTerminalAccount(accounts, manualOnly));
     setConfiguring(true);
     void profiles.load();
   };
@@ -109,7 +118,7 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       role="group" aria-label={tr("新建 Claude Code 终端")}>
       <label>{tr("启动账号")}
         <InlineSelect inline aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
-          {!profiles.standard && <option value="auto" disabled={autoDisabled}>{tr("自动选择账号")}</option>}
+          {!manualOnly && <option value="auto" disabled={autoDisabled}>{tr("自动选择账号")}</option>}
           {(accounts || []).map(a => <option key={a.id} value={a.id}>
             {`#${String(a.number).padStart(2, "0")} ${a.label}${a.status === "ready" ? "" : " · " + tr("需要登录")}`}
           </option>)}
@@ -119,7 +128,11 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       {profiles.allowHandoff && <label className="check-line"><input type="checkbox" checked={handoff} disabled={busy}
         onChange={e => { manualHandoff.current = true; setHandoff(e.target.checked); }} />{tr("额度用尽后自动接续")}</label>}
       {profiles.allowHandoff && handoff && <small>{tr(handoffNote)}</small>}
-      <button className="primary" disabled={busy || ((profiles.standard || autoDisabled) && account === "auto")} onClick={() => onSelect("claude", account, profiles.allowHandoff && handoff)}>{tr("创建 Claude Code 终端")}</button>
+      <button className="primary" disabled={busy || profiles.legacyConflict || ((manualOnly || autoDisabled) && account === "auto")}
+        onClick={() => onSelect("claude", account, terminalHandoffChoice({
+          allowed: profiles.allowHandoff, account, policy: profiles.scheduling.switch_policy,
+          checked: handoff, manual: manualHandoff.current,
+        }))}>{tr("创建 Claude Code 终端")}</button>
     </div>;
   }
   return (

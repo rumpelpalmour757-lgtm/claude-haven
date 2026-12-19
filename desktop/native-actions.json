@@ -37,8 +37,10 @@
     "requestNotificationPermission",
     "saveBrowserDownload",
     "saveRecoveryKey",
+    "shareAccountProject",
     "shareLocalProject",
     "showNotification",
+    "tileAccountWindows",
     "uploadHostFiles",
     "workbenchReady"
   ],
@@ -66,6 +68,14 @@
     "openAccountEnvironment": {
       "macos": "Only the Windows launcher can resolve a catalog shortcut.",
       "linux": "Only the Windows launcher can resolve a catalog shortcut."
+    },
+    "shareAccountProject": {
+      "macos": "Only the Windows launcher manages independent desktop windows.",
+      "linux": "Only the Windows launcher manages independent desktop windows."
+    },
+    "tileAccountWindows": {
+      "macos": "Only the Windows launcher manages independent desktop windows.",
+      "linux": "Only the Windows launcher manages independent desktop windows."
     }
   }
 }

@@ -24,6 +24,8 @@ function fixture() {
     stop: { state: "stopped" },
     init: { required: false, prepared: true }, guest: { fresh: false },
     starts: 0, opened: [], replies: [], calls: [],
+    selected: "D:\\项目\\Shared folder", grants: [], refreshed: [],
+    refreshProject(workspace) { this.refreshed.push(workspace); },
     start() { this.starts++; return { id: "boot" }; },
     open(entry) { this.opened.push(entry.id); },
   };
@@ -38,11 +40,16 @@ function fixture() {
         "/client/context": state.context, "/account": state.account, "/environment/initialization": state.init,
         "/environment/guest-systems": state.guest, "/status": state.status, "/claude-accounts": state.registry, "/desktop-instances": state.catalog,
         "/claude-desktop": state.desktop, "/account-queue/probe": state.probe, "/account-queue/stop": state.stop,
+        "/projects/open": { workspace: payload?.workspace },
       }[path];
     },
     reply: (action, body) => {
       assert.equal(action, "accountQueueReply");
       assert.deepEqual(Object.keys(body).sort(), ["reason", "requestId", "state"]);
+      if (body.state === "projectGrant") {
+        state.grants.push(body.requestId);
+        return state.grant ? state.grant() : { workspace: state.selected };
+      }
       state.replies.push(body);
     },
   });
@@ -73,6 +80,112 @@ test("only a managed top-level local Windows account window accepts commands", a
     assert.equal(await send("activate"), undefined);
     assert.deepEqual(state.calls, []);
   }
+});
+
+const explicitProject = { confirmed: true, queued: false };
+const projectRequests = state => state.calls.filter(([path]) => path === "/projects/open");
+
+test("a running desktop can share only the native selection without closing terminals or reusing a stop decision", async () => {
+  const { state, send, child } = fixture();
+  assert.equal(await send("probe"), "idle");
+  state.activity.liveTerminals = 2;
+  const id = crypto.randomUUID();
+  const command = { ...explicitProject, id, op: "project", workspace: "C:\\untrusted" };
+  await child.command(command);
+  await child.command(command);
+  assert.deepEqual(state.grants, [id]);
+  assert.deepEqual(state.replies.at(-1), { requestId: id, state: "shared", reason: "" });
+  assert.deepEqual(projectRequests(state), [["/projects/open", { workspace: state.selected, add: true, activate: true }]]);
+  assert.deepEqual(state.refreshed, [state.selected]);
+  assert.equal(state.starts, 0);
+  assert.deepEqual(state.opened, []);
+  state.activity.liveTerminals = 0;
+  assert.equal(await send("stop"), "unknown");
+});
+
+test("project grants require confirmation, a running isolated VM and its matching unlocked account", async () => {
+  for (const flags of [{ confirmed: false, queued: false }, { confirmed: true, queued: true }]) {
+    const { state, send } = fixture();
+    assert.equal(await send("project", flags), "unknown");
+    assert.deepEqual(state.calls, []);
+    assert.deepEqual(state.grants, []);
+  }
+  for (const mutate of [
+    s => { s.account = null; }, s => { s.account.unlocked = false; }, s => { s.gated = true; },
+    s => { s.status = null; }, s => { s.fault = true; }, s => { s.isolated = false; },
+    s => { s.status.vm_running = false; }, s => { s.status.ready = false; },
+    s => { s.status.standard_desktops = true; }, s => { s.registry.isolated = false; },
+    s => { s.registry.legacy_conflict = true; }, s => { s.registry.accounts = []; },
+    s => { s.profile.desktop_status = "signed_out"; }, s => { s.catalog.instances[0].account_id = "other"; },
+  ]) {
+    const { state, send } = fixture();
+    mutate(state);
+    assert.equal(await send("project", explicitProject), "setup");
+    assert.deepEqual(state.grants, []);
+    assert.deepEqual(projectRequests(state), []);
+  }
+  const { state, send } = fixture();
+  state.dialog = true;
+  assert.equal(await send("project", explicitProject), "busy");
+  assert.deepEqual(state.grants, []);
+});
+
+test("missing, remote and non-canonical native grants cannot be replaced by an event path", async () => {
+  for (const path of [null, "", "relative", "C:folder", "C:\\", "\\\\server\\share", "\\\\?\\D:\\folder",
+    "C:\\x\\..\\other", "C:\\a\\\\b", "D:\\file:stream", "D:\\bad\0path", "D:\\dir."]) {
+    const { state, send } = fixture();
+    state.selected = path;
+    assert.equal(await send("project", { ...explicitProject, workspace: "C:\\untrusted" }), "unknown");
+    assert.deepEqual(projectRequests(state), []);
+  }
+});
+
+test("after consuming the native picker command, recheck the exact connection, account, binding and VM", async () => {
+  for (const mutate of [
+    (s, child) => child.invalidate(), s => { s.now += 180000; },
+    s => { s.dialog = true; }, s => { s.account.unlocked = false; }, s => { s.account.device_binding = "other"; },
+    s => { s.override = path => path === "/client/context" ? { ...s.context, mode: "remote" } : null; },
+    s => { s.override = path => path === "/client/context" ? { ...s.context, connection_id: "b".repeat(64) } : null; },
+    s => { s.override = path => path === "/account" ? { ...s.account, unlocked: false } : null; },
+    s => { s.override = path => path === "/status" ? { ...s.status, vm_running: false } : null; },
+    s => { s.override = path => path === "/claude-accounts" ? { ...s.registry, isolated: false } : null; },
+    s => { s.profile.id = s.catalog.accounts[0].id = s.catalog.instances[0].account_id = "f".repeat(24); },
+  ]) {
+    const { state, child, send } = fixture();
+    state.grant = () => {
+      mutate(state, child);
+      return { workspace: state.selected };
+    };
+    assert.equal(await send("project", explicitProject), "unknown");
+    assert.equal(state.grants.length, 1);
+    assert.deepEqual(projectRequests(state), []);
+  }
+});
+
+test("project requests do not overlap, repeat a failed grant or leak handler details", async () => {
+  const { state, child, send } = fixture();
+  const gate = Promise.withResolvers();
+  state.grant = () => gate.promise;
+  const id = crypto.randomUUID();
+  const command = { id, op: "project", ...explicitProject };
+  const work = child.command(command);
+  await setImmediate();
+  assert.equal(await send("project", explicitProject), "busy");
+  state.override = path => { if (path === "/projects/open") throw new Error(state.selected); };
+  gate.resolve({ workspace: state.selected });
+  await work;
+  await child.command(command);
+  assert.deepEqual(state.grants, [id]);
+  assert.equal(projectRequests(state).length, 1);
+  assert.deepEqual(state.replies.at(-1), { requestId: id, state: "unknown", reason: "" });
+  assert.deepEqual(state.refreshed, []);
+});
+
+test("a refresh failure leaves a successful grant intact", async () => {
+  const { state, send } = fixture();
+  state.refreshProject = async () => { throw new Error("offline"); };
+  assert.equal(await send("project", explicitProject), "shared");
+  assert.equal(projectRequests(state).length, 1);
 });
 
 test("a stale session, lock or malformed request cannot activate or reuse a probe", async () => {

@@ -375,7 +375,12 @@ class ChannelTests(unittest.TestCase):
         target_config.mkdir()
         with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(target_config)}), patch.object(channel, "migrate_cage_policy"), \
                 patch.object(channel, "active_session", return_value=False), patch.object(channel.os, "execvpe") as execute:
-            channel.launch({"id": switch_id, "prefix": ["claude"], "session_id": target, "resume_transcript": transcript, "switch_id": switch_id})
+            launch = {"id": switch_id, "prefix": ["claude"], "session_id": target, "resume_transcript": transcript, "switch_id": switch_id}
+            with self.assertRaisesRegex(ValueError, "目标会话"):
+                channel.launch({**launch, "session_id": str(uuid.uuid4())})
+            execute.assert_not_called()
+            self.assertFalse((target_config / "file-history").exists())
+            channel.launch(launch)
         arguments = execute.call_args.args[1]
         self.assertIn("--fork-session", arguments)
         self.assertEqual((target_config / "file-history" / self.session / "abc@v1").read_text(), "before edit")
@@ -724,6 +729,56 @@ class ChannelTests(unittest.TestCase):
         changed("another connection for the session")
         path.unlink()
         changed("a removed transcript")
+
+    def test_discovery_while_last_character_is_being_written(self):
+        path = self.history(self.session, self.project, [{"type": "system"}])
+        other = str(uuid.uuid4())
+        self.history(other, self.project, [{"type": "user", "message": {"content": "second"}}])
+        last = ('{"type":"user","uuid":"' + str(uuid.uuid4()) + '","message":{"content":"更新"}}\n').encode()
+        split = last.index("新".encode()) + 1
+        with path.open("ab") as stream:
+            stream.write(last[:split])
+        before = path.read_bytes()
+        request = {"accounts": ["default"], "workspaces": {self.project: self.project}}
+        with patch.object(channel, "running_sessions", return_value=[]):
+            rows = {r["cli_id"]: r["title"] for r in channel.discover(request)}
+            self.assertEqual(rows, {self.session: "Claude Code", other: "second"})
+            self.assertEqual(channel.view(self.home / ".claude", self.session)["turns"], [])
+            # A best-effort display read must not relax deletion checks.
+            with self.assertRaises(UnicodeDecodeError):
+                channel.purge_session({"cli_id": self.session, "account": "default", "workspace": self.project})
+            self.assertEqual(path.read_bytes(), before)
+            with path.open("ab") as stream:
+                stream.write(last[split:])
+            rows = {r["cli_id"]: r["title"] for r in channel.discover({**request, "fresh": True})}
+            self.assertEqual(rows[self.session], "更新")
+            self.assertEqual(channel.view(self.home / ".claude", self.session)["turns"][0]["prompt"], "更新")
+
+    def test_invalid_utf8_between_turns_cannot_move_a_reply_to_an_earlier_turn(self):
+        path = self.history(self.session, self.project, [
+            {"type": "user", "message": {"content": "first"}},
+            {"type": "assistant", "message": {"content": "reply one"}},
+            {"type": "user", "message": {"content": "second"}},
+            {"type": "assistant", "message": {"content": "reply two"}},
+        ])
+        path.write_bytes(path.read_bytes().replace(b"second", b"\xe6"))
+        with self.assertRaises(UnicodeDecodeError):
+            channel.view(self.home / ".claude", self.session)
+
+    def test_purge_checks_an_incomplete_tail_even_after_finding_the_title(self):
+        path = self.history(self.session, self.project, [{"type": "user", "message": {"content": "first"}}])
+        with path.open("ab") as stream:
+            stream.write(('{"type":"system","data":"' + "中" * 25000 + '"}\n').encode())
+            stream.write(b'{"cwd":"/other","type":"user","message":{"content":"\xe6')
+        before = path.read_bytes()
+        request = {"cli_id": self.session, "account": "default", "workspace": self.project}
+        with patch.object(channel, "active_session", return_value=False):
+            with self.assertRaises(UnicodeDecodeError):
+                channel.purge_session(request)
+            self.assertEqual(path.read_bytes(), before)
+            # The 64 KiB sample itself can begin in the middle of a valid character.
+            path.write_bytes(before[:before.rindex(b"\n")+1])
+            self.assertTrue(channel.purge_session(request)["ok"])
 
     def test_discovery_summary_cache_follows_transcript_changes(self):
         path = self.history(self.session, self.project, [{"type":"user", "message":{"content":"first title"}}])
@@ -1080,6 +1135,44 @@ class ChannelTests(unittest.TestCase):
         self.assertTrue(execute.called)
         settings = channel.read_json(self.root / connection / "settings.json")
         self.assertEqual(settings["statusLine"]["padding"], 2)
+
+    def test_clear_reuses_terminal_without_resuming_previous_account_history(self):
+        connection, fresh = str(uuid.uuid4()), str(uuid.uuid4())
+        config = self.home / ".claude"
+        old = self.history(self.session, self.project, [{"type": "user", "message": {"content": "original task"}}])
+        original = old.read_bytes()
+        frozen = self.root.parent / "cli-account-switches" / connection / "history.jsonl"
+        frozen.parent.mkdir(parents=True)
+        frozen.write_bytes(original)
+        with channel.state_file(connection) as state:
+            state.update(cli_id=self.session, config=str(config), workspace=self.project,
+                         channel_pid=os.getpid(), pid=os.getpid(), account_resume=True,
+                         resume_task=True, resume_transcript=str(frozen))
+        def fire(event, session_id, **extra):
+            payload = {"hook_event_name": event, "session_id": session_id, "cwd": self.project, **extra}
+            with patch.object(channel.sys, "stdin", io.StringIO(json.dumps(payload))):
+                channel.hook(connection)
+        fire("SessionStart", self.session, source="compact")
+        prior = channel.view(config, self.session)
+        self.assertTrue(prior["resume_pending"])
+        self.assertEqual(prior["turns"][0]["prompt"], "original task")
+        fire("StopFailure", self.session, error="rate_limit")
+        fire("SessionEnd", self.session, reason="clear")
+        fire("SessionStart", fresh, source="clear")
+        view = channel.view(config, fresh)
+        self.assertEqual(view["connection"], connection)
+        self.assertTrue(view["running"])
+        self.assertEqual(view["turns"], [])
+        self.assertEqual(view["account_failure"], "")
+        self.assertFalse(view["resume_pending"])
+        self.assertTrue(view["can_send"])
+        self.assertEqual(frozen.read_bytes(), original)
+        self.assertEqual(old.read_bytes(), original)
+        self.assertEqual(channel.view(config, self.session)["turns"][0]["prompt"], "original task")
+        # A delayed end notification for the old session cannot take the PTY back.
+        fire("UserPromptSubmit", fresh)
+        fire("SessionEnd", self.session, reason="clear")
+        self.assertTrue(channel.view(config, fresh)["active"])
 
     def test_turn_completion_state_deduplicates_and_suppresses_failures(self):
         connection = str(uuid.uuid4())

@@ -1,23 +1,58 @@
 package host
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 )
 
 var (
-	ErrLocalVMBusy  = errors.New("已有本机虚拟机正在启动、运行或关闭。请等当前环境停止后再切换账号")
-	ErrLocalVMCheck = errors.New("无法确认本机虚拟机状态，已暂停启动。请关闭其他环境后重试")
+	ErrLocalVMBusy  = errors.New("这个账号的虚拟机正在启动、运行或关闭。请返回原窗口，或等它停止后再试")
+	ErrLocalVMCheck = errors.New("无法确认这个账号的虚拟机状态，已暂停启动。请检查原窗口后重试")
 )
 
-// A previous build has no shared lock. Match a live process's arguments, not
+// All instances in a profile (including the base builder) share one Lima
+// home. Different accounts and the main terminal may reuse instance names.
+// Resolve storage junctions before deriving a key, without putting account
+// names or the user's path in the Windows object namespace.
+func localVMEventName(sid, home string) (string, error) {
+	if !filepath.IsAbs(home) || strings.HasPrefix(paths.Host(home), "//") {
+		return "", ErrLocalVMCheck
+	}
+	real, err := paths.Real(filepath.Clean(home))
+	if err != nil || strings.HasPrefix(real, "//") {
+		return "", ErrLocalVMCheck
+	}
+	if info, err := os.Stat(real); err != nil || !info.IsDir() {
+		return "", ErrLocalVMCheck
+	}
+	return fmt.Sprintf("Global\\NativeCage.LocalVM.%s.%x", sid, sha256.Sum256([]byte(paths.Fold(real)))), nil
+}
+
+func sameVMHome(home, target string) bool {
+	if paths.Equal(paths.Host(home), paths.Host(filepath.Clean(target))) {
+		return true
+	}
+	// An older agent may have used the logical path of a moved profile.
+	a, err := os.Stat(home)
+	if err != nil {
+		return false
+	}
+	b, err := os.Stat(target)
+	return err == nil && os.SameFile(a, b)
+}
+
+// Older builds do not hold a per-profile lock. Match a live process's arguments, not
 // the existence of an old PID file. QEMU can outlive both the hostagent and
 // its PID file. Only a published hostagent counts, though: two new children
 // may be contending for the lock before either of them has published ha.pid.
-func managedVMCommand(args []string, pid uint32, qemu bool) bool {
+func managedVMCommand(args []string, pid uint32, qemu bool, targetHome string) bool {
 	if len(args) < 4 {
 		return false
 	}
@@ -54,6 +89,9 @@ func managedVMCommand(args []string, pid uint32, qemu bool) bool {
 	home := filepath.Dir(instance)
 	state := filepath.Dir(home)
 	if !strings.EqualFold(filepath.Base(home), "lima") || !strings.EqualFold(filepath.Base(state), "state") {
+		return false
+	}
+	if !sameVMHome(home, targetHome) {
 		return false
 	}
 	// A managed storage move keeps the logical state path. Custom profiles

@@ -5,11 +5,11 @@ namespace Cage.Windows;
 
 internal sealed partial class MainWindow
 {
-    private readonly AccountQueue accountQueue = new();
+    private readonly AccountWindows<DesktopWindow> openAccounts = new();
     private bool ManagedAccount => workspace != null && Program.QueueAddress != null && Program.SmokeOutput == null;
-    private bool showAccount;
-    private long pageEpoch, selectedEpoch;
-    private string? selectedConnection;
+    private long pageEpoch;
+    private string? grantedFolder;
+    private string? lastAccountFailure;
     private TaskCompletionSource<string>? accountReply;
     private string? requestKey, requestOp, childConnection;
 
@@ -17,7 +17,7 @@ internal sealed partial class MainWindow
     {
         pageEpoch++;
         shortcuts.Clear();
-        accountQueue.Cancel();
+        grantedFolder = null;
         accountReply?.TrySetResult("unknown");
         childConnection = null;
     }
@@ -35,47 +35,91 @@ internal sealed partial class MainWindow
         if (epoch != pageEpoch || core != web.CoreWebView2) throw new InvalidOperationException();
     }
 
-    private void SelectAccount(AccountEnvironment selected, string generation)
+    private sealed class DesktopWindow(Process process, AccountPipe pipe, string instanceKey, CancellationToken token)
     {
-        if (accountQueue.Current == selected)
+        internal readonly AccountQueue Idle = new();
+        internal readonly SemaphoreSlim IO = new(1, 1);
+        internal bool Connected;
+        internal bool Available => Connected && !Idle.Stopping && !process.HasExited;
+        internal long Revision { get; private set; }
+        internal void Touched()
         {
-            showAccount = true;
-            return;
+            Revision++;
+            if (!Idle.Stopping) Idle.Deferred();
         }
-        if (accountQueue.Current != null)
+
+        // Wake uses the profile's existing signal, independent of the activity
+        // stream. Even a slow status request cannot hold up switching windows.
+        internal async Task Wake()
         {
-            // Validate now and again at the actual launch. A name alone is
-            // never authority to resume a deleted or replaced environment.
-            AccountEnvironments.Local.Launch(selected, Environment.ProcessPath!);
-            accountQueue.Enqueue(selected);
-            selectedConnection = generation;
-            selectedEpoch = pageEpoch;
-            return;
+            if (process.HasExited || Idle.Stopping) throw new InvalidOperationException();
+            Touched();
+            int pid = process.Id;
+            await Task.Run(() => SingleInstance.Signal(instanceKey, SingleInstance.Wake, pid), token);
         }
+
+        internal async Task<string> Request(string verb, string? directory = null, Rectangle? bounds = null)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromMinutes(verb is "stop-hidden" or "project" ? 6 : 2));
+            try
+            {
+                await pipe.Send(verb, timeout.Token);
+                if (directory != null) await pipe.SendWorkspace(directory, timeout.Token);
+                if (bounds != null) await pipe.SendBounds(bounds.Value, timeout.Token);
+                return await pipe.Read(timeout.Token);
+            }
+            catch
+            {
+                Connected = false;
+                pipe.Dispose(); // A partial frame may never be reused for another operation.
+                throw;
+            }
+        }
+    }
+
+    private object AccountStatus()
+    {
+        var windows = shortcuts.OpenWindows(a => {
+            var window = openAccounts.Find(a);
+            return window == null ? null : window.Idle.Stopping ? "stopping" :
+                !window.Connected ? "starting" : "active";
+        });
+        return new { phase = lastAccountFailure == null ? "idle" : "failed", message = lastAccountFailure, windows };
+    }
+
+    private async Task SelectAccount(AccountEnvironment selected)
+    {
         var start = AccountEnvironments.Local.Launch(selected, Environment.ProcessPath!);
+        lastAccountFailure = null;
+        var existing = openAccounts.Find(selected);
+        if (existing != null)
+        {
+            await existing.Wake();
+            return;
+        }
+        var key = Program.InstanceKey(Path.GetDirectoryName(start.Environment["NATIVECAGE_CONFIG"]!)!);
         var pipe = AccountPipe.Create(start);
         try
         {
             var child = Process.Start(start) ?? throw new IOException();
-            accountQueue.Begin(selected);
-            showAccount = false;
-            _ = WatchAccount(pipe, child);
+            var window = new DesktopWindow(child, pipe, key, lifetime.Token);
+            window.Idle.Begin(selected);
+            openAccounts.Attach(selected, window);
+            _ = WatchAccount(selected, window, pipe, child);
         }
         catch { pipe.Dispose(); throw; }
     }
 
-    // Only the launcher owns the pending selection. The child sees a fixed
-    // verb and never receives another account's ID, project or credentials.
-    private async Task WatchAccount(AccountPipe pipe, Process child)
+    private async Task WatchAccount(AccountEnvironment selected, DesktopWindow window, AccountPipe pipe, Process child)
     {
         using (pipe)
         using (child)
-        using (var live = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token))
         {
-            var token = live.Token;
+            var token = lifetime.Token;
+            var exited = child.WaitForExitAsync(token);
             try
             {
-                var exited = child.WaitForExitAsync(token);
                 using (var accepting = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     accepting.CancelAfter(TimeSpan.FromMinutes(2));
@@ -83,80 +127,47 @@ internal sealed partial class MainWindow
                     if (await Task.WhenAny(accepted, exited) == exited) accepting.Cancel();
                     await accepted;
                 }
-                async Task<string> Ask(string command)
-                {
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    timeout.CancelAfter(TimeSpan.FromMinutes(command.StartsWith("stop", StringComparison.Ordinal) ? 6 : 2));
-                    await pipe.Send(command, timeout.Token);
-                    return await pipe.Read(timeout.Token);
-                }
+                window.Connected = true;
                 bool activated = false;
-                while (!token.IsCancellationRequested && !exited.IsCompleted)
+                while (!token.IsCancellationRequested && !exited.IsCompleted && window.Connected)
                 {
-                    if (showAccount)
+                    if (window.IO.Wait(0))
                     {
-                        showAccount = false;
-                        if (await Ask("show") != "shown") break;
-                    }
-                    var revision = accountQueue.Revision;
-                    var queued = accountQueue.Next != null;
-                    if (!activated && !queued)
-                        activated = await Ask("activate") == "active";
-                    if (revision != accountQueue.Revision) continue;
-                    var reply = (await Ask(queued ? "queued" : "probe")).Split(':');
-                    if (reply.Length != 2 || reply[0] is not ("hidden" or "visible")) break;
-                    if (revision != accountQueue.Revision) continue;
-                    var decision = accountQueue.Observe(reply[1], reply[0] == "hidden", Environment.TickCount64);
-                    if (decision != "wait")
-                    {
-                        if (queued)
+                        try
                         {
-                            var generation = selectedConnection!;
-                            try
+                            if (!activated) activated = await window.Request("activate") == "active";
+                            var revision = window.Revision;
+                            var reply = (await window.Request("probe")).Split(':');
+                            if (reply.Length != 2 || reply[0] is not ("hidden" or "visible"))
+                                throw new InvalidDataException();
+                            if (revision == window.Revision &&
+                                window.Idle.Observe(reply[1], reply[0] == "hidden", Environment.TickCount64) == "stop")
                             {
-                                await VerifyLauncher(generation);
-                                if (revision != accountQueue.Revision || pageEpoch != selectedEpoch) continue;
-                                AccountEnvironments.Local.Launch(accountQueue.Next!, Environment.ProcessPath!);
-                            }
-                            catch
-                            {
-                                if (revision == accountQueue.Revision) accountQueue.Cancel();
-                                continue;
-                            }
-                            if (decision == "review")
-                            {
-                                RestoreWindow();
-                                var consent = MessageBox.Show(this,
-                                    $"无法自动判断「{accountQueue.Current!.Name}」中的桌面或浏览器是否仍在工作。\n请先确认任务结束、文件已保存。停止当前虚拟机并打开「{accountQueue.Next!.Name}」吗？",
-                                    WindowTitle, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-                                if (revision != accountQueue.Revision || pageEpoch != selectedEpoch) continue;
-                                if (consent != DialogResult.Yes) { accountQueue.Cancel(); continue; }
+                                window.Idle.CommitStop();
+                                if (await window.Request("stop-hidden") == "stopped")
+                                {
+                                    await exited.WaitAsync(TimeSpan.FromSeconds(45), token);
+                                    return;
+                                }
+                                window.Idle.Deferred();
                             }
                         }
-                        if (showAccount || token.IsCancellationRequested || revision != accountQueue.Revision) continue;
-                        accountQueue.CommitStop();
-                        var stopped = await Ask(decision == "review" ? "stop-confirmed" : queued ? "stop" : "stop-hidden");
-                        if (stopped == "stopped")
-                        {
-                            await exited.WaitAsync(TimeSpan.FromSeconds(45), token);
-                            if (accountQueue.Next != null && child.ExitCode == 0)
-                            {
-                                await VerifyLauncher(selectedConnection!);
-                                if (selectedEpoch != pageEpoch) throw new InvalidOperationException();
-                            }
-                            var next = accountQueue.Finish(true, child.ExitCode == 0);
-                            if (next != null) SelectAccount(next, selectedConnection!);
-                            return;
-                        }
-                        accountQueue.Deferred();
-                        if (stopped is not ("busy" or "idle" or "review")) accountQueue.Cancel();
+                        finally { window.IO.Release(); }
                     }
                     await Task.WhenAny(Task.Delay(activated ? 4000 : 2000, token), exited);
                 }
             }
-            catch (Exception) { /* No paths or private data in the launcher. Never replay after failure. */ }
-            finally { live.Cancel(); }
-            accountQueue.Finish(false, false);
+            catch (Exception) when (token.IsCancellationRequested) { }
+            catch (Exception)
+            {
+                if (!child.HasExited || child.ExitCode != 0)
+                    lastAccountFailure = "独立窗口连接中断，请检查对应窗口。其他桌面继续运行。";
+            }
+            finally
+            {
+                window.Connected = false;
+                openAccounts.Detach(selected, window);
+            }
         }
     }
 
@@ -169,19 +180,33 @@ internal sealed partial class MainWindow
             while (!token.IsCancellationRequested)
             {
                 var command = await pipe.Read(token);
-                if (command == "show")
+                if (command == "tile")
                 {
-                    RestoreWindow();
-                    await pipe.Send("shown", token);
+                    var region = await pipe.ReadBounds(token);
+                    var safe = Screen.AllScreens.Any(s => AccountPipe.Half(s.WorkingArea, true) == region ||
+                        AccountPipe.Half(s.WorkingArea, false) == region);
+                    if (safe && region.Width >= 480 && region.Height >= 420)
+                    {
+                        RestoreWindow();
+                        WindowState = FormWindowState.Normal;
+                        MinimumSize = new Size(Math.Min(MinimumSize.Width, region.Width), Math.Min(MinimumSize.Height, region.Height));
+                        Bounds = region;
+                        if (Bounds == region) { await pipe.Send("shown", token); continue; }
+                    }
+                    await pipe.Send("unavailable", token);
                     continue;
                 }
-                if (command is not ("activate" or "queued" or "probe" or "stop" or "stop-confirmed" or "stop-hidden")) return;
-                var op = command switch { "activate" => "activate", "probe" or "queued" => "probe", _ => "stop" };
+                if (command is not ("activate" or "probe" or "stop-hidden" or "project")) return;
+                var op = command == "stop-hidden" ? "stop" : command;
                 bool Hidden() => !Visible || WindowState == FormWindowState.Minimized;
-                // A foreground window with no pending switch cannot auto-stop.
-                // Avoid sending a guest activity probe while the user is working.
-                var response = (command is "probe" or "stop-hidden") && !Hidden() ? "busy" :
-                    await AccountCommand(op, command is "queued" or "stop" or "stop-confirmed", command == "stop-confirmed");
+                if (op == "project") grantedFolder = await pipe.ReadWorkspace(token);
+                string response;
+                try
+                {
+                    response = (command is "probe" or "stop-hidden") && !Hidden() ? "busy" :
+                        await AccountCommand(op, false, op == "project");
+                }
+                finally { grantedFolder = null; }
                 if (op == "probe") response = (Hidden() ? "hidden:" : "visible:") + response;
                 if (op == "stop" && response == "stopped")
                 {
@@ -214,20 +239,29 @@ internal sealed partial class MainWindow
             var unhandled = await core.ExecuteScriptAsync(
                 "window.dispatchEvent(new CustomEvent('haven-account-command',{cancelable:true,detail:" + detail + "}))");
             if (unhandled != "false") return "unknown";
-            return await waiting.Task.WaitAsync(TimeSpan.FromSeconds(op == "stop" ? 300 : 25), lifetime.Token);
+            return await waiting.Task.WaitAsync(TimeSpan.FromSeconds(op is "stop" or "project" ? 300 : 25), lifetime.Token);
         }
         catch (Exception) { return "unknown"; }
         finally { accountReply = null; requestKey = requestOp = null; }
     }
 
-    private bool AccountReply(JsonElement request)
+    private object AccountReply(JsonElement request)
     {
         if (!ManagedAccount || accountReply == null || request.Text("requestId") != requestKey) return false;
         var connection = request.Text("connection_id");
         if (connection.Length != 64 || !connection.All(char.IsAsciiHexDigitLower) ||
             (childConnection != null && connection != childConnection)) return accountReply.TrySetResult("unknown");
         var state = request.Text("state");
+        if (requestOp == "project" && state == "projectGrant")
+        {
+            if (grantedFolder == null || accountReply.Task.IsCompleted || allowQuit || webFailed) return false;
+            var path = grantedFolder;
+            grantedFolder = null;
+            childConnection = connection;
+            return new { workspace = path };
+        }
         bool valid = requestOp switch {
+            "project" => state is "busy" or "unknown" or "setup" || (state == "shared" && grantedFolder == null),
             "activate" => state is "active" or "setup" or "unknown",
             "probe" or "stop" => state is "busy" or "idle" or "stopped" or "review" or "unknown",
             _ => false

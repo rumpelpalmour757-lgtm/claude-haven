@@ -63,8 +63,8 @@ internal sealed partial class MainWindow : Form
         if (action is "accountQueueStatus" or "cancelAccountQueue")
         {
             if (!shortcuts.Matches(connection)) throw new InvalidOperationException("请刷新独立环境列表。");
-            if (action == "cancelAccountQueue") accountQueue.Cancel();
-            return accountQueue.Snapshot();
+            // No serial handoff can be pending in the parallel launcher.
+            return AccountStatus();
         }
         if (action != "openAccountEnvironment") shortcuts.Clear();
         var revision = shortcuts.Revision;
@@ -79,16 +79,36 @@ internal sealed partial class MainWindow : Form
             bool Present(string name) => cookies.Any(c => c.Name == name && c.IsHttpOnly && c.Value.Length == 64);
             if (!Present(session) || !Present(session + "-desktop")) throw new InvalidOperationException();
 
+            // A hot switch can only raise an existing same-profile window,
+            // using a one-shot shortcut from this unlocked document. It cannot
+            // start an environment, grant access or move any account data.
+            if (action == "openAccountEnvironment" && connection != null && Form.ActiveForm == this &&
+                revision == shortcuts.Revision && epoch == pageEpoch && core == web.CoreWebView2)
+            {
+                var hot = shortcuts.Resolve(connection, handle);
+                if (openAccounts.Find(hot) is { Available: true })
+                {
+                    await SelectAccount(shortcuts.Take(connection, handle));
+                    return true;
+                }
+            }
+
             var generation = await AccountEnvironmentShortcuts.RequireLocalUnlock(connection,
                 args => Backend.Json(args, lifetime.Token, TimeSpan.FromSeconds(12), 4 << 20));
             RequireLauncher();
-            if ((action != "accountEnvironments" && shortcuts.Revision != revision) || core != web.CoreWebView2 || epoch != pageEpoch)
+            if ((action is not ("accountEnvironments" or "shareAccountProject" or "tileAccountWindows") && shortcuts.Revision != revision) || core != web.CoreWebView2 || epoch != pageEpoch)
                 throw new InvalidOperationException();
             if (action == "listAccountEnvironments") return shortcuts.List(generation);
             if (action == "openAccountEnvironment")
             {
                 if (Form.ActiveForm != this) throw new InvalidOperationException();
-                SelectAccount(shortcuts.Take(generation, handle), generation);
+                await SelectAccount(shortcuts.Take(generation, handle));
+                return true;
+            }
+            if (action is "shareAccountProject" or "tileAccountWindows")
+            {
+                if (Form.ActiveForm != this) throw new InvalidOperationException();
+                await ManageOpenAccounts(generation, action == "tileAccountWindows");
                 return true;
             }
             if (action != "accountEnvironments") throw new InvalidOperationException();
@@ -97,7 +117,7 @@ internal sealed partial class MainWindow : Form
             {
                 await VerifyLauncher(generation);
                 if (core != web.CoreWebView2 || epoch != pageEpoch) throw new InvalidOperationException();
-                SelectAccount(selected, generation);
+                await SelectAccount(selected);
             }
             return true;
         }
@@ -713,8 +733,10 @@ internal sealed partial class MainWindow : Form
             switch (request.Text("action"))
             {
                 case "accountQueueReply":
-                    result = sender == web.CoreWebView2 && new Uri(e.Source).AbsolutePath == "/" && AccountReply(request);
+                    result = sender == web.CoreWebView2 && new Uri(e.Source).AbsolutePath == "/" ? AccountReply(request) : false;
                     break;
+                case "shareAccountProject":
+                case "tileAccountWindows":
                 case "accountQueueStatus":
                 case "cancelAccountQueue":
                 case "accountEnvironments":
@@ -1012,7 +1034,7 @@ internal sealed partial class MainWindow : Form
           Object.defineProperty(window, 'cageAccountQueueManaged', { value: '__QUEUE_MANAGED__' === 'true' });
           const pending = new Map();
           const fileActions = new Set([
-            'accountEnvironments', 'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',
+            'accountEnvironments', 'shareAccountProject', 'tileAccountWindows', 'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',
             'saveBrowserDownload', 'browserDownloadAction', 'desktopFileAction', 'exportDiagnostics',
             'importTheme', 'exportTheme', 'saveRecoveryKey', 'shareLocalProject', 'chooseFolder',
           ]);

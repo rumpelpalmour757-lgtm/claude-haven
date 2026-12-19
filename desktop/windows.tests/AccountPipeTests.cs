@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Drawing;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -27,6 +28,10 @@ internal static class AccountPipeTests
         Check(await client.Read(token) == "hide", "Missing hide request");
         await client.Send("hidden:idle", token);
         await client.Send(new string('x', 32), token);
+        Check(await client.Read(token) == "project", "Missing project request");
+        await client.SendWorkspace(await client.ReadWorkspace(token), token);
+        Check(await client.Read(token) == "tile", "Missing tile request");
+        await client.SendBounds(await client.ReadBounds(token), token);
         Check(await client.Read(token) == "stop", "Missing stop request");
     }
 
@@ -46,6 +51,38 @@ internal static class AccountPipeTests
         await server.Send("hide", token);
         Check(await server.Read(token) == "hidden:idle", "Bad reply");
         Check(await server.Read(token) == new string('x', 32), "Lost frame boundary");
+
+        var temp = Directory.CreateTempSubdirectory("haven-pipe-");
+        try
+        {
+            var project = temp.CreateSubdirectory(Path.Combine("real", "共享 项目🌿")).FullName;
+            foreach (var invalid in new[] { @"\\server\share", @"relative\project", Path.GetPathRoot(project)! })
+                await Reject<InvalidDataException>(server.SendWorkspace(invalid, token));
+            var link = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"))
+            {
+                WorkingDirectory = temp.FullName, UseShellExecute = false,
+                ArgumentList = { "/d", "/c", "mklink", "/J", "alias", "real" },
+            };
+            using var junction = Process.Start(link) ?? throw new Exception("Could not start junction fixture");
+            await junction.WaitForExitAsync(token);
+            Check(junction.ExitCode == 0, "Failed to create test junction");
+            var alias = Path.Combine(temp.FullName, "alias");
+            await Reject<InvalidDataException>(server.SendWorkspace(alias, token));
+            await Reject<InvalidDataException>(server.SendWorkspace(Path.Combine(alias, Path.GetFileName(project)), token));
+            await server.Send("project", token);
+            await server.SendWorkspace(project, token);
+            Check(await server.ReadWorkspace(token) == project, "Lost Unicode project path");
+        }
+        finally { temp.Delete(recursive: true); }
+
+        var area = new Rectangle(-1921, -80, 1921, 1080);
+        var left = AccountPipe.Half(area, true);
+        var right = AccountPipe.Half(area, false);
+        Check(left == new Rectangle(-1921, -80, 960, 1080) && right == new Rectangle(-961, -80, 961, 1080),
+            "Odd monitor width lost pixels or overlapped");
+        await server.Send("tile", token);
+        await server.SendBounds(right, token);
+        Check(await server.ReadBounds(token) == right, "Lost negative window coordinates");
 
         // Even another process running the same executable under the same user
         // cannot speak for the child whose handle the launcher retained.

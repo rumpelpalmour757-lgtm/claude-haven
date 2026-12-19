@@ -18,7 +18,9 @@ const account=(route,body)=>{
   }
   return route.fulfill({json:{session,source_id:"12345678-1234-4321-aaaa-123456789abd",switch_policy:session.switch_policy,supported:true,candidates:[{id:"b",label:"账号 B"}]}});
 };
-const fixture=await createWorkbench();
+const fixture=await createWorkbench({
+  beforeNavigate: (_, state) => { state.status.standard_desktops = true; },
+});
 const {browser,page,state,errors}=fixture;
 try{
   await page.route("**/api/claude-accounts*",async route=>{
@@ -28,7 +30,7 @@ try{
       if(body.order)profiles=body.order.map(id=>profiles.find(a=>a.id===id));
     }
     if(body?.action==="update")Object.assign(profiles.find(a=>a.id===body.id),body);
-    return route.fulfill({json:{accounts:profiles,scheduling,detection_status:"offline"}});
+    return route.fulfill({json:{accounts:profiles,scheduling,detection_status:"offline",single_desktop:false,terminal_handoff:true}});
   });
 
   await page.getByRole("button",{name:"Claude 账号管理",exact:true}).click();

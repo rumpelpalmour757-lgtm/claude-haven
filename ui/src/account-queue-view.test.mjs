@@ -78,3 +78,12 @@ test("a bridge error clears stale data and retries only the read", async () => {
   assert.deepEqual(published, [waiting, null, active]);
   monitor.pause();
 });
+
+test("parallel view uses opaque current handles and cannot inherit a legacy pending selection", () => {
+  const row = {id: "A", phase: "active"};
+  const view = accountQueueView({...waiting, windows: [
+    {...row, folder: "/private"}, {id: "A", phase: "starting"}, {id:"B",phase:"stopping"},
+    null, {id: "C",phase:"review"}, {id: 3,phase:"active"},
+  ]});
+  assert.deepEqual(view, {phase:"waiting", message:"", windows:[row, {id:"B", phase:"stopping"}]});
+});

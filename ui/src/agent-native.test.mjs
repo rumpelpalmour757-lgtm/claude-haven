@@ -238,7 +238,7 @@ test("agents cannot inspect, open or manage local account environments", async (
   const calls = [];
   for (const mode of ["local", "remote"]) {
     for (const action of ["listAccountEnvironments", "openAccountEnvironment", "accountEnvironments",
-      "accountQueueReply", "accountQueueStatus", "cancelAccountQueue"]) {
+      "accountQueueReply", "accountQueueStatus", "cancelAccountQueue", "shareAccountProject", "tileAccountWindows"]) {
       await assert.rejects(executeAgentNative({
         connection_id: context.connection_id,
         request: { action, id: "test-only-handle" },

@@ -86,6 +86,7 @@ import {
   tabName,
   sameState,
   mergeTabs,
+  replacementTerminalID,
   mergeBrowserTabs,
   shouldShowBrowserError,
 } from "./workspace-state.mjs";
@@ -786,6 +787,7 @@ function App({ queue }) {
     }
   };
   useAccountQueueView(queue, {
+    refreshProject: async path => { await refreshStatus.current?.(true); setSelectedProject(path); },
     status, settings, setupProxy, desktopOpen, isolated: claudeProfiles.isolated, catalog: accountDesktops.catalog,
     starting: Boolean(startRequest || starting.current),
     fault: Boolean(fatal || connectionError || browserError || claudeProfiles.error || claudeProfiles.legacyConflict),
@@ -1243,6 +1245,8 @@ function App({ queue }) {
           // has no saved selection or its saved tab no longer exists.
           const restoredTab = receivedScope && receivedScope !== terminalTabsScopeRef.current
             ? savedLayoutTab(receivedScope, all) : "";
+          const resumedTab = next.standard_desktops && !next.single_desktop && receivedScope &&
+            receivedScope === terminalTabsScopeRef.current && replacementTerminalID(activeRef.current, layoutTabsRef.current, all);
           terminalTabsScopeRef.current = receivedScope;
           setTabs((previous) => mergeTabs(previous, all));
           setTerminalTabsScope(receivedScope);
@@ -1253,6 +1257,8 @@ function App({ queue }) {
           }
           if (restoredTab) {
             setLayout({ active: restoredTab });
+          } else if (resumedTab) {
+            setActive(resumedTab);
           } else if (
             !activeRef.current ||
             !all.some((item) => item.id === activeRef.current) ||
@@ -1975,6 +1981,7 @@ function App({ queue }) {
     const accountControl = claudeProfiles.allowHandoff && tab?.cli_session_id ? (
       <SessionAccount
         id={tab.cli_session_id}
+        terminalId={tab.sessionId}
         request={terminalAccountRequest}
         inline
         paused={tab.paused}

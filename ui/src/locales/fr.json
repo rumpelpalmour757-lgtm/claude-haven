@@ -3859,5 +3859,22 @@
   "什么时候停机？怎么接着做项目？": "Quand la machine virtuelle s’arrête-t-elle ? Comment reprendre mon projet ?",
   "没有排队时，后台虚拟机连续空闲 2 分钟才会停止。有账号排队时，连续空闲 30 秒后停止，再启动下一个。无法判断时，请回到原窗口确认。": "Si aucun compte n’est en attente, la machine virtuelle en arrière-plan s’arrête après 2 minutes d’inactivité continue. Si un compte est en attente, elle s’arrête après 30 secondes d’inactivité, puis la suivante démarre. Si l’inactivité ne peut pas être établie, revenez à la fenêtre d’origine pour confirmer.",
   "在两个环境里分别授权同一个本机项目目录。切换前先保存文件，登录信息和聊天记录不会跟着切换。": "Dans chaque environnement, autorisez l’accès au même dossier de projet local. Enregistrez vos fichiers avant de changer de compte. Les données de connexion et l’historique des discussions ne sont pas transférés.",
-  "此环境只绑定一个账号。切换前请保存文件，回到主窗口选择下一个账号。": "Cet environnement est lié à un seul compte. Avant de changer de compte, enregistrez vos fichiers et revenez à la fenêtre principale pour choisir le compte suivant."
+  "此环境只绑定一个账号。切换前请保存文件，回到主窗口选择下一个账号。": "Cet environnement est lié à un seul compte. Avant de changer de compte, enregistrez vos fichiers et revenez à la fenêtre principale pour choisir le compte suivant.",
+  "在侧栏打开多个独立桌面，切换窗口时其他桌面可以继续运行。": "Ouvrez plusieurs bureaux indépendants depuis la barre latérale. Lorsque vous changez de fenêtre, les autres bureaux peuvent continuer à fonctionner.",
+  "终端多账号": "Plusieurs comptes dans le terminal",
+  "在主窗口启用标准模式，添加 Claude Code 账号并设置接续分组。只有同组账号可以接续终端历史。": "Activez le mode standard dans la fenêtre principale, ajoutez vos comptes Claude Code et configurez les groupes de reprise. Seuls les comptes d’un même groupe peuvent reprendre une session à partir de l’historique du terminal.",
+  "仅手动查询额度": "Vérifier le quota uniquement à la demande",
+  "点击“检查状态”更新额度。没有有效读数时，自动接续会等待。": "Cliquez sur « Vérifier l'état » pour actualiser le quota. La reprise automatique attendra de disposer de données valides.",
+  "共享本机项目": "Partager un projet local",
+  "并排显示": "Afficher côte à côte",
+  "已打开的独立桌面": "Bureaux indépendants ouverts",
+  "目标桌面未就绪或已切换，请重新打开。": "Le bureau de destination n’est pas prêt ou a changé. Rouvrez-le.",
+  "请使用不超过 32 MB 的 Claude conversations.json，或直接粘贴对话。": "Choisissez le fichier conversations.json de Claude (32 Mo maximum) ou collez directement la conversation.",
+  "粘贴或编辑对话，删掉不想分享的内容": "Collez ou modifiez la conversation et supprimez ce que vous ne souhaitez pas partager",
+  "接续聊天": "Reprendre la conversation",
+  "粘贴草稿": "Coller le brouillon",
+  "先点目标 Desktop 的新聊天输入框，再选择解压后的 conversations.json 或粘贴对话。只粘贴草稿，不迁移云端历史。": "Cliquez d’abord dans le champ de saisie d’une nouvelle conversation sur le Desktop de destination. Sélectionnez ensuite le fichier conversations.json extrait de l’archive ou collez la conversation. Seul le brouillon sera collé. L’historique dans le cloud ne sera pas transféré.",
+  "选择对话": "Choisir une conversation",
+  "只保留了对话末尾，请检查上下文是否完整。": "Seule la fin de la conversation a été conservée. Vérifiez que le contexte est complet.",
+  "我已核对内容和目标输入框": "J’ai vérifié le contenu et le champ de destination"
 }

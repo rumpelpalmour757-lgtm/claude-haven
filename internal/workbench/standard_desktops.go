@@ -135,14 +135,18 @@ func (s *Server) activateStandard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) checkStandardAccounts(m *standardManifest, l *claudeAccountList, save bool) error {
-	if l.OwnerPinned || l.Scheduling.SwitchPolicy == "allow" || len(l.DesktopRedirects) != 0 || l.RestoredDefault != nil {
+	if l.OwnerPinned || !l.Scheduling.defaults().valid() || len(l.DesktopRedirects) != 0 || l.RestoredDefault != nil {
 		return errStandardConflict
 	}
 	if !l.Standard && !save && (len(l.Accounts) != 0 || len(m.Accounts) != 0 || len(m.Desktops) != 0 || l.PendingLogin != "" || l.PendingDesktop != "") {
 		return errEnvironmentDamaged
 	}
+	// Upgrading an empty workspace never grants consent for history transfer.
+	if !l.Standard || l.Scheduling.SwitchPolicy == "" {
+		l.Scheduling.SwitchPolicy = "wait"
+	}
 	l.Standard = true
-	l.Scheduling.SwitchPolicy = "wait"
+	l.Scheduling = l.Scheduling.defaults()
 	if err := l.validateDesktopBindings(); err != nil {
 		return err
 	}
@@ -172,7 +176,7 @@ func (s *Server) checkStandardAccounts(m *standardManifest, l *claudeAccountList
 		return nil
 	}
 	for _, a := range l.Accounts {
-		if !validClaudeID(a.ID) || a.HandoffGroup != "" {
+		if !validClaudeID(a.ID) || !validHandoffGroup(a.HandoffGroup) {
 			return errStandardConflict
 		}
 		subject := a.subject()

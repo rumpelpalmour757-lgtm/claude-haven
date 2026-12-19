@@ -316,7 +316,7 @@ func (s *Server) createTerminal(input terminalRequest) (*terminalSession, error)
 	if input.AutoHandoff != nil && input.Kind != "claude" {
 		return nil, errors.New("只有 Claude Code 会话可选择自动接续")
 	}
-	if input.AutoHandoff != nil && *input.AutoHandoff {
+	if input.AutoHandoff != nil && *input.AutoHandoff && !s.standardDesktops() {
 		return nil, errEnvironmentShared
 	}
 	if input.Kind == "claude" && input.sharedID == "" {

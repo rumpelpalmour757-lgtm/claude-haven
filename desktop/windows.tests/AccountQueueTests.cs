@@ -16,6 +16,29 @@ internal static class AccountQueueTests
         }
         var a = new AccountEnvironment("1234567890ab", "work");
         var b = new AccountEnvironment("abcdef012345", "personal");
+        var sessions = new AccountWindows<AccountQueue>();
+        var left = new AccountQueue();
+        var right = new AccountQueue();
+        left.Begin(a);
+        right.Begin(b);
+        sessions.Attach(a, left);
+        sessions.Attach(b, right);
+        Reject(() => sessions.Attach(a, new AccountQueue()));
+        for (int t = 0; t <= 120000; t += 4000)
+        {
+            Check(sessions.Find(a) == left && sessions.Find(b) == right);
+            Check(left.Observe("busy", true, t) == "wait");
+            Check(right.Observe("idle", true, t) == (t == 120000 ? "stop" : "wait"));
+        }
+        right.CommitStop();
+        Check(right.Finish(true, true) == null);
+        Check(sessions.Detach(b, right) && sessions.Find(a) == left && sessions.Find(b) == null);
+        var reopened = new AccountQueue();
+        sessions.Attach(b, reopened);
+        Check(!sessions.Detach(b, right) && sessions.Find(b) == reopened);
+        try { sessions.Find(b with { Name = "work" }); throw new Exception("renamed environment accepted"); }
+        catch (InvalidDataException) { }
+        Console.WriteLine("PASS parallel account windows: A/B/A, independent clocks, reopen, stale exit, same-account denial");
         var q = new AccountQueue();
         q.Begin(a);
         Reject(() => q.Begin(b));

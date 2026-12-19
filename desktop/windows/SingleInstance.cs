@@ -52,13 +52,18 @@ internal static class SingleInstance
     // What a launch that found another instance asks of it.
     internal static byte Request(bool instanceOnThisDesktop) => instanceOnThisDesktop ? Wake : HandOver;
 
-    internal static void Signal(string key, byte request)
+    internal static void Signal(string key, byte request, int? expectedProcess = null)
     {
         using var client = new NamedPipeClientStream(".", "NativeCage-" + key, PipeDirection.Out, PipeOptions.CurrentUserOnly);
         client.Connect(3000);
         // Only the process the user just started may bring another to the front.
-        if (request == Wake && CliUpdatePipe.GetNamedPipeServerProcessId(client.SafePipeHandle, out int server))
-            AllowSetForegroundWindow(server);
+        if (request == Wake)
+        {
+            bool identified = CliUpdatePipe.GetNamedPipeServerProcessId(client.SafePipeHandle, out int server);
+            if (expectedProcess.HasValue && (!identified || server != expectedProcess.Value))
+                throw new IOException("独立窗口已变化。");
+            if (identified) AllowSetForegroundWindow(server);
+        }
         client.WriteByte(request);
     }
 

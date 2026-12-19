@@ -202,15 +202,20 @@ func (s *Server) allowEnvironmentDesktop(id string) error {
 // A saved terminal may have been created before this profile was pinned.
 // Check it before returning a live PTY, mounting a project or importing history.
 func (s *Server) checkEnvironmentResume(record *mobileRecord) error {
-	if record.ResumeTranscript != "" || record.Switch != nil && record.Switch.Phase != "completed" {
-		return errEnvironmentShared
-	}
 	m := &s.claudeAccounts
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	list, err := s.loadClaudeAccounts()
 	if err != nil {
 		return err
+	}
+	if record.ResumeTranscript != "" || record.Switch != nil && record.Switch.Phase != "completed" {
+		if !list.Standard {
+			return errEnvironmentShared
+		}
+		if !list.validHandoffResume(record) {
+			return errEnvironmentIdentity
+		}
 	}
 	sel := record.Account
 	if sel.ID == "" {

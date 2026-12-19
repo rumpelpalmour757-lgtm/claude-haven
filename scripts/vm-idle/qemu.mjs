@@ -61,7 +61,7 @@ export function parseBeat(line) {
   return {boot:match[1], pid:+match[2], seq:+match[3], mode:match[4]};
 }
 
-async function run(image, binary) {
+async function run(image, binary, observeBusy) {
   const kernel = join(image, "vmlinuz");
   const initrd = join(image, "initramfs.cpio.gz");
   for (const path of [kernel, initrd]) {
@@ -93,6 +93,7 @@ async function run(image, binary) {
         if (beat.mode === "busy") {
           writes.update(beat.boot + " " + beat.pid + " " + beat.seq + "\n");
           ++written;
+          observeBusy?.(beat.boot, performance.now());
         }
         if (listener) listener(beat);
         else fail(new Error("Unexpected early guest heartbeat"));
@@ -143,13 +144,32 @@ async function run(image, binary) {
   }
 }
 
+// Each worker has an independent QMP pipe, loopback serial port and guest
+// filesystem. Require simultaneous initial writes, not just two clean exits.
+export async function exercisePair(boot) {
+  const samples = [{}, {}];
+  const outcomes = await Promise.allSettled(samples.map(sample => boot((id, now) => {
+    sample.id ??= id;
+    sample.first ??= now;
+    if (now - sample.first <= 120000) sample.last = now;
+  })));
+  for (const outcome of outcomes) if (outcome.status === "rejected") throw outcome.reason;
+  const [a, b] = samples;
+  assert.ok(a.id && b.id && a.id !== b.id, "Missing independent guest boot identifiers");
+  const simultaneousBusyMs = Math.floor(Math.min(a.last,b.last) - Math.max(a.first,b.first));
+  assert.ok(simultaneousBusyMs >= 30000, "No sustained simultaneous guest activity");
+  return {...outcomes[0].value, peer:outcomes[1].value, simultaneousBusyMs};
+}
+
 async function main([directory, executable, report, ...extra]) {
   if (!directory || extra.length || (process.platform === "win32" && !executable)) {
     throw new Error("Usage: node qemu.mjs IMAGE_DIRECTORY [EXACT_QEMU_EXECUTABLE] [REPORT_JSON_PATH] (explicit executable required on Windows)");
   }
   const binary = executable ? resolve(executable) : "qemu-system-x86_64";
   if (executable) assert.ok((await stat(binary)).isFile(), "Expected an executable file");
-  const result = await run(resolve(directory), binary);
+  const image = resolve(directory);
+  const result = process.platform === "win32" && report ?
+    await exercisePair(observe => run(image, binary, observe)) : await run(image, binary);
   if (report) {
     const summary = {host:process.platform, arch:process.arch, accelerator:"tcg", guest:"linux-x86_64", ...result};
     await writeFile(report, JSON.stringify(summary, null, 2) + "\n", {flag:"wx"});

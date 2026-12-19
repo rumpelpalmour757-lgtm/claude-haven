@@ -4,6 +4,8 @@ import {
   autoSelectionUnavailable,
   defaultTerminalAccount,
   reconcileTerminalAccount,
+  terminalHandoffChoice,
+  terminalHandoffEnabled,
 } from "./terminal-menu-state.mjs";
 
 test("defaultTerminalAccount switches away from auto when refreshed accounts have no assignable candidates", () => {
@@ -82,4 +84,35 @@ test("reconcileTerminalAccount preserves user manual account choice across refre
     }),
     "login",
   );
+});
+
+test("only a verified standard workspace offers cross-account terminal history", () => {
+  const registry = { accounts: [], single_desktop: false, terminal_handoff: true };
+  const primary = { standard: true, singleDesktop: false, registry };
+  assert.equal(terminalHandoffEnabled(primary), true);
+  for (const flags of [
+    { standard: false }, { isolated: true }, { singleDesktop: true }, { registry: null },
+  ]) assert.equal(terminalHandoffEnabled({ ...primary, ...flags }), false);
+  for (const flags of [
+    { isolated: true }, { legacy_conflict: true }, { terminal_handoff: undefined },
+    { single_desktop: true }, { single_desktop: undefined }, { accounts: null },
+  ]) assert.equal(terminalHandoffEnabled({ ...primary, registry: { ...registry, ...flags } }), false);
+});
+
+test("ask stays ask, manual accounts wait by default, and an isolated VM cannot opt in", () => {
+  const choice = { allowed: true, account: "auto", policy: "ask", checked: false, manual: false };
+  assert.equal(terminalHandoffChoice(choice), undefined);
+  assert.equal(terminalHandoffChoice({ ...choice, manual: true }), false);
+  assert.equal(terminalHandoffChoice({ ...choice, account: "a", policy: "allow" }), false);
+  assert.equal(terminalHandoffChoice({ ...choice, account: "a", manual: true, checked: true }), true);
+  assert.equal(terminalHandoffChoice({ ...choice, policy: "allow", checked: true }), true);
+  assert.equal(terminalHandoffChoice({ ...choice, allowed: false, checked: true }), false);
+});
+
+test("a lost standard account selection does not silently start another account", () => {
+  const accounts = [{ id: "a", status: "ready", enabled: true }];
+  const refresh = account => reconcileTerminalAccount({ account, accounts, manual: true, requireReselection: true });
+  assert.equal(refresh("a"), "a");
+  assert.equal(refresh("b"), "login");
+  assert.equal(refresh("auto"), "auto");
 });

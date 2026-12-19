@@ -5,6 +5,17 @@ const phases = new Set(["idle", "starting", "active", "waiting", "review", "stop
 export function accountQueueView(value) {
   if (!phases.has(value?.phase)) return null;
   const text = (field) => typeof value[field] === "string" ? value[field] : "";
+  if (Array.isArray(value.windows)) {
+    const seen = new Set();
+    const windows = [];
+    for (const item of value.windows) {
+      if (!item || !["starting", "active", "stopping"].includes(item.phase) ||
+          typeof item.id !== "string" || !item.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      windows.push({id: item.id, phase: item.phase});
+    }
+    return {phase: value.phase, message: text("message"), windows};
+  }
   const pending = text("pending");
   return {
     phase: value.phase,

@@ -52,7 +52,7 @@ internal sealed class AccountEnvironmentDialog : Form
         try {
             entries.Items.Clear();
             entries.Items.AddRange(catalog.List(out var skipped).ToArray());
-            note.Text = "每个环境只绑定一个 Claude 账号，初次打开需要单独设置。旧环境不会迁入。切换会等待当前环境停止。请先保存工作。"
+            note.Text = "每个环境只绑定一个 Claude 账号，初次打开需要单独设置。旧环境不会迁入。可同时打开多个窗口。每个窗口单独占用内存和磁盘。"
                 + (skipped == 0 ? "" : $"\n有 {skipped} 个环境记录异常，已保留原目录。");
             if (entries.Items.Count == 0) name.Focus();
         }

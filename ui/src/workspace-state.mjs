@@ -207,6 +207,17 @@ export function sameState(a, b) {
   return true;
 }
 
+// A handoff replaces the PTY while preserving the CLI session. If the catalog
+// refresh wins the race with the account panel, keep that session in focus.
+export function replacementTerminalID(active, previous, incoming) {
+  if (!active || incoming.some(tab => tab.id === active)) return "";
+  const source = previous.find(tab => tab.id === active);
+  if (source?.kind !== "terminal" || !source.cli_session_id || !source.workspace) return "";
+  const targets = incoming.filter(tab => tab.kind === "terminal" && !tab.closed &&
+    tab.workspace === source.workspace && tab.cli_session_id === source.cli_session_id);
+  return targets.length === 1 ? targets[0].id : "";
+}
+
 // Preserve the previous order and object identity for unchanged rows.
 // A repeated incoming ID takes the last snapshot at the first position.
 export function mergeTabs(previous, incoming, keepTerminals = false) {

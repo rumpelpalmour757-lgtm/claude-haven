@@ -2,4 +2,4 @@
 
 package host
 
-func ClaimLocalVM() error { return nil }
+func ClaimLocalVM(string) error { return nil }

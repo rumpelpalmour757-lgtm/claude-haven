@@ -767,9 +767,6 @@ func (s *Server) terminalConversationAction(ctx context.Context, id string, inpu
 }
 
 func (s *Server) prepareTerminalConversation(workspace string, selection claudeSelection, existing string, autoHandoff *bool, terminalID string) (string, *mobileRecord, error) {
-	if autoHandoff != nil && *autoHandoff {
-		return "", nil, errEnvironmentShared
-	}
 	directories, err := s.projectAdditionalDirectories(workspace)
 	if err != nil {
 		return "", nil, err
@@ -782,6 +779,9 @@ func (s *Server) prepareTerminalConversation(workspace string, selection claudeS
 	s.claudeAccounts.mu.Unlock()
 	if loadErr != nil {
 		return "", nil, loadErr
+	}
+	if autoHandoff != nil && *autoHandoff && !list.Standard {
+		return "", nil, errEnvironmentShared
 	}
 	if err := s.installCLIChannel(s.lifetimeContext()); err != nil {
 		return "", nil, err
@@ -808,12 +808,20 @@ func (s *Server) prepareTerminalConversation(workspace string, selection claudeS
 		return "", nil, err
 	}
 	record.Terminal, record.Account, record.Launcher = true, selection, launcher
-	newPolicy := record.SwitchPolicy == ""
-	record.SwitchPolicy = "wait"
-	if newPolicy {
+	if record.SwitchPolicy == "" {
+		record.SwitchPolicy = list.Scheduling.SwitchPolicy
+		if existing == "" && autoHandoff != nil {
+			record.SwitchPolicy = "wait"
+			if *autoHandoff {
+				record.SwitchPolicy = "allow"
+			}
+		}
 		if a := list.find(selection.ID); a != nil {
 			record.AccountLabel = a.Label
 		}
+	}
+	if !list.Standard {
+		record.SwitchPolicy = "wait"
 	}
 	record.TerminalID, record.TerminalRunning = "", true
 	record.Paused = false

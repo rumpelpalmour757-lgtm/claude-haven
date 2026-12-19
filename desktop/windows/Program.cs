@@ -99,23 +99,9 @@ internal static class Program
         // Held, never locked: its existence tells a later launch that this
         // instance's window is on the same desktop.
         using var onThisDesktop = new Mutex(false, desktopMarker);
-        // The ordinary launcher stays open. Do not kill another environment
-        // (or replay its pending GUI commands) in order to switch accounts.
-        using var exclusive = workspace == null ? null : new Mutex(false, @"Local\NativeCage-AccountWindow-" + WindowsIdentity.GetCurrent().User?.Value);
-        if (exclusive != null)
-        {
-            try
-            {
-                if (!exclusive.WaitOne(0))
-                {
-                    MessageBox.Show("请在另一个独立窗口中保存工作并停止环境后退出，再打开此环境。", InterfaceLanguage.DisplayName);
-                    return 1;
-                }
-            }
-            catch (AbandonedMutexException) { /* Previous GUI exited unexpectedly. */ }
-        }
-        try { return RunWindow(workspace, key); }
-        finally { exclusive?.ReleaseMutex(); }
+        // The per-profile mutex above is also the duplicate-launch guard.
+        // Distinct account desktops may coexist with the main CLI workspace.
+        return RunWindow(workspace, key);
     }
 
     private static int RunWindow(AccountEnvironment? workspace, string key)
@@ -138,9 +124,9 @@ internal static class Program
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return 1; }
     }
 
-    private static string InstanceKey()
+    internal static string InstanceKey(string? directory = null)
     {
         var sid = WindowsIdentity.GetCurrent().User?.Value ?? Environment.UserName;
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sid + "\0" + Path.GetFullPath(Backend.Root).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant())))[..24];
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sid + "\0" + Path.GetFullPath(directory ?? Backend.Root).TrimEnd(Path.DirectorySeparatorChar).ToUpperInvariant())))[..24];
     }
 }

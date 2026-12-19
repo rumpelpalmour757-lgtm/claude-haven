@@ -1,0 +1,45 @@
+.desktop-chat-toolbar, .desktop-chat-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.desktop-chat-toolbar {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  padding: 3px 12px;
+  color: var(--muted);
+  font-size: .86rem;
+}
+.desktop-chat-toolbar bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.desktop-chat-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  flex: none;
+}
+.desktop-chat-handoff {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.desktop-chat-handoff > * { flex: none; }
+.desktop-chat-handoff strong { overflow-wrap: anywhere; }
+.desktop-chat-source select, .desktop-chat-handoff textarea {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.desktop-chat-source select { min-width: 0; flex: 1; }
+.desktop-chat-handoff textarea { width: 100%; min-height: 9em; resize: vertical; line-height: 1.5; }
+.desktop-chat-handoff .check-line { font-size: .93rem; }
+.desktop-chat-handoff .check-line small { margin-inline-start: auto; color: var(--muted); }
+.desktop-chat-handoff > p.account-error { color: var(--danger); }

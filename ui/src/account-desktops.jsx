@@ -14,6 +14,7 @@ import {
 import RFB from "../.generated/novnc/core/rfb.js";
 import { prepareAccountDesktop, sameDesktopTarget } from "./standard-desktops.mjs";
 import { DesktopPreferences } from "./desktop-preferences";
+import { DesktopChatHandoff } from "./desktop-chat-handoff.jsx";
 import { AccountEnvironmentRows } from "./account-environments";
 import { InlineSelect } from "./inline-select";
 import { api, native, nativeAvailable } from "./api";
@@ -680,6 +681,7 @@ export function DesktopPane({
   const box = useRef(null);
   const rfb = useRef(null);
   const input = useRef(null);
+  const inputStatus = useRef(null);
   const clipboardRef = useRef(null);
   const clipboardReady = useRef(false);
   const screenVisible = visible && windowVisible;
@@ -754,6 +756,7 @@ export function DesktopPane({
       focus: () => rfb.current?.focus(),
       edit: (action) => (input.current?.focused() ? input.current.edit(action) : false),
       pasteText: (text) => input.current?.paste(text),
+      inputStatus: () => input.current && inputStatus.current?.(),
     });
     return () => onControl(account.id, null);
   }, [account.id, onControl]);
@@ -829,6 +832,7 @@ export function DesktopPane({
             if (value.mode !== "cancel" && !valid()) throw new Error("输入实例已切换，请重新点击输入框");
             return result;
           };
+          inputStatus.current = native_input ? () => request({ mode: "status" }) : null;
           input.current = installRemoteInput(
             {
               events: client,
@@ -1040,7 +1044,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
         return target?.edit(action) || false;
       },
       pasteText: (text, source) => {
-        if (status?.standard_desktops && (model.pending || !visible || !ready ||
+        if ((source || status?.standard_desktops) && (model.pending || !visible || !ready ||
             !sameDesktopTarget(source, panes.find(item => item.id === activePaneID)))) return false;
         const target = activePaneID === "default" ? defaultControl?.current : controls.current.get(activePaneID);
         if (!target) return false;
@@ -1055,6 +1059,14 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
   const directoryRequest = paneUploads.find((item) => item.directory && item.id !== closedChooser);
   return (
     <div className="account-desktop-shell">
+      {visible && windowVisible && ready && !model.pending && !model.blocked && !status?.job?.running && (
+        <DesktopChatHandoff desktop={panes.find(item => item.id === activePaneID)}
+          revision={status?.desktop_catalog_revision}
+          inputStatus={() => activePaneID === "default"
+            ? api("/input", { target: "desktop", id: "desktop", mode: "status" })
+            : controls.current.get(activePaneID)?.inputStatus()}
+          paste={(text, target) => ref?.current?.pasteText(text, target) === true} />
+      )}
       {desktopUpdating && !hasDefaultPane && (
         <div className="desktop-progress" role="status">
           <RefreshCw size={16} className="spin" />

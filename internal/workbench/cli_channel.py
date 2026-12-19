@@ -332,19 +332,35 @@ def session_transcript(config, session_id):
     return None
 
 
+def read_history_line(stream, limit=-1, *, display):
+    # A writer can pause mid-character at EOF. Skipping a broken line in
+    # the middle could attach a later reply to the wrong user message.
+    try:
+        return stream.readline(limit)
+    except UnicodeDecodeError as error:
+        if display and error.reason == "unexpected end of data" and error.end == len(error.object):
+            return ""
+        raise
+
+
+def history_row(line):
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) and not row.get("isSidechain") else None
+
+
 def transcript(path):
     turns, seen, workspace, custom_title, auto_title = [], set(), "", "", ""
     if not path or not path.is_file() or path.is_symlink():
         return turns, workspace, "", seen
     with path.open(encoding="utf-8") as stream:
-        for line in stream:
+        while line := read_history_line(stream, display=True):
             if len(line) > 4 * 1024 * 1024:
                 continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict) or row.get("isSidechain"):
+            row = history_row(line)
+            if not row:
                 continue
             workspace = row.get("cwd") or workspace
             if row.get("type") == "custom-title":
@@ -505,18 +521,15 @@ def view_token(config, session_id):
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest(), status != "exited"
 
 
-def history_summary(path):
+def history_summary(path, *, display=False):
     workspace, title = "", ""
     with path.open(encoding="utf-8") as stream:
         for _ in range(256):
-            line = stream.readline(4 << 20)
+            line = read_history_line(stream, 4 << 20, display=display)
             if not line:
                 break
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict) or row.get("isSidechain"):
+            row = history_row(line)
+            if not row:
                 continue
             workspace = row.get("cwd") or workspace
             if not title:
@@ -526,14 +539,17 @@ def history_summary(path):
     # Names and directory changes are appended to the transcript. Read a
     # bounded tail for the list, and load full message history only on opening.
     with path.open("rb") as stream:
-        stream.seek(max(0, path.stat().st_size - (64 << 10)))
-        lines = stream.read().splitlines()
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(row, dict) or row.get("isSidechain"):
+        offset = max(0, path.stat().st_size - (64 << 10))
+        stream.seek(offset)
+        tail = stream.read()
+    if not display:
+        # Purge needs a readable workspace even when the title ended the
+        # first pass early. The sample can start inside a UTF-8 character.
+        sample = re.sub(rb"^[\x80-\xbf]{1,3}", b"", tail) if offset else tail
+        sample.decode("utf-8")
+    for line in tail.splitlines():
+        row = history_row(line)
+        if not row:
             continue
         workspace = row.get("cwd") or workspace
         if row.get("type") == "custom-title":
@@ -627,7 +643,7 @@ def discover(request):
             if isinstance(entry, list) and len(entry) == 4 and entry[0] == sig and entry[3] == SUMMARY_CACHE_VERSION:
                 workspace, title = entry[1], entry[2]
             else:
-                workspace, title = history_summary(source)
+                workspace, title = history_summary(source, display=True)
                 summaries[key] = [sig, workspace, title, SUMMARY_CACHE_VERSION]
                 changed = True
             if not any(workspace_within(workspace, root) for root in allowed):
@@ -685,8 +701,17 @@ def hook(connection):
                 return {"decision": "block", "reason": "正在切换账号，请在目标会话中继续。"}
             if event == "PreToolUse":
                 return {"hookSpecificOutput": {"hookEventName": event, "permissionDecision": "deny", "permissionDecisionReason": "正在切换账号。"}}
+        session_id = identifier(payload["session_id"])
+        if event == "SessionEnd" and payload.get("reason") == "clear" and state.get("cli_id") not in (None, session_id):
+            return {}
+        if event == "SessionStart" and payload.get("source") == "clear" and state.get("cli_id") != session_id:
+            # The same terminal now serves an empty session. An older handoff
+            # must not replay its frozen history or trigger a quota switch here.
+            for key in ("resume_task", "resume_transcript", "account_resume", "account_failure", "stopped",
+                        "busy", "pending_send", "display", "approvals"):
+                state.pop(key, None)
         state["updated_at"] = time.time()
-        state["cli_id"] = identifier(payload["session_id"])
+        state["cli_id"] = session_id
         state["workspace"] = payload.get("cwd", state.get("workspace", ""))
         state["config"] = str(config_directory("default"))
         if event == "SessionStart":
@@ -1166,6 +1191,20 @@ def launch(request):
     elif request.get("config"):
         os.environ["CLAUDE_CONFIG_DIR"] = request["config"]
     session_id = identifier(request.get("resume") or request.get("session_id") or connection)
+    if request.get("resume_transcript"):
+        # Recover only the frozen history prepared for this exact execution.
+        # Verify before publishing channel state or copying rewind checkpoints.
+        switch_id = identifier(request["switch_id"])
+        expected = ROOT.parent / "cli-account-switches" / switch_id / "history.jsonl"
+        account_receipt = expected.parent / "receipt.json"
+        if (connection != switch_id or Path(request["resume_transcript"]) != expected or
+                expected.parent.is_symlink() or expected.is_symlink() or not expected.is_file() or account_receipt.is_symlink()):
+            raise ValueError("账号交接历史无效")
+        account_transfer = read_json(account_receipt, {})
+        binding = account_transfer.get("binding", {})
+        if binding.get("target_cli_id") != session_id:
+            raise ValueError("交接记录与目标会话不符")
+        source_id = identifier(binding["cli_id"])
     _, previous = connection_for(session_id, config_directory("default"))
     if request.get("resume"):
         if active_session(request["resume"]):
@@ -1210,7 +1249,7 @@ def launch(request):
             state["resume_transcript"] = request["resume_transcript"]
             state["resume_task"] = bool(request.get("continue_after_switch"))
             state["account_resume"] = True
-            transfer = read_json(ROOT.parent / "cli-account-switches" / identifier(request["switch_id"]) / "receipt.json", {})
+            transfer = account_transfer
             state["requests"] = {**transfer.get("requests", {}), **state["requests"]}
         state["handoff_permission_mode"] = transfer.get("permission_mode") or previous.get("handoff_permission_mode", "")
         receipt.unlink(missing_ok=True)
@@ -1230,11 +1269,8 @@ def launch(request):
             raise ValueError("项目文件夹未连接，请重新打开项目")
         args += ["--add-dir", directory]
     if request.get("resume_transcript"):
-        expected = ROOT.parent / "cli-account-switches" / identifier(request["switch_id"]) / "history.jsonl"
-        if Path(request["resume_transcript"]) != expected or not expected.is_file():
-            raise ValueError("账号交接历史无效")
-        for frozen in (expected.parent / "file-history").glob("*"):
-            copy_history(frozen, Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "file-history" / frozen.name)
+        frozen = expected.parent / "file-history" / source_id
+        copy_history(frozen, Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "file-history" / source_id)
         args += ["--resume", _runtime["path"](expected), "--fork-session", "--session-id", session_id]
     else:
         args += ["--resume", session_id] if request.get("resume") else ["--session-id", session_id]

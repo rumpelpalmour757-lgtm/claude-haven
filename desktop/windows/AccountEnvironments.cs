@@ -40,15 +40,24 @@ internal sealed class AccountEnvironmentShortcuts(AccountEnvironments catalog)
         return new { environments, unavailable };
     }
 
+    internal object[] OpenWindows(Func<AccountEnvironment, string?> phase) =>
+        entries.Select(e => new { id = e.Key, phase = phase(e.Value) }).Where(x => x.phase != null).ToArray();
+
     internal bool Matches(string? generation) => connection != null && generation == connection;
 
     internal ProcessStartInfo Launch(string generation, string id, string executable) =>
         catalog.Launch(Take(generation, id), executable);
 
-    internal AccountEnvironment Take(string generation, string id)
+    internal AccountEnvironment Resolve(string generation, string id)
     {
         if (generation != connection || !entries.TryGetValue(id, out var item))
             throw new InvalidDataException("环境列表已变化，请重新选择。");
+        return item;
+    }
+
+    internal AccountEnvironment Take(string generation, string id)
+    {
+        var item = Resolve(generation, id);
         Clear();
         return item;
     }

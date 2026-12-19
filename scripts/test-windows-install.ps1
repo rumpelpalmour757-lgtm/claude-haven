@@ -1,5 +1,5 @@
 ﻿#requires -Version 7.0
-# Runs only on a disposable Windows test user. The optional check boots a new, networkless guest.
+# Runs only on a disposable Windows test user. The optional check boots two networkless guests.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Installer, [switch]$RequireSignedQemu, [switch]$TestIdleGuest)
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
@@ -89,12 +89,16 @@ if ($TestIdleGuest) {
     $report = Join-Path $env:RUNNER_TEMP 'haven-idle.json'
     $installedQemu = Join-Path $qemu 'qemu-system-x86_64.exe'
     $runner = Join-Path $PSScriptRoot 'vm-idle/qemu.mjs'
-    Write-Host 'Checking busy writes, idle pause and wake with the installed QEMU.'
+    Write-Host 'Checking concurrent writes, idle pause and wake with the installed QEMU.'
     Invoke-BuildTool 'node' @($runner, $image, $installedQemu, $report)
     $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json -AsHashtable
     if ($result.host -ne 'win32' -or $result.arch -ne 'x64' -or -not $result.sameBoot -or
         -not $result.sameWorker -or -not $result.continuousSequence -or -not $result.verifiedGuestFile -or $result.postWakeWrites -lt 5) {
         throw 'Windows VM acceptance evidence is incomplete.'
+    }
+    if ($result.simultaneousBusyMs -lt 30000 -or -not $result.peer.sameBoot -or -not $result.peer.sameWorker -or
+        -not $result.peer.continuousSequence -or -not $result.peer.verifiedGuestFile -or $result.peer.postWakeWrites -lt 5) {
+        throw 'Concurrent Windows VM acceptance evidence is incomplete.'
     }
     $result.commit = $env:CAGE_BUILD_REF
     $result.installerSha256 = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash

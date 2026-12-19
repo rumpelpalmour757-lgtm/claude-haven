@@ -94,8 +94,9 @@ type claudeAccountList struct {
 }
 
 type claudeScheduling struct {
-	Mode         string `json:"mode"`
-	SwitchPolicy string `json:"switch_policy"`
+	Mode            string `json:"mode"`
+	SwitchPolicy    string `json:"switch_policy"`
+	ManualUsageOnly bool   `json:"manual_usage_only,omitempty"`
 }
 
 func (p claudeScheduling) defaults() claudeScheduling {
@@ -292,6 +293,10 @@ func (s *Server) saveClaudeAccounts(list claudeAccountList) error {
 	return nil
 }
 
+func validHandoffGroup(group string) bool {
+	return len(group) <= 64 && group == strings.TrimSpace(group) && strings.IndexFunc(group, unicode.IsControl) < 0
+}
+
 func (a claudeAccount) browserDraft() bool {
 	return a.BrowserProfile && a.Email == ""
 }
@@ -350,7 +355,7 @@ func (list *claudeAccountList) change(input claudeAccountInput) error {
 	}
 	if input.HandoffGroup != nil {
 		group := strings.TrimSpace(*input.HandoffGroup)
-		if len(group) > 64 || strings.IndexFunc(group, unicode.IsControl) >= 0 {
+		if !validHandoffGroup(group) {
 			return errors.New("接续分组最多 64 字节，不能含控制字符")
 		}
 		next.HandoffGroup = group
@@ -542,10 +547,11 @@ func (s *Server) selectClaudeAccount(requestedID string, login bool, workspace s
 	if requestedID != "" && requestedID != "auto" {
 		return list.explicitCodeAccount(requestedID)
 	}
-	if list.Standard {
-		return empty, errors.New("标准模式需要手动选择 Claude 账号")
-	}
 	if !slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return !a.browserDraft() }) {
+		// Never fall back to an unregistered default in the multi-account workspace.
+		if list.Standard {
+			return empty, errNoClaudeAllocation
+		}
 		return empty, nil
 	}
 	return s.allocateClaudeAccount(list, workspace, s.readClaudeGuestQuotas)

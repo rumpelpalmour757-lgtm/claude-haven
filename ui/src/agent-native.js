@@ -84,7 +84,7 @@ export async function executeAgentNative(item, { native, getContext, storage }) 
   if (!object(request) || typeof request.action !== "string") throw new Error("原生请求格式无效。");
   // Local account names and launch handles must never be sent to an agent.
   if (["accountEnvironments", "listAccountEnvironments", "openAccountEnvironment",
-    "accountQueueReply", "accountQueueStatus", "cancelAccountQueue"].includes(request.action))
+    "accountQueueReply", "accountQueueStatus", "cancelAccountQueue", "shareAccountProject", "tileAccountWindows"].includes(request.action))
     throw new Error("此操作仅限本机窗口。");
   let result;
   if (request.action === "clientPreferences") result = clientPreferences(request, context, storage);
