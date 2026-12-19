@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  projectCacheAvailable,
   isClientProjectPath,
   mergeBrowserTabs,
   mergeTabs,
@@ -161,4 +162,9 @@ test("a terminal refresh keeps the active CLI history after a handoff only for a
   }
   assert.equal(replacementTerminalID("", [source], [replacement]), "");
   assert.equal(replacementTerminalID(source.id, [{ ...source, cli_session_id: "" }], [replacement]), "");
+});
+
+test("direct mounts hide project caching even after switching from a Linux VM", () => {
+  for (const system of ["macos", "windows-11", "windows"]) assert.equal(projectCacheAvailable(system), false);
+  for (const system of ["debian-13", "ubuntu-24.04", undefined]) assert.equal(projectCacheAvailable(system), true);
 });

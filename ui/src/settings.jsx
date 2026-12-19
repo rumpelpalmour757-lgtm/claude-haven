@@ -1,3 +1,4 @@
+import { projectCacheAvailable } from "./workspace-state.mjs";
 import { DNSPreset, SettingsDNSCheck } from "./dns-preset";
 import { MobilePairSettings } from "./mobile-pair-settings";
 import { ArchivedSessions } from "./cli-sessions";
@@ -137,11 +138,13 @@ export function SettingsPanel({
     JSON.stringify({
       ...draft,
       browser_home_url: undefined,
+      auto_dismiss_host_terminals: draft.auto_dismiss_host_terminals || undefined,
       exit_policy: canonicalExitPolicy(draft.exit_policy),
     }) !==
     JSON.stringify({
       ...current,
       browser_home_url: undefined,
+      auto_dismiss_host_terminals: current.auto_dismiss_host_terminals || undefined,
       exit_policy: canonicalExitPolicy(current.exit_policy),
     });
   const environmentChanged = [
@@ -490,7 +493,7 @@ export function SettingsPanel({
                           onChange={(e) => update("dns_public_fallback", e.target.checked)}
                         />
                       </label>
-                      <label className="settings-row settings-switch-row" title={tr("默认关闭。仅当所选代理出口会中断 curl 的 TLS 1.3 握手、导致安装或工具下载失败时开启；不影响正常浏览与对话连接。")}>
+                      <label className="settings-row settings-switch-row" title={tr("默认关闭。仅当所选代理中断 curl 的 TLS 1.3 握手，导致安装或工具下载失败时开启。不影响 APT 下载、浏览或对话。")}>
                         <span className="settings-row-copy">
                           <strong>{tr("安装与工具下载兼容模式（限制 curl 最高使用 TLS 1.2）")}</strong>
                         </span>
@@ -765,7 +768,7 @@ export function SettingsPanel({
                     <input type="checkbox" role="switch" checked={draft.balanced_display}
                       onChange={(event) => update("balanced_display", event.target.checked)} />
                   </label>}
-                  {typeof current.project_file_cache === "boolean" && <label className="settings-row settings-switch-row" title={tr("减少读取项目文件时与本机的往返。在本机上所做的改动最多 20 秒后在环境中可见，也可以在项目栏点“刷新项目文件”立即同步。下次启动环境时生效。")}>
+                  {projectCacheAvailable(status?.guest_system) && typeof current.project_file_cache === "boolean" && <label className="settings-row settings-switch-row" title={tr("减少读取项目文件时与本机的往返。在本机上所做的改动最多 20 秒后在环境中可见，也可以在项目栏点“刷新项目文件”立即同步。下次启动环境时生效。")}>
                     <span className="settings-row-copy">
                       <strong>{tr("项目文件缓存")}</strong>
                       <small>{tr("下次启动环境时生效。")}</small>
@@ -779,6 +782,14 @@ export function SettingsPanel({
                     </span>
                     <input type="checkbox" role="switch" checked={Boolean(draft.transfer_allow_unclean)}
                       onChange={(event) => update("transfer_allow_unclean", event.target.checked)} />
+                  </label>
+                  <label className="settings-row settings-switch-row">
+                    <span className="settings-row-copy">
+                      <strong>{tr("本机启动的 Claude 正常退出后关闭标签")}</strong>
+                      <small>{tr("默认关闭。停止、断开连接或锁定时保留已结束的标签。")}</small>
+                    </span>
+                    <input type="checkbox" role="switch" checked={Boolean(draft.auto_dismiss_host_terminals)}
+                      onChange={(event) => update("auto_dismiss_host_terminals", event.target.checked)} />
                   </label>
                 </div>
                 <h4>{tr("键盘习惯")}</h4>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "./api";
+import { showText } from "./account-privacy-state.mjs";
 import { isRemoteClient } from "./client-context.mjs";
 import { InlineSelect } from "./inline-select";
 import { useTranslation } from "./interface-language.mjs";
@@ -9,7 +10,7 @@ import {
   desktopLanguages, desktopPreferencePath, desktopPreferences, desktopScales, desktopTimezones,
 } from "./standard-desktops.mjs";
 
-function PreferencesDialog({ name, path, close }) {
+function PreferencesDialog({ name, path, close, redact }) {
   const tr = useTranslation();
   const [values, setValues] = useState(null);
   const [error, setError] = useState("");
@@ -62,14 +63,14 @@ function PreferencesDialog({ name, path, close }) {
           {field("timezone", tr("系统时区"), desktopTimezones.map(zone => [zone, zone]))}
           {field("scale", tr("显示大小"), desktopScales.map(scale => [scale, Number(scale) * 100 + "%"]))}
         </>}
-        {error && <p className="account-error" role="alert">{error}</p>}
+        {error && <p className="account-error" role="alert">{redact(error)}</p>}
         {error && !values && <button type="button" onClick={() => retry(n => n + 1)}>{tr("重试")}</button>}
       </div>
     </Modal>, document.body,
   );
 }
 
-export function DesktopPreferences({ id, name, disabled }) {
+export function DesktopPreferences({ id, name, disabled, redact = showText }) {
   const tr = useTranslation();
   const [open, setOpen] = useState(false);
   const path = desktopPreferencePath(id);
@@ -77,6 +78,6 @@ export function DesktopPreferences({ id, name, disabled }) {
   return <>
     <button type="button" className="quiet-button" disabled={disabled} aria-haspopup="dialog"
       onClick={() => setOpen(true)}>{tr("桌面设置")}</button>
-    {open && <PreferencesDialog key={id} path={path} name={name} close={() => setOpen(false)} />}
+    {open && <PreferencesDialog key={id} path={path} name={name} redact={redact} close={() => setOpen(false)} />}
   </>;
 }

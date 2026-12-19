@@ -50,8 +50,10 @@ import { PluginDesktopApp, desktopAppPath } from "./plugin-desktop-app";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, desktopSessionRequest, sessionsChanged } from "./cli-sessions";
 import { SessionAccount } from "./session-account";
+import { accountCaption } from "./account-privacy";
+import { accountRedactor, anonymousDesktop, dialogTitle, renameAfterPrivacyChange } from "./account-privacy-state.mjs";
 import { TerminalMenu } from "./terminal-menu";
-import { TERMINAL_LIMIT, liveTerminalCount } from "./session-order.mjs";
+import { TERMINAL_LIMIT, endedTerminalTargets, liveTerminalCount, runningTerminalTargets, terminalCounts, terminalResultMatches } from "./session-order.mjs";
 import { InitializationGate } from "./initialization";
 import { EnvironmentStorage } from "./environment-storage";
 import { ProjectRecovery } from "./project-recovery";
@@ -92,10 +94,11 @@ import {
   replacementTerminalID,
   mergeBrowserTabs,
   shouldShowBrowserError,
+  projectCacheAvailable,
 } from "./workspace-state.mjs";
 import { SafetyPanel, interruptionReason } from "./safety";
 import { SafetyChecklistContext, SafetyMessage } from "./safety-message";
-import { networkState, isGuestLocalURL } from "./safety-state.mjs";
+import { networkLabel, networkState, isGuestLocalURL } from "./safety-state.mjs";
 import { needsProxySetup } from "./onboarding-state.mjs";
 import { NetworkLatency } from "./network-latency";
 import { NetworkSpeed } from "./network-speed";
@@ -249,6 +252,9 @@ function App({ queue }) {
     ? { ...clientStatus, job: { running: true, kind: "start", message: "正在启动 Cage 环境…" } }
     : clientStatus;
   const claudeProfiles = useClaudeAccounts(Boolean(status?.single_desktop), Boolean(status?.standard_desktops));
+  useEffect(() => {
+    setRename((current) => renameAfterPrivacyChange(current, claudeProfiles.hideNames));
+  }, [claudeProfiles.hideNames]);
   const layoutScope = terminalLayoutScope(status, clientStorageKey("cage-terminal-splits"));
   const layoutScopeRef = useRef(layoutScope);
   layoutScopeRef.current = layoutScope;
@@ -454,10 +460,16 @@ function App({ queue }) {
       void claudeProfiles.load();
     }
   }, [terminalAccounts, claudeProfiles.load]);
-  const finishedLogins = tabs.filter((tab) => tab.terminalKind === "claude-login" && tab.closed).map((tab) => tab.id).sort().join(",");
+  const finishedLogins = useRef(new Set());
   useEffect(() => {
-    if (finishedLogins) claudeProfiles.load();
-  }, [finishedLogins, claudeProfiles.load]);
+    // Removing an ended login must not refresh accounts for another login
+    // that was already closed. A replacement can reuse the same tab ID.
+    const closed = tabs.filter(tab => tab.terminalKind === "claude-login" && tab.closed)
+      .map(tab => `${tab.id}:${tab.generation ?? 0}`);
+    const newlyClosed = closed.some(id => !finishedLogins.current.has(id));
+    finishedLogins.current = new Set(closed);
+    if (newlyClosed) void claudeProfiles.load();
+  }, [tabs, claudeProfiles.load]);
   // A plugin page may mark its notice as an error, shown in the error color.
   const notify = (text, tone) => { setToast(text); setToastTone(tone === "error" ? "error" : ""); };
   const handleDefaultDesktopRemoved = useCallback(() => {
@@ -531,6 +543,7 @@ function App({ queue }) {
   const stopDefaultDesktop = async (entry, anchor = null) => {
     if (!(await confirm({
       title: entry?.label ? tr("关闭 {0}？", desktopTitle(entry)) : "关闭 Claude Desktop？",
+      privateTitle: entry?.label ? tr("关闭 {0}？", desktopTitle(anonymousDesktop(entry, tr))) : undefined,
       body: "请先保存应用内的工作。浏览器和 Cage 终端会继续运行。",
       confirm: "关闭应用",
       anchor,
@@ -593,7 +606,7 @@ function App({ queue }) {
           ? status?.environment_update_required ? "环境待更新" : "浏览器待恢复"
           : "已停止");
   // A Linux environment keeps what it learned about project files for a while.
-  const projectFilesCached = settings?.project_file_cache === true;
+  const projectFilesCached = settings?.project_file_cache === true && projectCacheAvailable(status?.guest_system);
   const refreshProjectFiles = async () => {
     setProjectRefreshing(true);
     try {
@@ -908,12 +921,13 @@ function App({ queue }) {
     setTerminalChoice(previous => previous?.anchor === anchor ? null
       : { path: tab.workspace, anchor, split: { target: tab.id, side } });
   };
-  const createTerminal = async (path, kind, accountId, autoHandoff, split) => {
+  const createTerminal = async (path, kind, accountId, autoHandoff, split, worktree) => {
     setTerminalChoice(null);
     const result = await api("/terminals", {
       workspace: path, kind,
       ...(accountId && { claude_account_id: accountId }),
       ...(autoHandoff !== undefined && { auto_handoff: autoHandoff }),
+      ...(kind === "claude" && typeof worktree === "string" && { worktree }),
     });
     showTerminal(result, split);
     sessionsChanged();
@@ -937,11 +951,14 @@ function App({ queue }) {
   };
   const cancelAccountLogin = () => api("/terminals/" + enrollmentID, undefined, "DELETE");
   const authorizeAccount = async (id, proxyNode, browserProfile = false) => {
+    const exclude = new Set(browserSnapshot.current?.tabs?.map(tab => tab.id));
+    const connection = getClientContext().connection_id;
     browserDismissed.current = false;
     const result = await api("/terminals", {
       kind: "claude-login", background_login: true,
       ...(id ? { claude_account_id: id } : { login_proxy_node: proxyNode || "" }),
     });
+    if (connection !== getClientContext().connection_id) return;
     terminalListRevision.current++;
     accountLogin.current = result.id;
     loginAccount.current = result.claude_account_id || id || "";
@@ -949,7 +966,7 @@ function App({ queue }) {
     setEnrollmentID(result.id);
     setEnrollmentAccountID(result.claude_account_id || "");
     if (browserProfile) return result.id;
-    const tab = browserSnapshot.current?.tabs?.find(t => t.id === browserSnapshot.current.active && t.login);
+    const tab = browserSnapshot.current?.tabs?.find(t => t.id === browserSnapshot.current.active && t.login && !exclude.has(t.id));
     if (tab) showBrowserResult(tab);
     return result.id;
   };
@@ -1032,7 +1049,7 @@ function App({ queue }) {
       atLimit={liveTerminalCount(tabs) + (enrollmentID ? 1 : 0) >= TERMINAL_LIMIT}
       usesOfficialCLI={(settings?.claude_terminal_command?.trim() || "claude") === "claude"}
       onClose={() => setTerminalChoice(null)}
-      onSelect={(kind, accountId, autoHandoff) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff, terminalChoice.split).catch((e) => notify(e.message))} />
+      onSelect={(kind, accountId, autoHandoff, worktree) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff, terminalChoice.split, worktree).catch((e) => notify(e.message))} />
   );
   const openEditor = async (path = workspace) => {
     if (!path) { setProjectDialog({}); return; }
@@ -1116,6 +1133,51 @@ function App({ queue }) {
       if (next) await select(next.id);
       else setActive("");
     }
+  };
+  // Closes only tabs whose process has ended. The host re-checks each one and
+  // keeps any terminal that is running or replaced under the same ID.
+  const dismissEndedTerminals = async () => {
+    const terminals = endedTerminalTargets(tabs);
+    if (!terminals.length) return;
+    try {
+      const result = await api("/terminals/dismiss-ended", { terminals });
+      terminalListRevision.current++;
+      const wasDismissed = terminalResultMatches(terminals, result.dismissed || []);
+      setTabs(list => list.filter(tab => !(tab.closed && wasDismissed(tab))));
+      if (result.kept?.length) notify(tr("{0} 个终端状态已变化，未处理。", result.kept.length));
+    } catch (error) {
+      notify(error.message);
+    }
+    refreshStatus.current?.();
+  };
+  // Ends the running terminals listed now, after an explicit confirmation.
+  // Tabs, output, conversation history and archives remain.
+  const stopRunningTerminals = async anchor => {
+    const terminals = runningTerminalTargets(tabs);
+    if (!terminals.length) return;
+    const { hostControlled } = terminalCounts(tabs);
+    let result = null;
+    const confirmed = await confirm({
+      title: tr("停止全部 {0} 个运行中的终端？", terminals.length),
+      body: hostControlled
+        ? tr("运行中的命令和 Claude 会被中断，其中 {0} 个由本机终端控制。终端标签、输出和会话历史会保留，归档不变。", hostControlled)
+        : tr("运行中的命令和 Claude 会被中断。终端标签、输出和会话历史会保留，归档不变。"),
+      confirm: "停止全部终端", pendingLabel: "正在停止…", danger: true, anchor,
+      submit: async () => { result = await api("/terminals/stop-running", { terminals }); },
+    });
+    if (!confirmed || !result) return;
+    terminalListRevision.current++;
+    const stopped = result.stopped || [];
+    const wasStopped = terminalResultMatches(terminals, stopped);
+    setTabs(list => list.map(tab => wasStopped(tab) ? { ...tab, closed: true, host_input: false, login_pending: false, claude_running: false } : tab));
+    const failed = result.failed?.length || 0, skipped = result.skipped?.length || 0;
+    const report = [
+      failed && tr("已停止 {0} 个终端，{1} 个未能在时限内停止。", stopped.length, failed),
+      skipped && tr("{0} 个终端状态已变化，未处理。", skipped),
+    ].filter(Boolean).join(" ");
+    if (report) notify(report, failed ? "error" : undefined);
+    sessionsChanged();
+    refreshStatus.current?.();
   };
   const navigate = async (id, address) => {
     try {
@@ -1907,7 +1969,8 @@ function App({ queue }) {
       ...metadata[tab.id], title:tab.custom_title || tab.title, pinned:Boolean(tab.pinned),
     };
   }
-  const claudeLabels = new Map(claudeProfiles.accounts?.map((account) => [account.id, account.label || account.email]));
+  const claudeLabels = new Map(claudeProfiles.accounts?.map((account) => [account.id,
+    claudeProfiles.hideNames ? accountCaption(account, true, tr) : account.label || account.email]));
   const claudeNumbers = new Map(claudeProfiles.accounts?.map(account => [account.id, account.number]));
   const terminalAccountName = (tab) => claudeLabels.get(tab.claude_account_id) ||
     (tab.terminalKind === "claude-login" ? tr("新账号登录") : tab.claude_account_id ? tr("Claude 账号") : "");
@@ -2037,11 +2100,14 @@ function App({ queue }) {
   const terminalHeader = (tab, firstSplitPane) => {
     const path = tab?.workspace || workspace;
     const account = tab?.claude_account_id && terminalAccountName(tab);
-    const detail = tab?.terminalKind === "claude-login" ? tr("登录 · {0}", account || tr("新账号"))
+    const accountDetail = tab?.terminalKind === "claude-login" ? tr("登录 · {0}", account || tr("新账号"))
       : account ? tab.claude_account_source === "default" ? tr("Claude · {0}（启动时账号）", account) : `Claude · ${account}` : "";
+    const detail = [accountDetail, tab?.worktree && tr("工作树 {0}", tab.worktree)].filter(Boolean).join(" · ");
     const location = tab ? `heading-${tab.id}` : "heading";
     const accountControl = claudeProfiles.allowHandoff && tab?.cli_session_id ? (
       <SessionAccount
+        accountNumbers={claudeNumbers}
+        accounts={claudeProfiles.accounts}
         id={tab.cli_session_id}
         terminalId={tab.sessionId}
         request={terminalAccountRequest}
@@ -2096,7 +2162,7 @@ function App({ queue }) {
       <AppUpdateDialog updates={appUpdates} onStatus={setStatus} />
       {dialog && (
         <Modal
-          title={dialog.title}
+          title={dialogTitle(dialog, claudeProfiles.hideNames)}
           anchor={dialog.anchor}
           onClose={dialog.pending ? undefined : () => finishDialog(false)}
           footer={
@@ -2120,7 +2186,10 @@ function App({ queue }) {
                 onChange={event => setDialog(current => current && { ...current, checked: event.target.checked })} />
               <span>{tr(dialog.check)}</span>
             </label>}
-            {dialog.error && <div className="error-message" role="alert"><SafetyMessage message={dialog.error} /></div>}
+            {dialog.error && <div className="error-message" role="alert"><SafetyMessage message={
+              claudeProfiles.hideNames && dialog.privateTitle
+                ? accountRedactor({ accounts: claudeProfiles.accounts, detected: claudeProfiles.detected, desktops: accountDesktops.catalog?.instances }, tr)(dialog.error)
+                : dialog.error} /></div>}
           </div>
         </Modal>
       )}
@@ -2305,6 +2374,8 @@ function App({ queue }) {
             onClose={closeTab}
             onRename={renameTab}
             onPin={pinTab}
+            onDismissEndedTerminals={dismissEndedTerminals}
+            onStopRunningTerminals={stopRunningTerminals}
             splitDrag={splitDrag}
             onProjectReorder={order => persist("cage-sidebar-project-order",
               { ...savedProjectOrder, [tabLayoutKey]: order }, setSavedProjectOrder)}
@@ -2330,7 +2401,7 @@ function App({ queue }) {
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
-            onDesktopRename={(desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
+            onDesktopRename={claudeProfiles.hideNames ? undefined : (desktop) => setRename({ id: desktop.id, title: desktop.label || "", desktop: true })}
             onClaudeDesktop={async () => {
               const catalog = accountDesktops.catalog || await accountDesktops.refresh(true);
               if (accountDesktops.blocked || catalog?.legacy_conflict) return;
@@ -2619,7 +2690,7 @@ function App({ queue }) {
                           ? status.environment_update_error || "浏览器连接尚未就绪，可以恢复连接或继续使用终端。"
                           : status.network_interruption && !status.network_paused
                             ? interruptionReason(status.network_interruption, tr)
-                            : tr("{0}。终端与本地文件仍可使用。", tr(network.label))} />
+                            : tr("{0}。终端与本地文件仍可使用。", networkLabel(network, tr))} />
                     </p>
                   ) : !running && (setupProxy || !projects.length) && (
                     <ol className="onboarding-steps" aria-label={tr("开始使用 Cage")}>
@@ -2646,18 +2717,18 @@ function App({ queue }) {
                       <div className="environment-summary">
                         <span className="environment-shield-badge" aria-hidden="true">
                           <EnvironmentShield
-                            healthy={status.ready && network.mode === "open"}
+                            healthy={status.ready && network.healthy}
                             size={20}
                           />
                         </span>
                         <span className="environment-summary-copy">
                           <strong>{tr("Cage 隔离环境")}</strong>
                           <small className="environment-status-line">
-                            <i className={`status-dot ${network.mode}`} />
+                            <i className={`status-dot ${network.dnsUnavailable ? "warning" : network.mode}`} />
                             {busy
                               ? runtimeLabel
                               : running
-                                ? tr(network.label)
+                                ? networkLabel(network, tr)
                                 : setupProxy
                                   ? tr("等待配置代理")
                                   : tr("环境已停止")}
@@ -2786,9 +2857,9 @@ function App({ queue }) {
             <button onClick={() => setSafetyOpen(true)} title={tr("网络与隔离检查")}>
               <EnvironmentShield
                 size={14}
-                healthy={status.ready && network.mode === "open"}
+                healthy={status.ready && network.healthy}
               />
-              <span>{running ? tr(network.label) : tr("网络检查")}</span>
+              <span>{running ? networkLabel(network, tr) : tr("网络检查")}</span>
             </button>
             <span className="status-divider" />
             <button onClick={() => openSettings("network")}>
@@ -2826,7 +2897,9 @@ function App({ queue }) {
                 clock and controls after them keep their place as text changes. */}
             <span className="status-spacer">
               <span className={`status-feedback${toast && toastTone ? ` ${toastTone}` : ""}`} role="status">
-                <SafetyMessage message={toast ||
+                <SafetyMessage message={(claudeProfiles.hideNames && toast
+                  ? accountRedactor({ accounts: claudeProfiles.accounts, detected: claudeProfiles.detected, desktops: accountDesktops.catalog?.instances }, tr)(toast)
+                  : toast) ||
                   (busy
                     ? status.job.message
                     : running
@@ -2915,7 +2988,7 @@ function App({ queue }) {
           }}
         />
       )}
-      {rename && (
+      {renameAfterPrivacyChange(rename, claudeProfiles.hideNames) && (
         <Modal
           title={rename.project ? tr("重命名项目") : rename.desktop ? tr("重命名 Desktop") : tr("重命名标签")}
           onClose={rename.saving ? undefined : () => setRename(null)}
@@ -3020,6 +3093,8 @@ function App({ queue }) {
         >
           <div className="modal-body">
             <SessionAccount
+              accountNumbers={claudeNumbers}
+              accounts={claudeProfiles.accounts}
               id={sessionAccount.id}
               request={desktopSessionRequest}
               defaultOpen

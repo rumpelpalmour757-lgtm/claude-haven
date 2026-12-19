@@ -15,6 +15,7 @@ import { signInHistoryHint } from "./backend-message.mjs";
 import { claudeLoginLink, isClaudeLoginLink } from "./terminal-login-link.mjs";
 import { FitAddon } from "@xterm/addon-fit";
 import RFB from "../.generated/novnc/core/rfb.js";
+import { paceLocalViewer } from "./novnc-viewer.mjs";
 import { api, writeClipboard, nativeAvailable } from "./api";
 import { runtimeSocketURL } from "./client-context.mjs";
 import { readClipboardContent, transferFiles, hasFiles, imagePayload, prepareClipboardPaste, sendImage } from "./image-transfer";
@@ -60,7 +61,10 @@ export const RemoteView = forwardRef(function RemoteView(
   }, [retain, screenVisible]);
   useEffect(() => {
     if (!screenVisible || !focused) input.current?.deactivate();
-    if (rfb.current) rfb.current.viewOnly = !screenVisible;
+    if (rfb.current) {
+      rfb.current.viewOnly = !screenVisible;
+      rfb.current.cagePaused = !screenVisible;
+    }
   }, [screenVisible, focused]);
   useEffect(() => { displayResize.current?.update(); }, [zoom]);
   useEffect(() => { input.current?.cancelCopy(); }, [copyScope]);
@@ -101,11 +105,13 @@ export const RemoteView = forwardRef(function RemoteView(
     api(`${desktopPrefix}/vnc-credentials`)
       .then(({ password, display_scale, dynamic_scale, pixel_wheel }) => {
         if (disposed) return;
+        const pace = paceLocalViewer();
         client = new RFB(
           container,
           runtimeSocketURL(`${desktopPrefix}/vnc`),
           {
             credentials: { password }, cageBrowserDisplay: !desktop,
+            cagePacedUpdates: pace,
             // The Linux browser scrolls its page by the distance of a trackpad
             // gesture. A menu or a second pane declines it and gets wheel steps.
             cageWheelSink: !desktop && pixel_wheel === true
@@ -121,7 +127,7 @@ export const RemoteView = forwardRef(function RemoteView(
         client.resizeSession = false;
         client.background = "var(--paper)";
         client.qualityLevel = 8;
-        client.compressionLevel = 2;
+        client.compressionLevel = pace ? 1 : 2;
         client.addEventListener("connect", () => {
           if (disposed) return;
           failures.current = 0;
@@ -205,7 +211,7 @@ export const RemoteView = forwardRef(function RemoteView(
               if (value.mode !== "cancel" && !result.available)
                 throw new Error("输入位置已失去焦点，请重新输入");
               return result;
-            }),
+            }, value),
             tabId: () => desktop ? "desktop" : current.current.tabId,
             caretRect: async (session) => {
               const id = desktop ? "desktop" : current.current.tabId;

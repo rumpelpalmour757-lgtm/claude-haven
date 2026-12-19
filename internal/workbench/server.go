@@ -31,6 +31,7 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -655,6 +656,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/clipboard/files/{id}", s.clipboardArchive)
 	mux.HandleFunc("DELETE /api/clipboard/files/{id}", s.clipboardArchive)
 	mux.HandleFunc("POST /api/terminals", s.newTerminal)
+	mux.HandleFunc("POST /api/terminals/dismiss-ended", s.dismissEndedTerminals)
+	mux.HandleFunc("POST /api/terminals/stop-running", s.stopRunningTerminals)
 	mux.HandleFunc("DELETE /api/terminals/{id}", s.closeTerminal)
 	mux.HandleFunc("POST /api/terminals/{id}/login-link", s.terminalLoginLink)
 	mux.HandleFunc("POST /api/terminals/{id}/metadata", s.terminalSessionMetadata)
@@ -936,26 +939,27 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		open := s.networkOpenLocked(time.Now())
 		state := hostCLIStatus{Ready: s.ready, Running: running, NetworkOpen: &open, NetworkPaused: s.networkPaused, Job: s.jobs.snapshot()}
 		s.mu.Unlock()
+		counts := s.terminals.counts()
+		state.Terminals = &counts
 		state.Job.Log = ""
 		jsonReply(w, state)
 		return
 	}
-	projects, err := s.projectPaths()
+	projects, groups, err := s.projectList()
 	if err != nil {
 		requestError(w, errors.New("无法读取项目列表，请检查项目配置"))
 		return
 	}
-	groups, err := s.projectGroups()
-	if err != nil {
-		requestError(w, err)
-		return
-	}
-	running := s.vmRunning()
+	directory := s.environmentDir()
+	running := vmAlive(s.profile, directory)
 	standard := s.standardDesktops()
 	available := !standard && s.standardAccess(r) && s.canEnableStandard()
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	_, e := os.Stat(filepath.Join(s.profile, "previous-profile.json"))
+	localStorage := s.localVMStorage()
+	identity := cage.EnvironmentIdentityDir(s.profile)
+	// Hold the server mutex only while snapshotting the in-memory state.
+	// Disk checks and a slow reader must not block other open desktops.
+	s.mu.Lock()
 	projectError := ""
 	if len(s.projectErrors) > 0 {
 		projectError = "部分项目文件夹尚未连接，环境和浏览器可继续使用。"
@@ -970,16 +974,15 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"standard_available":         available,
 		"desktop_catalog_revision":   s.desktopCatalogRevision.Load(),
 		"projects":                   projects, "project_groups": groups, "ready": s.ready, "vm_running": running,
-		"workspace": s.workspaceLocked(), "environment_directory": s.environmentDir(),
-		"environment_identity_directory": cage.EnvironmentIdentityDir(s.profile),
-		"local_vm_storage":               s.localVMStorage(), "project_error": projectError, "project_errors": s.projectErrors,
+		"workspace": s.workspaceLocked(), "environment_directory": directory,
+		"environment_identity_directory": identity,
+		"local_vm_storage":               localStorage, "project_error": projectError, "project_errors": slices.Clone(s.projectErrors),
 		"storage_recovery": s.storageRecoveryStatusLocked(),
 		"storage_missing":  s.deletedStorageMissing,
 		"keyboard":         s.preferences.Keyboard, "auto_timezone": s.preferences.AutoTimezone, "job": s.jobs.snapshot(),
 		"location": s.location, "network_error": s.currentNetworkErrorLocked(), "can_restore": e == nil,
 		"network_paused": s.networkPaused, "network_open": s.networkOpenLocked(time.Now()),
 		"safety": s.safety, "environment_update_required": s.guestUpdateRequired, "environment_update_error": s.guestUpdateError,
-		"abandoned_guests": s.abandonedGuestList(), "abandoned_environment": s.abandonedEnvironmentSystem(),
 	}
 	if s.singleBrowser() {
 		view["single_browser"] = true
@@ -991,6 +994,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if time.Now().Before(s.hostCLIBrowser.until) {
 		view["host_cli_browser"] = s.hostCLIBrowser
 	}
+	s.mu.Unlock()
+	view["abandoned_guests"] = s.abandonedGuestList()
+	view["abandoned_environment"] = s.abandonedEnvironmentSystem()
 	if system, err := s.installedLinuxSystem(); err != nil {
 		view["guest_system_error"] = err.Error()
 	} else if system != guestos.Debian13 {
@@ -1035,6 +1041,7 @@ func (s *Server) proposedWithOptions(w http.ResponseWriter, r *http.Request) (sa
 	input.InstallTLS12Compat = s.preferences.InstallTLS12Compat
 	input.TLSClientHelloSplit = s.preferences.TLSClientHelloSplit
 	input.LocationIPInfoFallback = s.preferences.LocationIPInfoFallback
+	input.AutoDismissHostTerminals = s.preferences.AutoDismissHostTerminals
 	s.mu.Unlock()
 	// Clients predating the DNS options keep the saved ones.
 	if current, err := loadConfig(s.configPath); err == nil {

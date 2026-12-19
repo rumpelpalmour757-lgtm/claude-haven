@@ -57,6 +57,7 @@ func parseSourceNodes(data []byte, sourceID string, relays map[string]*RelayGrou
 		return nil, nil, errors.New("配置为空或超过 8 MiB")
 	}
 	var input struct {
+		Hosts     NodeHosts        `yaml:"hosts"`
 		Proxies   []map[string]any `yaml:"proxies"`
 		Payload   []map[string]any `yaml:"payload"`
 		Groups    []map[string]any `yaml:"proxy-groups"`
@@ -165,6 +166,11 @@ func parseSourceNodes(data []byte, sourceID string, relays map[string]*RelayGrou
 				}
 			}
 			defaultRealityFingerprint(p)
+			if issue.Reason == "" {
+				if err := input.Hosts.apply(p); err != nil {
+					issue.Reason = err.Error()
+				}
+			}
 		}
 		issues[i] = issue
 		if issue.Reason != "" {

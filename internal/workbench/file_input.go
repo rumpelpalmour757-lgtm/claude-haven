@@ -17,6 +17,7 @@ import (
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/Lee-xeo/Claude-Cage/internal/diagnostics"
+	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 	"github.com/Lee-xeo/Claude-Cage/internal/transfermeta"
 	"github.com/Lee-xeo/Claude-Cage/internal/usererror"
 )
@@ -89,7 +90,7 @@ func (s *Server) rememberDesktopFileOwner(id, desktopID string) bool {
 		}
 		return true
 	}
-	if s.desktopFileOwners == nil || len(s.desktopFileOwners) >= 1024 {
+	if s.desktopFileOwners == nil || len(s.desktopFileOwners) >= 8192 {
 		s.desktopFileOwners = map[string]string{}
 	}
 	s.desktopFileOwners[id] = desktopID
@@ -125,7 +126,7 @@ func desktopFilePollScript(asWorkUser, desktopID string) (string, error) {
 	if desktopID != "default" {
 		check = strings.ReplaceAll(check, "desktop-session.service", "desktop-"+desktopID+".service")
 	}
-	return check + asWorkUser + "curl --fail --silent --show-error --max-time 5 --unix-socket " + shellescape.Quote(sock) + " -X GET http://localhost/requests", nil
+	return check + asWorkUser + "curl -q --fail --silent --show-error --max-time 5 --unix-socket " + shellescape.Quote(sock) + " -X GET http://localhost/requests", nil
 }
 
 // Project only the selected broker's request arrays. No guest-provided
@@ -165,9 +166,130 @@ func (s *Server) desktopFilePollResult(desktopID string, raw map[string]any) (ma
 	return result, nil
 }
 
+const desktopPollLimit = 256 << 10
+
+// Pass only registered, validated units to systemd. The positional order,
+// not a guest-provided ID or source map, determines each broker's owner.
+func desktopBatchScript(user string, entries []desktopEntry) (string, error) {
+	var units []string
+	for _, entry := range entries {
+		if !validDesktopInstance(entry.ID) {
+			return "", errDesktopFileExpired
+		}
+		id := entry.ID
+		if id == "default" {
+			id = "session"
+		}
+		units = append(units, "desktop-"+id+".service")
+	}
+	if len(units) == 0 {
+		return "", errDesktopFileExpired
+	}
+	const poll = `export LC_ALL=C
+snapshot=$(systemctl show --property=Id,ActiveState "$@") || exit 1
+declare -A states
+unit=
+active=
+while IFS='=' read -r field value; do
+  case "$field" in
+    Id) unit=$value ;;
+    ActiveState) active=$value ;;
+    "")
+      if [[ "$unit" =~ ^desktop-(session|[0-9a-f]{24})\.service$ ]]; then
+        states["$unit"]=$active
+      fi
+      unit=
+      active= ;;
+  esac
+done <<< "$snapshot"$'\n'
+for unit in "$@"; do
+  case "${states[$unit]-}" in
+    inactive|activating|deactivating|unknown) body='{"available":false}' ;;
+    active)
+      body=$(curl -q --fail --silent --show-error --max-time 5 --max-filesize 262144 --unix-socket "/run/${unit%.service}/files.sock" -X GET http://localhost/requests) || exit 1 ;;
+    *) exit 1 ;;
+  esac
+  printf '%d\n%s' "${#body}" "$body"
+done`
+	return `work_user=` + shellescape.Quote(user) + `
+as_user=()
+if [ "$(id -un)" != "$work_user" ]; then as_user=(sudo -H -u "$work_user"); fi
+exec "${as_user[@]}" /bin/bash --noprofile --norc -c ` + shellescape.Quote(poll) + " -- " + strings.Join(units, " "), nil
+}
+
+func (s *Server) readDesktopBatch(ctx context.Context, script string, entries []desktopEntry) (map[string]map[string]any, error) {
+	// One length prefix per socket prevents a malformed JSON body from
+	// inserting a second response under a different broker's identity.
+	output, stderr, err := s.guestSharedInput(ctx, script, nil, len(entries)*(desktopPollLimit+8))
+	if err != nil {
+		_ = diagnostics.New(s.profile).Record("error", "desktop-files", fmt.Sprintf("batch=%d exit=%v context=%v", len(entries), err, ctx.Err()))
+		return nil, executionFailure("连接文件传递服务", err, stderr)
+	}
+	replies := make(map[string]map[string]any, len(entries))
+	for _, entry := range entries {
+		line, rest, ok := bytes.Cut(output, []byte{'\n'})
+		length, err := strconv.Atoi(string(line))
+		if !ok || len(line) > 6 || err != nil || length < 1 || length > desktopPollLimit || length > len(rest) {
+			return nil, errDesktopFileExpired
+		}
+		var raw map[string]any
+		if json.Unmarshal(rest[:length], &raw) != nil || raw == nil || replies[entry.ID] != nil {
+			return nil, errDesktopFileExpired
+		}
+		if _, mixed := raw["sources"]; mixed {
+			return nil, errDesktopFileExpired
+		}
+		replies[entry.ID] = raw
+		output = rest[length:]
+	}
+	if len(output) != 0 {
+		return nil, errDesktopFileExpired
+	}
+	return replies, nil
+}
+
 func (s *Server) pollAllDesktopFiles(ctx context.Context) (map[string]any, error) {
-	return s.pollRegisteredDesktopFiles(func(desktopID string) (map[string]any, error) {
-		return s.guestFilesForDesktop(ctx, desktopID, "desktop", "GET", "/requests", nil, "")
+	revision := s.desktopCatalogRevision.Load()
+	list, err := s.registeredFileDesktops()
+	if err != nil {
+		return nil, err
+	}
+	entries := list.desktopInstances(nil)
+	if len(entries) < 2 {
+		return s.pollFileDesktops(entries, func(desktopID string) (map[string]any, error) {
+			return s.guestFilesForDesktop(ctx, desktopID, "desktop", "GET", "/requests", nil, "")
+		})
+	}
+
+	profile, err := guestprofile.Load(s.profile)
+	if err != nil {
+		return nil, err
+	}
+	// Keep each command below the shared control session's response limit.
+	const batch = (guestSessionOutputMaximum - 256) / (desktopPollLimit + 8)
+	var replies map[string]map[string]any
+	return s.pollFileDesktops(entries, func(desktopID string) (map[string]any, error) {
+		if len(replies) == 0 {
+			if revision != s.desktopCatalogRevision.Load() || len(entries) == 0 {
+				return nil, errDesktopFileExpired
+			}
+			chunk := entries[:min(batch, len(entries))]
+			entries = entries[len(chunk):]
+			script, err := desktopBatchScript(profile.WorkUser(), chunk)
+			if err != nil {
+				return nil, err
+			}
+			replies, err = s.readDesktopBatch(ctx, script, chunk)
+			if err != nil {
+				return nil, err
+			}
+		}
+		raw := replies[desktopID]
+		if raw == nil || revision != s.desktopCatalogRevision.Load() {
+			return nil, errDesktopFileExpired
+		}
+		delete(replies, desktopID)
+		return raw, nil
 	})
 }
 
@@ -194,9 +316,13 @@ func (s *Server) pollRegisteredDesktopFiles(poll func(string) (map[string]any, e
 	if err != nil {
 		return nil, err
 	}
+	return s.pollFileDesktops(list.desktopInstances(nil), poll)
+}
+
+func (s *Server) pollFileDesktops(entries []desktopEntry, poll func(string) (map[string]any, error)) (map[string]any, error) {
 	var results []map[string]any
 	available := false
-	for _, entry := range list.desktopInstances(nil) {
+	for _, entry := range entries {
 		raw, err := poll(entry.ID)
 		if err != nil {
 			return nil, err
@@ -250,7 +376,7 @@ func (s *Server) guestFilesForDesktop(ctx context.Context, desktopID, target, me
 	poll := target == "desktop" && method == "GET" && path == "/requests"
 	limit := int64(64 << 10)
 	if poll {
-		limit = 256 << 10
+		limit = desktopPollLimit
 		script, err = desktopFilePollScript(asWorkUser, desktopID)
 		if err != nil {
 			return nil, err
@@ -271,18 +397,13 @@ func (s *Server) guestFilesForDesktop(ctx context.Context, desktopID, target, me
 	var stderr fileControlStderr
 	var data []byte
 	var readErr error
-	shared := false
 	if poll {
-		// The workbench asks for pending requests every second or two.
-		var reply guestSessionReply
-		if reply, shared, err = s.guestShared(ctx, script); shared {
-			data, stderr.data = reply.stdout, reply.stderr
-			if err == nil && reply.code != 0 {
-				err = fmt.Errorf("exit status %d", reply.code)
-			}
-		}
-	}
-	if !shared {
+		// A list with many downloads can exceed the default 64 KiB. The
+		// shared and direct SSH transports must use the same cap.
+		var detail string
+		data, detail, err = s.guestSharedInput(ctx, script, nil, desktopPollLimit+1)
+		stderr.data = []byte(detail)
+	} else {
 		command := "exec /bin/bash --noprofile --norc -c " + shellescape.Quote(script)
 		cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", command)
 		cmd.Stderr = &stderr

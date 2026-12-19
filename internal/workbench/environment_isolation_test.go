@@ -217,7 +217,7 @@ func TestEnvironmentForbidsExplicitAutoHandoff(t *testing.T) {
 	if _, err := s.createTerminal(terminalRequest{Kind: "claude", AutoHandoff: &yes}); !errors.Is(err, errEnvironmentShared) {
 		t.Fatal("automatic handoff accepted", err)
 	}
-	if _, _, err := s.prepareTerminalConversation("", claudeSelection{}, "", &yes, ""); !errors.Is(err, errEnvironmentShared) {
+	if _, _, err := s.prepareTerminalConversation("", claudeSelection{}, "", &yes, "", ""); !errors.Is(err, errEnvironmentShared) {
 		t.Fatal("shared conversation bypassed handoff policy", err)
 	}
 	if entries, err := os.ReadDir(s.profile); err != nil || len(entries) != 0 {

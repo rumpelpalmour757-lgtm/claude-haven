@@ -1,4 +1,6 @@
-import React, { useRef, useState, useEffect, useCallback, forwardRef, useImperativeHandle } from "react";
+import React, { useRef, useState, useEffect, useMemo, useCallback, forwardRef, useImperativeHandle } from "react";
+import { accountNamesHidden, useAccountPrivacy } from "./account-privacy";
+import { accountRedactor, anonymousDesktop, desktopRowLabel, originalDesktop, showText } from "./account-privacy-state.mjs";
 import {
   ChevronDown,
   ChevronRight,
@@ -12,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import RFB from "../.generated/novnc/core/rfb.js";
+import { paceLocalViewer } from "./novnc-viewer.mjs";
 import { prepareAccountDesktop, sameDesktopTarget } from "./standard-desktops.mjs";
 import { DesktopPreferences } from "./desktop-preferences";
 import { AccountEnvironmentRows } from "./account-environments";
@@ -23,7 +26,7 @@ import { BrowserUploads } from "./browser-uploads";
 import { ProjectDialog } from "./project-dialog";
 import { sendFiles } from "./file-transfer";
 import { shareClipboard } from "./shared-clipboard.mjs";
-import { commitDesktopText } from "./desktop-text-input.mjs";
+import { accountTextInput } from "./desktop-text-input.mjs";
 import { desktopInputChannel } from "./desktop-input-channel.mjs";
 import { installRemoteInput } from "./remote-input";
 import { guestKeys } from "./guest-keys.mjs";
@@ -60,7 +63,7 @@ function DesktopAccountLabel({ account }) {
     <Monitor size={20} strokeWidth={1.75} aria-hidden="true">
       {account.number > 0 && <AccountIconNumber number={account.number} y={10} />}
     </Monitor>
-    <span className="account-desktop-label">{account.label}</span>
+    <span className="account-desktop-label">{desktopRowLabel(account)}</span>
   </>;
 }
 
@@ -116,6 +119,8 @@ function DesktopCreateForm({ catalog, accountID, onAccountChange, disabled, pend
 }
 
 export function useAccountDesktops(onShow, onHide, notify, confirm, visible, revision, onDefaultRemoved, preload = false, singleDesktop = false, standard = false) {
+  const hideNames = useAccountPrivacy();
+  const tr = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const [catalog, setCatalog] = useState(null);
   const access = desktopAccess(catalog, singleDesktop);
@@ -150,7 +155,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       if (previousDefaultRedirect.current !== null) {
         const merged = desktopMergeNoticeTarget(previousDefaultRedirect.current, next);
         if (merged) {
-          notifyRef.current(translate("默认 Desktop 与 {0} 为同一账号，已合并到该实例。", title(merged)));
+          notifyRef.current(translate("默认 Desktop 与 {0} 为同一账号，已合并到该实例。", title(accountNamesHidden() ? anonymousDesktop(merged, translate) : merged)));
         }
       }
       previousDefaultRedirect.current = nextDefaultRedirect;
@@ -185,6 +190,7 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     if (access.singleDesktop && action !== "stop" &&
         (access.blocked || beside || create || catalog?.instances?.[0]?.id !== account.id)) return;
     lock.current = true;
+    account = originalDesktop(account);
     const connection = getClientContext().connection_id;
     const checkConnection = () => {
       assertConnection(connection);
@@ -194,7 +200,8 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
       if (
         action === "stop" &&
         !(await confirm({
-          title: translate("关闭 {0}？", title(account)),
+          title: translate("关闭 {0}？", title(hideNames ? anonymousDesktop(account, translate) : account)),
+          privateTitle: translate("关闭 {0}？", title(anonymousDesktop(account, translate))),
           body: translate(account.browser_profile ? "关闭前请先保存该账号浏览器和 Desktop 中的工作。" : "请先保存这个 Desktop 中的工作。"),
           confirm: translate("关闭实例"),
           anchor,
@@ -293,7 +300,8 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
   async function remove(account, anchor = null) {
     if (lock.current) return false;
     const confirmed = await confirm({
-      title: translate("删除 {0}？", title(account)),
+      title: translate("删除 {0}？", title(hideNames ? anonymousDesktop(account, translate) : account)),
+      privateTitle: translate("删除 {0}？", title(anonymousDesktop(account, translate))),
       body: account.browser_profile
         ? translate("删除会清除该实例的浏览器和 Desktop 资料。")
         : account.running
@@ -329,11 +337,21 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     });
     return Boolean(confirmed);
   }
+  // Project only the view. Account IDs and the controller's stored names are
+  // used for actions and are never replaced by a placeholder in the registry.
+  const visibleCatalog = useMemo(() => !hideNames || !catalog ? catalog : {
+    ...catalog, accounts: catalog.accounts?.map(item => anonymousDesktop(item, tr)), instances: catalog.instances?.map(item => anonymousDesktop(item, tr)),
+  }, [catalog, hideNames, tr]);
+  const redact = useMemo(() => hideNames
+    ? accountRedactor({ accounts: catalog?.accounts, desktops: catalog?.instances }, tr)
+    : showText, [catalog, hideNames, tr]);
+  const visiblePanes = useMemo(() => hideNames ? panes.map(item => anonymousDesktop(item, tr)) : panes, [panes, hideNames, tr]);
   return {
     ...access,
     expanded,
-    catalog,
-    panes,
+    catalog: visibleCatalog,
+    redact,
+    panes: visiblePanes,
     pending,
     act,
     rename,
@@ -793,8 +811,10 @@ export function DesktopPane({
     api(path + "/vnc-credentials")
       .then(({ password, native_input, display_scale, dynamic_scale }) => {
         if (!live) return;
+        const pace = paceLocalViewer();
         client = new RFB(container, runtimeSocketURL(path + "/vnc"), {
           credentials: { password },
+          cagePacedUpdates: pace,
         });
         rfb.current = client;
         keys = guestKeys(client.sendKey.bind(client));
@@ -806,7 +826,7 @@ export function DesktopPane({
         client.resizeSession = false;
         client.focusOnClick = true;
         client.qualityLevel = 8;
-        client.compressionLevel = 2;
+        client.compressionLevel = pace ? 1 : 2;
         client.addEventListener("connect", () => {
           if (!live) return;
           failures.current = 0;
@@ -860,19 +880,14 @@ export function DesktopPane({
                       throw new Error("输入位置已失去焦点，请重新点击输入框");
                     }
                     return result;
-                  })
+                  }, value)
                 : undefined,
-              insertText: (text, { committed = false } = {}) => {
-                // A confirmed batch may finish after another pane gains focus.
-                // Both transports here belong to this account and connection.
-                const targetValid = committed ? () => live : valid;
-                if (!native_input) return client.cagePasteContent(Promise.resolve({ text }), undefined, targetValid);
-                return client.cageRunInput(async () => {
-                  if (!targetValid()) throw new Error("输入实例已切换，请重新点击输入框");
-                  const state = await connection.request({ mode: "status" });
-                  return commitDesktopText(connection.request, state, text, targetValid);
-                });
-              },
+              // Keep a confirmed commit on the same live channel even if
+              // another pane receives focus. Never route account typing through
+              // the clipboard while the input relay is starting.
+              insertText: native_input || account.browser_profile || account.browser_only
+                ? accountTextInput(client, connection.request, committed => live && (committed || current.current.visible))
+                : text => client.cagePasteContent(Promise.resolve({ text }), undefined, valid),
               pasteContent: (content) => client.cagePasteContent(
                 content,
                 (payload) => {
@@ -1137,7 +1152,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
               <small title={route}>{tr("账号出口")} · {route}{node?.blocked_reason || node?.relay_required ? " · " + tr("已绑定节点不可用") : ""}</small>
             </span> || undefined}
             headerActions={(a.browser_profile || status?.standard_desktops) && <span className="account-browser-actions">
-              {status?.standard_desktops && <DesktopPreferences id={a.id} name={title(a)} disabled={run} />}
+              {status?.standard_desktops && <DesktopPreferences id={a.id} name={title(a)} redact={model.redact} disabled={run} />}
               {a.browser_profile && <>
                 {!singleBrowser && <>
                   <button disabled={run} onClick={() => model.act(a, "browser")}

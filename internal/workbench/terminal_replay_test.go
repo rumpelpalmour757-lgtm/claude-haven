@@ -147,3 +147,61 @@ func TestReplacingPTYResetsAnExistingViewInTheSameUnlock(t *testing.T) {
 		t.Fatal("a replacement PTY was appended to the previous session's screen")
 	}
 }
+
+func TestTerminalLongOutputReusesHistoryWithoutChangingSnapshots(t *testing.T) {
+	session := newTerminalSession(nil)
+	first := bytes.Repeat([]byte("a"), 2*terminalHistorySize)
+	produceTerminalOutput(session, first)
+	sub := session.subscribe()
+	sub.Close()
+	data := make([]byte, 2*terminalHistorySize+29)
+	_, _ = rand.New(rand.NewSource(83)).Read(data)
+	// Once warm, a hidden terminal with no parked cursor needs only its tail.
+	allocs := testing.AllocsPerRun(5, func() { produceTerminalOutput(session, data) })
+	if allocs != 0 {
+		t.Errorf("sliding the terminal history allocated %.0f times per MiB", allocs)
+	}
+	next := session.subscribe()
+	defer next.Close()
+	if !bytes.Equal(first[:terminalHistorySize], sub.History) || !bytes.Equal(data[len(data)-terminalHistorySize:], next.History) {
+		t.Fatal("later output changed a reconnect snapshot or corrupted the latest tail")
+	}
+}
+
+func TestTerminalQueueBoundaryReplaysOnlyMissingUTF8Bytes(t *testing.T) {
+	session := newTerminalSession(nil)
+	epoch := t.Context()
+	slow, view := session.subscribeView(epoch, nil)
+	defer slow.Close()
+	publish := func(data []byte) {
+		session.mu.Lock()
+		defer session.mu.Unlock()
+		session.recordOutputLocked(data)
+		session.publishLocked(data)
+	}
+	// Split a multi-byte character exactly at the per-viewer byte limit.
+	character := []byte("窗")
+	first := bytes.Repeat([]byte{'x'}, terminalOutputLimit)
+	first[len(first)-1] = character[0]
+	for offset := 0; offset < len(first); offset += 16 << 10 {
+		publish(first[offset : offset+(16<<10)])
+	}
+	publish(character[1:])
+	select {
+	case batch, ok := <-slow.Output:
+		if !ok || !bytes.Equal(batch, first) {
+			t.Fatal("a full subscriber queue lost or changed its last batch")
+		}
+	default:
+		t.Fatal("missing subscriber batch")
+	}
+	select {
+	case _, ok := <-slow.Output:
+		if ok {
+			t.Fatal("subscriber exceeded its byte budget")
+		}
+	default:
+		t.Fatal("overflow left a slow subscriber attached")
+	}
+	assertTerminalDelta(t, session, epoch, view, uint64(len(first)), character[1:])
+}

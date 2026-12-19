@@ -94,6 +94,10 @@ func parseAPTFailure(log string) *aptEvidence {
 		}
 	}
 	for i := start; i >= 0 && len(ev.tail) < aptTailLines; i-- {
+		// A short final attempt can otherwise inherit an earlier download error.
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "APT_RETRY ") {
+			break
+		}
 		if line := strings.TrimSpace(aptEndpointNote.ReplaceAllString(lines[i], "")); line != "" {
 			ev.tail = append([]string{clip(line, aptTailLineBytes)}, ev.tail...)
 		}

@@ -3,6 +3,8 @@ import { Clock, Columns2, FolderOpen, Monitor, Pin, Plus, RefreshCw, X } from "l
 import { native, nativeAvailable } from "./api";
 import { getClientContext } from "./client-context.mjs";
 import { accountQueueMonitor, renewAccountRow } from "./account-queue-view.mjs";
+import { useAccountPrivacy } from "./account-privacy";
+import { accountEnvironmentPrivacy } from "./account-privacy-state.mjs";
 import { useTranslation } from "./interface-language.mjs";
 
 const changed = "cage-account-environments-changed";
@@ -35,13 +37,13 @@ export function AccountEnvironmentRows() {
   return canManageAccountEnvironments() ? <LocalRows key={connection} connection={connection} /> : null;
 }
 
-function QueueStatus({ queue, busy, cancel }) {
+function QueueStatus({ queue, busy, cancel, caption, redact }) {
   const tr = useTranslation();
   if (queue?.windows) {
     if (!queue.windows.length && !queue.message) return null;
     return <div className="account-queue" role="status">
       <div>{tr("已打开的独立桌面")} · {queue.windows.length}
-        {queue.message && <div>{queue.message}</div>}
+        {queue.message && <div>{redact(queue.message)}</div>}
       </div>
     </div>;
   }
@@ -58,9 +60,9 @@ function QueueStatus({ queue, busy, cancel }) {
   return <div className="account-queue" data-phase={queue.phase}>
     <div role="status">
       <strong>{labels[queue.phase]}</strong>
-      {queue.active && <div>{tr("当前")} · <bdi>{queue.active}</bdi></div>}
-      {queue.pending && <div>{tr("下一位")} · <bdi>{queue.pending}</bdi></div>}
-      {queue.message && <div>{queue.message}</div>}
+      {queue.active && <div>{tr("当前")} · <bdi>{caption(queue.active)}</bdi></div>}
+      {queue.pending && <div>{tr("下一位")} · <bdi>{caption(queue.pending)}</bdi></div>}
+      {queue.message && <div>{redact(queue.message)}</div>}
     </div>
     {queue.canCancel && <button type="button" className="text-button" disabled={busy} onClick={cancel}>
       <X size={13} />{tr("取消排队")}
@@ -175,27 +177,29 @@ function LocalRows({ connection }) {
       } else void refresh();
     }
   }
+  const { caption, redact } = accountEnvironmentPrivacy(rows, queue, useAccountPrivacy(), tr);
   const windows = new Map(queue?.windows?.map(win => [win.id, win]));
   const available = rows.filter(row => windows.get(row.id)?.phase === "active").length;
   return (
     <div className="account-desktop-list" role="group" aria-label={tr("独立账号环境")} aria-busy={busy}>
-      <QueueStatus queue={queue} busy={busy} cancel={() => act("cancel")} />
+      <QueueStatus queue={queue} caption={caption} redact={redact} busy={busy} cancel={() => act("cancel")} />
       {rows.map(row => {
+        const name = caption(row.name);
         const win = windows.get(row.id);
         const active = win?.phase === "active";
         return (
           <div key={row.key ?? row.id} className="account-desktop-row">
             <button type="button" className="sidebar-link account-environment-row"
-              title={row.name} disabled={busy || win?.phase === "stopping" || Boolean(queue?.pending && row.name !== queue.active)}
+              title={name} disabled={busy || win?.phase === "stopping" || Boolean(queue?.pending && row.name !== queue.active)}
               onClick={() => act("open", row)}>
               {row.name === queue?.pending || win?.phase === "starting" || win?.phase === "stopping" ? <Clock size={17} /> : <Monitor size={17} />}
-              <bdi className="account-desktop-label">{row.name}</bdi>
+              <bdi className="account-desktop-label">{name}</bdi>
               {(row.name === queue?.active || active) && <span className="account-desktop-status" aria-hidden="true">●</span>}
             </button>
             {active && typeof win.keepRunning === "boolean" && (
               <button type="button" className="icon-button" aria-pressed={win.keepRunning}
                 title={win.keepRunning ? tr("恢复自动停机") : tr("保持运行")}
-                aria-label={tr("保持运行") + " · " + row.name} disabled={busy}
+                aria-label={tr("保持运行") + " · " + name} disabled={busy}
                 onClick={() => act("keep", row)}>
                 <Pin size={15} fill={win.keepRunning ? "currentColor" : "none"} />
               </button>
@@ -215,7 +219,7 @@ function LocalRows({ connection }) {
       {unavailable && <button type="button" className="sidebar-link" disabled={busy} onClick={refresh}>
         <RefreshCw size={15} />{tr("暂时无法读取")} · {tr("重试")}
       </button>}
-      {error && <p role="alert" className="desktop-access-note">{error}</p>}
+      {error && <p role="alert" className="desktop-access-note">{redact(error)}</p>}
     </div>
   );
 }

@@ -410,3 +410,75 @@ func TestMemoryPolicyRestoresMaximumInOneStepAfterHostPressureClears(t *testing.
 		t.Fatalf("host pressure reclamation left %d after %d seconds", p.target, elapsed)
 	}
 }
+
+func TestMemoryPolicyCountsCompressedSwapOnce(t *testing.T) {
+	// 5 GiB in use already includes the RAM backing zram. Another 2 GiB
+	// of disk swap would leave too little headroom to reclaim anything.
+	const probe = "MemTotal: 8388608\nMemAvailable: 3145728\nSwapTotal: 2097152\nSwapFree: 0\noom_kill 0\nmemory_psi some avg10=0.00\nballoon_inflate 0\nballoon_deflate 0\npage_size 4096\nboot 11111111-2222-3333-4444-555555555555\n"
+	for _, tc := range []struct {
+		name, extra string
+		reclaim     bool
+	}{
+		{"compressed", "zram_used 2097152\n", true},
+		{"mixed with 1 GiB on disk", "zram_used 1048576\n", false},
+		{"disk", "zram_used 0\n", false},
+		{"unknown", "", false},
+		{"inconsistent", "zram_used 2097156\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := parseResources([]byte(probe + tc.extra))
+			if err != nil || s.SwapTotal != 2<<30 || s.SwapFree != 0 {
+				t.Fatalf("swap reporting changed: %+v, %v", s, err)
+			}
+			now := time.Now()
+			p := memoryPolicy{maximum: 8 << 30, target: 8 << 30}
+			p.next(now, s, true)
+			got := p.next(now.Add(hostPressureReclaimDelay), s, true)
+			if (got < p.maximum) != tc.reclaim {
+				t.Fatalf("target = %d MiB, want reclaim=%t", got>>20, tc.reclaim)
+			}
+		})
+	}
+}
+
+func TestMemoryPolicyRespectsBootReservationsAndExactHeadroom(t *testing.T) {
+	// At 12 GiB with 1 GiB unavailable to Linux, 8 GiB of visible
+	// usage leaves exactly 512 MiB of reclaimable headroom. Even one
+	// extra page puts the safe target above the 512 MiB trigger.
+	for _, extra := range []uint64{0, 4096} {
+		s := ResourceSample{Total: 11 << 30, Available: 3<<30 - extra}
+		p := memoryPolicy{maximum: 12 << 30, target: 12 << 30}
+		now := time.Now()
+		p.next(now, s, true)
+		got := p.next(now.Add(hostPressureReclaimDelay), s, true)
+		if (got < p.maximum) != (extra == 0) {
+			t.Errorf("extra=%d bytes, unexpected target %d MiB", extra, got>>20)
+		}
+	}
+}
+
+func TestMemoryPolicyRequiresCompleteProbeBeforeReclaim(t *testing.T) {
+	const probe = `MemTotal: 8192000
+MemAvailable: 5242880
+SwapTotal: 0
+SwapFree: 0
+oom_kill 0
+memory_psi some avg10=0.00
+balloon_inflate 0
+balloon_deflate 0
+page_size 4096
+boot 11111111-2222-3333-4444-555555555555
+`
+	for _, missing := range []string{"", "memory_psi some avg10=0.00", "balloon_inflate 0", "balloon_deflate 0", "SwapTotal: 0", "SwapFree: 0", "page_size 4096"} {
+		s, err := parseResources([]byte(strings.Replace(probe, missing, "", 1)))
+		if err != nil || s.Available != 5<<30 {
+			t.Fatalf("missing %q broke monitoring: %+v, %v", missing, s, err)
+		}
+		now := time.Now()
+		p := memoryPolicy{maximum: 8 << 30, target: 8 << 30}
+		p.next(now, s, true)
+		if got := p.next(now.Add(hostPressureReclaimDelay), s, true); (got < p.maximum) != (missing == "") {
+			t.Errorf("missing %q: target = %d MiB", missing, got>>20)
+		}
+	}
+}

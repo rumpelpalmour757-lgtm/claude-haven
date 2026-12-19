@@ -767,3 +767,48 @@ func TestDesktopCodeOwnerCheckedBeforeLaunchAndReconnect(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopRefreshDiscardsOutdatedLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		event bool
+	}{{"poll", false}, {"notification", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testServer(t)
+			id := strings.Repeat("b", 24)
+			reads := 0
+			inspect := func(context.Context) (map[string]desktopObservation, error) {
+				if !s.op.TryLock() {
+					t.Fatal("slow SSH inspection blocked a new terminal")
+				}
+				s.op.Unlock()
+				reads++
+				email := "current@example.org"
+				if reads == 1 {
+					// Reassign the desktop after the guest started reading an old login.
+					err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{}, DefaultDesktopRemoved: true, PendingDesktop: id})
+					if err != nil {
+						t.Fatal(err)
+					}
+					email = "old@example.org"
+				}
+				return map[string]desktopObservation{id: {Running: true, Identity: &claudeGuestSnapshot{LoggedIn: true, Email: email, Organization: "4491e880-4322-4cf7-8c34-c3ea9fc835e9"}}}, nil
+			}
+			seen, err := s.refreshDesktopCatalogUsing(t.Context(), tc.event, inspect)
+			if err != nil {
+				t.Fatal(err)
+			}
+			list, err := s.loadClaudeAccounts()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.event {
+				if reads != 2 || !seen[id].Running || len(list.Accounts) != 1 || list.Accounts[0].Email != "current@example.org" || list.Accounts[0].DesktopInstanceID != id {
+					t.Fatal("lost current login", list)
+				}
+			} else if reads != 1 || len(seen) != 0 || len(list.Accounts) != 0 || list.PendingDesktop != id {
+				t.Fatal("stale desktop identity was enrolled", list)
+			}
+		})
+	}
+}

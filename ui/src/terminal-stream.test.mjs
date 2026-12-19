@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openTerminalStream } from "./terminal-stream.mjs";
 
-function fixture(t, pendingControl = () => false) {
+function fixture(t, pendingControl = () => false, ended = () => false) {
   const sockets = [],
     written = [],
     pending = [],
@@ -52,7 +52,7 @@ function fixture(t, pendingControl = () => false) {
     },
     control() {},
     connection() {},
-    ended: () => false,
+    ended,
     ready() {
       readyCount++;
     },
@@ -69,6 +69,79 @@ function fixture(t, pendingControl = () => false) {
     },
   };
 }
+
+test("temporary disconnections use bounded backoff and stop once the process exits", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let done = false;
+  const f = fixture(t, undefined, () => done);
+  f.view.setVisible(true);
+  f.sockets[0].open();
+  for (const delay of [1000, 2000, 4000, 8000, 15000, 15000]) {
+    const before = f.sockets.length;
+    f.sockets.at(-1).close();
+    t.mock.timers.tick(delay - 1);
+    assert.equal(f.sockets.length, before);
+    t.mock.timers.tick(1);
+    assert.equal(f.sockets.length, before + 1);
+  }
+  f.sockets.at(-1).open();
+  f.sockets.at(-1).close();
+  t.mock.timers.tick(1000);
+  assert.equal(f.sockets.length, 8, "a successful connection resets the delay");
+  f.sockets.at(-1).close();
+  done = true;
+  t.mock.timers.tick(30000);
+  assert.equal(f.sockets.length, 8, "an ended process must not be retried");
+  f.view.close();
+});
+
+test("hiding, finishing or closing a terminal cancels automatic retries", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t);
+  f.view.setVisible(true);
+  f.sockets[0].close();
+  f.view.setVisible(false);
+  t.mock.timers.tick(30000);
+  assert.equal(f.sockets.length, 1);
+  f.view.setVisible(true);
+  const completed = f.sockets[1];
+  completed.open();
+  completed.message({ type: "terminal-end" });
+  completed.close();
+  t.mock.timers.tick(30000);
+  assert.equal(f.sockets.length, 2);
+  f.view.reconnect();
+  f.sockets[2].close();
+  f.view.close();
+  t.mock.timers.tick(30000);
+  assert.equal(f.sockets.length, 3);
+});
+
+test("a visible terminal recovers from a stalled renderer without a tab switch", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixture(t);
+  f.view.setVisible(true);
+  const first = f.sockets[0];
+  first.open();
+  first.message({ type: "replay", start: 0, end: 0, generation: "g", lease: "one" });
+  first.message(Buffer.from("ok"));
+  const burst = Buffer.alloc(1 << 20, 65);
+  for (let i = 0; i < 11; i++) first.message(burst);
+  assert.deepEqual(first.sent.at(-1), { type: "pause", position: 2 });
+  f.flush();
+  t.mock.timers.tick(1100);
+  assert.equal(f.sockets.length, 2);
+  const next = f.sockets[1];
+  assert.equal(next.url.searchParams.get("after"), "2");
+  assert.equal(next.url.searchParams.get("lease"), "one");
+  next.open();
+  next.message({ type: "replay", start: 2, end: 6, generation: "g", lease: "two" });
+  next.message(Buffer.from("more"));
+  f.flush();
+  assert.equal(Buffer.concat(f.written.map(x => x.bytes)).toString(), "okmore");
+  assert.equal(f.view.readyState, WebSocket.OPEN);
+  f.view.close();
+});
 
 test("a hidden pane opens no socket and resumes only bytes its xterm hasn't consumed", (t) => {
   const f = fixture(t);

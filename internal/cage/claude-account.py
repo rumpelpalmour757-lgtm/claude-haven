@@ -68,6 +68,10 @@ class ClaudeCLINotInstalled(ValueError):
     pass
 
 
+# Shown in the terminal and matched by the workbench (cliconversation.CLIMissingMessage).
+CLAUDE_MISSING_MESSAGE = "未找到官方 Claude Code CLI，可能是后台自动更新中断。请在“版本与组件”中点击“更新环境工具”重新安装；会话历史已保留"
+
+
 class ClaudeCLIInstalling(ValueError):
     pass
 
@@ -2757,7 +2761,7 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
             return 1
         shared_profile_resources(base, desktop=True)
         return 0
-    if not binary:
+    if not binary or _runtime["incomplete_claude_launcher"](binary):
         if _runtime["claude_installing"]():
             raise ClaudeCLIInstalling("Claude is being installed")
         raise ClaudeCLINotInstalled("Claude is not installed")
@@ -2890,7 +2894,7 @@ def entrypoint(args):
     except ClaudeCLIInstalling:
         print("Claude Code 正在安装或更新，请等待完成后重试。", file=sys.stderr)
     except ClaudeCLINotInstalled:
-        print("未找到官方 Claude Code CLI，请先在环境中安装后重试。", file=sys.stderr)
+        print(CLAUDE_MISSING_MESSAGE + "。", file=sys.stderr)
     except _runtime["RuntimePathConflict"]:
         print("终端运行路径发生冲突，原数据已保留，请同步环境组件后重试。", file=sys.stderr)
     except _runtime["LauncherNotExecutable"]:

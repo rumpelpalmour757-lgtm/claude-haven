@@ -122,7 +122,7 @@ for (const platform of ["darwin", "win32", "linux"]) {
         "long file names and paths do not widen the panel",
       );
       const row = panel.locator("article").first();
-      await row.getByRole("button", { name: "打开文件", exact: true }).click();
+      assert.equal(await row.getByRole("button", { name: "打开文件", exact: true }).count(), 0);
       await row
         .getByRole("button", { name: "在文件夹中显示", exact: true })
         .click();
@@ -226,7 +226,7 @@ for (const platform of ["darwin", "win32", "linux"]) {
     await panel.getByText("暂无下载", { exact: true }).waitFor();
     await page.screenshot({ path: `${output}/${platform}-empty.png` });
     assert.ok(
-      calls.some(
+      !calls.some(
         (call) =>
           call.action === "browserDownloadAction" && call.operation === "open",
       ),

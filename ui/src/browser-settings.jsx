@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Globe2, Info, LayoutPanelLeft, Puzzle, Search, ShieldCheck, ExternalLink } from 'lucide-react';
+import { Monitor, Globe2, Info, LayoutPanelLeft, Puzzle, Search, ShieldCheck, ExternalLink } from 'lucide-react';
 import { api } from './api';
 import { InlineSelect } from './inline-select';
 import { BrowserCookies } from './browser-cookies';
@@ -11,29 +11,38 @@ import './browser-settings.css';
 import { useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 
-const sections = [
+const standardSections = [
   { id: 'general', title: '新标签页', icon: Globe2, search: '启动 新标签页 主页 默认 地址 网址' },
   { id: 'appearance', title: '外观', icon: LayoutPanelLeft, search: '外观 标签栏 布局 横排 竖排' },
   { id: 'privacy', title: '隐私与网站数据', icon: ShieldCheck, search: '隐私 cookie 网站数据 权限 清除 浏览记录' },
   { id: 'extensions', title: '扩展', icon: Puzzle, search: '扩展 插件 管理 安装 导入 edge chrome' },
   { id: 'about', title: '关于浏览器', icon: Info, search: '关于 浏览器 chromium 版本' },
 ];
+const localSections = [
+  standardSections[0],
+  { id: 'environment', title: '浏览器环境', icon: Monitor, search: '浏览器环境' },
+  ...standardSections.slice(1),
+];
+
 export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutChange, onSaved, onInternal, onOpenPage, onConfirm, onSectionChange, settings, status, network, onEnvironmentSettings }) {
   const tr = useTranslation();
-  const [section, setSection] = useState(tab.url.split('#')[1] || 'general'), [query, setQuery] = useState('');
+  const showEnvironment = singleHavenBrowser() && !managedBrowserChild() && status?.browser_owner === 'main';
+  const sections = showEnvironment ? localSections : standardSections;
+  const [selection, setSection] = useState(tab.url.split('#')[1] || 'general'), [query, setQuery] = useState('');
+  const section = sections.some(item => item.id === selection) ? selection : 'general';
   const [home, setHome] = useState(currentHome || 'https://www.bing.com/'), [savedHome, setSavedHome] = useState(currentHome || 'https://www.bing.com/');
   const [saving, setSaving] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [cookieSession, setCookieSession] = useState('normal');
   const [info, setInfo] = useState(null);
   useEffect(() => { let live = true; api('/browser/info', {}).then(value => { if (live) setInfo(value); }).catch(() => { if (live) setInfo({ error: true }); }); return () => { live = false; }; }, []);
-  useEffect(() => { const next = tab.url.split('#')[1]; if (sections.some(item => item.id === next)) { setSection(next); setQuery(''); } }, [tab.url]);
+  useEffect(() => { const next = tab.url.split('#')[1]; if (sections.some(item => item.id === next)) { setSection(next); setQuery(''); } }, [tab.url, sections]);
   useEffect(() => {
     let live = true;
     api('/browser/preferences').then(result => { if (live) { setHome(result.browser_home_url); setSavedHome(result.browser_home_url); } }).catch(error => { if (live) setError(error.message); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, []);
-  const changeSection = id => { setSection(id); setQuery(''); onSectionChange?.(id); };
+  const changeSection = id => { setSection(id); setQuery(''); if (id !== 'environment') onSectionChange?.(id); };
   const save = async event => {
     event.preventDefault(); setSaving(true); setError(''); setSaved(false);
     try { const result = await api('/browser/preferences', { browser_home_url: home }); setHome(result.browser_home_url); setSavedHome(result.browser_home_url); setSaved(true); onSaved(result); }
@@ -42,9 +51,8 @@ export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutCh
   };
   const privateTab = tabs.find(item => item.incognito && !item.login);
   const cookieTab = cookieSession === 'private' && privateTab ? privateTab : tab;
-  const showEnvironment = singleHavenBrowser() && !managedBrowserChild() && status?.browser_owner === 'main';
   const keywords = showEnvironment ? [tr("浏览器环境"), tr("系统时区"), tr("系统语言"), tr("网页首选语言"), tr("网络与代理"), tr("实际图形后端"), tr("显示尺寸"), tr("优先流畅")].join(' ') : '';
-  const visible = query.trim() ? sections.filter(item => `${item.title} ${item.search} ${tr(item.title)} ${tr(item.search)} ${item.id === 'general' ? keywords : ''}`.toLowerCase().includes(query.trim().toLowerCase())) : sections.filter(item => item.id === section);
+  const visible = query.trim() ? sections.filter(item => `${item.title} ${item.search} ${tr(item.title)} ${tr(item.search)} ${item.id === 'environment' ? keywords : ''}`.toLowerCase().includes(query.trim().toLowerCase())) : sections.filter(item => item.id === section);
   return <section className="browser-settings-page" aria-label={tr("浏览器设置")}>
     <header className="browser-settings-top"><h1>{tr("设置")}</h1><label className="browser-settings-search"><Search size={16} /><input aria-label={tr("搜索浏览器设置")} placeholder={tr("搜索设置")} value={query} onChange={event => setQuery(event.target.value)} /></label></header>
     <div className="browser-settings-layout">
@@ -54,19 +62,19 @@ export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutCh
       </InlineSelect></div>
       <div className="browser-settings-content">
         {visible.length === 0 && <div className="browser-settings-no-results"><Search size={24} /><h2>{tr("没有找到相关设置")}</h2><p>{tr("试试“标签页”“Cookie”或“扩展”。")}</p></div>}
-        {visible.map(item => <section key={item.id} className="browser-settings-section" aria-label={tr(item.title)}>
-          <h2>{tr(item.title)}</h2>
+        {visible.map(item => <section key={item.id} className="browser-settings-section" aria-label={item.id === 'environment' ? undefined : tr(item.title)}>
+          {item.id !== 'environment' && <h2>{tr(item.title)}</h2>}
           {item.id === 'general' && <><p>{tr("设置打开新网页时访问的网站。")}</p><form className="browser-setting-form" onSubmit={save}>
             <label className="browser-setting-field">{tr("新标签页地址")}<input type="url" aria-label={tr("新标签页地址")} required maxLength={8192} value={home} disabled={saving || loading} spellCheck="false" autoComplete="off" onChange={event => { setHome(event.target.value); setSaved(false); }} /></label>
             <p>{tr("普通标签与无痕标签使用同一默认地址。保存后，新建网页立即生效。")}</p>
             <div className="browser-setting-actions"><button className="primary" disabled={saving || loading || home === savedHome}>{saving ? tr("正在保存…") : tr("保存地址")}</button>{saved && <span role="status">{tr("已保存")}</span>}</div>
             {error && <p className="browser-settings-error" role="alert">{localizeBackendMessage(error, tr)}</p>}
           </form>
-          {showEnvironment && <BrowserEnvironment
+          </>}
+          {showEnvironment && item.id === 'environment' && <BrowserEnvironment
             key={JSON.stringify([getClientContext().connection_id, status.vm_running, status.job?.running, settings?.timezone, settings?.locale, settings?.browser_language, settings?.auto_timezone, settings?.auto_language, settings?.balanced_display])}
             settings={settings} network={network} onOpen={onEnvironmentSettings}
             disabled={!status.vm_running || !status.ready || status.job?.running} />}
-          </>}
           {item.id === 'appearance' && <><p>{tr("调整网页与文件编辑器的标签栏。")}</p><div className="browser-setting-row"><div><h3>{tr("标签栏布局")}</h3><p>{tr("立即生效，保存在本机。")}</p></div><InlineSelect aria-label={tr("标签栏布局")} value={layout} onValueChange={onLayoutChange}><option value="horizontal">{tr("横排（顶部）")}</option><option value="vertical">{tr("竖排（左侧）")}</option></InlineSelect></div><p>{tr("浏览器设置页跟随 Cage 当前的字体与配色。")}</p></>}
           {item.id === 'privacy' && <><p>{tr("管理网站保存在当前浏览会话中的数据和访问权限。")}</p>
             <div className="browser-setting-row"><div><h3>{tr("Cookie 与登录状态")}</h3><p>{tr("普通会话与无痕会话分别管理。")}</p></div><InlineSelect aria-label={tr("Cookie 浏览会话")} value={cookieSession} onValueChange={setCookieSession}><option value="normal">{tr("普通会话")}</option><option value="private" disabled={!privateTab}>{tr("无痕会话")}</option></InlineSelect></div>

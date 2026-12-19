@@ -265,3 +265,15 @@ func TestOpenDownloadedFileAcceptsCaseInsensitiveParentOnNoCaseFS(t *testing.T) 
 		f.Close()
 	}
 }
+
+func TestDesktopFileBatchNeverDiscoversOtherServices(t *testing.T) {
+	script, err := desktopBatchScript("worker", []desktopEntry{{ID: "default"}, {ID: fileDesktopA}})
+	if err != nil || strings.Contains(script, "desktop-*") || strings.Contains(script, fileDesktopB) || !strings.HasSuffix(script, " -- desktop-session.service desktop-"+fileDesktopA+".service") {
+		t.Fatalf("unexpected desktop discovery: %v %s", err, script)
+	}
+	for _, id := range []string{"", "../other", "default;true", "*", "session"} {
+		if _, err := desktopBatchScript("worker", []desktopEntry{{ID: id}}); err == nil {
+			t.Fatalf("accepted %q", id)
+		}
+	}
+}

@@ -825,11 +825,14 @@ func providerPath(root, providers, path string) (string, bool) {
 
 func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 	var input struct {
-		DNS       yaml.Node        `yaml:"dns"`
-		Proxies   []map[string]any `yaml:"proxies"`
-		Payload   []map[string]any `yaml:"payload"`
+		Hosts     managedproxy.NodeHosts `yaml:"hosts"`
+		DNS       yaml.Node              `yaml:"dns"`
+		Proxies   []map[string]any       `yaml:"proxies"`
+		Payload   []map[string]any       `yaml:"payload"`
 		Providers map[string]struct {
-			Path string `yaml:"path"`
+			Path    string         `yaml:"path"`
+			Type    string         `yaml:"type"`
+			Options map[string]any `yaml:",inline"`
 		} `yaml:"proxy-providers"`
 	}
 	if yaml.Unmarshal(data, &input) != nil {
@@ -853,10 +856,26 @@ func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	for i, name := range names {
+	// Preserve inline providers for the same name, filter and route checks
+	// as a pasted subscription. Never copy unrelated client settings.
+	inline := map[string]map[string]any{}
+	cacheCount := 0
+	for _, name := range names {
 		provider := input.Providers[name]
+		if strings.EqualFold(provider.Type, "inline") {
+			entry := map[string]any{"type": "inline"}
+			for key, value := range provider.Options {
+				switch strings.ToLower(strings.ReplaceAll(key, "_", "-")) {
+				case "payload", "override", "filter", "exclude-filter", "exclude-type":
+					entry[key] = value
+				}
+			}
+			inline[name] = entry
+			continue
+		}
+		cacheCount++
 		path, ok := providerPath(root, providers, provider.Path)
-		if i >= 32 || !ok {
+		if cacheCount > 32 || !ok {
 			missing++
 			continue
 		}
@@ -883,7 +902,7 @@ func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 		}
 		input.Proxies = append(input.Proxies, nodes.Proxies...)
 	}
-	if len(input.Proxies) == 0 {
+	if len(input.Proxies) == 0 && len(inline) == 0 {
 		var err error
 		input.Proxies, err = shadowsocksNodes(data)
 		if err != nil {
@@ -904,6 +923,25 @@ func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 		}
 	}
 	output := map[string]any{"proxies": unique}
+	if len(input.Hosts) != 0 {
+		used := managedproxy.NodeHosts{}
+		for _, node := range unique {
+			input.Hosts.Collect(node, used)
+		}
+		for _, provider := range inline {
+			payload, _ := provider["payload"].([]any)
+			for _, item := range payload {
+				node, _ := item.(map[string]any)
+				input.Hosts.Collect(node, used)
+			}
+		}
+		if len(used) > 0 {
+			output["hosts"] = used
+		}
+	}
+	if len(inline) > 0 {
+		output["proxy-providers"] = inline
+	}
 	if len(nodeDNS) > 0 {
 		output["dns"] = map[string]any{"proxy-server-nameserver": nodeDNS}
 	}

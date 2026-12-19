@@ -90,3 +90,17 @@ test("ready status waits for the restored tabs, ignoring a previous job error", 
   await controller.resume();
   assert.deepEqual(actions,["start","focus"]);
 });
+
+test("cold launch replays only the requested fixed shortcut, never a website address", async () => {
+  for (const [mode,expected] of [["new",[undefined,false]],["claude",["https://claude.ai/",false]],["private",[undefined,true]]]) {
+    const {controller,page,actions} = harness();
+    page.status.ready = page.status.vm_running = false;
+    await controller.command(issue("link",{url:"https://example.org/"}));
+    assert.equal(actions.length,0);
+    await controller.command(issue(mode));
+    page.status = {ready:true,vm_running:true,job:{id:"boot-1"}};
+    await controller.resume();
+    await controller.resume();
+    assert.deepEqual(actions, ["start", expected]);
+  }
+});

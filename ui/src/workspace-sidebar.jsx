@@ -1,4 +1,5 @@
 import { managedBrowserChild } from "./haven-browser.mjs";
+import { networkLabel } from "./safety-state.mjs";
 import { workbenchName } from "./product-name.mjs";
 import { DesktopList } from "./account-desktops";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
@@ -33,27 +34,12 @@ import claudeLogo from "./claude-logo.svg";
 import { dropAfter, isClientProjectPath, moveItem, orderedProjects as sortProjects, projectAppearance, projectName } from "./workspace-state.mjs";
 import { ProjectAppearanceDialog, ProjectIcon } from "./project-appearance";
 import { WorkspaceTabs } from "./workspace-tabs";
-import { SESSION_PREVIEW_LIMIT, previewSessionRows, projectSessionRows, sessionKey, indexProjectSessions } from "./session-order.mjs";
+import { SESSION_PREVIEW_LIMIT, endedTerminalTargets, runningTerminalTargets, previewSessionRows, projectSessionRows, sessionKey, indexProjectSessions } from "./session-order.mjs";
 import { AccountMenu } from "./account";
 import { useSSHNavigation } from "./remote-hosts";
 import { useTranslation } from "./interface-language.mjs";
 
-function ProjectActionMenu({
-  menu,
-  project,
-  pinned,
-  clientShare,
-  ready,
-  busy,
-  onClose,
-  onEditor,
-  onPin,
-  onRename,
-  onAppearance,
-  onEdit,
-  onRemove,
-}) {
-  const tr = useTranslation();
+function SidebarActionMenu({ id, menu, label, onClose, children }) {
   const node = useRef(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -135,30 +121,74 @@ function ProjectActionMenu({
     if (position.ready) node.current?.querySelector("button:not(:disabled)")?.focus();
   }, [position.ready, menu]);
 
-  const act = (handler) => {
-    onClose();
-    handler?.();
-  };
-
   return createPortal(
     <div
       ref={node}
-      id="project-action-menu"
+      id={id}
       className="menu project-action-menu"
       role="menu"
-      aria-label={tr("{0} 的操作", project)}
+      aria-label={label}
+      onClick={event => { if (event.target.closest('[role="menuitem"]')) onClose(); }}
       style={{
         left: position.left,
         top: position.top,
         visibility: position.ready ? "visible" : "hidden",
       }}
     >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+function TerminalActions({ busy, onClear, onStop }) {
+  const tr = useTranslation();
+  const [menu, setMenu] = useState(null);
+  const label = tr("{0} 的操作", tr("终端"));
+  return <>
+    <button type="button" className="icon-button terminal-actions-trigger"
+      aria-label={label} title={label} aria-haspopup="menu" aria-expanded={Boolean(menu)}
+      aria-controls={menu ? "terminal-actions" : undefined} disabled={busy}
+      onClick={event => setMenu(menu ? null : { anchor: event.currentTarget })}>
+      <MoreHorizontal size={15} />
+    </button>
+    {menu && <SidebarActionMenu id="terminal-actions" menu={menu} label={label} onClose={() => setMenu(null)}>
+      {onClear && <button type="button" role="menuitem" disabled={busy}
+        onClick={() => { menu.anchor.focus(); onClear(); }}>
+        <Trash2 size={15} />{tr("清除已结束的终端")}
+      </button>}
+      {onStop && <button type="button" role="menuitem" className="menu-item-danger" disabled={busy}
+        onClick={() => onStop(menu.anchor)}>
+        <Power size={15} />{tr("停止全部运行中的终端")}
+      </button>}
+    </SidebarActionMenu>}
+  </>;
+}
+
+function ProjectActionMenu({
+  menu,
+  project,
+  pinned,
+  clientShare,
+  ready,
+  busy,
+  onClose,
+  onEditor,
+  onPin,
+  onRename,
+  onAppearance,
+  onEdit,
+  onRemove,
+}) {
+  const tr = useTranslation();
+  return (
+    <SidebarActionMenu id="project-action-menu" menu={menu} label={tr("{0} 的操作", project)} onClose={onClose}>
       <button
         type="button"
         role="menuitem"
         title={tr("在 code-server 中打开项目目录")}
         disabled={!ready || busy}
-        onClick={() => act(onEditor)}
+        onClick={onEditor}
       >
         <FileCode2 size={15} aria-hidden="true" />
         {tr("打开文件")}
@@ -167,7 +197,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || !onPin}
-        onClick={() => act(onPin)}
+        onClick={onPin}
       >
         {pinned ? <PinOff size={15} aria-hidden="true" /> : <Pin size={15} aria-hidden="true" />}
         {pinned ? tr("取消置顶") : tr("置顶")}
@@ -176,7 +206,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || clientShare || !onRename}
-        onClick={() => act(onRename)}
+        onClick={onRename}
       >
         <Pencil size={15} aria-hidden="true" />
         {tr("重命名")}
@@ -185,7 +215,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || !onAppearance}
-        onClick={() => act(onAppearance)}
+        onClick={onAppearance}
       >
         <Palette size={15} aria-hidden="true" />
         {tr("外观")}
@@ -194,7 +224,7 @@ function ProjectActionMenu({
         type="button"
         role="menuitem"
         disabled={busy || !ready || clientShare || !onEdit}
-        onClick={() => act(onEdit)}
+        onClick={onEdit}
       >
         <PencilLine size={15} aria-hidden="true" />
         {tr("编辑项目")}
@@ -205,13 +235,12 @@ function ProjectActionMenu({
         role="menuitem"
         className="menu-item-danger"
         disabled={busy || clientShare || !onRemove}
-        onClick={() => act(onRemove)}
+        onClick={onRemove}
       >
         <Trash2 size={15} aria-hidden="true" />
         {tr("移除项目")}
       </button>
-    </div>,
-    document.body,
+    </SidebarActionMenu>
   );
 }
 
@@ -257,6 +286,8 @@ export function WorkspaceSidebar({
   onClose,
   onRename,
   onPin,
+  onDismissEndedTerminals,
+  onStopRunningTerminals,
   onSessionReorder,
   splitDrag,
   onNewTerminal,
@@ -348,12 +379,14 @@ export function WorkspaceSidebar({
       setCollapsed((previous) => ({ ...previous, [activeWorkspace]: false }));
   }, [active, activeWorkspace]);
   if (ssh?.expanded) return null;
-  const healthy = ready && network.mode === "open";
+  const healthy = ready && network.healthy;
   // A delegated browser lives in the launcher, not the child VM.
   const browserDisabled = busy || (!ready && !managedBrowserChild());
   // Terminals whose project was removed still count toward the host limit and must stay closable.
   const { byPath, unassigned } = indexProjectSessions(tabs, sessions, projects, projectGroups);
   const otherTerminals = projectSessionRows(unassigned, [], saved, undefined, sessionBaseline.current);
+  const clearEnded = endedTerminalTargets(tabs).length > 0 && onDismissEndedTerminals;
+  const stopAll = runningTerminalTargets(tabs).length > 1 && onStopRunningTerminals;
   const mainSidebar = (
     <aside className="workspace-sidebar" aria-label={tr("项目与终端")} inert={plugins?.open}>
       <div className="sidebar-top">
@@ -464,6 +497,7 @@ export function WorkspaceSidebar({
         <div className="sidebar-section-heading">
           <span>{tr("项目")}</span>
           <span className="sidebar-section-actions">
+            {(clearEnded || stopAll) && <TerminalActions busy={busy} onClear={clearEnded} onStop={stopAll} />}
             {onProjectRefresh && (
               <button
                 className="icon-button"
@@ -715,8 +749,8 @@ export function WorkspaceSidebar({
       </div>
       <div className="sidebar-bottom">
         <button className="sidebar-status" onClick={onSafety}>
-          <i className={`status-dot ${network.mode}`} />
-          <span>{healthy ? tr("环境运行正常") : runtimeLabel}</span>
+          <i className={`status-dot ${network.dnsUnavailable ? "warning" : network.mode}`} />
+          <span>{healthy ? tr("环境运行正常") : ready && network.dnsUnavailable ? networkLabel(network, tr) : runtimeLabel}</span>
         </button>
         <div className="sidebar-footer-actions">
           <AccountMenu onSettings={onSettings} onConfirm={onAccountConfirm} onStatus={onAccountStatus} busy={busy} />

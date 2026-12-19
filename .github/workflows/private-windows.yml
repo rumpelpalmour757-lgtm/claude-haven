@@ -41,8 +41,11 @@ jobs:
           npm --prefix ui run lint
           npm --prefix ui test
           python3 -B -m unittest discover -s internal/workbench -p cli_channel_test.py
+          python3 -B -m unittest discover -s internal/workbench -p terminal_job_test.py
+          go test -count=1 -run '^Test(DNSRecoversBusyTunnel|GateReportsGuestDNSOutage|DNSSlowFreshTunnel|MemoryPolicy|Apt|APT|SingleBrowserDesktopOpener)' ./internal/cage
+          go test -count=1 -run '^Test(NodeHosts|VergeNodeHosts|ImportRejectsHostInterfaceAddress)' ./internal/managedproxy ./internal/proxyimport
           go test -count=1 ./internal/host ./internal/limaembed ./internal/vm
-          go test -count=1 -run 'Test(SingleBrowser|BrowserSettingsSummary|AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+          go test -count=1 -run 'Test(.*Worktree|.*Bulk|HostTerminalAutoDismiss|DesktopRefresh|DesktopFile|SlowStatus|TerminalBurst|TerminalLongOutput|TerminalSlowSubscriber|TerminalParkedView|TerminalViewFallsBack|TerminalReplay|TerminalQueueBoundary|MissingCLI|SingleBrowser|BrowserSettingsSummary|AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
   windows-queue:
     runs-on: windows-2025
     timeout-minutes: 20

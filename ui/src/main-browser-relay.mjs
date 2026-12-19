@@ -58,13 +58,13 @@ export function browserDispatch({ context, view, reply, time = Date.now }) {
         const ui = view();
         if (ui.status?.ready && ui.status.vm_running && !ui.status.job?.running) {
           if (ui.tabsReady && await show(detail)) state = "opened";
-        } else if (detail.mode === "focus" && ui.canStart && !ui.status?.vm_running && !ui.status?.job?.running) {
-          // A deliberate sidebar click can start a configured main VM. Never
+        } else if (detail.mode !== "link" && ui.canStart && !ui.status?.vm_running && !ui.status?.job?.running) {
+          // Only a fixed shortcut can start the configured main VM. Never
           // retain a URL across a lock, startup delay or connection change.
           const epoch = revision;
           const job = await ui.start();
           if (epoch === revision && job?.id && !job.error && !job.canceled && eligible(connection)) {
-            pending = {connection, mode:"focus", job:job.id, previous:ui.status.job?.id, until:time()+180000};
+            pending = {connection, mode:detail.mode, job:job.id, previous:ui.status.job?.id, until:time()+180000};
             state = "opened";
             await resume();
           }

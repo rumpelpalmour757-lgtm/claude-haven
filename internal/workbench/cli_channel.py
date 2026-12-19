@@ -64,6 +64,30 @@ def terminate_cli(pid, force=False):
         return _platform["terminate_cli"](pid, force)
     return os.kill(int(pid), signal.SIGKILL if force else signal.SIGTERM)
 
+# Exit status when the guest has no runnable Claude Code and no installer holds
+# its lock; the controller shows CLAUDE_MISSING_MESSAGE, localized (#1490).
+CLAUDE_MISSING_EXIT = 77
+CLAUDE_MISSING_MESSAGE = "未找到官方 Claude Code CLI，可能是后台自动更新中断。请在“版本与组件”中点击“更新环境工具”重新安装；会话历史已保留"
+
+
+class ClaudeMissing(FileNotFoundError):
+    # A FileNotFoundError, so a reader that tolerates a missing CLI (a session
+    # view) keeps showing the saved history.
+    def __init__(self):
+        super().__init__(CLAUDE_MISSING_MESSAGE)
+
+
+def missing_cli(error):
+    binary = shutil.which("claude")
+    if (os.name != "nt" and (not binary or client_runtime()["incomplete_claude_launcher"](binary))
+            and client_runtime()["claude_installing"]()):
+        # The controller distinguishes this from transport and CLI failures.
+        raise SystemExit(76)
+    if sys.platform.startswith("linux"):
+        raise ClaudeMissing() from error
+    raise error
+
+
 ROOT = Path(_controller_context["CAGE_CLI_STATE_ROOT"]) if os.name == "nt" else (Path.home() / ".local/share/cage" if not os.path.lexists(Path.home() / ".local/share/workbench") and (Path.home() / ".local/share/cage").is_dir() else Path.home() / ".local/share/workbench") / "cli-channels"
 PROMPT_LIMIT = 32 << 10
 REPLY_LIMIT = 128 << 10
@@ -810,19 +834,20 @@ def active_sessions(session_id, config=""):
     return [row for row in running_sessions(config) if row.get("sessionId") == session_id]
 
 
-def running_sessions(config=""):
+def running_sessions(config="", failure="无法检查原会话是否仍在运行"):
     env = dict(os.environ)
     if config:
         env["CLAUDE_CONFIG_DIR"] = config
     try:
         listing = subprocess.run(["claude", "agents", "--json"], env=env, capture_output=True, text=True, timeout=10)
-    except FileNotFoundError:
-        if os.name != "nt" and not shutil.which("claude") and client_runtime()["claude_installing"]():
-            # The controller distinguishes this from transport and CLI failures.
-            raise SystemExit(76)
-        raise
+    except FileNotFoundError as error:
+        missing_cli(error)
     if listing.returncode != 0:
-        raise ValueError("无法检查原会话是否仍在运行")
+        if client_runtime()["incomplete_claude_launcher"](shutil.which("claude")):
+            missing_cli(FileNotFoundError())
+        if sys.platform.startswith("linux") and "is truncated. Part of its embedded program is missing." in listing.stderr:
+            raise ClaudeMissing()
+        raise ValueError(failure)
     return [row for row in json.loads(listing.stdout) if live(row.get("pid"))]
 
 
@@ -845,10 +870,19 @@ def session_entrypoint(row, config):
     return ""
 
 
+def handoff_root(request):
+    # Hooks report the latest cwd. The idle CLI registration and earlier
+    # messages can still reference the root of the same verified worktree.
+    root = request.get("worktree_root")
+    if not root:
+        return request["workspace"]
+    checked_worktree_directory(root, request["workspace"])
+    return root
+
+
 def handoff_session(request):
     session_id = identifier(request["cli_id"])
     config = request["config"]
-    workspace = request["workspace"]
     # A live shared channel is reusable even after the host service restarts.
     _, state = connection_for(session_id, Path(config))
     paused = {"running": True, "paused": True, "channel_ready": False}
@@ -861,8 +895,11 @@ def handoff_session(request):
     if (status == "running" and live(state.get("channel_pid")) and
             (os.name != "posix" or state.get("pid_birth") or any(row.get("pid") == state["pid"] for row in rows))):
         return {"running": True, "channel_ready": True}
+    if not rows:
+        return {"running": False}
+    workspace = handoff_root(request)
     for row in rows:
-        if not workspace_within(row.get("cwd") or "", workspace):
+        if not workspace_within(os.path.normpath(row.get("cwd") or ""), workspace):
             raise ValueError("原会话的项目已变化，请重新读取会话列表")
         # A waiting CLI has no executing tool. Resume its task on the shared
         # channel so any permission decision is requested again on the phone.
@@ -872,7 +909,9 @@ def handoff_session(request):
         # Refresh the supported CLI registry immediately before signalling so
         # stale discovery data cannot select a different process or workspace.
         current = active_sessions(session_id, config)
-        matched = next((item for item in current if item.get("pid") == row["pid"] and workspace_within(item.get("cwd") or "", workspace) and item.get("kind") == "interactive" and item.get("status") in ("idle", "waiting")), None)
+        matched = next((item for item in current if item.get("pid") == row["pid"] and
+                        workspace_within(os.path.normpath(item.get("cwd") or ""), workspace) and
+                        item.get("kind") == "interactive" and item.get("status") in ("idle", "waiting")), None)
         if matched is None:
             return {"running": bool(current)}
         if process_status(matched["pid"]) == "paused":
@@ -884,11 +923,11 @@ def handoff_session(request):
         except ProcessLookupError:
             pass
     deadline = time.monotonic() + 5
-    while rows and time.monotonic() < deadline:
+    while time.monotonic() < deadline:
         if not any(live(row["pid"]) for row in rows):
             return {"running": False}
         time.sleep(0.05)
-    return {"running": bool(rows)}
+    return {"running": True}
 
 
 def handoff_receipt(config, session_id):
@@ -906,6 +945,7 @@ def prepare_account_switch(request):
     # owns it; the source account need not be signed in to read its history.
     connection = identifier(request["connection"]) if request["connection"] else ""
     workspace = request["workspace"]
+    project = handoff_root(request)
     folder = ROOT.parent / "cli-account-switches" / switch_id
     receipt = folder / "receipt.json"
     binding = {key: request[key] for key in ("cli_id", "config", "connection", "workspace", "target_cli_id")}
@@ -945,16 +985,13 @@ def prepare_account_switch(request):
             save(ROOT / connection / "state.json", state)
     # Any other live worker in this account can represent a background
     # child of the source. The registry does not expose a complete ancestry.
-    listing = subprocess.run(["claude", "agents", "--json"], env={**os.environ, "CLAUDE_CONFIG_DIR": str(config)}, capture_output=True, text=True, timeout=10)
-    if listing.returncode != 0:
-        raise ValueError("无法确认后台任务，未切换账号")
-    agents = json.loads(listing.stdout)
-    if not connection and any(row.get("sessionId") == sid and live(row.get("pid")) for row in agents):
+    agents = running_sessions(str(config), "无法确认后台任务，未切换账号")
+    if not connection and any(row.get("sessionId") == sid for row in agents):
         raise ValueError("原会话正在运行或已在其他终端打开，请先结束后再用其他账号继续")
     if any(row.get("sessionId") != sid and live(row.get("pid")) for row in agents):
         raise ValueError("原账号仍有其他执行任务，请结束后台任务后再交接")
     for row in rows:
-        if not workspace_within(row.get("cwd") or "", workspace) or row.get("status") != "idle" or row.get("kind") != "interactive":
+        if not workspace_within(os.path.normpath(row.get("cwd") or ""), project) or row.get("status") != "idle" or row.get("kind") != "interactive":
             raise ValueError("原 Claude Code 尚未安全停止，请先结束本轮任务")
     pid = state.get("pid") if terminal_status(state) != "exited" else None
     fingerprint = process_fingerprint(pid) if live(pid) else ""
@@ -1001,7 +1038,7 @@ def prepare_account_switch(request):
         # Claude Code records the current directory per message. Worktrees it
         # creates (.claude/worktrees/<name>) and subdirectories stay inside the
         # project; history from an unrelated project is still refused.
-        if row.get("cwd") and not workspace_within(row["cwd"], workspace):
+        if row.get("cwd") and not workspace_within(os.path.normpath(row["cwd"]), project):
             raise ValueError("历史项目与当前项目不一致")
         if not conversation_turn(row):
             continue
@@ -1168,8 +1205,85 @@ def continue_terminal(request):
         return {"error": "terminal_unavailable"}
 
 
+WORKTREE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
+def valid_worktree_name(name):
+    return isinstance(name, str) and WORKTREE_NAME.fullmatch(name) and not name.isdigit()
+
+
+def checked_worktree_directory(expected, workspace):
+    # A path saved before a restart can now be a link, a plain directory,
+    # or a checkout of another repository. Check both directions of Git's
+    # registration. The user may have switched branches or detached HEAD.
+    root = Path(expected)
+    try:
+        directory = Path(workspace).resolve(strict=True)
+        if (not valid_worktree_name(root.name) or
+                root.parts[-3:-1] != (".claude", "worktrees") or root.resolve(strict=True) != root or
+                not Path(os.path.normpath(workspace)).is_relative_to(root) or
+                not directory.is_relative_to(root) or not (root / ".git").is_file()):
+            raise ValueError
+        info = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--show-toplevel",
+                               "--git-common-dir", "--absolute-git-dir"], cwd=directory, check=True,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5)
+        top, common, gitdir = map(Path, os.fsdecode(info.stdout).splitlines())
+        if top != root or common != root.parents[2] / ".git" or gitdir.parent != common / "worktrees":
+            raise ValueError
+        backlink = gitdir / "gitdir"
+        if not backlink.is_file():
+            raise ValueError
+        with backlink.open("rb") as stream:
+            marker = gitdir / os.fsdecode(stream.read(4097).rstrip(b"\r\n"))
+        if marker.resolve(strict=True) != root / ".git":
+            raise ValueError
+        return directory
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        raise ValueError("无法确认原独立工作树，请检查目录和 Git 登记后重试") from None
+
+
+def worktree_arguments(request):
+    # The host sends a worktree only for a fresh official Claude launch. The
+    # name is one literal argv element; nothing here reaches a shell.
+    name = request.get("worktree")
+    if name is None:
+        if request.get("worktree_root"):
+            checked_worktree_directory(request["worktree_root"], Path.cwd())
+        return []
+    if not valid_worktree_name(name):
+        raise ValueError("独立工作树名称无效，未启动 Claude Code")
+    if request.get("resume") or request.get("resume_transcript") or request.get("ccs_profile") or request["prefix"][0] == "ccs":
+        raise ValueError("恢复会话或 CCS 启动不能新建独立工作树，未启动 Claude Code")
+    root = Path.cwd().resolve()
+    git_directory = root / ".git"
+    if not git_directory.is_dir() or git_directory.is_symlink():
+        raise ValueError("独立工作树需要在 Git 仓库根目录打开的项目中使用；当前项目不是 Git 仓库根目录，未启动 Claude Code")
+    parent = root / ".claude" / "worktrees"
+    if request.get("worktree_root") and parent / name != Path(request["worktree_root"]):
+        raise ValueError("工作树所属项目已变化，未启动 Claude Code")
+    if parent.resolve() != parent:
+        raise ValueError("独立工作树目录通过链接指向其他位置，未启动 Claude Code")
+    if os.path.lexists(parent / name):
+        raise ValueError("同名独立工作树已存在，未启动 Claude Code。请使用其他名称新建终端")
+    # Claude Code can repoint a prior worktree branch even after its directory
+    # has been removed. Keep that branch and ask for a different name.
+    branch = "refs/heads/worktree-" + name
+    try:
+        result = subprocess.run(["git", "--git-dir", str(git_directory), "show-ref", "--verify", "--quiet", branch], cwd=root,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                timeout=5)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError("无法检查现有工作树分支，未启动 Claude Code") from error
+    if result.returncode == 0:
+        raise ValueError("同名独立工作树分支已存在，未启动 Claude Code。请使用其他名称新建终端")
+    if result.returncode != 1:
+        raise ValueError("无法检查现有工作树分支，未启动 Claude Code")
+    return ["--worktree", name]
+
+
 def launch(request):
     _runtime = client_runtime()
+    worktree = worktree_arguments(request)
     if os.name == "nt" and request.get("ccs_profile"):
         return _platform["launch_ccs_parent"](request, globals())
     policy_available = migrate_cage_policy()
@@ -1274,6 +1388,7 @@ def launch(request):
         args += ["--resume", _runtime["path"](expected), "--fork-session", "--session-id", session_id]
     else:
         args += ["--resume", session_id] if request.get("resume") else ["--session-id", session_id]
+    args += worktree
     if state.get("handoff_permission_mode") == "manual":
         args += ["--permission-mode", "manual"]
     if os.name == "nt":
@@ -1281,7 +1396,15 @@ def launch(request):
     # Managed account wrappers need their private launch state until they reach
     # the official executable; the ordinary direct launch crosses that boundary here.
     managed = len(request["prefix"]) == 5 and request["prefix"][3] == "run"
-    os.execvpe(args[0], args, os.environ if managed else _runtime["environment"](os.environ))
+    if args[0] == "claude" and _runtime["incomplete_claude_launcher"](shutil.which("claude")):
+        missing_cli(FileNotFoundError())
+    try:
+        os.execvpe(args[0], args, os.environ if managed else _runtime["environment"](os.environ))
+    except FileNotFoundError as error:
+        if args[0] != "claude":
+            raise
+        # The terminal shows this instead of a bare "No such file" for claude.
+        missing_cli(error)
 
 
 def rpc(request):
@@ -1518,4 +1641,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main() or 0)
+    try:
+        sys.exit(main() or 0)
+    except ClaudeMissing as error:
+        print(str(error), file=sys.stderr, flush=True)
+        sys.exit(CLAUDE_MISSING_EXIT)

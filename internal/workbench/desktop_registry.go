@@ -544,6 +544,44 @@ func (s *Server) inspectDesktops(ctx context.Context) (map[string]desktopObserva
 	return observations, nil
 }
 
+// A catalog refresh follows every account change. Don't block a new terminal
+// on its SSH round trip. Only reconcile observations of the same registry.
+func (s *Server) refreshDesktopCatalog(ctx context.Context, loginEvent bool) (map[string]desktopObservation, error) {
+	return s.refreshDesktopCatalogUsing(ctx, loginEvent, s.inspectDesktops)
+}
+
+func (s *Server) refreshDesktopCatalogUsing(ctx context.Context, loginEvent bool, inspect func(context.Context) (map[string]desktopObservation, error)) (map[string]desktopObservation, error) {
+	for {
+		revision := s.desktopCatalogRevision.Load()
+		observed, err := inspect(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if loginEvent {
+			s.op.Lock()
+		} else if !s.op.TryLock() {
+			return observed, nil
+		}
+		if revision != s.desktopCatalogRevision.Load() {
+			s.op.Unlock()
+			// A poll can defer to the newer catalog. A login notification
+			// may be the only one, so read the current owner before binding.
+			if loginEvent && ctx.Err() == nil {
+				continue
+			}
+			return nil, ctx.Err()
+		}
+		defer s.op.Unlock()
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if loginEvent {
+			defer s.desktopCatalogRevision.Add(1)
+		}
+		return observed, s.reconcileDesktops(ctx, observed)
+	}
+}
+
 // Called with the operation lock. Persist the new owner before using its route
 // or Code configuration, and close the old execution scope before rebinding it.
 func (s *Server) reconcileDesktops(ctx context.Context, observed map[string]desktopObservation) error {
@@ -661,19 +699,10 @@ func (s *Server) desktopCatalog(w http.ResponseWriter, r *http.Request) {
 	supported := s.accountDesktopsSupported()
 	observed := map[string]desktopObservation{}
 	if supported && s.vmRunning() {
-		// A list request during startup still returns the observed state. Only
-		// the lock holder may change an instance's owner or service.
-		canReconcile := s.op.TryLock()
-		if canReconcile {
-			defer s.op.Unlock()
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
 		var err error
-		observed, err = s.inspectDesktops(ctx)
-		if err == nil && canReconcile {
-			err = s.reconcileDesktops(ctx, observed)
-		}
+		observed, err = s.refreshDesktopCatalog(ctx, false)
 		if err != nil {
 			http.Error(w, err.Error(), 502)
 			return

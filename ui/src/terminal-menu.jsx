@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { TerminalSquare } from "lucide-react";
 import { AgentIcon } from "./agent-icon";
+import { inSelectPopup } from "./select-popup";
+import { accountCaption } from "./account-privacy";
 import { InlineSelect } from "./inline-select";
 import { useTranslation } from "./interface-language.mjs";
 import { TERMINAL_LIMIT } from "./session-order.mjs";
@@ -9,6 +11,8 @@ import {
   defaultTerminalAccount,
   eligibleAutoAccounts,
   reconcileTerminalAccount,
+  terminalWorktreeNameValid,
+  terminalWorktreeRequest,
   terminalHandoffChoice,
 } from "./terminal-menu-state.mjs";
 
@@ -20,6 +24,8 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
   const [configuring, setConfiguring] = useState(false);
   const [account, setAccount] = useState("auto");
   const [handoff, setHandoff] = useState(false);
+  const [worktree, setWorktree] = useState(false);
+  const [worktreeName, setWorktreeName] = useState("");
   const manualAccount = useRef(false);
   const manualHandoff = useRef(false);
   const close = useRef(onClose);
@@ -39,7 +45,9 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       close.current();
     };
     const outside = (event) => {
-      if (!node.contains(event.target) && !anchor.contains(event.target)) dismiss();
+      if (node.contains(event.target) || anchor.contains(event.target)) return;
+      if (inSelectPopup(node, event.target)) return;
+      dismiss();
     };
     const keydown = (event) => {
       if (event.defaultPrevented) return;
@@ -102,12 +110,15 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     manualAccount.current = false;
     manualHandoff.current = false;
     applyAccount(defaultTerminalAccount(accounts, manualOnly));
+    setWorktree(false);
+    setWorktreeName("");
     setConfiguring(true);
     void profiles.load();
   };
   if (configuring) {
     const eligible = eligibleAutoAccounts(accounts);
     const autoDisabled = autoSelectionUnavailable(accounts);
+    const worktreeError = worktree && !terminalWorktreeNameValid(worktreeName);
     const sources = account === "auto" ? eligible : (accounts || []).filter(a => a.id === account);
     const hasBackup = sources.some(a => a.handoff_group && eligible.some(other =>
       other.id !== a.id && other.handoff_group === a.handoff_group));
@@ -117,10 +128,10 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
     return <div ref={menu} id="terminal-create-menu" className="terminal-create-menu terminal-create-form"
       role="group" aria-label={tr("新建 Claude Code 终端")}>
       <label>{tr("启动账号")}
-        <InlineSelect inline aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
+        <InlineSelect aria-label={tr("启动账号")} value={account} disabled={busy} onValueChange={selectAccount}>
           {!manualOnly && <option value="auto" disabled={autoDisabled}>{tr("自动选择账号")}</option>}
           {(accounts || []).map(a => <option key={a.id} value={a.id}>
-            {`#${String(a.number).padStart(2, "0")} ${a.label}${a.status === "ready" ? "" : " · " + tr("需要登录")}`}
+            {accountCaption(a, profiles.hideNames, tr)}{a.status === "ready" ? "" : " · " + tr("需要登录")}
           </option>)}
           <option value="login">{tr("在此终端登录")}</option>
         </InlineSelect>
@@ -128,11 +139,22 @@ export function TerminalMenu({ choice, busy, atLimit = false, profiles, usesOffi
       {profiles.allowHandoff && <label className="check-line"><input type="checkbox" checked={handoff} disabled={busy}
         onChange={e => { manualHandoff.current = true; setHandoff(e.target.checked); }} />{tr("额度用尽后自动接续")}</label>}
       {profiles.allowHandoff && handoff && <small>{tr(handoffNote)}</small>}
-      <button className="primary" disabled={busy || profiles.legacyConflict || ((manualOnly || autoDisabled) && account === "auto")}
+      <label className="check-line"><input type="checkbox" checked={worktree} disabled={busy}
+        onChange={e => setWorktree(e.target.checked)} />{tr("在独立 Git 工作树中启动")}</label>
+      {worktree && <>
+        <label className="terminal-worktree-name">{tr("工作树名称")}
+          <input type="text" value={worktreeName} disabled={busy} maxLength={64} spellCheck={false} autoComplete="off"
+            placeholder={tr("留空自动生成")} aria-invalid={worktreeError || undefined}
+            aria-describedby="terminal-worktree-note" onChange={e => setWorktreeName(e.target.value)} />
+        </label>
+        {worktreeError && <small role="alert">{tr("名称只能包含字母、数字、- 和 _，以字母或数字开头，最多 64 个字符，且不能全为数字")}</small>}
+        <small id="terminal-worktree-note">{tr("工作树位于项目的 .claude/worktrees/<名称>，分支为 worktree-<名称>。项目需是 Git 仓库根目录；项目组的附加文件夹仍使用原目录。归档或删除会话不会删除工作树文件或分支。")}</small>
+      </>}
+      <button className="primary" disabled={busy || atLimit || worktreeError || profiles.legacyConflict || ((manualOnly || autoDisabled) && account === "auto")}
         onClick={() => onSelect("claude", account, terminalHandoffChoice({
           allowed: profiles.allowHandoff, account, policy: profiles.scheduling.switch_policy,
           checked: handoff, manual: manualHandoff.current,
-        }))}>{tr("创建 Claude Code 终端")}</button>
+        }), terminalWorktreeRequest(worktree, worktreeName))}>{tr("创建 Claude Code 终端")}</button>
     </div>;
   }
   return (

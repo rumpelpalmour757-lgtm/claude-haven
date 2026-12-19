@@ -1,3 +1,8 @@
+// Guests that mount projects directly have no cache to refresh.
+export function projectCacheAvailable(system) {
+  return !/^(macos|windows)(?:-|$)/i.test(system || "");
+}
+
 export function readLocal(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? fallback;

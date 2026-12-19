@@ -3,6 +3,7 @@ package managedproxy
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"reflect"
 	"strings"
@@ -287,5 +288,143 @@ func TestSubscriptionNodeDNSAdoptsDirectSuffix(t *testing.T) {
 	}
 	if got := FilterNodeDNS([]string{"https://d1.example.test/dns-query#DIRECT", "https://d1.example.test/dns-query"}); !reflect.DeepEqual(got, []string{"https://d1.example.test/dns-query"}) {
 		t.Fatalf("stripped duplicate was kept twice: %v", got)
+	}
+}
+
+func TestNodeHostsRefreshAndIsolation(t *testing.T) {
+	profile := t.TempDir()
+	s, _ := Load(profile)
+	const node = "relay.example.test"
+	input := sourceDNSInput(node)
+	if err := s.Import("unmapped", "", []byte(input), "unmapped", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	for i, addr := range []string{"fast.example.test", "203.0.113.80", ""} {
+		data := input
+		if addr != "" {
+			data += "hosts: {relay.example.test: " + addr + ", business.example: wrong.example}\n"
+		}
+		if err := s.Import("mapped", "", []byte(data), "mapped", 0, ""); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			s.Selected = s.Sources[1].Nodes[0].ID
+		}
+		if err := s.Save(profile); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		s, err = Load(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := s.Runtime(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg struct {
+			Proxies []map[string]any `yaml:"proxies"`
+			Hosts   map[string]any   `yaml:"hosts"`
+		}
+		if err = yaml.Unmarshal(raw, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if addr == "" {
+			addr = node
+		}
+		if len(cfg.Hosts) != 0 || len(cfg.Proxies) != 2 {
+			t.Fatal("source mapping escaped node scope")
+		}
+		if cfg.Proxies[0]["server"] != node || cfg.Proxies[1]["server"] != addr || cfg.Proxies[1]["name"] != s.Selected {
+			t.Errorf("unexpected dial targets after refresh %d: %v, %v", i, cfg.Proxies[0]["server"], cfg.Proxies[1]["server"])
+		}
+	}
+}
+
+func TestNodeHostsPreserveTransportAndRejectUnsafeTargets(t *testing.T) {
+	s, _ := Load(t.TempDir())
+	err := s.Import("source", "", []byte(`hosts:
+  '+.test': fallback.example
+  '*.relay.test': edge.example
+  exact.relay.test: [2001:db8::1, 192.0.2.8]
+  bad.test: intermediate.example
+  intermediate.example: 127.1
+  private.test: 10.0.0.1
+  loop.test: other.test
+  other.test: loop.test
+proxies:
+  - {name: exact, type: http, server: EXACT.relay.test., tls: true, port: 443}
+  - {name: wildcard, type: trojan, server: a.relay.test, sni: cert.example, port: 443}
+  - {name: suffix, type: http, server: a.b.relay.test, port: 80}
+  - {name: unsafe, type: http, server: bad.test, port: 80}
+  - {name: private, type: http, server: private.test, port: 80}
+  - {name: cycle, type: http, server: loop.test, port: 80}
+  - {name: dependent, type: http, server: exit.example, port: 80, dialer-proxy: cycle}
+`), "source", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := s.Sources[0].Nodes
+	if len(nodes) != 5 || len(s.Sources[0].Skipped) != 2 {
+		t.Fatalf("cycle must exclude only the loop and its dependent: %+v", s.Sources[0].Skipped)
+	}
+	for i, want := range []string{"192.0.2.8", "edge.example", "fallback.example", "bad.test", "private.test"} {
+		if got := nodes[i].Config["server"]; got != want {
+			t.Errorf("node %s dials %v, want %s", nodes[i].Name, got, want)
+		}
+	}
+	if nodes[0].Config["sni"] != "EXACT.relay.test." || nodes[1].Config["sni"] != "cert.example" {
+		t.Fatal("mapping changed TLS certificate names")
+	}
+}
+
+func TestNodeHostsRejectPrivateAndLocalAliases(t *testing.T) {
+	previous := localInterfaceAddrs
+	t.Cleanup(func() { localInterfaceAddrs = previous })
+	localInterfaceAddrs = func() ([]net.Addr, error) {
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("203.0.113.81"), Mask: net.CIDRMask(24, 32)}}, nil
+	}
+	for _, addr := range []string{
+		"localhost", "127.1", "0x7f000001", "10.0.0.1", "172.16.1.2", "192.168.1.1",
+		"100.64.1.1", "169.254.42.1", "198.18.0.1", "::1", "fd00::2", "fe80::ab",
+		"[::ffff:10.1.2.3]", "224.0.0.1", "0.0.0.0", "lan", "203.0.113.81",
+	} {
+		input := sourceDNSInput("relay.example") + fmt.Sprintf("hosts: {relay.example: hop.example, hop.example: %q}\n", addr)
+		nodes, err := Parse([]byte(input), "source")
+		if err != nil || len(nodes) != 1 || nodes[0].Config["server"] != "relay.example" {
+			t.Errorf("unsafe alias to %s should leave the original endpoint intact: %v, %v", addr, nodes, err)
+		}
+	}
+}
+
+func TestNodeHostsKeepWebSocketNamesAndHeaders(t *testing.T) {
+	nodes, err := Parse([]byte(`hosts: {origin.example: 192.0.2.5}
+proxies:
+  - {name: default, type: vless, server: origin.example, port: 443, tls: true, network: ws}
+  - {name: explicit, type: vmess, server: origin.example, port: 443, tls: true, network: ws, servername: cert.example, ws-opts: {headers: {host: edge.example, X-Extra: keep}}}
+`), "source")
+	if err != nil || len(nodes) != 2 {
+		t.Fatalf("mapped WebSocket nodes: %v, %v", nodes, err)
+	}
+	for i, n := range nodes {
+		opts, _ := n.Config["ws-opts"].(map[string]any)
+		headers, _ := opts["headers"].(map[string]any)
+		if n.Config["server"] != "192.0.2.5" || i == 0 && headers["Host"] != "origin.example" ||
+			i == 1 && (n.Config["servername"] != "cert.example" || headers["host"] != "edge.example" || headers["X-Extra"] != "keep" || len(headers) != 2) {
+			t.Errorf("unexpected mapping for %s: %v", n.Name, n.Config)
+		}
+	}
+}
+
+func TestNodeHostsAliasDepthBounded(t *testing.T) {
+	hosts := NodeHosts{}
+	for i := 0; i < 33; i++ {
+		hosts[fmt.Sprintf("host%d.example", i)] = fmt.Sprintf("host%d.example", i+1)
+	}
+	if target, err := hosts.resolve("host1.example", nil); err != nil || target != "host33.example" {
+		t.Fatalf("32 links should resolve: %q, %v", target, err)
+	}
+	if _, err := hosts.resolve("host0.example", nil); err == nil {
+		t.Fatal("accepted an alias chain longer than 32 links")
 	}
 }
