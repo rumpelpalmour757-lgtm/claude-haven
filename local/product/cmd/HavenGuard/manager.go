@@ -89,6 +89,101 @@ func (m manager) action(act string) {
 		m.restore()
 	case "4":
 		m.emergency()
+	case "5":
+		m.upgradeUninstallCheck()
+	}
+}
+
+type upgradeDecision uint8
+
+const (
+	upgradeUnknown upgradeDecision = iota
+	upgradeRestoreFirst
+	upgradeNoClues
+)
+
+type upgradeEvidence struct {
+	registered bool
+	rules      bool
+	candidates int
+}
+
+type upgradeCheck struct {
+	decision upgradeDecision
+	evidence upgradeEvidence
+}
+
+// upgradeUninstallCheck collects only read-only evidence. A failed or
+// malformed read is never treated as an empty system, and no call below can
+// remove a rule or a recovery registration.
+func evaluateUpgradeCheck(recorded func() (string, error), status func(string) (bool, error), hints func() ([]string, error)) upgradeCheck {
+	if recorded == nil || status == nil || hints == nil {
+		return upgradeCheck{decision: upgradeUnknown}
+	}
+	result := upgradeCheck{decision: upgradeNoClues}
+	unknown := false
+	sid, err := recorded()
+	switch {
+	case err != nil:
+		unknown = true
+	case sid != "":
+		if !lockplan.ValidSID(sid) {
+			unknown = true
+			break
+		}
+		result.evidence.registered = true
+		on, err := status(sid)
+		if err != nil {
+			unknown = true
+		} else if on {
+			result.evidence.rules = true
+		}
+	}
+	found, err := hints()
+	if err != nil {
+		unknown = true
+	} else {
+		seen := make(map[string]bool, len(found))
+		for _, id := range found {
+			if !lockplan.ValidSID(id) {
+				unknown = true
+				break
+			}
+			if !seen[id] {
+				seen[id] = true
+				result.evidence.candidates++
+			}
+		}
+	}
+	if unknown {
+		return upgradeCheck{decision: upgradeUnknown}
+	}
+	if result.evidence.registered || result.evidence.rules || result.evidence.candidates > 0 {
+		result.decision = upgradeRestoreFirst
+	}
+	return result
+}
+
+func (m manager) upgradeUninstallCheck() {
+	m.say("升级/卸载前检查只读，任何确认阶段都不删除规则或登记。")
+	check := evaluateUpgradeCheck(m.ctrl.Read, m.ctrl.Status, m.hints)
+	switch check.decision {
+	case upgradeUnknown:
+		m.say("无法确认，禁止升级/卸载。")
+		m.say("请保留规则、登记和原 SID，先选 2 复查，必要时按 3/4 撤回并复查后再升级/卸载。")
+	case upgradeRestoreFirst:
+		if check.evidence.registered {
+			m.say("发现登记存在。")
+		}
+		if check.evidence.rules {
+			m.say("发现规则存在。")
+		}
+		if check.evidence.candidates > 0 {
+			m.say("发现候选 SID。")
+		}
+		m.say("请先按 3/4 撤回并复查，再升级/卸载。撤回确认输入 RESTORE。")
+	case upgradeNoClues:
+		m.say("未见本工具登记或规则线索，仍需人工核对系统防火墙。")
 	}
 }
 

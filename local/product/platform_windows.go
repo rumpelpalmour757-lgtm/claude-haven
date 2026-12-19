@@ -202,14 +202,23 @@ func platformOpenFolder(path string) error {
 
 func platformDesktop() error {
 	const hint = "未能唯一核实当前账户的官方 Claude 安装包，未自动打开。请核实安装来源后，从开始菜单打开官方应用。"
-	_, _, standard, err := platformAccount()
+	_, id, standard, err := platformAccount()
 	if err != nil || !standard {
 		return errWinIdentity
 	}
-	if !winPackageVerified() {
+	packageRoot, ok := winPackageDetails()
+	if !ok {
 		return errors.New(hint)
 	}
-	return winOpenLocal(`shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude`)
+	before, started, session, err := desktopLaunchProbe()
+	if err != nil {
+		return err
+	}
+	if err := winOpenLocal(`shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude`); err != nil {
+		return err
+	}
+	verifyDesktopLaunchAfterRequest(before, id, session, packageRoot, started)
+	return nil
 }
 
 func platformCodePath(home string) (string, error) {

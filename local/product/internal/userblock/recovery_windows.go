@@ -35,6 +35,32 @@ func candidateFilter(f *filter) (string, error) {
 	if f == nil {
 		return "", errScan
 	}
+	// A renamed display name must not hide a recovery candidate. The account
+	// SID is read from the condition descriptor, then every other field of the
+	// object is compared with the exact plan for that SID.
+	if f.Count == 1 && f.Conditions != nil {
+		c := f.Conditions
+		if c.Field == localUser && c.Match == matchEqual && c.Value.Kind == kindSecurityDescriptor && c.Value.SD != nil && c.Value.SD.Data != nil {
+			if sid := matchSID(unsafe.Slice(c.Value.SD.Data, c.Value.SD.Size)); sid != "" {
+				expected, err := plan(sid)
+				if err != nil {
+					return "", errScan
+				}
+				for i := range expected.rules {
+					own := &expected.rules[i]
+					if f.Key != own.Key {
+						continue
+					}
+					comparable := *f
+					comparable.Display = own.Display // display text is not an identity field
+					if fields := filterDifferences(&comparable, own); len(fields) != 0 {
+						return "", objectConflict(i+1, own.Key, fields)
+					}
+					return sid, nil
+				}
+			}
+		}
+	}
 	if !marked(f.Display) {
 		return "", nil
 	}
