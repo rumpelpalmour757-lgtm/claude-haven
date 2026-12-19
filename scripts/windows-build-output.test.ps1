@@ -23,16 +23,24 @@ try {
     }
 
     Assert-Rollback "$root/absent"
-    [IO.Directory]::CreateDirectory("$output/CageData") | Out-Null
-    Assert-Rollback $app
-    [IO.Directory]::Delete("$output/CageData")
+    foreach ($dataName in @('NativeCageData', 'CageData')) {
+        $data = Join-Path $output $dataName
+        [IO.Directory]::CreateDirectory($data) | Out-Null
+        [IO.File]::WriteAllText("$data/keep", 'existing data')
+        Assert-Rollback $app
+        if ([IO.File]::ReadAllText("$data/keep") -ne 'existing data') {
+            throw "Publish changed protected data in $dataName."
+        }
+        [IO.Directory]::Delete($data, $true)
+        Write-Host "Preserved $dataName during build replacement."
+    }
 
     if ($IsWindows) {
         # Open without FileShare.Delete, just like the exiting workbench.
         $lock = [IO.File]::Open("$app/locked", 'Open', 'Read', 'Read')
         try {
-            [IO.File]::WriteAllText("$app/Cage.exe", 'fixture')
-            [IO.File]::WriteAllText("$app/resources/cage.exe", 'fixture')
+            [IO.File]::WriteAllText("$app/NativeCage.exe", 'fixture')
+            [IO.File]::WriteAllText("$app/resources/ncage.exe", 'fixture')
             Wait-WindowsWorkbenchFiles $app
             Assert-Rollback $app
         } finally { $lock.Dispose() }

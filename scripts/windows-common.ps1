@@ -12,9 +12,11 @@ function Invoke-BuildTool {
 function Assert-NoCageDataInBuildOutput {
     param([string]$Directory)
 
-    $dataPath = Join-Path $Directory 'NativeCageData'
-    if (Test-Path -LiteralPath $dataPath) {
-        throw "Build output contains NativeCageData user data at '$dataPath'. Choose a separate -OutputDirectory or move the storage using NativeCage Settings."
+    foreach ($name in @('NativeCageData', 'CageData')) {
+        $dataPath = Join-Path $Directory $name
+        if (Test-Path -LiteralPath $dataPath) {
+            throw "Build output contains $name user data at '$dataPath'. Choose a separate -OutputDirectory or move the storage using NativeCage Settings."
+        }
     }
 }
 
