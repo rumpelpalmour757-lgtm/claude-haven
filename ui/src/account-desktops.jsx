@@ -681,7 +681,7 @@ export function DesktopPane({
   const box = useRef(null);
   const rfb = useRef(null);
   const input = useRef(null);
-  const inputStatus = useRef(null);
+  const chatInput = useRef(null);
   const clipboardRef = useRef(null);
   const clipboardReady = useRef(false);
   const screenVisible = visible && windowVisible;
@@ -756,7 +756,7 @@ export function DesktopPane({
       focus: () => rfb.current?.focus(),
       edit: (action) => (input.current?.focused() ? input.current.edit(action) : false),
       pasteText: (text) => input.current?.paste(text),
-      inputStatus: () => input.current && inputStatus.current?.(),
+      requestChatInput: value => input.current && chatInput.current?.(value),
     });
     return () => onControl(account.id, null);
   }, [account.id, onControl]);
@@ -832,7 +832,7 @@ export function DesktopPane({
             if (value.mode !== "cancel" && !valid()) throw new Error("输入实例已切换，请重新点击输入框");
             return result;
           };
-          inputStatus.current = native_input ? () => request({ mode: "status" }) : null;
+          chatInput.current = native_input ? request : null;
           input.current = installRemoteInput(
             {
               events: client,
@@ -1044,7 +1044,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
         return target?.edit(action) || false;
       },
       pasteText: (text, source) => {
-        if ((source || status?.standard_desktops) && (model.pending || !visible || !ready ||
+        if (status?.standard_desktops && (model.pending || !visible || !ready ||
             !sameDesktopTarget(source, panes.find(item => item.id === activePaneID)))) return false;
         const target = activePaneID === "default" ? defaultControl?.current : controls.current.get(activePaneID);
         if (!target) return false;
@@ -1062,10 +1062,9 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
       {visible && windowVisible && ready && !model.pending && !model.blocked && !status?.job?.running && (
         <DesktopChatHandoff desktop={panes.find(item => item.id === activePaneID)}
           revision={status?.desktop_catalog_revision}
-          inputStatus={() => activePaneID === "default"
-            ? api("/input", { target: "desktop", id: "desktop", mode: "status" })
-            : controls.current.get(activePaneID)?.inputStatus()}
-          paste={(text, target) => ref?.current?.pasteText(text, target) === true} />
+          requestInput={value => activePaneID === "default"
+            ? api("/input", { target: "desktop", id: "desktop", ...value })
+            : controls.current.get(activePaneID)?.requestChatInput(value)} />
       )}
       {desktopUpdating && !hasDefaultPane && (
         <div className="desktop-progress" role="status">

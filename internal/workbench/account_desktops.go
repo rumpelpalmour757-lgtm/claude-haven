@@ -30,6 +30,7 @@ type desktopEntry struct {
 	Dedicated      bool   `json:"dedicated"`
 	BrowserProfile bool   `json:"browser_profile,omitempty"`
 	AccountBound   bool   `json:"account_bound,omitempty"`
+	ChatReady      bool   `json:"chat_ready,omitempty"`
 	ProxyNodeID    string `json:"proxy_node_id,omitempty"`
 	BrowserOnly    bool   `json:"browser_only,omitempty"`
 }

@@ -130,6 +130,10 @@ try {
   }
   parallel = true;
   await status.getByText(/已打开的独立桌面.*2/).waitFor();
+  const focusVersion = version;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  assert.equal(await button("资料库").isEnabled(),true);
+  assert.equal(version,focusVersion);
   await button("资料库").click();
   await row.click();
   await button("并排显示").click();

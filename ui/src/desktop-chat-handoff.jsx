@@ -7,7 +7,7 @@ import { getClientContext } from "./client-context.mjs";
 import { idleConnection } from "./idle-view.mjs";
 import { useTranslation } from "./interface-language.mjs";
 import { Modal } from "./modal";
-import { boundChatDesktop, confirmedChatTarget, draftLimit, exportLimit, visibleText } from "./desktop-chat-handoff.mjs";
+import { boundChatDesktop, commitChatDraft, confirmedChatTarget, draftBytes, draftLimit, exportLimit, visibleText } from "./desktop-chat-handoff.mjs";
 import "./desktop-chat-handoff.css";
 
 function localConnection(context = getClientContext()) {
@@ -23,7 +23,7 @@ function canvasFor(desktop) {
   return pane?.dataset.focused === "true" && pane.querySelector("canvas");
 }
 
-function HandoffDialog({ desktop, connection, canvas, inputStatus, paste, close }) {
+function HandoffDialog({ desktop, connection, canvas, requestInput, close }) {
   const tr = useTranslation();
   const worker = useRef(null), picker = useRef(null), body = useRef(null), busy = useRef(false);
   const [field, setField] = useState("");
@@ -36,7 +36,8 @@ function HandoffDialog({ desktop, connection, canvas, inputStatus, paste, close 
   const [error, setError] = useState("");
   const unavailable = tr("目标桌面未就绪或已切换，请重新打开。");
   const invalid = tr("请使用不超过 32 MB 的 Claude conversations.json，或直接粘贴对话。");
-  const overLimit = draft.length > draftLimit;
+  const bytes = draftBytes(draft);
+  const overLimit = bytes > draftLimit;
 
   const current = () => Boolean(body.current && canvas && canvas === canvasFor(desktop) &&
     localConnection() === connection && document.visibilityState === "visible" &&
@@ -53,9 +54,9 @@ function HandoffDialog({ desktop, connection, canvas, inputStatus, paste, close 
     };
     const focus = () => { if (window.cageWindowFocused === false) blur(); };
     const check = async () => {
-      const state = await inputStatus();
+      const state = await requestInput({ mode: "status" });
       if (!live) return;
-      if (!current() || !state?.available || !/^[a-f0-9]{32}$/.test(state.context)) setError(unavailable);
+      if (!current() || state?.available !== true || !/^[a-f0-9]{32}$/.test(state.context)) setError(unavailable);
       else setField(state.context);
     };
     check().catch(() => { if (live) setError(unavailable); });
@@ -127,8 +128,8 @@ function HandoffDialog({ desktop, connection, canvas, inputStatus, paste, close 
     setSending(true);
     setApproved(false);
     try {
-      // Read only local workbench state. Neither the archive nor the draft is
-      // part of any request. The existing viewer owns the only paste route.
+      // Verify ownership before passing the reviewed text to the viewer’s
+      // native input channel. Never fall back to an untargeted clipboard paste.
       const catalog = await api("/desktop-instances");
       if (!current()) throw new Error();
       const [registry, account, context] = await Promise.all([
@@ -136,8 +137,7 @@ function HandoffDialog({ desktop, connection, canvas, inputStatus, paste, close 
       ]);
       if (!current() || localConnection(context) !== connection ||
           !confirmedChatTarget(desktop, catalog, registry, account)) throw new Error();
-      const state = await inputStatus();
-      if (!current() || !state?.available || state.context !== field || !paste(draft, desktop)) throw new Error();
+      await commitChatDraft(requestInput, field, draft, current);
       close();
       // Modal restores its opener on close. Hand the keyboard back only if
       // that same pane and window still have focus after the dialog is gone.
@@ -200,14 +200,14 @@ function HandoffDialog({ desktop, connection, canvas, inputStatus, paste, close 
           <input type="checkbox" disabled={!draft.trim() || overLimit || sending} checked={approved}
             onChange={event => setApproved(event.isTrusted && event.target.checked)} />
           {tr("我已核对内容和目标输入框")}
-          <small>{draft.length} / {draftLimit}</small>
+          <small>{bytes} / {draftLimit} B</small>
         </label>
       </div>
     </Modal>, document.body,
   );
 }
 
-function HandoffButton({ desktop, connection, inputStatus, paste }) {
+function HandoffButton({ desktop, connection, requestInput }) {
   const tr = useTranslation();
   const [source, setSource] = useState(null);
   return <>
@@ -219,13 +219,13 @@ function HandoffButton({ desktop, connection, inputStatus, paste }) {
       <bdi>{desktopTitle(desktop)}</bdi>
     </div>
     {source && <HandoffDialog desktop={desktop} connection={connection} canvas={source.canvas}
-      inputStatus={inputStatus} paste={paste} close={() => setSource(null)} />}
+      requestInput={requestInput} close={() => setSource(null)} />}
   </>;
 }
 
-export function DesktopChatHandoff({ desktop, inputStatus, paste, revision }) {
+export function DesktopChatHandoff({ desktop, requestInput, revision }) {
   const connection = localConnection();
   if (!connection || !boundChatDesktop(desktop)) return null;
   const key = [connection, desktop.id, desktop.account_id, desktop.generation, revision].join("/");
-  return <HandoffButton key={key} desktop={desktop} connection={connection} inputStatus={inputStatus} paste={paste} />;
+  return <HandoffButton key={key} desktop={desktop} connection={connection} requestInput={requestInput} />;
 }

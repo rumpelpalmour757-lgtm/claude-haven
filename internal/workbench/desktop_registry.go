@@ -707,9 +707,18 @@ func (list *claudeAccountList) desktopInstances(observed map[string]desktopObser
 	instances := make([]desktopEntry, 0, len(list.Accounts)+1)
 	add := func(id string) {
 		e := list.desktopEntry(id)
-		e.Running = observed[id].Running
-		e.Generation = observed[id].Generation
-		e.BrowserOnly = observed[id].BrowserOnly
+		v := observed[id]
+		e.Running, e.Generation, e.BrowserOnly = v.Running, v.Generation, v.BrowserOnly
+		// The saved binding can outlive a login. An observation without a
+		// current identity must not authorize a draft, even while another
+		// operation holds the lock and reconciliation did not run.
+		if v.Running && v.Generation > 0 && !v.BrowserOnly && v.Identity != nil &&
+			v.Identity.LoggedIn && strings.TrimSpace(v.Identity.Organization) != "" {
+			owner := list.desktopOwner(id)
+			subject := v.Identity.subject()
+			e.ChatReady = owner != nil && owner.DesktopStatus == "ready" &&
+				subject != "" && subject == owner.subject()
+		}
 		instances = append(instances, e)
 	}
 	if list.hasDefaultDesktop() {

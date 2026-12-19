@@ -36,7 +36,7 @@ try {
       "/api/client/context": connection,
       "/api/account": { exists: true, unlocked: true },
       "/api/input": { available: true, context: "a".repeat(32) },
-      "/api/desktop-instances": { supported: true, instances: [current] },
+      "/api/desktop-instances": { supported: true, instances: [{ ...current, chat_ready: true }] },
       "/api/claude-accounts": { accounts: [{ id: current.account_id, desktop_instance_id: current.id, desktop_status: "ready" }] },
     };
     const json = responses[new URL(request.url()).pathname];
@@ -86,6 +86,9 @@ try {
   await closed();
   await show(second);
   await open();
+  await editor.fill("🌿".repeat(2049));
+  await dialog.getByRole("alert").waitFor();
+  assert.ok(await confirm.isDisabled());
   await editor.fill("fresh chat");
   await confirm.check();
   await submit.click();
@@ -97,6 +100,14 @@ try {
   await submit.click();
   await dialog.getByRole("alert").waitFor();
   assert.equal(await editor.inputValue(), "");
+  await page.keyboard.press("Escape");
+  await closed();
+  await open();
+  await editor.fill("commit rejected");
+  await confirm.check();
+  await page.evaluate(() => { window.rejectCommit = true; });
+  await submit.click();
+  await dialog.getByRole("alert").waitFor();
   await page.keyboard.press("Escape");
   await closed();
   await open();
@@ -122,8 +133,17 @@ try {
   await closed();
   await show(first, { ...connection, mode: "remote" });
   await page.locator(".desktop-chat-toolbar").waitFor({ state: "detached" });
-  assert.deepEqual(await page.evaluate(() => window.drafts), [[first.id, "edited"], [second.id, "fresh chat"]]);
-  assert.deepEqual(writes, Array(2).fill({ target: "desktop", id: "desktop", mode: "status" }));
+  assert.deepEqual(writes.map(value => value.mode), ["status", "status", "begin", "commit"]);
+  assert.ok(writes.every(value => value.target === "desktop" && value.id === "desktop"));
+  assert.equal(writes[2].context, "a".repeat(32));
+  assert.equal(writes[3].session, writes[2].session);
+  assert.equal(writes[3].text, "edited");
+  const requests = await page.evaluate(() => window.requests);
+  assert.ok(requests.every(([id]) => id === second.id));
+  assert.deepEqual(requests.filter(([, value]) => value.mode === "commit").map(([, value]) => value.text),
+    ["fresh chat", "commit rejected"]);
+  assert.equal(requests[2][1].context, "a".repeat(32));
+  assert.equal(requests[3][1].session, requests[2][1].session);
   assert.deepEqual(errors, []);
   console.log("Desktop chat handoff passed");
 } finally {

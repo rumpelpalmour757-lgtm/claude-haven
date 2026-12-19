@@ -1,6 +1,7 @@
 using Cage.Windows;
 
 #if WINDOWS
+if (args is ["--wake-window-child"]) { await AccountPipeTests.WakeChild(); return; }
 if (args is ["--account-pipe-child"]) { await AccountPipeTests.Child(); return; }
 if (args is ["--account-pipe"]) { await AccountPipeTests.Run(); return; }
 #endif

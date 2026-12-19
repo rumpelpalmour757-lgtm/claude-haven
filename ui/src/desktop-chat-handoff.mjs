@@ -1,7 +1,25 @@
+import { commitDesktopText } from "./desktop-text-input.mjs";
+
 // A local Claude export may include tool calls, attachments, hidden reasoning
 // and account metadata. Only the two visible roles and text blocks are drafts.
 export const exportLimit = 32 * 1024 * 1024;
-export const draftLimit = 24000;
+// native-ime.py accepts at most 8192 UTF-8 bytes in a single commit.
+// Never split a reviewed draft across commits or retry a lost acknowledgement.
+export const draftLimit = 8192;
+const encoder = new TextEncoder();
+export const draftBytes = text => encoder.encode(text).length;
+
+export async function commitChatDraft(request, field, text, valid) {
+  if (!valid() || !/^[a-f0-9]{32}$/.test(field) || !text.trim() || draftBytes(text) > draftLimit) throw new Error();
+  const checked = async value => {
+    if (!valid()) throw new Error();
+    const response = await request(value);
+    if (!valid() || response?.available !== true || response.context !== field) throw new Error();
+    return response;
+  };
+  const state = await checked({ mode: "status" });
+  await commitDesktopText(checked, state, text, valid);
+}
 
 export function visibleText(value) {
   if (typeof value !== "string") return "";
@@ -36,17 +54,20 @@ export function parseConversations(source) {
     for (let i = item.chat_messages.length - 1; i >= 0; i--) {
       const part = messageText(item.chat_messages[i]);
       if (!part) continue;
-      if (part.length > remaining) {
+      const bytes = encoder.encode(part);
+      if (bytes.length > remaining) {
         clipped = true;
         if (!parts.length) {
           const prefix = part.slice(0, part.indexOf(": ") + 2) + "…";
-          const tail = part.slice(prefix.length - draftLimit).replace(/^[\udc00-\udfff]/, "");
-          parts.push(prefix + tail);
+          let start = bytes.length - draftLimit + draftBytes(prefix);
+          // Align the suffix to the start of a UTF-8 character.
+          while ((bytes[start] & 0xc0) === 0x80) start++;
+          parts.push(prefix + new TextDecoder().decode(bytes.subarray(start)));
         }
         break;
       }
       parts.push(part);
-      remaining -= part.length + 2;
+      remaining -= bytes.length + 2;
     }
     if (!parts.length) continue;
     const text = parts.reverse().join("\n\n");
@@ -69,7 +90,7 @@ export function confirmedChatTarget(target, catalog, registry, account) {
       !Array.isArray(catalog.instances) || !Array.isArray(registry?.accounts)) return false;
   const entries = catalog.instances.filter(item => item?.id === target.id || item?.account_id === target.account_id);
   const owners = registry.accounts.filter(item => item?.desktop_instance_id === target.id || item?.id === target.account_id);
-  return entries.length === 1 && boundChatDesktop(entries[0]) &&
+  return entries.length === 1 && boundChatDesktop(entries[0]) && entries[0].chat_ready === true &&
     entries[0].id === target.id && entries[0].account_id === target.account_id &&
     entries[0].generation === target.generation && owners.length === 1 &&
     owners[0].id === target.account_id && owners[0].desktop_instance_id === target.id && owners[0].desktop_status === "ready";

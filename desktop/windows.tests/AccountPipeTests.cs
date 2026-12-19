@@ -18,6 +18,68 @@ internal static class AccountPipeTests
         throw new Exception("Expected " + typeof(T).Name);
     }
 
+    // Two prestarted processes, each listening on its actual single-instance
+    // channel. This measures dispatch and acknowledgment, not WebView paint.
+    private static ProcessStartInfo ChildStart(string argument)
+    {
+        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(AccountPipeTests).Assembly.Location);
+        start.ArgumentList.Add(argument);
+        return start;
+    }
+
+    internal static async Task WakeChild()
+    {
+        var address = AccountPipe.TakeAddress() ?? throw new Exception("Missing channel");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        using var pipe = await AccountPipe.Connect(address, token);
+        var key = await pipe.Read(token);
+        using var signals = new SemaphoreSlim(0);
+        var serving = SingleInstance.Serve(key, () => signals.Release(), () => timeout.Cancel(), token);
+        await pipe.Send("ready", token);
+        for (int i = 0; i < 16; ++i)
+        {
+            await signals.WaitAsync(token);
+            await pipe.Send("shown", token);
+        }
+        timeout.Cancel();
+        await serving;
+    }
+
+    private static async Task CheckWarmSwitch()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        var first = ChildStart("--wake-window-child");
+        var second = ChildStart("--wake-window-child");
+        using var a = AccountPipe.Create(first);
+        using var b = AccountPipe.Create(second);
+        using var pa = Process.Start(first) ?? throw new IOException();
+        using var pb = Process.Start(second) ?? throw new IOException();
+        await Task.WhenAll(a.Accept(pa, token), b.Accept(pb, token));
+        var keys = new[] { Guid.NewGuid().ToString("N")[..24], Guid.NewGuid().ToString("N")[..24] };
+        await Task.WhenAll(a.Send(keys[0], token), b.Send(keys[1], token));
+        Check(await a.Read(token) == "ready" && await b.Read(token) == "ready", "Missing window");
+        await Reject<IOException>(Task.Run(() => SingleInstance.Signal(keys[0], SingleInstance.Wake, pb.Id), token));
+        var latencies = new List<double>();
+        for (int i = 0; i < 32; ++i)
+        {
+            int index = i % 2;
+            var expected = index == 0 ? pa : pb;
+            var pipe = index == 0 ? a : b;
+            var watch = Stopwatch.StartNew();
+            await Task.Run(() => SingleInstance.Signal(keys[index], SingleInstance.Wake, expected.Id), token);
+            Check(await pipe.Read(token) == "shown", "Wake went to the wrong process");
+            latencies.Add(watch.Elapsed.TotalMilliseconds);
+        }
+        await Task.WhenAll(pa.WaitForExitAsync(token), pb.WaitForExitAsync(token));
+        Check(pa.ExitCode == 0 && pb.ExitCode == 0, "Wake child failed");
+        latencies.Sort();
+        Console.WriteLine(FormattableString.Invariant($"PASS Windows warm dispatch only: 32 alternating process signals. p50={latencies[15]:F2} ms p95={latencies[30]:F2} ms"));
+    }
+
     internal static async Task Child()
     {
         var address = AccountPipe.TakeAddress() ?? throw new Exception("Missing account channel");
@@ -39,10 +101,7 @@ internal static class AccountPipeTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
-        var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
-        if (Path.GetFileNameWithoutExtension(start.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            start.ArgumentList.Add(typeof(AccountPipeTests).Assembly.Location);
-        start.ArgumentList.Add("--account-pipe-child");
+        var start = ChildStart("--account-pipe-child");
         using var server = AccountPipe.Create(start);
         using var child = Process.Start(start) ?? throw new Exception("Account window fixture did not start");
         await server.Accept(child, token);
@@ -67,8 +126,16 @@ internal static class AccountPipeTests
             await junction.WaitForExitAsync(token);
             Check(junction.ExitCode == 0, "Failed to create test junction");
             var alias = Path.Combine(temp.FullName, "alias");
-            await Reject<InvalidDataException>(server.SendWorkspace(alias, token));
-            await Reject<InvalidDataException>(server.SendWorkspace(Path.Combine(alias, Path.GetFileName(project)), token));
+            try
+            {
+                await Reject<InvalidDataException>(server.SendWorkspace(alias, token));
+                await Reject<InvalidDataException>(server.SendWorkspace(Path.Combine(alias, Path.GetFileName(project)), token));
+            }
+            finally
+            {
+                // Unlink the junction itself before recursively removing its parent.
+                Directory.Delete(alias);
+            }
             await server.Send("project", token);
             await server.SendWorkspace(project, token);
             Check(await server.ReadWorkspace(token) == project, "Lost Unicode project path");
@@ -140,5 +207,6 @@ internal static class AccountPipeTests
         using var waiting = AccountPipe.Create(other);
         await Reject<OperationCanceledException>(waiting.Accept(self, new CancellationToken(canceled: true)));
         Console.WriteLine("PASS account pipe: child exchange, EOF, cancellation, peer PIDs and frame bounds");
+        await CheckWarmSwitch();
     }
 }

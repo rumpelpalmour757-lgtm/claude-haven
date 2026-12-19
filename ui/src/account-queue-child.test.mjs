@@ -277,6 +277,48 @@ test("a second activation, input or queue event cannot restart a VM or steal foc
   }
 });
 
+test("a minimized boot waits for the same visible window and never restarts the VM", async () => {
+  for (const mode of ["normal", "input", "expired", "other-job", "other-account"]) {
+    const { state, send, child } = fixture();
+    Object.assign(state.status, { vm_running: false, ready: false });
+    assert.equal(await send("activate"), "active");
+    state.windowVisible = state.canOpen = false;
+    Object.assign(state.status, { ready: true, vm_running: true, job: { id: "boot", running: false } });
+    await child.restore();
+    assert.deepEqual(state.opened, []);
+    assert.equal(state.calls.some(([path]) => path === "/claude-desktop"), false);
+    if (mode === "input") child.activity();
+    if (mode === "expired") state.now += 120000;
+    if (mode === "other-job") state.status.job.id = "another";
+    if (mode === "other-account") state.catalog.instances[0].account_id = "another";
+    state.windowVisible = state.canOpen = true;
+    await child.restore();
+    await child.restore();
+    assert.equal(state.starts, 1);
+    assert.deepEqual(state.opened, mode === "normal" ? ["default"] : []);
+  }
+});
+
+test("minimizing during desktop verification defers opening and rechecks ownership on return", async () => {
+  for (const changed of [false, true]) {
+    const { state, child, send } = fixture();
+    const gate = Promise.withResolvers();
+    state.override = path => path === "/claude-desktop" ? gate.promise : null;
+    assert.equal(await send("activate"), "active");
+    await setImmediate();
+    state.windowVisible = state.canOpen = false;
+    gate.resolve(state.desktop);
+    await setImmediate();
+    assert.deepEqual(state.opened, []);
+    if (changed) state.registry.accounts = [];
+    state.windowVisible = state.canOpen = true;
+    await child.restore();
+    await child.restore();
+    assert.equal(state.calls.filter(([path]) => path === "/claude-desktop").length, 2);
+    assert.deepEqual(state.opened, changed ? [] : ["default"]);
+  }
+});
+
 test("a queued probe cancels an in-flight Desktop lookup, and no unknown window auto-installs or logs in", async () => {
   const { state, send } = fixture();
   const gate = Promise.withResolvers();

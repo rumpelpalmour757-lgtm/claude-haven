@@ -95,12 +95,18 @@ export function createAccountQueueChild({ context, account, view, request, reply
       return;
     }
     if (!ui.status || ui.starting || ui.status.job?.running || !ui.status.ready || !ui.status.network_open || !ui.catalog) return;
-    pending = null;
+    // A different desktop may be in use while this one finishes booting.
+    // Wait for its next visible render without starting another VM.
+    if (ui.windowVisible === false) return;
     if (blocked() || !canStart(ui.status) || !ui.status.vm_running ||
-        (job && ui.status.job.id !== job) || !boundDesktop(profile, ui.catalog) || !ui.canOpen) return;
+        (job && ui.status.job.id !== job) || !boundDesktop(profile, ui.catalog) || !ui.canOpen) {
+      pending = null;
+      return;
+    }
     opening = true;
+    let defer = false;
     try {
-      if (!await verify(token) || !valid(token)) return;
+      if (!await verify(token) || !valid(token) || pending !== plan) return;
       const [desktop, catalog, registry] = await Promise.all([
         request("/claude-desktop"), request("/desktop-instances"), request("/claude-accounts"),
       ]);
@@ -110,12 +116,19 @@ export function createAccountQueueChild({ context, account, view, request, reply
           registry.accounts[0].desktop_instance_id !== profile.desktop_instance_id) return;
       const entry = boundDesktop(registry.accounts[0], catalog);
       const latest = view();
-      if (!entry || !latest?.canOpen || blocked() || latest.fault || !canStart(latest.status) ||
-          !latest.status.ready || !latest.status.network_open || latest.status.job.id !== ui.status.job.id ||
+      if (pending !== plan || now() >= plan.until || !entry || !latest || blocked() || latest.fault || !canStart(latest.status) ||
+          !latest.status.vm_running || !latest.status.ready || !latest.status.network_open || latest.status.job.id !== ui.status.job.id ||
           !boundDesktop(profile, latest.catalog)) return;
+      // Minimized during the lookup. Discard these reads and verify afresh
+      // when visible. A lock, input, or explicit stop clears the plan.
+      if (latest.windowVisible === false) { defer = true; return; }
+      if (!latest.canOpen) return;
       await latest.open(entry);
     } catch { /* Leave installation, login and repair to the original workbench. */ }
-    finally { opening = false; }
+    finally {
+      if (!defer && pending === plan) pending = null;
+      opening = false;
+    }
   }
 
   async function activate(token) {

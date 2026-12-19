@@ -788,7 +788,7 @@ function App({ queue }) {
   };
   useAccountQueueView(queue, {
     refreshProject: async path => { await refreshStatus.current?.(true); setSelectedProject(path); },
-    status, settings, setupProxy, desktopOpen, isolated: claudeProfiles.isolated, catalog: accountDesktops.catalog,
+    status, settings, setupProxy, desktopOpen, windowVisible, isolated: claudeProfiles.isolated, catalog: accountDesktops.catalog,
     starting: Boolean(startRequest || starting.current),
     fault: Boolean(fatal || connectionError || browserError || claudeProfiles.error || claudeProfiles.legacyConflict),
     activity: {

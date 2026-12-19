@@ -106,9 +106,21 @@ function LocalRows({ connection }) {
   }, [current]);
   useEffect(() => {
     active.current = true;
+    let parallel = false;
     monitor.current = accountQueueMonitor({
-      current, read: () => native("accountQueueStatus"), publish: setQueue,
+      current, read: () => native("accountQueueStatus"),
+      publish: snapshot => {
+        parallel = Array.isArray(snapshot?.windows);
+        setQueue(snapshot);
+      },
     });
+    // Focus precedes click on an inactive launcher. Do not invalidate the
+    // current handles or disable that first click just to poll live windows.
+    const onFocus = () => {
+      if (opening.current || pickerOpen || !current()) return;
+      if (parallel) void monitor.current.resume();
+      else void refresh();
+    };
     const pauseForPicker = () => {
       ++generation.current;
       monitor.current.pause();
@@ -117,14 +129,14 @@ function LocalRows({ connection }) {
     if (pickerOpen) pauseForPicker();
     else void refresh();
     window.addEventListener(managing, pauseForPicker);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", onFocus);
     window.addEventListener(changed, refresh);
     return () => {
       active.current = false;
       monitor.current.pause();
       ++generation.current;
       window.removeEventListener(managing, pauseForPicker);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onFocus);
       window.removeEventListener(changed, refresh);
     };
   }, [current, refresh]);
