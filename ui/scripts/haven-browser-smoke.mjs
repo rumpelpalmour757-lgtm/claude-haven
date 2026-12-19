@@ -53,6 +53,17 @@ const { browser, page, state, errors } = await createWorkbench({
 });
 page.setDefaultTimeout(12000);
 const button = name => page.getByRole("button",{name, exact:true});
+async function focusFromDesktop() {
+  const [[reply],id] = await Promise.all([waitFor("mainBrowserReply"),page.evaluate(connection => {
+    const id = crypto.randomUUID();
+    const unhandled = window.dispatchEvent(new CustomEvent("haven-main-browser",{
+      detail:{id,mode:"focus",connection},cancelable:true,
+    }));
+    if (unhandled) throw new Error("No listener in the main window");
+    return id;
+  },connection)]);
+  assert.deepEqual(reply,{action:"mainBrowserReply",requestId:id,state:"opened",connection_id:connection});
+}
 try {
   await button("设置").click();
   await page.getByText("Claude 终端启动命令",{exact:true}).waitFor();
@@ -64,15 +75,7 @@ try {
   await button("打开浏览器").click();
   await page.getByText("网页登录独立于桌面账号",{exact:true}).waitFor();
   assert.equal(state.tabs.length,1);
-  const [[reply],id] = await Promise.all([waitFor("mainBrowserReply"),page.evaluate(connection => {
-    const id = crypto.randomUUID();
-    const unhandled = window.dispatchEvent(new CustomEvent("haven-main-browser",{
-      detail:{id,mode:"focus",connection},cancelable:true,
-    }));
-    if (unhandled) throw new Error("No listener in the main window");
-    return id;
-  },connection)]);
-  assert.deepEqual(reply,{action:"mainBrowserReply",requestId:id,state:"opened",connection_id:connection});
+  await focusFromDesktop();
   assert.equal(state.tabs.length,1);
   await button("打开浏览器").click();
   await button("Claude 账号管理").click();
@@ -118,8 +121,43 @@ try {
   }
   assert.deepEqual(state.tabs,[]);
   assert.deepEqual(extraBrowsers,[]);
+  // A powered-off main VM may restore an existing tab. Hold that first
+  // response until after the child received acknowledgment of the start.
+  isolated = false;
+  await page.evaluate(() => sessionStorage.setItem("mode","launcher"));
+  Object.assign(state.status,{ ready:false, vm_running:false, local_vm_storage:true,
+    standard_desktops:true, single_desktop:false, browser_owner:"main", job:{id:"old",running:false} });
+  const waiting = Promise.withResolvers();
+  const restore = Promise.withResolvers();
+  const activated = Promise.withResolvers();
+  let newTabs = 0, starts = 0;
+  page.on("request", req => {
+    const path = new URL(req.url()).pathname;
+    if (path === "/api/browser/new") newTabs++;
+    if (path === "/api/start") starts++;
+    if (path === "/api/browser/activate") activated.resolve(req.postDataJSON().id);
+  });
+  await page.route("**/api/browser/tabs", async route => {
+    waiting.resolve();
+    await restore.promise;
+    await route.fallback();
+  });
+  await page.reload();
+  await button("Claude 账号管理").waitFor();
+  const bounded = promise => Promise.race([promise, once(AbortSignal.timeout(12000),"abort")
+    .then(() => { throw new Error("Expected browser restore action"); })]);
+  try {
+    await focusFromDesktop();
+    await bounded(waiting.promise);
+    assert.equal(newTabs,0);
+    state.tabs = [{kind:"web", id:"restored-tab", title:"恢复的标签", url:"https://example.org/"}];
+    state.active = "restored-tab";
+  } finally { restore.resolve(); }
+  assert.equal(await bounded(activated.promise),"restored-tab");
+  assert.equal(starts,1);
+  assert.equal(newTabs,0);
   assert.deepEqual(errors,[]);
-  console.log("PASS: one Windows browser, ordinary tabs, legacy account reauthorization, isolated handoff");
+  console.log("PASS: one Windows browser, ordinary tabs, legacy account reauthorization, isolated handoff, cold restore without duplicate");
 } finally {
   await browser.close();
 }

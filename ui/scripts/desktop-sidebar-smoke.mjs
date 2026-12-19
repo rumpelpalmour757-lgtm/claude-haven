@@ -152,7 +152,11 @@ try {
   assert.equal(version,focusVersion);
   const pin = button("保持运行 · 文档整理");
   await pin.click();
-  await nav.locator('button[aria-pressed="true"][title="恢复自动停机"]').waitFor();
+  // IconHints temporarily removes title while the pointer is resting on
+  // the icon. Verify the actual per-desktop toggle, including its owner.
+  const pinned = nav.getByRole("button", {name:"保持运行 · 文档整理", exact:true, pressed:true});
+  await pinned.waitFor();
+  assert.deepEqual(pins,[true,false]);
   const switches = opened.length;
   for (let i = 0; i < 100; ++i) {
     const expected = handles[i % 2 ? 0 : 1];
@@ -165,7 +169,7 @@ try {
   assert.equal(await pin.getAttribute("aria-pressed"),"true");
   assert.equal(await button("保持运行 · 资料库").getAttribute("aria-pressed"),"false");
   await pin.click();
-  await nav.locator('button[aria-pressed="true"][title="恢复自动停机"]').waitFor({state:"hidden"});
+  await nav.getByRole("button", {name:"保持运行 · 文档整理", exact:true, pressed:false}).waitFor();
   assert.deepEqual(pins,[false,false]);
   await button("并排显示").click();
   await button("共享本机项目").click();
