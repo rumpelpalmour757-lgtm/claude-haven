@@ -180,9 +180,15 @@ func winWorkspaceACL(path string, initialize bool) error {
 func platformSecureDir(path string) error { return winWorkspaceACL(path, true) }
 func platformCheckDir(path string) error  { return winWorkspaceACL(path, false) }
 
+var shellExecuteW = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteW")
+
 func winOpenLocal(target string) error {
 	p, e := windows.UTF16PtrFromString(target)
-	if e != nil || windows.ShellExecute(0, nil, p, nil, nil, windows.SW_SHOWNORMAL) != nil {
+	if e != nil {
+		return errors.New("无法打开系统界面，请手动打开。")
+	}
+	r, _, _ := shellExecuteW.Call(0, 0, uintptr(unsafe.Pointer(p)), 0, 0, uintptr(windows.SW_SHOWNORMAL))
+	if !shellExecuteSucceeded(r) {
 		return errors.New("无法打开系统界面，请手动打开。")
 	}
 	return nil
