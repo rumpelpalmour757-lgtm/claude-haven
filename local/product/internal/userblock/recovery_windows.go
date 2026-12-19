@@ -52,8 +52,19 @@ func candidateFilter(f *filter) (string, error) {
 						continue
 					}
 					comparable := *f
-					comparable.Display = own.Display // display text is not an identity field
-					if fields := filterDifferences(&comparable, own); len(fields) != 0 {
+					comparable.Display = own.Display
+					fields := filterDifferences(&comparable, own)
+					// A missing display name is not an identity field, but a
+					// foreign Haven-marked display is a conflict. An unmarked,
+					// otherwise mismatching object cannot be attributed to us.
+					if marked(f.Display) {
+						if !sameDisplay(f.Display, own.Display) {
+							fields = append([]string{"名称或描述"}, fields...)
+						}
+					} else if len(fields) != 0 {
+						return "", nil
+					}
+					if len(fields) != 0 {
 						return "", objectConflict(i+1, own.Key, fields)
 					}
 					return sid, nil
