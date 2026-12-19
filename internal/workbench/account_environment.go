@@ -202,37 +202,10 @@ func (s *Server) allowEnvironmentDesktop(id string) error {
 // A saved terminal may have been created before this profile was pinned.
 // Check it before returning a live PTY, mounting a project or importing history.
 func (s *Server) checkEnvironmentResume(record *mobileRecord) error {
-	m := &s.claudeAccounts
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	list, err := s.loadClaudeAccounts()
-	if err != nil {
-		return err
-	}
-	if record.ResumeTranscript != "" || record.Switch != nil && record.Switch.Phase != "completed" {
-		if !list.Standard {
-			return errEnvironmentShared
-		}
-		if !list.validHandoffResume(record) {
-			return errEnvironmentIdentity
-		}
-	}
-	sel := record.Account
-	if sel.ID == "" {
-		if sel.GuestID != "" && sel.GuestID != "default" {
-			return errEnvironmentIdentity
-		}
-		if sel.Subject == "" {
-			return nil
-		}
-		if a := list.bySubject(sel.Subject); a == nil {
-			return errEnvironmentIdentity
-		}
-		return s.checkEnvironmentSubject(sel.Subject, false)
-	}
-	a := list.find(sel.ID)
-	if a == nil || sel.Subject == "" || sel.Subject != a.subject() || sel.GuestID != a.guestID() && sel.GuestID != "default" {
+	// An interrupted preparation can still be inspected or cancelled, but
+	// only the switch transaction can start the next execution.
+	if record.Switch != nil && record.Switch.Phase == "preparing" {
 		return errEnvironmentIdentity
 	}
-	return nil
+	return s.checkTerminalHistory(record.historyBinding())
 }

@@ -97,6 +97,10 @@ func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if err := s.checkTerminalReplay(session); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	query := r.URL.Query()
 	modern := query.Get("replay") == "1"
 	var cursor *terminalViewCursor

@@ -5,6 +5,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -1527,5 +1528,70 @@ func TestCLIChannelInstallsHelperOverStandardInput(t *testing.T) {
 		if err = os.Remove(helper); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Directory ownership, not a UUID or matching display name alone, decides
+// whether a guest observation may replace an existing session's metadata.
+func TestStandardTerminalDiscoveryKeepsOriginalProfile(t *testing.T) {
+	s, id, project := metadataFixture(t)
+	list := standardTerminalAccounts(t, s)
+	a, err := list.explicitCodeAccount(list.Accounts[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := s.mobileCLI.record(s.profile, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mobileTestSSH(t, s, home, []string{"HOME=" + home, "PATH=/usr/bin:/bin:/usr/local/bin"})
+	base := filepath.Join(home, ".local/share/workbench/claude-accounts")
+	config := filepath.Join(base, a.GuestID, "config")
+	record.Launcher, record.Account, record.GuestConfig = "claude", a, config
+	record.Worktree = "feature"
+	record.GuestWorkspace = terminalWorktreeRoot(guestPath(project), record.Worktree)
+	if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.mobileCLI.summaries(s.profile, map[string]bool{project: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(home, "guest.json")
+	helper := filepath.Join(home, ".local/share/workbench/cli-channel-code", cliChannelDigest()+".py")
+	if err := os.MkdirAll(filepath.Dir(helper), 0700); err != nil {
+		t.Fatal(err)
+	}
+	script := fmt.Sprintf("import json,sys\njson.load(sys.stdin)\nprint(open(%q).read())\n", data)
+	if err := os.WriteFile(helper, []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s.ready = true
+	mine := terminalConversation{CLIID: record.CLIID, Workspace: record.GuestWorkspace, Title: "owner", Config: config}
+	other := terminalConversation{CLIID: record.CLIID, Workspace: guestPath(project), Title: "foreign", Config: filepath.Join(base, list.Accounts[1].guestID(), "config")}
+	for _, found := range [][]terminalConversation{{mine, other}, {other}, {other, mine}} {
+		if err := writePrivate(data, found); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.discoverTerminalConversations(t.Context(), []string{project}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.mobileCLI.record(s.profile, id)
+		if err != nil || got.Title != mine.Title || got.Account != a || got.GuestConfig != config || got.GuestWorkspace != mine.Workspace {
+			t.Fatalf("discovery replaced the original profile, err=%v", err)
+		}
+	}
+	if err := writePrivate(data, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.terminalConversationView(t.Context(), id); !errors.Is(err, errEnvironmentIdentity) {
+		t.Fatalf("foreign guest view accepted: %v", err)
+	}
+	got, err := s.mobileCLI.record(s.profile, id)
+	if err != nil || got.GuestConfig != config || got.Title != mine.Title {
+		t.Fatalf("refused view changed persisted history: %v", err)
 	}
 }

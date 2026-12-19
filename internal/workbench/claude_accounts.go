@@ -114,6 +114,8 @@ func (p claudeScheduling) valid() bool {
 }
 
 type claudeAccountManager struct {
+	loginRevisions  map[string]uint64
+	blockedLogin    sync.Map // ID -> subject, only on failed registry writes
 	usageProbe      func(context.Context, string, string) (claudeGuestSnapshot, error)
 	usageActive     map[string]*claudeUsageCall
 	panelRunning    bool
@@ -177,6 +179,12 @@ func (s *Server) loadClaudeAccounts() (claudeAccountList, error) {
 	list, err := s.readEnvironmentAccounts()
 	if err != nil {
 		return claudeAccountList{}, err
+	}
+	for i := range list.Accounts {
+		a := &list.Accounts[i]
+		if subject, ok := s.claudeAccounts.blockedLogin.Load(a.ID); ok && subject == a.subject() {
+			a.Status = "changed"
+		}
 	}
 	return list, nil
 }

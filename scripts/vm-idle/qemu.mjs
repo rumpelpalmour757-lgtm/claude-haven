@@ -61,7 +61,7 @@ export function parseBeat(line) {
   return {boot:match[1], pid:+match[2], seq:+match[3], mode:match[4]};
 }
 
-async function run(image, binary, observeBusy) {
+export async function run(image, binary, observeBusy, disk) {
   const kernel = join(image, "vmlinuz");
   const initrd = join(image, "initramfs.cpio.gz");
   for (const path of [kernel, initrd]) {
@@ -71,7 +71,7 @@ async function run(image, binary, observeBusy) {
   const tmp = await mkdtemp(join(tmpdir(), "hv-"));
   let serial, vm, failure, listener, receiveAudit;
   const writes = createHash("sha256");
-  let written = 0;
+  let written = 0, bytes = 0, initialWork = true;
   const fail = error => { failure ??= error; };
   function check() {
     if (failure) throw failure;
@@ -91,9 +91,11 @@ async function run(image, binary, observeBusy) {
       const beat = parseBeat(line);
       if (beat) {
         if (beat.mode === "busy") {
-          writes.update(beat.boot + " " + beat.pid + " " + beat.seq + "\n");
+          const line = beat.boot + " " + beat.pid + " " + beat.seq + "\n";
+          writes.update(line);
+          bytes += line.length;
           ++written;
-          observeBusy?.(beat.boot, performance.now());
+          if (initialWork) observeBusy?.(beat.boot, performance.now());
         }
         if (listener) listener(beat);
         else fail(new Error("Unexpected early guest heartbeat"));
@@ -106,9 +108,11 @@ async function run(image, binary, observeBusy) {
     await bounded(once(server, "listening"), 5000, "Listening for serial port");
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
       /^(?:SystemRoot|WinDir|TEMP|TMP|TMPDIR|PATH|PATHEXT|SYSTEMDRIVE|LANG)$/i.test(name)));
+    if (disk) await disk.prepare(tmp);
     vm = spawn(binary, [
       "-machine", "pc,accel=tcg", "-m", "512", "-smp", "1", "-display", "none", "-no-reboot",
       "-nodefaults", "-nic", "none", "-serial", "tcp:127.0.0.1:" + server.address().port,
+      ...(disk ? ["-drive", "file=work.raw,format=raw,if=virtio"] : []),
       "-monitor", "none", "-qmp", "stdio", "-S", "-kernel", kernel, "-initrd", initrd,
       "-append", "console=ttyS0,115200 quiet panic=-1 rdinit=/init",
     ], {cwd:tmp, env, windowsHide:true, stdio:["pipe", "pipe", "inherit"]});
@@ -120,7 +124,11 @@ async function run(image, binary, observeBusy) {
     if (!serial) await bounded(once(server, "connection"), 5000, "Serial connection");
     const guest = {
       ...qmp, check, start:qmp.resume,
-      mode: value => serial.write(value + "\n"),
+      continueWork: disk?.continueWork,
+      mode: value => {
+        if (value === "quiet") initialWork = false;
+        serial.write(value + "\n");
+      },
       onBeat: callback => { listener = callback; },
     };
     const result = await exercise(guest);
@@ -130,8 +138,11 @@ async function run(image, binary, observeBusy) {
     check();
     assert.ok(digest === writes.digest("hex"), "In-guest file differs from observed writes");
     assert.equal(await qmp.status(), "running");
+    // The worker has closed and synced the drive before releasing its audit.
+    if (disk) await disk.verify(tmp, bytes, digest);
     console.log("Verified guest file against", written, "writes");
-    return {...result, verifiedWrites:written, verifiedGuestFile:true};
+    return {...result, verifiedWrites:written, verifiedGuestFile:true,
+      ...(disk ? {diskSlot:disk.slot, verifiedGuestDisk:true} : {})};
   } finally {
     if (server.listening) server.close();
     serial?.destroy();

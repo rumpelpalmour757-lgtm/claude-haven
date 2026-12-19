@@ -8,18 +8,15 @@ internal sealed partial class MainWindow
     private readonly AccountWindows<DesktopWindow> openAccounts = new();
     private bool ManagedAccount => workspace != null && Program.QueueAddress != null && Program.SmokeOutput == null;
     private long pageEpoch;
-    private string? grantedFolder;
     private string? lastAccountFailure;
-    private TaskCompletionSource<string>? accountReply;
-    private string? requestKey, requestOp, childConnection;
+    private readonly AccountCommandReplies replies = new();
 
     private void InvalidateAccountPage()
     {
         pageEpoch++;
+        fileSelections.Invalidate();
         shortcuts.Clear();
-        grantedFolder = null;
-        accountReply?.TrySetResult("unknown");
-        childConnection = null;
+        replies.Invalidate();
     }
 
     private async Task VerifyLauncher(string generation)
@@ -231,14 +228,18 @@ internal sealed partial class MainWindow
                 if (command is not ("activate" or "probe" or "stop-hidden" or "project")) return;
                 var op = command == "stop-hidden" ? "stop" : command;
                 bool Hidden() => !Visible || WindowState == FormWindowState.Minimized;
-                if (op == "project") grantedFolder = await pipe.ReadWorkspace(token);
-                string response;
-                try
+                var epoch = pageEpoch;
+                var folder = op == "project" ? await pipe.ReadWorkspace(token) : null;
+                if (epoch != pageEpoch)
                 {
-                    response = (command is "probe" or "stop-hidden") && !Hidden() ? "busy" :
-                        await AccountCommand(op, false, op == "project");
+                    await pipe.Send("unknown", token);
+                    continue;
                 }
-                finally { grantedFolder = null; }
+                var response = (command is "probe" or "stop-hidden") && !Hidden() ? "busy" :
+                    await AccountCommand(op, folder);
+                // A completed reply can still be waiting for the UI thread
+                // when a lock or reload retires its original document.
+                if (epoch != pageEpoch) response = "unknown";
                 if (op == "probe") response = (Hidden() ? "hidden:" : "visible:") + response;
                 if (op == "stop" && response == "stopped")
                 {
@@ -252,7 +253,7 @@ internal sealed partial class MainWindow
         catch (Exception) { /* Launcher exited. Keep this workspace alive. */ }
     }
 
-    private async Task<string> AccountCommand(string op, bool queued, bool confirmed)
+    private async Task<string> AccountCommand(string op, string? folder)
     {
         if (!ManagedAccount || bootstrapping || initializing || controllerNeedsUpdate || allowQuit ||
             webFailed || web.IsDisposed || IsDisposed) return "unknown";
@@ -261,44 +262,22 @@ internal sealed partial class MainWindow
         if (core == null || !UpdatePolicy.IsWorkbench(core.Source, expectedPort) || new Uri(core.Source).AbsolutePath != "/")
             return "unknown";
         var id = Guid.NewGuid().ToString();
-        var waiting = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        requestKey = id;
-        requestOp = op;
-        accountReply = waiting;
+        var waiting = replies.Begin(id, op, folder);
         try
         {
-            var detail = JsonSerializer.Serialize(new { id, op, queued, confirmed });
+            var detail = JsonSerializer.Serialize(new { id, op, queued = false, confirmed = folder != null });
             var unhandled = await core.ExecuteScriptAsync(
                 "window.dispatchEvent(new CustomEvent('haven-account-command',{cancelable:true,detail:" + detail + "}))");
             if (unhandled != "false") return "unknown";
-            return await waiting.Task.WaitAsync(TimeSpan.FromSeconds(op is "stop" or "project" ? 300 : 25), lifetime.Token);
+            return await waiting.WaitAsync(TimeSpan.FromSeconds(op is "stop" or "project" ? 300 : 25), lifetime.Token);
         }
         catch (Exception) { return "unknown"; }
-        finally { accountReply = null; requestKey = requestOp = null; }
+        finally { replies.End(id); }
     }
 
     private object AccountReply(JsonElement request)
     {
-        if (!ManagedAccount || accountReply == null || request.Text("requestId") != requestKey) return false;
-        var connection = request.Text("connection_id");
-        if (connection.Length != 64 || !connection.All(char.IsAsciiHexDigitLower) ||
-            (childConnection != null && connection != childConnection)) return accountReply.TrySetResult("unknown");
-        var state = request.Text("state");
-        if (requestOp == "project" && state == "projectGrant")
-        {
-            if (grantedFolder == null || accountReply.Task.IsCompleted || allowQuit || webFailed) return false;
-            var path = grantedFolder;
-            grantedFolder = null;
-            childConnection = connection;
-            return new { workspace = path };
-        }
-        bool valid = requestOp switch {
-            "project" => state is "busy" or "unknown" or "setup" || (state == "shared" && grantedFolder == null),
-            "activate" => state is "active" or "setup" or "unknown",
-            "probe" or "stop" => state is "busy" or "idle" or "stopped" or "review" or "unknown",
-            _ => false
-        };
-        if (valid && state is not ("setup" or "unknown")) childConnection = connection;
-        return accountReply.TrySetResult(valid ? state : "unknown");
+        if (!ManagedAccount || allowQuit || webFailed) return false;
+        return replies.Receive(request.Text("requestId"), request.Text("connection_id"), request.Text("state"));
     }
 }

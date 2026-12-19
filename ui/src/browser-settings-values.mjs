@@ -12,7 +12,24 @@ function exitRule(policy, tr) {
   return tr("未知");
 }
 
-export function savedBrowserValues(settings = {}, tr) {
+function dimensions(width, height) {
+  return Number.isInteger(width) && width > 0 && width <= 32768 &&
+    Number.isInteger(height) && height > 0 && height <= 32768 ? `${width} × ${height}` : "";
+}
+
+// Older guests can supply screen measurements without graphics checks.
+// A timestamp and the saved preferences alone are never a successful probe.
+export function hasBrowserMeasurement(report) {
+  return report?.target === "browser-summary" && typeof report.checked_at === "string" &&
+    Number.isFinite(Date.parse(report.checked_at)) && Boolean(
+      dimensions(report.width, report.height) ||
+      dimensions(report.viewport_width, report.viewport_height) ||
+      ["passed", "failed", "readback_blocked", "unavailable"].includes(report.webgl_state) ||
+      ["passed", "failed", "blocked", "unavailable"].includes(report.canvas_state)
+    );
+}
+
+export function savedBrowserValues(settings = {}, tr, report) {
   const value = (name, auto) => name ? name + (auto ? tr("· 自动") : "") : tr("未知");
   const rows = [
     [tr("系统时区"), value(settings.timezone, settings.auto_timezone)],
@@ -20,6 +37,8 @@ export function savedBrowserValues(settings = {}, tr) {
     [tr("网页首选语言"), value(settings.browser_language, settings.auto_language)],
     [tr("出口规则"), exitRule(settings.exit_policy, tr)],
   ];
+  const initial = dimensions(report?.initial_width, report?.initial_height);
+  if (initial) rows.push([tr("浏览器初始窗口"), initial]);
   if (typeof settings.balanced_display === "boolean") {
     rows.push([tr("优先流畅"), settings.balanced_display ? tr("已启用") : tr("未开启")]);
   }
@@ -37,11 +56,24 @@ export function observedBrowserValues(report, tr) {
     case "driver-reported": renderer = tr("驱动报告的渲染器"); break;
   }
   const { width, height, pixel_ratio: ratio } = report;
-  const size = width > 0 && height > 0 ? `${width} × ${height}` : missing;
-  return [
+  const size = dimensions(width, height) || missing;
+  const viewport = dimensions(report.viewport_width, report.viewport_height);
+  const check = state => {
+    switch (state) {
+      case "passed": return tr("已通过");
+      case "failed": return tr("未通过");
+      case "blocked": case "readback_blocked": case "unavailable": return tr("不可用");
+      default: return missing;
+    }
+  };
+  const rows = [
     [tr("系统时区与语言"), pair(report.timezone, report.locale)],
     [tr("浏览器时区与语言"), pair(report.browser_timezone, report.browser_language)],
     [tr("显示尺寸"), ratio > 0 ? `${size}${tr("，像素比")} ${ratio}` : size],
     [tr("实际图形后端"), renderer],
   ];
+  if (viewport) rows.push([tr("诊断文档视口"), viewport]);
+  if (report.webgl_state) rows.push([tr("WebGL 渲染正确性"), check(report.webgl_state)]);
+  if (report.canvas_state) rows.push([tr("Canvas 渲染与读取"), check(report.canvas_state)]);
+  return rows;
 }

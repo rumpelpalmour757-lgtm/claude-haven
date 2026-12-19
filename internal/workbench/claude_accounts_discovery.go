@@ -96,11 +96,15 @@ func (s *Server) inspectClaudeDefault(parent context.Context, force bool) (claud
 		m.mu.Unlock()
 		return reading, checked, err
 	}
+	revision := m.loginRevisions["default"]
 	m.mu.Unlock()
 	reading, err := s.probeClaude(ctx, "default")
 	now := time.Now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if revision != m.loginRevisions["default"] {
+		return empty, time.Time{}, errCodeRecheck
+	}
 	if ctx.Err() != nil || epoch.Err() != nil || err != nil {
 		reading = empty
 		var classified *accountProbeError
@@ -119,6 +123,9 @@ func (s *Server) inspectClaudeDefault(parent context.Context, force bool) (claud
 		if loadErr != nil {
 			err = loadErr
 		} else {
+			if slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return a.Source == "default" && a.Status == "changed" }) {
+				return empty, time.Time{}, errCodeRecheck
+			}
 			if reading.subject() != "" || slices.ContainsFunc(list.Accounts, func(a claudeAccount) bool { return a.Source == "default" }) {
 				err = s.archiveDefaultIfAvailable(ctx, &list, reading, now, force)
 				if err == nil {

@@ -213,3 +213,111 @@ test("a new control address reconnects without sending a ticket to the old origi
   await assert.rejects(api("/stop", {}), /地址已更新/);
   assert.deepEqual(actions, ["refreshSession", "reconnect"]);
 });
+
+import { registerActiveAccountSession } from "./account-lock.mjs";
+import { getClientContext, setClientContext } from "./client-context.mjs";
+import { uploadFile } from "./api.js";
+
+for (const kind of ["fetch", "upload"]) {
+  for (const change of ["connection", "generation", "during-renewal"]) {
+    test(`${kind}: an old unauthorized request never replays after a ${change} change`, async (t) => {
+      const saved = getClientContext();
+      const oldXHR = globalThis.XMLHttpRequest;
+      const next = (id) => setClientContext({ mode: "local", connection_id: id });
+      next("first");
+      t.after(() => {
+        setClientContext(saved);
+        if (oldXHR === undefined) delete globalThis.XMLHttpRequest;
+        else globalThis.XMLHttpRequest = oldXHR;
+      });
+      let generation = 1;
+      t.after(registerActiveAccountSession(() => ({
+        connectionId: getClientContext().connection_id, generation, binding: "same",
+      })));
+      const started = Promise.withResolvers();
+      const renewal = Promise.withResolvers();
+      let rejectFirst, sends = 0, renews = 0, exchanges = 0;
+      globalThis.XMLHttpRequest = class {
+        upload = {};
+        open() {}
+        setRequestHeader() {}
+        getResponseHeader() { return "application/json"; }
+        send() {
+          this.responseText = "{}";
+          this.status = ++sends === 1 ? 401 : 200;
+          if (sends === 1) rejectFirst = () => this.onload();
+          else this.onload();
+        }
+      };
+      nativeRuntime(t, async path => {
+        if (path === "/api/session") { exchanges++; return json({}); }
+        if (++sends > 1) return json({});
+        return new Promise(resolve => { rejectFirst = () => resolve(json({}, 401)); });
+      }, async () => {
+        renews++;
+        started.resolve();
+        if (change === "during-renewal") await renewal.promise;
+        return { url: "http://localhost:17777/#fictional" };
+      });
+      const events = [];
+      window.dispatchEvent = event => events.push(event.type);
+      const request = kind === "fetch" ? api("/stop", {}) : uploadFile("/file", new Blob(["test"]));
+      if (change === "connection") next("second");
+      if (change === "generation") generation++;
+      rejectFirst();
+      if (change === "during-renewal") {
+        await started.promise;
+        generation++;
+        renewal.resolve();
+      }
+      await assert.rejects(request);
+      assert.equal(sends, 1);
+      assert.equal(renews, change === "during-renewal" ? 1 : 0);
+      assert.equal(exchanges, 0);
+      assert.deepEqual(events, []);
+    });
+  }
+}
+
+for (const status of [401, 423]) {
+  test(`a ${status} from an unmounted owner cannot signal the next owner on the same account`, async t => {
+    const owner = () => ({ connectionId: getClientContext().connection_id, epoch: 1, generation: 1, binding: "same" });
+    const finish = Promise.withResolvers();
+    const events = [];
+    nativeRuntime(t, () => finish.promise, null);
+    delete window.webkit;
+    window.dispatchEvent = event => events.push(event.type);
+    const unregister = registerActiveAccountSession(owner);
+    const request = api("/status");
+    unregister();
+    t.after(registerActiveAccountSession(owner));
+    finish.resolve(json({}, status));
+    await assert.rejects(request, { status });
+    assert.deepEqual(events, []);
+  });
+}
+
+test("account switch after ticket exchange starts prevents an old write from replaying", async t => {
+  const exchange = Promise.withResolvers(), entered = Promise.withResolvers();
+  let generation = 1, calls = 0;
+  t.after(registerActiveAccountSession(() => ({
+    connectionId: getClientContext().connection_id, generation, binding: "same",
+  })));
+  nativeRuntime(t, async path => {
+    if (path === "/api/session") {
+      entered.resolve();
+      return exchange.promise;
+    }
+    calls++;
+    return json({}, 401);
+  }, async () => ({ url: "http://localhost:17777/#fixture" }));
+  const events = [];
+  window.dispatchEvent = event => events.push(event.type);
+  const req = api("/stop", {});
+  await entered.promise;
+  generation++;
+  exchange.resolve(json({}));
+  await assert.rejects(req, { status: 401 });
+  assert.equal(calls, 1);
+  assert.deepEqual(events, []);
+});

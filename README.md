@@ -2,11 +2,13 @@
 
 **在同一台 Windows 电脑上，给每个 Claude 账号留一张自己的桌面。**
 
-Windows x64 测试版 0.2.7-parallel.4 可以同时运行多个独立桌面。每个独立桌面用一台虚拟机。常用桌面可以点「保持运行」。普通网页统一在主窗口的一个浏览器里打开，可同时开多个标签。切换桌面不改变网页登录状态。主窗口可按组接续 Claude Code 会话，桌面聊天各自保留。
+Windows x64 测试版 0.2.7-parallel.5 可以同时运行多个独立桌面。每个独立桌面用一台虚拟机。常用桌面可以点「保持运行」。普通网页统一在主窗口的一个浏览器里打开，可同时开多个标签。切换桌面不改变网页登录状态。主窗口可按组接续 Claude Code 会话，桌面聊天各自保留。
 
 [安装与首次启动](packaging/windows/README.txt) · [切号与项目交接](docs/releases/haven-parallel.md) · [标准模式说明](docs/releases/haven-standard.md) · [MIT 许可证](LICENSE)
 
-本次移植了 [Cage 0.2.7-rc](https://github.com/Lee-xeo/Claude-Cage/releases/tag/v0.2.7-rc) 和[后续性能修复](https://github.com/Lee-xeo/Claude-Cage/commit/68aa0d2cf66aa65ced562f92f56d152f8d532ef3) 中适用于本版的改动。终端能分别在不同 Git 工作目录中运行，支持批量停止。共享屏幕时可以隐藏工作台里的账号名和邮箱。详见[改动和升级注意事项](docs/releases/haven-parallel.md)。
+本版收紧了终端历史、切换账号和文件粘贴的权限检查。发现登录身份冲突时，先在账号管理中点「检查状态」，核对成功后重新打开终端。
+
+此前移植了 [Cage 0.2.7-rc](https://github.com/Lee-xeo/Claude-Cage/releases/tag/v0.2.7-rc) 和[后续性能修复](https://github.com/Lee-xeo/Claude-Cage/commit/68aa0d2cf66aa65ced562f92f56d152f8d532ef3) 中适用于本版的改动。终端能分别在不同 Git 工作目录中运行，支持批量停止。共享屏幕时可以隐藏工作台里的账号名和邮箱。详见[改动和升级注意事项](docs/releases/haven-parallel.md)。
 
 ## 第一次使用
 

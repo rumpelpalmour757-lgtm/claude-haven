@@ -104,3 +104,45 @@ test("cold launch replays only the requested fixed shortcut, never a website add
     assert.deepEqual(actions, ["start", expected]);
   }
 });
+
+test("startup time counts toward the three-minute limit before a job ID arrives", async () => {
+  const {controller, page, actions, replies, expire} = harness();
+  page.status.ready = page.status.vm_running = false;
+  const wait = Promise.withResolvers();
+  page.start = () => wait.promise;
+  const result = controller.command(issue("private"));
+  expire();
+  page.status = { ready: true, vm_running: true, job: { id: "boot-1" } };
+  wait.resolve({ id: "boot-1" });
+  await result;
+  await controller.resume();
+  assert.deepEqual(actions, []);
+  assert.equal(replies[0].state, "unavailable");
+});
+
+test("a pending request expires before the next shortcut even without a render", async () => {
+  const {controller, page, actions, replies, expire} = harness();
+  page.status.ready = page.status.vm_running = false;
+  await controller.command(issue("claude"));
+  expire();
+  page.status = { ready: true, vm_running: true, job: { id: "boot-1" } };
+  await controller.command(issue("private"));
+  await controller.resume();
+  assert.deepEqual(actions, ["start", [undefined, true]]);
+  assert.equal(replies.at(-1).state, "opened");
+});
+
+test("only the originally accepted shortcut can finish after startup", async () => {
+  const {controller, page, actions} = harness();
+  page.status.ready = page.status.vm_running = false;
+  const wait = Promise.withResolvers();
+  page.start = () => wait.promise;
+  const value = issue("private");
+  const result = controller.command(value);
+  value.mode = "new";
+  wait.resolve({ id: "boot-1" });
+  await result;
+  page.status = { ready: true, vm_running: true, job: { id: "boot-1" } };
+  await controller.resume();
+  assert.deepEqual(actions, [[undefined, true]]);
+});

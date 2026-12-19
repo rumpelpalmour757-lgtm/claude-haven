@@ -121,7 +121,13 @@ export async function createWorkbench({
       if (body?.action === "complete") state.initialization.required = false;
       return route.fulfill({ json: state.initialization });
     }
-    const accountView = () => ({ ...state.account, background_running: state.status.vm_running });
+    // Match account_store.viewFor. The binding is present even before
+    // registration, and locked responses carry no account name or avatar.
+    const accountView = () => ({
+      device_binding: "original-directory", ...state.account,
+      ...(!state.account.unlocked ? { username: "", avatar: "" } : {}),
+      background_running: state.status.vm_running,
+    });
     if (path === "/account") return route.fulfill({ json: accountView() });
     if (path.startsWith("/account/")) {
       const action = path.split("/").at(-1);

@@ -51,6 +51,7 @@ export function browserDispatch({ context, view, reply, time = Date.now }) {
     if (!validBrowserCommand(detail, connection) || seen.has(detail.id)) return;
     seen.add(detail.id);
     if (seen.size > 128) seen.delete(seen.values().next().value);
+    if (pending && time() >= pending.until) invalidate();
     let state = "unavailable";
     if (eligible(connection) && !running && !pending) {
       running = true;
@@ -61,10 +62,11 @@ export function browserDispatch({ context, view, reply, time = Date.now }) {
         } else if (detail.mode !== "link" && ui.canStart && !ui.status?.vm_running && !ui.status?.job?.running) {
           // Only a fixed shortcut can start the configured main VM. Never
           // retain a URL across a lock, startup delay or connection change.
-          const epoch = revision;
+          const epoch = revision, until = time() + 180000;
+          const mode = detail.mode, previous = ui.status.job?.id;
           const job = await ui.start();
-          if (epoch === revision && job?.id && !job.error && !job.canceled && eligible(connection)) {
-            pending = {connection, mode:detail.mode, job:job.id, previous:ui.status.job?.id, until:time()+180000};
+          if (epoch === revision && time() < until && job?.id && !job.error && !job.canceled && eligible(connection)) {
+            pending = {connection, mode, job:job.id, previous, until};
             state = "opened";
             await resume();
           }

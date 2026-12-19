@@ -51,7 +51,7 @@ export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutCh
   };
   const privateTab = tabs.find(item => item.incognito && !item.login);
   const cookieTab = cookieSession === 'private' && privateTab ? privateTab : tab;
-  const keywords = showEnvironment ? [tr("浏览器环境"), tr("系统时区"), tr("系统语言"), tr("网页首选语言"), tr("网络与代理"), tr("实际图形后端"), tr("显示尺寸"), tr("优先流畅")].join(' ') : '';
+  const keywords = showEnvironment ? [tr("浏览器环境"), tr("系统时区"), tr("系统语言"), tr("网页首选语言"), tr("网络与代理"), tr("实际图形后端"), tr("浏览器初始窗口"), tr("诊断文档视口"), tr("WebGL 渲染正确性"), tr("Canvas 渲染与读取"), tr("显示尺寸"), tr("优先流畅")].join(' ') : '';
   const visible = query.trim() ? sections.filter(item => `${item.title} ${item.search} ${tr(item.title)} ${tr(item.search)} ${item.id === 'environment' ? keywords : ''}`.toLowerCase().includes(query.trim().toLowerCase())) : sections.filter(item => item.id === section);
   return <section className="browser-settings-page" aria-label={tr("浏览器设置")}>
     <header className="browser-settings-top"><h1>{tr("设置")}</h1><label className="browser-settings-search"><Search size={16} /><input aria-label={tr("搜索浏览器设置")} placeholder={tr("搜索设置")} value={query} onChange={event => setQuery(event.target.value)} /></label></header>

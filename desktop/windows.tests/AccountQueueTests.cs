@@ -105,5 +105,41 @@ internal static class AccountQueueTests
             Check((q.Finish(ack, clean) == a) == (ack && clean && committed));
         }
         Console.WriteLine("Account queue lifecycle checks passed");
+
+        var replies = new AccountCommandReplies();
+        var sourceA = new string('a', 64);
+        var sourceB = new string('b', 64);
+        var old = replies.Begin("old", "probe");
+        replies.Invalidate();
+        Check(old.IsCompletedSuccessfully && old.Result == "unknown");
+        Check(replies.Receive("old", sourceA, "idle") is false);
+        var fresh = replies.Begin("fresh", "activate");
+        replies.End("old");
+        Check(replies.Receive("old", sourceA, "active") is false && !fresh.IsCompleted);
+        Check(replies.Receive("fresh", sourceB, "active") is true && fresh.IsCompletedSuccessfully && fresh.Result == "active");
+        Check(replies.Receive("fresh", sourceB, "idle") is false);
+        replies.End("fresh");
+
+        var denied = replies.Begin("foreign", "project", "synthetic");
+        Check(replies.Receive("foreign", sourceA, "projectGrant") is true);
+        Check(denied.IsCompletedSuccessfully && denied.Result == "unknown");
+        Check(replies.Receive("foreign", sourceB, "projectGrant") is false);
+        replies.End("foreign");
+        var locked = replies.Begin("locked", "project", "synthetic");
+        replies.Invalidate();
+        Check(replies.Receive("locked", sourceB, "projectGrant") is false);
+        Check(locked.IsCompletedSuccessfully && locked.Result == "unknown");
+
+        var grant = replies.Begin("grant", "project", "synthetic");
+        var folder = replies.Receive("grant", sourceA, "projectGrant");
+        Check(System.Text.Json.JsonSerializer.SerializeToElement(folder).GetProperty("workspace").GetString() == "synthetic");
+        Check(replies.Receive("grant", sourceA, "projectGrant") is false && !grant.IsCompleted);
+        Check(replies.Receive("grant", sourceA, "shared") is true && grant.IsCompletedSuccessfully && grant.Result == "shared");
+        replies.End("grant");
+        var closed = replies.Begin("closing", "stop");
+        replies.End("closing");
+        Check(closed.IsCompletedSuccessfully && closed.Result == "unknown");
+        Check(replies.Receive("closing", sourceA, "stopped") is false);
+        Console.WriteLine("PASS child replies: stale lock, page replacement, late stop and one-use project grants");
     }
 }

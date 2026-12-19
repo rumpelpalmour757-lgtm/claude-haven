@@ -31,6 +31,10 @@ func (s *Server) updateSessionMetadata(id string, input sessionMetadataInput, re
 	}
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
+	list, err := s.historyRegistry()
+	if err != nil {
+		return mobileSession{}, err
+	}
 	if requestContext != nil {
 		s.account.mu.Lock()
 		defer s.account.mu.Unlock()
@@ -47,6 +51,9 @@ func (s *Server) updateSessionMetadata(id string, input sessionMetadataInput, re
 	}
 	if record.Deleted {
 		return mobileSession{}, os.ErrNotExist
+	}
+	if err := list.checkHistoryBinding(record.historyBinding()); err != nil {
+		return mobileSession{}, err
 	}
 	previous := *record
 	if input.Title != nil {
@@ -232,6 +239,9 @@ func (s *Server) purgeSession(ctx context.Context, id string) error {
 	if record.Purged {
 		return nil
 	}
+	if err := s.checkTerminalHistory(record.historyBinding()); err != nil {
+		return err
+	}
 	if !record.Archived {
 		return errors.New("请先归档会话，再从已归档会话中永久删除")
 	}
@@ -314,6 +324,10 @@ func (s *Server) terminalSessionMetadata(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) terminalSummaries() []map[string]any {
 	list := s.terminals.snapshot()
+	if len(list) == 0 {
+		return list
+	}
+	registry, loadErr := s.historyRegistry()
 	m := &s.mobileCLI
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -323,7 +337,7 @@ func (s *Server) terminalSummaries() []map[string]any {
 			continue
 		}
 		record, err := m.record(s.profile, id)
-		if err != nil {
+		if err != nil || loadErr != nil || registry.checkHistoryBinding(record.historyBinding()) != nil {
 			continue
 		}
 		item["custom_title"], item["pinned"], item["metadata_set"] = record.CustomTitle, record.Pinned, record.MetadataSet

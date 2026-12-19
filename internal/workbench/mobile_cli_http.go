@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -324,6 +325,16 @@ func (s *Server) mobileSessions(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Discovery can fail or reuse a cached result. Check this request's
+	// registry before sending even the title of a cached conversation.
+	list, err := s.historyRegistry()
+	if err != nil {
+		http.Error(w, errCodeRecheck.Error(), http.StatusForbidden)
+		return
+	}
+	sessions = slices.DeleteFunc(sessions, func(summary mobileSummary) bool {
+		return list.checkHistoryBinding(summary.binding) != nil
+	})
 	s.mu.Lock()
 	ready := s.ready && !s.closing
 	s.mu.Unlock()
@@ -372,6 +383,11 @@ func (s *Server) mobileNewSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "无法创建会话，请检查编号、磁盘和目录权限", 409)
 		return
 	}
+	// Idempotent creation can return a previously persisted transcript.
+	if err := s.checkTerminalHistory(view.binding); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	// Older phones do not send shared. The host chooses the common session
 	// implementation, so updating only the computer still fixes new sessions.
 	if len(view.Turns) == 0 {
@@ -404,6 +420,10 @@ func (s *Server) authorizedMobileSession(w http.ResponseWriter, r *http.Request)
 			http.Error(w, err.Error(), 503)
 			return view, false
 		}
+		if err := s.checkTerminalHistory(view.binding); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return mobileSession{}, false
+		}
 	}
 	return view, true
 }
@@ -435,7 +455,11 @@ func (s *Server) authorizedMobileSessionRecord(w http.ResponseWriter, r *http.Re
 		http.Error(w, "项目未授权或已不可用", 403)
 		return view, false, false
 	}
-	return view, record.Terminal, true
+	if err := s.checkTerminalHistory(view.binding); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return mobileSession{}, false, false
+	}
+	return view, view.TerminalAvailable, true
 }
 func (s *Server) mobileSessionView(w http.ResponseWriter, r *http.Request) {
 	view, ok := s.authorizedMobileSession(w, r)

@@ -329,19 +329,26 @@ func (s *Server) discoverTerminalConversationsCached(ctx context.Context, paths 
 }
 
 func matchDiscoveredAccount(list claudeAccountList, guestConfig string) (claudeSelection, string) {
-	config := strings.TrimSuffix(strings.ReplaceAll(guestConfig, "\\", "/"), "/")
+	profile := terminalConfigProfile(guestConfig)
 	for _, account := range list.Accounts {
-		if account.guestID() == "default" {
-			if strings.HasSuffix(config, "/.claude") {
-				return claudeSelection{ID: account.ID, GuestID: "default", Subject: claudeIdentityHash(account.Email, account.Organization)}, account.Label
-			}
-			continue
-		}
-		if strings.Contains(config, "/claude-accounts/"+account.guestID()+"/") {
-			return claudeSelection{ID: account.ID, GuestID: account.guestID(), Subject: claudeIdentityHash(account.Email, account.Organization)}, account.Label
+		if account.guestID() == profile {
+			return claudeSelection{ID: account.ID, GuestID: profile, Subject: account.subject()}, account.Label
 		}
 	}
 	return claudeSelection{GuestID: "default"}, ""
+}
+
+// A copied CLI UUID in another profile is not a move. Never overwrite the
+// stored owner, project, title, terminal attachment or config on that basis.
+func sameConversationConfig(record *mobileRecord, config string) bool {
+	from, to := record.GuestConfig, config
+	if from != "" && to != "" && normalizedTerminalConfig(from) != normalizedTerminalConfig(to) {
+		return false
+	}
+	if profile := terminalConfigProfile(to); profile != "" && profile != nativeCLIProfile(record.Account) {
+		return false
+	}
+	return true
 }
 
 func (s *Server) discoverTerminalConversations(ctx context.Context, paths []string) error {
@@ -440,8 +447,11 @@ func (s *Server) discoverConversations(ctx context.Context, paths []string, reus
 		// Discovery updates scalar metadata only. Keep the live record and
 		// its existing transcript intact until a changed record is durable.
 		next := *record
-		if newRecord || (next.Launcher == "" && next.Account.ID == "" && item.Config != "") {
+		if newRecord || (next.Launcher == "" && next.Account.ID == "" && next.Account.Subject == "" && item.Config != "") {
 			next.Account, next.AccountLabel = matchDiscoveredAccount(list, item.Config)
+		}
+		if !sameConversationConfig(&next, item.Config) || list.checkHistoryBinding(next.historyBinding()) != nil {
+			continue
 		}
 		if a := list.find(next.Account.ID); a != nil {
 			next.AccountLabel = a.Label
@@ -611,6 +621,9 @@ func (s *Server) readTerminalConversation(ctx context.Context, id string, observ
 	}
 	if err := s.runCLIChannel(ctx, "view", input, &current); err != nil {
 		return mobileSession{}, err
+	}
+	if current.CLIID != "" && current.CLIID != sampledCLI || !sameConversationConfig(record, current.Config) {
+		return mobileSession{}, errEnvironmentIdentity
 	}
 	if current.Unchanged {
 		if !known || current.Token != cached.current.Token {

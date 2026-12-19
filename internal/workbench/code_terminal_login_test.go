@@ -285,7 +285,7 @@ func TestObservedLoginRejectsDifferentEnvironmentOwner(t *testing.T) {
 		t.Fatalf("cross-owner login changed session binding: %+v %v", got, err)
 	}
 	list, err := s.loadClaudeAccounts()
-	if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].subject() != owner.subject() || list.Accounts[0].Status != "ready" {
+	if err != nil || len(list.Accounts) != 1 || list.Accounts[0].ID != owner.ID || list.Accounts[0].subject() != owner.subject() || list.Accounts[0].Status != "changed" {
 		t.Fatalf("cross-owner login changed the environment owner: %+v %v", list, err)
 	}
 }
@@ -369,6 +369,9 @@ func TestObservedLoginDoesNotActOnAReassignedTerminal(t *testing.T) {
 			}
 			if got.Account != record.Account || tab.sharedID != wantSession || tab.loginNotice != "" || tab.claudeAccountID != a {
 				t.Fatalf("stale login changed history or terminal: account=%+v terminal=%v", got.Account, tab.summary())
+			}
+			if owners, e := s.loadClaudeAccounts(); e != nil || len(owners.Accounts) != 1 || owners.Accounts[0].ID != a || owners.Accounts[0].Status != "ready" {
+				t.Fatalf("stale result affected the new account: %v", e)
 			}
 			if err := tab.enqueueInput(t.Context(), "hello"); err != nil {
 				t.Fatalf("the new session cannot accept input: %v", err)

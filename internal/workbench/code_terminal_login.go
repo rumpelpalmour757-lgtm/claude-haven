@@ -167,30 +167,6 @@ func (s *Server) acceptLoginHint(ctx context.Context, record *mobileRecord, subj
 	return *reply.OK, nil
 }
 
-// A probe can outlive /clear, a reconnect, or an archive. Seal input while
-// discovery is excluded, then let the caller drain the PTY without any locks.
-func (s *Server) markChangedLoginClosed(ctx context.Context, record *mobileRecord, terminal *terminalSession, notice string) bool {
-	s.conversationMu.Lock()
-	defer s.conversationMu.Unlock()
-	s.mobileCLI.mu.Lock()
-	defer s.mobileCLI.mu.Unlock()
-	current, err := s.mobileCLI.record(s.profile, record.ID)
-	if err != nil || current.Archived || current.Deleted || current.CLIID != record.CLIID ||
-		current.Connection != record.Connection || current.TerminalID != record.TerminalID ||
-		current.Account != record.Account || s.recordTerminal(current) != terminal {
-		return false
-	}
-	terminal.mu.Lock()
-	defer terminal.mu.Unlock()
-	if ctx.Err() != nil || terminal.conversationEnded || terminal.sharedID != record.ID ||
-		terminal.connectionID != record.Connection || terminal.claudeAccountID != record.Account.ID {
-		return false
-	}
-	terminal.closed = true
-	terminal.loginNotice = notice
-	return true
-}
-
 // Ordinary monitor ticks compare a file version alongside the existing CLI
 // view. Only a different OAuth identity starts an official auth status check.
 func (s *Server) observeCodeLogin(ctx context.Context, view mobileSession, state *codeLoginObservation) bool {
@@ -238,32 +214,29 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 		return true
 	}
 	owns := record.Connection != "" && hint.Owner == record.Connection || hint.Owner == "" && s.terminals.ownsLoginRequest(terminal, guest, record.Account.ID == "")
-	var result claudeSelection
-	if owns {
-		result, err = s.verifiedCodeAccount(ctx, guest, record.Account.ID)
-		if errors.Is(err, errEnvironmentIdentity) || errors.Is(err, errEnvironmentShared) {
-			if s.markChangedLoginClosed(ctx, record, terminal, "登录账号与此环境不符，会话已停止。请在「独立账号环境」打开对应环境。") {
-				terminal.close()
-			}
-			return true
-		}
-	} else {
-		// A sibling may share this CLI directory. Another process cannot take over this session.
-		var reading claudeGuestSnapshot
-		reading, err = s.probeCodeLogin(ctx, guest, record.Account.ID)
-		result.Subject = reading.subject()
+	epoch, unlocked := s.account.access()
+	if !unlocked || !validClaudeGuestID(guest) {
+		return true
 	}
-	if err != nil || ctx.Err() != nil || result.Subject == "" || result.Subject != hint.Subject {
+	accounts := &s.claudeAccounts
+	accounts.mu.Lock()
+	rev := accounts.nextLoginRevision(guest)
+	accounts.mu.Unlock()
+	check, cancel := context.WithTimeout(ctx, claudeAccountProbeTimeout)
+	stop := context.AfterFunc(epoch, cancel)
+	defer func() { stop(); cancel() }()
+	reading, err := s.probeCodeLogin(check, guest, record.Account.ID)
+	if err != nil || check.Err() != nil || reading.subject() == "" || reading.subject() != hint.Subject {
+		return true
+	}
+	result, seal, err := s.applyObservedLogin(check, epoch, record, terminal, guest, rev, owns, reading)
+	if seal {
+		terminal.close()
+	}
+	if err != nil {
 		return true
 	}
 	sameLogin := result.Subject == record.Account.Subject && (!owns || result.ID == record.Account.ID)
-	if !owns && !sameLogin {
-		if s.markChangedLoginClosed(ctx, record, terminal, "这个账号的登录已在其他终端更改。原会话已停止，历史和账号绑定已保留。") {
-			terminal.close()
-			state.stamp = hint.Stamp
-		}
-		return true
-	}
 	if !sameLogin {
 		if !s.op.TryLock() {
 			state.nextTry = time.Time{}
@@ -275,7 +248,10 @@ func (s *Server) observeCodeLoginWithConfirmation(ctx context.Context, view mobi
 	// owner again and serialize the resulting writes with discovery.
 	s.conversationMu.Lock()
 	defer s.conversationMu.Unlock()
-	if ctx.Err() != nil || s.recordTerminal(record) != terminal {
+	accounts.mu.Lock()
+	valid := epoch.Err() == nil && accounts.loginRevisions[guest] == rev && s.checkedLoginTarget(check, record, terminal, "")
+	accounts.mu.Unlock()
+	if !valid {
 		return true
 	}
 	if sameLogin {

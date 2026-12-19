@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { api } from "./api";
 import { activeInterfaceLanguage, useTranslation } from "./interface-language.mjs";
-import { observedBrowserValues, savedBrowserValues } from "./browser-settings-values.mjs";
+import { hasBrowserMeasurement, observedBrowserValues, savedBrowserValues } from "./browser-settings-values.mjs";
 
 function Values({ rows }) {
   return <dl className="browser-environment-values">
@@ -28,7 +28,7 @@ export function BrowserEnvironment({ settings, disabled, network, onOpen }) {
     try {
       const data = await api("/environment/device-check", { target: "browser-summary" }, "POST", {}, { signal: controller.signal });
       if (controller.signal.aborted) return;
-      if (data?.target === "browser-summary" && Number.isFinite(Date.parse(data.checked_at))) setResult(data);
+      if (hasBrowserMeasurement(data)) setResult(data);
       else setFailed(true);
     } catch {
       if (!controller.signal.aborted) setFailed(true);
@@ -44,7 +44,7 @@ export function BrowserEnvironment({ settings, disabled, network, onOpen }) {
       <span>{tr(network?.label || "外网状态待确认")}</span>
     </div>
     <h3>{tr("已保存的配置")}</h3>
-    <Values rows={savedBrowserValues(settings || {}, tr)} />
+    <Values rows={savedBrowserValues(settings || {}, tr, result)} />
     <div className="browser-setting-actions">
       {onOpen && [["region", tr("时区与语言")], ["network", tr("网络与代理")], ["keyboard", tr("通用")]].map(([section, title]) =>
         <button type="button" key={section} onClick={() => onOpen(section)}><ExternalLink size={15} />{title}</button>)}

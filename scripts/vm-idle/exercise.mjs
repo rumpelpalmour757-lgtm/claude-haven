@@ -58,7 +58,7 @@ export async function exercise(vm) {
   assert.equal(await vm.status(),"running");
   assert.equal(review.confirm(review.begin(),{phase:"active",settled:true,pendingWork:false}).canRun,true);
   const start=performance.now(), first=last.seq;
-  while(performance.now()-start<IDLE_MS+3000){
+  while(vm.continueWork?.() || performance.now()-start<IDLE_MS+3000){
     assert.equal(read().mode,"busy");
     const state=input.sample(sample());
     assert.equal(state.phase,"active","active job interrupted");

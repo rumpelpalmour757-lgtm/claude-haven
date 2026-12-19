@@ -39,7 +39,11 @@ func effectiveSwitchPolicy(recordPolicy, globalPolicy string) string {
 }
 
 func canSwitchClaudeRecord(record *mobileRecord) bool {
-	if record == nil || record.Archived || record.Deleted || !record.Terminal || record.Account.ID == "" {
+	return record != nil && !record.Archived && hasClaudeRecordOwner(record)
+}
+
+func hasClaudeRecordOwner(record *mobileRecord) bool {
+	if record.Deleted || !record.Terminal || record.Account.ID == "" {
 		return false
 	}
 	return record.Launcher == "claude" || record.Launcher == "" && (record.GuestConfig != "" || record.Switch != nil)
@@ -50,9 +54,7 @@ func canSwitchClaudeRecord(record *mobileRecord) bool {
 func switchCandidates(list claudeAccountList, record *mobileRecord) []claudeSwitchOption {
 	options := []claudeSwitchOption{}
 	source := list.find(record.Account.ID)
-	if source == nil || source.HandoffGroup == "" || !validClaudeGuestID(record.Account.GuestID) ||
-		(record.Account.GuestID != source.guestID() && record.Account.GuestID != "default") ||
-		record.Account.Subject == "" || source.subject() != record.Account.Subject {
+	if source == nil || source.HandoffGroup == "" || list.checkHistoryBinding(record.historyBinding()) != nil {
 		return options
 	}
 	for _, a := range list.Accounts {
@@ -67,9 +69,9 @@ func switchCandidates(list claudeAccountList, record *mobileRecord) []claudeSwit
 // Recheck both registrations when recovering a frozen transcript. A retry
 // can arrive after the user changed a group or removed a target. The guest
 // verifies the exact path and receipt before starting the official CLI.
-func (list claudeAccountList) validHandoffResume(record *mobileRecord) bool {
+func validHandoffReceipt(record *mobileRecord) bool {
 	sw := record.Switch
-	if sw == nil || !mobileID(sw.ID) || !canSwitchClaudeRecord(record) ||
+	if sw == nil || !mobileID(sw.ID) || !hasClaudeRecordOwner(record) ||
 		(sw.Phase != "prepared" && sw.Phase != "starting" && sw.Phase != "completed") ||
 		record.Account != sw.Target || record.CLIID != sw.TargetID || !validCLIUUID(sw.TargetID) ||
 		len(record.Executions) == 0 || record.Executions[len(record.Executions)-1] != sw.Source {
@@ -78,11 +80,15 @@ func (list claudeAccountList) validHandoffResume(record *mobileRecord) bool {
 	if record.ResumeTranscript != "" && !strings.HasSuffix(record.ResumeTranscript, "/cli-account-switches/"+sw.ID+"/history.jsonl") {
 		return false
 	}
-	source, target := list.find(sw.Source.Account.ID), list.find(sw.Target.ID)
+	return true
+}
+
+func (list claudeAccountList) validHandoffAccounts(from, to claudeSelection) bool {
+	source, target := list.find(from.ID), list.find(to.ID)
 	return source != nil && target != nil && source.ID != target.ID &&
 		source.HandoffGroup != "" && source.HandoffGroup == target.HandoffGroup &&
-		source.subject() == sw.Source.Account.Subject && target.subject() == sw.Target.Subject &&
-		target.guestID() == sw.Target.GuestID && target.Enabled && !target.CodeUnlinked && target.Status == "ready"
+		list.checkHistoryOwner(from) == nil && list.checkHistoryOwner(to) == nil &&
+		target.guestID() == to.GuestID && target.Enabled && !target.CodeUnlinked && target.Status == "ready"
 }
 
 func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +180,11 @@ func (s *Server) mobileSessionAccount(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
+	if err := list.checkHistoryBinding(record.historyBinding()); err != nil {
+		s.mobileCLI.mu.Unlock()
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	if a := list.find(record.Account.ID); a != nil {
 		record.AccountLabel = a.Label
 	}
@@ -233,16 +244,20 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 	if !canSwitchClaudeRecord(record) {
 		return errors.New("此会话不能进行账号接续")
 	}
-	if sw := record.Switch; sw != nil && sw.ID == input.RequestID && sw.Phase == "completed" {
-		return nil
+	if err := list.checkHistoryBinding(record.historyBinding()); err != nil {
+		return err
 	}
+	retry := record.Switch != nil && record.Switch.ID == input.RequestID
 	if record.Switch != nil && record.Switch.Phase != "completed" && record.Switch.ID != input.RequestID {
 		return errors.New("已有账号交接待恢复，请重试原操作")
 	}
-	if input.SourceID != record.CLIID && (record.Switch == nil || record.Switch.ID != input.RequestID || record.Switch.Source.CLIID != input.SourceID) {
+	if input.SourceID != record.CLIID && (!retry || record.Switch.Source.CLIID != input.SourceID) {
 		return errors.New("会话账号已变化，请刷新后确认")
 	}
-	if record.Switch == nil || record.Switch.ID != input.RequestID {
+	if retry && record.Switch.Phase == "completed" {
+		return nil
+	}
+	if !retry {
 		if automatic {
 			policy := effectiveSwitchPolicy(record.SwitchPolicy, list.Scheduling.SwitchPolicy)
 			a := list.find(record.Account.ID)
@@ -298,6 +313,17 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 	sw := record.Switch
 	fail := func(err error) error { sw.Error = err.Error(); _ = s.saveClaudeSwitch(record); return err }
 	if sw.Phase == "preparing" {
+		// The request ID alone cannot authorize a different owner or a
+		// connection that has since replaced the original one.
+		if sw.Source.CLIID != record.CLIID || sw.Source.Account != record.Account || sw.Source.Config != record.GuestConfig || sw.Connection != record.Connection {
+			return errEnvironmentIdentity
+		}
+		if retry && sw.Connection != "" {
+			reading, probeErr := s.probeCodeLogin(ctx, sw.Source.Account.GuestID, sw.Source.Account.ID)
+			if probeErr != nil || reading.subject() != sw.Source.Account.Subject {
+				return errEnvironmentIdentity
+			}
+		}
 		// Authorization can be revoked or the target identity can change while
 		// an interrupted preparation is waiting for a retry.
 		target := list.find(sw.Target.ID)
@@ -444,7 +470,13 @@ func (s *Server) saveClaudeSwitch(record *mobileRecord) error {
 	record.SwitchPolicy = current.SwitchPolicy
 	record.Revision = current.Revision
 	record.changed()
-	return writePrivate(mobileRecordPath(s.profile, record.ID), record)
+	if err := writePrivate(mobileRecordPath(s.profile, record.ID), record); err != nil {
+		return err
+	}
+	if m.catalog != nil {
+		m.catalog[record.ID] = record.summary()
+	}
+	return nil
 }
 
 // Tests shorten this interval. Production checks stay ten seconds apart.

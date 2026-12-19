@@ -97,5 +97,48 @@ internal static class ClipboardPrivacyTests
         catch (IOException) { Check(fake.Published == published, "Exclusion failure exposed text"); }
 
         Console.WriteLine($"Clipboard privacy: {count} synthetic assertions passed.");
+        FileSelections();
+    }
+
+    private static void FileSelections()
+    {
+        var grants = new UploadSelections();
+        var a = grants.Capture(new string('a', 64));
+        var b = grants.Capture(new string('b', 64));
+        string Issue(UploadSelections.Owner owner, long now = 0) =>
+            grants.Remember(owner, ["synthetic.txt"], now) ?? throw new Exception("Missing file selection");
+        static void Reject(object? result)
+        {
+            if (result != null) throw new Exception("Stale file selection accepted");
+        }
+
+        var first = Issue(a);
+        Reject(grants.Take(first, b.Connection, 1));
+        Reject(grants.Take(first, a.Connection, 2));
+        var independent = Issue(b);
+        var original = new[] { "first.txt" };
+        var ticket = grants.Remember(a, original, 0)!;
+        original[0] = "second.txt";
+        if (grants.Take(ticket, a.Connection, 599_999) is not ["first.txt"])
+            throw new Exception("Selection changed or expired early");
+        Reject(grants.Take(ticket, a.Connection, 599_999));
+        Reject(grants.Take(independent, b.Connection, 600_000));
+
+        var pending = Issue(a);
+        grants.Invalidate();
+        Reject(grants.Take(pending, a.Connection, 1));
+        Reject(grants.Remember(a, ["returned-after-lock.txt"], 2));
+        Reject(grants.Remember(grants.Capture(""), ["no-owner.txt"], 3));
+        Reject(grants.Remember(grants.Capture("disconnected"), ["offline.txt"], 4));
+        var fresh = grants.Capture(a.Connection);
+        var reissued = Issue(fresh, 5);
+        if (grants.Take(reissued, a.Connection, 6) is not ["synthetic.txt"])
+            throw new Exception("New page cannot use its own file selection");
+        var oldest = Issue(fresh, 10);
+        for (var i = 0; i < 16; i++) Issue(fresh, 11 + i);
+        Reject(grants.Take(oldest, a.Connection, 30));
+        var local = Issue(grants.Capture("local"), 31);
+        Reject(grants.Take(local, "", 32));
+        Console.WriteLine("PASS file grants: connection binding, lock during picker, expiry, eviction and one-use handles");
     }
 }

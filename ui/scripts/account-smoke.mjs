@@ -16,10 +16,13 @@ async function checkMenuLayout() {
   const settings = page.getByRole('button', { name: '设置', exact: true });
   const list = page.getByRole('menu', { name: '本地账户菜单' });
   const projects = page.locator('.sidebar-scroll');
+  // Let the resized sidebar finish laying out before comparing menu geometry.
+  await trigger.click({ trial: true });
   const before = await Promise.all([trigger.boundingBox(), settings.boundingBox(), projects.boundingBox()]);
   await trigger.click();
   const menu = await list.boundingBox();
   assert.ok(menu.y >= 0 && menu.y + menu.height <= before[0].y);
+  assert.equal(await list.evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   assert.deepEqual(await trigger.boundingBox(), before[0]);
   assert.deepEqual(await settings.boundingBox(), before[1]);
   const projectBox = await projects.boundingBox();
@@ -48,8 +51,9 @@ try {
   await accountMenu().press('Enter');
   await page.screenshot({path:output+'menu.png'});
   await page.keyboard.press('Enter');
-  await page.getByRole('heading',{name:'账户',exact:true}).waitFor();
   const groups = page.getByRole('navigation',{name:'设置分组'});
+  await groups.getByRole('button',{name:'账户',exact:true}).and(page.locator('[aria-current=page]')).waitFor();
+  assert.equal(await page.getByLabel('用户名',{exact:true}).inputValue(),'林间工作室');
   await groups.getByRole('button',{name:'通用',exact:true}).click();
   await page.getByRole('heading',{name:'键盘习惯',exact:true}).waitFor();
   await groups.getByRole('button',{name:'账户',exact:true}).click();
@@ -79,8 +83,12 @@ try {
   await page.getByRole('button',{name:'修改密码',exact:true}).click();
   const passwordDialog=page.getByRole('dialog',{name:'修改密码',exact:true});
   assert.equal(await passwordDialog.evaluate(el=>el.contains(document.activeElement)),true);
+  const currentPassword = passwordDialog.getByLabel('当前密码',{exact:true});
+  assert.equal(await currentPassword.evaluate(el=>el===document.activeElement),true);
   await page.keyboard.press('Tab');
-  assert.equal(await page.getByLabel('当前密码',{exact:true}).evaluate(el=>el===document.activeElement),true);
+  assert.equal(await passwordDialog.getByRole('button',{name:'显示当前密码'}).evaluate(el=>el===document.activeElement),true);
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await currentPassword.evaluate(el=>el===document.activeElement),true);
   await page.keyboard.press('Escape');
   await passwordDialog.waitFor({state:'hidden'});
   assert.equal(await page.getByRole('button',{name:'修改密码',exact:true}).evaluate(el=>el===document.activeElement),true);

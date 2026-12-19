@@ -112,3 +112,65 @@ internal sealed class AccountQueue
         return next;
     }
 }
+
+// One pending command per child. A navigation may finish a command before its
+// await continuation runs. Retire that request before releasing the waiter so
+// late messages cannot bind the new page to the old connection.
+internal sealed class AccountCommandReplies
+{
+    private TaskCompletionSource<string>? pending;
+    private string? requestId, operation, connection, folder;
+
+    internal Task<string> Begin(string id, string op, string? project = null)
+    {
+        if (pending != null || (op == "project") != (project != null))
+            throw new InvalidOperationException();
+        requestId = id;
+        operation = op;
+        folder = project;
+        pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        return pending.Task;
+    }
+
+    internal void End(string id)
+    {
+        if (requestId == id) Retire();
+    }
+
+    internal void Invalidate()
+    {
+        connection = null;
+        Retire();
+    }
+
+    private void Retire()
+    {
+        var previous = pending;
+        pending = null;
+        requestId = operation = folder = null;
+        previous?.TrySetResult("unknown");
+    }
+
+    internal object Receive(string id, string source, string state)
+    {
+        if (pending == null || pending.Task.IsCompleted || requestId != id) return false;
+        if (source.Length != 64 || !source.All(char.IsAsciiHexDigitLower) ||
+            (connection != null && source != connection)) return pending.TrySetResult("unknown");
+        if (operation == "project" && state == "projectGrant")
+        {
+            if (folder == null) return false;
+            var path = folder;
+            folder = null;
+            connection = source;
+            return new { workspace = path };
+        }
+        bool valid = operation switch {
+            "project" => state is "busy" or "unknown" or "setup" || (state == "shared" && folder == null),
+            "activate" => state is "active" or "setup" or "unknown",
+            "probe" or "stop" => state is "busy" or "idle" or "stopped" or "review" or "unknown",
+            _ => false
+        };
+        if (valid && state is not ("setup" or "unknown")) connection = source;
+        return pending.TrySetResult(valid ? state : "unknown");
+    }
+}

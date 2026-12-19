@@ -22,6 +22,10 @@ func (s *Server) verifiedCodeAccount(ctx context.Context, guest, routeID string)
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	stop := context.AfterFunc(epoch, cancel)
 	defer func() { stop(); cancel() }()
+	m := &s.claudeAccounts
+	m.mu.Lock()
+	revision := m.loginRevisions[guest]
+	m.mu.Unlock()
 	reading, err := s.probeCodeLogin(ctx, guest, routeID)
 	if err != nil {
 		return empty, err
@@ -29,9 +33,11 @@ func (s *Server) verifiedCodeAccount(ctx context.Context, guest, routeID string)
 	if reading.subject() == "" {
 		return empty, errors.New("Claude 尚未确认订阅身份")
 	}
-	m := &s.claudeAccounts
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if epoch.Err() != nil || m.loginRevisions[guest] != revision {
+		return empty, errCodeRecheck
+	}
 	if ctx.Err() != nil {
 		return empty, ctx.Err()
 	}
@@ -79,6 +85,9 @@ func (s *Server) archiveCodeReading(ctx context.Context, list *claudeAccountList
 		return empty, err
 	}
 	dest := list.bySubject(subject)
+	if dest != nil && dest.Status == "changed" {
+		return empty, errCodeRecheck
+	}
 	if dest != nil && dest.BrowserProfile && dest.CodeUnlinked && guest != dest.guestID() {
 		return empty, errors.New("请在此账号浏览器中授权 Code，以保留独立登录资料")
 	}

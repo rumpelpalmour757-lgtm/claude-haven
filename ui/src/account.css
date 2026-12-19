@@ -193,6 +193,10 @@
   height: 100%;
   object-fit: cover;
 }
+/* Do not grow the sidebar grid when a localized menu is wider than it. */
+.sidebar-footer-actions:has(.account-menu) {
+  min-width: 0;
+}
 .account-menu-root {
   display: contents;
 }
@@ -252,6 +256,8 @@
 }
 .account-menu > button {
   width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   padding: 8px 10px;
   min-height: 34px;
   border: 0;

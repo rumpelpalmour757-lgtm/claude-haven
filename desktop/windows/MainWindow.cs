@@ -39,7 +39,7 @@ internal sealed partial class MainWindow : Form
     private int nativeRequests;
     private string smokePhase = "starting";
     private readonly CancellationTokenSource lifetime = new();
-    private readonly Dictionary<string, (string[] Paths, DateTime Expires)> fileSelections = new();
+    private readonly UploadSelections fileSelections = new();
     private (string TerminalID, string ConnectionID)? pendingNotification;
     // The tray balloon reports clicks without saying which balloon was clicked.
     // Once two targets are outstanding, a click only brings Cage forward.
@@ -692,7 +692,7 @@ internal sealed partial class MainWindow : Form
         fileInfo.SetAccessControl(security);
     }
 
-    private object RememberFiles(string[] paths)
+    private static void ValidateUploadFiles(string[] paths)
     {
         if (paths.Length is 0 or > 100) throw new InvalidDataException(InterfaceLanguage.Text("请选择 1 至 100 个文件"));
         foreach (var path in paths)
@@ -703,11 +703,15 @@ internal sealed partial class MainWindow : Form
                 throw new InvalidDataException(InterfaceLanguage.Text("请选择普通文件，暂不支持文件夹或链接"));
             if (file.Length > 2L * 1024 * 1024 * 1024) throw new InvalidDataException(InterfaceLanguage.Text("每个文件不能超过 2 GB"));
         }
-        var now = DateTime.UtcNow;
-        foreach (var key in fileSelections.Where(item => item.Value.Expires <= now).Select(item => item.Key).ToArray()) fileSelections.Remove(key);
-        if (fileSelections.Count >= 16) fileSelections.Remove(fileSelections.MinBy(item => item.Value.Expires).Key);
-        var selection = Guid.NewGuid().ToString();
-        fileSelections[selection] = (paths, now.AddMinutes(10));
+    }
+
+    private static InvalidDataException ExpiredSelection() =>
+        new(InterfaceLanguage.Text("文件选择已过期，请重新复制或选择文件"));
+
+    private object RememberFiles(UploadSelections.Owner owner, string[] paths)
+    {
+        ValidateUploadFiles(paths);
+        var selection = fileSelections.Remember(owner, paths, Environment.TickCount64) ?? throw ExpiredSelection();
         return new { fileSelection = selection, count = paths.Length };
     }
 
@@ -877,7 +881,13 @@ internal sealed partial class MainWindow : Form
                     if (response.Exit != 0) throw new IOException(response.Data.Text("message"));
                     result = response.Data; break;
                 }
-                case "clipboardReadContent": result = SharedClipboard.ReadContent(request, Handle, RememberFiles); break;
+                case "clipboardReadContent":
+                {
+                    if (sender != web.CoreWebView2) throw ExpiredSelection();
+                    var owner = fileSelections.Capture(request.Text("connection_id"));
+                    result = SharedClipboard.ReadContent(request, Handle, paths => RememberFiles(owner, paths));
+                    break;
+                }
                 case "appReference":
                     // Local standalone build does not bind a remote upstream repository.
                     var referenceKind = request.Text("kind");
@@ -885,19 +895,25 @@ internal sealed partial class MainWindow : Form
                         throw new InvalidDataException("未知的项目页面");
                     throw new InvalidOperationException("当前为本地独立构建，尚未绑定远端项目仓库页面");
                 case "chooseUploadFiles":
+                {
+                    if (sender != web.CoreWebView2) throw ExpiredSelection();
+                    var owner = fileSelections.Capture(request.Text("connection_id"));
                     using (var picker = new OpenFileDialog { Title = InterfaceLanguage.Text("选择本机文件"), Multiselect = request.TryGetProperty("multiple", out var multiple) && multiple.ValueKind == JsonValueKind.True, CheckFileExists = true })
-                        result = ShowPickerDialog(picker) == DialogResult.OK ? RememberFiles(picker.FileNames) : new { canceled = true };
+                        result = ShowPickerDialog(picker) == DialogResult.OK ? RememberFiles(owner, picker.FileNames) : new { canceled = true };
                     break;
+                }
                 case "uploadHostFiles":
                 {
+                    if (sender != web.CoreWebView2) throw ExpiredSelection();
                     var target = request.Text("target");
                     var uploadID = request.Text("id");
                     if (target is not ("browser" or "desktop" or "terminal") || !(target == "terminal" ? System.Text.RegularExpressions.Regex.IsMatch(uploadID, "^[a-f0-9]{16}$") : Guid.TryParse(uploadID, out _))) throw new InvalidDataException("文件上传目标无效");
-                    if (!fileSelections.Remove(request.Text("selection"), out var selected) || selected.Expires <= DateTime.UtcNow)
-                        throw new InvalidDataException("文件选择已过期，请重新复制或选择文件");
                     var connection = request.Text("connection_id");
-                    var arguments = new List<string> { "upload-files", "--json", "--connection", string.IsNullOrEmpty(connection) ? "local" : connection, target, uploadID };
-                    arguments.AddRange(selected.Paths);
+                    var selected = fileSelections.Take(request.Text("selection"), connection, Environment.TickCount64)
+                        ?? throw ExpiredSelection();
+                    ValidateUploadFiles(selected);
+                    var arguments = new List<string> { "upload-files", "--json", "--connection", connection, target, uploadID };
+                    arguments.AddRange(selected);
                     var response = await Backend.Json(arguments.ToArray(), lifetime.Token, TimeSpan.FromMinutes(30));
                     if (response.Exit != 0) throw new IOException(response.Data.Text("message"));
                     result = response.Data;

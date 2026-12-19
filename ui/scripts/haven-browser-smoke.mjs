@@ -42,7 +42,9 @@ const { browser, page, state, errors } = await createWorkbench({
       if (route.request().method() !== "POST") return route.fallback();
       const value = route.request().postDataJSON();
       logins.push(value);
-      return route.fulfill({json:{id:"login", claude_account_id:value.claude_account_id}});
+      const login = { id:"login", background_login:true, claude_account_id:value.claude_account_id };
+      state.terminals = [login];
+      return route.fulfill({json:login});
     });
     page.on("request", request => {
       const path = new URL(request.url()).pathname;
@@ -87,13 +89,31 @@ try {
   await button("开始授权").waitFor();
   assert.equal(await button("先在浏览器核验出口").count(),0);
   await button("取消").click();
+  // Keep an old authorization tab open while a new, initially tab-less
+  // login is accepted. Its tab must not be promoted to the new account.
+  const oldLogin = {id:"old-auth", kind:"web", title:"账号授权", login:true, incognito:true, url:""};
+  state.tabs.push(oldLogin);
+  state.active = oldLogin.id;
+  await page.locator('[data-tab-id="old-auth"] [role="tab"]').waitFor();
+  await button("Claude 账号管理").click();
+  assert.equal(state.active, oldLogin.id);
   const started = page.waitForResponse(response => response.url().endsWith("/api/terminals") &&
     response.request().method() === "POST");
   await button("重新授权 Code").click();
   assert.ok((await started).ok());
+  await button("取消授权").waitFor();
+  assert.equal(state.tabs.at(-1).id, oldLogin.id);
   assert.deepEqual(logins,[{kind:"claude-login",background_login:true,claude_account_id:account.id}]);
   assert.deepEqual(extraBrowsers,[]);
   assert.deepEqual(handoffs,[]);
+  const freshLogin = {...oldLogin, id:"fresh-auth"};
+  state.tabs.push(freshLogin);
+  state.active = freshLogin.id;
+  await page.locator('[data-tab-id="fresh-auth"] [aria-selected="true"]').waitFor();
+  assert.equal(await page.locator('[data-tab-id="old-auth"] [aria-selected="true"]').count(), 0);
+  state.terminals = [];
+  state.tabs.splice(-2);
+  state.active = state.tabs[0].id;
   // The behavior of an older shell without a single-browser launcher is retained.
   await page.evaluate(() => sessionStorage.setItem("mode","unavailable"));
   Object.assign(state.status,{single_browser:false,browser_owner:""});
@@ -157,7 +177,7 @@ try {
   assert.equal(starts,1);
   assert.equal(newTabs,0);
   assert.deepEqual(errors,[]);
-  console.log("PASS: one Windows browser, ordinary tabs, legacy account reauthorization, isolated handoff, cold restore without duplicate");
+  console.log("PASS: one Windows browser, ordinary tabs, fresh authorization above an old tab, isolated handoff, cold restore without duplicate");
 } finally {
   await browser.close();
 }

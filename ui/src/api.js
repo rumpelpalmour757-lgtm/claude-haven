@@ -1,8 +1,43 @@
 import { reportDiagnostic } from "./diagnostics.mjs";
 import { httpErrorMessage, connectionErrorMessage, operationName, nativeFailureMessage, errorText, localizeFailure } from "./error-message.mjs";
 import { assertConnection, connectionHeaders, getClientContext, isProjectSharesPath } from "./client-context.mjs";
+import { getActiveAccountSession } from "./account-lock.mjs";
 import { installAgentNativeConsumer } from "./agent-native.js";
 import { translate } from "./message-catalog.mjs";
+
+function captureAccountEventMeta(connection, source, path) {
+  const snap = getActiveAccountSession();
+  const hasSessionSnapshot = Boolean(snap && (!snap.connectionId || snap.connectionId === connection));
+  return {
+    connectionId: connection,
+    source,
+    path,
+    hasSessionSnapshot,
+    owner: snap?.owner,
+    epoch: hasSessionSnapshot ? snap.epoch : undefined,
+    generation: hasSessionSnapshot ? snap.generation : undefined,
+    binding: hasSessionSnapshot ? snap.binding : undefined,
+  };
+}
+
+function accountRequestCurrent(meta) {
+  if (meta.connectionId !== getClientContext().connection_id) return false;
+  const live = getActiveAccountSession();
+  if (!meta.hasSessionSnapshot) return !live;
+  return Boolean(live && meta.owner === live.owner && meta.generation === live.generation && meta.binding === live.binding &&
+    (!live.connectionId || live.connectionId === meta.connectionId));
+}
+
+function dispatchAccountEvent(name, meta, extra = {}) {
+  if (!accountRequestCurrent(meta)) return;
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    const detail = { ...meta, ...extra };
+    const event = typeof CustomEvent === "function"
+      ? new CustomEvent(name, { detail })
+      : Object.assign(new Event(name), { detail });
+    window.dispatchEvent(event);
+  }
+}
 
 let sessionRenewal;
 class WorkbenchUnreachable extends Error {}
@@ -20,10 +55,14 @@ async function responseError(response, path, method = "GET") {
   error.recovery = response.headers.get("X-Cage-Recovery") || "";
   return error;
 }
-async function renewSession() {
-  if (!sessionRenewal) {
-    sessionRenewal = (async () => {
+async function renewSession(meta) {
+  // Do not exchange a ticket, share a renewal, or retry a rejected mutation
+  // across an account change, including a re-login on the same connection.
+  if (!accountRequestCurrent(meta)) return false;
+  if (!sessionRenewal || !accountRequestCurrent(sessionRenewal.meta)) {
+    const result = (async () => {
       const { url } = await native("refreshSession");
+      if (!accountRequestCurrent(meta)) return false;
       const entry = new URL(url);
       if (entry.origin !== location.origin) {
         await native("reconnect");
@@ -35,14 +74,17 @@ async function renewSession() {
         body: JSON.stringify({ token: entry.hash.slice(1) }),
       });
       if (!response.ok) throw await responseError(response, "/session");
+      return true;
     })().finally(() => {
-      sessionRenewal = null;
+      if (sessionRenewal?.result === result) sessionRenewal = null;
     });
+    sessionRenewal = { result, meta };
   }
-  return sessionRenewal;
+  return sessionRenewal.result;
 }
 export async function api(path, body, method, headers = {}, { signal } = {}) {
   const connection = getClientContext().connection_id;
+  const eventMeta = captureAccountEventMeta(connection, "api", path);
   const options = {
     method: method || (body === undefined ? "GET" : "POST"),
     headers: { ...connectionHeaders(path), ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
@@ -62,11 +104,29 @@ export async function api(path, body, method, headers = {}, { signal } = {}) {
   let response = await send();
   // Authentication fails before a handler runs, so retrying this rejected
   // request once does not repeat an accepted mutation.
-  if (response.status === 401 && path !== "/session" && nativeAvailable()) {
-    await renewSession();
-    response = await send();
+  if (response.status === 401 && path !== "/session" && nativeAvailable() && accountRequestCurrent(eventMeta)) {
+    let renewed;
+    try {
+      renewed = await renewSession(eventMeta);
+    } catch (renewError) {
+      if (signal?.aborted) throw signal.reason;
+      if (!renewError.status) renewError.status = 401;
+      renewError.sessionExpired = true;
+      dispatchAccountEvent("cage-session-expired", eventMeta, { message: renewError.message });
+      throw renewError;
+    }
+    if (signal?.aborted) throw signal.reason;
+    if (renewed && accountRequestCurrent(eventMeta)) response = await send();
   }
-  if (response.status === 423 && !path.startsWith("/client/")) window.dispatchEvent(new Event("cage-account-locked"));
+  if (response.status === 401 && path !== "/session") {
+    const error = await responseError(response, path, options.method);
+    error.sessionExpired = true;
+    dispatchAccountEvent("cage-session-expired", eventMeta, { message: error.message });
+    throw error;
+  }
+  if (response.status === 423 && !path.startsWith("/client/") && path !== "/account") {
+    dispatchAccountEvent("cage-account-locked", eventMeta);
+  }
   if (!response.ok) throw await responseError(response, path, options.method);
   let value;
   try { value = await response.json(); }
@@ -81,6 +141,7 @@ export async function api(path, body, method, headers = {}, { signal } = {}) {
 export async function uploadFile(path, file, { signal, onProgress } = {}) {
   const headers = connectionHeaders(path);
   const connection = getClientContext().connection_id;
+  const eventMeta = captureAccountEventMeta(connection, "upload", path);
   const send = () => new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(new DOMException(translate("上传已取消"), "AbortError")); return; }
     const request = new XMLHttpRequest();
@@ -94,7 +155,9 @@ export async function uploadFile(path, file, { signal, onProgress } = {}) {
     request.onabort = () => { cleanup(); reject(new DOMException(translate("上传已取消"), "AbortError")); };
     request.onload = () => {
       cleanup();
-      if (request.status === 423) window.dispatchEvent(new Event("cage-account-locked"));
+      if (request.status === 423 && !path.startsWith("/client/")) {
+        dispatchAccountEvent("cage-account-locked", eventMeta);
+      }
       if (request.status !== 200) {
         const error = new Error(httpErrorMessage(path, request.status, request.responseText, request.getResponseHeader("Content-Type") || "", "POST", translate));
         error.status = request.status; reject(error); return;
@@ -109,9 +172,33 @@ export async function uploadFile(path, file, { signal, onProgress } = {}) {
   });
   try { return await send(); }
   catch (error) {
-    if (error.status !== 401 || !nativeAvailable() || signal?.aborted) throw error;
-    await renewSession();
-    return send();
+    if (error.status !== 401 || signal?.aborted || !accountRequestCurrent(eventMeta)) throw error;
+    if (!nativeAvailable()) {
+      error.sessionExpired = true;
+      dispatchAccountEvent("cage-session-expired", eventMeta, { message: error.message });
+      throw error;
+    }
+    let renewed;
+    try {
+      renewed = await renewSession(eventMeta);
+    } catch (renewError) {
+      if (signal?.aborted) throw signal.reason;
+      if (!renewError.status) renewError.status = 401;
+      renewError.sessionExpired = true;
+      dispatchAccountEvent("cage-session-expired", eventMeta, { message: renewError.message });
+      throw renewError;
+    }
+    if (signal?.aborted) throw signal.reason;
+    if (!renewed || !accountRequestCurrent(eventMeta)) throw error;
+    try {
+      return await send();
+    } catch (retryError) {
+      if (retryError.status === 401 && !signal?.aborted) {
+        retryError.sessionExpired = true;
+        dispatchAccountEvent("cage-session-expired", eventMeta, { message: retryError.message });
+      }
+      throw retryError;
+    }
   }
 }
 const nativeBridge = () =>

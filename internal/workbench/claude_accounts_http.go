@@ -441,7 +441,7 @@ func (s *Server) pollClaudeAccounts(list claudeAccountList) {
 			break
 		}
 		attempt := m.attempted[a.ID]
-		if m.usageActive[claudeIdentityHash(a.Email, a.Organization)] == nil && a.Source != "default" && !a.CodeUnlinked && a.Enabled && now.Sub(attempt) >= time.Minute && (id == "" || attempt.Before(oldest)) {
+		if a.Status != "changed" && m.usageActive[claudeIdentityHash(a.Email, a.Organization)] == nil && a.Source != "default" && !a.CodeUnlinked && a.Enabled && now.Sub(attempt) >= time.Minute && (id == "" || attempt.Before(oldest)) {
 			id, oldest = a.ID, attempt
 		}
 	}
@@ -599,6 +599,9 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 	ctx, cancel := context.WithTimeout(parent, claudeAccountProbeTimeout)
 	stop := context.AfterFunc(epoch, cancel)
 	defer func() { stop(); cancel() }()
+	m.mu.Lock()
+	revision := m.loginRevisions[guestID]
+	m.mu.Unlock()
 	reading, probeErr := s.probeClaude(ctx, guestID)
 	if epoch.Err() != nil {
 		err = errClaudeAccessLost
@@ -641,6 +644,10 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 		err = s.checkEnvironmentSubject(reading.subject(), false)
 	}
 	if err == nil {
+		if a := list.find(id); revision != m.loginRevisions[guestID] || (a != nil && (a.guestID() != guestID || a.Status == "changed")) {
+			err = errCodeRecheck
+			return
+		}
 		if id != "" && id == list.PendingLogin {
 			switch {
 			case reading.subject() != "":

@@ -24,6 +24,7 @@ const (
 )
 
 type mobileSummary struct {
+	binding      terminalHistoryBinding
 	AccountID    string `json:"account_id,omitempty"`
 	AccountLabel string `json:"account_label,omitempty"`
 	Generation   string `json:"generation"`
@@ -168,12 +169,13 @@ func (record *mobileRecord) changed() {
 }
 func (record *mobileRecord) summary() mobileSummary {
 	view := record.mobileSummary
+	view.binding = record.historyBinding()
 	view.AccountID = record.Account.ID
 	return view
 }
 func (record *mobileRecord) snapshot() mobileSession {
 	view := record.mobileSession
-	view.AccountID = record.Account.ID
+	view.mobileSummary = record.summary()
 	if sw := record.Switch; sw != nil {
 		view.AccountSwitch = &claudeSwitchView{ID: sw.ID, Phase: sw.Phase, TargetLabel: sw.TargetLabel, Error: sw.Error}
 	}

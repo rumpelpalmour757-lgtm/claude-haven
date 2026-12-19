@@ -153,6 +153,11 @@ func (s *Server) refreshClaudeUsage(ctx context.Context, input claudeAccountInpu
 	if a.CodeUnlinked {
 		return errors.New("Code 待授权")
 	}
+	if a.Status == "changed" {
+		if err = s.recheckChangedLogin(ctx, *a); err != nil {
+			return err
+		}
+	}
 	if a.Email == "" {
 		if err = s.refreshClaudeAccount(ctx, input.ID); err != nil {
 			return err
@@ -220,6 +225,7 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
 	}
 	call := &claudeUsageCall{done: make(chan struct{})}
 	m.usageActive[target.subject] = call
+	revision := m.loginRevisions[target.guest]
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
@@ -259,7 +265,7 @@ func (s *Server) checkClaudeUsage(parent context.Context, target claudeUsageTarg
 		return err
 	}
 	owner = s.usageOwner(list, target)
-	if owner == nil {
+	if owner == nil || owner.Status == "changed" || revision != m.loginRevisions[target.guest] {
 		err = errors.New("账号来源或身份已变化，未记录此次额度")
 		return err
 	}

@@ -45,7 +45,7 @@ jobs:
           go test -count=1 -run '^Test(DNSRecoversBusyTunnel|GateReportsGuestDNSOutage|DNSSlowFreshTunnel|MemoryPolicy|Apt|APT|SingleBrowserDesktopOpener)' ./internal/cage
           go test -count=1 -run '^Test(NodeHosts|VergeNodeHosts|ImportRejectsHostInterfaceAddress)' ./internal/managedproxy ./internal/proxyimport
           go test -count=1 ./internal/host ./internal/limaembed ./internal/vm
-          go test -count=1 -run 'Test(.*Worktree|.*Bulk|HostTerminalAutoDismiss|DesktopRefresh|DesktopFile|SlowStatus|TerminalBurst|TerminalLongOutput|TerminalSlowSubscriber|TerminalParkedView|TerminalViewFallsBack|TerminalReplay|TerminalQueueBoundary|MissingCLI|SingleBrowser|BrowserSettingsSummary|AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+          go test -count=1 -run 'Test(ObservedLogin|R3Late|R3Real|LoginConflict|LoginProbeReturning|ClaudeUsage|StandardTerminal|.*Worktree|.*Bulk|HostTerminalAutoDismiss|DesktopRefresh|DesktopFile|SlowStatus|TerminalBurst|TerminalLongOutput|TerminalSlowSubscriber|TerminalParkedView|TerminalViewFallsBack|TerminalReplay|TerminalQueueBoundary|MissingCLI|SingleBrowser|BrowserSettingsSummary|AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
   windows-queue:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -80,3 +80,28 @@ jobs:
       ref: ${{ github.sha }}
       release: false
       artifact_name: Haven-Windows-x64
+  dual-disk-soak:
+    if: github.ref == 'refs/heads/codex/windows-multi-desktop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check the controller, monitor, overlap and disk verification
+        run: node --test ui/src/idle/*.test.mjs scripts/vm-idle/{qemu,dual-soak}.test.mjs
+      - name: Boot two offline guests and check 30 minutes of concurrent writes, pause and wake
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends linux-image-virtual qemu-system-x86 busybox-static cpio kmod zstd
+          bash scripts/vm-idle/build-guest.sh "$RUNNER_TEMP/soak-guest" --disk
+          node scripts/vm-idle/dual-soak.mjs "$RUNNER_TEMP/soak-guest" "$RUNNER_TEMP/dual-soak.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Haven-Offline-Dual-Disk-Soak
+          path: ${{ runner.temp }}/dual-soak.json
+          if-no-files-found: error
+          retention-days: 10

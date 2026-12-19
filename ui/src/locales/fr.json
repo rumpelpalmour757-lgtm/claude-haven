@@ -3897,5 +3897,12 @@
   "网页登录独立于桌面账号": "La connexion aux sites est indépendante du compte du bureau",
   "请在主窗口解锁并打开浏览器": "Déverrouillez l’espace de travail dans la fenêtre principale et ouvrez le navigateur",
   "浏览器环境": "Environnement du navigateur",
-  "请在主环境的浏览器中打开网页。账号环境只保留登录授权和项目编辑器。": "Ouvrez les sites dans le navigateur de l’environnement principal. Seuls l’autorisation de connexion et l’éditeur de projet restent disponibles dans l’environnement du compte."
+  "请在主环境的浏览器中打开网页。账号环境只保留登录授权和项目编辑器。": "Ouvrez les sites dans le navigateur de l’environnement principal. Seuls l’autorisation de connexion et l’éditeur de projet restent disponibles dans l’environnement du compte.",
+  "账户状态在生成恢复密钥时发生了变化，结果没有显示，原来的密钥可能已失效。请验证账户密码后重新生成恢复密钥。": "L'état du compte a changé pendant la génération de la clé de récupération et le résultat n'a pas été affiché ; l'ancienne clé n'est peut-être plus valide. Vérifiez le mot de passe du compte puis régénérez la clé de récupération.",
+  "账户状态在重置密码时发生了变化，结果没有显示，密码可能已改为你刚设置的新密码。请用新密码登录后重新生成恢复密钥。": "L'état du compte a changé pendant la réinitialisation du mot de passe et le résultat n'a pas été affiché ; le mot de passe est peut-être déjà celui que vous venez de définir. Connectez-vous avec le nouveau mot de passe puis régénérez la clé de récupération.",
+  "账户已锁定，但环境未停止。请检查存储和后台任务。": "Le compte est verrouillé, mais l'environnement ne s'est pas arrêté. Vérifiez le stockage et les tâches en arrière-plan.",
+  "退出未完成，请核对账户和后台任务状态。": "La déconnexion n'a pas abouti. Vérifiez l'état du compte et des tâches en arrière-plan.",
+  "锁定没有得到确认：账户可能没有锁定，或锁定状态没有保存。请检查连接和存储，必要时解锁后重新锁定。": "Le verrouillage n'a pas été confirmé : le compte n'est peut-être pas verrouillé, ou l'état de verrouillage n'a pas été enregistré. Vérifiez la connexion et le stockage ; si nécessaire, déverrouillez puis verrouillez à nouveau.",
+  "锁定没有完成，账户仍未锁定。请重试。": "Le verrouillage n'a pas abouti ; le compte est toujours déverrouillé. Veuillez réessayer.",
+  "退出没有完成，账户仍未退出。请重试。": "La déconnexion n'a pas abouti ; le compte est toujours connecté. Veuillez réessayer."
 }

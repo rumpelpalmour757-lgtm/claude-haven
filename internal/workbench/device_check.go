@@ -338,10 +338,11 @@ func (s *Server) deviceCheck(w http.ResponseWriter, r *http.Request) {
 			err = json.Unmarshal(data, &observation)
 		}
 		if summary {
-			if err != nil {
-				observation = browserObservation{}
+			if err != nil || !observation.Device.valid() {
+				http.Error(w, "暂时无法读取", http.StatusServiceUnavailable)
+				return
 			}
-			jsonReply(w, browserSummary(report.CheckedAt, region, observation))
+			jsonReply(w, browserSummary(report.CheckedAt, region, observation, p))
 			return
 		}
 		if err != nil {

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"time"
+
+	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 )
 
 // This opt-in readout has a much narrower output than a full device report.
@@ -18,6 +20,12 @@ type browserEnvironmentSummary struct {
 	Width           int       `json:"width,omitempty"`
 	Height          int       `json:"height,omitempty"`
 	PixelRatio      float64   `json:"pixel_ratio,omitempty"`
+	InitialWidth    int       `json:"initial_width,omitempty"`
+	InitialHeight   int       `json:"initial_height,omitempty"`
+	ViewportWidth   int       `json:"viewport_width,omitempty"`
+	ViewportHeight  int       `json:"viewport_height,omitempty"`
+	WebGLState      string    `json:"webgl_state,omitempty"`
+	CanvasState     string    `json:"canvas_state,omitempty"`
 	Renderer        string    `json:"renderer_class,omitempty"`
 }
 
@@ -43,7 +51,7 @@ HAVEN_BROWSER_REGION`
 var regionTimezone = regexp.MustCompile(`^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$`)
 var browserObservedLocale = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.@-]{0,63}$`)
 
-func browserSummary(checked time.Time, region []byte, browser browserObservation) browserEnvironmentSummary {
+func browserSummary(checked time.Time, region []byte, browser browserObservation, profile *guestprofile.Profile) browserEnvironmentSummary {
 	out := browserEnvironmentSummary{Target: browserEnvironmentTarget, CheckedAt: checked}
 	var system struct {
 		Timezone string `json:"timezone"`
@@ -67,6 +75,15 @@ func browserSummary(checked time.Time, region []byte, browser browserObservation
 		if v.Screen.Width > 0 && v.Screen.Height > 0 {
 			out.Width, out.Height = v.Screen.Width, v.Screen.Height
 		}
+		// Configuration and measurement are intentionally distinct. A
+		// diagnostic document's viewport is not the startup window size.
+		if profile != nil && profile.BrowserWidth > 0 && profile.BrowserHeight > 0 {
+			out.InitialWidth, out.InitialHeight = profile.BrowserWidth, profile.BrowserHeight
+		}
+		if v.Viewport.Width > 0 && v.Viewport.Height > 0 {
+			out.ViewportWidth, out.ViewportHeight = v.Viewport.Width, v.Viewport.Height
+		}
+		out.WebGLState, out.CanvasState = v.WebGL.State, v.Canvas.State
 		out.PixelRatio = v.Screen.PixelRatio
 		out.Renderer = browserRendererClass(v.WebGL.Renderer)
 	}

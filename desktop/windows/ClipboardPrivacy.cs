@@ -81,3 +81,39 @@ internal interface IPrivateClipboard
     void SetZero(string format);
     void SetText(string text);
 }
+
+// UI thread only. A file picker can pump a lock, reload or connection change
+// while its modal dialog is still open. Snapshot the owner before opening it.
+internal sealed class UploadSelections
+{
+    internal readonly record struct Owner(long Page, string Connection);
+    private readonly Dictionary<string, (string Connection, string[] Paths, long Expires)> selections = new();
+    private long page;
+
+    internal Owner Capture(string connection) => new(page, connection);
+
+    internal void Invalidate()
+    {
+        page++;
+        selections.Clear();
+    }
+
+    internal string? Remember(Owner owner, string[] paths, long now)
+    {
+        if (owner.Page != page || string.IsNullOrWhiteSpace(owner.Connection) ||
+            owner.Connection == "disconnected") return null;
+        foreach (var id in selections.Where(item => item.Value.Expires <= now).Select(item => item.Key).ToArray())
+            selections.Remove(id);
+        if (selections.Count >= 16) selections.Remove(selections.MinBy(item => item.Value.Expires).Key);
+        var selection = Guid.NewGuid().ToString();
+        selections[selection] = (owner.Connection, [.. paths], now + 600_000);
+        return selection;
+    }
+
+    internal string[]? Take(string selection, string connection, long now)
+    {
+        if (!selections.Remove(selection, out var entry) || entry.Connection != connection || entry.Expires <= now)
+            return null;
+        return entry.Paths;
+    }
+}
