@@ -7,25 +7,31 @@
 <title>Haven Local · @platform@ 使用指南</title>
 <style>
 *{box-sizing:border-box}
-:root{--ink:#183633;--line:#d2dfd9;--accent:#106754;--bg:#f0f4ee;--dim:#536860}
+:root{--ink:#183633;--line:#d2dfd9;--accent:#106754;--bg:#f0f4ee;--dim:#536860;--warn-bg:#fcf2db;--warn-ink:#705425}
 body{font:16px/1.72 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;background:var(--bg);color:var(--ink);margin:0}
-.wrap{max-width:1024px;margin:0 auto;padding:26px 32px 60px}header,.brand,nav{display:flex;align-items:center;gap:13px}header{justify-content:space-between;padding-bottom:22px}.brand{font-size:21px;font-weight:720;letter-spacing:-.7px}.brand svg{width:32px}.ver{font:12px/1.5 ui-monospace,Consolas,monospace;letter-spacing:.04em;color:var(--dim)}
-.hero{background:#103e34;color:white;border-radius:22px;padding:36px 40px 38px;position:relative;overflow:hidden}.hero svg{position:absolute;right:-34px;bottom:-43px;width:35%;opacity:.9}.hero div{position:relative;max-width:69%}.badge{font-size:12px;color:#beefca;letter-spacing:.09em;font-weight:700}h1{font-size:clamp(26px,4vw,39px);margin:10px 0;line-height:1.35;letter-spacing:-.035em}.hero p{color:#e5f5e9;margin-bottom:0}p{margin:6px 0 14px}nav{flex-wrap:wrap;padding:18px 0 6px;gap:22px}nav a{color:var(--accent);font-size:14px;font-weight:650;text-decoration:none}nav a:hover{text-decoration:underline}h2{font-size:21px;letter-spacing:-.02em;margin:26px 0 13px}h3{font-size:17px;margin:3px 0 5px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.box,.rows{background:#fff;border:1px solid var(--line);border-radius:16px}.box{padding:21px 22px}.box p,.rows p{color:var(--dim);font-size:15px;margin:0}.n{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--accent)}code,kbd{font:600 .9em/1.6 ui-monospace,Consolas,monospace;background:#e8f3ed;color:#195647;padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}kbd{display:inline-block;min-width:26px;text-align:center}aside{padding:15px 21px;background:#fcf2db;color:#705425;font-size:14px;margin-top:14px;border-radius:12px}.rows{padding:0 24px}.row{display:grid;grid-template-columns:minmax(168px,25%) 1fr;gap:16px;padding:17px 0}.row+.row{border-top:1px solid var(--line)}.row b{font-size:15px}.hero strong{color:#d8f9b7;font:600 16px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}details{border-bottom:1px solid var(--line);padding:14px 0}summary{font-weight:650;cursor:pointer}details p{font-size:15px;color:var(--dim);padding:6px 0 3px;margin:0}footer{margin-top:34px;font-size:13px;color:var(--dim)}@media(max-width:730px){.grid{grid-template-columns:1fr}.hero svg{display:none}.hero div{max-width:100%}.wrap{padding:20px 16px}.hero{padding:23px}.row{grid-template-columns:1fr;gap:7px}.ver{font-size:11px}nav{gap:15px}.rows{padding:0 18px}}@media print{body{background:white}.hero,.hero strong,.hero p,.badge{background:none;color:var(--ink)}.hero{padding:0}nav,svg{display:none}.row,.box{break-inside:avoid}details p{display:block}}
+.wrap{max-width:1024px;margin:0 auto;padding:26px 32px 60px}header,.brand,nav{display:flex;align-items:center;gap:13px}header{justify-content:space-between;padding-bottom:22px;flex-wrap:wrap}.brand{font-size:21px;font-weight:720;letter-spacing:-.7px}.brand svg{width:32px;flex:none}.ver{font:12px/1.5 ui-monospace,Consolas,monospace;letter-spacing:.04em;color:var(--dim)}
+.hero{background:#103e34;color:white;border-radius:22px;padding:36px 40px 38px;position:relative;overflow:hidden}.hero svg{position:absolute;right:-34px;bottom:-43px;width:35%;opacity:.9}.hero div{position:relative;max-width:69%}.badge{font-size:12px;color:#beefca;letter-spacing:.09em;font-weight:700}h1{font-size:clamp(24px,4vw,39px);margin:10px 0;line-height:1.35;letter-spacing:-.035em}.hero p{color:#e5f5e9;margin-bottom:0}p{margin:6px 0 14px}nav{flex-wrap:wrap;padding:18px 0 6px;gap:18px}nav a{color:var(--accent);font-size:14px;font-weight:650;text-decoration:none}nav a:hover{text-decoration:underline}h2{font-size:21px;letter-spacing:-.02em;margin:26px 0 13px}h3{font-size:17px;margin:3px 0 5px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.box,.rows{background:#fff;border:1px solid var(--line);border-radius:16px}.box{padding:21px 22px}.box p,.rows p{color:var(--dim);font-size:15px;margin:0;overflow-wrap:anywhere}.n{font-size:12px;font-weight:700;letter-spacing:.05em;color:var(--accent)}code,kbd{font:600 .9em/1.6 ui-monospace,Consolas,monospace;background:#e8f3ed;color:#195647;padding:2px 6px;border-radius:5px;overflow-wrap:anywhere}kbd{display:inline-block;min-width:26px;text-align:center}aside{padding:15px 21px;background:var(--warn-bg);color:var(--warn-ink);font-size:14px;margin-top:14px;border-radius:12px;overflow-wrap:anywhere}.rows{padding:0 24px}.row{display:grid;grid-template-columns:minmax(168px,25%) 1fr;gap:16px;padding:17px 0}.row+.row{border-top:1px solid var(--line)}.row b{font-size:15px}.hero strong{color:#d8f9b7;font:600 16px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}details{border-bottom:1px solid var(--line);padding:14px 0}summary{font-weight:650;cursor:pointer}details p{font-size:15px;color:var(--dim);padding:6px 0 3px;margin:0;overflow-wrap:anywhere}footer{margin-top:34px;font-size:13px;color:var(--dim)}@media(max-width:730px){.grid{grid-template-columns:1fr}.hero svg{display:none}.hero div{max-width:100%}.wrap{padding:20px 16px}.hero{padding:23px}.row{grid-template-columns:1fr;gap:7px}.ver{font-size:11px}nav{gap:12px}.rows{padding:0 18px}}@media(max-width:480px){body{font-size:15px}.wrap{padding:14px 12px 40px}.hero{padding:18px;border-radius:16px}.box{padding:16px}.rows{padding:0 14px}aside{padding:12px 14px}}@media print{body{background:white}.hero,.hero strong,.hero p,.badge{background:none;color:var(--ink)}.hero{padding:0}nav,svg{display:none}.row,.box{break-inside:avoid}details p{display:block}}
 </style>
 </head>
 <body><main class="wrap">
 <header><div class="brand"><svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#15634e"/><path d="M8 24V11h4v5h10v-5h4v13h-4v-5H12v5z" fill="#cefaaf"/></svg>Haven Local</div><div class="ver">v0.5.0 修订 2　/　@platform@</div></header>
 <section class="hero">
 <svg viewBox="0 0 330 260" fill="none" aria-hidden="true"><g stroke="#7dcfae" stroke-width="1.4"><rect x="20" y="26" width="240" height="240" rx="53" transform="rotate(-19 140 146)"/><rect x="53" y="27" width="226" height="226" rx="48" transform="rotate(-8 166 140)"/><rect x="81" y="30" width="214" height="214" rx="46" transform="rotate(4 188 137)"/></g><path fill="#cdf5a7" d="M125 162V85h21v29h49V85h21v77h-21v-29h-49v29z"/><circle cx="231" cy="85" r="6" fill="#cdf5a7"/></svg>
-<div><span class="badge">内部测试版　 /　 @platform@</span><h1>工作账户网络验收</h1><p>@entry@</p><p>普通菜单 <strong>18</strong> 核对控制组件，<strong>19</strong> 对比两边的连接。先看下方的撤回方法。打开同目录 <strong>ACCEPTANCE.html</strong> 记录结果。</p></div>
+<div><span class="badge">内部测试版　 /　 @platform@</span><h1>工作账户网络验收</h1><p>@entry@</p><p>首次打开先选 <strong>20</strong> 只读查角色，再用 <strong>18</strong> 核对控制组件、<strong>19</strong> 对比两边连接。所有敏感操作均需二次确认，输入其他内容即可安全取消。打开同目录 <strong>ACCEPTANCE.html</strong> 记录结果。</p></div>
 </section>
-<nav><a href="#start">首次设置</a><a href="#guard">断网与撤回</a><a href="#tools">功能编号</a><a href="#protect">备份与撤回</a><a href="#faq">遇到问题</a></nav>
-<aside><b>@stage@</b> 两个平台均未完成双账户实机验收。包内主程序无发行者签名。先在测试机使用虚构资料，保持系统安全检查开启。系统拦截时请停下核实来源。HavenLocal 以普通权限运行。</aside>
+<nav><a href="#roles">先分清 18/19/20</a><a href="#start">首次设置</a><a href="#guard">断网与撤回</a><a href="#tools">功能编号</a><a href="#protect">备份与撤回</a><a href="#recover">取消与恢复</a><a href="#faq">遇到问题</a></nav>
+<aside><b>@stage@</b> 两个平台均未完成双账户实机验收。包内主程序无发行者签名。先在测试机使用虚构资料，保持系统安全检查开启。系统拦截时请停下核实来源。HavenLocal 以普通权限运行，首屏显示“角色待核实”，不会自动写入、提权或联网。</aside>
+<h2 id="roles">先分清三个独立编号（不可互相代替）</h2>
+<div class="grid">
+<div class="box"><span class="n">20　只读角色</span><h3>看清当前是谁</h3><p>选 <kbd>20</kbd> 只读检查本机目录标记（零写入、零提权、零联网），判断当前账户是否已设为日常主账户或工作账户。仅凭 20 不能证明网络限制是否生效。</p></div>
+<div class="box"><span class="n">18　控制状态</span><h3>查系统限制组件</h3><p>选 <kbd>18</kbd> 查看系统控制登记或组件入口。Windows 退出程序或重启不等于已撤回规则；macOS 没有已签名的可用扩展时不能声称控制已生效。</p></div>
+<div class="box"><span class="n">19　双账户验收</span><h3>实测两边连通性</h3><p>选 <kbd>19</kbd> 在主账户和工作账户各自实测回环与外网对照。超时、缺少地址族或未核实项均按“待核实”处理，不能算作通过。</p></div>
+</div>
 <h2 id="start">设置独立工作账户</h2>
 <div class="grid">
 <div class="box"><span class="n">01　主账户</span><h3>准备样本</h3><p>先选 <kbd>20</kbd> 只读核对角色。日常主账户选 <kbd>1</kbd>，首次输入 <code>PRIMARY</code> 创建测试样本。工作账户不要选 1。记下完整标记，包含主目录名，请勿公开截图。</p></div>
 <div class="box"><span class="n">02　系统设置</span><h3>另建标准用户</h3><p>选 <kbd>2</kbd> 打开账户设置。@account@ 切换并完整登录该用户，在它自己的目录解压程序。</p></div>
-<div class="box"><span class="n">03　工作账户</span><h3>检查读写权限</h3><p>选 <kbd>3</kbd> 输入标记。需确认工作账户读不到测试文件，且能读写自己的工作区。标记填错可按 <kbd>7</kbd> 重输。</p></div>
+<div class="box"><span class="n">03　工作账户</span><h3>检查读写权限</h3><p>选 <kbd>3</kbd> 输入标记。需确认工作账户读不到测试文件，且能读写自己的工作区。标记填错或需清空会话记录时按 <kbd>7</kbd> 重置。</p></div>
 </div>
 <h2 id="guard">断网与撤回</h2>
 <section class="rows">
@@ -37,25 +43,33 @@ body{font:16px/1.72 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;backgro
 <aside><b>任一主账户应用异常，先撤回。</b> 启用断网也会限制工作账户的 Claude。退出程序不会撤回规则。删除程序、升级或删除用户前先撤回，再复查两个账户。详细步骤见同目录 CONTROL.md。</aside>
 <h2 id="tools">按编号使用</h2>
 <section class="rows">
-<div class="row"><b><kbd>4</kbd> <kbd>5</kbd> 启动原版</b><p>请先确认工作账户允许联网。分别启动桌面版和独立安装的 Claude Code。使用前先在工作账户安装官方客户端。程序核对应用身份并显示离线检查结果，前后观测不同时暂停此次启动。不会阻止绕过菜单自行打开应用。</p></div>
+<div class="row"><b><kbd>4</kbd> <kbd>5</kbd> 启动原版</b><p>请先确认工作账户允许联网。分别启动桌面版和独立安装的 Claude Code。使用前先在工作账户安装官方客户端。程序核对应用身份并显示离线检查结果，前后观测不同时暂停此次启动。菜单 4 仅在系统受理时提示“已请求打开”，不代表应用已成功启动或登录；也不会阻止绕过菜单自行打开应用。</p></div>
 <div class="row"><b><kbd>8</kbd> <kbd>17</kbd> 网络与时区</b><p>查看网卡、路由、DNS、代理和防火墙线索。时区只在本机显示。17 可打开系统设置，改动会影响同机其他账户。Haven 不自动改时区，修改后请重开程序复核。</p></div>
 <div class="row"><b><kbd>9</kbd> 单次联网</b><p>单独确认后，用系统解析器查询 example.com，并尝试 IPv4 和 IPv6 证书验证。可能不经过应用代理，解析服务和测试站点可能看到域名或来源地址。超时保留为待核实。</p></div>
 <div class="row"><b><kbd>10</kbd> 环境包 0.7.0</b><p>内置 16 项检查需要可信的 Python 3.10 或更高版本。系统验签可能查询证书，先确认并核对解释器路径。选 1 仅本地采集，选 2 再确认后联网采样约 30 秒。读取含账户字段的配置来盘点 MCP，只带回固定状态。未演练切网、断线的项目保持未实测。</p></div>
 <div class="row"><b><kbd>11</kbd> 上下文分析</b><p>检查个人和工作区的说明、技能简介、Hooks、MCP 声明及插件。只统计本地文件，显示重复和过长的线索。需要实际用量时在 Claude Code 新会话查看 <code>/context all</code>。</p></div>
-<div class="row"><b><kbd>6</kbd> 导出检查摘要</b><p>保存至工作账户的 <code>HavenLocal-Work</code> 文件夹。只含本次权限、离线检查和十分钟内未观察到环境变化的历史检测结论。不会导出 IP、时区、目录名或会话正文。分享前仍请预览。</p></div>
+<div class="row"><b><kbd>6</kbd> 导出检查摘要</b><p>保存至工作账户的 <code>HavenLocal-Work</code> 文件夹。只含本次权限、离线检查和十分钟内未观察到环境变化的历史检测结论。确认期间如网络变化将自动停止并丢弃旧结果。不会导出口令、主账户标记、个人目录、IP、时区或会话正文。分享前仍请预览。</p></div>
 </section>
 <aside><b>内置体检不会安装整机网络规则。</b> 这里不附带可改变整张网卡的管理工具。跨重启请另记原状并重新取样，不能沿用旧窗口的结论。按 LAB.md 在本机核对两账户记录。</aside>
 <h2 id="protect">备份与撤回</h2>
 <div class="grid">
-<div class="box"><span class="n">12　创建</span><h3>生成加密备份</h3><p>先退出 Claude。查看范围，输入 <code>CONFIRM</code>，再两次输入至少 12 字符的独立口令。请妥善保存口令，丢失无法找回。</p></div>
+<div class="box"><span class="n">12　创建</span><h3>生成加密备份</h3><p>先退出 Claude。查看范围，输入 <code>CONFIRM</code>，再两次输入至少 12 字符的独立口令（输入时终端隐藏回显）。请妥善保存口令，丢失无法找回。</p></div>
 <div class="box"><span class="n">13 / 14　校验与恢复</span><h3>恢复到全新目录</h3><p>13 检查完整性，14 确认后解密出新副本。恢复结果是明文，放在 <code>HavenLocal-Backups</code> 下，绝不直接覆盖当前配置。</p></div>
 <div class="box"><span class="n">15 / 16　缓存维护</span><h3>暂存或撤回</h3><p>关闭所有桌面端与命令行，核对文件后确认。暂存不会释放空间。16 有多个批次时须亲自选择，原位置已有新文件时停止。</p></div>
 </div>
 <aside><b>备份有范围限制。</b> 只含选定的 Claude Code 工作资料，未包含桌面端、外部项目、账户凭据专用文件或 <code>~/.claude.json</code>。请不要据此删除原件。完整范围见 README.md。</aside>
+<h2 id="recover">如何取消、重置与故障恢复</h2>
+<section class="rows">
+<div class="row"><b>随时取消不留副作用</b><p>遇到 <code>PRIMARY</code>、<code>ONLINE</code>、<code>CONFIRM</code>、输入 <code>1</code> 或输入主账户标记提示时，直接回车或输入任意其他字符都会取消本次操作，不会写入报告、创建备份或调用启动器。</p></div>
+<div class="row"><b><kbd>7</kbd> 重置会话标记</b><p>主账户标记填错、切换了工作区或需要清除当前窗口的历史抽检与双账户基线时，在主菜单选 <kbd>7</kbd>。重置只清空内存状态，不删除磁盘文件；再次选 <kbd>6</kbd> 或 <kbd>3</kbd> 须重新输入标记。</p></div>
+<div class="row"><b>环境变化或证据过期</b><p>确认期间如果网络、账户角色、目录权限或 10 分钟/2 分钟有效期发生变化，程序会自动停止操作并丢弃旧结果。按提示先选 <kbd>20</kbd> 复查角色、选 <kbd>8</kbd> 复查网络，再重新确认。</p></div>
+<div class="row"><b><kbd>0</kbd> 安全退出</b><p>在主菜单输入 <kbd>0</kbd> 即可退出终端程序。如已启用系统级网络限制，退出程序不会撤回规则，请按上方“断网与撤回”在管理员端撤回。</p></div>
+</section>
 <h2 id="faq">遇到问题</h2>
 <details open><summary>断网后可以走另一条网络吗？</summary><p>本版只尝试限制系统能明确归属工作账户的连接，未建立独立出口。系统代发、已建立连接及来源不明的流量可能仍能通过。恢复后使用系统原有网络，不会按 VPN 状态自动切断。账户仍共用硬件和操作系统。</p></details>
 <details><summary>为什么读不到样本仍显示待核实？</summary><p>上级目录限制会让程序无法确认样本还在。回主账户选 1 复查。不要放宽主目录权限。若路径可读，请停止试用并检查共享设置。</p></details>
-<details><summary>为什么无法启动官方客户端？</summary><p>@sign@ 仅允许联网时输入 <code>ONLINE</code> 确认启动。 目录重定向、用户权限不符或官方包标识变化都会让检查停止。请保留屏幕提示，不要关闭签名检查。</p></details>
+<details><summary>为什么无法启动官方客户端？</summary><p>@sign@ 仅允许联网时输入 <code>ONLINE</code> 确认启动。目录重定向、用户权限不符或官方包标识变化都会让检查停止。请保留屏幕提示，不要关闭签名检查。</p></details>
+<details><summary>窄窗口里换行了还能正常使用吗？</summary><p>终端程序会根据窗口宽度（32 至 120 列）自动切换紧凑单列、双列或三列菜单，保留 0–20 全部编号和确认步骤。如粘贴超长内容（超过 4096 字节），程序会安全忽略并继续等待正确编号，不会意外退出。</p></details>
 <details><summary>退出后会保留什么？</summary><p>按 0 退出普通程序。系统阻断可能跨重启保留，请先按上方说明撤回。测试目录、报告、加密备份、解密出的文件和暂存批次将保留在对应账户主目录。先撤回需要保留的缓存，再整理程序文件。</p></details>
 <footer>HAVEN LOCAL　 /　 @platform@　 ·　 指南仅供阅读，程序功能请在终端菜单使用。</footer>
 </main></body></html>
