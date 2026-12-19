@@ -22,7 +22,7 @@ jobs:
       - name: Check desktop routing and session settings
         run: |
           node scripts/check-native-actions.mjs
-          node --test scripts/windows-native-bridge.test.mjs
+          node --test scripts/windows-native-bridge.test.mjs internal/cage/browser-login.test.mjs
           node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state,account-queue-*}.test.mjs
       - name: Check busy input and attachment handoff with a temporary session
         run: |
@@ -42,7 +42,7 @@ jobs:
           npm --prefix ui test
           python3 -B -m unittest discover -s internal/workbench -p cli_channel_test.py
           go test -count=1 ./internal/host ./internal/limaembed ./internal/vm
-          go test -count=1 -run 'Test(AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
+          go test -count=1 -run 'Test(SingleBrowser|BrowserSettingsSummary|AccountQueue|Standard|Environment|ClaudeAutomaticSwitch|ClaudeScheduling|ClaudeSwitch|EffectiveSwitchPolicy|InheritedSwitchPolicy|RateLimitAfterClearFollowsCurrentSession|AccountDesktop|ClaudeDesktop|DesktopCodexRPCUsesSharedControlSession|DesktopPhonePairingLifecycle|DesktopMultiplePhonePairingLifecycle)' ./internal/workbench
   windows-queue:
     runs-on: windows-2025
     timeout-minutes: 20
@@ -70,7 +70,7 @@ jobs:
       - run: npm --prefix ui ci --no-audit --no-fund
       - run: npm --prefix ui run build
       - name: Exercise Windows VM lock, storage and stop policies
-        run: go test -count=1 -v -run '^Test(AccountStorage|AccountQueue|StandardTerminal|LocalVMEvent|ManagedVMCommand|VMEventSurvivesLauncherAndRecoversAfterCrash|EnvironmentNativeRequestsNeverQueued)' ./internal/host ./internal/cage ./internal/workbench
+        run: go test -count=1 -v -run '^Test(SingleBrowser|BrowserSettingsSummary|AccountStorage|AccountQueue|StandardTerminal|LocalVMEvent|ManagedVMCommand|VMEventSurvivesLauncherAndRecoversAfterCrash|EnvironmentNativeRequestsNeverQueued)' ./internal/host ./internal/cage ./internal/workbench
   windows:
     uses: ./.github/workflows/windows-build.yml
     with:

@@ -12,6 +12,14 @@ internal sealed class AccountQueue
     private long? quietSince;
     private long lastSample;
     internal bool Stopping => Phase == "stopping";
+    internal bool KeepRunning { get; private set; }
+    internal void SetKeepRunning(bool enabled)
+    {
+        if (Current == null || Stopping || Next != null) throw new InvalidOperationException();
+        KeepRunning = enabled;
+        // Disabling the pin starts a fresh idle interval, even after hours in the background.
+        Change("active");
+    }
     internal object Snapshot() => new {
         phase = Phase, active = Current?.Name ?? "", pending = Next?.Name ?? "",
         message = note, canCancel = Next != null && !Stopping,
@@ -34,7 +42,7 @@ internal sealed class AccountQueue
 
     internal void Enqueue(AccountEnvironment item)
     {
-        if (Current == null || Stopping || Current.Id == item.Id || Next != null)
+        if (Current == null || Stopping || KeepRunning || Current.Id == item.Id || Next != null)
             throw new InvalidOperationException("当前切换尚未完成。");
         Next = item;
         Change("waiting");
@@ -58,6 +66,7 @@ internal sealed class AccountQueue
     internal string Observe(string state, bool hidden, long now)
     {
         if (Current == null || Stopping) throw new InvalidOperationException();
+        if (KeepRunning) return "wait";
         var queued = Next != null;
         if (state != "idle" || (!queued && !hidden) || now < lastSample || now - lastSample > 15000)
             quietSince = null;
@@ -81,7 +90,11 @@ internal sealed class AccountQueue
         return now - quietSince >= (queued ? 30000 : 120000) ? "stop" : "wait";
     }
 
-    internal void CommitStop() => Change("stopping");
+    internal void CommitStop()
+    {
+        if (KeepRunning) throw new InvalidOperationException();
+        Change("stopping");
+    }
 
     internal void Deferred()
     {
@@ -93,6 +106,7 @@ internal sealed class AccountQueue
         var success = Stopping && verifiedStopped && cleanExit;
         var next = success ? Next : null;
         Current = Next = null;
+        KeepRunning = false;
         if (success) Change("idle");
         else Block("未能确认原环境已安全退出。请检查原窗口和虚拟机后重新选择。");
         return next;

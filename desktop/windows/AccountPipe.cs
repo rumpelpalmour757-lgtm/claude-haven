@@ -16,6 +16,7 @@ namespace Cage.Windows;
 internal sealed class AccountPipe : IDisposable
 {
     private const string Variable = "NATIVECAGE_ACCOUNT_PIPE";
+    private const string Relay = "NATIVECAGE_BROWSER_PIPE";
     private const string Prefix = "NativeCage-Account-";
     private const int Limit = 32;
     // A zero-byte pipe quota can leave a Windows write pending until the
@@ -30,14 +31,15 @@ internal sealed class AccountPipe : IDisposable
     private AccountPipe(PipeStream pipe) => this.pipe = pipe;
     public void Dispose() => pipe.Dispose();
 
-    internal static string? TakeAddress()
+    internal static string? TakeAddress(bool browser = false)
     {
-        var value = Environment.GetEnvironmentVariable(Variable);
-        Environment.SetEnvironmentVariable(Variable, null);
+        var key = browser ? Relay : Variable;
+        var value = Environment.GetEnvironmentVariable(key);
+        Environment.SetEnvironmentVariable(key, null);
         return value;
     }
 
-    internal static AccountPipe Create(ProcessStartInfo start)
+    internal static AccountPipe Create(ProcessStartInfo start, bool browser = false)
     {
         var name = Prefix + Guid.NewGuid().ToString("N");
         // A Windows named pipe can also be opened over SMB. CurrentUserOnly
@@ -54,7 +56,7 @@ internal sealed class AccountPipe : IDisposable
         security.AddAccessRule(new PipeAccessRule(user, PipeAccessRights.FullControl, AccessControlType.Allow));
         var server = NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous | PipeOptions.FirstPipeInstance, BufferSize, BufferSize, security);
-        start.Environment[Variable] = FormattableString.Invariant($"{Environment.ProcessId}:{name}");
+        start.Environment[browser ? Relay : Variable] = FormattableString.Invariant($"{Environment.ProcessId}:{name}");
         return new AccountPipe(server);
     }
 
@@ -132,6 +134,27 @@ internal sealed class AccountPipe : IDisposable
         byte[] data = new byte[BinaryPrimitives.ReadUInt16LittleEndian(header)];
         await pipe.ReadExactlyAsync(data, token).ConfigureAwait(false);
         return ValidateWorkspace(StrictUtf8.GetString(data));
+    }
+
+    internal async Task SendLink(string url, CancellationToken token)
+    {
+        var data = StrictUtf8.GetBytes(BrowserRelay.ValidateLink(url));
+        if (data.Length > 2048) throw new InvalidDataException();
+        byte[] header = new byte[2];
+        BinaryPrimitives.WriteUInt16LittleEndian(header, (ushort)data.Length);
+        await pipe.WriteAsync(header, token).ConfigureAwait(false);
+        await pipe.WriteAsync(data, token).ConfigureAwait(false);
+    }
+
+    internal async Task<string> ReadLink(CancellationToken token)
+    {
+        byte[] header = new byte[2];
+        await pipe.ReadExactlyAsync(header, token).ConfigureAwait(false);
+        int length = BinaryPrimitives.ReadUInt16LittleEndian(header);
+        if (length is < 1 or > 2048) throw new InvalidDataException();
+        var data = new byte[length];
+        await pipe.ReadExactlyAsync(data, token).ConfigureAwait(false);
+        return BrowserRelay.ValidateLink(StrictUtf8.GetString(data));
     }
 
     internal static Rectangle Half(Rectangle bounds, bool left)

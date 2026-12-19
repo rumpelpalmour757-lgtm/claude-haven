@@ -90,3 +90,13 @@
  .browser-settings-top h1 { font-size: 1.35rem; }
  .browser-settings-content { padding-top: 18px; }
 }
+
+.browser-environment { margin-top: 28px; padding-top: 4px; border-top: 1px solid var(--line); }
+.browser-environment .browser-setting-heading { flex-wrap: wrap; gap: 8px; }
+.browser-environment h2 { margin: 0; }
+.browser-environment .browser-setting-heading > span, .browser-environment time { color: var(--muted); }
+.browser-environment-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr)); gap: 14px 20px; margin: 12px 0 16px; padding: 16px; background: var(--input); border: 1px solid var(--line); border-radius: 10px; }
+.browser-environment [aria-live] .browser-environment-values { grid-template-columns: repeat(auto-fit, minmax(min(238px, 100%), 1fr)); }
+.browser-environment-values div { min-width: 0; overflow-wrap: anywhere; }
+.browser-environment-values dt { color: var(--muted); font-size: .9rem; }
+.browser-environment-values dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }

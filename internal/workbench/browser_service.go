@@ -118,12 +118,18 @@ func (s *Server) guestAPI(ctx context.Context, token, method, path string, body 
 }
 
 func (s *Server) setBrowserHome(ctx context.Context, token, home string) error {
+	if s.delegatedBrowser() {
+		return nil
+	}
 	body, _ := json.Marshal(map[string]string{"url": home})
 	_, err := s.guestAPI(ctx, token, http.MethodPost, "/homepage", body)
 	return err
 }
 
 func (s *Server) browserAction(ctx context.Context, action string, input *browserInput) ([]byte, error) {
+	if !s.browserActionAllowed(action, input) {
+		return nil, errSingleBrowser
+	}
 	s.mu.Lock()
 	ready, token := s.ready, s.credentials.Token
 	s.mu.Unlock()

@@ -14,8 +14,8 @@ import {
 import RFB from "../.generated/novnc/core/rfb.js";
 import { prepareAccountDesktop, sameDesktopTarget } from "./standard-desktops.mjs";
 import { DesktopPreferences } from "./desktop-preferences";
-import { DesktopChatHandoff } from "./desktop-chat-handoff.jsx";
 import { AccountEnvironmentRows } from "./account-environments";
+import { singleHavenBrowser } from "./haven-browser.mjs";
 import { InlineSelect } from "./inline-select";
 import { api, native, nativeAvailable } from "./api";
 import { AccountIconNumber } from "./agent-icon";
@@ -180,6 +180,8 @@ export function useAccountDesktops(onShow, onHide, notify, confirm, visible, rev
     document.getElementById("desktop-pane-" + id)?.querySelector("canvas")?.focus());
   async function act(account, action, beside = false, create = false, anchor = null) {
     if (lock.current) return;
+    // A stale profile card must not open a second persistent browser.
+    if (singleHavenBrowser() && (action === "browser" || action.startsWith("browser-"))) return false;
     if (access.singleDesktop && action !== "stop" &&
         (access.blocked || beside || create || catalog?.instances?.[0]?.id !== account.id)) return;
     lock.current = true;
@@ -681,7 +683,6 @@ export function DesktopPane({
   const box = useRef(null);
   const rfb = useRef(null);
   const input = useRef(null);
-  const chatInput = useRef(null);
   const clipboardRef = useRef(null);
   const clipboardReady = useRef(false);
   const screenVisible = visible && windowVisible;
@@ -756,7 +757,6 @@ export function DesktopPane({
       focus: () => rfb.current?.focus(),
       edit: (action) => (input.current?.focused() ? input.current.edit(action) : false),
       pasteText: (text) => input.current?.paste(text),
-      requestChatInput: value => input.current && chatInput.current?.(value),
     });
     return () => onControl(account.id, null);
   }, [account.id, onControl]);
@@ -832,7 +832,6 @@ export function DesktopPane({
             if (value.mode !== "cancel" && !valid()) throw new Error("输入实例已切换，请重新点击输入框");
             return result;
           };
-          chatInput.current = native_input ? request : null;
           input.current = installRemoteInput(
             {
               events: client,
@@ -1034,6 +1033,7 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
   const defaultEntry = model.catalog?.instances?.find((item) => item.id === "default") || { id: "default", label: tr("默认 Desktop") };
   const panes = model.panes.length ? model.panes : [defaultEntry];
   const hasDefaultPane = panes.some((pane) => pane.id === "default");
+  const singleBrowser = singleHavenBrowser();
   const activePaneID = activeDesktopPaneID(panes, focusedID);
   useEffect(() => onActivePane?.(activePaneID), [activePaneID, onActivePane]);
   useImperativeHandle(
@@ -1059,13 +1059,6 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
   const directoryRequest = paneUploads.find((item) => item.directory && item.id !== closedChooser);
   return (
     <div className="account-desktop-shell">
-      {visible && windowVisible && ready && !model.pending && !model.blocked && !status?.job?.running && (
-        <DesktopChatHandoff desktop={panes.find(item => item.id === activePaneID)}
-          revision={status?.desktop_catalog_revision}
-          requestInput={value => activePaneID === "default"
-            ? api("/input", { target: "desktop", id: "desktop", ...value })
-            : controls.current.get(activePaneID)?.requestChatInput(value)} />
-      )}
       {desktopUpdating && !hasDefaultPane && (
         <div className="desktop-progress" role="status">
           <RefreshCw size={16} className="spin" />
@@ -1146,16 +1139,18 @@ export const DesktopPanes = forwardRef(function DesktopPanes(
             headerActions={(a.browser_profile || status?.standard_desktops) && <span className="account-browser-actions">
               {status?.standard_desktops && <DesktopPreferences id={a.id} name={title(a)} disabled={run} />}
               {a.browser_profile && <>
-              <button disabled={run} onClick={() => model.act(a, "browser")}
-                title={tr("打开账号浏览器")}>{tr("浏览器")}</button>
-              <button disabled={run || blocked} onClick={() => model.act(a, "browser-ip")}
-                title="IP.SB">{tr("查询出口 IP")}</button>
-              <button disabled={run || blocked} onClick={() => model.act(a, "browser-claude")}>claude.ai</button>
-              {!a.account_bound && <button disabled={run || blocked || Boolean(enrollmentID)}
-                onClick={() => authorizeAccount(a.account_id, undefined, true).catch(error => onStatus(error.message))}>{tr("授权 Code")}</button>}
-              {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID)}
-                onClick={() => model.act(a, "start")}>{tr("打开 Desktop")}</button>}
-              {enrollmentID && enrollmentAccountID === a.account_id && <button disabled={run} onClick={() => cancelLogin().catch(error => onStatus(error.message))}>{tr("取消授权")}</button>}
+                {!singleBrowser && <>
+                  <button disabled={run} onClick={() => model.act(a, "browser")}
+                    title={tr("打开账号浏览器")}>{tr("浏览器")}</button>
+                  <button disabled={run || blocked} onClick={() => model.act(a, "browser-ip")}
+                    title="IP.SB">{tr("查询出口 IP")}</button>
+                  <button disabled={run || blocked} onClick={() => model.act(a, "browser-claude")}>claude.ai</button>
+                </>}
+                {!a.account_bound && <button disabled={run || blocked || Boolean(enrollmentID)}
+                  onClick={() => authorizeAccount(a.account_id, undefined, !singleHavenBrowser()).catch(error => onStatus(error.message))}>{tr("授权 Code")}</button>}
+                {a.browser_only && <button disabled={run || blocked || Boolean(enrollmentID)}
+                  onClick={() => model.act(a, "start")}>{tr("打开 Desktop")}</button>}
+                {enrollmentID && enrollmentAccountID === a.account_id && <button disabled={run} onClick={() => cancelLogin().catch(error => onStatus(error.message))}>{tr("取消授权")}</button>}
               </>}
             </span> || undefined}
             toolbarCollapsible={a.number > 0}

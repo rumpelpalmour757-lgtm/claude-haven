@@ -170,11 +170,20 @@ export function createAccountQueueChild({ context, account, view, request, reply
     const [status, registry] = await Promise.all([request("/status"), request("/claude-accounts")]);
     const profile = readyProfile(registry);
     const ui = view();
+    const entry = profile?.desktop_instance_id && boundDesktop(profile, ui?.catalog);
     if (!valid(token) || account().device_binding !== binding || !profile || ui?.isolated !== true ||
         ui.fault || ui.setupProxy || ui.starting || opening || blocked() ||
         ![status, ui.status].every(s => canStart(s) && s.vm_running === true && s.ready === true) ||
-        (profile.desktop_instance_id && !boundDesktop(profile, ui.catalog))) return;
-    return { id: profile.id, desktop: profile.desktop_instance_id };
+        (profile.desktop_instance_id && !entry) || !Array.isArray(status.projects) ||
+        typeof status.workspace !== "string" || ui.status.workspace !== status.workspace ||
+        typeof status.job.id !== "string" || !Number.isSafeInteger(status.desktop_catalog_revision) ||
+        status.job.id !== ui.status.job.id || status.desktop_catalog_revision !== ui.status.desktop_catalog_revision) return;
+    // Copy primitives rather than holding the live UI state across the grant.
+    return {
+      id: profile.id, desktop: profile.desktop_instance_id, generation: entry?.generation,
+      revision: status.desktop_catalog_revision, job: status.job.id,
+      workspace: status.workspace, projects: new Set(status.projects),
+    };
   }
 
   // The DOM event carries no authority to name a host directory. Only the
@@ -193,13 +202,28 @@ export function createAccountQueueChild({ context, account, view, request, reply
     if (!localFolder(workspace) || !await verify(token) || !valid(token)) return unknown;
     const after = await projectScope(token, binding);
     if (!after || !valid(token) || before.id !== after.id || before.desktop !== after.desktop ||
+        before.generation !== after.generation || before.revision !== after.revision ||
+        before.job !== after.job || before.workspace !== after.workspace ||
+        before.projects.has(workspace) !== after.projects.has(workspace) ||
         now() >= deadline || blocked()) return unknown;
-    const result = await request("/projects/open", { workspace, add: true, activate: true });
-    if (!result?.workspace || !current() || !unlocked(account()) || account().device_binding !== binding) return unknown;
+    // Reconnect an existing grant without recreating it if it was revoked.
+    // Avoid restarting project plugins if the active directory is unchanged.
+    const result = await request("/projects/open", {
+      workspace, add: !after.projects.has(workspace), activate: after.workspace !== workspace,
+      expected: { workspace: after.workspace, job_id: after.job, desktop_catalog_revision: after.revision },
+    });
+    const stillCurrent = () => {
+      const latest = view();
+      return valid(token) && account().device_binding === binding && latest?.isolated === true &&
+        !latest.fault && !latest.starting && !blocked() && latest.status?.job?.id === after.job &&
+        !latest.status.job.running && [after.workspace, workspace].includes(latest.status.workspace) &&
+        latest.status?.desktop_catalog_revision === after.revision;
+    };
+    if (result?.workspace !== workspace || !stillCurrent()) return unknown;
     // An ordinary status poll also picks up the new grant. A refresh error
     // must not cause the launcher to repeat a successful mutation.
-    try { await view()?.refreshProject?.(result.workspace); } catch { /* Next poll will refresh. */ }
-    return { state: "shared" };
+    try { await view().refreshProject?.(result.workspace, stillCurrent); } catch { /* Next poll will refresh. */ }
+    return stillCurrent() ? { state: "shared" } : unknown;
   }
 
   async function handle({ id, op, confirmed, queued }) {

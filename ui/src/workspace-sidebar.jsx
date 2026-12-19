@@ -1,3 +1,4 @@
+import { managedBrowserChild } from "./haven-browser.mjs";
 import { workbenchName } from "./product-name.mjs";
 import { DesktopList } from "./account-desktops";
 import { HostPluginsNav, HostPluginsSidebar, PluginPagesNav } from "./host-plugins";
@@ -348,6 +349,8 @@ export function WorkspaceSidebar({
   }, [active, activeWorkspace]);
   if (ssh?.expanded) return null;
   const healthy = ready && network.mode === "open";
+  // A delegated browser lives in the launcher, not the child VM.
+  const browserDisabled = busy || (!ready && !managedBrowserChild());
   // Terminals whose project was removed still count toward the host limit and must stay closable.
   const { byPath, unassigned } = indexProjectSessions(tabs, sessions, projects, projectGroups);
   const otherTerminals = projectSessionRows(unassigned, [], saved, undefined, sessionBaseline.current);
@@ -380,7 +383,7 @@ export function WorkspaceSidebar({
           <button
             className="sidebar-link"
             onClick={onBrowser}
-            disabled={!ready || busy}
+            disabled={browserDisabled}
             aria-label={tr("打开浏览器")}
             title={tr("打开浏览器")}
           >
@@ -390,7 +393,7 @@ export function WorkspaceSidebar({
           <button
             className="icon-button sidebar-claude-shortcut"
             onClick={onClaudeWeb}
-            disabled={!ready || busy}
+            disabled={browserDisabled}
             aria-label="claude.ai"
             title={tr("打开 claude.ai")}
           >

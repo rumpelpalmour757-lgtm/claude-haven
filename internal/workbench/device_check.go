@@ -116,6 +116,19 @@ var chromeMajor = regexp.MustCompile(`(?:Chrome|Chromium|Edg)/([0-9]+)\.`)
 var softwareRenderer = regexp.MustCompile(`(?i)swiftshader|llvmpipe|softpipe|software|\bwarp\b|basic render`)
 var virtualRenderer = regexp.MustCompile(`(?i)virgl|paravirtual|virtio`)
 
+func browserRendererClass(renderer string) string {
+	class := "unobserved"
+	if renderer != "" && renderer != "WebKit WebGL" && renderer != "WebGL" {
+		class = "driver-reported"
+		if softwareRenderer.MatchString(renderer) {
+			class = "software"
+		} else if virtualRenderer.MatchString(renderer) {
+			class = "virtual-gpu"
+		}
+	}
+	return class
+}
+
 func evaluateDevice(p *guestprofile.Profile, v *deviceObservation) ([]deviceCheckItem, string) {
 	if !v.valid() {
 		return []deviceCheckItem{{"browser-evidence", "浏览器观测", "unknown", "客机尚未提供完整、有效的本地观测数据；请更新组件后重测。"}}, "unobserved"
@@ -158,15 +171,7 @@ func evaluateDevice(p *guestprofile.Profile, v *deviceObservation) ([]deviceChec
 	} else {
 		add("user-agent", "浏览器 UA 与 Client Hints", "unknown", "当前文档未暴露 Client Hints，不能据此判定版本一致。")
 	}
-	class := "unobserved"
-	if v.WebGL.Renderer != "" && v.WebGL.Renderer != "WebKit WebGL" && v.WebGL.Renderer != "WebGL" {
-		class = "driver-reported"
-		if softwareRenderer.MatchString(v.WebGL.Renderer) {
-			class = "software"
-		} else if virtualRenderer.MatchString(v.WebGL.Renderer) {
-			class = "virtual-gpu"
-		}
-	}
+	class := browserRendererClass(v.WebGL.Renderer)
 	if p != nil && p.WebGL == "disabled" {
 		if v.WebGL.State == "unavailable" {
 			add("webgl-render", "WebGL 渲染正确性", "passed", "WebGL 未创建上下文，与已保存的关闭选项一致。")
@@ -260,7 +265,8 @@ func (s *Server) deviceCheck(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.Target != "browser" && in.Target != "desktop" {
+	summary := in.Target == browserEnvironmentTarget && s.browserOwner == browserOwnerMain
+	if in.Target != "browser" && in.Target != "desktop" && !summary {
 		http.Error(w, "检测对象无效", 400)
 		return
 	}
@@ -281,7 +287,12 @@ func (s *Server) deviceCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	report := deviceCheckReport{Target: in.Target, CheckedAt: time.Now(), Checks: []deviceCheckItem{}}
-	if data, e := s.guest(ctx, deviceSystemProbe); e == nil {
+	var region []byte
+	if summary {
+		if data, e := s.guest(ctx, browserRegionProbe); e == nil {
+			region = data
+		}
+	} else if data, e := s.guest(ctx, deviceSystemProbe); e == nil {
 		var machine deviceSystemObservation
 		if json.Unmarshal(data, &machine) == nil && publicDeviceText(machine.Hostname, 255) && publicDeviceText(machine.Username, 64) && publicDeviceText(machine.Home, 128) && publicDeviceText(machine.AudioName, 120) && publicDeviceText(machine.AudioDescription, 128) {
 			report.System = &machine
@@ -325,6 +336,13 @@ func (s *Server) deviceCheck(w http.ResponseWriter, r *http.Request) {
 		data, err := s.guestAPI(ctx, token, http.MethodPost, "/audit", body)
 		if err == nil {
 			err = json.Unmarshal(data, &observation)
+		}
+		if summary {
+			if err != nil {
+				observation = browserObservation{}
+			}
+			jsonReply(w, browserSummary(report.CheckedAt, region, observation))
+			return
 		}
 		if err != nil {
 			report.Checks = append(report.Checks, deviceCheckItem{"browser-evidence", "浏览器观测", "unknown", "本地诊断文档未完成，请确认浏览器及客机组件可用后重测。"})

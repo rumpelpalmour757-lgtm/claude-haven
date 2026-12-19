@@ -39,7 +39,7 @@ internal static class AccountPipeTests
         using var signals = new SemaphoreSlim(0);
         var serving = SingleInstance.Serve(key, () => signals.Release(), () => timeout.Cancel(), token);
         await pipe.Send("ready", token);
-        for (int i = 0; i < 16; ++i)
+        for (int i = 0; i < 50; ++i)
         {
             await signals.WaitAsync(token);
             await pipe.Send("shown", token);
@@ -64,7 +64,7 @@ internal static class AccountPipeTests
         Check(await a.Read(token) == "ready" && await b.Read(token) == "ready", "Missing window");
         await Reject<IOException>(Task.Run(() => SingleInstance.Signal(keys[0], SingleInstance.Wake, pb.Id), token));
         var latencies = new List<double>();
-        for (int i = 0; i < 32; ++i)
+        for (int i = 0; i < 100; ++i)
         {
             int index = i % 2;
             var expected = index == 0 ? pa : pb;
@@ -77,7 +77,7 @@ internal static class AccountPipeTests
         await Task.WhenAll(pa.WaitForExitAsync(token), pb.WaitForExitAsync(token));
         Check(pa.ExitCode == 0 && pb.ExitCode == 0, "Wake child failed");
         latencies.Sort();
-        Console.WriteLine(FormattableString.Invariant($"PASS Windows warm dispatch only: 32 alternating process signals. p50={latencies[15]:F2} ms p95={latencies[30]:F2} ms"));
+        Console.WriteLine(FormattableString.Invariant($"PASS Windows warm dispatch only: 100 alternating process signals. p50={latencies[49]:F2} ms p95={latencies[94]:F2} ms"));
     }
 
     internal static async Task Child()
@@ -87,6 +87,14 @@ internal static class AccountPipeTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
         using var client = await AccountPipe.Connect(address, token);
+        var browserAddress = AccountPipe.TakeAddress(browser: true);
+        Check(browserAddress != null && browserAddress != address && AccountPipe.TakeAddress(browser: true) == null, "Browser route reused");
+        using var browser = await AccountPipe.Connect(browserAddress!, token);
+        await browser.Send("focus", token);
+        Check(await browser.Read(token) == "opened", "Missing browser response");
+        await browser.Send("link", token);
+        await browser.SendLink("https://example.org/guide", token);
+        Check(await browser.Read(token) == "opened", "Link was not acknowledged");
         Check(await client.Read(token) == "hide", "Missing hide request");
         await client.Send("hidden:idle", token);
         await client.Send(new string('x', 32), token);
@@ -103,8 +111,23 @@ internal static class AccountPipeTests
         var token = timeout.Token;
         var start = ChildStart("--account-pipe-child");
         using var server = AccountPipe.Create(start);
+        using var route = BrowserRelay.Prepare(start);
+        using var browser = route.Take();
         using var child = Process.Start(start) ?? throw new Exception("Account window fixture did not start");
-        await server.Accept(child, token);
+        await Task.WhenAll(server.Accept(child, token), browser.Accept(child, token));
+        foreach (var invalid in new[] { "file:///C:/data", "https://user:pass@example.org", "https://localhost/",
+            "https://login.tailscale.com/a/test", "https://login.tailscale.com/c/test", "https://claude.ai/magic-link/test",
+            "https://api.workos.com/sso/test", "https://claude.com/cai/sso/test", "https://127.0.0.1/", "https://[::1]/", "https://test.local/", "https://example.org:8443/",
+            "https://example.org/authorize", "https://example.org/code?token=1", "https://example.org/#token",
+            "https://example.org/%6cogin", "https://example.org/" + new string('x', 2048) })
+            await Reject<InvalidDataException>(browser.SendLink(invalid, token));
+        Check(!BrowserRelay.Allows("login") && !BrowserRelay.Allows("paste") && BrowserRelay.Allows("focus"),
+            "Unexpected request mode");
+        Check(await browser.Read(token) == "focus", "Ordinary request crossed another command");
+        await browser.Send("opened", token);
+        Check(await browser.Read(token) == "link" && await browser.ReadLink(token) == "https://example.org/guide", "Unexpected link");
+        await browser.Send("opened", token);
+        Console.WriteLine("PASS separate browser relay: PID, peer, single-use address, frame and link restrictions");
         foreach (var invalid in new[] { "", "idle\n", "任务", new string('x', 33) })
             await Reject<InvalidDataException>(server.Send(invalid, token));
         await server.Send("hide", token);

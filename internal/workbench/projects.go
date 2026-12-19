@@ -67,6 +67,11 @@ func (s *Server) openProject(w http.ResponseWriter, r *http.Request) {
 		Workspace string `json:"workspace"`
 		Add       bool   `json:"add"`
 		Activate  bool   `json:"activate"`
+		Expected  *struct {
+			Workspace              string `json:"workspace"`
+			JobID                  string `json:"job_id"`
+			DesktopCatalogRevision uint64 `json:"desktop_catalog_revision"`
+		} `json:"expected"`
 	}
 	if !readJSON(w, r, &input) {
 		return
@@ -83,9 +88,18 @@ func (s *Server) openProject(w http.ResponseWriter, r *http.Request) {
 	defer s.op.Unlock()
 	s.mu.Lock()
 	ready, closing, preferences := s.ready, s.closing, s.preferences
+	current := s.workspaceLocked()
 	s.mu.Unlock()
-	if closing || !ready || s.busy() {
+	job := s.jobs.snapshot()
+	if closing || !ready || job.Running {
 		http.Error(w, "环境尚未就绪或正在处理其他操作，请稍后重试", 409)
+		return
+	}
+	// A launcher request can wait behind another operation after the child
+	// confirmed its selection. Check again before granting or mounting.
+	if expected := input.Expected; expected != nil && (expected.Workspace != current ||
+		expected.JobID != job.ID || expected.DesktopCatalogRevision != s.desktopCatalogRevision.Load()) {
+		http.Error(w, "桌面或项目已更改，请重新选择", http.StatusConflict)
 		return
 	}
 	workspace, err := s.connectProject(input.Workspace, input.Add)

@@ -601,6 +601,19 @@ button.large {
 .address-bar > svg {
   color: var(--muted);
 }
+.browser-login-notice {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 42%;
+  color: var(--muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.browser-login-notice svg { flex: none; }
+.browser-login-notice span { overflow: hidden; text-overflow: ellipsis; }
+.address-bar:focus-within .browser-login-notice span { display: none; }
 .address-bar input {
   width: 100%;
   min-width: 0;

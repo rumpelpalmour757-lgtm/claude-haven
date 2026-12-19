@@ -490,7 +490,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 					if err != nil {
 						return nil, err
 					}
-					if a.BrowserProfile {
+					if a.BrowserProfile && !s.singleBrowser() {
 						if err := s.changeAccountDesktop(s.operationContext(), a.DesktopInstanceID, a, "browser"); err != nil {
 							return nil, err
 						}

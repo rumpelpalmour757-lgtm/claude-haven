@@ -157,7 +157,7 @@ func (s *Server) attach() error {
 		return errors.New("环境尚未启动")
 	}
 	s.mu.Lock()
-	reuseLogin := s.preferences.ReuseClaudeLogin
+	reuseLogin := s.preferences.ReuseClaudeLogin && !s.singleBrowser()
 	s.mu.Unlock()
 	snapshot := linuxLoginPreferences(reuseLogin) + "\n" + guestConnectionSnapshot
 	b, err := s.guest(ctx, snapshot)
@@ -752,6 +752,9 @@ func (s *Server) applyWithOptions(v savedProfile, validate, saveStaticDraft bool
 	v.Config.ProxyURL, v.Config.ProxyRevision = old.ProxyURL, old.ProxyRevision
 	// The guest identity lives outside settings and is loaded anew on each read.
 	v.Config.GuestProfile = old.GuestProfile
+	if s.singleBrowser() {
+		v.Preferences.ReuseClaudeLogin = false
+	}
 	s.mu.Lock()
 	oldPrefs := s.preferences
 	resumeVersion := s.safety.pauseVersion

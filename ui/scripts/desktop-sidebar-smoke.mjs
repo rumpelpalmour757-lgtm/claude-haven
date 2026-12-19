@@ -9,7 +9,16 @@ const requests = [], opened = [], queueRequests = [];
 const idle = {phase:"idle", active:"", pending:"", message:"", canCancel:false};
 const active = {...idle, phase:"active", active:"文档整理"};
 let queue = idle, parallel = false;
-const commands = [];
+const commands = [], pins = [false, false];
+let handles, renewals = 0;
+const liveStatus = () => ({...idle, windows:handles.map((id,i) => ({id,phase:"active",keepRunning:pins[i]}))});
+function renew(id) {
+  const index = handles.indexOf(id);
+  assert.notEqual(index,-1,"stale shortcut replay");
+  const next = "next-" + ++renewals;
+  handles[index] = next;
+  return {next,status:liveStatus()};
+}
 const { browser, page, state, errors } = await createWorkbench({
   url: process.env.CAGE_UI_URL, clientContext: windows,
   nativeRequest(request) {
@@ -18,14 +27,12 @@ const { browser, page, state, errors } = await createWorkbench({
       version++;
       const environments = [{id:"handle-" + version,name:"文档整理"}];
       if (added) environments.push({id:"another-" + version,name:"资料库"});
+      handles = environments.map(item => item.id);
       return { environments, unavailable:0 };
     }
     if (action === "openAccountEnvironment") {
       opened.push(request);
-      if (parallel) {
-        assert.ok(["another-" + version, "handle-" + version].includes(id));
-        return true;
-      }
+      if (parallel) return renew(id);
       if (id === "another-" + version) {
         assert.equal(queue.phase,"active");
         queue = {...active, phase:"waiting", pending:"资料库", canCancel:true};
@@ -36,9 +43,18 @@ const { browser, page, state, errors } = await createWorkbench({
       if (queue.phase === "idle") queue = active;
       return true;
     }
+    if (action === "setAccountKeepRunning") {
+      assert.ok(parallel);
+      assert.deepEqual(Object.keys(request).sort(),["action","connection_id","enabled","id"]);
+      assert.equal(request.connection_id,windows.connection_id);
+      assert.equal(typeof request.enabled,"boolean");
+      assert.equal(handles.indexOf(id),0);
+      pins[0] = request.enabled;
+      return renew(id);
+    }
     if (action === "accountQueueStatus" || action === "cancelAccountQueue") {
       queueRequests.push(request);
-      if (parallel) return {...idle, windows:["handle-", "another-"].map(prefix => ({id:prefix + version,phase:"active"}))};
+      if (parallel) return liveStatus();
       if (action === "cancelAccountQueue") queue = active;
       return queue;
     }
@@ -134,8 +150,23 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   assert.equal(await button("资料库").isEnabled(),true);
   assert.equal(version,focusVersion);
-  await button("资料库").click();
-  await row.click();
+  const pin = button("保持运行 · 文档整理");
+  await pin.click();
+  await nav.locator('button[aria-pressed="true"][title="恢复自动停机"]').waitFor();
+  const switches = opened.length;
+  for (let i = 0; i < 100; ++i) {
+    const expected = handles[i % 2 ? 0 : 1];
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await (i % 2 ? row : button("资料库")).click();
+    await nav.locator('.account-desktop-list[aria-busy="false"]').waitFor();
+    assert.equal(opened[switches + i]?.id, expected);
+  }
+  assert.equal(version,focusVersion,"hot switches must not spawn another authenticated listing");
+  assert.equal(await pin.getAttribute("aria-pressed"),"true");
+  assert.equal(await button("保持运行 · 资料库").getAttribute("aria-pressed"),"false");
+  await pin.click();
+  await nav.locator('button[aria-pressed="true"][title="恢复自动停机"]').waitFor({state:"hidden"});
+  assert.deepEqual(pins,[false,false]);
   await button("并排显示").click();
   await button("共享本机项目").click();
   await status.getByText(/已打开的独立桌面.*2/).waitFor();
@@ -145,7 +176,7 @@ try {
   await button("Claude 账号管理").click();
   await page.locator(".claude-queue-note summary").click();
   await page.locator(".claude-queue-note").getByText(/同一个本机项目目录/).waitFor();
-  await button("多环境工作台").waitFor();
+  assert.equal(await button("多环境工作台").count(),0);
   assert.equal(await button("均衡分配").count(),0);
   assert.equal(await button("添加账号").count(),0);
   conflict = true;
@@ -155,7 +186,7 @@ try {
   assert.equal(await nav.getByRole("button",{name:"Claude Desktop",exact:true}).isDisabled(),true);
   await row.click();
   await status.getByText("运行中",{exact:true}).waitFor();
-  assert.equal(opened.length,7);
+  assert.equal(opened.length,switches + 101);
   assert.deepEqual(requests,[]);
   conflict = false;
   const before = version;
@@ -176,7 +207,7 @@ try {
   assert.deepEqual(requests,["/api/desktop-instances/" + rows[1].id + "/start"]);
   assert.equal(queueRequests.length,beforeIsolated);
   assert.deepEqual(errors,[]);
-  console.log("PASS: direct click, single desktop, stale handle retry, queue, cancel, concurrent desktops, tile, share, wake, account launcher, legacy conflict and old-server compatibility");
+  console.log("PASS: direct click, single desktop, stale handle retry, queue, cancel, 100 alternating hot switches, independent pins, tile, share, wake, account launcher, legacy conflict and old-server compatibility");
 } finally {
   await browser.close();
 }

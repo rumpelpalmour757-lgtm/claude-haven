@@ -14,6 +14,7 @@
     <EmbeddedResource Include="../../packaging/windows/installation-files.ps1" LogicalName="Cage.InstallationFiles.ps1" />
     <EmbeddedResource Include="../../packaging/windows/verified-file-deletion.cs" LogicalName="Cage.VerifiedFileDeletion.cs" />
     <Compile Include="../windows/ClipboardPrivacy.cs" Link="ClipboardPrivacy.cs" />
+    <Compile Include="../windows/AccountProjectPlan.cs" Link="AccountProjectPlan.cs" />
     <Compile Include="../windows/AccountWindows.cs" Link="AccountWindows.cs" />
     <Compile Include="../windows/AccountQueue.cs" Link="AccountQueue.cs" />
     <Compile Include="../windows/AccountEnvironments.cs" Link="AccountEnvironments.cs" />
@@ -28,6 +29,7 @@
     <Compile Include="../windows/WindowLayout.cs" Link="WindowLayout.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsNativeInputTests)' == 'true'">
+    <Compile Include="../windows/BrowserRelay.cs" Link="BrowserRelay.cs" />
     <Compile Include="../windows/AccountPipe.cs" Link="AccountPipe.cs" />
     <Compile Include="../windows/NativeInput.cs" Link="NativeInput.cs" />
     <Compile Include="../windows/WindowsPrivateClipboard.cs" Link="WindowsPrivateClipboard.cs" />

@@ -39,7 +39,9 @@ internal sealed partial class MainWindow
     {
         internal readonly AccountQueue Idle = new();
         internal readonly SemaphoreSlim IO = new(1, 1);
+        internal bool Closed { get; set; }
         internal bool Connected;
+        internal bool Activated;
         internal bool Available => Connected && !Idle.Stopping && !process.HasExited;
         internal long Revision { get; private set; }
         internal void Touched()
@@ -82,10 +84,38 @@ internal sealed partial class MainWindow
     {
         var windows = shortcuts.OpenWindows(a => {
             var window = openAccounts.Find(a);
-            return window == null ? null : window.Idle.Stopping ? "stopping" :
-                !window.Connected ? "starting" : "active";
+            if (window == null) return null;
+            var phase = window.Idle.Stopping ? "stopping" : window.Activated ? "active" : "starting";
+            return (phase, window.Idle.KeepRunning);
         });
         return new { phase = lastAccountFailure == null ? "idle" : "failed", message = lastAccountFailure, windows };
+    }
+
+    private (DesktopWindow Window, string Next) RenewWindow(string connection, string handle)
+    {
+        var (account, next) = shortcuts.Renew(connection, handle);
+        if (openAccounts.Find(account) is not { Available: true } window)
+            throw new InvalidOperationException();
+        return (window, next);
+    }
+
+    private async Task<object> WakeAccount(string connection, string handle, long epoch)
+    {
+        var (window, next) = RenewWindow(connection, handle);
+        var revision = shortcuts.Revision;
+        await window.Wake();
+        if (revision != shortcuts.Revision || epoch != pageEpoch) throw new InvalidOperationException();
+        lastAccountFailure = null;
+        return new { next, status = AccountStatus() };
+    }
+
+    private object KeepAccountRunning(string connection, string handle, bool enabled)
+    {
+        var (window, next) = RenewWindow(connection, handle);
+        if (!window.Activated) throw new InvalidOperationException();
+        window.Touched();
+        window.Idle.SetKeepRunning(enabled);
+        return new { next, status = AccountStatus() };
     }
 
     private async Task SelectAccount(AccountEnvironment selected)
@@ -102,10 +132,12 @@ internal sealed partial class MainWindow
         var pipe = AccountPipe.Create(start);
         try
         {
+            using var relay = BrowserRelay.Prepare(start);
             var child = Process.Start(start) ?? throw new IOException();
             var window = new DesktopWindow(child, pipe, key, lifetime.Token);
             window.Idle.Begin(selected);
             openAccounts.Attach(selected, window);
+            WatchBrowserRelay(relay.Take(), selected, window, child.Id);
             _ = WatchAccount(selected, window, pipe, child);
         }
         catch { pipe.Dispose(); throw; }
@@ -128,19 +160,18 @@ internal sealed partial class MainWindow
                     await accepted;
                 }
                 window.Connected = true;
-                bool activated = false;
                 while (!token.IsCancellationRequested && !exited.IsCompleted && window.Connected)
                 {
-                    if (window.IO.Wait(0))
+                    if (!window.Idle.KeepRunning && window.IO.Wait(0))
                     {
                         try
                         {
-                            if (!activated) activated = await window.Request("activate") == "active";
+                            if (!window.Activated) window.Activated = await window.Request("activate") == "active";
                             var revision = window.Revision;
                             var reply = (await window.Request("probe")).Split(':');
                             if (reply.Length != 2 || reply[0] is not ("hidden" or "visible"))
                                 throw new InvalidDataException();
-                            if (revision == window.Revision &&
+                            if (window.Activated && revision == window.Revision &&
                                 window.Idle.Observe(reply[1], reply[0] == "hidden", Environment.TickCount64) == "stop")
                             {
                                 window.Idle.CommitStop();
@@ -154,7 +185,7 @@ internal sealed partial class MainWindow
                         }
                         finally { window.IO.Release(); }
                     }
-                    await Task.WhenAny(Task.Delay(activated ? 4000 : 2000, token), exited);
+                    await Task.WhenAny(Task.Delay(window.Activated ? 4000 : 2000, token), exited);
                 }
             }
             catch (Exception) when (token.IsCancellationRequested) { }
@@ -165,6 +196,7 @@ internal sealed partial class MainWindow
             }
             finally
             {
+                window.Closed = true;
                 window.Connected = false;
                 openAccounts.Detach(selected, window);
             }

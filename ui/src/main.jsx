@@ -39,6 +39,9 @@ import { GuestSystemPicker, validGuestChoice } from "./guest-system-picker";
 import { AppearanceProvider } from "./appearance";
 import { EnvironmentShield } from "./environment-shield";
 import { TailscalePanel } from "./tailscale";
+import { managedBrowserChild, sharedBrowserTab, singleHavenBrowser } from "./haven-browser.mjs";
+import { browserIntent } from "./main-browser-relay.mjs";
+import { useMainBrowser } from "./main-browser";
 import { BrowserProfilesPanel } from "./browser-profiles";
 import { HostPluginsPanel, pluginPages, pluginPageTitle, useHostPlugins } from "./host-plugins";
 import { HostApprovalOverlay } from "./host-approval-modal";
@@ -179,6 +182,7 @@ function App({ queue }) {
     [tabs, setTabs] = useState([]),
     [terminalTabsScope, setTerminalTabsScope] = useState(""),
     [browser, setBrowser] = useState({ tabs: [] }),
+    [browserTabsJob, setBrowserTabsJob] = useState(null),
     [browserSettingsRevision, setBrowserSettingsRevision] = useState(0),
     [settingsOpen, setSettingsOpen] = useState(false),
     [guestSystem, setGuestSystem] = useState(undefined),
@@ -698,7 +702,9 @@ function App({ queue }) {
       } catch (e) {
         setBrowserError(e.message);
         notify(e.message);
+        return false;
       }
+      return true;
     }
   };
   const destination = (id, x, y) => {
@@ -787,7 +793,7 @@ function App({ queue }) {
     }
   };
   useAccountQueueView(queue, {
-    refreshProject: async path => { await refreshStatus.current?.(true); setSelectedProject(path); },
+    refreshProject: async (path, current) => { await refreshStatus.current?.(true); if (current()) setSelectedProject(path); },
     status, settings, setupProxy, desktopOpen, windowVisible, isolated: claudeProfiles.isolated, catalog: accountDesktops.catalog,
     starting: Boolean(startRequest || starting.current),
     fault: Boolean(fatal || connectionError || browserError || claudeProfiles.error || claudeProfiles.legacyConflict),
@@ -802,10 +808,16 @@ function App({ queue }) {
     start: () => startEnvironment(),
     open: entry => accountDesktops.act(entry, "start"),
   });
-  const openBrowserPage = async (
-    url = settings?.browser_home_url || "https://www.bing.com/",
-    incognito = Boolean(current?.incognito),
-  ) => {
+  const requestMainBrowser = async intent => {
+    try {
+      if (intent && await native("openMainBrowser", intent) === true) return true;
+    } catch { /* Never leak a failed link or open the local guest as a fallback. */ }
+    notify(tr("请在主窗口解锁并打开浏览器"), "error");
+    return false;
+  };
+  const openBrowserPage = async (address, incognito = Boolean(current?.incognito && !(singleHavenBrowser() && current?.login))) => {
+    if (managedBrowserChild()) return requestMainBrowser(browserIntent(address, incognito));
+    const url = address ?? (settings?.browser_home_url || "https://www.bing.com/");
     setTailnetLogin(null);
     browserDismissed.current = false;
     const result = await action("/browser/new", { url, incognito });
@@ -863,6 +875,13 @@ function App({ queue }) {
   };
   const openSettingsPageResult = result => result.id ? showBrowserResult(result) : openBrowserPage(result.url, false);
   const openBrowser = () => {
+    if (managedBrowserChild()) return requestMainBrowser({ mode: "focus" });
+    if (singleHavenBrowser()) {
+      const regular = tabs.filter(sharedBrowserTab);
+      const target = regular.find(t => t.id === lastBrowserTab.current) ||
+        regular.find(t => t.id === browser.active) || regular[0];
+      return target ? select(target.id) : openBrowserPage(undefined, false);
+    }
     const tab =
       tabs.find(
         (t) => t.id === lastBrowserTab.current && t.kind !== "terminal",
@@ -871,6 +890,14 @@ function App({ queue }) {
       tabs.find((t) => t.kind !== "terminal");
     return tab ? select(tab.id) : newPage();
   };
+  useMainBrowser({
+    status, start: startEnvironment, focus: openBrowser, open: openBrowserPage,
+    tabsReady: browserTabsJob !== null && browserTabsJob === (status?.job?.id || ""),
+    canStart: Boolean(settings && status?.local_vm_storage && !setupProxy && !status.storage_missing &&
+      !status.environment_update_required && !status.guest_system_error && !status.environment_update_error),
+    blocked: Boolean(!account?.unlocked || connectionError || fatal || storageRecovery || settingsOpen ||
+      dialog || projectDialog || rename || terminalChoice || enrollmentID || current?.login),
+  });
   const newTerminal = (path = workspace, anchor = terminalTrigger.current) => {
     if (!path) { setProjectDialog({}); return; }
     setTerminalChoice((previous) =>
@@ -901,6 +928,7 @@ function App({ queue }) {
     if (opened) accountDesktops.expand();
   };
   const openAccountBrowser = async (profile) => {
+    if (singleHavenBrowser()) return false;
     if (claudeProfiles.singleDesktop && (!profile.browser_profile || accountDesktops.blocked)) return false;
     const entry = profile.account_id ? profile : profile.browser_profile
       ? { ...profile, id: profile.desktop_instance_id, account_id: profile.id }
@@ -1150,7 +1178,7 @@ function App({ queue }) {
   useEffect(() => {
     let live = true,
       timer,
-      polling = false, wakePending = false;
+      polling = false, wakePending = false, lastBrowserJob = null;
     const poll = async (wake = false) => {
       if (!live) return;
       if (polling) {
@@ -1165,6 +1193,10 @@ function App({ queue }) {
         const next = await api("/status");
         if (!live) return;
         jobRunning = next.job.running;
+        if (!next.ready || jobRunning) {
+          lastBrowserJob = null;
+          setBrowserTabsJob(null);
+        }
         setStatus((previous) => (sameState(previous, next) ? previous : next));
         setStartRequest(pending => pending?.id && pending.id === next.job.id ? null : pending);
         setConnectionError("");
@@ -1180,7 +1212,11 @@ function App({ queue }) {
         if (next.ready) {
           const receivedScope = terminalLayoutScope(next, clientStorageKey("cage-terminal-splits"));
           const listRevision = terminalListRevision.current;
-          const fetchBrowser = !next.environment_update_required && (!browserStreamReady.current || !initialized.current);
+          // A successful startup is visible before the restored browser tabs are.
+          // Wait for the matching snapshot before selecting or creating a tab.
+          const snapshotJob = next.job.id || "";
+          const fetchBrowser = !next.environment_update_required && (!browserStreamReady.current || !initialized.current ||
+            (singleHavenBrowser() && !managedBrowserChild() && !jobRunning && lastBrowserJob !== snapshotJob));
           const [browserResult, t] = await Promise.all([
             fetchBrowser ? api("/browser/tabs").then(result => {
               if (live) setBrowserError("");
@@ -1249,6 +1285,10 @@ function App({ queue }) {
             receivedScope === terminalTabsScopeRef.current && replacementTerminalID(activeRef.current, layoutTabsRef.current, all);
           terminalTabsScopeRef.current = receivedScope;
           setTabs((previous) => mergeTabs(previous, all));
+          if (browserResult && !jobRunning) {
+            lastBrowserJob = snapshotJob;
+            setBrowserTabsJob(snapshotJob);
+          }
           setTerminalTabsScope(receivedScope);
           if (b.tabs.some(t => t.login && t.id === b.active) && !browserIds.current.has(b.active)) setManagementPage("");
           if (!browserDismissed.current && initialized.current && b.active && b.active !== activeRef.current && !browserIds.current.has(b.active)) {
@@ -1467,6 +1507,28 @@ function App({ queue }) {
   useEffect(() => {
     if (!status?.ready) return;
     const stream = new EventSource(runtimeURL("/browser/events"));
+    const connection = getClientContext().connection_id;
+    const liveLink = () => singleHavenBrowser() && stream.readyState !== 2 &&
+      connection === getClientContext().connection_id && document.visibilityState === "visible" &&
+      document.hasFocus() && window.cageWindowFocused !== false;
+    let reviewingLink = false;
+    stream.addEventListener("browser-link", async event => {
+      if (!liveLink() || reviewingLink || notificationViewRef.current.dialog ||
+          document.querySelector('[role="dialog"],[role="alertdialog"],dialog[open]')) return;
+      reviewingLink = true;
+      try {
+        const url = JSON.parse(event.data)?.url;
+        const intent = browserIntent(url, false);
+        if (intent?.mode !== "link" && intent?.mode !== "claude") return;
+        // The child shell confirms a link before crossing its process boundary.
+        // A fixed Claude homepage carries no request parameters.
+        if ((!managedBrowserChild() || intent.mode === "claude") &&
+            !await confirm({title:"打开浏览器", body:url, confirm:"打开"})) return;
+        if (liveLink() && !notificationViewRef.current.settingsOpen)
+          await openBrowserPage(url, false);
+      } catch { /* A malformed event must not open a second browser or expose a URL. */ }
+      finally { reviewingLink = false; }
+    });
     stream.addEventListener("clipboard", (event) => {
       remote.current?.receiveCopy?.(JSON.parse(event.data));
     });
@@ -1554,7 +1616,7 @@ function App({ queue }) {
       browserStreamReady.current = false;
       stream.close();
     };
-  }, [status?.ready]);
+  }, [status?.ready, clipboardConnection]);
   useEffect(() => {
     if (current && current.kind !== "terminal")
       lastBrowserTab.current = current.id;
@@ -1691,7 +1753,7 @@ function App({ queue }) {
         event.stopImmediatePropagation();
         if (
           !busy &&
-          (status?.ready ||
+          (status?.ready || (managedBrowserChild() && ["new-page", "new-incognito"].includes(intent.type)) ||
             (running && intent.type === "new-terminal") ||
             (intent.type === "close-tab" && terminal))
         )
@@ -1751,7 +1813,7 @@ function App({ queue }) {
         ["newTab", "newTerminal"].includes(command)
       )
         return;
-      if (command === "newTab" && status?.ready) await newPage();
+      if (command === "newTab" && (status?.ready || managedBrowserChild())) await newPage();
       if (command === "newTerminal" && status?.vm_running)
         await newTerminalHere();
       if (command === "closeTab") {
@@ -2264,7 +2326,7 @@ function App({ queue }) {
               if (window.matchMedia("(max-width: 520px)").matches) setSidebarCollapsed(true);
             }}
             desktopOpen={!managementPage && desktopOpen}
-            onClaudeWeb={() => openBrowserPage("https://claude.ai/")}
+            onClaudeWeb={() => openBrowserPage("https://claude.ai/", managedBrowserChild() ? false : undefined)}
             defaultDesktopRunning={defaultDesktopRunning}
             onDefaultDesktopStop={stopDefaultDesktop}
             accountDesktops={status.account_desktops_supported ? accountDesktops : null}
@@ -2338,7 +2400,7 @@ function App({ queue }) {
               {!pluginDesktopOpen && (
                 <header className="chrome management-header">
                   {sidebarButton()}
-                  <h1 id={managementPage + "-title"} tabIndex={-1}>{managementPage === "browser-profiles" ? tr("多环境工作台") : managementPage === "tailscale" ? "Tailscale" : managementPage === "plugins" && pluginPage ? pluginPageTitle(hostPlugins, pluginPage) : managementPage === "plugin-view" ? openPage?.title || tr("插件页面") : tr("Claude 账号管理")}</h1>
+                  <h1 id={managementPage + "-title"} tabIndex={-1}>{!singleHavenBrowser() && managementPage === "browser-profiles" ? tr("多环境工作台") : managementPage === "tailscale" ? "Tailscale" : managementPage === "plugins" && pluginPage ? pluginPageTitle(hostPlugins, pluginPage) : managementPage === "plugin-view" ? openPage?.title || tr("插件页面") : tr("Claude 账号管理")}</h1>
                 </header>
               )}
               <div className="management-content">
@@ -2352,7 +2414,7 @@ function App({ queue }) {
                   keyboard={status.keyboard} systemClipboard={!status.standard_desktops && browser.capabilities?.systemClipboard !== false}
                   onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} onConfirm={confirm} onDetails={() => setDetails(true)}
                   onProjectOpened={async () => { await refreshSettings(); await refreshStatus.current?.(); }} />
-                : managementPage === "browser-profiles" ? <BrowserProfilesPanel
+                : !singleHavenBrowser() && managementPage === "browser-profiles" ? <BrowserProfilesPanel
                     status={status}
                     running={running}
                     busy={busy || storageRecovery}
@@ -2370,7 +2432,11 @@ function App({ queue }) {
                 : managementPage === "plugins" ? pluginPage && <HostPluginsPanel model={hostPlugins} page={pluginPage} onPage={openPluginPage} status={status} onConfirm={confirm} /> : managementPage === "tailscale" ? <TailscalePanel status={status}
                   onOpenBrowser={async url => Boolean(await openBrowserPage(url, false))}
                   onOpenLogin={async (value) => {
-                    const tab = await openBrowserPage(value.auth_url, false);
+                    const temporary = singleHavenBrowser();
+                    const tab = temporary
+                      ? await action("/browser/new", { url: value.auth_url, incognito: true })
+                      : await openBrowserPage(value.auth_url, false);
+                    if (temporary && tab?.id) await showLoginTab(tab);
                     if (tab?.id) setTailnetLogin({ tabId: tab.id, returnID: value.return_id });
                     return Boolean(tab?.id);
                   }}
@@ -2378,7 +2444,7 @@ function App({ queue }) {
                     await action("/tailscale/install", {});
                   }} /> : <ClaudeAccountsPanel
                   standardAvailable={status.standard_available} openAccountDesktop={openAccountDesktop}
-                  onBrowserProfiles={() => setManagementPage("browser-profiles")}
+                  onBrowserProfiles={singleHavenBrowser() ? undefined : () => setManagementPage("browser-profiles")}
                   proxySources={proxy?.sources || []} desktopNetwork={status.account_desktops_supported} store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
                   login={authorizeAccount} enrollmentID={enrollmentID} cancelLogin={cancelAccountLogin} openAccountBrowser={openAccountBrowser}
@@ -2452,6 +2518,7 @@ function App({ queue }) {
                     }}>
                       {status.ready && liveBrowser?.kind === "browser-settings" && <BrowserSettingsPage
                         key={`${liveBrowser.id}:${browserSettingsRevision}`} tab={liveBrowser} tabs={tabs}
+                        settings={settings} status={status} network={network} onEnvironmentSettings={openSettings}
                         currentHome={settings.browser_home_url} layout={browserTabLayout}
                         onLayoutChange={value => persist("cage-browser-tab-layout", value, setBrowserTabLayout)}
                         onSectionChange={openBrowserSettings}

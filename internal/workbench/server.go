@@ -29,6 +29,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -71,6 +72,7 @@ type Server struct {
 	phones                                           mobilePairing
 	instanceID                                       string
 	clientOnly                                       bool
+	browserOwner                                     string
 	desktopEntry                                     bool
 	appUpdateConfigPath                              string
 	windowOwners                                     map[int]bool
@@ -270,6 +272,7 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 		s.appUpdateConfigPath = fullConfigPath
 	}
 	workload := !s.desktopEntry && !clientOnly
+	s.browserOwner = browserOwnerFor(runtime.GOOS, profile, workload)
 	if s.desktopEntry {
 		if err = importDesktopConnections(filepath.Dir(fullConfigPath), profile); err != nil {
 			return err
@@ -302,6 +305,9 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 			_ = json.Unmarshal(b, &s.preferences)
 		} else if os.IsNotExist(e) {
 			s.preferences.HostPluginsOff = hostCommandsPlugin
+		}
+		if s.singleBrowser() {
+			s.preferences.ReuseClaudeLogin = false
 		}
 		if !s.storageRecoveryStatus().Required {
 			if err = s.prepareEnvironment(); err != nil {
@@ -567,8 +573,12 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/safety/report", s.safetyExport)
 	mux.HandleFunc("GET /api/tailscale", s.tailnet)
 	mux.HandleFunc("POST /api/tailscale/{action}", s.tailnet)
-	if cage.IsAccountEnvironment(s.profile) {
+	if s.singleBrowser() || cage.IsAccountEnvironment(s.profile) {
 		denyProfiles := func(w http.ResponseWriter, r *http.Request) {
+			if s.singleBrowser() {
+				http.Error(w, errSingleBrowser.Error(), http.StatusForbidden)
+				return
+			}
 			http.Error(w, errEnvironmentShared.Error(), http.StatusForbidden)
 		}
 		for _, method := range []string{"GET", "POST", "DELETE"} {
@@ -971,6 +981,10 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"safety": s.safety, "environment_update_required": s.guestUpdateRequired, "environment_update_error": s.guestUpdateError,
 		"abandoned_guests": s.abandonedGuestList(), "abandoned_environment": s.abandonedEnvironmentSystem(),
 	}
+	if s.singleBrowser() {
+		view["single_browser"] = true
+		view["browser_owner"] = s.browserOwner
+	}
 	if outage := s.interruptionStatusLocked(time.Now()); outage != nil {
 		view["network_interruption"] = outage
 	}
@@ -993,6 +1007,9 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	p := s.preferences
 	s.mu.Unlock()
+	if s.singleBrowser() {
+		p.ReuseClaudeLogin = false
+	}
 	jsonReply(w, settingsView(c, p))
 }
 func (s *Server) proposed(w http.ResponseWriter, r *http.Request) (savedProfile, bool) {
@@ -1027,6 +1044,9 @@ func (s *Server) proposedWithOptions(w http.ResponseWriter, r *http.Request) (sa
 	}
 	if !readJSON(w, r, &input) {
 		return savedProfile{}, false, false
+	}
+	if s.singleBrowser() {
+		input.ReuseClaudeLogin = false
 	}
 	// The tools that act on this computer have their own route, open only to
 	// this computer's window; saving settings never changes them.

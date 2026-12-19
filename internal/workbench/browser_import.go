@@ -327,6 +327,10 @@ func packageLocalExtension(extension localBrowserExtension) ([]byte, error) {
 }
 
 func (s *Server) localBrowserExtensions(w http.ResponseWriter, r *http.Request) {
+	if s.delegatedBrowser() {
+		http.Error(w, errSingleBrowser.Error(), http.StatusForbidden)
+		return
+	}
 	profiles := scanLocalBrowserProfiles(localBrowserRoots())
 	if r.Method == http.MethodGet {
 		jsonReply(w, map[string]any{"profiles": profiles})

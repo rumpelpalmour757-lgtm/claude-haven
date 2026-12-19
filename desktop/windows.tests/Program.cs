@@ -40,6 +40,7 @@ ClipboardPrivacyTests.Run();
 if (args is ["--clipboard-privacy"]) return;
 AccountEnvironmentTests.Run();
 AccountQueueTests.Run();
+AccountProjectPlanTests.Run();
 if (args is ["--account-environments"]) return;
 await AppUpdaterTests.Run();
 await CliUpdateTests.Run();

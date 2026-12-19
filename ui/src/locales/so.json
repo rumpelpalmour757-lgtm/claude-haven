@@ -3868,13 +3868,10 @@
   "共享本机项目": "Wadaag mashruuc ku jira kombiyuutarkan",
   "并排显示": "Is barbar dhig",
   "已打开的独立桌面": "Miisaska gaarka ah ee furan",
-  "目标桌面未就绪或已切换，请重新打开。": "Miis-shaqada aad dooratay diyaar ma aha ama waa la beddelay. Mar kale fur.",
-  "请使用不超过 32 MB 的 Claude conversations.json，或直接粘贴对话。": "Dooro faylka conversations.json ee Claude oo aan ka weynayn 32 MB ama si toos ah u dheji wada hadalka.",
-  "粘贴或编辑对话，删掉不想分享的内容": "Dheji ama wax ka beddel wada hadalka oo ka saar waxa aadan rabin inaad wadaagto",
-  "接续聊天": "Sii wad wada hadalka",
-  "粘贴草稿": "Dheji qabyo-qoraalka",
-  "先点目标 Desktop 的新聊天输入框，再选择解压后的 conversations.json 或粘贴对话。只粘贴草稿，不迁移云端历史。": "Marka hore guji meesha fariinta lagu qoro ee wada hadal cusub oo ku yaal Desktop-ka aad dooratay. Kadib dooro faylka conversations.json ee laga soo saaray kaydka ama dheji wada hadalka. Qabyo-qoraalka oo keliya ayaa la dhejinayaa. Taariikhda ku jirta daruurta lama wareejinayo.",
-  "选择对话": "Dooro wada hadal",
-  "只保留了对话末尾，请检查上下文是否完整。": "Dhammaadka wada hadalka oo keliya ayaa la hayaa. Hubi in xogta loo baahan yahay oo dhan ay ku jirto.",
-  "我已核对内容和目标输入框": "Waxaan hubiyey qoraalka iyo meesha lagu dhejinayo"
+  "保持运行": "Ha sii shaqeeyo",
+  "恢复自动停机": "Dib u daar daminta tooska ah",
+  "网页登录独立于桌面账号": "Gelitaanka bogagga webku wuu ka madax bannaan yahay koontada miiska shaqada",
+  "请在主窗口解锁并打开浏览器": "Daaqadda ugu weyn ka fur qufulka oo fur browser-ka",
+  "浏览器环境": "Deegaanka browser-ka",
+  "请在主环境的浏览器中打开网页。账号环境只保留登录授权和项目编辑器。": "Bogagga webka ku fur browser-ka deegaanka ugu weyn. Deegaanka koontada waxaa laga heli karaa oo keliya oggolaanshaha gelitaanka iyo tifaftiraha mashruuca."
 }

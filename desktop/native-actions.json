@@ -26,8 +26,10 @@
     "focusWindow",
     "importTheme",
     "listAccountEnvironments",
+    "mainBrowserReply",
     "notificationStatus",
     "openAccountEnvironment",
+    "openMainBrowser",
     "openNotificationSettings",
     "quitNow",
     "reconnect",
@@ -37,6 +39,7 @@
     "requestNotificationPermission",
     "saveBrowserDownload",
     "saveRecoveryKey",
+    "setAccountKeepRunning",
     "shareAccountProject",
     "shareLocalProject",
     "showNotification",
@@ -65,9 +68,21 @@
       "macos": "Only the Windows launcher owns the independent environment catalog.",
       "linux": "Only the Windows launcher owns the independent environment catalog."
     },
+    "mainBrowserReply": {
+      "macos": "Only available for locally managed Windows desktops.",
+      "linux": "Only available for locally managed Windows desktops."
+    },
     "openAccountEnvironment": {
       "macos": "Only the Windows launcher can resolve a catalog shortcut.",
       "linux": "Only the Windows launcher can resolve a catalog shortcut."
+    },
+    "openMainBrowser": {
+      "macos": "Only available for locally managed Windows desktops.",
+      "linux": "Only available for locally managed Windows desktops."
+    },
+    "setAccountKeepRunning": {
+      "macos": "Only available for locally managed Windows desktops.",
+      "linux": "Only available for locally managed Windows desktops."
     },
     "shareAccountProject": {
       "macos": "Only the Windows launcher manages independent desktop windows.",

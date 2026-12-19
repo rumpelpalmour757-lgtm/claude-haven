@@ -67,6 +67,31 @@ internal static class AccountEnvironmentTests
             Require(menu.Launch(connection, handle, Environment.ProcessPath!).Environment["NATIVECAGE_CONFIG"] == pathA,
                 "shortcut selected a different profile");
             Reject(() => menu.Launch(connection, handle, Environment.ProcessPath!));
+            var paired = JsonSerializer.SerializeToElement(menu.List(connection)).GetProperty("environments");
+            var names = paired.EnumerateArray().ToDictionary(item => item.Text("name"), item => item.Text("id"));
+            var ids = new HashSet<string>(names.Values);
+            for (int i = 0; i < 128; ++i)
+            {
+                var selected = i % 2 == 0 ? b : a;
+                var consumed = names[selected.Name];
+                var rev = menu.Revision;
+                var renewed = menu.Renew(connection, consumed);
+                Require(renewed.Account == selected && ids.Add(renewed.Next) && menu.Revision > rev,
+                    "warm switch lost the window or reused its reference");
+                Reject(() => menu.Renew(connection, consumed));
+                Reject(() => menu.Renew(other, renewed.Next));
+                names[selected.Name] = renewed.Next;
+                Require(menu.Resolve(connection, names[a.Name]) == a && menu.Resolve(connection, names[b.Name]) == b,
+                    "one selection invalidated the other window");
+            }
+            var windows = JsonSerializer.SerializeToElement(menu.OpenWindows(item => ("active", item == a)));
+            Require(windows.GetArrayLength() == 2 &&
+                windows.EnumerateArray().All(w => w.EnumerateObject().Count() == 3 && w.Text("phase") == "active") &&
+                windows.EnumerateArray().Single(w => w.GetProperty("keepRunning").GetBoolean()).Text("id") == names[a.Name],
+                "window status leaked a path or changed the pin owner");
+            menu.Clear();
+            Reject(() => menu.Renew(connection, names[b.Name]));
+            Console.WriteLine("PASS 128 alternating warm shortcuts, one-use references, separate lock and pin state");
             var oldHandle = Show(b.Name);
             var newHandle = Show(b.Name);
             Reject(() => menu.Launch(connection, oldHandle, Environment.ProcessPath!));
@@ -75,6 +100,7 @@ internal static class AccountEnvironmentTests
             var damaged = Show(b.Name);
             var marker = Path.Combine(Path.GetDirectoryName(pathA)!, "account-environment.json");
             File.Copy(marker, Path.Combine(Path.GetDirectoryName(pathB)!, "account-environment.json"), true);
+            Reject(() => menu.Renew(connection, damaged));
             Reject(() => menu.Launch(connection, damaged, Environment.ProcessPath!));
             Reject(() => reopened.Launch(b, Environment.ProcessPath!));
             Require(reopened.List(out skipped).Single() == a && skipped == 1, "one broken profile must not hide others");

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { Check, Globe2, GripVertical, Layers, Pencil, Plus, RefreshCw, SlidersHorizontal, TerminalSquare, Timer, Trash2 } from "lucide-react";
 import { Modal, TerminalView } from "./views";
 import { api } from "./api";
+import { singleHavenBrowser } from "./haven-browser.mjs";
 import { isRemoteClient } from "./client-context.mjs";
 import { canManageAccountEnvironments, manageAccountEnvironments } from "./account-environments";
 import { DesktopPreferences } from "./desktop-preferences";
@@ -334,7 +335,7 @@ function ProfileCard({ allowHandoff, standard, openAccountDesktop, singleDesktop
   const isDraft = !fromTerminal && !profile.email && ["pending", "signed_out", "duplicate"].includes(profile.status);
   const savedLabel = label.trim() || profile.email;
   const usage = useUsageCheck(profile, usageEnvironment, perform, change);
-  const canOpenBrowser = desktopNetwork && (!singleDesktop || profile.browser_profile) && !fromTerminal && profile.desktop_instance_id !== "default" && !profile.desktop_dedicated_network;
+  const canOpenBrowser = !singleHavenBrowser() && desktopNetwork && (!singleDesktop || profile.browser_profile) && !fromTerminal && profile.desktop_instance_id !== "default" && !profile.desktop_dedicated_network;
   const codeStatusTitle = profile.code_unlinked ? tr("Code 待授权") : "Code · " + (statusLabels[profile.status] ? tr(statusLabels[profile.status]) : tr("状态未知"));
   const desktopStatusTitle = profile.desktop_status === "ready" ? tr("Desktop 已授权")
     : profile.desktop_status === "identity_conflict" ? tr("Desktop 登录身份不匹配")
@@ -494,8 +495,10 @@ function ProfileCard({ allowHandoff, standard, openAccountDesktop, singleDesktop
       </button>}
       {fromTerminal ? <span className="claude-profile-source">{tr("普通终端账号")}</span> :
         <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={() => perform(async () => {
-          if (profile.browser_profile && !(await openAccountBrowser(profile))) return;
-          await login(profile.id, undefined, profile.browser_profile);
+          // Keep the old profile on disk, but never route a new login into it.
+          const useProfile = !singleHavenBrowser() && profile.browser_profile;
+          if (useProfile && !(await openAccountBrowser(profile))) return;
+          await login(profile.id, undefined, useProfile);
         })}>
           <TerminalSquare size={14} />{profile.status === "ready" ? tr("重新授权 Code") : tr("授权 Code")}</button>}
       <button type="button" className={`quiet-button claude-config-toggle ${configOpen ? "open" : ""}`} aria-expanded={configOpen} onClick={() => setConfigOpen(!configOpen)}>
@@ -526,6 +529,7 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const local = !isRemoteClient();
   const picker = canManageAccountEnvironments();
+  const singleBrowser = singleHavenBrowser();
   const dedicated = store.isolated || (local && window.cageAccountMode === "isolated");
   const isolated = dedicated || store.singleDesktop;
   const standard = store.standard && !isolated && !store.legacyConflict;
@@ -538,7 +542,9 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
   const [openLoginTerminal, setOpenLoginTerminal] = useState("");
   const [schedulingOpen, setSchedulingOpen] = useState(false);
   const [node, setNode] = useState("");
-  const [browserFirst, setBrowserFirst] = useState(false);
+  const [browserRequested, setBrowserFirst] = useState(false);
+  const allowBrowserFirst = !singleBrowser && desktopNetwork && !store.singleDesktop;
+  const browserFirst = allowBrowserFirst && browserRequested;
   const [browserLabel, setBrowserLabel] = useState("");
   const nodeAvailable = !node || proxySources.some(source => source.nodes.some(n => n.id === node && !n.blocked_reason && !n.relay_required));
   const [requestingUsage, setRequestingUsage] = useState(false);
@@ -716,7 +722,7 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
         )}
       </div>
       <div className="claude-toolbar-actions">
-        {!dedicated && onBrowserProfiles && <button type="button" onClick={onBrowserProfiles}><Layers size={14} />{tr("多环境工作台")}</button>}
+        {!singleBrowser && !dedicated && onBrowserProfiles && <button type="button" onClick={onBrowserProfiles}><Layers size={14} />{tr("多环境工作台")}</button>}
         {allowHandoff && <button type="button" className={`claude-scheduling-trigger ${schedulingOpen ? "open" : ""}`} aria-expanded={schedulingOpen} onClick={() => setSchedulingOpen(!schedulingOpen)}>
           <SlidersHorizontal size={14} />
           <span>{store.scheduling.mode === "sequential" ? tr("顺序优先") : tr("均衡分配")}</span>
@@ -750,7 +756,7 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
       e.preventDefault();
       if (!nodeAvailable) return;
       perform(async () => {
-        if (browserFirst && !store.singleDesktop) {
+        if (browserFirst) {
           const entry = await api("/claude-account-browsers", { label: browserLabel, proxy_node_id: node });
           await load();
           setAdding(false);
@@ -761,7 +767,7 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
         }
       });
     }}>
-      {!store.singleDesktop && browserFirst && <label>{tr("账号浏览器名称")}
+      {browserFirst && <label>{tr("账号浏览器名称")}
         <input value={browserLabel} maxLength={64} required onChange={event => setBrowserLabel(event.target.value)} />
       </label>}
       {desktopNetwork && !!proxySources.length && <label>{tr("账号出口")}<InlineSelect aria-label={tr("新账号出口")} value={node} onValueChange={setNode}>
@@ -770,7 +776,7 @@ export function ClaudeAccountsPanel({ standardAvailable, openAccountDesktop, onB
       </InlineSelect></label>}
       <div><button className="primary" disabled={busy || !!environment || !nodeAvailable || browserFirst && !browserLabel.trim()}>
         {tr(browserFirst ? "创建并打开浏览器" : "开始授权")}</button>
-        {desktopNetwork && !store.singleDesktop && <button type="button" disabled={busy} onClick={() => setBrowserFirst(!browserFirst)}>
+        {allowBrowserFirst && <button type="button" disabled={busy} onClick={() => setBrowserFirst(!browserFirst)}>
           {tr(browserFirst ? "直接授权" : "先在浏览器核验出口")}
         </button>}
         <button type="button" onClick={()=>setAdding(false)}>{tr("取消")}</button></div>

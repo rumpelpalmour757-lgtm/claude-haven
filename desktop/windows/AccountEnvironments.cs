@@ -40,8 +40,27 @@ internal sealed class AccountEnvironmentShortcuts(AccountEnvironments catalog)
         return new { environments, unavailable };
     }
 
-    internal object[] OpenWindows(Func<AccountEnvironment, string?> phase) =>
-        entries.Select(e => new { id = e.Key, phase = phase(e.Value) }).Where(x => x.phase != null).ToArray();
+    internal object[] OpenWindows(Func<AccountEnvironment, (string Phase, bool KeepRunning)?> inspect)
+    {
+        var windows = new List<object>();
+        foreach (var (id, account) in entries)
+            if (inspect(account) is { } state)
+                windows.Add(new { id, phase = state.Phase, keepRunning = state.KeepRunning });
+        return windows.ToArray();
+    }
+
+    // A live window can renew its own one-use reference without re-listing
+    // every profile or re-running the controller. This cannot open a new one.
+    internal (AccountEnvironment Account, string Next) Renew(string generation, string id)
+    {
+        var account = Resolve(generation, id);
+        catalog.CheckCurrent(account);
+        var next = Guid.NewGuid().ToString();
+        entries.Add(next, account);
+        entries.Remove(id);
+        Revision++;
+        return (account, next);
+    }
 
     internal bool Matches(string? generation) => connection != null && generation == connection;
 
@@ -181,11 +200,16 @@ internal sealed class AccountEnvironments(string profileHome)
         return Read(item.Id);
     }
 
+    internal void CheckCurrent(AccountEnvironment selected)
+    {
+        if (Read(selected.Id) != selected) throw new InvalidDataException("选中的环境已变化，请重新选择。");
+    }
+
     // Do not change the current process environment: outstanding native file
     // actions must finish against their original controller and WebView.
     internal ProcessStartInfo Launch(AccountEnvironment selected, string executable)
     {
-        if (Read(selected.Id) != selected) throw new InvalidDataException("选中的环境已变化，请重新选择。");
+        CheckCurrent(selected);
         var start = new ProcessStartInfo(executable) {
             WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false,
         };

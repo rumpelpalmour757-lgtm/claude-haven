@@ -19,6 +19,10 @@ const (
 var errAccountBrowserIdentity = errors.New("登录身份与账号浏览器不匹配，请使用对应账号重新授权。")
 
 func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
+	if s.singleBrowser() {
+		http.Error(w, errSingleBrowser.Error(), http.StatusForbidden)
+		return
+	}
 	var input struct {
 		AccountID string `json:"account_id"`
 		Label     string `json:"label"`
@@ -59,6 +63,9 @@ func (s *Server) newAccountBrowser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) configureAccountBrowser(ctx context.Context, list *claudeAccountList, accountID, label, node string) (string, error) {
+	if s.singleBrowser() {
+		return "", errSingleBrowser
+	}
 	if accountID == "" {
 		label = strings.TrimSpace(label)
 		if !validClaudeLabel(label) {
@@ -136,6 +143,9 @@ func (s *Server) openAccountBrowserPage(ctx context.Context, a claudeAccount, ad
 // Send the URL on stdin so SSH command arguments and sudo logs do not carry
 // official authorization links. The guest opens it in the account display.
 func (s *Server) sendAccountBrowser(parent context.Context, a claudeAccount, address string) error {
+	if s.singleBrowser() {
+		return errSingleBrowser
+	}
 	if !a.BrowserProfile || !validClaudeID(a.DesktopInstanceID) {
 		return errors.New("账号浏览器配置无效")
 	}

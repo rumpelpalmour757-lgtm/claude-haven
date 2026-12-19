@@ -3868,13 +3868,10 @@
   "共享本机项目": "Partager un projet local",
   "并排显示": "Afficher côte à côte",
   "已打开的独立桌面": "Bureaux indépendants ouverts",
-  "目标桌面未就绪或已切换，请重新打开。": "Le bureau de destination n’est pas prêt ou a changé. Rouvrez-le.",
-  "请使用不超过 32 MB 的 Claude conversations.json，或直接粘贴对话。": "Choisissez le fichier conversations.json de Claude (32 Mo maximum) ou collez directement la conversation.",
-  "粘贴或编辑对话，删掉不想分享的内容": "Collez ou modifiez la conversation et supprimez ce que vous ne souhaitez pas partager",
-  "接续聊天": "Reprendre la conversation",
-  "粘贴草稿": "Coller le brouillon",
-  "先点目标 Desktop 的新聊天输入框，再选择解压后的 conversations.json 或粘贴对话。只粘贴草稿，不迁移云端历史。": "Cliquez d’abord dans le champ de saisie d’une nouvelle conversation sur le Desktop de destination. Sélectionnez ensuite le fichier conversations.json extrait de l’archive ou collez la conversation. Seul le brouillon sera collé. L’historique dans le cloud ne sera pas transféré.",
-  "选择对话": "Choisir une conversation",
-  "只保留了对话末尾，请检查上下文是否完整。": "Seule la fin de la conversation a été conservée. Vérifiez que le contexte est complet.",
-  "我已核对内容和目标输入框": "J’ai vérifié le contenu et le champ de destination"
+  "保持运行": "Laisser en marche",
+  "恢复自动停机": "Réactiver l’arrêt automatique",
+  "网页登录独立于桌面账号": "La connexion aux sites est indépendante du compte du bureau",
+  "请在主窗口解锁并打开浏览器": "Déverrouillez l’espace de travail dans la fenêtre principale et ouvrez le navigateur",
+  "浏览器环境": "Environnement du navigateur",
+  "请在主环境的浏览器中打开网页。账号环境只保留登录授权和项目编辑器。": "Ouvrez les sites dans le navigateur de l’environnement principal. Seuls l’autorisation de connexion et l’éditeur de projet restent disponibles dans l’environnement du compte."
 }

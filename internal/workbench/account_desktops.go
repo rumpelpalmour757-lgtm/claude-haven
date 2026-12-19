@@ -30,7 +30,6 @@ type desktopEntry struct {
 	Dedicated      bool   `json:"dedicated"`
 	BrowserProfile bool   `json:"browser_profile,omitempty"`
 	AccountBound   bool   `json:"account_bound,omitempty"`
-	ChatReady      bool   `json:"chat_ready,omitempty"`
 	ProxyNodeID    string `json:"proxy_node_id,omitempty"`
 	BrowserOnly    bool   `json:"browser_only,omitempty"`
 }
@@ -42,6 +41,10 @@ func (s *Server) accountDesktopsSupported() bool {
 func (s *Server) accountDesktop(w http.ResponseWriter, r *http.Request) {
 	id, action := r.PathValue("id"), r.PathValue("action")
 	browser := action == "browser" || action == "browser-ip" || action == "browser-claude"
+	if browser && s.singleBrowser() {
+		http.Error(w, errSingleBrowser.Error(), http.StatusForbidden)
+		return
+	}
 	if !validClaudeID(id) || !(r.Method == "GET" && (action == "vnc" || action == "vnc-credentials" || action == "clipboard" || action == "input") || r.Method == "POST" && (action == "start" || action == "stop" || action == "resize" || browser)) {
 		http.NotFound(w, r)
 		return
@@ -229,6 +232,9 @@ func (s *Server) checkDesktopCodeOwner(parent context.Context, a claudeAccount) 
 }
 
 func (s *Server) changeAccountDesktop(parent context.Context, instance string, account claudeAccount, action string) error {
+	if action == "browser" && s.singleBrowser() {
+		return errSingleBrowser
+	}
 	if action == "start" || action == "browser" {
 		if err := s.requireCurrentGuestComponents(); err != nil {
 			return err
@@ -309,7 +315,7 @@ func (s *Server) changeAccountDesktop(parent context.Context, instance string, a
 		}
 	}
 	profile := "legacy"
-	if account.BrowserProfile {
+	if account.BrowserProfile && !s.singleBrowser() {
 		profile = "persistent"
 	}
 	command := fmt.Sprintf("exec env %s/bin/bash -c %s -- %s %s %s %s %s %s", envPrefix, shellescape.Quote(linuxAccountDesktop), instance, code, scope, profile, action, shellescape.Quote(account.subject()))

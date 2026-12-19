@@ -39,6 +39,30 @@ internal static class AccountQueueTests
         try { sessions.Find(b with { Name = "work" }); throw new Exception("renamed environment accepted"); }
         catch (InvalidDataException) { }
         Console.WriteLine("PASS parallel account windows: A/B/A, independent clocks, reopen, stale exit, same-account denial");
+        var pin = new AccountQueue();
+        Reject(() => pin.SetKeepRunning(true));
+        pin.Begin(a);
+        for (int t = 0; t < 120000; t += 4000)
+            Check(pin.Observe("idle", true, t) == "wait");
+        pin.SetKeepRunning(true);
+        Check(pin.KeepRunning);
+        Reject(pin.CommitStop);
+        Reject(() => pin.Enqueue(b));
+        for (int t = 120000; t < 900000; t += 4000)
+            Check(pin.Observe("idle", true, t) == "wait");
+        pin.SetKeepRunning(false);
+        Check(!pin.KeepRunning);
+        for (int t = 900000; t < 1020000; t += 4000)
+            Check(pin.Observe("idle", true, t) == "wait");
+        Check(pin.Observe("idle", true, 1020000) == "stop");
+        pin.CommitStop();
+        Reject(() => pin.SetKeepRunning(true));
+        pin.Finish(true, true);
+        pin.Begin(b);
+        pin.SetKeepRunning(true);
+        pin.Finish(false, false); // Manual exit never pins the replacement.
+        Check(!pin.KeepRunning);
+        Console.WriteLine("PASS keep running: independent override, reset on close, new idle interval after unpin");
         var q = new AccountQueue();
         q.Begin(a);
         Reject(() => q.Begin(b));

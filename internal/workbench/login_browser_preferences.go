@@ -15,7 +15,7 @@ func linuxLoginPreferences(reuse bool) string {
 }
 
 func (s *Server) syncLoginPreferences(ctx context.Context, reuse bool) error {
-	script := linuxLoginPreferences(reuse)
+	script := linuxLoginPreferences(reuse && !s.singleBrowser())
 	if _, err := s.guest(ctx, script); err != nil {
 		return errors.New("未能将登录浏览器设置同步到环境，请重新连接后重试")
 	}

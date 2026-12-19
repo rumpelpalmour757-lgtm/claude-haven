@@ -1,5 +1,30 @@
 import net from "node:net";
 
+// This allowlist mirrors validTailnetAuthURL in the workbench.
+export function isTailnetSignIn(address) {
+  try {
+    const url = new URL(address);
+    return url.origin === "https://login.tailscale.com" && !url.username && !url.password &&
+      !url.hash && /^\/(a|c)\/.+/.test(url.pathname);
+  } catch { return false; }
+}
+
+// Match the native relay. Never send sign-in callbacks, query strings,
+// credentials, local names or IP literals to another environment.
+export function publicBrowserLink(address) {
+  if (typeof address !== "string" || address.length > 2048 ||
+      /[^!-~]|[\\?#%@]/.test(address) || !/^https:\/\//i.test(address)) return "";
+  try {
+    const url = new URL(address);
+    if (url.port || url.href.length > 2048 || net.isIP(url.hostname) ||
+        !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(url.hostname) ||
+        /\.(local|localhost|internal|lan|home|arpa)$/.test(url.hostname) ||
+        /auth|callback|login|signin|token|session|activate|verify|secret|password/i.test(url.pathname) ||
+        isClaudeSignIn(address, true) || isTailnetSignIn(address)) return "";
+    return url.href;
+  } catch { return ""; }
+}
+
 const official = new Set(["claude.ai", "claude.com", "console.anthropic.com", "platform.claude.com", "platform.anthropic.com"]);
 export function isClaudeSignIn(address, explicitLogin = false) {
   let url;
@@ -16,6 +41,26 @@ export function isClaudeSignIn(address, explicitLogin = false) {
     return callback.protocol === "https:" && !callback.username && !callback.password &&
       !callback.port && official.has(callback.hostname);
   } catch { return false; }
+}
+
+// Both the authenticated host and the guest opener use this policy. Only
+// Windows workload controllers set an owner. A delegated guest retains the
+// editor and temporary sign-in surfaces, never an ordinary browsing session.
+export function browserPolicy(owner) {
+  const delegated = owner === "launcher";
+  const single = delegated || owner === "main";
+  return {
+    delegated, single,
+    allows(path, input) {
+      if (!single) return true;
+      if (path.startsWith("/profile-")) return false;
+      if (path === "/new" && (delegated || input.route || input.account)) return isClaudeSignIn(input.url) || (input.incognito === true && isTailnetSignIn(input.url));
+      return !delegated || !["/navigate", "/settings", "/internal-page", "/extensions", "/history", "/cookies"].includes(path);
+    },
+    visible(tab) {
+      return !delegated || Boolean(tab?.login || tab?.url?.startsWith("http://127.0.0.1:18080/"));
+    },
+  };
 }
 
 // Chrome accepts TCP proxy URLs. The only upstream of this loopback listener
@@ -89,12 +134,12 @@ export class LoginBrowser {
     return { ...raw, login: true, resumeAuthorization, incognito: entry?.private ?? previous?.incognito, url: origin, title: "账号授权" };
   }
 
-  async open(login, address, activate, { private: privateLogin = true, route, account, external = false } = {}) {
+  async open(login, address, activate, { private: privateLogin = true, route, account, external = false, tailnet = false } = {}) {
     if (this.shuttingDown) throw new Error("浏览器正在退出");
     if (typeof login !== "string" || !/^[a-f0-9-]{16,64}$/.test(login)) throw new Error("登录任务无效");
     const url = new URL(address);
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
-        !(external && route || official.has(url.hostname) || isClaudeSignIn(address, true))) throw new Error("仅可打开官方登录地址");
+        !(external && route || official.has(url.hostname) || isClaudeSignIn(address, true) || tailnet && privateLogin && isTailnetSignIn(address))) throw new Error("仅可打开官方登录地址");
     // Reuse the regular browser for the default route. A bound account can
     // restore only the selected account's cookies.
     const key = account || route;

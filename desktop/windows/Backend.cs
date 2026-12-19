@@ -93,6 +93,29 @@ internal static class Backend
         return FileIdentity(a) == FileIdentity(b);
     }
 
+    // Keep a share-delete handle while the user decides. Once approved,
+    // pin the same directory against renames until the grants finish. This
+    // leaves the files themselves writable. Never follow a new junction.
+    internal static SafeFileHandle OpenProjectFolder(string path, SafeFileHandle? approved = null)
+    {
+        const uint listAndReadAttributes = 0x81, openDirectoryNoFollow = 0x02200000;
+        uint share = approved == null ? 7u : 3u; // read/write, optional delete
+        var handle = CreateFile(path, listAndReadAttributes, share, IntPtr.Zero, 3, openDirectoryNoFollow, IntPtr.Zero);
+        try
+        {
+            if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info) ||
+                ((FileAttributes)info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
+                (approved != null && FileIdentity(approved) != FileIdentity(handle)))
+                throw new InvalidDataException("项目文件夹已变化或无法确认，请重新选择。");
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
     private static SafeFileHandle OpenIdentity(string path)
     {
         // FILE_READ_ATTRIBUTES with full sharing opens a running image. Reparse

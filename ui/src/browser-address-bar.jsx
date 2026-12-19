@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Globe2, History, Layers, ScanEye, Search, Star, AppWindow } from "lucide-react";
+import { sharedBrowserTab } from "./haven-browser.mjs";
 import { api } from "./api";
 import {
   buildAddressSuggestions,
@@ -254,6 +255,11 @@ export function BrowserAddressBar({ tab, tabs, ready, onNavigate, onSelect }) {
             <Layers size={12} />
             {tab.profile_number ? `#${tab.profile_number} ` : ""}
             {tab.profile_name || tr("隔离环境")}
+          </span>
+        ) : sharedBrowserTab(tab) ? (
+          <span className="browser-login-notice" title={tr("网页登录独立于桌面账号")}>
+            <Globe2 size={13} aria-hidden="true" />
+            <span>{tr("网页登录独立于桌面账号")}</span>
           </span>
         ) : (
           <Globe2 size={13} />

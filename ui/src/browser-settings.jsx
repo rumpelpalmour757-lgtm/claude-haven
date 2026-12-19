@@ -4,6 +4,9 @@ import { api } from './api';
 import { InlineSelect } from './inline-select';
 import { BrowserCookies } from './browser-cookies';
 import { BrowserExtensions } from './browser-extensions';
+import { getClientContext } from './client-context.mjs';
+import { singleHavenBrowser, managedBrowserChild } from './haven-browser.mjs';
+import { BrowserEnvironment } from './browser-settings-environment';
 import './browser-settings.css';
 import { useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
@@ -15,7 +18,7 @@ const sections = [
   { id: 'extensions', title: '扩展', icon: Puzzle, search: '扩展 插件 管理 安装 导入 edge chrome' },
   { id: 'about', title: '关于浏览器', icon: Info, search: '关于 浏览器 chromium 版本' },
 ];
-export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutChange, onSaved, onInternal, onOpenPage, onConfirm, onSectionChange }) {
+export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutChange, onSaved, onInternal, onOpenPage, onConfirm, onSectionChange, settings, status, network, onEnvironmentSettings }) {
   const tr = useTranslation();
   const [section, setSection] = useState(tab.url.split('#')[1] || 'general'), [query, setQuery] = useState('');
   const [home, setHome] = useState(currentHome || 'https://www.bing.com/'), [savedHome, setSavedHome] = useState(currentHome || 'https://www.bing.com/');
@@ -39,7 +42,9 @@ export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutCh
   };
   const privateTab = tabs.find(item => item.incognito && !item.login);
   const cookieTab = cookieSession === 'private' && privateTab ? privateTab : tab;
-  const visible = query.trim() ? sections.filter(item => `${item.title} ${item.search} ${tr(item.title)} ${tr(item.search)}`.toLowerCase().includes(query.trim().toLowerCase())) : sections.filter(item => item.id === section);
+  const showEnvironment = singleHavenBrowser() && !managedBrowserChild() && status?.browser_owner === 'main';
+  const keywords = showEnvironment ? [tr("浏览器环境"), tr("系统时区"), tr("系统语言"), tr("网页首选语言"), tr("网络与代理"), tr("实际图形后端"), tr("显示尺寸"), tr("优先流畅")].join(' ') : '';
+  const visible = query.trim() ? sections.filter(item => `${item.title} ${item.search} ${tr(item.title)} ${tr(item.search)} ${item.id === 'general' ? keywords : ''}`.toLowerCase().includes(query.trim().toLowerCase())) : sections.filter(item => item.id === section);
   return <section className="browser-settings-page" aria-label={tr("浏览器设置")}>
     <header className="browser-settings-top"><h1>{tr("设置")}</h1><label className="browser-settings-search"><Search size={16} /><input aria-label={tr("搜索浏览器设置")} placeholder={tr("搜索设置")} value={query} onChange={event => setQuery(event.target.value)} /></label></header>
     <div className="browser-settings-layout">
@@ -56,7 +61,12 @@ export function BrowserSettingsPage({ tab, tabs, currentHome, layout, onLayoutCh
             <p>{tr("普通标签与无痕标签使用同一默认地址。保存后，新建网页立即生效。")}</p>
             <div className="browser-setting-actions"><button className="primary" disabled={saving || loading || home === savedHome}>{saving ? tr("正在保存…") : tr("保存地址")}</button>{saved && <span role="status">{tr("已保存")}</span>}</div>
             {error && <p className="browser-settings-error" role="alert">{localizeBackendMessage(error, tr)}</p>}
-          </form></>}
+          </form>
+          {showEnvironment && <BrowserEnvironment
+            key={JSON.stringify([getClientContext().connection_id, status.vm_running, status.job?.running, settings?.timezone, settings?.locale, settings?.browser_language, settings?.auto_timezone, settings?.auto_language, settings?.balanced_display])}
+            settings={settings} network={network} onOpen={onEnvironmentSettings}
+            disabled={!status.vm_running || !status.ready || status.job?.running} />}
+          </>}
           {item.id === 'appearance' && <><p>{tr("调整网页与文件编辑器的标签栏。")}</p><div className="browser-setting-row"><div><h3>{tr("标签栏布局")}</h3><p>{tr("立即生效，保存在本机。")}</p></div><InlineSelect aria-label={tr("标签栏布局")} value={layout} onValueChange={onLayoutChange}><option value="horizontal">{tr("横排（顶部）")}</option><option value="vertical">{tr("竖排（左侧）")}</option></InlineSelect></div><p>{tr("浏览器设置页跟随 Cage 当前的字体与配色。")}</p></>}
           {item.id === 'privacy' && <><p>{tr("管理网站保存在当前浏览会话中的数据和访问权限。")}</p>
             <div className="browser-setting-row"><div><h3>{tr("Cookie 与登录状态")}</h3><p>{tr("普通会话与无痕会话分别管理。")}</p></div><InlineSelect aria-label={tr("Cookie 浏览会话")} value={cookieSession} onValueChange={setCookieSession}><option value="normal">{tr("普通会话")}</option><option value="private" disabled={!privateTab}>{tr("无痕会话")}</option></InlineSelect></div>

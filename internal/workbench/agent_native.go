@@ -102,7 +102,7 @@ func (s *Server) agentNative(w http.ResponseWriter, r *http.Request) {
 		}
 		switch action {
 		case "accountEnvironments", "listAccountEnvironments", "openAccountEnvironment",
-			"accountQueueReply", "accountQueueStatus", "cancelAccountQueue", "shareAccountProject", "tileAccountWindows":
+			"accountQueueReply", "accountQueueStatus", "cancelAccountQueue", "shareAccountProject", "tileAccountWindows", "setAccountKeepRunning", "openMainBrowser", "mainBrowserReply":
 			http.Error(w, "请从本机主窗口打开独立账号环境", http.StatusForbidden)
 			return
 		}

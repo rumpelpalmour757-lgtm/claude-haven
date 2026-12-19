@@ -89,6 +89,9 @@ func (s *Server) hostCLILogin(ctx context.Context, c *hostCLIConn) error {
 					}
 				}
 			}
+			if s.singleBrowser() {
+				return c.event(hostCLIEvent{Type: "exit", Message: "Claude 账号已登录，可使用 Claude Code。"})
+			}
 			s.mu.Lock()
 			token := s.credentials.Token
 			s.mu.Unlock()
@@ -140,7 +143,7 @@ func (s *Server) hostCLILogin(ctx context.Context, c *hostCLIConn) error {
 		if err != nil {
 			return err
 		}
-		if a.BrowserProfile {
+		if a.BrowserProfile && !s.singleBrowser() {
 			focus.Desktop = a.DesktopInstanceID
 		}
 	}

@@ -4,6 +4,7 @@ import { ArchivedSessions } from "./cli-sessions";
 import { Smartphone } from "lucide-react";
 import { PasswordVaultSettings } from "./password-vault";
 import { KeyRound } from "lucide-react";
+import { singleHavenBrowser } from "./haven-browser.mjs";
 import { InlineSelect } from "./inline-select";
 import { LanguageSettings } from "./language-settings";
 import { clientKeyboard, getClientContext, isRemoteClient, saveClientKeyboard } from "./client-context.mjs";
@@ -249,6 +250,7 @@ export function SettingsPanel({
     try {
       const payload = { ...draft };
       delete payload.browser_home_url;
+      if (singleHavenBrowser() && typeof payload.reuse_claude_login === "boolean") payload.reuse_claude_login = false;
       if (saveStaticDraft) payload.save_static_draft = true;
       const result = await api("/settings", payload);
       setJobId(result.id);
@@ -747,7 +749,7 @@ export function SettingsPanel({
                   </div>
                 </div>
                 <div className="settings-card">
-                  {typeof current.reuse_claude_login === "boolean" && <label className="settings-row settings-switch-row" title={tr("每次授权使用独立的浏览器会话。关闭后可复用登录状态。")}>
+                  {!singleHavenBrowser() && typeof current.reuse_claude_login === "boolean" && <label className="settings-row settings-switch-row" title={tr("每次授权使用独立的浏览器会话。关闭后可复用登录状态。")}>
                     <span className="settings-row-copy">
                       <strong>{tr("使用无痕标签页登录 Claude")}</strong>
                       <small>{tr("每次授权使用独立的浏览器会话。关闭后可复用登录状态。")}</small>

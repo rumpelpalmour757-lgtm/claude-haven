@@ -34,6 +34,8 @@ func (s *Server) browser(w http.ResponseWriter, r *http.Request) {
 		status := http.StatusBadGateway
 		var inputError browserInputError
 		switch {
+		case errors.Is(err, errSingleBrowser):
+			status = http.StatusForbidden
 		case errors.Is(err, errJobsClosed):
 			status = http.StatusServiceUnavailable
 		case errors.Is(err, errBrowserNotReady), errors.Is(err, errBrowserBusy):
@@ -102,5 +104,5 @@ func (s *Server) browserEvents(w http.ResponseWriter, r *http.Request) {
 	if err := controller.Flush(); err != nil {
 		return
 	}
-	_ = s.writeBrowserEvents(r.Context(), w, body)
+	_ = s.writeBrowserEventsForView(r.Context(), w, body, s.allowsBrowserLinks(r))
 }

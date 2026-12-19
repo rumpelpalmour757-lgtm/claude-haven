@@ -11,6 +11,10 @@ import (
 )
 
 func (s *Server) browserPreferences(w http.ResponseWriter, r *http.Request) {
+	if s.delegatedBrowser() {
+		http.Error(w, errSingleBrowser.Error(), http.StatusForbidden)
+		return
+	}
 	if r.Method == http.MethodGet {
 		s.mu.Lock()
 		home := browserHomeURL(s.preferences)
@@ -76,6 +80,10 @@ func (s *Server) saveBrowserHome(w http.ResponseWriter, r *http.Request, value s
 }
 
 func (s *Server) browserExtensionUpload(w http.ResponseWriter, r *http.Request) {
+	if s.delegatedBrowser() {
+		http.Error(w, errSingleBrowser.Error(), http.StatusForbidden)
+		return
+	}
 	const limit = 32 << 20
 	if r.ContentLength > limit {
 		http.Error(w, "扩展 ZIP 不能超过 32 MB", 413)

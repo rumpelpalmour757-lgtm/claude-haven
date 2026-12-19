@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Clock, Columns2, FolderOpen, Monitor, Plus, RefreshCw, X } from "lucide-react";
+import { Clock, Columns2, FolderOpen, Monitor, Pin, Plus, RefreshCw, X } from "lucide-react";
 import { native, nativeAvailable } from "./api";
 import { getClientContext } from "./client-context.mjs";
-import { accountQueueMonitor } from "./account-queue-view.mjs";
+import { accountQueueMonitor, renewAccountRow } from "./account-queue-view.mjs";
 import { useTranslation } from "./interface-language.mjs";
 
 const changed = "cage-account-environments-changed";
@@ -144,12 +144,22 @@ function LocalRows({ connection }) {
     if (!current() || busy || opening.current || pickerOpen) return;
     opening.current = true;
     monitor.current.pause();
+    const token = generation.current;
     let snapshot;
     setBusy(true);
     setError("");
     try {
       if (action === "cancel") snapshot = await native("cancelAccountQueue");
-      else if (action === "open") await native("openAccountEnvironment", { id: row.id });
+      else if (action === "open" || action === "keep") {
+        const reply = action === "open"
+          ? await native("openAccountEnvironment", { id: row.id })
+          : await native("setAccountKeepRunning", { id: row.id, enabled: !windows.get(row.id).keepRunning });
+        const renewal = renewAccountRow(rows, row.id, reply);
+        if (renewal && current() && token === generation.current) {
+          setRows(renewal.rows);
+          snapshot = renewal.status;
+        }
+      }
       else if (action === "share") await native("shareAccountProject");
       else if (action === "tile") await native("tileAccountWindows");
       else await manageAccountEnvironments();
@@ -157,27 +167,42 @@ function LocalRows({ connection }) {
       if (current()) setError(e.message || tr("操作失败"));
     } finally {
       opening.current = false;
-      // Only open / manage consumes handles. Never retry a launch.
-      if (current() && action === "cancel") {
+      // A hot switch returns fresh handles and current status together.
+      // For cold launches, errors and older hosts re-list once, never re-launch.
+      if (current() && token === generation.current && (snapshot || action === "cancel")) {
         setBusy(false);
         void monitor.current.resume(snapshot);
       } else void refresh();
     }
   }
-  const phases = new Map(queue?.windows?.map(win => [win.id,win.phase]));
-  const available = rows.filter(row => phases.get(row.id) === "active").length;
+  const windows = new Map(queue?.windows?.map(win => [win.id, win]));
+  const available = rows.filter(row => windows.get(row.id)?.phase === "active").length;
   return (
     <div className="account-desktop-list" role="group" aria-label={tr("独立账号环境")} aria-busy={busy}>
       <QueueStatus queue={queue} busy={busy} cancel={() => act("cancel")} />
-      {rows.map(row => (
-        <button type="button" key={row.id} className="sidebar-link account-environment-row"
-          title={row.name} disabled={busy || phases.get(row.id) === "stopping" || Boolean(queue?.pending && row.name !== queue.active)}
-          onClick={() => act("open", row)}>
-          {row.name === queue?.pending || ["starting", "stopping"].includes(phases.get(row.id)) ? <Clock size={17} /> : <Monitor size={17} />}
-          <bdi className="account-desktop-label">{row.name}</bdi>
-          {(row.name === queue?.active || phases.get(row.id) === "active") && <span className="account-desktop-status" aria-hidden="true">●</span>}
-        </button>
-      ))}
+      {rows.map(row => {
+        const win = windows.get(row.id);
+        const active = win?.phase === "active";
+        return (
+          <div key={row.key ?? row.id} className="account-desktop-row">
+            <button type="button" className="sidebar-link account-environment-row"
+              title={row.name} disabled={busy || win?.phase === "stopping" || Boolean(queue?.pending && row.name !== queue.active)}
+              onClick={() => act("open", row)}>
+              {row.name === queue?.pending || win?.phase === "starting" || win?.phase === "stopping" ? <Clock size={17} /> : <Monitor size={17} />}
+              <bdi className="account-desktop-label">{row.name}</bdi>
+              {(row.name === queue?.active || active) && <span className="account-desktop-status" aria-hidden="true">●</span>}
+            </button>
+            {active && typeof win.keepRunning === "boolean" && (
+              <button type="button" className="icon-button" aria-pressed={win.keepRunning}
+                title={win.keepRunning ? tr("恢复自动停机") : tr("保持运行")}
+                aria-label={tr("保持运行") + " · " + row.name} disabled={busy}
+                onClick={() => act("keep", row)}>
+                <Pin size={15} fill={win.keepRunning ? "currentColor" : "none"} />
+              </button>
+            )}
+          </div>
+        );
+      })}
       {available >= 2 && <button type="button" className="sidebar-link" disabled={busy} onClick={() => act("tile")}>
         <Columns2 size={16} />{tr("并排显示")}
       </button>}

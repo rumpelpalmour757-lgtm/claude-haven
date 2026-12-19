@@ -57,7 +57,7 @@ internal sealed partial class MainWindow : Form
             throw new InvalidOperationException("请从本机主窗口打开独立账号环境。");
     }
 
-    private async Task<object> AccountLauncher(string action, string? connection, string handle = "")
+    private async Task<object> AccountLauncher(string action, string? connection, string handle = "", bool? enabled = null)
     {
         RequireLauncher();
         if (action is "accountQueueStatus" or "cancelAccountQueue")
@@ -66,7 +66,7 @@ internal sealed partial class MainWindow : Form
             // No serial handoff can be pending in the parallel launcher.
             return AccountStatus();
         }
-        if (action != "openAccountEnvironment") shortcuts.Clear();
+        if (action is not ("openAccountEnvironment" or "setAccountKeepRunning")) shortcuts.Clear();
         var revision = shortcuts.Revision;
         var epoch = pageEpoch;
         try
@@ -88,8 +88,7 @@ internal sealed partial class MainWindow : Form
                 var hot = shortcuts.Resolve(connection, handle);
                 if (openAccounts.Find(hot) is { Available: true })
                 {
-                    await SelectAccount(shortcuts.Take(connection, handle));
-                    return true;
+                    return await WakeAccount(connection, handle, epoch);
                 }
             }
 
@@ -99,6 +98,11 @@ internal sealed partial class MainWindow : Form
             if ((action is not ("accountEnvironments" or "shareAccountProject" or "tileAccountWindows") && shortcuts.Revision != revision) || core != web.CoreWebView2 || epoch != pageEpoch)
                 throw new InvalidOperationException();
             if (action == "listAccountEnvironments") return shortcuts.List(generation);
+            if (action == "setAccountKeepRunning")
+            {
+                if (Form.ActiveForm != this || enabled == null) throw new InvalidOperationException();
+                return KeepAccountRunning(generation, handle, enabled.Value);
+            }
             if (action == "openAccountEnvironment")
             {
                 if (Form.ActiveForm != this) throw new InvalidOperationException();
@@ -210,7 +214,11 @@ internal sealed partial class MainWindow : Form
         updater = new AppUpdater(PublishUpdate, () => { allowQuit = true; Close(); }, () => _ = Bootstrap(), report: message => _ = Backend.Report(message));
         Shown += async (_, _) => {
             if (Program.SmokeOutput != null) _ = SmokeDeadline();
-            if (ManagedAccount) _ = ServeAccount(Program.QueueAddress!);
+            if (ManagedAccount)
+            {
+                _ = ServeAccount(Program.QueueAddress!);
+                if (Program.BrowserAddress is { } address) _ = ConnectBrowser(address);
+            }
             await Initialize();
         };
         Resize += (_, _) => PublishVisibility(); VisibleChanged += (_, _) => PublishVisibility();
@@ -735,6 +743,15 @@ internal sealed partial class MainWindow : Form
                 case "accountQueueReply":
                     result = sender == web.CoreWebView2 && new Uri(e.Source).AbsolutePath == "/" ? AccountReply(request) : false;
                     break;
+                case "openMainBrowser":
+                case "mainBrowserReply":
+                    if (new Uri(e.Source).AbsolutePath != "/" || sender != web.CoreWebView2)
+                        throw new InvalidOperationException("请从本机工作台打开浏览器。");
+                    if (request.Text("action") == "openMainBrowser")
+                        result = await OpenMainBrowser(request);
+                    else result = FinishBrowserRequest(request);
+                    break;
+                case "setAccountKeepRunning":
                 case "shareAccountProject":
                 case "tileAccountWindows":
                 case "accountQueueStatus":
@@ -744,7 +761,8 @@ internal sealed partial class MainWindow : Form
                 case "openAccountEnvironment":
                     if (new Uri(e.Source).AbsolutePath != "/" || sender != web.CoreWebView2)
                         throw new InvalidOperationException("请从本机主窗口打开独立账号环境。");
-                    result = await AccountLauncher(request.Text("action"), request.Text("connection_id"), request.Text("id"));
+                    result = await AccountLauncher(request.Text("action"), request.Text("connection_id"), request.Text("id"),
+                        request.TryGetProperty("enabled", out var flag) && flag.ValueKind is JsonValueKind.True or JsonValueKind.False ? flag.GetBoolean() : (bool?)null);
                     break;
                 case "remoteInput":
                     var accepted = nativeInput.ProcessRequest(request, web, web.ZoomFactor, out var returnedFocus);
@@ -1034,7 +1052,7 @@ internal sealed partial class MainWindow : Form
           Object.defineProperty(window, 'cageAccountQueueManaged', { value: '__QUEUE_MANAGED__' === 'true' });
           const pending = new Map();
           const fileActions = new Set([
-            'accountEnvironments', 'shareAccountProject', 'tileAccountWindows', 'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',
+            'accountEnvironments', 'openMainBrowser', 'shareAccountProject', 'tileAccountWindows', 'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',
             'saveBrowserDownload', 'browserDownloadAction', 'desktopFileAction', 'exportDiagnostics',
             'importTheme', 'exportTheme', 'saveRecoveryKey', 'shareLocalProject', 'chooseFolder',
           ]);

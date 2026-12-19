@@ -74,7 +74,7 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 		// Match the official CLI helper's private browser and cleanup key.
 		login = terminal.loginGuestID
 	}
-	if a.BrowserProfile {
+	if a.BrowserProfile && !s.singleBrowser() {
 		if err := s.openAccountBrowserPage(r.Context(), a, input.URL); err != nil {
 			requestError(w, err)
 			return
@@ -89,7 +89,7 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	s.mu.Lock()
-	reuse := s.preferences.ReuseClaudeLogin
+	reuse := s.preferences.ReuseClaudeLogin && !s.singleBrowser()
 	s.mu.Unlock()
 	open := map[string]any{"login": login, "url": input.URL, "private": !reuse}
 	if a.Source != "" {

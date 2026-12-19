@@ -59,7 +59,7 @@ if ! dpkg-query -W -f='${Status}' chromium-l10n 2>/dev/null | grep -qx 'install 
   sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends --no-remove chromium-l10n </dev/null
 fi
 # Publish per-VM control credentials for the browser process and SSH owner only.
-sudo env CAGE_DISPLAY_SCALE="${CAGE_DISPLAY_SCALE:-2}" CAGE_WORKSPACE="$PWD" CAGE_USER_HOME="$HOME" python3 - <<'PYCONTROL'
+sudo env CAGE_BROWSER_OWNER="${CAGE_BROWSER_OWNER:-}" CAGE_DISPLAY_SCALE="${CAGE_DISPLAY_SCALE:-2}" CAGE_WORKSPACE="$PWD" CAGE_USER_HOME="$HOME" python3 - <<'PYCONTROL'
 import json, os, secrets, grp, tempfile
 from pathlib import Path
 def atomic_write(target, text, mode, gid=None):
@@ -95,6 +95,11 @@ if not isinstance(d.get('token'), str) or not d['token']:
     d['token'] = secrets.token_hex(32)
 scale = 1.5 if os.environ['CAGE_DISPLAY_SCALE'] == '1.5' else 2
 d['display_scale'] = scale
+owner = os.environ.get('CAGE_BROWSER_OWNER')
+if owner in ('main', 'launcher'):
+    d['browser_owner'] = owner
+else:
+    d.pop('browser_owner', None)
 # With a settings manager each viewer chooses the density of its own screen.
 d['dynamic_scale'] = os.path.exists('/usr/bin/xsettingsd')
 scale_file = Path('/etc/workbench/display-scale')
@@ -105,6 +110,16 @@ d['editorPassword']=next(line.split(':',1)[1].strip() for line in yaml.read_text
 atomic_write(p, json.dumps(d), 0o640, grp.getgrnam('cage-browser').gr_gid)
 atomic_write(p.with_name('desktop-downloads.json'), json.dumps({'workspace': d['workspace']}), 0o644)
 PYCONTROL
+# Desktop runs under a separate user and cannot read browser-control.json.
+case "${CAGE_BROWSER_OWNER:-}" in
+  main|launcher)
+    sudo install -m 0644 /dev/null /etc/workbench/single-browser
+    sudo rm -f /etc/workbench/login-browser-mode ;;
+  *) sudo rm -f /etc/workbench/single-browser ;;
+esac
+# The account VM starts Chromium with a temporary directory for the editor
+# and sign-in only. Leave any old browsing profile on disk untouched.
+if [ "${CAGE_BROWSER_OWNER:-}" != launcher ]; then
 sudo -u cage-browser env BROWSER_LANG="$BROWSER_LANG" GUEST_THEME="${GUEST_THEME:-}" python3 - <<'PYCODE'
 import json, os
 from pathlib import Path
@@ -161,6 +176,7 @@ except Exception:
         pass
     raise
 PYCODE
+fi
 if [ "${GUEST_THEME:-}" = light ] || [ "${GUEST_THEME:-}" = dark ]; then
   # Appearance never decides whether the session starts.
   sudo -u cage-browser env GUEST_THEME="$GUEST_THEME" python3 - <<'PYTHEME' || echo 'theme: browser preference not updated' >&2

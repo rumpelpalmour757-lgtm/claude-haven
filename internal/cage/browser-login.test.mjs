@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AccountLoginCookies } from "./browser-cookies.mjs";
-import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+import { LoginBrowser, browserPolicy, formatCDPDiagnostic, isClaudeSignIn, publicBrowserLink } from "./browser-login.mjs";
 
 test("login redirects and popups stay private, closing one login leaves the other open", async () => {
   const closed = [];
@@ -387,4 +387,62 @@ test("a late error from the initial page cannot undo a completed retry", async t
   reject(new Error("cancelled"));
   await browser.finish(account);
   assert.deepEqual(events, ["read", "saved", "disposed"]);
+});
+
+test("a delegated guest keeps only editor and isolated sign-in tabs", () => {
+  const main = browserPolicy("main"), child = browserPolicy("launcher"), legacy = browserPolicy();
+  const web = { url: "https://example.org/" };
+  for (const request of ["/profile-open", "/profile-list", "/profile-rotate", "/profile-delete"]) {
+    assert.equal(main.allows(request, {}), false);
+    assert.equal(child.allows(request, {}), false);
+    assert.equal(legacy.allows(request, {}), true);
+  }
+  assert.equal(main.allows("/new", web), true);
+  assert.equal(main.visible(web), true);
+  for (const request of ["/new", "/navigate", "/settings", "/history", "/cookies", "/internal-page"])
+    assert.equal(child.allows(request, web), false, request);
+  assert.equal(child.allows("/new", { ...web, incognito: true }), false);
+  assert.equal(child.allows("/new", { url: "https://claude.ai/oauth/authorize?state=test" }), true);
+  assert.equal(child.allows("/new", { url: "https://login.tailscale.com/a/test", incognito: true }), true);
+  assert.equal(child.allows("/new", { url: "https://login.tailscale.com/a/test" }), false);
+  assert.equal(child.allows("/new", { url: "https://login.tailscale.com.example.org/a/test", incognito: true }), false);
+  for (const path of ["/health", "/editor", "/editor-restart", "/login-open", "/login-finish", "/desktop-focus", "/desktop-update"])
+    assert.equal(child.allows(path, {}), true, path);
+  assert.equal(child.visible(web), false);
+  assert.equal(child.visible({ url: "about:blank" }), false);
+  assert.equal(child.visible({ url: "https://claude.ai", login: true }), true);
+  assert.equal(child.visible({ url: "http://127.0.0.1:18080/?folder=/project" }), true);
+});
+
+test("desktop link prompts accept only simple public HTTPS links", () => {
+  assert.equal(publicBrowserLink("https://example.org"), "https://example.org/");
+  assert.equal(publicBrowserLink("https://docs.example.org/project/path"), "https://docs.example.org/project/path");
+  for (const url of ["http://example.org/", "https://example.org/secret", "https://example.org/login",
+    "https://example.org/auth", "https://example.org/u?name", "https://user@example.org", "https://example.org/#token",
+    "https://example.org:8443", "https://127.0.0.1", "https://[::1]/", "https://test.local",
+    "https://local", "https://login.tailscale.com/a/test", "https://claude.com/magic-link", "https://example.org/%61",
+    "https://docs.lan", "https://docs.localhost", "https://example.org/" + "x".repeat(2050)])
+    assert.equal(publicBrowserLink(url), "", url);
+});
+
+test("Tailscale authorization uses a separate disposable login context", async () => {
+  let closed = false;
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "temporary" };
+    if (method === "Target.createTarget") {
+      assert.equal(params.browserContextId, "temporary");
+      return { targetId: "tab" };
+    }
+    if (method === "Target.disposeBrowserContext") closed = true;
+  });
+  const id = "a".repeat(24);
+  const address = "https://login.tailscale.com/c/test";
+  const tab = await browser.open(id, address, async raw => {
+    assert.equal(browser.tab(raw).url, "https://login.tailscale.com");
+    return "session";
+  }, { tailnet: true, private: true });
+  assert.equal(tab.incognito, true);
+  await browser.finish(id);
+  assert.equal(closed, true);
+  await assert.rejects(browser.open(id, address, async () => "session", { tailnet: true, private: false }));
 });

@@ -15,6 +15,7 @@ function fixture() {
       connection_id: "a".repeat(64), connection: { state: "connected" } },
     account: { exists: true, unlocked: true, device_binding: "window" },
     status: { vm_running: true, ready: true, network_open: true, local_vm_storage: true, single_desktop: true,
+      workspace: "", projects: [], desktop_catalog_revision: 1,
       standard_desktops: false, job: { running: false, id: "first" } },
     activity: { liveTerminals: 0, blocked: false, browser: { uploads: [], downloads: [] },
       desktopFiles: { uploads: [], downloads: [] }, mic: { demand: false, state: "idle" } },
@@ -84,6 +85,9 @@ test("only a managed top-level local Windows account window accepts commands", a
 
 const explicitProject = { confirmed: true, queued: false };
 const projectRequests = state => state.calls.filter(([path]) => path === "/projects/open");
+const expectedSelection = ({ status }) => ({
+  workspace: status.workspace, job_id: status.job.id, desktop_catalog_revision: status.desktop_catalog_revision,
+});
 
 test("a running desktop can share only the native selection without closing terminals or reusing a stop decision", async () => {
   const { state, send, child } = fixture();
@@ -95,7 +99,9 @@ test("a running desktop can share only the native selection without closing term
   await child.command(command);
   assert.deepEqual(state.grants, [id]);
   assert.deepEqual(state.replies.at(-1), { requestId: id, state: "shared", reason: "" });
-  assert.deepEqual(projectRequests(state), [["/projects/open", { workspace: state.selected, add: true, activate: true }]]);
+  assert.deepEqual(projectRequests(state), [["/projects/open", {
+    workspace: state.selected, add: true, activate: true, expected: expectedSelection(state),
+  }]]);
   assert.deepEqual(state.refreshed, [state.selected]);
   assert.equal(state.starts, 0);
   assert.deepEqual(state.opened, []);
@@ -160,6 +166,67 @@ test("after consuming the native picker command, recheck the exact connection, a
     assert.equal(state.grants.length, 1);
     assert.deepEqual(projectRequests(state), []);
   }
+});
+
+test("a changed project, prior grant, task or desktop invalidates the selection before mounting", async () => {
+  for (const mutate of [
+    s => { s.status.workspace = "D:\\other"; },
+    s => { s.status.projects.length = 0; },
+    s => { s.status.job.id = "reboot"; },
+    s => { s.status.desktop_catalog_revision++; },
+    s => { s.catalog.instances[0].generation++; },
+  ]) {
+    const { state, send } = fixture();
+    state.status.projects = [state.selected];
+    state.catalog.instances[0].generation = 81;
+    state.grant = () => {
+      mutate(state);
+      return { workspace: state.selected };
+    };
+    assert.equal(await send("project", explicitProject), "unknown");
+    assert.deepEqual(projectRequests(state), []);
+  }
+});
+
+test("reopening a grant reconnects without regranting or restarting an already selected project", async () => {
+  for (const selected of [true, false]) {
+    const { state, send } = fixture();
+    state.status.projects = [state.selected];
+    if (selected) state.status.workspace = state.selected;
+    assert.equal(await send("project", explicitProject), "shared");
+    assert.deepEqual(projectRequests(state), [["/projects/open", {
+      workspace: state.selected, add: false, activate: !selected, expected: expectedSelection(state),
+    }]]);
+    assert.deepEqual(state.refreshed, [state.selected]);
+  }
+});
+
+test("a returned path mismatch or user interaction during the mount never replaces the visible project", async () => {
+  for (const mutate of [
+    () => "D:\\other",
+    (state, child) => { child.activity(); return state.selected; },
+    state => { state.dialog = true; return state.selected; },
+    state => { state.fault = true; return state.selected; },
+  ]) {
+    const { state, send, child } = fixture();
+    state.override = path => path === "/projects/open" ? { workspace: mutate(state, child) } : null;
+    assert.equal(await send("project", explicitProject), "unknown");
+    assert.equal(projectRequests(state).length, 1);
+    assert.deepEqual(state.refreshed, []);
+  }
+});
+
+test("user input while status refreshes wins over a pending project selection", async () => {
+  const { state, send, child } = fixture();
+  let checked = false;
+  state.refreshProject = async (workspace, current) => {
+    child.activity();
+    if (current()) state.refreshed.push(workspace);
+    checked = true;
+  };
+  assert.equal(await send("project", explicitProject), "unknown");
+  assert.equal(checked, true);
+  assert.deepEqual(state.refreshed, []);
 });
 
 test("project requests do not overlap, repeat a failed grant or leak handler details", async () => {

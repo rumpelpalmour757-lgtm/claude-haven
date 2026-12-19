@@ -2,6 +2,7 @@
 """Open external links in the current Linux Desktop's own display and network."""
 from contextlib import closing
 import json
+import http.client
 import os
 import re
 import shutil
@@ -328,6 +329,24 @@ def serve_account_browser(browser_only):
     return 0
 
 
+def request_browser_link(address):
+    # Only ask the trusted local UI to confirm a public link. The opener
+    # validates the URL and never stores it or opens it on its own.
+    class Opener(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(self.timeout)
+            self.sock.connect("/run/workbench-browser/open.sock")
+
+    try:
+        with closing(Opener("localhost", timeout=5)) as client:
+            client.request("POST", "/browser-link", json.dumps({"url": address}),
+                           {"Content-Type": "application/json"})
+            return 0 if client.getresponse().status == 200 else 1
+    except (OSError, http.client.HTTPException):
+        return 1
+
+
 def main(address):
     if len(address) > 8192 or any(ord(c) < 32 for c in address):
         return 2
@@ -336,6 +355,9 @@ def main(address):
         return 2
     if claude_desktop_update(url) and request_desktop_update():
         return 0
+    single = Path("/etc/workbench/single-browser").exists()
+    if single and not sign_in(url):
+        return request_browser_link(address)
     browser = shutil.which("chromium") or shutil.which("google-chrome-stable")
     if not browser:
         return 1
@@ -343,9 +365,9 @@ def main(address):
     lang = resolve_language(os.environ, temporary)
     env = clean_environment(os.environ)
     regular = Path.home() / ".config/chromium"
-    if Path(temporary, "account-browser").is_file():
+    if not single and Path(temporary, "account-browser").is_file():
         return send_account_address(Path(temporary, "account-browser.sock"), address)
-    if not sign_in(url) or Path("/etc/workbench/login-browser-mode").exists():
+    if not single and (not sign_in(url) or Path("/etc/workbench/login-browser-mode").exists()):
         try:
             save_language_prefs(regular, lang)
         except OSError:

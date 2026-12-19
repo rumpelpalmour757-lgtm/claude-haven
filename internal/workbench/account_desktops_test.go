@@ -16,49 +16,33 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/managedproxy"
 )
 
-func TestAccountDesktopChatReadyRequiresCurrentIdentity(t *testing.T) {
+// A live login may reconcile the owner, but must never give a different
+// window permission to import a chat or write a draft into this desktop.
+func TestAccountDesktopCatalogDoesNotExposeChatTransfer(t *testing.T) {
 	for _, id := range []string{"default", strings.Repeat("b", 24)} {
 		t.Run(id, func(t *testing.T) {
 			login := claudeGuestSnapshot{LoggedIn: true, Email: "owner@example.org", Organization: "4491e880-4322-4cf7-8c34-c3ea9fc835e9"}
-			list := claudeAccountList{Standard: id != "default", Accounts: []claudeAccount{{
+			owner := claudeAccount{
 				ID: strings.Repeat("a", 24), Email: login.Email, Organization: login.Organization,
 				DesktopInstanceID: id, DesktopStatus: "ready", Status: "signed_out", CodeUnlinked: true,
-			}}}
-			check := func(observation desktopObservation, want bool) {
-				t.Helper()
-				for _, entry := range list.desktopInstances(map[string]desktopObservation{id: observation}) {
-					if entry.ID != id {
-						if entry.ChatReady {
-							t.Fatal("another desktop inherited the observation")
-						}
-						continue
-					}
-					encoded, err := json.Marshal(entry)
-					if err != nil || !entry.AccountBound || entry.ChatReady != want ||
-						strings.Contains(string(encoded), `"chat_ready":true`) != want ||
-						strings.Contains(string(encoded), login.Email) {
-						t.Fatalf("expected chat_ready=%v on bound desktop, got %s (%v)", want, encoded, err)
-					}
-					return
-				}
-				t.Fatal("missing desktop")
 			}
+			list := claudeAccountList{Standard: id != "default", Accounts: []claudeAccount{owner}}
 			live := desktopObservation{Running: true, Generation: 302, Identity: &login}
-			check(live, true)
-			check(desktopObservation{Running: true, Generation: 303}, false)
-			check(desktopObservation{Generation: 302, Identity: &login}, false)
-			check(desktopObservation{Running: true, Identity: &login}, false)
-			check(desktopObservation{Running: true, Generation: 302, Identity: &login, BrowserOnly: true}, false)
-			for _, changed := range []claudeGuestSnapshot{
-				{Email: login.Email, Organization: login.Organization},
-				{LoggedIn: true, Email: login.Email},
-				{LoggedIn: true, Email: "other@example.org", Organization: login.Organization},
-				{LoggedIn: true, Email: login.Email, Organization: "68001639-9310-42a3-b5ce-29dfa6008f71"},
-			} {
-				check(desktopObservation{Running: true, Generation: 302, Identity: &changed}, false)
+			for _, entry := range list.desktopInstances(map[string]desktopObservation{id: live}) {
+				if entry.ID != id {
+					continue
+				}
+				if !entry.AccountBound || entry.AccountID != owner.ID || !entry.Running || entry.Generation != live.Generation {
+					t.Fatal("lost the original account's desktop binding")
+				}
+				data, err := json.Marshal(entry)
+				if err != nil || strings.Contains(string(data), `"chat_ready"`) ||
+					strings.Contains(string(data), login.Email) || strings.Contains(string(data), login.Organization) {
+					t.Fatal("desktop catalog exposed a chat target or private login details", err)
+				}
+				return
 			}
-			list.Accounts[0].DesktopStatus = "signed_out"
-			check(live, false)
+			t.Fatal("missing desktop")
 		})
 	}
 }

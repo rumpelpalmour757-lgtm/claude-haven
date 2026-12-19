@@ -3868,13 +3868,10 @@
   "共享本机项目": "Compartir proyecto local",
   "并排显示": "Mostrar en paralelo",
   "已打开的独立桌面": "Escritorios independientes abiertos",
-  "目标桌面未就绪或已切换，请重新打开。": "El escritorio de destino aún no está listo o ha cambiado. Vuelva a abrirlo.",
-  "请使用不超过 32 MB 的 Claude conversations.json，或直接粘贴对话。": "Elija un archivo conversations.json de Claude de hasta 32 MB o pegue la conversación directamente.",
-  "粘贴或编辑对话，删掉不想分享的内容": "Pegue o edite la conversación y elimine lo que no quiera compartir",
-  "接续聊天": "Continuar el chat",
-  "粘贴草稿": "Pegar borrador",
-  "先点目标 Desktop 的新聊天输入框，再选择解压后的 conversations.json 或粘贴对话。只粘贴草稿，不迁移云端历史。": "Primero, haga clic en el campo de un nuevo chat en el Desktop de destino. Luego elija el archivo conversations.json descomprimido o pegue la conversación. Solo se pegará el borrador. El historial en la nube no se transferirá.",
-  "选择对话": "Elegir conversación",
-  "只保留了对话末尾，请检查上下文是否完整。": "Solo se ha conservado el final de la conversación. Compruebe si falta contexto.",
-  "我已核对内容和目标输入框": "He revisado el contenido y el campo donde se pegará"
+  "保持运行": "Mantener en ejecución",
+  "恢复自动停机": "Reactivar el apagado automático",
+  "网页登录独立于桌面账号": "La sesión web es independiente de la cuenta de escritorio",
+  "请在主窗口解锁并打开浏览器": "Desbloquea el espacio de trabajo en la ventana principal y abre el navegador",
+  "浏览器环境": "Entorno del navegador",
+  "请在主环境的浏览器中打开网页。账号环境只保留登录授权和项目编辑器。": "Abre las páginas web en el navegador del entorno principal. En el entorno de la cuenta solo están disponibles la autorización de inicio de sesión y el editor de proyectos."
 }

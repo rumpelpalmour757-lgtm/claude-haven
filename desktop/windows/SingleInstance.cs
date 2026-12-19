@@ -23,7 +23,7 @@ internal static class SingleInstance
     [DllImport("kernel32.dll")] private static extern int GetCurrentThreadId();
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool GetUserObjectInformationW(IntPtr handle, int index, [Out] char[] name, int bytes, out int needed);
-    [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int process);
+    [DllImport("user32.dll")] internal static extern bool AllowSetForegroundWindow(int process);
 
     private static string ObjectName(IntPtr handle)
     {

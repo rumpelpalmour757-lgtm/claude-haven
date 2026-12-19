@@ -12,7 +12,10 @@ export function accountQueueView(value) {
       if (!item || !["starting", "active", "stopping"].includes(item.phase) ||
           typeof item.id !== "string" || !item.id || seen.has(item.id)) continue;
       seen.add(item.id);
-      windows.push({id: item.id, phase: item.phase});
+      const row = {id: item.id, phase: item.phase};
+      // Older parallel launchers don't support per-window pins.
+      if (typeof item.keepRunning === "boolean") row.keepRunning = item.keepRunning;
+      windows.push(row);
     }
     return {phase: value.phase, message: text("message"), windows};
   }
@@ -23,6 +26,20 @@ export function accountQueueView(value) {
     pending,
     message: text("message"),
     canCancel: Boolean(pending) && value.canCancel === true,
+  };
+}
+
+// Only a reply from the current live-window action can rotate a handle.
+// Keep the previous React key so renewing a shortcut does not steal focus.
+export function renewAccountRow(rows, id, reply) {
+  const next = reply?.next;
+  if (typeof next !== "string" || !next || !rows.some(row => row.id === id) ||
+      rows.some(row => row.id === next)) return null;
+  const status = accountQueueView(reply.status);
+  if (!status?.windows?.some(row => row.id === next) || status.windows.some(row => row.id === id)) return null;
+  return {
+    rows: rows.map(row => row.id === id ? { ...row, key: row.key ?? id, id: next } : row),
+    status,
   };
 }
 

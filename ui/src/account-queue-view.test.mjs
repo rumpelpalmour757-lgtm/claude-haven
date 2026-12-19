@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { accountQueueMonitor, accountQueueView } from "./account-queue-view.mjs";
+import { accountQueueMonitor, accountQueueView, renewAccountRow } from "./account-queue-view.mjs";
 
 const active = { phase: "active", active: "Work", pending: "", message: "", canCancel: false };
 const waiting = { ...active, phase: "waiting", pending: "Personal", canCancel: true };
@@ -86,4 +86,33 @@ test("parallel view uses opaque current handles and cannot inherit a legacy pend
     null, {id: "C",phase:"review"}, {id: 3,phase:"active"},
   ]});
   assert.deepEqual(view, {phase:"waiting", message:"", windows:[row, {id:"B", phase:"stopping"}]});
+});
+
+test("a pin needs explicit support and never comes from a truthy string", () => {
+  const view = accountQueueView({phase:"idle", windows:[false, true, "false"].map((keepRunning, i) =>
+    ({id:String(i), phase:"active", keepRunning, path:"private"}))});
+  assert.deepEqual(view.windows, [
+    {id:"0", phase:"active", keepRunning:false}, {id:"1", phase:"active", keepRunning:true}, {id:"2", phase:"active"},
+  ]);
+});
+
+test("128 hot switches keep the sibling handle, pin state and the original React keys", () => {
+  let rows = [{id:"A", name:"Work"}, {id:"B", name:"Personal"}];
+  for (let i = 0; i < 128; i++) {
+    const n = i % 2, old = rows[n].id, next = "fresh-" + i;
+    const status = { phase:"idle", windows:rows.map((row,j) => ({
+      id: n === j ? next : row.id, phase:"active", keepRunning:j === 0,
+    })) };
+    const reply = {next,status};
+    for (const invalid of [true, null, {}, {next:old,status}, {next:rows[1-n].id,status},
+                           {next,status:{phase:"idle",windows:[]}}])
+      assert.equal(renewAccountRow(rows, old, invalid),null);
+    const result = renewAccountRow(rows, old, reply);
+    assert.equal(result.rows[n].id,next);
+    assert.equal(result.rows[n].key,n === 0 ? "A" : "B");
+    assert.equal(result.rows[1-n],rows[1-n]);
+    assert.equal(result.status.windows[n].keepRunning,n === 0);
+    rows = result.rows;
+    assert.equal(renewAccountRow(rows,old,reply),null);
+  }
 });

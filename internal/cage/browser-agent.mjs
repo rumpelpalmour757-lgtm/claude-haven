@@ -2,13 +2,13 @@
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 const runFile = promisify(execFile);
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, chmodSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync, rmSync, chmodSync, constants } from "node:fs";
 import { open } from "node:fs/promises";
 import http from "node:http";
 import { auditBrowser, classifyAuditFailure, waitUntilTabOpenSettles } from "./browser-audit.mjs";
 import { saveHomepage } from "./browser-homepage.mjs";
 import { BrowserVault } from "./browser-vault.mjs";
-import { LoginBrowser, formatCDPDiagnostic, isClaudeSignIn } from "./browser-login.mjs";
+import { LoginBrowser, browserPolicy, formatCDPDiagnostic, isClaudeSignIn, isTailnetSignIn, publicBrowserLink } from "./browser-login.mjs";
 import { ProfileBrowser } from "./browser-profiles.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
 import { browserCookies, AccountLoginCookies } from "./browser-cookies.mjs";
@@ -26,6 +26,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 const config = JSON.parse(
   readFileSync("/etc/workbench/browser-control.json", "utf8"),
 );
+const policy = browserPolicy(config.browser_owner);
 const displayScale = config.display_scale === 1.5 ? 1.5 : 2;
 const themeFile = "/home/cage-browser/theme.json";
 let browserTheme = "";
@@ -47,6 +48,7 @@ try {
   restoreURL = JSON.parse(readFileSync(selectionFile, "utf8")).url || "";
 } catch {}
 function rememberSelection() {
+  if (policy.delegated) return;
   const tab = targets.get(activeId);
   if (tab && !tab.login && !tab.incognito && !tab.routeScoped && !tab.profileId)
     try {
@@ -76,9 +78,14 @@ function isBrowserTab(target) {
     !auditExclusions.has(target.targetId) && !auditExclusions.has(target.url);
 }
 
+// The browser service also supplies editor, remote input, and login IPC.
+const dataDir = policy.delegated ? mkdtempSync("/tmp/workbench-editor-") : "/home/cage-browser/profile";
+if (policy.delegated) process.on("exit", () => {
+  try { rmSync(dataDir, { recursive: true, force: true }); } catch {}
+});
 const flags = [
   `--load-extension=${splitDirectory}`,
-  "--user-data-dir=/home/cage-browser/profile",
+  `--user-data-dir=${dataDir}`,
   "--remote-debugging-pipe",
   // The pipe carries user interaction. Set this before any document is created
   // so normal pages, login popups and private contexts share the native getter.
@@ -87,7 +94,7 @@ const flags = [
   // fullscreen keeps the guest browser chrome hidden while allowing inspection.
   "--start-fullscreen",
   "--no-first-run",
-  "--restore-last-session",
+  ...(policy.delegated ? [] : ["--restore-last-session"]),
   "--no-default-browser-check",
   "--disable-quic",
   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -98,7 +105,7 @@ const flags = [
   // written before this service starts.
   `--lang=${process.env.BROWSER_LANG || "en-US"}`,
 ];
-const freshProfile = !existsSync("/home/cage-browser/profile/Default/Sessions");
+const freshProfile = !existsSync(dataDir + "/Default/Sessions");
 if (freshProfile) flags.push("about:blank");
 const chrome = spawn(browserBinary, flags, {
   stdio: ["ignore", "ignore", "inherit", "pipe", "pipe"],
@@ -235,19 +242,27 @@ function updateTargetInfo(t) {
   if (!isBrowserTab(t)) return;
   const fresh = !targets.has(t.targetId);
   const previous = targets.get(t.targetId);
-  targets.set(t.targetId, profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(t, previous), previous)), previous));
+  const tab = profileBrowser.tab(privateBrowser.tab(loginBrowser.tab(rememberOpener(t, previous), previous)), previous);
+  // A link clicked inside the editor can bypass the workbench's new-tab
+  // action. Do not activate an ordinary web popup in the account VM.
+  if (policy.delegated && !policy.visible(tab) && /^https?:\/\//i.test(tab.url)) {
+    void cdp("Target.closeTarget", { targetId: t.targetId }).catch(() => {});
+    return;
+  }
+  targets.set(t.targetId, tab);
   if (isNativeNewTab(t.url)) void restoreHomepage(t.targetId).catch(error => console.error("Could not open homepage:", error.message));
   if (fresh && !openingTargets) void session(t.targetId).catch(() => {});
   if (t.targetId === activeId) rememberSelection();
   broadcastState();
   if (!activeId) activeId = t.targetId;
-  if (ready && fresh && t.openerId)
+  if (ready && fresh && t.openerId && policy.visible(tab))
     void activate(t.targetId, true).catch(() => {});
   else if (ready && fresh && !openingTargets)
     void visibility.sync().catch(() => {});
 }
 
 function restoreHomepage(id) {
+  if (policy.delegated) return Promise.resolve();
   if (homepageRedirects.has(id)) return homepageRedirects.get(id);
   const pending = mutate(async () => {
     if (!isNativeNewTab(targets.get(id)?.url)) return;
@@ -727,14 +742,14 @@ function displayTitle(tab) {
 }
 function publicState() {
   return {
-    active: activeId,
+    active: policy.visible(targets.get(activeId)) ? activeId : "",
     split: splitView,
     back: navigation.id === activeId && targets.has(activeId) && navigation.back,
     forward: navigation.id === activeId && targets.has(activeId) && navigation.forward,
     downloads: downloads.snapshot(),
     uploads: uploads.snapshot(),
-    profiles: profileBrowser.list(targets, activeId),
-    tabs: [...targets.values()].map((t) => ({
+    profiles: policy.single ? [] : profileBrowser.list(targets, activeId),
+    tabs: [...targets.values()].filter(policy.visible).map((t) => ({
       id: t.targetId,
       incognito: Boolean(t.incognito),
       login: Boolean(t.login),
@@ -910,6 +925,11 @@ const server = http.createServer(async (req, res) => {
       if (text.length > (req.url === "/paste-image" ? 28 * 1024 * 1024 : req.url === "/paste-text" ? 12 * 1024 * 1024 + 4096 : req.url === "/cookies" ? 1 << 20 : 65536)) throw new Error("Request too large");
     }
     const input = JSON.parse(text || "{}");
+    if (!policy.allows(req.url, input)) {
+      res.writeHead(403);
+      res.end('{"error":"请使用主环境的浏览器"}');
+      return;
+    }
     // Ahead of the queue below: a scroll does not wait for a tab operation.
     if (req.url === "/wheel") { res.end(JSON.stringify(await browserWheel.deliver(input))); return; }
     if (["/phone-desktop/open", "/phone-desktop/frame", "/phone-desktop/action", "/phone-desktop/close"].includes(req.url)) {
@@ -1002,17 +1022,18 @@ const server = http.createServer(async (req, res) => {
         try { return await vault.request(input); }
         catch (error) { return { vaultError: error.message }; }
       }
+      const tailnet = policy.single && req.url === "/new" && input.incognito === true && isTailnetSignIn(input.url);
       const accountHome = input.account && (input.url === "https://claude.ai" || input.url === "https://claude.ai/");
-      if (req.url === "/login-open" || (req.url === "/new" && (input.route || accountHome || isClaudeSignIn(input.url)))) {
-        const external = req.url === "/new" && !isClaudeSignIn(input.url);
-        const privateLogin = !external && !existsSync("/etc/workbench/login-browser-mode");
+      if (tailnet || req.url === "/login-open" || (req.url === "/new" && (input.route || accountHome || isClaudeSignIn(input.url)))) {
+        const external = !tailnet && req.url === "/new" && !isClaudeSignIn(input.url);
+        const privateLogin = policy.single || (!external && !existsSync("/etc/workbench/login-browser-mode"));
         openingTargets++;
         try {
           return await loginBrowser.open(input.login || randomUUID(), input.url, async tab => {
             targets.set(tab.targetId, loginBrowser.tab(tab));
             await activate(tab.targetId, true);
             return session(tab.targetId);
-          }, { private: privateLogin, route: input.route, account: input.account, external });
+          }, { private: privateLogin, route: input.route, account: input.account, external, tailnet });
         } finally {
           openingTargets--;
         }
@@ -1058,6 +1079,7 @@ const server = http.createServer(async (req, res) => {
         return { ok: true };
       }
       if (req.url === "/homepage") {
+        if (policy.delegated) return { ok: true };
         const url = checkedURL(input.url);
         if (url === "about:blank") throw new Error("Homepage must be an HTTP(S) URL");
         saveHomepage(homepageFile, url);
@@ -1242,12 +1264,12 @@ const server = http.createServer(async (req, res) => {
 server.keepAliveTimeout = 45000;
 server.listen(18500, "127.0.0.1");
 // Narrow opener socket for desktop sessions running under NoNewPrivileges=yes.
-// Exposes only the five URL/focus/update routes, never browser admin APIs.
+// Exposes only URL/focus/update routes, never browser admin APIs.
 const openSocketDir = "/run/workbench-browser";
 const openSocketPath = `${openSocketDir}/open.sock`;
 const openServer = http.createServer(async (req, res) => {
   res.setHeader("Content-Type", "application/json");
-  if (req.headers.origin !== undefined || req.method !== "POST" || !["/new", "/login-open", "/login-finish", "/desktop-focus", "/desktop-update"].includes(req.url)) {
+  if (req.headers.origin !== undefined || req.method !== "POST" || !["/new", "/login-open", "/login-finish", "/desktop-focus", "/desktop-update", "/browser-link"].includes(req.url)) {
     res.writeHead(403);
     res.end('{"error":"forbidden"}');
     return;
@@ -1273,6 +1295,17 @@ const openServer = http.createServer(async (req, res) => {
           (typeof input[k] !== "string" || !/^[a-f0-9]{24}$/.test(input[k])))) {
       throw new Error("invalid opener request");
     }
+    if (req.url === "/browser-link" || (req.url === "/new" && policy.delegated && !isClaudeSignIn(input.url))) {
+      if (!policy.single || input.login || (req.url === "/browser-link" && Object.keys(input).length !== 1))
+        throw new Error("invalid browser link request");
+      const url = publicBrowserLink(input.url);
+      if (!url || !events.size) throw new Error("browser link unavailable");
+      const payload = "event: browser-link\ndata: " + JSON.stringify({ url }) + "\n\n";
+      for (const stream of events) stream.write(payload);
+      res.end('{"ok":true}');
+      return;
+    }
+    if (!policy.allows(req.url, input)) throw new Error("请使用主环境的浏览器");
     if (req.url === "/login-open" || req.url === "/login-finish") {
       if (typeof input.login !== "string" || !/^[a-f0-9-]{16,64}$/.test(input.login)) throw new Error("invalid login");
     } else if (input.login) {
@@ -1308,7 +1341,7 @@ const openServer = http.createServer(async (req, res) => {
       const accountHome = input.account && (input.url === "https://claude.ai" || input.url === "https://claude.ai/");
       if (req.url === "/login-open" || (req.url === "/new" && (input.route || accountHome || isClaudeSignIn(input.url)))) {
         const external = req.url === "/new" && !isClaudeSignIn(input.url);
-        const privateLogin = !external && !existsSync("/etc/workbench/login-browser-mode");
+        const privateLogin = policy.single || (!external && !existsSync("/etc/workbench/login-browser-mode"));
         openingTargets++;
         try {
           return await loginBrowser.open(input.login || randomUUID(), input.url, async tab => {
@@ -1356,16 +1389,16 @@ if (existsSync(openSocketDir)) {
     downloadPath,
     eventsEnabled: true,
   });
-  if (!targets.size) await newTab();
+  if (!targets.size) await newTab(policy.delegated ? "about:blank" : homeURL);
   else
     await activate(
       [...targets.values()].find((t) => t.url === restoreURL)?.targetId ||
         [...targets.keys()][0],
     );
   await setSplit({}).catch(() => {});
-  await browserExtensions.restore();
+  if (!policy.delegated) await browserExtensions.restore();
   for (const tab of targets.values()) if (isNativeNewTab(tab.url)) await restoreHomepage(tab.targetId);
-  if (freshProfile && activeId && targets.get(activeId)?.url === "about:blank")
+  if (!policy.delegated && freshProfile && activeId && targets.get(activeId)?.url === "about:blank")
     await cdp("Page.navigate", { url: homeURL }, await session(activeId));
   ready = true;
 })().catch(error => {

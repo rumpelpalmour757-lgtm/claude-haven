@@ -47,13 +47,14 @@ func (s *Server) browserStateForHost(body []byte) ([]byte, error) {
 			}
 		}
 	}
-	if !paths.Windows() {
+	if !paths.Windows() && !s.singleBrowser() {
 		return body, nil
 	}
 	var tabs []map[string]json.RawMessage
 	if err := json.Unmarshal(state["tabs"], &tabs); err != nil {
 		return nil, errors.New("浏览器标签状态无效")
 	}
+	tabs, filtered := s.visibleBrowserTabs(state, tabs)
 	authorized, err := s.projectPaths()
 	if err != nil {
 		return nil, errors.New("无法读取项目列表")
@@ -62,7 +63,7 @@ func (s *Server) browserStateForHost(body []byte) ([]byte, error) {
 	for _, hostPath := range authorized {
 		byGuest[guestPath(hostPath)] = hostPath
 	}
-	changed := downloadsChanged
+	changed := downloadsChanged || filtered
 	for _, tab := range tabs {
 		var kind, workspace string
 		if json.Unmarshal(tab["kind"], &kind) != nil || kind != "editor" || json.Unmarshal(tab["workspace"], &workspace) != nil {
@@ -90,6 +91,10 @@ func (s *Server) browserStateForHost(body []byte) ([]byte, error) {
 // comments. Resolve grants for each snapshot so an already-open stream also
 // recognizes projects added after it connected.
 func (s *Server) writeBrowserEvents(ctx context.Context, w http.ResponseWriter, body io.Reader) error {
+	return s.writeBrowserEventsForView(ctx, w, body, false)
+}
+
+func (s *Server) writeBrowserEventsForView(ctx context.Context, w http.ResponseWriter, body io.Reader, allowLinks bool) error {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 16<<10), (1<<20)+16)
 	controller := http.NewResponseController(w)
@@ -101,6 +106,14 @@ func (s *Server) writeBrowserEvents(ctx context.Context, w http.ResponseWriter, 
 		line := scanner.Bytes()
 		if bytes.HasPrefix(line, []byte("event: ")) {
 			eventName = string(line[len("event: "):])
+		}
+		// A one-shot request to confirm an external link belongs only to
+		// the trusted local window. Never replay it in a state snapshot.
+		if eventName == "browser-link" && !allowLinks {
+			if len(line) == 0 {
+				eventName = ""
+			}
+			continue
 		}
 		// Named notifications retain their own payload and sequence. Only
 		// ordinary message events contain a browser state snapshot.
