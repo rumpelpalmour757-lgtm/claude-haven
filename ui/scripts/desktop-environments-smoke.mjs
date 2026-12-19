@@ -70,6 +70,11 @@ const { browser, page, state, errors } = await createWorkbench({
   clientContext: view,
   clientRequest: async (route, path, body) => {
     const reply = (value) => route.fulfill({ json: value });
+    if (path === "/client/approvals/events") {
+      assert.equal(route.request().method(), "GET");
+      assert.equal(body, undefined);
+      return route.fulfill({status: 200, contentType:"text/event-stream", body:": idle\n\n"});
+    }
     if (path === "/client/language") return reply({ language: "system", active: "zh-CN", system: "zh-CN" });
     if (path === "/client/notifications") return reply({});
     if (path === "/client/hosts") return reply({ hosts: [host, second] });

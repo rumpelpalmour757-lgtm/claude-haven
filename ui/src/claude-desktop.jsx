@@ -214,7 +214,7 @@ export function ClaudeDesktop({
                 <button
                   className="quiet-button"
                   disabled={submitting || !status.vm_running || pollBlocked}
-                  onClick={refresh}
+                  onClick={() => void refresh()}
                 >
                   {tr("重新读取状态")}
                 </button>

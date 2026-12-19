@@ -108,12 +108,16 @@ try {
   const staleList = Promise.withResolvers();
   const releaseList = Promise.withResolvers();
   const terminalRoute = "**/api/terminals";
+  let held = false;
+  const released = Promise.withResolvers();
   const holdList = async route => {
-    if (route.request().method() !== "GET") return route.fallback();
+    if (route.request().method() !== "GET" || held) return route.fallback();
+    held = true;
     const snapshot = structuredClone(state.terminals);
     staleList.resolve();
     await releaseList.promise;
     await route.fulfill({ json: snapshot });
+    released.resolve();
   };
   await page.route(terminalRoute, holdList);
   await staleList.promise;
@@ -121,13 +125,15 @@ try {
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
   const third = terminalPane(state.terminals.at(-1).id);
   await third.waitFor();
-  await page.unroute(terminalRoute, holdList);
+  // Keep route until response is delivered
   const thirdID = state.terminals.at(-1).id;
   const freshList = page.waitForResponse(async response => {
     if (new URL(response.url()).pathname !== "/api/terminals" || response.request().method() !== "GET") return false;
     return (await response.json()).some(row => row.id === thirdID);
   });
   releaseList.resolve();
+  await released.promise;
+  await page.unroute(terminalRoute, holdList);
   await freshList;
   await third.waitFor();
   const below = await third.boundingBox();

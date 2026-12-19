@@ -30,7 +30,10 @@ try {
   }, desktopFocus);
   await notify(true);
   await page.getByRole("region", { name: "Claude Desktop", exact: true }).waitFor();
-  await page.getByRole("button", { name: "关闭应用", exact: true }).waitFor();
+  const row = page.locator(".account-desktop-row");
+  await row.locator(".account-desktop-status").waitFor();
+  await row.hover();
+  await row.getByRole("button", { name: "关闭应用", exact: true }).waitFor();
   assert.equal(state.requests.some((r) => r.path === "/claude-desktop/start"), false);
   await page.getByRole("button", { name: "打开浏览器", exact: true }).click();
   await notify(false);
