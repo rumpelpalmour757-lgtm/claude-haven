@@ -1,7 +1,7 @@
 name: File picker regression tests
 on:
   push:
-    branches: [codex/windows-upload-regression]
+    branches: [codex/windows-upload-regression, codex/windows-multi-desktop]
   workflow_dispatch:
 
 permissions:
