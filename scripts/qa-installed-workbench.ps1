@@ -7,12 +7,13 @@ $os = Get-CimInstance Win32_OperatingSystem
 Write-Host ($os.Caption + ' ' + $os.Version + ' ' + $env:RUNNER_ARCH)
 if ($env:RUNNER_ARCH -eq 'ARM64' -and $os.Caption -notmatch 'Windows 11') { throw 'Unexpected ARM image' }
 $source = Join-Path $env:RUNNER_TEMP 'pinned'
-$setups = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'NativeCage-0.2.7-parallel.6-windows-amd64-setup-unsigned.exe')
+$setups = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'NativeCage-0.2.7-parallel.7-windows-amd64-setup-unsigned.exe')
 $reports = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'haven-idle.json')
 if ($setups.Count -ne 1 -or $reports.Count -ne 1) { throw 'Missing or ambiguous inputs' }
 $prior = Get-Content -LiteralPath $reports[0].FullName -Raw | ConvertFrom-Json
 $installer = $setups[0].FullName
-$env:HAVEN_QA_BUILD = '33fab5186d2b0ba52f760309a2622455cc9f21a3'
+$env:HAVEN_QA_BUILD = 'f5401669a5a02b4f95e75c36d056a3412c000680'
+if ($prior.installerSha256 -ne '0406511f40428454a94408e57aff0828e38400daa0aa5ee1d1b15434ed3a1538') { throw 'Wrong build digest' }
 if ($prior.commit -ne $env:HAVEN_QA_BUILD -or (Get-FileHash -LiteralPath $installer).Hash -ne $prior.installerSha256) { throw 'Unexpected installer' }
 $dest = Join-Path $env:LOCALAPPDATA ('Programs\Haven-Test-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $dest) { throw 'Destination exists' }
@@ -44,3 +45,25 @@ try {
   Write-Host 'REMOVAL_VERIFIED'
 }
 
+
+# Keep the exact verified development installer through the acceptance window.
+# It is unsigned. Do not publish it to Releases or the update channel.
+$out = Join-Path $env:RUNNER_TEMP 'accepted-build'
+$null = New-Item -ItemType Directory -Path $out
+Copy-Item -LiteralPath $installer -Destination $out
+$file = $setups[0].Name
+$sha = (Get-FileHash -LiteralPath (Join-Path $out $file)).Hash.ToLowerInvariant()
+if ($sha -ne $prior.installerSha256) { throw 'Staged installer hash mismatch' }
+"$sha  $file" | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS') -Encoding ascii
+@(
+  'Haven Windows x64 0.2.7-parallel.7  |  未签名测试包'
+  ''
+  '仅供 Windows x64 测试，ARM64 不支持。请勿在生产环境使用。'
+  '源码提交 f5401669a5a02b4f95e75c36d056a3412c000680'
+  '构建 https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50628002369'
+  "安装程序 SHA-256  $sha"
+  ''
+  '已通过 Windows Server 的安装、工作台、重装、卸载和数据保留测试。'
+  'Windows 11 x64 真机连续 24 小时及真实账号端到端验收尚未完成。'
+) | Set-Content -LiteralPath (Join-Path $out 'README.txt') -Encoding utf8BOM
+Write-Host "STAGED_VERIFIED $sha"

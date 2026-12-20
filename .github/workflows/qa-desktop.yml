@@ -1,4 +1,4 @@
-name: Haven Windows - installed desktop launches
+name: Haven Windows parallel.7 - installed workbench and test package
 on:
   push:
     branches: [codex/qa-1220-desktop]
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -22,12 +22,18 @@ jobs:
           sparse-checkout: scripts
       - uses: actions/download-artifact@v4
         with:
-          run-id: '50610364763'
+          run-id: '50628002369'
           github-token: ${{ github.token }}
-          artifact-ids: '17360453754,17361036610'
+          artifact-ids: '17368585746,17368675019'
           path: ${{ runner.temp }}/pinned
       - name: Verify three independent launches of the installed Windows UI and uninstall
         shell: pwsh
         run: ./scripts/qa-installed-workbench.ps1
-
-
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Haven-Windows-x64-0.2.7-parallel.7-unsigned-QA
+          path: ${{ runner.temp }}/accepted-build/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 10
+          overwrite: true
