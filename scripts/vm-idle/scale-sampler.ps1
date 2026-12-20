@@ -1,6 +1,19 @@
 # Measure only the QEMU processes launched by the current test group.
-param([Parameter(Mandatory)][string]$ProcessList)
+param(
+    [Parameter(Mandatory, ParameterSetName='Sample')][string]$ProcessList,
+    [Parameter(Mandatory, ParameterSetName='Memory')][switch]$Memory
+)
 $ErrorActionPreference = 'Stop'
+if ($Memory) {
+    $stats = Get-CimInstance -ClassName Win32_PerfRawData_PerfOS_Memory
+    if ($stats.CommitLimit -le 0 -or $stats.CommittedBytes -le 0) { throw 'Missing memory counters' }
+    [ordered]@{
+        availableMiB = [long]$stats.AvailableMBytes
+        commitMiB = [math]::Round($stats.CommittedBytes / 1MB, 1)
+        commitLimitMiB = [math]::Round($stats.CommitLimit / 1MB, 1)
+    } | ConvertTo-Json -Compress
+    return
+}
 if ($ProcessList -notmatch '^[1-9][0-9]*(,[1-9][0-9]*){0,4}$') { throw 'Invalid QEMU process list' }
 $ids = [int[]]($ProcessList.Split(','))
 if (($ids | Sort-Object -Unique | Measure-Object).Count -ne $ids.Length) { throw 'Duplicate process ID' }

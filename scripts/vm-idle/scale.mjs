@@ -17,6 +17,7 @@ const probeDigest = hash(Buffer.alloc(256 * 1024));
 const round = n => Math.round(n * 100) / 100;
 const mib = n => round(n / 1048576);
 const sizes = [1, 2, 3, 5];
+const script = fileURLToPath(new URL("./scale-sampler.ps1", import.meta.url));
 
 export function distribution(data) {
   const sorted = [...data].sort((a,b) => a - b);
@@ -60,11 +61,17 @@ export function checkGroup(slots, count) {
 }
 
 async function collect(pids) {
-  const script = fileURLToPath(new URL("./scale-sampler.ps1", import.meta.url));
   const {stdout} = await promisify(execFile)("pwsh.exe", [
     "-NoProfile","-NonInteractive","-File",script,"-ProcessList",pids.join(","),
   ], {windowsHide:true,timeout:65000});
   return stdout.trim().split(/\r?\n/).map(s => JSON.parse(s));
+}
+
+async function memory() {
+  const {stdout} = await promisify(execFile)("pwsh.exe", [
+    "-NoProfile","-NonInteractive","-File",script,"-Memory",
+  ], {windowsHide:true,timeout:15000});
+  return JSON.parse(stdout);
 }
 
 export function channel(vm, index, now = () => performance.now()) {
@@ -127,63 +134,123 @@ async function sampleGroup(slots, count) {
   return {samples, ...summarize(samples, count, cpus().length)};
 }
 
-async function stage(image, binary, count) {
+// Restrict CI diagnostics to known errors and numerical counters. No process
+// names, identifiers, paths, command output or raw serial lines are exported.
+function reason(error) {
+  if (/^E[A-Z_]+$/.test(error.code)) return error.code;
+  if (/^(?:Guest |A guest |QMP |Serial |Test guest |Wrong guest |In-guest |Unexpected |Insufficient |Short CPU |Reading back )[A-Za-z -]+$/.test(error.message)) return error.message;
+  return "Scale check failed";
+}
+
+export async function stage(count, launch, boot, snapshot = memory, measure = sampleGroup) {
   const ready = Promise.withResolvers();
-  const slots = Array.from({length:count}, () => ({latency:[]}));
+  const slots = Array.from({length:count}, (_,i) => ({
+    latency:[], gate:Promise.withResolvers(), trace:{slot:i+1},
+  }));
+  const diagnostics = {slots:slots.map(s => s.trace)};
   // Even an early spawn failure can precede the first ready worker.
   ready.promise.catch(() => {});
-  let arrived = 0;
+  let arrived = 0, running = 0, failed, memoryCheck;
+  const groupStart = performance.now();
+  slots[0].gate.resolve();
   const tasks = slots.map(async (slot, index) => {
+    if (launch === "staggered") await slot.gate.promise;
+    if (failed) return;
     const started = performance.now();
+    const trace = slot.trace;
+    trace.startMs = round(started - groupStart);
     try {
-      return await run(image, binary, undefined, undefined, async vm => {
+      return await boot(async vm => {
         slot.hostPid = vm.hostPid;
+        trace.qmpReadyMs = round(performance.now() - started);
         const link = slot.link = channel(vm, index);
         await vm.start();
+        trace.resumedMs = round(performance.now() - started);
+        if (++running === count) {
+          memoryCheck = snapshot().then(stats => { diagnostics.afterResume = stats; },
+            () => { diagnostics.memoryError = true; });
+        }
         while (!link.last()) {
           link.check();
           if (performance.now() - started > 180000) throw new Error("Guest boot timed out");
           await sleep(50);
         }
         slot.boot = link.last().boot;
-        slot.firstBeatMs = round(link.last().at - started);
+        slot.firstBeatMs = trace.firstBeatMs = round(link.last().at - started);
         assert.equal(await vm.status(), "running");
-        if (++arrived === count) ready.resolve(sampleGroup(slots,count));
+        trace.running = true;
+        slots[index+1]?.gate.resolve();
+        if (++arrived === count) {
+          await memoryCheck;
+          ready.resolve(measure(slots,count));
+        }
         await ready.promise;
         link.check();
         return {slot:index + 1, firstBeatMs:slot.firstBeatMs, writesDuringSample:slot.writesDuringSample,
           maxGapMs:round(link.worstGap()), probeMs:distribution(slot.latency)};
-      });
+      }, exit => { trace.unexpectedExit = exit; });
     } catch (error) {
-      ready.reject(error);
+      trace.failedMs = round(performance.now() - started);
+      trace.error = reason(error);
+      if (!failed) {
+        failed = error;
+        diagnostics.failedSlot = index + 1;
+        ready.reject(error);
+        for (const s of slots) s.gate.resolve();
+      }
       throw error;
     }
   });
   const results = await Promise.allSettled(tasks);
-  for (const r of results) if (r.status === "rejected") throw r.reason;
+  await memoryCheck;
+  if (failed) return {count, launch, passed:false, error:reason(failed), diagnostics};
   const {samples,...resources} = await ready.promise;
-  return {count, ...resources, firstBeatMs:distribution(slots.map(s => s.firstBeatMs)),
-    probeMs:distribution(slots.flatMap(s => s.latency)), guests:results.map(r => r.value), samples};
+  const guests = results.map(r => r.value);
+  const passed = guests.every(g => g.verifiedGuestFile && g.maxGapMs <= MAX_GAP_MS);
+  return {count, launch, passed, diagnostics, ...resources, guests, samples,
+    ...(!passed ? {error:"A guest missed the heartbeat bound or lost writes"} : {}),
+    firstBeatMs:distribution(slots.map(s => s.firstBeatMs)),
+    probeMs:distribution(slots.flatMap(s => s.latency))};
+}
+
+// Keep the simultaneous cold-start result independent of a second five-VM
+// run. Both must pass the exact same overlap, activity and readback checks.
+export async function sweep(execute, record) {
+  let passed = true;
+  for (const [count, launch] of [...sizes.map(n => [n,"cold"]), [5,"staggered"]]) {
+    let stageResult;
+    try {
+      stageResult = await execute(count, launch);
+    } catch (error) {
+      stageResult = {count, launch, passed:false, error:reason(error)};
+    }
+    if (!stageResult.passed) passed = false;
+    await record(stageResult);
+  }
+  return passed;
 }
 
 async function main([directory, executable, report, ...extra]) {
   assert.equal(process.platform, "win32");
   assert.ok(directory && executable && report && !extra.length);
   const binary = resolve(executable);
-  const result = {commit:process.env.GITHUB_SHA, host:process.platform, release:release(),
-    logicalCpus:cpus().length, totalMiB:mib(totalmem()), qemuSha256:hash(await readFile(binary)),
+  const result = {commit:process.env.GITHUB_SHA, runtimeCommit:process.env.HAVEN_QA_BUILD,
+    host:process.platform, release:release(), logicalCpus:cpus().length, totalMiB:mib(totalmem()),
+    qemuSha256:hash(await readFile(binary)), baseline:await memory().catch(() => null),
     guest:"Linux x64, 512 MiB, 1 vCPU, TCG, no NIC, no shared disk",
     load:"2 guest file writes/s and up to 4 serial request + 256 KiB SHA-256 replies/s per guest",
-    stageSizes:sizes, stages:[]};
-  for (const count of sizes) {
-    console.log("Starting offline guest group", count);
-    const {samples,...summary} = await stage(resolve(directory), binary, count);
+    stageSizes:[...sizes,5], stages:[]};
+  console.log("SCALE-HOST", JSON.stringify(result));
+  const passed = await sweep((count, launch) => {
+    console.log("Starting offline guest group", count, launch);
+    return stage(count, launch, (visit, onExit) =>
+      run(resolve(directory), binary, undefined, undefined, visit, onExit));
+  }, async ({samples,...summary}) => {
     console.log("SCALE", JSON.stringify(summary));
     result.stages.push({...summary,samples});
     await writeFile(report, JSON.stringify(result,null,2) + "\n");
-    assert.ok(summary.guests.every(g => g.verifiedGuestFile && g.maxGapMs <= MAX_GAP_MS),
-      "A guest missed the heartbeat bound or lost writes");
-  }
+  });
+  assert.ok(passed, "One or more required guest groups failed");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

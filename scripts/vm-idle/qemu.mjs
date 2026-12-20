@@ -67,7 +67,7 @@ export function serialLines(input, fail) {
   return createInterface({input}).on("error", fail);
 }
 
-export async function run(image, binary, observeBusy, disk, scenario = exercise) {
+export async function run(image, binary, observeBusy, disk, scenario = exercise, onExit) {
   const kernel = join(image, "vmlinuz");
   const initrd = join(image, "initramfs.cpio.gz");
   for (const path of [kernel, initrd]) {
@@ -77,7 +77,7 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise)
   const tmp = await mkdtemp(join(tmpdir(), "hv-"));
   let serial, vm, failure, listener, receiveAudit, receiveProbe;
   const writes = createHash("sha256");
-  let written = 0, bytes = 0, initialWork = true;
+  let written = 0, bytes = 0, initialWork = true, stopping = false;
   const fail = error => { failure ??= error; };
   function check() {
     if (failure) throw failure;
@@ -127,7 +127,10 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise)
       "-append", "console=ttyS0,115200 quiet panic=-1 rdinit=/init",
     ], {cwd:tmp, env, windowsHide:true, stdio:["pipe", "pipe", "inherit"]});
     for (const stream of [vm, vm.stdin, vm.stdout]) stream.on("error", fail);
-    vm.once("exit", () => fail(new Error("Test guest exited")));
+    vm.once("exit", (code, signal) => {
+      if (!stopping) onExit?.({code, signal});
+      fail(new Error("Test guest exited"));
+    });
     const qmp = monitor(vm.stdout, vm.stdin);
     await qmp.start();
     // -S holds the virtual CPU until the serial receiver is ready.
@@ -155,6 +158,7 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise)
     return {...result, verifiedWrites:written, verifiedGuestFile:true,
       ...(disk ? {diskSlot:disk.slot, verifiedGuestDisk:true} : {})};
   } finally {
+    stopping = true;
     if (server.listening) server.close();
     serial?.destroy();
     if (vm?.pid && vm.exitCode === null && vm.signalCode === null) {

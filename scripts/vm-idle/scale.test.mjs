@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {PassThrough} from "node:stream";
 import {test} from "node:test";
 import {serialLines} from "./qemu.mjs";
-import {channel, checkGroup, distribution, summarize} from "./scale.mjs";
+import {channel, checkGroup, distribution, summarize, stage, sweep} from "./scale.mjs";
 
 test("serial reset is reported to the guest monitor without crashing readline", async () => {
   const socket = new PassThrough();
@@ -72,4 +72,62 @@ test("lost heartbeat, duplicated write or guest restart aborts the sample", () =
     vm.beat({...beat,seq:2,...patch});
     assert.throws(link.check, /restart or discontinuous/);
   }
+});
+
+test("failed cold group is retained and cannot be hidden by a staggered pass", async () => {
+  const recorded = [];
+  assert.equal(await sweep(async (count,launch) => {
+    if (count === 5 && launch === "cold") throw new Error("private stderr text");
+    return {count,launch,passed:true};
+  }, row => recorded.push(row)), false);
+  assert.deepEqual(recorded.map(r => [r.count,r.launch,r.passed]), [
+    [1,"cold",true],[2,"cold",true],[3,"cold",true],[5,"cold",false],[5,"staggered",true],
+  ]);
+  assert.equal(recorded[3].error,"Scale check failed");
+});
+
+test("both five-VM launch modes hold every guest for the same full measurement", async () => {
+  for (const launch of ["cold","staggered"]) {
+    let active = 0, resumed = 0;
+    const events = [];
+    const result = await stage(5,launch,async visit => {
+      const n = ++active;
+      events.push("spawn"+n);
+      try {
+        const guest = await visit({
+          hostPid:n, onBeat(fn) { this.beat=fn; }, onProbe() {}, check() {},
+          async start() {
+            await Promise.resolve();
+            this.beat({boot:String(n),pid:1,seq:1,mode:"busy"});
+            resumed++;
+          },
+          async status() { events.push("ready"+n); return "running"; },
+        });
+        return {...guest, verifiedGuestFile:true};
+      } finally { active--; }
+    }, async () => ({commitLimitMiB:8192}), async (slots,count) => {
+      assert.equal(active,5);
+      assert.equal(resumed,5);
+      checkGroup(slots,count);
+      for (const slot of slots) slot.latency.push(12);
+      return {samples:[]};
+    });
+    assert.equal(active,0);
+    assert.equal(result.passed,true);
+    assert.equal(result.diagnostics.afterResume.commitLimitMiB,8192);
+    assert.equal(events[1],launch === "staggered" ? "ready1" : "spawn2");
+  }
+});
+
+test("a failed staggered launch releases waiting peers without launching more", async () => {
+  let starts=0;
+  const result = await stage(5,"staggered",async (_visit, onExit) => {
+    ++starts;
+    onExit({code:1,signal:null});
+    throw Object.assign(new Error("private stderr text"), {code:"ECONNRESET"});
+  });
+  assert.equal(result.passed,false);
+  assert.equal(starts,1);
+  assert.equal(result.error,"ECONNRESET");
+  assert.equal(result.diagnostics.slots[0].unexpectedExit.code,1);
 });
