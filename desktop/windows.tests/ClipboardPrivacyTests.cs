@@ -100,6 +100,50 @@ internal static class ClipboardPrivacyTests
         FileSelections();
     }
 
+    // Preserve the synthetic clipboard and the real ticket store across the
+    // full run. No interaction with the Windows user's system clipboard.
+    internal static Action<int> SwitchProbes(string[] connections)
+    {
+        var fake = new Fake();
+        var policies = new[] { new ClipboardPrivacy(fake), new ClipboardPrivacy(fake) };
+        var paste = JsonSerializer.SerializeToElement(new { @explicit = true });
+        var grants = new UploadSelections();
+        return step =>
+        {
+            int next = step % 2, old = 1 - next;
+            long now = step * 40_000L;
+            void Require(bool ok, string kind)
+            {
+                if (!ok) throw new Exception($"Switch {step + 1}: {kind}");
+            }
+            nint previous = 101 + old, current = 101 + next;
+            fake.Foreground = previous;
+            policies[old].Copy(previous, "synthetic", true, now);
+            fake.Foreground = current;
+            Require(!policies[next].CanRead(paste, current, fake.Revision), "private copy crossed profiles");
+            var stale = fake.Revision;
+            fake.Owner = current;
+            fake.Zeros.Clear();
+            fake.Revision++;
+            int clears = fake.Cleared;
+            Require(policies[old].Expire(now + 31_000) && fake.Owner == current && fake.Cleared == clears,
+                "old lease did not release correctly");
+            Require(!policies[old].CanRead(paste, previous, fake.Revision), "background paste");
+            Require(!policies[next].CanRead(paste, current, stale), "stale paste");
+            Require(policies[next].CanRead(paste, current, fake.Revision), "fresh explicit paste blocked");
+            var outgoing = grants.Capture(connections[old]);
+            var incoming = grants.Capture(connections[next]);
+            var label = $"fixture-{next}-{step}.txt";
+            var wrong = grants.Remember(outgoing, ["foreign.txt"], now) ?? throw new Exception("missing old ticket");
+            var valid = grants.Remember(incoming, [label], now) ?? throw new Exception("missing new ticket");
+            Require(grants.Take(wrong, incoming.Connection, now) == null, "foreign file granted");
+            Require(grants.Take(valid, incoming.Connection, now) is [var own] && own == label, "wrong file");
+            Require(grants.Take(valid, incoming.Connection, now) == null, "file ticket reused");
+            grants.Invalidate();
+            Require(grants.Remember(outgoing, ["late.txt"], now + 1) == null, "picker returned after invalidation");
+        };
+    }
+
     private static void FileSelections()
     {
         var grants = new UploadSelections();

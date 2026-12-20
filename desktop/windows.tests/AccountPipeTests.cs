@@ -36,13 +36,15 @@ internal static class AccountPipeTests
         var token = timeout.Token;
         using var pipe = await AccountPipe.Connect(address, token);
         var key = await pipe.Read(token);
+        int count = int.Parse(await pipe.Read(token), System.Globalization.CultureInfo.InvariantCulture);
+        Check(count is 50 or 51 or 500 or 501, "Unexpected wake count");
         using var signals = new SemaphoreSlim(0);
         var serving = SingleInstance.Serve(key, () => signals.Release(), () => timeout.Cancel(), token);
         await pipe.Send("ready", token);
-        for (int i = 0; i < 50; ++i)
+        for (int i = 0; i < count; ++i)
         {
             await signals.WaitAsync(token);
-            await pipe.Send("shown", token);
+            await pipe.Send(FormattableString.Invariant($"{key}:{i + 1}"), token);
         }
         timeout.Cancel();
         await serving;
@@ -61,23 +63,45 @@ internal static class AccountPipeTests
         await Task.WhenAll(a.Accept(pa, token), b.Accept(pb, token));
         var keys = new[] { Guid.NewGuid().ToString("N")[..24], Guid.NewGuid().ToString("N")[..24] };
         await Task.WhenAll(a.Send(keys[0], token), b.Send(keys[1], token));
+        int rounds = Environment.GetEnvironmentVariable("HAVEN_SWITCH_1000") == "1" ? 1000 : 100;
+        await Task.WhenAll(a.Send(FormattableString.Invariant($"{rounds / 2}"), token),
+            b.Send(FormattableString.Invariant($"{rounds / 2 + 1}"), token));
         Check(await a.Read(token) == "ready" && await b.Read(token) == "ready", "Missing window");
         await Reject<IOException>(Task.Run(() => SingleInstance.Signal(keys[0], SingleInstance.Wake, pb.Id), token));
+        var windows = new AccountWindows<Process>();
+        var accounts = new[] { new AccountEnvironment(keys[0], "same"), new AccountEnvironment(keys[1], "same") };
+        windows.Attach(accounts[0], pa);
+        windows.Attach(accounts[1], pb);
+        var probes = ClipboardPrivacyTests.SwitchProbes(keys);
+        // Confirm B before the first measured B -> A switch. A first open
+        // must not silently count as a switch. Each ACK identifies its peer.
+        await Task.Run(() => SingleInstance.Signal(keys[1], SingleInstance.Wake, pb.Id), token);
+        Check(await b.Read(token) == keys[1] + ":1", "Missing initial window");
+        int[] acks = [0, 1];
         var latencies = new List<double>();
-        for (int i = 0; i < 100; ++i)
+        for (int i = 0; i < rounds; ++i)
         {
             int index = i % 2;
-            var expected = index == 0 ? pa : pb;
+            var expected = windows.Find(accounts[index]);
+            Check(ReferenceEquals(expected, index == 0 ? pa : pb), $"Window binding changed at {i + 1}");
             var pipe = index == 0 ? a : b;
+            var expectedAck = FormattableString.Invariant($"{keys[index]}:{++acks[index]}");
             var watch = Stopwatch.StartNew();
-            await Task.Run(() => SingleInstance.Signal(keys[index], SingleInstance.Wake, expected.Id), token);
-            Check(await pipe.Read(token) == "shown", "Wake went to the wrong process");
+            await Task.Run(() => SingleInstance.Signal(keys[index], SingleInstance.Wake, expected!.Id), token);
+            Check(await pipe.Read(token) == expectedAck, $"Unexpected process or wake sequence at {i + 1}");
             latencies.Add(watch.Elapsed.TotalMilliseconds);
+            probes(i);
         }
         await Task.WhenAll(pa.WaitForExitAsync(token), pb.WaitForExitAsync(token));
         Check(pa.ExitCode == 0 && pb.ExitCode == 0, "Wake child failed");
         latencies.Sort();
-        Console.WriteLine(FormattableString.Invariant($"PASS Windows warm dispatch only: 100 alternating process signals. p50={latencies[49]:F2} ms p95={latencies[94]:F2} ms"));
+        double Percentile(int p) => latencies[(rounds * p / 100) - 1];
+        Console.WriteLine(FormattableString.Invariant($"PASS Windows warm dispatch only: {rounds} alternating process signals. p50={Percentile(50):F2} ms p95={Percentile(95):F2} ms"));
+        Console.WriteLine("HAVEN_SWITCH " + System.Text.Json.JsonSerializer.Serialize(new {
+            scope = "two real processes, synthetic file picks and clipboard, no guest or paint",
+            rounds, toA = acks[0], toB = acks[1] - 1, p50Ms = Percentile(50), p95Ms = Percentile(95),
+            p99Ms = Percentile(99), maxMs = latencies[^1]
+        }));
     }
 
     internal static async Task Child()
