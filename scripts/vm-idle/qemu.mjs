@@ -61,7 +61,7 @@ export function parseBeat(line) {
   return {boot:match[1], pid:+match[2], seq:+match[3], mode:match[4]};
 }
 
-export async function run(image, binary, observeBusy, disk) {
+export async function run(image, binary, observeBusy, disk, scenario = exercise) {
   const kernel = join(image, "vmlinuz");
   const initrd = join(image, "initramfs.cpio.gz");
   for (const path of [kernel, initrd]) {
@@ -69,7 +69,7 @@ export async function run(image, binary, observeBusy, disk) {
     assert.ok(info.isFile() && info.size > 0, "Missing guest image");
   }
   const tmp = await mkdtemp(join(tmpdir(), "hv-"));
-  let serial, vm, failure, listener, receiveAudit;
+  let serial, vm, failure, listener, receiveAudit, receiveProbe;
   const writes = createHash("sha256");
   let written = 0, bytes = 0, initialWork = true;
   const fail = error => { failure ??= error; };
@@ -87,6 +87,10 @@ export async function run(image, binary, observeBusy, disk) {
       if (audit) {
         if (!receiveAudit) return fail(new Error("Unexpected guest audit"));
         return receiveAudit(audit[1]);
+      }
+      if (line.startsWith("PROBE ")) {
+        if (!receiveProbe) return fail(new Error("Unexpected guest probe"));
+        return receiveProbe(line);
       }
       const beat = parseBeat(line);
       if (beat) {
@@ -123,7 +127,8 @@ export async function run(image, binary, observeBusy, disk) {
     // -S holds the virtual CPU until the serial receiver is ready.
     if (!serial) await bounded(once(server, "connection"), 5000, "Serial connection");
     const guest = {
-      ...qmp, check, start:qmp.resume,
+      ...qmp, check, start:qmp.resume, hostPid:vm.pid,
+      onProbe: callback => { receiveProbe = callback; },
       continueWork: disk?.continueWork,
       mode: value => {
         if (value === "quiet") initialWork = false;
@@ -131,7 +136,7 @@ export async function run(image, binary, observeBusy, disk) {
       },
       onBeat: callback => { listener = callback; },
     };
-    const result = await exercise(guest);
+    const result = await scenario(guest);
     const audit = new Promise(resolve => { receiveAudit = resolve; });
     guest.mode("audit");
     const digest = await bounded(audit, 8000, "Reading back guest writes");

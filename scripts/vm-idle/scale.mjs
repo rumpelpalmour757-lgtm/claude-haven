@@ -1,0 +1,191 @@
+// Offline acceptance only. Linux guests use the project's Windows x64 QEMU
+// build. Report the command round trip separately from UI/input latency.
+import assert from "node:assert/strict";
+import {execFile} from "node:child_process";
+import {createHash} from "node:crypto";
+import {readFile, writeFile} from "node:fs/promises";
+import {cpus, release, totalmem} from "node:os";
+import {resolve} from "node:path";
+import {setTimeout as sleep} from "node:timers/promises";
+import {fileURLToPath, pathToFileURL} from "node:url";
+import {promisify} from "node:util";
+import {MAX_GAP_MS} from "../../ui/src/idle/policy.mjs";
+import {run, bounded} from "./qemu.mjs";
+
+const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+const probeDigest = hash(Buffer.alloc(256 * 1024));
+const round = n => Math.round(n * 100) / 100;
+const mib = n => round(n / 1048576);
+const sizes = [1, 2, 3, 5];
+
+export function distribution(data) {
+  const sorted = [...data].sort((a,b) => a - b);
+  assert.ok(sorted.length && sorted.every(n => Number.isFinite(n) && n >= 0));
+  const pick = p => round(sorted[Math.ceil(p * sorted.length) - 1]);
+  return {n:sorted.length, p50:pick(0.50), p95:pick(0.95), max:pick(1)};
+}
+
+export function summarize(samples, guests, cores) {
+  assert.ok(Number.isInteger(cores) && cores > 0);
+  assert.equal(samples.length, 31);
+  const pct = [];
+  for (const [i, s] of samples.entries()) {
+    assert.equal(s.guests, guests);
+    assert.ok([s.ms,s.cpuMs,s.workingBytes,s.privateBytes].every(Number.isFinite));
+    assert.ok(s.ms >= 0 && s.cpuMs >= 0 && s.workingBytes > 0 && s.privateBytes > 0);
+    if (i === 0) continue;
+    const prev = samples[i - 1];
+    assert.ok(s.ms > prev.ms && s.cpuMs >= prev.cpuMs);
+    pct.push(100 * (s.cpuMs - prev.cpuMs) / (s.ms - prev.ms) / cores);
+  }
+  const last = samples.at(-1);
+  const elapsedMs = last.ms - samples[0].ms;
+  assert.ok(elapsedMs >= 29500, "Short CPU sample interval");
+  const coreEquivalents = (last.cpuMs - samples[0].cpuMs) / elapsedMs;
+  return {
+    elapsedMs, avgCpuCores:round(coreEquivalents), avgHostCpuPct:round(coreEquivalents * 100 / cores),
+    cpuPct:distribution(pct),
+    workingSetMiB:distribution(samples.map(s => mib(s.workingBytes))),
+    privateCommitMiB:distribution(samples.map(s => mib(s.privateBytes))),
+  };
+}
+
+export function checkGroup(slots, count) {
+  assert.equal(slots.length, count);
+  for (const field of ["boot","hostPid"]) {
+    const ids = slots.map(s => s[field]);
+    assert.ok(ids.every(Boolean));
+    assert.equal(new Set(ids).size, count, "Guests must be independent");
+  }
+}
+
+async function collect(pids) {
+  const script = fileURLToPath(new URL("./scale-sampler.ps1", import.meta.url));
+  const {stdout} = await promisify(execFile)("pwsh.exe", [
+    "-NoProfile","-NonInteractive","-File",script,"-ProcessList",pids.join(","),
+  ], {windowsHide:true,timeout:65000});
+  return stdout.trim().split(/\r?\n/).map(s => JSON.parse(s));
+}
+
+export function channel(vm, index, now = () => performance.now()) {
+  let previous, pending, failure, id = 0, worstGap = 0;
+  function check() {
+    vm.check();
+    if (failure) throw failure;
+    if (previous && now() - previous.at > MAX_GAP_MS) throw new Error("Guest heartbeat stopped");
+  }
+  vm.onBeat(({boot,pid,seq,mode}) => {
+    if (failure) return;
+    const at = now();
+    if (!boot || !Number.isSafeInteger(pid) || pid <= 0 || mode !== "busy" ||
+        seq !== (previous?.seq ?? 0) + 1 ||
+        (previous && (boot !== previous.boot || pid !== previous.pid))) {
+      failure = new Error("Guest restart or discontinuous writes");
+      return;
+    }
+    if (previous) worstGap = Math.max(worstGap, at - previous.at);
+    previous = {at,boot,pid,seq};
+  });
+  vm.onProbe(line => {
+    if (!pending || line !== pending.expected) {
+      failure = new Error("Wrong guest response, digest or sequence");
+      pending?.reject(failure);
+    } else {
+      pending.resolve(now() - pending.start);
+    }
+    pending = undefined;
+  });
+  async function probe() {
+    check();
+    assert.ok(!pending);
+    const tag = "probe-" + index + "-" + (++id);
+    const d = Promise.withResolvers();
+    pending = {...d, start:now(), expected:"PROBE " + tag + " " + probeDigest};
+    vm.mode(tag);
+    return bounded(d.promise, 8000, "Guest probe");
+  }
+  return {check, probe, last:() => previous, worstGap:() => worstGap};
+}
+
+async function sampleGroup(slots, count) {
+  checkGroup(slots, count);
+  await Promise.all(slots.map(s => s.link.probe())); // populate guest data once
+  let finished = false;
+  const meter = collect(slots.map(s => s.hostPid)).finally(() => { finished = true; });
+  const workers = slots.map(async s => {
+    const before = s.link.last().seq;
+    do {
+      const start = performance.now();
+      s.latency.push(await s.link.probe());
+      await sleep(Math.max(0, 250 - (performance.now() - start)));
+    } while (!finished);
+    s.link.check();
+    s.writesDuringSample = s.link.last().seq - before;
+    assert.ok(s.writesDuringSample > 0 && s.latency.length >= 20, "Insufficient activity");
+  });
+  const [samples] = await Promise.all([meter, ...workers]);
+  return {samples, ...summarize(samples, count, cpus().length)};
+}
+
+async function stage(image, binary, count) {
+  const ready = Promise.withResolvers();
+  const slots = Array.from({length:count}, () => ({latency:[]}));
+  // Even an early spawn failure can precede the first ready worker.
+  ready.promise.catch(() => {});
+  let arrived = 0;
+  const tasks = slots.map(async (slot, index) => {
+    const started = performance.now();
+    try {
+      return await run(image, binary, undefined, undefined, async vm => {
+        slot.hostPid = vm.hostPid;
+        const link = slot.link = channel(vm, index);
+        await vm.start();
+        while (!link.last()) {
+          link.check();
+          if (performance.now() - started > 180000) throw new Error("Guest boot timed out");
+          await sleep(50);
+        }
+        slot.boot = link.last().boot;
+        slot.firstBeatMs = round(link.last().at - started);
+        assert.equal(await vm.status(), "running");
+        if (++arrived === count) ready.resolve(sampleGroup(slots,count));
+        await ready.promise;
+        link.check();
+        return {slot:index + 1, firstBeatMs:slot.firstBeatMs, writesDuringSample:slot.writesDuringSample,
+          maxGapMs:round(link.worstGap()), probeMs:distribution(slot.latency)};
+      });
+    } catch (error) {
+      ready.reject(error);
+      throw error;
+    }
+  });
+  const results = await Promise.allSettled(tasks);
+  for (const r of results) if (r.status === "rejected") throw r.reason;
+  const {samples,...resources} = await ready.promise;
+  return {count, ...resources, firstBeatMs:distribution(slots.map(s => s.firstBeatMs)),
+    probeMs:distribution(slots.flatMap(s => s.latency)), guests:results.map(r => r.value), samples};
+}
+
+async function main([directory, executable, report, ...extra]) {
+  assert.equal(process.platform, "win32");
+  assert.ok(directory && executable && report && !extra.length);
+  const binary = resolve(executable);
+  const result = {commit:process.env.GITHUB_SHA, host:process.platform, release:release(),
+    logicalCpus:cpus().length, totalMiB:mib(totalmem()), qemuSha256:hash(await readFile(binary)),
+    guest:"Linux x64, 512 MiB, 1 vCPU, TCG, no NIC, no shared disk",
+    load:"2 guest file writes/s and up to 4 serial request + 256 KiB SHA-256 replies/s per guest",
+    stageSizes:sizes, stages:[]};
+  for (const count of sizes) {
+    console.log("Starting offline guest group", count);
+    const {samples,...summary} = await stage(resolve(directory), binary, count);
+    console.log("SCALE", JSON.stringify(summary));
+    result.stages.push({...summary,samples});
+    await writeFile(report, JSON.stringify(result,null,2) + "\n");
+    assert.ok(summary.guests.every(g => g.verifiedGuestFile && g.maxGapMs <= MAX_GAP_MS),
+      "A guest missed the heartbeat bound or lost writes");
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
+}

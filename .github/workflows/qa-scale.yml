@@ -1,0 +1,65 @@
+name: Haven Windows - offline guest scale
+on:
+  push:
+    branches: [codex/qa-1220-scale]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scale-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check probe accounting and existing idle fixtures
+        run: node --test scripts/vm-idle/{scale,qemu,dual-soak}.test.mjs
+      - name: Prepare offline Linux test guests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends linux-image-virtual busybox-static cpio
+          bash scripts/vm-idle/build-guest.sh "$RUNNER_TEMP/scale-guest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scale-guest
+          path: ${{ runner.temp }}/scale-guest/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  scale-windows:
+    needs: scale-image
+    runs-on: windows-2025
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore Windows checkout links
+        run: ./scripts/link-windows.ps1
+      - uses: actions/download-artifact@v4
+        with:
+          name: scale-guest
+          path: ${{ runner.temp }}/scale-guest
+      - uses: ./.github/actions/windows-toolchain
+      - name: Measure 1, 2, 3 and 5 simultaneous offline guests
+        shell: pwsh
+        run: |
+          $runtime = ./scripts/build-qemu-windows.ps1 -UseFingerprintCache
+          $binary = Join-Path $runtime 'qemu-system-x86_64.exe'
+          node scripts/vm-idle/scale.mjs "$env:RUNNER_TEMP/scale-guest" $binary "$env:RUNNER_TEMP/haven-scale.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Offline scale checks did not complete' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Haven-Offline-Windows-Scale
+          path: ${{ runner.temp }}/haven-scale.json
+          retention-days: 10
+          if-no-files-found: error
+          overwrite: true
+
