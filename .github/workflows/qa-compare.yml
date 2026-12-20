@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 98e5842b55e02d8e2c2cb4debc698e61f9fc8fd6
+          ref: f5401669a5a02b4f95e75c36d056a3412c000680
           path: haven
           persist-credentials: false
       - uses: actions/setup-node@v4

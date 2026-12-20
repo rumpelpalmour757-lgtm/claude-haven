@@ -13,7 +13,7 @@ import { startDisplay } from "../../../haven/ui/scripts/rfb-wire-fixture.mjs";
 
 const refs = {
   Cage: "66c87e32b43fdc23ab6f2b8fefd939406b681a0e", // Lee-xeo/Claude-Cage v0.2.7-rc
-  Haven: "98e5842b55e02d8e2c2cb4debc698e61f9fc8fd6",
+  Haven: "f5401669a5a02b4f95e75c36d056a3412c000680",
 };
 const report = {
   refs, complete: false, os: process.platform, node: process.version,
@@ -86,6 +86,7 @@ async function siteFor(product) {
 // Installed before application listeners. Only observe key timings, never key
 // contents, outside of the fixed arrow input used by this benchmark.
 function installProbes() {
+  window.audioAttempts = 0;
   window.timings = [];
   window.addEventListener("keydown", event => {
     if (event.key !== "ArrowLeft") return;
@@ -105,12 +106,13 @@ function installProbes() {
     const timing = window.fileTiming;
     if (timing && body instanceof File) {
       timing.send = performance.now();
-      this.addEventListener("load", () => { timing.load = performance.now(); }, { capture: true, once: true });
+      this.addEventListener("readystatechange", () => { if (this.readyState === 4) timing.load = performance.now(); }, true);
     }
     return xhr.call(this, body);
   };
   const originalFetch = window.fetch;
   window.fetch = function (url, ...rest) {
+    if (typeof url === "string" && url.endsWith("/api/audio")) ++window.audioAttempts;
     const timing = window.fileTiming;
     if (!timing || url !== "/api/browser/upload-finish") return originalFetch.call(this, url, ...rest);
     timing.finish = performance.now();
@@ -300,8 +302,10 @@ async function run(product, warmup) {
     sample.openToFrame = await page.evaluate(() => window.firstFrameMs);
     await page.getByText("正在连接画面", { exact: true }).waitFor({ state: "hidden" });
     assert.ok(site.display.stats.frames >= 2);
+    const beforeAudio = await page.evaluate(() => window.audioAttempts);
     await exerciseKeys(page, site.display, sample);
     await exerciseKeys(page, site.display, sample, true);
+    sample.audioAttemptsWhileTyping = await page.evaluate(() => window.audioAttempts) - beforeAudio;
     await exerciseFiles(fixture, site, sample);
     await probeDeactivation(page, site.display, sample);
     assert.deepEqual(errors, []);
@@ -353,6 +357,7 @@ try {
     const trials = report.runs.filter(r => !r.warmup && r.product === product);
     console.log("RELEASES " + product + " " + JSON.stringify({
       total: trials.length,
+      audioAttempts: trials.map(s => s.audioAttemptsWhileTyping),
       onSignal: trials.filter(r => r.deactivation.releasedOnSignal).length,
       exactlyOnce: trials.filter(r => r.deactivation.exactlyOnceAfterPhysicalRelease).length,
       stayedConnected: trials.filter(r => r.deactivation.stayedConnected).length,
