@@ -67,7 +67,18 @@ export function serialLines(input, fail) {
   return createInterface({input}).on("error", fail);
 }
 
-export async function run(image, binary, observeBusy, disk, scenario = exercise, onExit) {
+// The disposable single-vCPU stress guest can panic before init when
+// concurrent TCG boots fail the Linux IO-APIC timer calibration. Use the
+// kernel-recommended legacy interrupt path for this fixture only. The
+// regular controller, disk-soak and installed application keep their defaults.
+export function guestCommandLine(profile, disk) {
+  const base = "console=ttyS0,115200 quiet panic=-1 rdinit=/init";
+  if (profile === undefined) return base;
+  assert.ok(profile === "diskless-scale" && !disk, "Invalid offline guest profile");
+  return base + " noapic";
+}
+
+export async function run(image, binary, observeBusy, disk, scenario = exercise, onExit, profile) {
   const kernel = join(image, "vmlinuz");
   const initrd = join(image, "initramfs.cpio.gz");
   for (const path of [kernel, initrd]) {
@@ -89,6 +100,9 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise,
     socket.on("error", fail);
     socket.once("close", () => fail(new Error("Serial connection lost")));
     serialLines(socket, fail).on("line", line => {
+      if (line.includes("Kernel panic - not syncing: IO-APIC + timer")) {
+        return fail(new Error("Guest IO-APIC timer panic"));
+      }
       const audit = /^AUDIT ([a-f0-9]{64})$/.exec(line);
       if (audit) {
         if (!receiveAudit) return fail(new Error("Unexpected guest audit"));
@@ -124,7 +138,7 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise,
       "-nodefaults", "-nic", "none", "-serial", "tcp:127.0.0.1:" + server.address().port,
       ...(disk ? ["-drive", "file=work.raw,format=raw,if=virtio"] : []),
       "-monitor", "none", "-qmp", "stdio", "-S", "-kernel", kernel, "-initrd", initrd,
-      "-append", "console=ttyS0,115200 quiet panic=-1 rdinit=/init",
+      "-append", guestCommandLine(profile, disk),
     ], {cwd:tmp, env, windowsHide:true, stdio:["pipe", "pipe", "inherit"]});
     for (const stream of [vm, vm.stdin, vm.stdout]) stream.on("error", fail);
     vm.once("exit", (code, signal) => {

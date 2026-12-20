@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {PassThrough} from "node:stream";
 import {test} from "node:test";
-import {serialLines} from "./qemu.mjs";
+import {guestCommandLine, serialLines} from "./qemu.mjs";
 import {channel, checkGroup, distribution, summarize, stage, sweep} from "./scale.mjs";
 
 test("serial reset is reported to the guest monitor without crashing readline", async () => {
@@ -140,4 +140,13 @@ test("repeat cold five-VM boots on the same host without masking failures", asyn
   }, async () => {}, 4);
   assert.equal(passed,false);
   assert.deepEqual(order,[[1,"cold"],[2,"cold"],[3,"cold"],[5,"cold"],[5,"cold"],[5,"cold"],[5,"cold"],[5,"staggered"]]);
+});
+
+test("only the single-core diskless scale guest changes the interrupt path", () => {
+  const original = "console=ttyS0,115200 quiet panic=-1 rdinit=/init";
+  assert.equal(guestCommandLine(), original);
+  assert.equal(guestCommandLine(undefined, {}), original);
+  assert.equal(guestCommandLine("diskless-scale"), original + " noapic");
+  assert.throws(() => guestCommandLine("diskless-scale", {}));
+  assert.throws(() => guestCommandLine("unrecognized"));
 });

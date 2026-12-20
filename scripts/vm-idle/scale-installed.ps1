@@ -4,6 +4,22 @@ if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeC
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host ($os.Caption + ' ' + $os.Version + ' ' + $env:RUNNER_ARCH)
 if ($env:RUNNER_ARCH -eq 'ARM64' -and $os.Caption -notmatch 'Windows 11') { throw 'Unexpected ARM image' }
+# Capability query only. Do not enable features on the test host.
+try {
+  Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class HostedWHP {
+  [DllImport("WinHvPlatform.dll")]
+  public static extern int WHvGetCapability(int code, out uint value, uint size, out uint written);
+}
+'@
+  $value = [uint32]0
+  $written = [uint32]0
+  $code = [HostedWHP]::WHvGetCapability(0, [ref]$value, 4, [ref]$written)
+  Write-Output "HOST-WHP result=$code bytes=$written present=$value"
+} catch {
+  Write-Output "HOST-WHP query unavailable"
+}
 $source = Join-Path $env:RUNNER_TEMP 'pinned'
 $setups = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'NativeCage-0.2.7-parallel.6-windows-amd64-setup-unsigned.exe')
 $reports = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'haven-idle.json')

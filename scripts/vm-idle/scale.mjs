@@ -240,14 +240,14 @@ async function main([directory, executable, report, ...extra]) {
   const result = {commit:process.env.GITHUB_SHA, runtimeCommit:process.env.HAVEN_QA_BUILD,
     host:process.platform, release:release(), logicalCpus:cpus().length, totalMiB:mib(totalmem()),
     qemuSha256:hash(await readFile(binary)), baseline:await memory().catch(() => null),
-    guest:"Linux x64, 512 MiB, 1 vCPU, TCG, no NIC, no shared disk",
+    guest:"Linux x64, 512 MiB, 1 vCPU, TCG, noapic, no NIC, no shared disk",
     load:"2 guest file writes/s and up to 4 serial request + 256 KiB SHA-256 replies/s per guest",
     stageSizes:[...sizes,...Array(coldRepeats).fill(5)], stages:[]};
   console.log("SCALE-HOST", JSON.stringify(result));
   const passed = await sweep((count, launch) => {
     console.log("Starting offline guest group", count, launch);
     return stage(count, launch, (visit, onExit) =>
-      run(resolve(directory), binary, undefined, undefined, visit, onExit));
+      run(resolve(directory), binary, undefined, undefined, visit, onExit, "diskless-scale"));
   }, async ({samples,...summary}) => {
     console.log("SCALE", JSON.stringify(summary));
     result.stages.push({...summary,samples});
