@@ -5,12 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"havenlocal/internal/term"
-	"html"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -19,7 +17,7 @@ type askUser func(string) string
 
 func display(text string, err error) {
 	if err != nil {
-		fmt.Println("已停止 ·", err)
+		fmt.Println("已停止 ·", uiSanitizeError(err))
 		return
 	}
 	fmt.Println(text)
@@ -27,7 +25,7 @@ func display(text string, err error) {
 func validConfirm(text string) bool { return text == "CONFIRM" }
 func accept(ask askUser) bool {
 	if !validConfirm(ask("核对以上范围，输入 CONFIRM 继续，其他输入取消 › ")) {
-		fmt.Println("已取消。")
+		fmt.Println("已取消。未改动任何文件。")
 		return false
 	}
 	return true
@@ -37,7 +35,11 @@ func optInLive(ask askUser) bool {
 	fmt.Println("Haven 将用系统 DNS 查询 example.com，尝试 IPv4 / IPv6 的 TLS 证书验证。")
 	fmt.Println("测试可能绕过应用自己的代理。解析服务和测试站点可能看到域名或来源 IP。")
 	fmt.Println("不发送 HTTP 请求、账户或会话内容。测试结果只代表本次检查程序。")
-	return ask("允许本次联网？输入 1 开始，其他输入返回 › ") == "1"
+	if ask("允许本次联网？输入 1 开始，其他输入返回 › ") != "1" {
+		fmt.Println("已取消，未发起联网测试。")
+		return false
+	}
+	return true
 }
 
 func secretInput(prompt string) ([]byte, error) {
@@ -102,7 +104,7 @@ func backupUI(home, action string, ask askUser) {
 		return
 	}
 	if len(files) == 0 {
-		fmt.Println("当前账户没有可用的 Haven 加密备份。")
+		fmt.Println("当前账户没有可用的 Haven 加密备份。可先选 12 创建加密备份。")
 		return
 	}
 	for i, f := range files {
@@ -110,6 +112,7 @@ func backupUI(home, action string, ask askUser) {
 	}
 	i, e := strconv.Atoi(ask("选择备份编号，其他输入返回 › "))
 	if e != nil || i < 1 || i > len(files) {
+		fmt.Println("已取消选择备份，未读取或解密文件。")
 		return
 	}
 	base := files[i-1]
@@ -140,6 +143,8 @@ func backupUI(home, action string, ask askUser) {
 		if e := platformOpenFolder(folder); e != nil {
 			display("", e)
 		}
+	} else {
+		fmt.Println("已返回主菜单（恢复目录保留在当前账户的 ~/" + backupFolder + " 下）。")
 	}
 }
 
@@ -153,6 +158,7 @@ func cacheUI(home string, undo bool, ask askUser) {
 			return
 		}
 		if selected == "" {
+			fmt.Println("已取消撤回暂存，未改动任何文件。")
 			return
 		}
 	}
@@ -203,10 +209,16 @@ type inspection struct {
 	localAt, liveAt, kitAt time.Time
 }
 
+func deskPrintln(s string) { fmt.Println(s) }
+
+func (q *inspection) diagnoseWith(netFn func() observedNetwork, nowFn func() time.Time, write func(string)) {
+	write("正在读取本机网络和时区设置…")
+	q.observe(netFn(), nowFn())
+	write(q.local.Local)
+}
+
 func (q *inspection) diagnose() {
-	fmt.Println("正在读取本机网络和时区设置…")
-	q.observe(currentNetwork(), time.Now())
-	fmt.Println(q.local.Local)
+	q.diagnoseWith(currentNetwork, time.Now, deskPrintln)
 }
 
 func (q *inspection) advanced(home string, ask askUser) {
@@ -214,6 +226,7 @@ func (q *inspection) advanced(home string, ask askUser) {
 	fmt.Println("仅运行内置检查。此包不附带独立网卡控制工具。")
 	fmt.Println("系统验签可能自行联网查询证书。选离线检查也会先验签。")
 	if ask("允许本次核对解释器签名？输入 1 继续，其他取消 › ") != "1" {
+		fmt.Println("已取消扩展体检，未核对解释器且未运行脚本。")
 		return
 	}
 	path := kitPython(home)
@@ -222,12 +235,13 @@ func (q *inspection) advanced(home string, ask askUser) {
 		fmt.Println("没有确认可信的 Python 3.10+。可先用 8 和 9 做内置检查。")
 		return
 	}
-	fmt.Printf("环境包 %s · 16 项   Python 3.10+   %q\n", kitVersion(), path)
+	fmt.Printf("环境包 %s · 16 项   Python 3.10+   %q\n", uiKitVersion(), path)
 	fmt.Println(kitTrustHint(path))
 	fmt.Println("仅在信任此解释器时继续。运行内置的环境包副本，临时脚本用后清除。")
 	fmt.Println("本地读取含账户字段的 ~/.claude.json、桌面配置和工作区概况来盘点 MCP。只返回 16 个状态，不存原始报告。")
 	mode := ask("1  离线检查     2  检查并连续联网采样约 30 秒     其他返回 › ")
 	if mode != "1" && mode != "2" {
+		fmt.Println("已取消扩展体检，未运行脚本。")
 		return
 	}
 	if mode == "2" && !optInLive(ask) {
@@ -243,26 +257,15 @@ func (q *inspection) advanced(home string, ask askUser) {
 }
 
 func (q inspection) share(v verdict) string {
-	var b strings.Builder
-	b.WriteString("本次权限复查\n" + v.summary() + "\n")
-	b.WriteString(q.local.Share)
-	now := time.Now()
-	b.WriteString("\n以下仅列十分钟内且本机观测未发现变化的历史样本，不能证明当前状态。未列出请重测。\n")
-	if q.live.Share != "" && q.valid(q.liveAt, now) {
-		b.WriteString("\n最近一次手动联网抽检（本次会话）\n" + q.live.Share)
-	}
-	if q.kit != "" && q.valid(q.kitAt, now) {
-		b.WriteString("\n最近一次扩展体检（本次会话）\n" + q.kit)
-	}
-	b.WriteString("\n仅检查指定样本路径。系统和设备仍然共用，本摘要不验证账户断网。\n未验证 Claude 实际流量、账户状态或平台关联。")
-	return b.String()
+	return uiRenderReportShare(q, v, time.Now())
 }
 
 func (q inspection) html(v verdict) string {
-	return "<!doctype html><html lang=\"zh-CN\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><title>Haven · 检查摘要</title><style>body{font:16px/1.7 system-ui;background:#f0f4f2;color:#17312c;max-width:740px;margin:4vh auto;padding:0 20px}main{background:#fff;border:1px solid #d8e3df;border-radius:18px;padding:6%}small{letter-spacing:.14em;color:#1c6d59;font-weight:700}h1{letter-spacing:-.04em;margin:.4em 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.8 system-ui;border-top:1px solid #c5d6d1;padding-top:1.5em}footer{color:#49625c;font-size:13px}@media print{body{margin:0}main{border:0;padding:0}}</style><main><small>HAVEN LOCAL  /  " + version + "</small><h1>本机检查摘要</h1><footer>脱敏分享版　·　未包含用户名、网络地址、时区或聊天内容</footer><pre>" + html.EscapeString(q.share(v)) + "</pre></main></html>"
+	return uiRenderReportHTML(q, v, time.Now())
 }
-func (q inspection) export(home string, v verdict) error {
-	if !v.ok() || q.local.Share == "" || !withinWindow(q.localAt, time.Now(), 10*time.Minute) {
+
+func (q inspection) exportWith(home string, v verdict, now time.Time, write func(string)) error {
+	if !v.ok() || q.local.Share == "" || !withinWindow(q.localAt, now, 10*time.Minute) {
 		return errors.New("请先完成账户和网络检查。")
 	}
 	work := filepath.Join(home, workspace)
@@ -274,35 +277,48 @@ func (q inspection) export(home string, v verdict) error {
 		return e
 	}
 	name := "Haven-Check-" + key[:12] + ".html"
-	if e := exclusive(filepath.Join(work, name), q.html(v)); e != nil {
+	if e := exclusive(filepath.Join(work, name), uiRenderReportHTML(q, v, now)); e != nil {
 		return errors.New("报告写入失败，没有覆盖现有文件。")
 	}
-	fmt.Println("已保存到 ~/" + workspace + "/" + name)
+	write("已保存到 ~/" + workspace + "/" + name)
 	return nil
 }
 
-// The launch comparison is local and short-lived. It is NOT a network control.
-func (q *inspection) askLaunch(ask askUser) bool {
-	prior := q.network
-	q.diagnose()
-	if prior.usable() && q.network != prior {
-		fmt.Println("本机观测结果与上次不同。请复核网络或时区后重新选择启动。")
-		return false
-	}
-	fmt.Println("只在允许联网时继续。启动预检不保证断网、出口或主账户状态。用 18 核对控制、19 验收。")
-	if ask("已允许该工作账户联网并打开应用？输入 ONLINE 继续，其他取消 › ") != "ONLINE" {
-		return false
-	}
-	return q.launchUnchanged()
+func (q inspection) export(home string, v verdict) error {
+	return q.exportWith(home, v, time.Now(), deskPrintln)
 }
 
-func (q *inspection) launchUnchanged() bool {
-	n := currentNetwork()
-	now := time.Now()
+// The launch comparison is local and short-lived. It is NOT a network control.
+func (q *inspection) askLaunchWith(ask askUser, netFn func() observedNetwork, nowFn func() time.Time, write func(string)) bool {
+	prior := q.network
+	q.diagnoseWith(netFn, nowFn, write)
+	if prior.usable() && q.network != prior {
+		write("本机观测结果与上次不同。请复核网络或时区后重新选择启动。")
+		return false
+	}
+	write("只在允许联网时继续。启动预检不保证断网、出口或主账户状态。用 18 核对控制、19 验收。")
+	if ask("已允许该工作账户联网并打开应用？输入 ONLINE 继续，其他取消 › ") != "ONLINE" {
+		write("已取消启动，未请求系统打开应用。")
+		return false
+	}
+	return q.launchUnchangedWith(netFn, nowFn, write)
+}
+
+func (q *inspection) askLaunch(ask askUser) bool {
+	return q.askLaunchWith(ask, currentNetwork, time.Now, deskPrintln)
+}
+
+func (q *inspection) launchUnchangedWith(netFn func() observedNetwork, nowFn func() time.Time, write func(string)) bool {
+	n := netFn()
+	now := nowFn()
 	ok := q.launchCurrent(n, now)
 	if !ok {
 		q.observe(n, now)
-		fmt.Println("启动前环境核对超时、状态变化或不完整。请重新确认。")
+		write("启动前环境核对超时、状态变化或不完整。请重新确认。")
 	}
 	return ok
+}
+
+func (q *inspection) launchUnchanged() bool {
+	return q.launchUnchangedWith(currentNetwork, time.Now, deskPrintln)
 }

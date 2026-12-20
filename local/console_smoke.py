@@ -12,8 +12,10 @@ def press(s,key):
 def menu(key): press("选择编号 › ",str(key))
 def confirm():press("其他输入取消 › ","CONFIRM")
 label="FixtureOwner"
+full_label=label+"#"+hashlib.sha256(("Haven Local sample / "+label).encode()).hexdigest()[:6]
 try:
  c.expect_exact("0.5.0")
+ c.expect_exact("当前角色：待核实")
  c.expect_exact("环境包 0.7.0")
  menu(20)
  c.expect_exact("尚无本机角色标记")
@@ -56,7 +58,7 @@ try:
  menu(20)
  c.expect_exact("尚无本机角色标记")
  menu(3)
- press("不写入报告）› ",label+"#"+hashlib.sha256(("Haven Local sample / "+label).encode()).hexdigest()[:6])
+ press("不写入报告）› ",full_label)
  menu(12)
  press("其他输入取消 › ","NO")
  c.expect_exact("已取消。")
@@ -88,6 +90,21 @@ try:
  press("30 秒     其他返回 › ","1")
  c.expect_exact("环境包 0.7.0   ·")
  c.expect_exact("16  [待核实]")
+ # 3 -> 7 -> 6 reset & re-verification flow:
+ # After 7, owner marker and prior inspection/probe state must be cleared;
+ # wrong marker, empty cancel, and cancelled export must not write any report.
+ menu(7)
+ c.expect_exact("已清除本次会话的主账户标记")
+ menu(6)
+ press("不写入报告）› ","WrongOwner#000000")
+ c.expect_exact("校验码或目录名不匹配")
+ menu(6)
+ press("不写入报告）› ","")
+ c.expect_exact("已取消输入标记")
+ menu(6)
+ press("不写入报告）› ",full_label)
+ press("HTML，其他输入取消 › ","0")
+ c.expect_exact("已取消导出")
  menu(6)
  press("HTML，其他输入取消 › ","1")
  c.expect_exact("已保存到")
@@ -97,9 +114,8 @@ try:
  c.close()
  assert password not in buf.getvalue() and "SYNTHETIC_SECRET" not in buf.getvalue()
  assert c.exitstatus==0
- print("PASS  Menu / v0.5.0 + v0.7.0 / DNS + lab cancelled / no recovery without baseline / loopback + reject stale evidence + cancel remote test / offline network / cancel live / context / cancel backup / encrypted backup / hidden input / verification / recovery / cache park + undo / embedded kit offline / private HTML export / quit")
+ print("PASS  Menu / v0.5.0 + v0.7.0 / DNS + lab cancelled / no recovery without baseline / loopback + reject stale evidence + cancel remote test / offline network / cancel live / context / cancel backup / encrypted backup / hidden input / verification / recovery / cache park + undo / embedded kit offline / 3->7->6 reset + cancel + private HTML export / quit")
 except Exception:
  print(buf.getvalue()[-600:].replace(password,"***"))
  c.close(force=True)
  raise
-

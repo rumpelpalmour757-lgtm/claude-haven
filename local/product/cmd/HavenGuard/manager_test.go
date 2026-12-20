@@ -208,7 +208,7 @@ func TestFailedReadbackNeverForgetsReceipt(t *testing.T) {
 }
 
 func TestCannotChangeAnyPolicyWhenBusy(t *testing.T) {
-	for _, action := range []string{"1", "2", "3", "4"} {
+	for _, action := range []string{"1", "2", "3", "4", "5"} {
 		answers := map[string][]string{"1": {"LOCK " + lockplan.Code(testSID)}, "3": {"RESTORE"}, "4": {testSID, "RESTORE"}}
 		f := fixture(t, answers[action]...)
 		if action != "1" {

@@ -121,3 +121,45 @@ func TestOrphanLayerAndConflictingFieldsDoNotAuthorize(t *testing.T) {
 		t.Fatal("touched unknown filter")
 	}
 }
+
+// A missing display name must not hide an otherwise exact Haven object, while
+// an unmarked object with any other mismatch stays unattributed.
+func TestRecoveryUsesDataWhenDisplayIsMissing(t *testing.T) {
+	const sid = "S-1-5-21-123456789-498765432-669972283-1001"
+	p, e := plan(sid)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for i := range p.rules {
+		raw := p.rules[i]
+		raw.Display = displayData{}
+		if got, err := candidateFilter(&raw); err != nil || got != sid {
+			t.Fatalf("missing display hid own object %d: got=%q err=%v", i, got, err)
+		}
+		raw.Weight.Kind = 0
+		if got, err := candidateFilter(&raw); got != "" || err != nil {
+			t.Fatalf("unmarked mismatched object attributed %d: got=%q err=%v", i, got, err)
+		}
+	}
+}
+
+func TestRecoveryDescriptorBounds(t *testing.T) {
+	p, err := plan("S-1-5-21-123456789-498765432-669972283-1001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range []uint32{0, 19, 513} {
+		f := p.rules[0]
+		c := *f.Conditions
+		var data [513]byte
+		c.Value.SD = &byteBlob{Size: size, Data: &data[0]}
+		f.Conditions = &c
+		if got, err := candidateFilter(&f); got != "" || !errors.Is(err, errConflict) || !strings.Contains(err.Error(), "描述符不完整") {
+			t.Fatalf("marked descriptor of size %d was not rejected: %q %v", size, got, err)
+		}
+		f.Display = displayData{}
+		if got, err := candidateFilter(&f); got != "" || err != nil {
+			t.Fatalf("unrelated descriptor of size %d was attributed: %q %v", size, got, err)
+		}
+	}
+}
