@@ -1,0 +1,67 @@
+name: Haven Windows - Cage and Haven UI timings
+on:
+  push:
+    branches: [codex/qa-1220-compare]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare-cage-haven:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: suite
+          persist-credentials: false
+          sparse-checkout: scripts/qa
+      - uses: actions/checkout@v4
+        with:
+          repository: Lee-xeo/Claude-Cage
+          ref: 66c87e32b43fdc23ab6f2b8fefd939406b681a0e
+          path: cage
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 33fab5186d2b0ba52f760309a2622455cc9f21a3
+          path: haven
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          enable-cache: false
+      - name: Build both pinned frontends and compare on one Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CAGE_TEST_BROWSER_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+          if (-not (Test-Path $env:CAGE_TEST_BROWSER_PATH)) {
+            $env:CAGE_TEST_BROWSER_PATH = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          }
+          if (-not (Test-Path $env:CAGE_TEST_BROWSER_PATH)) { throw 'Chromium browser missing' }
+          $qa = Join-Path $env:RUNNER_TEMP 'comparison'
+          npm install --prefix $qa --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot install Playwright' }
+          $env:CAGE_PLAYWRIGHT_MODULE = Join-Path $qa 'node_modules/playwright-core'
+          foreach ($project in 'cage','haven') {
+            npm --prefix "$project/ui" ci --ignore-scripts --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { throw "$project dependency installation failed" }
+            npm --prefix "$project/ui" run build
+            if ($LASTEXITCODE -ne 0) { throw "$project build failed" }
+          }
+          node suite/scripts/qa/compare-ui.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Comparison incomplete' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Windows-Cage-Haven-UI
+          path: ui-comparison.json
+          if-no-files-found: error
+          retention-days: 10
+          overwrite: true
+
