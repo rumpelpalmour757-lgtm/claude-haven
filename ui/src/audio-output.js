@@ -13,7 +13,8 @@ export class AudioOutput {
   setActive(active) {
     if (this.active === active) return;
     this.active = active;
-    if (active) this.activate();
+    // Explicit unmute must queue resume even if suspend is still pending.
+    if (active) this.activate(true);
     else {
       this.disconnect();
       this.context?.suspend().catch(() => {});
@@ -25,8 +26,14 @@ export class AudioOutput {
     this.volume = value;
     if (this.gain) this.gain.gain.value = value;
   }
-  activate() {
+  activate(unmuting = false) {
     if (this.disposed || !this.active) return;
+    // Every key and click calls activate. An already running context needs
+    // no resume, and input must not shorten the reconnect delay.
+    if (!unmuting && this.context?.state === "running") {
+      if (!this.socket && !this.opening && this.retry == null) this.connect();
+      return;
+    }
     try {
       if (!this.context) {
         this.context = new AudioContext({ latencyHint: "interactive" });
@@ -48,6 +55,7 @@ export class AudioOutput {
   disconnect() {
     this.generation++;
     clearTimeout(this.retry);
+    this.retry = null;
     this.opening = false;
     const socket = this.socket;
     this.socket = null;
@@ -67,8 +75,7 @@ export class AudioOutput {
     return this.preparing;
   }
   async connect() {
-    if (!this.active || this.disposed || this.context.state !== "running" || this.socket || this.opening) return;
-    clearTimeout(this.retry);
+    if (!this.active || this.disposed || this.context.state !== "running" || this.socket || this.opening || this.retry != null) return;
     this.opening = true;
     const generation = this.generation;
     const live = () => this.active && !this.disposed && generation === this.generation;
@@ -79,7 +86,10 @@ export class AudioOutput {
       this.socket = null;
       this.node?.port.postMessage("reset");
       this.onState("disconnected");
-      this.retry = setTimeout(() => this.connect(), 2500);
+      this.retry = setTimeout(() => {
+        this.retry = null;
+        this.connect();
+      }, 2500);
     };
     try {
       await this.prepare();
