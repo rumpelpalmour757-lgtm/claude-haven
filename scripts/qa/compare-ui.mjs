@@ -83,10 +83,48 @@ async function siteFor(product) {
   } };
 }
 
-async function exerciseKeys(page, display, sample) {
+// Installed before application listeners. Only observe key timings, never key
+// contents, outside of the fixed arrow input used by this benchmark.
+function installProbes() {
+  window.timings = [];
+  window.addEventListener("keydown", event => {
+    if (event.key !== "ArrowLeft") return;
+    const t = performance.now();
+    window.timings.push({ t, queued: t - event.timeStamp });
+  }, true);
+  const send = WebSocket.prototype.send;
+  WebSocket.prototype.send = function (bytes) {
+    if (bytes?.length === 8 && bytes[0] === 4 && bytes[1] === 1 && bytes[6] === 255 && bytes[7] === 81) {
+      const current = window.timings.at(-1);
+      if (current) current.script = performance.now() - current.t;
+    }
+    return send.call(this, bytes);
+  };
+  const xhr = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (body) {
+    const timing = window.fileTiming;
+    if (timing && body instanceof File) {
+      timing.send = performance.now();
+      this.addEventListener("load", () => { timing.load = performance.now(); }, { capture: true, once: true });
+    }
+    return xhr.call(this, body);
+  };
+  const originalFetch = window.fetch;
+  window.fetch = function (url, ...rest) {
+    const timing = window.fileTiming;
+    if (!timing || url !== "/api/browser/upload-finish") return originalFetch.call(this, url, ...rest);
+    timing.finish = performance.now();
+    const result = originalFetch.call(this, url, ...rest);
+    result.then(() => { timing.ack = performance.now(); }, () => {});
+    return result;
+  };
+}
+
+async function exerciseKeys(page, display, sample, settled = false) {
   display.pauseFrames(true);
   await delay(100);
   await page.locator(".remote-canvas textarea").focus();
+  await page.evaluate(() => { window.timings = []; });
   const events = display.stats.keys;
   const start = events.length;
   let began, marker;
@@ -99,7 +137,7 @@ async function exerciseKeys(page, display, sample) {
     return Array.prototype.push.call(this, event);
   };
   for (let i = 0; i <= 20; i++) {
-    marker = 80 + i;
+    marker = (settled ? 120 : 80) + i;
     await page.evaluate(m => {
       window.echoTime = null;
       const ctx = document.querySelector(".remote-canvas canvas").getContext("2d");
@@ -113,6 +151,8 @@ async function exerciseKeys(page, display, sample) {
         requestAnimationFrame(check);
       }, { once: true, capture: true });
     }, marker);
+    // Break the phase lock between an animation callback and the next key.
+    if (settled) await delay(6 + i % 5 * 3);
     began = performance.now();
     await page.keyboard.press("ArrowLeft");
     await page.waitForFunction(() => window.echoTime !== null);
@@ -120,8 +160,47 @@ async function exerciseKeys(page, display, sample) {
   }
   for (let n = 0; events.length - start < 42 && n < 50; n++) await delay(10);
   assert.deepEqual(events.slice(start), Array.from({ length: 42 }, (_, i) => ({ down: i % 2 === 0, symbol: 0xff51 })));
-  sample.dispatchToRfb = wire.slice(1);
-  sample.keydownToCanvas = echo.slice(1);
+  delete events.push;
+  const timing = await page.evaluate(() => window.timings.slice(1));
+  assert.equal(timing.length, 20);
+  const suffix = settled ? "Staggered" : "";
+  sample["dispatchToRfb" + suffix] = wire.slice(1);
+  sample["keydownToCanvas" + suffix] = echo.slice(1);
+  sample["eventCreatedToCapture" + suffix] = timing.map(t => t.queued);
+  sample["captureToSocket" + suffix] = timing.map(t => t.script);
+}
+
+// Capture packets *before* the eventual physical keyup. A desktop switch
+// can deactivate a WebView without a window blur. The release must be sent
+// even when the user lets go on the other desktop and keyup never arrives.
+async function probeDeactivation(page, display, sample) {
+  const keys = display.stats.keys;
+  await page.locator(".remote-canvas textarea").focus();
+  const start = keys.length;
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("ArrowLeft");
+  for (let i = 0; keys.length < start + 2 && i < 50; i++) await delay(10);
+  assert.deepEqual(keys.slice(start), [{ down: true, symbol: 0xffe1 }, { down: true, symbol: 0xff51 }]);
+  const closed = display.stats.closed;
+  await page.evaluate(() => window.dispatchEvent(new Event("cage-window-deactivated")));
+  await delay(250);
+  const released = keys.slice(start + 2);
+  await page.keyboard.up("ArrowLeft");
+  await page.keyboard.up("Shift");
+  await delay(100);
+  const all = keys.slice(start + 2);
+  const match = events => events.length === 2 && [0xffe1, 0xff51].every(symbol =>
+    events.some(e => !e.down && e.symbol === symbol));
+  sample.deactivation = {
+    releasedOnSignal: match(released),
+    exactlyOnceAfterPhysicalRelease: match(all),
+    stayedConnected: closed === display.stats.closed,
+    beforeKeyUp: released, afterKeyUp: all,
+  };
+  if (sample.warmup) console.log("DEACTIVATION " + sample.product + " " + JSON.stringify(sample.deactivation));
+  if (process.env.HAVEN_REQUIRE_RELEASE === "1") {
+    assert.ok(match(released) && match(all) && closed === display.stats.closed, "deactivation did not release held keys exactly once");
+  }
 }
 
 async function exerciseFiles({ page, state }, site, sample) {
@@ -157,8 +236,15 @@ async function exerciseFiles({ page, state }, site, sample) {
       });
       observer.observe(document.body, { childList: true, subtree: true });
       const t = performance.now();
+      window.fileTiming = { t };
       node.dispatchEvent(new Event("change", { bubbles: true }));
     }), { size, salt });
+    const { t, send, load, finish, ack } = await page.evaluate(() => window.fileTiming);
+    sample[metric + "Start"] = send - t;
+    sample[metric + "Post"] = load - send;
+    sample[metric + "Check"] = finish - load;
+    sample[metric + "Finish"] = ack - finish;
+    sample[metric + "Dismiss"] = sample[metric] - (ack - t);
     assert.deepEqual(site.uploads.splice(0), [{ id, name: "sample.bin", size, sha256: hash(Buffer.alloc(size, salt)) }]);
     assert.deepEqual(finished.splice(0), [id]);
   }
@@ -178,6 +264,7 @@ async function run(product, warmup) {
         browser = page.context().browser();
         page.setDefaultTimeout(12000);
         state.status.keyboard = state.settings.keyboard = "native";
+        await page.addInitScript(installProbes);
         await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
         await page.addInitScript(() => localStorage.setItem("cage-browser-tab-layout", JSON.stringify("vertical")));
       },
@@ -206,7 +293,9 @@ async function run(product, warmup) {
     await page.getByText("正在连接画面", { exact: true }).waitFor({ state: "hidden" });
     assert.ok(site.display.stats.frames >= 2);
     await exerciseKeys(page, site.display, sample);
+    await exerciseKeys(page, site.display, sample, true);
     await exerciseFiles(fixture, site, sample);
+    await probeDeactivation(page, site.display, sample);
     assert.deepEqual(errors, []);
     console.log(product, warmup ? "warmup" : "measured", "OK", report.runs.length);
   } finally {
@@ -218,7 +307,7 @@ async function run(product, warmup) {
 function stats(values) {
   values.sort((a, b) => a - b);
   const n = values.length;
-  assert.ok(n > 0 && values.every(x => Number.isFinite(x) && x >= 0));
+  assert.ok(n > 0 && values.every(Number.isFinite));
   return { n, min: values[0], median: (values[(n-1)>>1] + values[n>>1]) / 2,
     ...(n >= 20 ? { p95: values[Math.ceil(n * 0.95) - 1] } : {}), max: values[n-1] };
 }
@@ -232,17 +321,35 @@ try {
   for (let i = 0; i < 4; i++)
     for (const product of ["Cage", "Haven", "Haven", "Cage"]) await run(product, false);
   report.summaryMs = {};
-  for (const name of ["navigationToStart", "openToFrame", "dispatchToRfb", "keydownToCanvas", "upload64KiB", "upload4MiB"]) {
-    const summary = report.summaryMs[name] = {};
+  report.diagnosticMs = {};
+  const comparison = ["navigationToStart", "openToFrame", "dispatchToRfb", "keydownToCanvas", "upload64KiB", "upload4MiB"];
+  const diagnostic = ["eventCreatedToCapture", "captureToSocket", "dispatchToRfbStaggered", "keydownToCanvasStaggered",
+    "eventCreatedToCaptureStaggered", "captureToSocketStaggered",
+    ...["upload64KiB", "upload4MiB"].flatMap(prefix => ["Start", "Post", "Check", "Finish", "Dismiss"].map(k => prefix + k))];
+  for (const name of [...comparison, ...diagnostic]) {
+    const summary = (comparison.includes(name) ? report.summaryMs : report.diagnosticMs)[name] = {};
     for (const product of Object.keys(refs)) {
       const runs = report.runs.filter(r => !r.warmup && r.product === product);
-      summary[product] = stats(runs.flatMap(r => r[name]));
+      const points = runs.flatMap(r => r[name]);
+      if (comparison.includes(name)) assert.ok(points.every(x => x >= 0));
+      if (points.some(x => !Number.isFinite(x))) console.error("Bad probe", name, product, points.slice(0, 5));
+      summary[product] = stats(points);
     }
     const baseline = summary.Cage.median;
     summary.medianDifferencePercent = baseline > 0 ? +(100 * (summary.Haven.median / baseline - 1)).toFixed(1) : null;
   }
   report.complete = true;
   console.log("COMPARISON " + JSON.stringify(report.summaryMs));
+  console.log("PHASES " + JSON.stringify(report.diagnosticMs));
+  for (const product of Object.keys(refs)) {
+    const trials = report.runs.filter(r => !r.warmup && r.product === product);
+    console.log("RELEASES " + product + " " + JSON.stringify({
+      total: trials.length,
+      onSignal: trials.filter(r => r.deactivation.releasedOnSignal).length,
+      exactlyOnce: trials.filter(r => r.deactivation.exactlyOnceAfterPhysicalRelease).length,
+      stayedConnected: trials.filter(r => r.deactivation.stayedConnected).length,
+    }));
+  }
 } finally {
   await writeFile("ui-comparison.json", JSON.stringify(report, null, 2) + "\n");
 }
