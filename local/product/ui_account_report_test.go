@@ -165,3 +165,73 @@ func TestUIAccountChangeDuringSample(t *testing.T) {
 		}
 	}
 }
+
+func TestUIReportRechecksExportBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		wait, scan time.Duration
+		missing    bool
+		wantExport bool
+		wantSample bool
+	}{
+		{name: "no_interface_at_either_check", missing: true},
+		{name: "stale_preview", wait: 10 * time.Minute},
+		{name: "clock_rollback", wait: -time.Second},
+		{name: "sample_expires_during_recheck", scan: 2 * time.Second, wantExport: true},
+		{name: "fresh_preview_and_sample", wantExport: true, wantSample: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Unix(1700000000, 0)
+			net := makeUIStubNetwork(1, "stable")
+			if tc.missing {
+				net.interfaces = [32]byte{}
+			}
+			reader := &uiScriptReader{
+				lines: []string{"9", "6", ownerLabel("FixtureOwner"), "1", "0"},
+				before: func(line string) {
+					switch line {
+					case "6":
+						now = now.Add(10*time.Minute - time.Second)
+					case "1":
+						now = now.Add(tc.wait)
+					}
+				},
+			}
+			checks, exports := 0, 0
+			newUIApp(reader, io.Discard, uiHooks{
+				getenv:         func(string) string { return "" },
+				now:            func() time.Time { return now },
+				account:        func() (string, string, bool, error) { return "workA", "uidA", true, nil },
+				validateSess:   func(session) error { return nil },
+				roleOf:         func(session) roleStatus { return roleWork },
+				currentNetwork: func() observedNetwork { return net },
+				checkWorkspace: func(session, string, bool) (verdict, error) {
+					checks++
+					if checks == 2 {
+						now = now.Add(tc.scan)
+					}
+					return verdict{standard: true, separate: true, blocked: true, control: true}, nil
+				},
+				manualLive: func(q *inspection, _ askUser) {
+					q.observe(net, now)
+					q.live, q.liveAt = HealthResult{Share: "BOUNDARY-SAMPLE"}, now
+				},
+				exportReport: func(q inspection, _ string, v verdict, at time.Time, _ func(string)) error {
+					exports++
+					if !at.Equal(now) || checks != 2 {
+						t.Error("export used the time before the final workspace check")
+					}
+					for _, body := range []string{uiRenderReportHTML(q, v, at), uiRenderReportShare(q, v, at)} {
+						if strings.Contains(body, "BOUNDARY-SAMPLE") != tc.wantSample {
+							t.Errorf("unexpected historical sample, want present=%v", tc.wantSample)
+						}
+					}
+					return nil
+				},
+			}).run()
+			if checks == 0 || (exports == 1) != tc.wantExport || exports > 1 {
+				t.Fatalf("workspace checks=%d exports=%d, want export=%v", checks, exports, tc.wantExport)
+			}
+		})
+	}
+}
