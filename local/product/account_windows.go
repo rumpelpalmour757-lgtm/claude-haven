@@ -133,10 +133,18 @@ func guardLaunchOK(s session) bool {
 		recorded:   id,
 		recordErr:  e,
 		local:      localControlAccount(s.id),
-		status:     userblock.Status,
+		status:     userblock.LaunchStatus,
 	})
 	if msg != "" {
 		fmt.Println(msg)
 	}
-	return ok
+	if !ok {
+		return false
+	}
+	latest, err := lockplan.Recorded()
+	if err != nil || latest != id {
+		fmt.Println("检查期间断网登记发生变化或无法读取，本次不启动。")
+		return false
+	}
+	return true
 }

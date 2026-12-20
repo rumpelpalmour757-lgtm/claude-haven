@@ -68,7 +68,7 @@ func TestCleanWindowsLaunchCheck(t *testing.T) {
 	}
 	if !guardLaunchOK(session{home: home, id: id, standard: standard}) {
 		pointer, recordErr := lockplan.Recorded()
-		active, statusErr := userblock.Status(id)
+		active, statusErr := userblock.LaunchStatus(id)
 		t.Fatalf("standard login refused: registered=%t recordErr=%v active=%t statusErr=%v", pointer != "", recordErr, active, statusErr)
 	}
 }
