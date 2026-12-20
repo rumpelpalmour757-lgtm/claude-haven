@@ -52,5 +52,76 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             go test -mod=vendor -list '^TestRecoveryDescriptorBounds$' ./internal/userblock | grep -Fx TestRecoveryDescriptorBounds
             go test -mod=vendor -list '^TestCannotChangeAnyPolicyWhenBusy$' ./cmd/HavenGuard | grep -Fx TestCannotChangeAnyPolicyWhenBusy
+            # The root package exercises real Windows profile and ACL checks.
+            # Run every other package here, then run that whole test binary
+            # in a standard login on the same disposable hosted runner.
+            packages="$(go list -mod=vendor ./...)"
+            mapfile -t children < <(printf '%s\n' "$packages" | tr -d '\r' | grep '^havenlocal/')
+            test "${#children[@]}" -gt 0
+            go test -mod=vendor -count=1 -timeout=6m "${children[@]}"
+          else
+            go test -mod=vendor -count=1 -timeout=6m ./...
           fi
-          go test -mod=vendor -count=1 -timeout=6m ./...
+      - name: Run the complete Windows application suite as a standard user
+        if: runner.os == 'Windows'
+        working-directory: local/product
+        shell: pwsh
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires an ephemeral GitHub-hosted runner' }
+          $name = 'Hvn' + [guid]::NewGuid().ToString('N').Substring(0,12)
+          $root = Join-Path $env:RUNNER_TEMP $name
+          $null = New-Item -Path $root -ItemType Directory
+          $exe = Join-Path $root 'local.test.exe'
+          go test -mod=vendor -c -o $exe .
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to compile the Windows tests' }
+          $password = ConvertTo-SecureString ('Q7!z' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+          $user = $null
+          try {
+            $user = New-LocalUser -Name $name -Password $password -AccountExpires (Get-Date).AddHours(1)
+            $group = Get-LocalGroup -SID 'S-1-5-32-545'
+            if ($user.SID.Value -notin (Get-LocalGroupMember -Group $group).SID.Value) {
+              Add-LocalGroupMember -Group $group -Member $user
+            }
+            $tmp = Join-Path $root 'sandbox'
+            $null = New-Item -Path $tmp -ItemType Directory
+            icacls $root /grant ("*" + $user.SID.Value + ':(OI)(CI)RX') | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot grant read access to the test binary' }
+            icacls $tmp /grant ("*" + $user.SID.Value + ':(OI)(CI)M') | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare a private test directory' }
+            $start = [Diagnostics.ProcessStartInfo]::new($exe, '-test.v -test.count=1 -test.timeout=6m')
+            $start.UseShellExecute = $false
+            $start.LoadUserProfile = $true
+            $start.UserName = $name
+            $start.Domain = $env:COMPUTERNAME
+            $start.Password = $password
+            $start.WorkingDirectory = $tmp
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.Environment.Clear()
+            foreach ($key in @('SystemRoot','WINDIR','COMPUTERNAME','SystemDrive','ComSpec','PATHEXT')) {
+              $start.Environment[$key] = [Environment]::GetEnvironmentVariable($key)
+            }
+            $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+            $start.Environment['TMP'] = $tmp
+            $start.Environment['TEMP'] = $tmp
+            $start.Environment['HAVEN_CI_STANDARD_USER'] = '1'
+            $proc = [Diagnostics.Process]::Start($start)
+            $out = $proc.StandardOutput.ReadToEndAsync()
+            $err = $proc.StandardError.ReadToEndAsync()
+            if (!$proc.WaitForExit(400000)) { $proc.Kill($true); throw 'Standard user tests timed out' }
+            $lines = ($out.Result + $err.Result) -split '\r?\n'
+            $lines | Where-Object { $_ -match '^--- (PASS|FAIL|SKIP): |^\s+\S+\.go:\d+:' } | ForEach-Object {
+              $_ -replace 'S-1-5-21(-\d+){4}', '[account]' -replace [regex]::Escape($name), '[fixture]'
+            }
+            if ($proc.ExitCode -ne 0) { throw 'Standard user tests failed' }
+            foreach ($test in 'TestWindowsLocalControlAccount','TestWindowsWorkspaceACLPrivate','TestBackupRoundTrip','TestCleanWindowsLaunchCheck') {
+              if (!($lines -match "^--- PASS: $test ")) { throw "Test did not pass: $test" }
+            }
+          } finally {
+            if ($null -ne $user) { Remove-LocalUser -SID $user.SID }
+            $password.Dispose()
+          }

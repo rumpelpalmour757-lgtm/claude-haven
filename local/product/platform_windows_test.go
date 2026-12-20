@@ -51,3 +51,19 @@ func TestWindowsLocalControlAccount(t *testing.T) {
 		t.Fatal("non-local SID accepted by local SAM check")
 	}
 }
+
+// A clean, ephemeral Windows login must be able to reach the launcher.
+// This exercises the real read-only guard, without opening an application,
+// changing system policy or using a service account.
+func TestCleanWindowsLaunchCheck(t *testing.T) {
+	if os.Getenv("HAVEN_CI_STANDARD_USER") != "1" {
+		t.Skip("requires a new, unconfigured standard test account")
+	}
+	home, id, standard, err := platformAccount()
+	if err != nil || !standard || id == "" {
+		t.Fatal("expected a non-elevated local standard login")
+	}
+	if !guardLaunchOK(session{home: home, id: id, standard: standard}) {
+		t.Fatal("cannot start in a clean standard account")
+	}
+}
