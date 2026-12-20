@@ -1,0 +1,29 @@
+name: File picker regression tests
+on:
+  push:
+    branches: [codex/windows-upload-regression]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  picker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare the desktop UI
+        run: |
+          npm --prefix ui ci --no-audit --no-fund
+          npm --prefix ui run build
+      - name: Check picker requests in Chrome with a simulated native bridge
+        run: |
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          test -x "$CAGE_TEST_BROWSER_PATH"
+          node scripts/browser-picker-smoke.mjs
