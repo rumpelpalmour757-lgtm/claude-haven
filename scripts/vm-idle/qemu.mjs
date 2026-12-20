@@ -61,7 +61,13 @@ export function parseBeat(line) {
   return {boot:match[1], pid:+match[2], seq:+match[3], mode:match[4]};
 }
 
-export async function run(image, binary, observeBusy, disk) {
+// readline re-emits socket errors on its own EventEmitter. Route them
+// through the same failure path so a reset cannot bypass VM cleanup.
+export function serialLines(input, fail) {
+  return createInterface({input}).on("error", fail);
+}
+
+export async function run(image, binary, observeBusy, disk, scenario = exercise, onExit) {
   const kernel = join(image, "vmlinuz");
   const initrd = join(image, "initramfs.cpio.gz");
   for (const path of [kernel, initrd]) {
@@ -69,9 +75,9 @@ export async function run(image, binary, observeBusy, disk) {
     assert.ok(info.isFile() && info.size > 0, "Missing guest image");
   }
   const tmp = await mkdtemp(join(tmpdir(), "hv-"));
-  let serial, vm, failure, listener, receiveAudit;
+  let serial, vm, failure, listener, receiveAudit, receiveProbe;
   const writes = createHash("sha256");
-  let written = 0, bytes = 0, initialWork = true;
+  let written = 0, bytes = 0, initialWork = true, stopping = false;
   const fail = error => { failure ??= error; };
   function check() {
     if (failure) throw failure;
@@ -82,11 +88,15 @@ export async function run(image, binary, observeBusy, disk) {
     server.close();
     socket.on("error", fail);
     socket.once("close", () => fail(new Error("Serial connection lost")));
-    createInterface({input:socket}).on("line", line => {
+    serialLines(socket, fail).on("line", line => {
       const audit = /^AUDIT ([a-f0-9]{64})$/.exec(line);
       if (audit) {
         if (!receiveAudit) return fail(new Error("Unexpected guest audit"));
         return receiveAudit(audit[1]);
+      }
+      if (line.startsWith("PROBE ")) {
+        if (!receiveProbe) return fail(new Error("Unexpected guest probe"));
+        return receiveProbe(line);
       }
       const beat = parseBeat(line);
       if (beat) {
@@ -117,13 +127,17 @@ export async function run(image, binary, observeBusy, disk) {
       "-append", "console=ttyS0,115200 quiet panic=-1 rdinit=/init",
     ], {cwd:tmp, env, windowsHide:true, stdio:["pipe", "pipe", "inherit"]});
     for (const stream of [vm, vm.stdin, vm.stdout]) stream.on("error", fail);
-    vm.once("exit", () => fail(new Error("Test guest exited")));
+    vm.once("exit", (code, signal) => {
+      if (!stopping) onExit?.({code, signal});
+      fail(new Error("Test guest exited"));
+    });
     const qmp = monitor(vm.stdout, vm.stdin);
     await qmp.start();
     // -S holds the virtual CPU until the serial receiver is ready.
     if (!serial) await bounded(once(server, "connection"), 5000, "Serial connection");
     const guest = {
-      ...qmp, check, start:qmp.resume,
+      ...qmp, check, start:qmp.resume, hostPid:vm.pid,
+      onProbe: callback => { receiveProbe = callback; },
       continueWork: disk?.continueWork,
       mode: value => {
         if (value === "quiet") initialWork = false;
@@ -131,7 +145,7 @@ export async function run(image, binary, observeBusy, disk) {
       },
       onBeat: callback => { listener = callback; },
     };
-    const result = await exercise(guest);
+    const result = await scenario(guest);
     const audit = new Promise(resolve => { receiveAudit = resolve; });
     guest.mode("audit");
     const digest = await bounded(audit, 8000, "Reading back guest writes");
@@ -144,6 +158,7 @@ export async function run(image, binary, observeBusy, disk) {
     return {...result, verifiedWrites:written, verifiedGuestFile:true,
       ...(disk ? {diskSlot:disk.slot, verifiedGuestDisk:true} : {})};
   } finally {
+    stopping = true;
     if (server.listening) server.close();
     serial?.destroy();
     if (vm?.pid && vm.exitCode === null && vm.signalCode === null) {

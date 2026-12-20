@@ -1,0 +1,136 @@
+name: Haven Windows candidate - account regression and continuous test kit
+on:
+  push:
+    branches: [codex/qa-1220-vm]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-kit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify controller, guest, heartbeat, integrity and measurement tests together
+        run: node --test ui/src/idle/*.test.mjs scripts/vm-idle/*.test.mjs ui/src/audio-output.test.mjs scripts/windows-unsupported-installer.test.mjs
+      - name: Prepare the offline test fixture and controller
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends linux-image-virtual busybox-static cpio kmod zstd
+          target="$RUNNER_TEMP/kit"
+          mkdir -p "$target"/{scripts/vm-idle,ui/src/idle}
+          bash scripts/vm-idle/build-guest.sh "$target/guest" --disk
+          cp scripts/vm-idle/{dual-soak,exercise,qemu,windows-soak}.mjs "$target/scripts/vm-idle/"
+          cp ui/src/idle/{controller,policy}.mjs "$target/ui/src/idle/"
+          cp scripts/vm-idle/Run-24h.ps1 LICENSE "$target/"
+          cp scripts/vm-idle/windows-24h.md "$target/README.md"
+          echo 'fa7dea392d226bd81aa3c055fa815313640edff1edc820629030f6ef29fca827' > "$target/runtime.sha256"
+          dpkg-query -W 'linux-image-*-generic' busybox-static > "$target/guest-packages.txt"
+          cp /usr/share/doc/busybox-static/copyright "$target/busybox-copyright"
+          cp /usr/share/common-licenses/GPL-2 "$target/GPL-2"
+          pwsh -NoProfile -Command '$null = [scriptblock]::Create((Get-Content -Raw scripts/vm-idle/Run-24h.ps1))'
+          (cd "$target" && node --input-type=module -e 'import "./scripts/vm-idle/windows-soak.mjs"')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-11-x64-24h-offline-test
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: error
+          retention-days: 10
+          overwrite: true
+
+  windows-ab-switches:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      HAVEN_SWITCH_1000: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Restore Windows checkout links
+        run: ./scripts/link-windows.ps1
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Alternate real Windows child processes with synthetic file and clipboard probes
+        shell: pwsh
+        run: |
+          $log = dotnet run --project desktop/windows.tests/Cage.Windows.Tests.csproj -- --account-pipe
+          $status = $LASTEXITCODE
+          $log
+          if ($status -ne 0) { throw "Native switch tests exited $status" }
+          $result = @($log | Where-Object { $_ -like 'HAVEN_SWITCH *' })
+          if ($result.Count -ne 1) { throw 'No unique switch report' }
+          $report = $result[0].Substring('HAVEN_SWITCH '.Length) | ConvertFrom-Json
+          if ($report.rounds -ne 1000 -or $report.toA -ne 500 -or $report.toB -ne 500) { throw 'Unexpected native switch count' }
+          $report | ConvertTo-Json -Depth 5 | Set-Content "$env:RUNNER_TEMP/switch-native.json" -Encoding utf8
+          dotnet run --project desktop/windows.tests/Cage.Windows.Tests.csproj --no-build -- --account-environments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          enable-cache: false
+      - run: npm --prefix ui ci --no-audit --no-fund
+      - run: npm --prefix ui run build
+      - name: Verify session, file and clipboard ownership across synthetic account profiles
+        shell: pwsh
+        run: |
+          $log = go test -count=1 -timeout=12m -v -run '^Test(WindowsABSwitchSoak|AccountEnvironmentPair|AccountEnvironmentRejectsChangedLogin|StandardDesktopFileOwnershipAcrossSwitch|StandardDesktopFileCollisionInvalidatesBoth|StandardDesktopClipboardTransition|StandardTerminalHistoryChecksOwnerBeforeRead|ClipboardSlotHandoffAcrossDesktopTargets)$' ./internal/workbench
+          $status = $LASTEXITCODE
+          $log
+          if ($status -ne 0) { throw "Controller tests exited $status" }
+          $result = @($log | Where-Object { $_ -match 'HAVEN_CONTROLLER ' })
+          if ($result.Count -ne 1) { throw 'No unique controller report' }
+          $report = ($result[0] -replace '^.*HAVEN_CONTROLLER ', '') | ConvertFrom-Json
+          if ($report.rounds -ne 1000 -or $report.toA -ne 500 -or $report.toB -ne 500) { throw 'Unexpected controller switch count' }
+          [ordered]@{ commit = $env:GITHUB_SHA; runner = $env:ImageOS; controller = $report } | ConvertTo-Json -Depth 5 | Set-Content "$env:RUNNER_TEMP/switch-controller.json" -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Haven-Windows-AB-1000
+          path: ${{ runner.temp }}/switch-*.json
+          if-no-files-found: error
+          retention-days: 14
+
+
+  windows-system-clipboard:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Verify 1,000 clipboard handoffs on a new private Windows window station
+        shell: pwsh
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') { throw 'Requires a disposable GitHub hosted runner' }
+          $log = dotnet run --project desktop/windows.clipboard.tests/Haven.Clipboard.Tests.csproj -- --private-station
+          $status = $LASTEXITCODE
+          $log
+          if ($status -ne 0) { throw "Win32 clipboard checks exited $status" }
+          $line = @($log | Where-Object { $_ -like 'HAVEN_WINCLIP *' })
+          if ($line.Count -ne 1) { throw 'Missing clipboard report' }
+          $report = $line[0].Substring('HAVEN_WINCLIP '.Length) | ConvertFrom-Json
+          if ($report.rounds -ne 1000 -or $report.toA -ne 500 -or $report.toB -ne 500 -or $report.expired -ne 1000 -or $report.preserved -ne 1000) { throw 'Incomplete clipboard checks' }
+          [ordered]@{ commit = $env:GITHUB_SHA; runner = $env:ImageOS; win32 = $report } | ConvertTo-Json -Depth 5 | Set-Content "$env:RUNNER_TEMP/win32-clipboard.json" -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Haven-Windows-Private-Clipboard-1000
+          path: ${{ runner.temp }}/win32-clipboard.json
+          if-no-files-found: error
+          retention-days: 14
+
+

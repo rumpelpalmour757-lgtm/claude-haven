@@ -1,4 +1,4 @@
-// Linux-only, offline acceptance. Each guest writes both a RAM file and
+// Linux guests, offline acceptance. Each guest writes both a RAM file and
 // its own raw device. Only the aggregate measurements leave the runner.
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
@@ -8,7 +8,8 @@ import {pathToFileURL} from "node:url";
 import {run} from "./qemu.mjs";
 
 export const REQUIRED_MS = 30 * 60_000;
-const DEVICE_SIZE = 1024 * 1024;
+// At two records per second, a full day needs well over a MiB.
+const DEVICE_SIZE = 16 * 1024 * 1024;
 
 export function diskFor(slot, continueWork) {
   const header = Buffer.from("HAVEN-" + slot + "\n");
@@ -34,7 +35,8 @@ export function diskFor(slot, continueWork) {
 
 // Wait for the slower guest. Do not count boot skew or post-wake samples
 // towards the interval for which both machines must be doing useful work.
-export async function dualSoak(boot) {
+export async function dualSoak(boot, requiredMs = REQUIRED_MS) {
+  assert.ok(Number.isSafeInteger(requiredMs) && requiredMs > 0 && requiredMs <= 86_400_000);
   const samples = [{slot:"A"}, {slot:"B"}];
   const [a, b] = samples;
   const overlap = () => !a.id || !b.id ? 0 :
@@ -48,7 +50,7 @@ export async function dualSoak(boot) {
       checkpoints.push({elapsedMs:elapsed, writesA:a.writes, writesB:b.writes});
       if (checkpoints.length % 10 === 0) console.log("Busy", checkpoints.at(-1));
     }
-    return elapsed < REQUIRED_MS;
+    return elapsed < requiredMs;
   };
   const outcomes = await Promise.allSettled(samples.map(async sample => {
     try {
@@ -69,7 +71,7 @@ export async function dualSoak(boot) {
   if (failure) throw failure;
   assert.ok(a.id && b.id && a.id !== b.id, "Missing independent guest boot identifiers");
   const simultaneousBusyMs = overlap();
-  assert.ok(simultaneousBusyMs >= REQUIRED_MS, "Insufficient simultaneous guest writes");
+  assert.ok(simultaneousBusyMs >= requiredMs, "Insufficient simultaneous guest writes");
   return {...outcomes[0].value, peer:outcomes[1].value, simultaneousBusyMs, checkpoints};
 }
 

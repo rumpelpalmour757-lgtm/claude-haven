@@ -60,6 +60,14 @@ echo busy >/mode
 /bin/sh /worker &
 while IFS= read -r mode; do
   case "$mode" in
+    probe-*)
+      # Opt-in scale test. Keep the ordinary idle and disk guests unchanged.
+      if [ ! -f /probe.bin ]; then
+        /bin/busybox dd if=/dev/zero of=/probe.bin bs=65536 count=4 2>/dev/null
+      fi
+      hash=$(/bin/busybox sha256sum /probe.bin)
+      printf 'PROBE %s %s\n' "$mode" "${hash%% *}"
+      ;;
     busy|quiet|audit)
       echo "$mode" >/mode.next
       /bin/busybox mv -f /mode.next /mode
