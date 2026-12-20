@@ -1,4 +1,4 @@
-name: Haven Windows - WHPX offline guest scale
+name: Haven Windows parallel.7 - installed UI and WHPX guest scale
 on:
   push:
     branches: [codex/qa-1220-whpx]
@@ -56,9 +56,9 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v4
         with:
-          run-id: '50610364763'
+          run-id: '50628002369'
           github-token: ${{ github.token }}
-          artifact-ids: '17360453754,17361036610'
+          artifact-ids: '17368585746,17368675019'
           path: ${{ runner.temp }}/pinned
       - name: Measure 1, 2, 3 and 5 simultaneous guests on the installed runtime
         shell: pwsh

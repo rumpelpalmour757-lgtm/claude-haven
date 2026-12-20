@@ -34,12 +34,12 @@ if ($status -ge 0 -and $written -eq 8) {
 $env:HAVEN_TEST_CPU = $cpu
 Write-Output "WHPX CPU model $cpu"
 $source = Join-Path $env:RUNNER_TEMP 'pinned'
-$setups = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'NativeCage-0.2.7-parallel.6-windows-amd64-setup-unsigned.exe')
+$setups = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'NativeCage-0.2.7-parallel.7-windows-amd64-setup-unsigned.exe')
 $reports = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'haven-idle.json')
 if ($setups.Count -ne 1 -or $reports.Count -ne 1) { throw 'Missing or ambiguous inputs' }
 $prior = Get-Content -LiteralPath $reports[0].FullName -Raw | ConvertFrom-Json
 $installer = $setups[0].FullName
-$env:HAVEN_QA_BUILD = '33fab5186d2b0ba52f760309a2622455cc9f21a3'
+$env:HAVEN_QA_BUILD = 'f5401669a5a02b4f95e75c36d056a3412c000680'
 if ($prior.commit -ne $env:HAVEN_QA_BUILD -or (Get-FileHash -LiteralPath $installer).Hash -ne $prior.installerSha256) { throw 'Unexpected installer' }
 $dest = Join-Path $env:LOCALAPPDATA ('Programs\Haven-Test-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $dest) { throw 'Destination exists' }
@@ -54,6 +54,12 @@ try {
   }
   $binary = Join-Path $dest 'resources\runtime\qemu\qemu-system-x86_64.exe'
   if ((Get-FileHash -LiteralPath $binary).Hash -ne $prior.qemuSha256) { throw 'Unexpected QEMU runtime' }
+  . (Join-Path $PSScriptRoot '../windows-common.ps1')
+  Assert-WindowsInteractiveDesktop
+  for ($i = 1; $i -le 3; $i++) {
+    Assert-WindowsWorkbench -AppDirectory $dest
+    Write-Output "WORKBENCH_SUCCESS $i"
+  }
   Write-Output "Verified installer and QEMU runtime $env:HAVEN_QA_BUILD"
   node scripts/vm-idle/scale.mjs "$env:RUNNER_TEMP/scale-guest" $binary "$env:RUNNER_TEMP/haven-scale.json"
   if ($LASTEXITCODE -ne 0) { throw 'Offline scale checks did not complete' }
