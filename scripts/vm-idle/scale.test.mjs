@@ -131,3 +131,13 @@ test("a failed staggered launch releases waiting peers without launching more", 
   assert.equal(result.error,"ECONNRESET");
   assert.equal(result.diagnostics.slots[0].unexpectedExit.code,1);
 });
+
+test("repeat cold five-VM boots on the same host without masking failures", async () => {
+  const order = [];
+  const passed = await sweep(async (count, launch) => {
+    order.push([count,launch]);
+    return {passed:order.length !== 5};
+  }, async () => {}, 4);
+  assert.equal(passed,false);
+  assert.deepEqual(order,[[1,"cold"],[2,"cold"],[3,"cold"],[5,"cold"],[5,"cold"],[5,"cold"],[5,"cold"],[5,"staggered"]]);
+});

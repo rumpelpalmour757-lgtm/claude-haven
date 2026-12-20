@@ -215,9 +215,10 @@ export async function stage(count, launch, boot, snapshot = memory, measure = sa
 
 // Keep the simultaneous cold-start result independent of a second five-VM
 // run. Both must pass the exact same overlap, activity and readback checks.
-export async function sweep(execute, record) {
+export async function sweep(execute, record, coldRepeats = 1) {
+  assert.ok([1,4].includes(coldRepeats));
   let passed = true;
-  for (const [count, launch] of [...sizes.map(n => [n,"cold"]), [5,"staggered"]]) {
+  for (const [count, launch] of [...sizes.map(n => [n,"cold"]), ...Array.from({length:coldRepeats-1}, () => [5,"cold"]), [5,"staggered"]]) {
     let stageResult;
     try {
       stageResult = await execute(count, launch);
@@ -234,12 +235,14 @@ async function main([directory, executable, report, ...extra]) {
   assert.equal(process.platform, "win32");
   assert.ok(directory && executable && report && !extra.length);
   const binary = resolve(executable);
+  const coldRepeats = Number(process.env.HAVEN_REPEAT_COLD ?? 1);
+  assert.ok([1,4].includes(coldRepeats));
   const result = {commit:process.env.GITHUB_SHA, runtimeCommit:process.env.HAVEN_QA_BUILD,
     host:process.platform, release:release(), logicalCpus:cpus().length, totalMiB:mib(totalmem()),
     qemuSha256:hash(await readFile(binary)), baseline:await memory().catch(() => null),
     guest:"Linux x64, 512 MiB, 1 vCPU, TCG, no NIC, no shared disk",
     load:"2 guest file writes/s and up to 4 serial request + 256 KiB SHA-256 replies/s per guest",
-    stageSizes:[...sizes,5], stages:[]};
+    stageSizes:[...sizes,...Array(coldRepeats).fill(5)], stages:[]};
   console.log("SCALE-HOST", JSON.stringify(result));
   const passed = await sweep((count, launch) => {
     console.log("Starting offline guest group", count, launch);
@@ -249,7 +252,7 @@ async function main([directory, executable, report, ...extra]) {
     console.log("SCALE", JSON.stringify(summary));
     result.stages.push({...summary,samples});
     await writeFile(report, JSON.stringify(result,null,2) + "\n");
-  });
+  }, coldRepeats);
   assert.ok(passed, "One or more required guest groups failed");
 }
 
