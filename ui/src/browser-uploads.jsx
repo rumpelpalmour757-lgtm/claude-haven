@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, uploadFile, native, nativeAvailable } from "./api";
 import { checkFileReceipt, fileInputActionPayload, nativeSelectionCount } from "./desktop-file-routing.mjs";
 import { getClientContext } from "./client-context.mjs";
@@ -28,6 +28,7 @@ export function BrowserUploads({ requests = [], onStatus }) {
   const [hidden, setHidden] = useState([]);
   const request = requests.find((item) => !item.directory && !hidden.includes(item.id) && (!item.kind || item.kind === "chooser"));
   const [progress, setProgress] = useState("");
+  const [phase, setPhase] = useState("idle");
   const [error, setError] = useState("");
   const [percent, setPercent] = useState(0);
   const transfer = useRef();
@@ -44,27 +45,48 @@ export function BrowserUploads({ requests = [], onStatus }) {
         cancelUpload(next, pending);
     }
   }, [requests]);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setPhase("idle");
     setProgress("");
     setError("");
-    return () => transfer.current?.abort();
+    return () => {
+      transfer.current?.controller.abort();
+      transfer.current = undefined;
+    };
   }, [connection, request?.target, request?.desktop, request?.id]);
-  if (!request) return null;
+  if (!request || phase === "dismissed") return null;
   const target = request.target || "browser";
   const active = () => connection === getClientContext().connection_id;
+  const begin = () => {
+    // Claim the request synchronously, before React can disable the button.
+    const controller = new AbortController();
+    transfer.current = { controller, submitted: false };
+    setPhase("active");
+    setError("");
+    return controller;
+  };
   const close = () => {
     // Several requests can finish before polling refreshes the list.
     setHidden(previous => [...previous.filter(id => requests.some(item => item.id === id)), request.id]);
     setProgress("");
   };
-  const cancel = () => {
-    transfer.current?.abort();
-    if (!active()) return;
+  const dismiss = () => {
+    if (!active() || transfer.current?.controller.signal.aborted) return;
+    // After submission the application may already have the files. Hide the
+    // dialog but keep listening for its receipt instead of racing it with cancel.
+    if (transfer.current?.submitted) {
+      setPhase("dismissed");
+      return;
+    }
+    transfer.current?.controller.abort();
     close();
     cancelUpload(request, pendingCancels.current, onStatus);
   };
   const finish = async (controller, count) => {
     if (controller.signal.aborted || !active()) return;
+    transfer.current.submitted = true;
+    setPhase("finishing");
+    setProgress("正在交给应用…");
     const receipt = await uploadAction(request, "finish");
     if (controller.signal.aborted || !active()) return;
     checkFileReceipt(receipt, request, { count });
@@ -74,12 +96,19 @@ export function BrowserUploads({ requests = [], onStatus }) {
   const fail = (controller, error) => {
     if (controller.signal.aborted || !active()) return;
     close();
+    // A 400/409 rejects the handoff before delivery. A lost or invalid
+    // receipt does not prove rejection, so don't cancel or suggest a retry.
+    const rejected = error.status === 400 || error.status === 409;
+    if (transfer.current?.submitted && !rejected) {
+      onStatus(localizeBackendMessage(error.message, tr));
+      return;
+    }
     // Discard the partial batch without replacing the reason it failed.
     cancelUpload(request, pendingCancels.current);
     onStatus(tr("{0}；请重新点击上传按钮", localizeBackendMessage(error.message, tr)));
   };
   const select = async (files) => {
-    if (!files.length) return;
+    if (!files.length || transfer.current || !active()) return;
     if (
       files.length > (request.multiple ? 100 : 1) ||
       files.some((file) => file.size > 2 * 1024 ** 3)
@@ -87,9 +116,7 @@ export function BrowserUploads({ requests = [], onStatus }) {
       setError("每个文件不能超过 2 GB；多选最多 100 个文件。");
       return;
     }
-    const controller = new AbortController();
-    transfer.current = controller;
-    setError("");
+    const controller = begin();
     try {
       for (let i = 0; i < files.length; i++) {
         if (controller.signal.aborted || !active()) return;
@@ -111,20 +138,18 @@ export function BrowserUploads({ requests = [], onStatus }) {
         if (controller.signal.aborted || !active()) return;
         checkFileReceipt(receipt, request, { file, count: 1 });
       }
-      setProgress("正在交给应用…");
       await finish(controller, files.length);
     } catch (error) {
       fail(controller, error);
     }
   };
   const choose = async () => {
-    const controller = new AbortController();
-    transfer.current = controller;
-    setError("");
+    if (transfer.current || !active()) return;
+    const controller = begin();
     try {
       const selection = await native("chooseUploadFiles", { multiple: request.multiple });
       if (controller.signal.aborted || !active()) return;
-      if (selection?.canceled) { cancel(); return; }
+      if (selection?.canceled) { dismiss(); return; }
       const count = nativeSelectionCount(selection, request.multiple);
       setProgress("正在传递所选文件…");
       const receipt = await native("uploadHostFiles", { target, id: request.id, selection: selection.fileSelection });
@@ -138,15 +163,15 @@ export function BrowserUploads({ requests = [], onStatus }) {
   return (
     <Modal
       title={tr("上传本机文件")}
-      onClose={cancel}
-      footer={<button onClick={cancel}>{tr("取消上传")}</button>}
+      onClose={dismiss}
+      footer={<button onClick={dismiss}>{phase === "finishing" ? tr("关闭") : tr("取消上传")}</button>}
     >
       <div className="modal-body browser-upload-body">
         <p>
           {tr("选择要上传的图片、视频或文档。仅传递所选文件，目标网页或应用负责处理附件。")}
         </p>
         <p className="field-help">{tr("支持的格式自动清理定位、时区等元数据。无法安全清理时，可在设置→通用中明确开启“允许未支持格式原样传递”；原样文件可能保留元数据。")}</p>
-        {nativeAvailable() ? <button className="primary" disabled={Boolean(progress)} onClick={() => void choose()}>{tr("选择本机文件")}</button> : <label className="field">
+        {nativeAvailable() ? <button className="primary" disabled={phase !== "idle"} onClick={() => void choose()}>{tr("选择本机文件")}</button> : <label className="field">
           {tr("选择本机文件")}
           <input
             key={request.id}
