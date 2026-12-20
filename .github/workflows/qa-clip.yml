@@ -1,0 +1,39 @@
+name: Haven Windows - 1000 private clipboard handoffs
+on:
+  push:
+    branches: [codex/qa-1220-clip]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows-system-clipboard:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Verify 1,000 clipboard handoffs on a new private Windows window station
+        shell: pwsh
+        run: |
+          if ('${{ runner.environment }}' -ne 'github-hosted') { throw 'Requires a disposable GitHub hosted runner' }
+          $log = dotnet run --project desktop/windows.clipboard.tests/Haven.Clipboard.Tests.csproj -- --private-station
+          $status = $LASTEXITCODE
+          $log
+          if ($status -ne 0) { throw "Win32 clipboard checks exited $status" }
+          $line = @($log | Where-Object { $_ -like 'HAVEN_WINCLIP *' })
+          if ($line.Count -ne 1) { throw 'Missing clipboard report' }
+          $report = $line[0].Substring('HAVEN_WINCLIP '.Length) | ConvertFrom-Json
+          if ($report.rounds -ne 1000 -or $report.toA -ne 500 -or $report.toB -ne 500 -or $report.expired -ne 1000 -or $report.preserved -ne 1000) { throw 'Incomplete clipboard checks' }
+          [ordered]@{ commit = $env:GITHUB_SHA; runner = $env:ImageOS; win32 = $report } | ConvertTo-Json -Depth 5 | Set-Content "$env:RUNNER_TEMP/win32-clipboard.json" -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Haven-Windows-Private-Clipboard-1000
+          path: ${{ runner.temp }}/win32-clipboard.json
+          if-no-files-found: error
+          retention-days: 14
+
