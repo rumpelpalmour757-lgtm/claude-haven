@@ -1,0 +1,178 @@
+name: Haven Local - native regression and two Windows users
+on:
+  push:
+    branches: [codex/qa-1220-local]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  local-windows-pair:
+    name: Two temporary Windows standard users (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: local
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Exercise two independent profiles, permissions and recovery
+        working-directory: local/product
+        shell: pwsh
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+          $tag = [guid]::NewGuid().ToString('N').Substring(0,12)
+          $root = Join-Path $env:RUNNER_TEMP "pair-$tag"
+          $null = New-Item -Path $root -ItemType Directory
+          $exe = Join-Path $root 'pair.test.exe'
+          go test -mod=vendor -tags havenpair -c -o $exe .
+          if ($LASTEXITCODE -ne 0) { throw 'Windows pair test did not compile' }
+          $accounts = @{}
+          $passwords = @{}
+          $group = Get-LocalGroup -SID 'S-1-5-32-545'
+          try {
+            foreach ($label in 'A','B') {
+              $name = "Hvn$label$tag"
+              $passwords[$label] = ConvertTo-SecureString ('Q7!z' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+              $u = New-LocalUser -Name $name -Password $passwords[$label] -AccountExpires (Get-Date).AddHours(1)
+              $accounts[$label] = $u
+              if ($u.SID.Value -notin (Get-LocalGroupMember -Group $group).SID.Value) {
+                Add-LocalGroupMember -Group $group -Member $u
+              }
+              icacls $root /grant ("*" + $u.SID.Value + ':RX') | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot make the test path traversable' }
+              icacls $exe /grant ("*" + $u.SID.Value + ':RX') | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot grant test binary read/execute' }
+              $tmp = Join-Path $root $label
+              $null = New-Item -Path $tmp -ItemType Directory
+              icacls $tmp /grant ("*" + $u.SID.Value + ':(OI)(CI)M') | Out-Null
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot create scratch area' }
+            }
+            if ($accounts.A.SID.Value -eq $accounts.B.SID.Value) { throw 'Distinct users required' }
+            $phases = @('A_seed','B_park','A_during','B_recover','A_after','B_after')
+            foreach ($phase in $phases) {
+              $label = $phase.Substring(0,1)
+              $u = $accounts[$label]
+              $tmp = Join-Path $root $label
+              $start = [Diagnostics.ProcessStartInfo]::new($exe, '-test.run=^TestWindowsPrivatePair$ -test.v -test.count=1 -test.timeout=50s')
+              $start.UseShellExecute = $false
+              $start.LoadUserProfile = $true
+              $start.UserName = $u.Name
+              $start.Domain = $env:COMPUTERNAME
+              $start.Password = $passwords[$label]
+              $start.WorkingDirectory = $tmp
+              $start.RedirectStandardOutput = $true
+              $start.RedirectStandardError = $true
+              $start.Environment.Clear()
+              foreach ($key in @('SystemRoot','WINDIR','COMPUTERNAME','SystemDrive','ComSpec','PATHEXT','RUNNER_ENVIRONMENT')) {
+                $start.Environment[$key] = [Environment]::GetEnvironmentVariable($key)
+              }
+              $start.Environment['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+              $start.Environment['TMP'] = $tmp
+              $start.Environment['TEMP'] = $tmp
+              $start.Environment['HAVEN_PAIR_PHASE'] = $phase
+              $start.Environment['HAVEN_PAIR_TAG'] = $tag
+              $start.Environment['HAVEN_PAIR_EXPECT_SID'] = $u.SID.Value
+              $proc = [Diagnostics.Process]::Start($start)
+              try {
+                $out = $proc.StandardOutput.ReadToEndAsync()
+                $err = $proc.StandardError.ReadToEndAsync()
+                if (!$proc.WaitForExit(60000)) { $proc.Kill($true); throw "Timeout in $phase" }
+                $lines = ($out.Result + $err.Result) -split '\r?\n'
+                if ($proc.ExitCode -ne 0 -or !($lines -match '^--- PASS: TestWindowsPrivatePair ')) {
+                  $lines | Where-Object { $_ -match '^\s+pair_windows_test\.go:\d+:|^--- FAIL:' } | ForEach-Object {
+                    $_ -replace 'S-1-5-21(-\d+){4}', '[account]' -replace $tag, '[fixture]'
+                  }
+                  throw "Windows pair failed in $phase"
+                }
+                Write-Output "PASS $phase"
+              } finally {
+                $proc.Dispose()
+              }
+            }
+            "Six synthetic profile checks passed at $env:GITHUB_SHA on $env:RUNNER_OS. No account sign-in to external services or network rule changes." >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            $cleanupFailed = $false
+            foreach ($key in $accounts.Keys) {
+              try { Remove-LocalUser -SID $accounts[$key].SID } catch { $cleanupFailed = $true }
+            }
+            foreach ($password in $passwords.Values) { $password.Dispose() }
+            if ($cleanupFailed) { throw 'Temporary account removal failed' }
+          }
+
+  local-native-checks:
+    name: Local native directory or terminal tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: local/product
+    env:
+      GOPROXY: 'off'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: local
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Verify native macOS profile and private scratch directory
+        if: runner.os == 'macOS'
+        env:
+          HAVEN_TEST_NATIVE: '1'
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" -ne 0
+          go test -mod=vendor -count=1 -v -run '^(TestNativeScratch|TestBackupRoundTrip)$' . | tee "$RUNNER_TEMP/native-tests.txt"
+          for name in TestNativeScratch TestBackupRoundTrip; do
+            grep -Fq -- "--- PASS: $name " "$RUNNER_TEMP/native-tests.txt"
+          done
+      - uses: actions/setup-python@v6
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+      - name: Run real menu through a pseudo-terminal with fixture accounts
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(id -u)" -ne 0
+          python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps pexpect==4.9.0 ptyprocess==0.7.0
+          mkdir -p ../obj
+          go test -mod=vendor -tags havenfixture -c -o ../obj/fixture .
+          ../obj/fixture -test.list '^TestTerminalFlow$' | grep -Fx TestTerminalFlow
+          go test -mod=vendor -count=1 -v -run '^TestKitAdapterRejectsDrift$' . | tee "$RUNNER_TEMP/adapter.txt"
+          grep -Fq -- '--- PASS: TestKitAdapterRejectsDrift ' "$RUNNER_TEMP/adapter.txt"
+          # This harness exercises the menu with synthetic data and no real login.
+          # Keep the raw transcript off public logs, even on failure.
+          if ! timeout 120 python ../console_smoke.py >"$RUNNER_TEMP/menu.txt" 2>&1; then
+            grep -E 'File ".*/console_smoke.py", line [0-9]+, in ' "$RUNNER_TEMP/menu.txt" | sed -E 's|File ".*console_smoke.py"|File "console_smoke.py"|g' || true
+            echo 'Menu fixture failed. Inspect the indicated script line.'
+            exit 1
+          fi
+          grep -F 'PASS  Menu /' "$RUNNER_TEMP/menu.txt"
