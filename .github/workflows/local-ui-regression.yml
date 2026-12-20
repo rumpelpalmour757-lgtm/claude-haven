@@ -109,6 +109,7 @@ jobs:
             $start.Environment['TMP'] = $tmp
             $start.Environment['TEMP'] = $tmp
             $start.Environment['HAVEN_CI_STANDARD_USER'] = '1'
+            $start.Environment['HAVEN_TEST_NATIVE'] = '1'
             $proc = [Diagnostics.Process]::Start($start)
             $out = $proc.StandardOutput.ReadToEndAsync()
             $err = $proc.StandardError.ReadToEndAsync()
@@ -118,7 +119,7 @@ jobs:
               $_ -replace 'S-1-5-21(-\d+){4}', '[account]' -replace [regex]::Escape($name), '[fixture]'
             }
             if ($proc.ExitCode -ne 0) { throw 'Standard user tests failed' }
-            foreach ($test in 'TestWindowsLocalControlAccount','TestWindowsWorkspaceACLPrivate','TestBackupRoundTrip','TestCleanWindowsLaunchCheck') {
+            foreach ($test in 'TestWindowsLocalControlAccount','TestWindowsWorkspaceACLPrivate','TestBackupRoundTrip','TestNativeScratch','TestCleanWindowsLaunchCheck') {
               if (!($lines -match "^--- PASS: $test ")) { throw "Test did not pass: $test" }
             }
           } finally {

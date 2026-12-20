@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"havenlocal/internal/lockplan"
+	"havenlocal/internal/userblock"
 )
 
 func TestWindowsWorkspaceACLPrivate(t *testing.T) {
@@ -64,6 +67,8 @@ func TestCleanWindowsLaunchCheck(t *testing.T) {
 		t.Fatal("expected a non-elevated local standard login")
 	}
 	if !guardLaunchOK(session{home: home, id: id, standard: standard}) {
-		t.Fatal("cannot start in a clean standard account")
+		pointer, recordErr := lockplan.Recorded()
+		active, statusErr := userblock.Status(id)
+		t.Fatalf("standard login refused: registered=%t recordErr=%v active=%t statusErr=%v", pointer != "", recordErr, active, statusErr)
 	}
 }
