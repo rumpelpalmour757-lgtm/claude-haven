@@ -13,7 +13,7 @@ import { startDisplay } from "../../../haven/ui/scripts/rfb-wire-fixture.mjs";
 
 const refs = {
   Cage: "66c87e32b43fdc23ab6f2b8fefd939406b681a0e", // Lee-xeo/Claude-Cage v0.2.7-rc
-  Haven: "33fab5186d2b0ba52f760309a2622455cc9f21a3",
+  Haven: "98e5842b55e02d8e2c2cb4debc698e61f9fc8fd6",
 };
 const report = {
   refs, complete: false, os: process.platform, node: process.version,
@@ -182,9 +182,17 @@ async function probeDeactivation(page, display, sample) {
   for (let i = 0; keys.length < start + 2 && i < 50; i++) await delay(10);
   assert.deepEqual(keys.slice(start), [{ down: true, symbol: 0xffe1 }, { down: true, symbol: 0xff51 }]);
   const closed = display.stats.closed;
-  await page.evaluate(() => window.dispatchEvent(new Event("cage-window-deactivated")));
+  await page.evaluate(() => {
+    window.cageWindowFocused = false;
+    window.dispatchEvent(new Event("cage-window-focus"));
+    window.dispatchEvent(new Event("cage-window-deactivated"));
+  });
   await delay(250);
   const released = keys.slice(start + 2);
+  await page.evaluate(() => {
+    window.cageWindowFocused = true;
+    window.dispatchEvent(new Event("cage-window-focus"));
+  });
   await page.keyboard.up("ArrowLeft");
   await page.keyboard.up("Shift");
   await delay(100);
@@ -198,7 +206,7 @@ async function probeDeactivation(page, display, sample) {
     beforeKeyUp: released, afterKeyUp: all,
   };
   if (sample.warmup) console.log("DEACTIVATION " + sample.product + " " + JSON.stringify(sample.deactivation));
-  if (process.env.HAVEN_REQUIRE_RELEASE === "1") {
+  if (process.env.HAVEN_REQUIRE_RELEASE === "1" && sample.product === "Haven") {
     assert.ok(match(released) && match(all) && closed === display.stats.closed, "deactivation did not release held keys exactly once");
   }
 }
