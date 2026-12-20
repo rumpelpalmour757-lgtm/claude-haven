@@ -421,12 +421,6 @@ export function installRemoteInput(
     focusHandoff = null;
     if (!container.contains(event.target)) cancelCopy();
   }, true);
-  on(document, "visibilitychange", () => {
-    if (document.visibilityState === "hidden") {
-      focusHandoff = null;
-      cancelCopy();
-    }
-  });
   on(window, "cage-native-input", (event) => {
     const value = event.detail;
     if (disposed || !value || value.owner !== nativeOwner) return;
@@ -646,7 +640,13 @@ export function installRemoteInput(
     handled.clear();
   };
   on(window, "cage-input-interrupted", () => { focusHandoff = null; });
-  on(window, "cage-window-deactivated", () => { focusHandoff = null; pendingAlt = null; });
+  // A desktop switch can leave DOM focus on this textarea. Release the
+  // modifiers intercepted here even if the physical keyup goes elsewhere.
+  const loseWindow = () => { focusHandoff = null; release(); };
+  on(window, "cage-window-deactivated", loseWindow);
+  on(document, "visibilitychange", () => {
+    if (document.visibilityState === "hidden") loseWindow();
+  });
   on(window, "blur", () => {
     // Moving between the native editor and WebView2 also raises DOM blur.
     if (!window.chrome?.webview) focusHandoff = null;

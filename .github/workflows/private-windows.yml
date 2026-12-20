@@ -1,7 +1,7 @@
 name: Haven Windows installer and guest checks
 on:
   push:
-    branches: [private/desktop-integration, codex/windows-vm-single-account, codex/windows-vm-standard, codex/windows-vm-queue, codex/windows-multi-desktop]
+    branches: [private/desktop-integration, codex/windows-vm-single-account, codex/windows-vm-standard, codex/windows-vm-queue, codex/windows-multi-desktop, codex/windows-release-keys-1220]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +22,7 @@ jobs:
       - name: Check desktop routing and session settings
         run: |
           node scripts/check-native-actions.mjs
-          node --test scripts/windows-native-bridge.test.mjs internal/cage/browser-login.test.mjs internal/cage/browser-profiles.test.mjs
+          node --test scripts/windows-unsupported-installer.test.mjs scripts/windows-native-bridge.test.mjs internal/cage/browser-login.test.mjs internal/cage/browser-profiles.test.mjs
           node --test ui/src/{standard-desktops,desktop-file-routing,file-transfer,account-desktop-state,account-queue-*}.test.mjs
       - name: Check busy input and attachment handoff with a temporary session
         run: |
@@ -128,3 +128,76 @@ jobs:
           path: ${{ runner.temp }}/dual-soak.json
           if-no-files-found: error
           retention-days: 10
+
+  windows-unsupported-arm64:
+    name: x64 installer must reject silent setup on Windows 11 ARM64
+    if: github.ref == 'refs/heads/codex/windows-release-keys-1220'
+    needs: windows
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Haven-Windows-x64-windows-2025
+          path: candidate
+      - name: Require exit 1633 and a diagnostic without installation
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') {
+            throw 'Requires a clean GitHub-hosted Windows ARM64 runner'
+          }
+          $file = 'NativeCage-0.2.7-parallel.7-windows-amd64-setup-unsigned.exe'
+          $matchesFound = @(Get-ChildItem -LiteralPath candidate -Recurse -File -Filter $file)
+          if ($matchesFound.Count -ne 1) { throw "Expected exactly one $file" }
+          $exe = $matchesFound[0]
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
+          $sums = Get-Content -LiteralPath (Join-Path $exe.DirectoryName 'SHA256SUMS')
+          if ($sums -cnotcontains "$hash  $file") { throw 'Installer checksum mismatch' }
+          $root = Join-Path $env:RUNNER_TEMP ('unsupported-' + [guid]::NewGuid().ToString('N'))
+          $null = New-Item -ItemType Directory -Path $root
+          $target = Join-Path $root 'Custom Install'
+          $report = Join-Path $root 'result.json'
+          $key = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\NativeCage'
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          function Assert-NoNativeCageInstall {
+            foreach ($path in @($target, "$env:LOCALAPPDATA\Programs\NativeCage", "$report.helper.json", "$report.complete.json")) {
+              if (Test-Path -LiteralPath $path) { throw 'Unexpected installation or helper output' }
+            }
+            if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $userPath) { throw 'User PATH changed' }
+            foreach ($hive in 'CurrentUser','LocalMachine') {
+              foreach ($view in 'Registry32','Registry64') {
+                $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+                try {
+                  $entry = $base.OpenSubKey($key)
+                  if ($null -ne $entry) { $entry.Dispose(); throw "NativeCage registration present in $hive/$view" }
+                } finally { $base.Dispose() }
+              }
+            }
+          }
+          Assert-NoNativeCageInstall
+          # NSIS consumes the unquoted /D= and the entire remainder as a path.
+          $arguments = @('/S', ('/DIAGNOSTICS="' + $report + '"'), "/D=$target")
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $proc = Start-Process -FilePath $exe.FullName -ArgumentList $arguments -PassThru
+          try {
+            if (!$proc.WaitForExit(60000)) {
+              $proc.Kill($true)
+              throw 'Silent setup hung for 60 seconds on an unsupported architecture'
+            }
+            if ($proc.ExitCode -ne 1633) { throw "Installer returned $($proc.ExitCode), expected 1633" }
+          } finally {
+            $proc.Dispose()
+            Assert-NoNativeCageInstall
+          }
+          if ((Get-Item -LiteralPath $report).Length -gt 8192) { throw 'Oversized installer diagnostic' }
+          $result = Get-Content -Raw -LiteralPath $report | ConvertFrom-Json -AsHashtable -NoEnumerate
+          if ($result -isnot [Collections.IDictionary] -or $result.Count -ne 3 -or $result.phase -cne 'initializing' -or
+              $result.status -cne 'failed' -or $result.helperExit -cne 'unsupported_architecture') {
+            throw 'Incorrect ARM64 rejection diagnostic'
+          }
+          if (@(Get-ChildItem -LiteralPath $root -Force).Count -ne 1) { throw 'Unexpected files left in the fixture' }
+          Write-Host "PASS Windows ARM64 /S in $($clock.ElapsedMilliseconds) ms, 1633 initializing/failed/unsupported_architecture, no install or registration, SHA256 $hash"

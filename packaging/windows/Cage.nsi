@@ -377,13 +377,19 @@ Function .onInit
   ${EndIf}
   !insertmacro InstallPhase "initializing"
   ${IfNot} ${IsNativeAMD64}
-    MessageBox MB_ICONSTOP "$(CageSetupArch)"
+    StrCpy $InstallOutcome "failed"
+    StrCpy $HelperExit "unsupported_architecture"
+    Call WriteInstallDiagnostic
+    MessageBox MB_ICONSTOP "$(CageSetupArch)" /SD IDOK
     SetErrorLevel 1633
     Quit
   ${EndIf}
   ReadRegStr $0 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
   ${If} $0 < 19045
-    MessageBox MB_ICONSTOP "$(CageSetupWindows)"
+    StrCpy $InstallOutcome "failed"
+    StrCpy $HelperExit "unsupported_windows"
+    Call WriteInstallDiagnostic
+    MessageBox MB_ICONSTOP "$(CageSetupWindows)" /SD IDOK
     SetErrorLevel 1633
     Quit
   ${EndIf}

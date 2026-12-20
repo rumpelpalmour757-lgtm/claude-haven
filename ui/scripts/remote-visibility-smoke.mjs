@@ -50,6 +50,31 @@ try {
   await page.getByText("正在连接画面", {exact:true}).waitFor({state:"hidden"});
   await page.waitForFunction(() => document.querySelector(".remote-canvas canvas")?.width > 0);
   assert.equal(report.connections, firstConnection, "a quick view switch recreated the browser display");
+  // MainWindow can lose focus without WebView2 losing DOM focus. Shift
+  // belongs to remote-input and the arrow to noVNC. Both must reach the
+  // guest as released even if the host never delivers a physical keyup.
+  const heldStart = report.keys.length;
+  await page.locator(".remote-canvas textarea").focus();
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("ArrowLeft");
+  await assertKeys(true, keysBeforeSwitch, heldStart);
+  await page.evaluate(() => {
+    window.cageWindowFocused = false;
+    window.dispatchEvent(new Event("cage-window-focus"));
+    window.dispatchEvent(new Event("cage-window-deactivated"));
+  });
+  await assertKeys(false, keysBeforeSwitch, heldStart);
+  await new Promise(resolve => setTimeout(resolve, 750)); // past the 660 ms repeat delay
+  await page.evaluate(() => {
+    window.cageWindowFocused = true;
+    window.dispatchEvent(new Event("cage-window-focus"));
+  });
+  await page.keyboard.up("ArrowLeft");
+  await page.keyboard.up("Shift");
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(report.keys.length - heldStart, 4, "key repeated or was released more than once");
+  assert.equal(report.connections, firstConnection, "deactivation reconnected the display");
+  report.checks.push("native deactivation released held keys once without blur");
   const closedBeforeIdle = report.closed;
   await page.getByRole("button", {name:/^设置/}).click();
   await settings.waitFor();
@@ -143,8 +168,8 @@ try {
   await display.close();
 }
 
-async function assertKeys(down, symbols) {
-  const received = () => symbols.every(symbol => report.keys.some(key => key.symbol === symbol && key.down === down));
+async function assertKeys(down, symbols, start = 0) {
+  const received = () => symbols.every(symbol => report.keys.slice(start).some(key => key.symbol === symbol && key.down === down));
   const deadline = Date.now() + 1000;
   while (!received() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   assert.ok(received(), `missing key ${down ? "press" : "release"} on the display: ${JSON.stringify(report.keys)}`);
