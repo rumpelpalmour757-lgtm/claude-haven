@@ -73,9 +73,16 @@ export function serialLines(input, fail) {
 // regular controller, disk-soak and installed application keep their defaults.
 export function guestCommandLine(profile, disk) {
   const base = "console=ttyS0,115200 quiet panic=-1 rdinit=/init";
-  if (profile === undefined) return base;
+  if (profile === undefined || (profile === "whpx-scale" && !disk)) return base;
   assert.ok(profile === "diskless-scale" && !disk, "Invalid offline guest profile");
   return base + " noapic";
+}
+
+export function machineFor(profile, cpu) {
+  if (profile !== "whpx-scale") return ["-machine", "pc,accel=tcg"];
+  // Mirrors Lima's Windows x64 Q35 profile. Never fall back to TCG.
+  assert.match(cpu, /^qemu64(?:,\+(?:ssse3|sse4\.1|sse4\.2|popcnt|aes|pclmulqdq))*$/);
+  return ["-machine", "q35,accel=whpx,kernel-irqchip=off", "-cpu", cpu];
 }
 
 export async function run(image, binary, observeBusy, disk, scenario = exercise, onExit, profile) {
@@ -100,6 +107,9 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise,
     socket.on("error", fail);
     socket.once("close", () => fail(new Error("Serial connection lost")));
     serialLines(socket, fail).on("line", line => {
+      if (profile === "whpx-scale" && /Kernel panic|not syncing|Failed to execute \/init/i.test(line)) {
+        console.log("WHPX GUEST", line.slice(0,150).replace(/[^a-zA-Z0-9 _.,:+\-=!()]/g, "."));
+      }
       if (line.includes("Kernel panic - not syncing: IO-APIC + timer")) {
         return fail(new Error("Guest IO-APIC timer panic"));
       }
@@ -134,7 +144,7 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise,
       /^(?:SystemRoot|WinDir|TEMP|TMP|TMPDIR|PATH|PATHEXT|SYSTEMDRIVE|LANG)$/i.test(name)));
     if (disk) await disk.prepare(tmp);
     vm = spawn(binary, [
-      "-machine", "pc,accel=tcg", "-m", "512", "-smp", "1", "-display", "none", "-no-reboot",
+      ...machineFor(profile, process.env.HAVEN_TEST_CPU), "-m", "512", "-smp", "1", "-display", "none", "-no-reboot",
       "-nodefaults", "-nic", "none", "-serial", "tcp:127.0.0.1:" + server.address().port,
       ...(disk ? ["-drive", "file=work.raw,format=raw,if=virtio"] : []),
       "-monitor", "none", "-qmp", "stdio", "-S", "-kernel", kernel, "-initrd", initrd,

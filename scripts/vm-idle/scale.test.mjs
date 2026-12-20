@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {PassThrough} from "node:stream";
 import {test} from "node:test";
-import {guestCommandLine, serialLines} from "./qemu.mjs";
+import {machineFor, guestCommandLine, serialLines} from "./qemu.mjs";
 import {channel, checkGroup, distribution, summarize, stage, sweep} from "./scale.mjs";
 
 test("serial reset is reported to the guest monitor without crashing readline", async () => {
@@ -149,4 +149,12 @@ test("only the single-core diskless scale guest changes the interrupt path", () 
   assert.equal(guestCommandLine("diskless-scale"), original + " noapic");
   assert.throws(() => guestCommandLine("diskless-scale", {}));
   assert.throws(() => guestCommandLine("unrecognized"));
+});
+
+test("the Windows hardware probe uses Q35 without changing timer selection", () => {
+  assert.equal(guestCommandLine("whpx-scale"), guestCommandLine());
+  assert.deepEqual(machineFor("whpx-scale", "qemu64,+ssse3,+sse4.1"), ["-machine", "q35,accel=whpx,kernel-irqchip=off", "-cpu", "qemu64,+ssse3,+sse4.1"]);
+  assert.throws(() => machineFor("whpx-scale", "qemu64,other"));
+  assert.throws(() => machineFor("whpx-scale", undefined));
+  assert.deepEqual(machineFor(), ["-machine", "pc,accel=tcg"]);
 });

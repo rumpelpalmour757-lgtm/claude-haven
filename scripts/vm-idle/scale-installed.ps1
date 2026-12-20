@@ -11,6 +11,8 @@ using System.Runtime.InteropServices;
 public static class HostedWHP {
   [DllImport("WinHvPlatform.dll")]
   public static extern int WHvGetCapability(int code, out uint value, uint size, out uint written);
+  [DllImport("WinHvPlatform.dll", EntryPoint="WHvGetCapability")]
+  public static extern int ProcessorFeatures(int code, out ulong value, uint size, out uint written);
 }
 '@
   $value = [uint32]0
@@ -18,8 +20,19 @@ public static class HostedWHP {
   $code = [HostedWHP]::WHvGetCapability(0, [ref]$value, 4, [ref]$written)
   Write-Output "HOST-WHP result=$code bytes=$written present=$value"
 } catch {
-  Write-Output "HOST-WHP query unavailable"
+  throw "HOST-WHP query unavailable"
 }
+if ($code -ne 0 -or $written -ne 4 -or !$value) { throw 'WHPX is unavailable' }
+$bits = [uint64]0
+$status = [HostedWHP]::ProcessorFeatures(0x1001, [ref]$bits, 8, [ref]$written)
+$cpu = 'qemu64'
+if ($status -ge 0 -and $written -eq 8) {
+  foreach ($flag in @(@(2,'ssse3'),@(3,'sse4.1'),@(4,'sse4.2'),@(7,'popcnt'),@(16,'aes'),@(17,'pclmulqdq'))) {
+    if (($bits -band ([uint64]1 -shl $flag[0])) -ne 0) { $cpu += ',+' + $flag[1] }
+  }
+}
+$env:HAVEN_TEST_CPU = $cpu
+Write-Output "WHPX CPU model $cpu"
 $source = Join-Path $env:RUNNER_TEMP 'pinned'
 $setups = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'NativeCage-0.2.7-parallel.6-windows-amd64-setup-unsigned.exe')
 $reports = @(Get-ChildItem -LiteralPath $source -Recurse -File -Filter 'haven-idle.json')

@@ -237,17 +237,18 @@ async function main([directory, executable, report, ...extra]) {
   const binary = resolve(executable);
   const coldRepeats = Number(process.env.HAVEN_REPEAT_COLD ?? 1);
   assert.ok([1,4].includes(coldRepeats));
-  const result = {commit:process.env.GITHUB_SHA, runtimeCommit:process.env.HAVEN_QA_BUILD,
+  assert.equal(process.env.HAVEN_VERIFY_WHPX, "1");
+  const result = {cpuModel:process.env.HAVEN_TEST_CPU, commit:process.env.GITHUB_SHA, runtimeCommit:process.env.HAVEN_QA_BUILD,
     host:process.platform, release:release(), logicalCpus:cpus().length, totalMiB:mib(totalmem()),
     qemuSha256:hash(await readFile(binary)), baseline:await memory().catch(() => null),
-    guest:"Linux x64, 512 MiB, 1 vCPU, TCG, noapic, no NIC, no shared disk",
+    guest:"Linux x64, 512 MiB, 1 vCPU, WHPX, Q35, kernel-irqchip=off, no NIC, no shared disk",
     load:"2 guest file writes/s and up to 4 serial request + 256 KiB SHA-256 replies/s per guest",
     stageSizes:[...sizes,...Array(coldRepeats).fill(5)], stages:[]};
   console.log("SCALE-HOST", JSON.stringify(result));
   const passed = await sweep((count, launch) => {
     console.log("Starting offline guest group", count, launch);
     return stage(count, launch, (visit, onExit) =>
-      run(resolve(directory), binary, undefined, undefined, visit, onExit, "diskless-scale"));
+      run(resolve(directory), binary, undefined, undefined, visit, onExit, "whpx-scale"));
   }, async ({samples,...summary}) => {
     console.log("SCALE", JSON.stringify(summary));
     result.stages.push({...summary,samples});
