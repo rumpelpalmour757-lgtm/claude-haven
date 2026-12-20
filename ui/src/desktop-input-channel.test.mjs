@@ -60,3 +60,38 @@ test("broken input connection is retried only for a new request", async () => {
     await next;
   } finally { f.channel.dispose(); }
 });
+
+test("invalid relay replies reject the whole queue before dequeue and cannot replay input", async () => {
+  for (const reply of ["null", "false", "1", '""', "[]", '{"error":{"toString":null}}']) {
+    const f = fixture();
+    try {
+      const jobs = Promise.allSettled([
+        f.channel.request({ mode: "commit", text: "fixture" }),
+        f.channel.request({ mode: "status" }),
+      ]);
+      f.open(f.sockets[0]);
+      f.data(f.sockets[0], reply + '\n{"available":true}\n');
+      const result = await Promise.race([jobs, new Promise(resolve => setImmediate(() => resolve([])))]);
+      assert.deepEqual(result.map(r => r.status), ["rejected", "rejected"], reply);
+      assert.equal(f.sockets[0].readyState, 3);
+
+      const next = f.channel.request({ mode: "status" });
+      f.open(f.sockets[1]);
+      assert.deepEqual(f.sockets[1].sent.map(s => JSON.parse(s)), [{ mode: "status" }]);
+      f.data(f.sockets[1], '{"available":true}\n');
+      assert.deepEqual(await next, { available: true });
+    } finally { f.channel.dispose(); }
+  }
+});
+
+test("a normal input error rejects only its own request", async () => {
+  const f = fixture();
+  try {
+    const first = f.channel.request({ mode: "begin" });
+    const second = f.channel.request({ mode: "status" });
+    f.open(f.sockets[0]);
+    f.data(f.sockets[0], '{"error":"unavailable"}\n{"available":false}\n');
+    await assert.rejects(first, /unavailable/);
+    assert.deepEqual(await second, { available: false });
+  } finally { f.channel.dispose(); }
+});

@@ -32,6 +32,9 @@ export function desktopInputChannel(connect) {
         for (let end; (end = connection.data.indexOf("\n")) >= 0;) {
           if (end > 32768 || !connection.jobs.length) throw unavailable();
           const value = JSON.parse(connection.data.slice(0, end));
+          // Keep the job in the queue until the reply can settle it safely.
+          if (!value || typeof value !== "object" || Array.isArray(value) ||
+              (value.error != null && typeof value.error !== "string")) throw unavailable();
           connection.data = connection.data.slice(end + 1);
           const job = connection.jobs.shift();
           clearTimeout(job.timer);

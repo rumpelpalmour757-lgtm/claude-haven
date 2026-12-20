@@ -915,6 +915,8 @@ export function DesktopPane({
           }
         });
         client.addEventListener("disconnect", () => {
+          // A replaced viewer may finish closing after its successor connects.
+          if (!live) return;
           keys?.stop();
           stopSizing();
           input.current?.dispose();
