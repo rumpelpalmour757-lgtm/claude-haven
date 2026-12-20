@@ -58,20 +58,7 @@ if ($sha -ne $prior.installerSha256) { throw 'Staged installer hash mismatch' }
 $folder = $setups[0].DirectoryName
 $manifest = Join-Path $folder 'SHA256SUMS'
 $lines = @(Get-Content -LiteralPath $manifest)
-$archives = @(Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -match '^(mihomo|qemu)-.+-source\.tar\.gz
-@(
-  'Haven Windows x64 0.2.7-parallel.7  |  未签名测试包'
-  ''
-  '仅供 Windows x64 测试，ARM64 不支持。请勿在生产环境使用。'
-  '源码提交 f5401669a5a02b4f95e75c36d056a3412c000680'
-  '构建 https://github.com/rumpelpalmour757-lgtm/claude-haven/actions/runs/50628002369'
-  "安装程序 SHA-256  $sha"
-  ''
-  '已通过 Windows Server 的安装、工作台、重装、卸载和数据保留测试。'
-  'Windows 11 x64 真机连续 24 小时及真实账号端到端验收尚未完成。'
-) | Set-Content -LiteralPath (Join-Path $out 'README.txt') -Encoding utf8BOM
-Write-Host "STAGED_VERIFIED $sha"
- })
+$archives = @(Get-ChildItem -LiteralPath $folder -File -Filter '*-source.tar.gz')
 if (!($archives.Name -match '^qemu-') -or !($archives.Name -match '^mihomo-')) { throw 'Missing source family' }
 if ($lines.Count -ne ($archives.Count + 1) -or $lines -cnotcontains "$sha  $file") { throw 'Incomplete checksum manifest' }
 foreach ($archive in $archives) {
