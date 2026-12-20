@@ -1,0 +1,40 @@
+name: Local UI regression tests
+on:
+  push:
+    branches: [codex/local-ui-regression]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: Local UI on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: local
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Check simulated menu input and report rendering
+        working-directory: local/product
+        shell: bash
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          tests="$(go test -mod=vendor -list '^TestUI' .)"
+          for name in TestUIReportKeepsOnlyCurrentAccountSample TestUIFirstScreenAtEveryColumnWidth TestUILaunchErrorRedactsSplitHome TestUITruncatedKitVersion; do
+            grep -Fxq "$name" <<< "$tests" || { echo "Test not found: $name"; exit 1; }
+          done
+          go test -mod=vendor -count=1 -v -run '^TestUI' .
