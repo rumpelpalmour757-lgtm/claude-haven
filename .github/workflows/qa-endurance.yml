@@ -1,0 +1,154 @@
+name: Haven Windows - two offline guests in five independent segments
+on:
+  push:
+    branches: [codex/qa-1220-endurance]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test scripts/vm-idle/{qemu,dual-soak,windows-soak}.test.mjs ui/src/idle/*.test.mjs
+      - name: Create an offline guest with a dedicated disk
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends linux-image-virtual busybox-static cpio kmod zstd
+          bash scripts/vm-idle/build-guest.sh "$RUNNER_TEMP/soak-guest" --disk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-soak-guest
+          path: ${{ runner.temp }}/soak-guest/
+          retention-days: 4
+          if-no-files-found: error
+          overwrite: true
+
+  x64:
+    needs: image
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      MINUTES: '3'
+      HAVEN_SEGMENT: x64-preflight
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/vm-idle
+            ui/src/idle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-soak-guest
+          path: ${{ runner.temp }}/soak-guest
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '50610364763'
+          github-token: ${{ github.token }}
+          artifact-ids: '17360453754,17361036610'
+          path: ${{ runner.temp }}/pinned
+      - name: Verify and exercise installed runtime
+        shell: pwsh
+        run: ./scripts/vm-idle/installed-soak.ps1 -Minutes $env:MINUTES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-soak-${{ env.HAVEN_SEGMENT }}
+          path: ${{ runner.temp }}/endurance.json
+          retention-days: 10
+          if-no-files-found: error
+          overwrite: true
+
+  arm:
+    needs: image
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    env:
+      MINUTES: '3'
+      HAVEN_SEGMENT: arm64-preflight
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/vm-idle
+            ui/src/idle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-soak-guest
+          path: ${{ runner.temp }}/soak-guest
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '50610364763'
+          github-token: ${{ github.token }}
+          artifact-ids: '17360453754,17361036610'
+          path: ${{ runner.temp }}/pinned
+      - name: Verify and exercise installed runtime
+        shell: pwsh
+        run: ./scripts/vm-idle/installed-soak.ps1 -Minutes $env:MINUTES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-soak-${{ env.HAVEN_SEGMENT }}
+          path: ${{ runner.temp }}/endurance.json
+          retention-days: 10
+          if-no-files-found: error
+          overwrite: true
+
+  segment:
+    needs: [image, x64, arm]
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.x64.result == 'success' }}
+    runs-on: ${{ needs.arm.result == 'success' && 'windows-11-arm' || 'windows-2025' }}
+    timeout-minutes: 335
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        segment: [1, 2, 3, 4, 5]
+    env:
+      MINUTES: '288'
+      HAVEN_SEGMENT: ${{ matrix.segment }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/vm-idle
+            ui/src/idle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline-soak-guest
+          path: ${{ runner.temp }}/soak-guest
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '50610364763'
+          github-token: ${{ github.token }}
+          artifact-ids: '17360453754,17361036610'
+          path: ${{ runner.temp }}/pinned
+      - name: Verify and exercise installed runtime
+        shell: pwsh
+        run: ./scripts/vm-idle/installed-soak.ps1 -Minutes $env:MINUTES
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-soak-${{ env.HAVEN_SEGMENT }}
+          path: ${{ runner.temp }}/endurance.json
+          retention-days: 10
+          if-no-files-found: error
+          overwrite: true
+
+
