@@ -1,0 +1,33 @@
+name: Haven Windows - installed desktop launches
+on:
+  push:
+    branches: [codex/qa-1220-desktop]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  desktop:
+    name: Installed workbench on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '50610364763'
+          github-token: ${{ github.token }}
+          artifact-ids: '17360453754,17361036610'
+          path: ${{ runner.temp }}/pinned
+      - name: Verify three independent launches of the installed Windows UI and uninstall
+        shell: pwsh
+        run: ./scripts/qa-installed-workbench.ps1
+
+
