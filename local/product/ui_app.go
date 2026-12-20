@@ -526,20 +526,19 @@ func (a *uiApp) run() {
 				a.writeLine("已取消导出，未写入报告文件。")
 				continue
 			}
-			nextNet := a.hooks.currentNetwork()
-			now := a.hooks.now()
-			// Reject export if network snapshot or interfaces changed or became
-			// unreadable between preview and final confirmation.
-			if nextNet != priorNet || nextNet.local.Share == "" {
-				a.q.observe(nextNet, now)
-				a.writeWrapped("确认期间本机网络状态发生变化或无法核实，已丢弃旧结果且未导出。下一步：请重新选 6 核对最新快照后再确认。", "")
-				continue
-			}
-			a.q.observe(nextNet, now)
 			current, err := a.hooks.checkWorkspace(s, a.owner, false)
 			if err != nil || !current.ok() || current != result || !a.readyToLaunch(s) {
 				a.writeWrapped("账户复查失败或状态改变，未导出。下一步：请选 20 查角色，必要时按 7 重置标记。", "")
 				a.resetSession(uiRoleUnverified)
+				continue
+			}
+			// The confirmation and account checks can both take time. Keep the
+			// original preview timestamp and render with the final check time.
+			nextNet := a.hooks.currentNetwork()
+			now := a.hooks.now()
+			if nextNet != priorNet || !nextNet.usable() || !withinWindow(a.q.localAt, now, 10*time.Minute) {
+				a.q = inspection{}
+				a.writeWrapped("确认期间本机网络状态发生变化、无法核实或预览已过期，已丢弃旧结果且未导出。请重新选 6 核对最新快照。", "")
 				continue
 			}
 			if e := a.hooks.exportReport(a.q, home, current, now, a.writeLine); e != nil {
