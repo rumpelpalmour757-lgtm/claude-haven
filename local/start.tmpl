@@ -17,7 +17,7 @@ body{font:16px/1.72 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;backgro
 <header><div class="brand"><svg viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#15634e"/><path d="M8 24V11h4v5h10v-5h4v13h-4v-5H12v5z" fill="#cefaaf"/></svg>Haven Local</div><div class="ver">v0.5.0 修订 2　/　@platform@</div></header>
 <section class="hero">
 <svg viewBox="0 0 330 260" fill="none" aria-hidden="true"><g stroke="#7dcfae" stroke-width="1.4"><rect x="20" y="26" width="240" height="240" rx="53" transform="rotate(-19 140 146)"/><rect x="53" y="27" width="226" height="226" rx="48" transform="rotate(-8 166 140)"/><rect x="81" y="30" width="214" height="214" rx="46" transform="rotate(4 188 137)"/></g><path fill="#cdf5a7" d="M125 162V85h21v29h49V85h21v77h-21v-29h-49v29z"/><circle cx="231" cy="85" r="6" fill="#cdf5a7"/></svg>
-<div><span class="badge">内部测试版　 /　 @platform@</span><h1>工作账户网络验收</h1><p>@entry@</p><p>首次打开先选 <strong>20</strong> 只读查角色，再用 <strong>18</strong> 核对控制组件、<strong>19</strong> 对比两边连接。所有敏感操作均需二次确认，输入其他内容即可安全取消。打开同目录 <strong>ACCEPTANCE.html</strong> 记录结果。</p></div>
+<div><span class="badge">内部测试版　 /　 @platform@</span><h1>工作账户网络验收</h1><p>@entry@</p><p>首次打开先选 <strong>20</strong> 只读查角色，再用 <strong>18</strong> 核对控制组件、<strong>19</strong> 对比两边连接。确认前请看清当前选项。想取消时，按提示直接回车。打开同目录 <strong>ACCEPTANCE.html</strong> 记录结果。</p></div>
 </section>
 <nav><a href="#roles">先分清 18/19/20</a><a href="#start">首次设置</a><a href="#guard">断网与撤回</a><a href="#tools">功能编号</a><a href="#protect">备份与撤回</a><a href="#recover">取消与恢复</a><a href="#faq">遇到问题</a></nav>
 <aside><b>@stage@</b> 两个平台均未完成双账户实机验收。包内主程序无发行者签名。先在测试机使用虚构资料，保持系统安全检查开启。系统拦截时请停下核实来源。HavenLocal 以普通权限运行，首屏显示“角色待核实”，不会自动写入、提权或联网。</aside>
@@ -60,7 +60,7 @@ body{font:16px/1.72 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;backgro
 <aside><b>备份有范围限制。</b> 只含选定的 Claude Code 工作资料，未包含桌面端、外部项目、账户凭据专用文件或 <code>~/.claude.json</code>。请不要据此删除原件。完整范围见 README.md。</aside>
 <h2 id="recover">如何取消、重置与故障恢复</h2>
 <section class="rows">
-<div class="row"><b>随时取消不留副作用</b><p>遇到 <code>PRIMARY</code>、<code>ONLINE</code>、<code>CONFIRM</code>、输入 <code>1</code> 或输入主账户标记提示时，直接回车或输入任意其他字符都会取消本次操作，不会写入报告、创建备份或调用启动器。</p></div>
+<div class="row"><b>确认前如何取消</b><p>要求输入 <code>PRIMARY</code>、<code>ONLINE</code>、<code>CONFIRM</code> 或主账户标记时，留空回车即可取消。菜单 5 选择启动方式时，<kbd>1</kbd> 和 <kbd>2</kbd> 都会继续启动，留空回车才会取消。菜单 14 显示“已恢复到”后，回车只会跳过打开目录，已恢复的明文副本会保留。</p></div>
 <div class="row"><b><kbd>7</kbd> 重置会话标记</b><p>主账户标记填错、切换了工作区或需要清除当前窗口的历史抽检与双账户基线时，在主菜单选 <kbd>7</kbd>。重置只清空内存状态，不删除磁盘文件；再次选 <kbd>6</kbd> 或 <kbd>3</kbd> 须重新输入标记。</p></div>
 <div class="row"><b>环境变化或证据过期</b><p>确认期间如果网络、账户角色、目录权限或 10 分钟/2 分钟有效期发生变化，程序会自动停止操作并丢弃旧结果。按提示先选 <kbd>20</kbd> 复查角色、选 <kbd>8</kbd> 复查网络，再重新确认。</p></div>
 <div class="row"><b><kbd>0</kbd> 安全退出</b><p>在主菜单输入 <kbd>0</kbd> 即可退出终端程序。如已启用系统级网络限制，退出程序不会撤回规则，请按上方“断网与撤回”在管理员端撤回。</p></div>
@@ -69,7 +69,7 @@ body{font:16px/1.72 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;backgro
 <details open><summary>断网后可以走另一条网络吗？</summary><p>本版只尝试限制系统能明确归属工作账户的连接，未建立独立出口。系统代发、已建立连接及来源不明的流量可能仍能通过。恢复后使用系统原有网络，不会按 VPN 状态自动切断。账户仍共用硬件和操作系统。</p></details>
 <details><summary>为什么读不到样本仍显示待核实？</summary><p>上级目录限制会让程序无法确认样本还在。回主账户选 1 复查。不要放宽主目录权限。若路径可读，请停止试用并检查共享设置。</p></details>
 <details><summary>为什么无法启动官方客户端？</summary><p>@sign@ 仅允许联网时输入 <code>ONLINE</code> 确认启动。目录重定向、用户权限不符或官方包标识变化都会让检查停止。请保留屏幕提示，不要关闭签名检查。</p></details>
-<details><summary>窄窗口里换行了还能正常使用吗？</summary><p>终端程序会根据窗口宽度（32 至 120 列）自动切换紧凑单列、双列或三列菜单，保留 0–20 全部编号和确认步骤。如粘贴超长内容（超过 4096 字节），程序会安全忽略并继续等待正确编号，不会意外退出。</p></details>
+<details><summary>窄窗口里换行了还能正常使用吗？</summary><p>终端程序会根据窗口宽度（32 至 120 列）自动切换紧凑单列、双列或三列菜单，保留 0–20 全部编号和确认步骤。单行最多 4096 字节，不含换行。超过上限会忽略整行，主菜单会重新提示，确认步骤会取消。</p></details>
 <details><summary>退出后会保留什么？</summary><p>按 0 退出普通程序。系统阻断可能跨重启保留，请先按上方说明撤回。测试目录、报告、加密备份、解密出的文件和暂存批次将保留在对应账户主目录。先撤回需要保留的缓存，再整理程序文件。</p></details>
 <footer>HAVEN LOCAL　 /　 @platform@　 ·　 指南仅供阅读，程序功能请在终端菜单使用。</footer>
 </main></body></html>

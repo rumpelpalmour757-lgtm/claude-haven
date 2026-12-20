@@ -31,52 +31,36 @@ func (lr *uiLineReader) readLine() (text string, overlong bool, eof bool) {
 	if lr.eof {
 		return "", false, true
 	}
-	chunk, err := lr.r.ReadSlice('\n')
-	if err == nil {
-		return trimLineBytes(chunk), false, false
-	}
-	if errors.Is(err, io.EOF) {
-		lr.eof = true
-		if len(chunk) == 0 {
-			return "", false, true
-		}
-		return trimLineBytes(chunk), false, false
-	}
-	if !errors.Is(err, bufio.ErrBufferFull) {
-		lr.eof = true
-		return "", false, true
-	}
-
-	// Accumulate up to uiMaxInputBytes; if still not terminated by '\n',
-	// drain the remainder of the line in fixed chunks with zero heap growth.
-	var acc [uiMaxInputBytes]byte
-	n := copy(acc[:], chunk)
-	exceeded := len(chunk) > uiMaxInputBytes
+	// Reserve room for CRLF even when the terminator straddles two reads.
+	// Count bytes before trimming spaces, including for pre-buffered readers.
+	var line [uiMaxInputBytes + 2]byte
+	n := 0
 	for {
-		more, merr := lr.r.ReadSlice('\n')
-		if !exceeded {
-			if n+len(more) > uiMaxInputBytes {
-				exceeded = true
-			} else {
-				n += copy(acc[n:], more)
+		part, err := lr.r.ReadSlice('\n')
+		if !overlong {
+			copied := copy(line[n:], part)
+			n += copied
+			overlong = copied != len(part)
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue // Drain through the end of this line only.
+		}
+		if err != nil {
+			lr.eof = true
+			if !errors.Is(err, io.EOF) || n == 0 {
+				return "", false, true
+			}
+		} else if !overlong {
+			n-- // LF
+			if n > 0 && line[n-1] == '\r' {
+				n--
 			}
 		}
-		if merr == nil {
-			break
+		if overlong || n > uiMaxInputBytes {
+			return "", true, false
 		}
-		if errors.Is(merr, io.EOF) {
-			lr.eof = true
-			break
-		}
-		if !errors.Is(merr, bufio.ErrBufferFull) {
-			lr.eof = true
-			return "", exceeded, true
-		}
+		return trimLineBytes(line[:n]), false, false
 	}
-	if exceeded {
-		return "", true, false
-	}
-	return trimLineBytes(acc[:n]), false, false
 }
 
 func trimLineBytes(b []byte) string {
