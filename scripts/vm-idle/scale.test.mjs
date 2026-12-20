@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {PassThrough} from "node:stream";
 import {test} from "node:test";
+import {serialLines} from "./qemu.mjs";
 import {channel, checkGroup, distribution, summarize} from "./scale.mjs";
+
+test("serial reset is reported to the guest monitor without crashing readline", async () => {
+  const socket = new PassThrough();
+  const reset = Object.assign(new Error("fixture reset"), {code:"ECONNRESET"});
+  const lines = [], failures = [];
+  const reader = serialLines(socket, err => failures.push(err));
+  reader.on("line", s => lines.push(s));
+  const closed = new Promise(resolve => socket.once("close", resolve));
+  socket.write("first\npartial");
+  socket.destroy(reset);
+  await closed;
+  reader.close();
+  assert.deepEqual(lines, ["first"]);
+  assert.deepEqual(failures, [reset]);
+});
 
 test("CPU uses the exact wall interval and memory uses the total working set", () => {
   const samples = Array.from({length:31}, (_, i) => ({ms:500 + i*1000, guests:3, cpuMs:60 + i*1500,

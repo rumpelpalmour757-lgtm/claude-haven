@@ -61,6 +61,12 @@ export function parseBeat(line) {
   return {boot:match[1], pid:+match[2], seq:+match[3], mode:match[4]};
 }
 
+// readline re-emits socket errors on its own EventEmitter. Route them
+// through the same failure path so a reset cannot bypass VM cleanup.
+export function serialLines(input, fail) {
+  return createInterface({input}).on("error", fail);
+}
+
 export async function run(image, binary, observeBusy, disk, scenario = exercise) {
   const kernel = join(image, "vmlinuz");
   const initrd = join(image, "initramfs.cpio.gz");
@@ -82,7 +88,7 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise)
     server.close();
     socket.on("error", fail);
     socket.once("close", () => fail(new Error("Serial connection lost")));
-    createInterface({input:socket}).on("line", line => {
+    serialLines(socket, fail).on("line", line => {
       const audit = /^AUDIT ([a-f0-9]{64})$/.exec(line);
       if (audit) {
         if (!receiveAudit) return fail(new Error("Unexpected guest audit"));

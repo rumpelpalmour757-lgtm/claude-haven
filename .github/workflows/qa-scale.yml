@@ -40,20 +40,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Restore Windows checkout links
-        run: ./scripts/link-windows.ps1
       - uses: actions/download-artifact@v4
         with:
           name: scale-guest
           path: ${{ runner.temp }}/scale-guest
-      - uses: ./.github/actions/windows-toolchain
-      - name: Measure 1, 2, 3 and 5 simultaneous offline guests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: '50610364763'
+          github-token: ${{ github.token }}
+          artifact-ids: '17360453754,17361036610'
+          path: ${{ runner.temp }}/pinned
+      - name: Measure 1, 2, 3 and 5 simultaneous guests on the installed runtime
         shell: pwsh
-        run: |
-          $runtime = ./scripts/build-qemu-windows.ps1 -UseFingerprintCache
-          $binary = Join-Path $runtime 'qemu-system-x86_64.exe'
-          node scripts/vm-idle/scale.mjs "$env:RUNNER_TEMP/scale-guest" $binary "$env:RUNNER_TEMP/haven-scale.json"
-          if ($LASTEXITCODE -ne 0) { throw 'Offline scale checks did not complete' }
+        run: ./scripts/vm-idle/scale-installed.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -62,4 +64,6 @@ jobs:
           retention-days: 10
           if-no-files-found: error
           overwrite: true
+
+
 
