@@ -128,27 +128,23 @@ func guardPanel(_ askUser) {
 }
 func guardLaunchOK(s session) bool {
 	id, e := lockplan.Recorded()
-	if e != nil {
-		fmt.Println("无法核实系统断网登记，本次不启动。")
+	ok, msg := launchGuardDecision(launchGuardState{
+		sessionSID: s.id,
+		recorded:   id,
+		recordErr:  e,
+		local:      localControlAccount(s.id),
+		status:     userblock.LaunchStatus,
+	})
+	if msg != "" {
+		fmt.Println(msg)
+	}
+	if !ok {
 		return false
 	}
-	if id == s.id {
-		fmt.Println("当前账户有断网登记。请回管理程序核对或撤回后再使用在线客户端。")
+	latest, err := lockplan.Recorded()
+	if err != nil || latest != id {
+		fmt.Println("检查期间断网登记发生变化或无法读取，本次不启动。")
 		return false
-	}
-	if lockplan.ValidSID(s.id) {
-		b, e := userblock.Status(s.id)
-		if userblock.Inconsistent(e) {
-			fmt.Println("发现残缺或冲突的断网规则，请先在管理程序检查。")
-			return false
-		}
-		if e != nil {
-			fmt.Println("普通权限下未核实 WFP 规则。此次仅按允许联网的模式启动，没有隔离结论。")
-		}
-		if e == nil && b {
-			fmt.Println("当前账户有断网规则，本次不启动。")
-			return false
-		}
 	}
 	return true
 }

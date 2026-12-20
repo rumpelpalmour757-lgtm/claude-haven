@@ -180,9 +180,15 @@ func winWorkspaceACL(path string, initialize bool) error {
 func platformSecureDir(path string) error { return winWorkspaceACL(path, true) }
 func platformCheckDir(path string) error  { return winWorkspaceACL(path, false) }
 
+var shellExecuteW = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteW")
+
 func winOpenLocal(target string) error {
 	p, e := windows.UTF16PtrFromString(target)
-	if e != nil || windows.ShellExecute(0, nil, p, nil, nil, windows.SW_SHOWNORMAL) != nil {
+	if e != nil {
+		return errors.New("无法打开系统界面，请手动打开。")
+	}
+	r, _, _ := shellExecuteW.Call(0, 0, uintptr(unsafe.Pointer(p)), 0, 0, uintptr(windows.SW_SHOWNORMAL))
+	if !shellExecuteSucceeded(r) {
 		return errors.New("无法打开系统界面，请手动打开。")
 	}
 	return nil
@@ -200,16 +206,24 @@ func platformOpenFolder(path string) error {
 	return winOpenLocal(path)
 }
 
-func platformDesktop() error {
+func uiPlatformDesktop() uiLaunchOutcome {
 	const hint = "未能唯一核实当前账户的官方 Claude 安装包，未自动打开。请核实安装来源后，从开始菜单打开官方应用。"
-	_, _, standard, err := platformAccount()
+	_, id, standard, err := platformAccount()
 	if err != nil || !standard {
-		return errWinIdentity
+		return uiLaunchOutcome{State: uiLaunchDenied, Err: errWinIdentity}
 	}
-	if !winPackageVerified() {
-		return errors.New(hint)
+	packageRoot, ok := winPackageDetails()
+	if !ok {
+		return uiClassifyDesktopErr(errors.New(hint))
 	}
-	return winOpenLocal(`shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude`)
+	before, started, session, err := desktopLaunchProbe()
+	if err != nil {
+		return uiClassifyDesktopErr(err)
+	}
+	if err := winOpenLocal(`shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude`); err != nil {
+		return uiClassifyDesktopErr(err)
+	}
+	return verifyDesktopLaunchAfterRequest(before, id, session, packageRoot, started)
 }
 
 func platformCodePath(home string) (string, error) {

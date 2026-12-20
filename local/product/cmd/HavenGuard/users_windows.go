@@ -104,7 +104,7 @@ func localMemberships(user *uint16) ([]string, error) {
 	}
 	var buf *byte
 	var n, total uint32
-	rc, _, _ := proc.Call(0, uintptr(unsafe.Pointer(user)), 0, 1, uintptr(unsafe.Pointer(&buf)),
+	rc, _, _ := proc.Call(0, uintptr(unsafe.Pointer(user)), 0, lgIncludeIndirect, uintptr(unsafe.Pointer(&buf)),
 		guardMaxBytes, uintptr(unsafe.Pointer(&n)), uintptr(unsafe.Pointer(&total)))
 	if buf != nil {
 		defer windows.NetApiBufferFree(buf)
@@ -279,7 +279,7 @@ func workAccount() (sid, label string, err error) {
 	if buf != nil {
 		defer windows.NetApiBufferFree(buf)
 	}
-	if e != nil || buf == nil || n == 0 || n > 65536 {
+	if e != nil || buf == nil || !userEnumComplete(n, total, 65536) {
 		return "", "", errGuardLookup
 	}
 	adminsName, e := guardAlias(windows.WinBuiltinAdministratorsSid)
