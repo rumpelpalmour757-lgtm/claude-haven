@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-2022]
+        os: [windows-2025, windows-2022, windows-11-arm]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -176,3 +176,115 @@ jobs:
             exit 1
           fi
           grep -F 'PASS  Menu /' "$RUNNER_TEMP/menu.txt"
+
+  local-macos-pair:
+    name: Two temporary macOS standard users
+    runs-on: macos-15
+    permissions:
+      contents: read
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: local
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Exercise two fresh local identities with synthetic data only
+        shell: bash
+        working-directory: local/product
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" == macOS && "$(id -u)" != 0 ]]
+          sudo -n /usr/bin/true
+          tag="$(/usr/bin/uuidgen | tr 'A-F' 'a-f' | tr -d '-' | cut -c1-12)"
+          [[ "$tag" =~ ^[a-f0-9]{12}$ ]]
+          root="$(mktemp -d "/private/tmp/haven-$tag.XXXXXXXX")"
+          go test -mod=vendor -tags havenpair -c -o "$root/pair.test" .
+          chmod 755 "$root/pair.test"
+          chmod 711 "$root"
+          cd "$root"
+          # No password, administrator membership, login session, or system policy changes.
+          names=("hvna$tag" "hvnb$tag")
+          uids=(0 0)
+          records=(0 0)
+          homes=(0 0)
+          cleanup() {
+            local rc=$? i name home uid actual
+            trap - EXIT HUP INT TERM
+            set +e
+            for i in 1 0; do
+              [[ "${records[i]}" == 1 ]] || continue
+              name="${names[i]}"
+              uid="${uids[i]}"
+              home="/Users/$name"
+              actual="$(sudo -n /usr/bin/dscl . -read "$home" UniqueID)"
+              if [[ "$actual" != "UniqueID: $uid" ]]; then
+                echo "Temporary account identity changed, refusing cleanup"
+                rc=1
+                continue
+              fi
+              if [[ "${homes[i]}" == 1 ]]; then
+                if [[ -d "$home" && ! -L "$home" && "$(stat -f %u "$home")" == "$uid" ]]; then
+                  sudo -n /bin/rm -rf "$home" || rc=1
+                  [[ ! -e "$home" && ! -L "$home" ]] || rc=1
+                else
+                  echo "Temporary profile identity changed, refusing cleanup"
+                  rc=1
+                fi
+              fi
+              sudo -n /usr/bin/dscl . -delete "$home" || rc=1
+            done
+            cd /
+            /bin/rm -rf "$root" || rc=1
+            if [[ "$rc" == 0 ]]; then echo "PASS temporary account and profile cleanup"; fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          trap 'exit 1' HUP INT TERM
+          for i in 0 1; do
+            name="${names[i]}"
+            home="/Users/$name"
+            uid=$((30000 + RANDOM % 20000))
+            # Verify that neither the short name, UID nor path is in use. Never
+            # adopt an existing local account or directory, even on a retry.
+            [[ ! -e "$home" && ! -L "$home" ]]
+            /usr/bin/dscl . -list /Users UniqueID | awk -v n="$name" -v u="$uid" '
+              NF >= 2 && $NF ~ /^[0-9]+$/ {seen=1}
+              tolower($1) == n || $NF == u {taken=1}
+              END {exit (!seen || taken)}'
+            uids[i]="$uid"
+            sudo -n /usr/bin/dscl . -create "$home" UniqueID "$uid"
+            records[i]=1
+            sudo -n /usr/bin/dscl . -create "$home" PrimaryGroupID 20
+            sudo -n /usr/bin/dscl . -create "$home" UserShell /usr/bin/false
+            sudo -n /usr/bin/dscl . -create "$home" NFSHomeDirectory "$home"
+            sudo -n /usr/bin/dscl . -create "$home" Password '*'
+            sudo -n /bin/mkdir -m 0711 "$home"
+            sudo -n /usr/sbin/chown "$uid:20" "$home"
+            homes[i]=1
+            [[ "$(/usr/bin/id -u "$name")" == "$uid" ]]
+          done
+          [[ "${uids[0]}" != "${uids[1]}" ]]
+          for phase in A_seed B_park A_during B_recover A_after B_after; do
+            case "$phase" in A_*) i=0;; B_*) i=1;; esac
+            name="${names[i]}"
+            uid="${uids[i]}"
+            # Each child gets the standard user's groups and a new environment.
+            if ! sudo -n -u "$name" /usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+                HOME="/Users/$name" USER="$name" LOGNAME="$name" TMPDIR="/Users/$name" \
+                RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" HAVEN_PAIR_TAG="$tag" \
+                HAVEN_PAIR_PHASE="$phase" HAVEN_PAIR_EXPECT_UID="$uid" \
+                "$root/pair.test" '-test.run=^TestDarwinPrivatePair$' -test.v -test.count=1 -test.timeout=60s \
+                >"$root/result" 2>&1 || ! grep -Fq -- '--- PASS: TestDarwinPrivatePair ' "$root/result"; then
+              grep -E 'pair_(darwin|hosted)_test\.go:[0-9]+:|^--- FAIL:|^sudo:' "$root/result" | sed "s/$tag/[fixture]/g" || true
+              echo "macOS pair failed in $phase"
+              exit 1
+            fi
+            echo "PASS $phase"
+          done
