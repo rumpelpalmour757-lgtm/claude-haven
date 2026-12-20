@@ -64,10 +64,11 @@ func uiParseKitVersion(src []byte) string {
 	if len(matched) > 0 && matched[len(matched)-1] == '\r' {
 		matched = matched[:len(matched)-1]
 	}
-	if !bytes.HasPrefix(matched, uiKitVersionExactPrefix) || matched[len(matched)-1] != '"' {
+	tail, ok := bytes.CutPrefix(matched, uiKitVersionExactPrefix)
+	if !ok || len(tail) == 0 || tail[len(tail)-1] != '"' {
 		return kitUnknownVersion
 	}
-	ver := matched[len(uiKitVersionExactPrefix) : len(matched)-1]
+	ver := tail[:len(tail)-1]
 	if !uiValidSemver3(ver) {
 		return kitUnknownVersion
 	}

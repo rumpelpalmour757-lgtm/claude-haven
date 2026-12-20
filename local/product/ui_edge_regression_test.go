@@ -9,7 +9,7 @@ import (
 // Static templates must fit the smallest terminal in each range, including
 // the intermediate widths reached while resizing a window.
 func TestUIFirstScreenAtEveryColumnWidth(t *testing.T) {
-	for width := 32; width <= 120; width++ {
+	for width := 28; width <= 120; width++ {
 		var out strings.Builder
 		newUIApp(strings.NewReader("0\r\n"), &out, uiHooks{
 			width: func() int { return width },
@@ -36,7 +36,7 @@ func TestUIFirstScreenAtEveryColumnWidth(t *testing.T) {
 
 func TestUILaunchErrorRedactsSplitHome(t *testing.T) {
 	const home = `C:\Users\ExampleUser`
-	for _, sep := range []string{"", "\x1b[31m", "\u200b", "\x00"} {
+	for _, sep := range []string{"", "\x1b[31m", "\u200b", "\x00", "\u202e", "\x1b]0;title\x07", "\xff"} {
 		path := strings.Replace(home, "Example", "Example"+sep, 1)
 		err := errors.New("读取 " + path + " 失败")
 		got := uiFormatLaunchOutcome(uiClassifyDesktopErr(err), home)
@@ -44,6 +44,24 @@ func TestUILaunchErrorRedactsSplitHome(t *testing.T) {
 			strings.Contains(got, home) || strings.ContainsAny(got, "\x1b\u200b\x00") {
 			t.Errorf("separator %q: unexpected launch message %q", sep, got)
 		}
+	}
+}
+
+func TestUISanitizeNormalizesBothMessageAndSecrets(t *testing.T) {
+	const home = "Z:/Profiles/测试\u200b员"
+	const marker = "M-3209"
+	const msg = "读取 Z:/Profiles/测试员 和 Z:/Profiles/测试\x1b[4m员，标记 M-\x003209。"
+	want := "读取 " + uiRedactedTag + " 和 " + uiRedactedTag + "，标记 " + uiRedactedTag + "。"
+	if got := uiSanitizeText(msg, home, marker, "\x1b[0m"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestUISanitizeEscapeBeforeSecret(t *testing.T) {
+	const home = "Z:/Profiles/staff"
+	// A two-byte escape consumes the drive letter if stripped before redaction.
+	if got := uiSanitizeText("读取 \x1b"+home, home); strings.Contains(got, "Profiles") {
+		t.Fatalf("partially exposed path: %q", got)
 	}
 }
 
@@ -67,6 +85,31 @@ func TestUITruncatedKitVersion(t *testing.T) {
 					t.Errorf("input %q: got %q, want %q", line, got, want)
 				}
 			}()
+		}
+	}
+}
+
+func TestUIMenuAtLongestKitVersion(t *testing.T) {
+	for _, tc := range []struct {
+		width int
+		menu  func(string) string
+	}{
+		{28, buildUIMenuUltraNarrow},
+		{38, buildUIMenuNarrow},
+		{54, buildUIMenuMedium},
+		{80, buildUIMenuStandard},
+		{96, buildUIMenuWide},
+	} {
+		for _, kv := range []string{"999.999.999", kitUnknownVersion} {
+			menu := tc.menu(kv)
+			if !strings.Contains(menu, kv) {
+				t.Errorf("width %d: missing %q", tc.width, kv)
+			}
+			for _, line := range strings.Split(menu, "\n") {
+				if n := uiDisplayWidth(line); n > tc.width {
+					t.Errorf("width %d: %d columns in %q", tc.width, n, line)
+				}
+			}
 		}
 	}
 }

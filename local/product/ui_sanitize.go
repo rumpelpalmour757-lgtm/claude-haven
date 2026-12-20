@@ -13,17 +13,31 @@ const uiRedactedTag = "[已脱敏]"
 // supplied sensitive strings (such as a home directory path, owner marker, or
 // synthetic test secret). It never expands untrusted escape codes.
 func uiSanitizeText(s string, secrets ...string) string {
-	if s == "" {
-		return ""
-	}
-	for _, secret := range secrets {
-		if len(secret) >= 4 && strings.Contains(s, secret) {
-			s = strings.ReplaceAll(s, secret, uiRedactedTag)
-		}
-	}
+	// Mask before stripping: an escape may consume the start of a path.
+	s = uiRedact(s, secrets)
 	if uiIsCleanText(s) {
 		return s
 	}
+	// Mask again: removing a control can join two fragments of a path.
+	return uiRedact(uiStripControls(s), secrets)
+}
+
+func uiRedact(s string, secrets []string) string {
+	for _, secret := range secrets {
+		if len(secret) < 4 {
+			continue
+		}
+		s = strings.ReplaceAll(s, secret, uiRedactedTag)
+		if !uiIsCleanText(secret) {
+			if clean := uiStripControls(secret); clean != "" {
+				s = strings.ReplaceAll(s, clean, uiRedactedTag)
+			}
+		}
+	}
+	return s
+}
+
+func uiStripControls(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	for i := 0; i < len(s); {

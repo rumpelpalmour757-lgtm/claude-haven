@@ -219,6 +219,24 @@ func (a *uiApp) syncAccount(s session) bool {
 	return changed
 }
 
+// Bind observations to a known session, including when the first action is
+// a live check. Repeat after a sample so a change during the check clears it.
+func (a *uiApp) syncCurrentAccount() (session, bool) {
+	home, id, std, err := a.hooks.account()
+	if err != nil || home == "" || id == "" {
+		msg := "无法确认当前账户"
+		if err != nil {
+			msg += "：" + strings.TrimSuffix(uiSanitizeError(err, append(a.activeSecrets(), home)...), "。")
+		}
+		a.resetSession(uiRoleUnverified)
+		a.writeWrapped(msg+"。已清空本次检查记录，请以普通权限登录本地个人账户，或选 20 重试。", "")
+		return session{}, false
+	}
+	s := session{home, id, std}
+	a.syncAccount(s)
+	return s, true
+}
+
 func (a *uiApp) writeMenu(w int) {
 	a.writeRaw("\n")
 	if w < 54 {
@@ -278,10 +296,6 @@ func (a *uiApp) run() {
 			a.flush()
 			a.probe.invalidateChanged(a.q.network.interfaces)
 			continue
-		case "9":
-			a.flush()
-			a.hooks.manualLive(&a.q, ask)
-			continue
 		case "17":
 			a.q.diagnoseWith(a.hooks.currentNetwork, a.hooks.now, a.writeLine)
 			a.writeWrapped("系统时区影响同机账户。请按所在地检查设置，修改后重开 Haven 以刷新时间偏移。", "")
@@ -295,7 +309,7 @@ func (a *uiApp) run() {
 				a.writeLine("已取消打开系统日期与时间设置。")
 			}
 			continue
-		case "20", "1", "2", "3", "4", "5", "6", "10", "11", "12", "13", "14", "15", "16":
+		case "20", "1", "2", "3", "4", "5", "6", "9", "10", "11", "12", "13", "14", "15", "16":
 		default:
 			if action == "" {
 				a.writeLine("未输入编号。请输入菜单中的 0–20 编号，或按 0 退出。")
@@ -319,14 +333,20 @@ func (a *uiApp) run() {
 			continue
 		}
 
-		home, id, std, e := a.hooks.account()
-		if e != nil {
-			a.resetSession(uiRoleUnverified)
-			a.writeWrapped("无法确认当前账户："+uiSanitizeError(e, a.activeSecrets()...)+"\n下一步：请直接登录本地个人账户并以普通权限运行，或选 20 重试。", "")
+		s, verified := a.syncCurrentAccount()
+		if !verified {
 			continue
 		}
-		s := session{home, id, std}
-		a.syncAccount(s)
+		home, std := s.home, s.standard
+
+		if action == "9" {
+			a.flush()
+			a.hooks.manualLive(&a.q, ask)
+			if !a.q.liveAt.IsZero() {
+				a.syncCurrentAccount()
+			}
+			continue
+		}
 
 		if action == "20" {
 			role := a.hooks.roleOf(s)
@@ -528,6 +548,9 @@ func (a *uiApp) run() {
 		case "10":
 			a.flush()
 			a.hooks.advancedKit(&a.q, home, ask)
+			if !a.q.kitAt.IsZero() {
+				a.syncCurrentAccount()
+			}
 		case "12", "13", "14":
 			a.flush()
 			a.hooks.backupUI(home, action, ask)

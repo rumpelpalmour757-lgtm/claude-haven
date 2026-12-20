@@ -111,3 +111,57 @@ func TestUIReportKeepsOnlyCurrentAccountSample(t *testing.T) {
 		})
 	}
 }
+
+// A check can wait for confirmation or a slow external tool. If the user
+// changes during that interval, switching back before export must not revive it.
+func TestUIAccountChangeDuringSample(t *testing.T) {
+	a := session{home: "workA", id: "uidA", standard: true}
+	net := makeUIStubNetwork(1, "stable")
+	now := time.Unix(1700000000, 0)
+	for _, action := range []string{"9", "10"} {
+		for _, change := range []string{"stable", "other-id", "other-home", "privilege", "unknown", "failed"} {
+			t.Run(action+"/"+change, func(t *testing.T) {
+				current := a
+				var failure error
+				count := 0
+				sample := func(q *inspection) {
+					count++
+					q.observe(net, now)
+					if action == "9" {
+						q.live, q.liveAt = HealthResult{Share: "SAMPLE"}, now
+					} else {
+						q.kit, q.kitAt = "SAMPLE", now
+					}
+					switch change {
+					case "other-id":
+						current.id = "uidB"
+					case "other-home":
+						current.home = "workB"
+					case "privilege":
+						current.standard = false
+					case "unknown":
+						current.id = ""
+					case "failed":
+						failure = io.ErrUnexpectedEOF
+					}
+				}
+				app := newUIApp(strings.NewReader(action+"\n0\n"), io.Discard, uiHooks{
+					getenv:         func(string) string { return "" },
+					account:        func() (string, string, bool, error) { return current.home, current.id, current.standard, failure },
+					validateSess:   func(session) error { return nil },
+					roleOf:         func(session) roleStatus { return roleWork },
+					checkWorkspace: func(session, string, bool) (verdict, error) { return verdict{true, true, true, true, false}, nil },
+					manualLive:     func(q *inspection, _ askUser) { sample(q) },
+					advancedKit:    func(q *inspection, _ string, _ askUser) { sample(q) },
+				})
+				app.syncAccount(a)
+				app.owner = "FixtureOwner"
+				app.run()
+				got := strings.Contains(uiRenderReportShare(app.q, verdict{}, now), "SAMPLE")
+				if count != 1 || got != (change == "stable") {
+					t.Fatalf("sample calls=%d, report includes sample=%t", count, got)
+				}
+			})
+		}
+	}
+}

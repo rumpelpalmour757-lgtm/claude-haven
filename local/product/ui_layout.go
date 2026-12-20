@@ -12,8 +12,8 @@ import (
 const (
 	uiTierUltraNarrow = iota // width < 38  (e.g. 32 cols)
 	uiTierNarrow             // 38..53      (e.g. 40 cols)
-	uiTierMedium             // 54..75      (e.g. 60 cols)
-	uiTierStandard           // 76..95      (e.g. 80 cols)
+	uiTierMedium             // 54..79      (e.g. 60 cols)
+	uiTierStandard           // 80..95      (e.g. 80 cols)
 	uiTierWide               // >= 96       (e.g. 120 cols)
 	uiTierCount
 )
@@ -26,7 +26,7 @@ func uiWidthTier(width int) int {
 		return uiTierUltraNarrow
 	case width < 54:
 		return uiTierNarrow
-	case width < 76:
+	case width < 80:
 		return uiTierMedium
 	case width < 96:
 		return uiTierStandard
@@ -197,11 +197,12 @@ var (
 func uiInitStaticLayouts() {
 	uiMenuCacheOnce.Do(func() {
 		kv := uiKitVersion()
-		uiBannerCache[uiTierUltraNarrow] = buildUIBanner(32)
-		uiBannerCache[uiTierNarrow] = buildUIBanner(40)
-		uiBannerCache[uiTierMedium] = buildUIBanner(60)
+		// Cached text must fit the smallest terminal in its tier.
+		uiBannerCache[uiTierUltraNarrow] = buildUIBanner(28)
+		uiBannerCache[uiTierNarrow] = buildUIBanner(38)
+		uiBannerCache[uiTierMedium] = buildUIBanner(54)
 		uiBannerCache[uiTierStandard] = buildUIBanner(80)
-		uiBannerCache[uiTierWide] = buildUIBanner(94)
+		uiBannerCache[uiTierWide] = buildUIBanner(96)
 
 		uiMenuCache[uiTierUltraNarrow] = buildUIMenuUltraNarrow(kv)
 		uiMenuCache[uiTierNarrow] = buildUIMenuNarrow(kv)
@@ -225,7 +226,7 @@ func buildUIBanner(width int) string {
 		b.WriteString("HAVEN / LOCAL " + version + " · 修订 2 · 测试版\n")
 		b.WriteString(uiWrapParagraph("系统限制仅针对可归属的连接，不能证明全部离线。18 查控制，19 双账户验收，20 只读查角色（三者不可互相代替）。", width, ""))
 		b.WriteByte('\n')
-	case width < 76:
+	case width < 80:
 		b.WriteString("  HAVEN / LOCAL  " + version + "  本机工作区 · 修订 2 · 测试版\n")
 		b.WriteString(uiWrapParagraph("内部测试。系统限制仅针对可归属的连接，不能证明全部离线。18 查控制，19 双账户验收，20 只读查角色（不可互相代替）。", width, "  "))
 		b.WriteByte('\n')
@@ -253,6 +254,10 @@ func buildUIMenuWide(kv string) string {
 }
 
 func buildUIMenuStandard(kv string) string {
+	// The third column has room for six cells at the 80-column minimum.
+	if uiDisplayWidth(kv) > 6 {
+		return buildUIMenuMedium(kv)
+	}
 	var b strings.Builder
 	b.Grow(680)
 	b.WriteString("  网络  18  工作账户网络限制    19  双账户联网验收     20  只读查看账户角色\n")
