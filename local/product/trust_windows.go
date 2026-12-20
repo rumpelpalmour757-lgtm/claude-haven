@@ -107,11 +107,29 @@ if ($p.SignatureKind -eq 'Developer') { $proof=Read-VerifiedLeaf $exe }
 $now=@(Appx\Get-AppxPackage -Name Claude)
 if ($now.Count -ne 1 -or $now[0].PackageFullName -cne $p.PackageFullName -or $now[0].InstallLocation -ine $base -or $now[0].Status -ne 'Ok' -or $now[0].SignatureKind -ne $p.SignatureKind -or $now[0].IsDevelopmentMode) { exit 1 }
 'VERIFIED:'+$proof
+'INSTALL:'+$base
 `
 
 func winPackageVerified() bool {
+	_, ok := winPackageDetails()
+	return ok
+}
+
+// winPackageDetails returns the verified package root only after the same
+// package identity and signature checks as winPackageVerified.
+func winPackageDetails() (string, bool) {
 	out, ok := winVerify(packageCheck, "")
-	return ok && (out == "VERIFIED:Store" || (strings.HasPrefix(out, "VERIFIED:") && verifiedCertificate(strings.TrimPrefix(out, "VERIFIED:"), anthropicPublisher)))
+	if !ok {
+		return "", false
+	}
+	proof, base, ok := packageVerification(out)
+	if !ok || !localVerifierPath(base) {
+		return "", false
+	}
+	if proof != "Store" && !verifiedCertificate(proof, anthropicPublisher) {
+		return "", false
+	}
+	return base, true
 }
 
 // Hold the directories against renaming and the file against writes and

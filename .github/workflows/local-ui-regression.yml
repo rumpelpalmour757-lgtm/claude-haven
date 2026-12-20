@@ -41,3 +41,16 @@ jobs:
             grep -Fxq "$name" <<< "$tests" || { echo "Test not found: $name"; exit 1; }
           done
           go test -mod=vendor -count=1 -v -run '^TestUI' .
+      - name: Check local packages and Windows recovery
+        working-directory: local/product
+        shell: bash
+        env:
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            go test -mod=vendor -list '^TestRecoveryDescriptorBounds$' ./internal/userblock | grep -Fx TestRecoveryDescriptorBounds
+            go test -mod=vendor -list '^TestCannotChangeAnyPolicyWhenBusy$' ./cmd/HavenGuard | grep -Fx TestCannotChangeAnyPolicyWhenBusy
+          fi
+          go test -mod=vendor -count=1 -timeout=6m ./...

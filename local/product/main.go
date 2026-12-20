@@ -23,7 +23,7 @@ func main() {
 		account:        platformAccount,
 		openUsers:      platformOpenUsers,
 		openFolder:     platformOpenFolder,
-		launchDesktop:  func() uiLaunchOutcome { return uiClassifyDesktopErr(platformDesktop()) },
+		launchDesktop:  uiPlatformDesktop,
 		codePath:       platformCodePath,
 		runVerifiedCLI: runVerifiedCLI,
 		guardPanel:     guardPanel,

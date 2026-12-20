@@ -35,23 +35,29 @@ func candidateFilter(f *filter) (string, error) {
 	if f == nil {
 		return "", errScan
 	}
-	if !marked(f.Display) {
-		return "", nil
+	// An unmarked, unrelated object is never ours. Check the descriptor
+	// bounds before building a slice, including for renamed objects.
+	isMarked := marked(f.Display)
+	unknown := func(reason string) (string, error) {
+		if !isMarked {
+			return "", nil
+		}
+		return "", undecided(f.Key, reason)
 	}
 	if f.Count != 1 || f.Conditions == nil {
-		return "", undecided(f.Key, "疑似规则的条件数量或内容异常")
+		return unknown("疑似规则的条件数量或内容异常")
 	}
 	c := f.Conditions
 	if c.Field != localUser || c.Match != matchEqual || c.Value.Kind != kindSecurityDescriptor {
-		return "", undecided(f.Key, "疑似规则的账户匹配方式异常")
+		return unknown("疑似规则的账户匹配方式异常")
 	}
 	sd := c.Value.SD
 	if sd == nil || sd.Data == nil || sd.Size < 20 || sd.Size > 512 {
-		return "", undecided(f.Key, "疑似规则的账户描述符不完整")
+		return unknown("疑似规则的账户描述符不完整")
 	}
 	sid := matchSID(unsafe.Slice(sd.Data, sd.Size))
 	if sid == "" {
-		return "", undecided(f.Key, "疑似规则的账户描述符无法核实")
+		return unknown("疑似规则的账户描述符无法核实")
 	}
 	expected, e := plan(sid)
 	if e != nil {
@@ -62,12 +68,19 @@ func candidateFilter(f *filter) (string, error) {
 		if f.Key != own.Key {
 			continue
 		}
-		if fields := filterDifferences(f, own); len(fields) != 0 {
+		comparable := *f
+		if !isMarked {
+			comparable.Display = own.Display
+		}
+		if fields := filterDifferences(&comparable, own); len(fields) != 0 {
+			if !isMarked {
+				return "", nil
+			}
 			return "", objectConflict(i+1, own.Key, fields)
 		}
 		return sid, nil
 	}
-	return "", undecided(f.Key, "疑似规则的对象键与账户不符")
+	return unknown("疑似规则的对象键与账户不符")
 }
 
 const pageSize = 128
