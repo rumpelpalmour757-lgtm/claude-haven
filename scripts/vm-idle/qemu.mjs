@@ -89,6 +89,12 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise,
     socket.on("error", fail);
     socket.once("close", () => fail(new Error("Serial connection lost")));
     serialLines(socket, fail).on("line", line => {
+      // The only guest here is the diskless synthetic image below. Record
+      // selected early boot diagnostics, never file/serial traffic or IDs.
+      if (process.env.HAVEN_BOOT_PROBE === "1" &&
+          /kernel panic|not syncing|APIC.*timer|timer.*fail|watchdog.*lockup|unable to mount|invalid opcode|no working init|tsc:.*unstable|calibration failed|Initramfs unpacking failed|Failed to execute \/init/i.test(line)) {
+        console.log("BOOT DIAGNOSTIC", line.slice(0, 190).replace(/[^a-zA-Z0-9 _.,:+\-=!()]/g, "."));
+      }
       const audit = /^AUDIT ([a-f0-9]{64})$/.exec(line);
       if (audit) {
         if (!receiveAudit) return fail(new Error("Unexpected guest audit"));
@@ -124,7 +130,9 @@ export async function run(image, binary, observeBusy, disk, scenario = exercise,
       "-nodefaults", "-nic", "none", "-serial", "tcp:127.0.0.1:" + server.address().port,
       ...(disk ? ["-drive", "file=work.raw,format=raw,if=virtio"] : []),
       "-monitor", "none", "-qmp", "stdio", "-S", "-kernel", kernel, "-initrd", initrd,
-      "-append", "console=ttyS0,115200 quiet panic=-1 rdinit=/init",
+      "-append", process.env.HAVEN_BOOT_PROBE === "1" ?
+        "console=ttyS0,115200 quiet earlyprintk=serial,ttyS0,115200 panic=1 rdinit=/init" :
+        "console=ttyS0,115200 quiet panic=-1 rdinit=/init",
     ], {cwd:tmp, env, windowsHide:true, stdio:["pipe", "pipe", "inherit"]});
     for (const stream of [vm, vm.stdin, vm.stdout]) stream.on("error", fail);
     vm.once("exit", (code, signal) => {

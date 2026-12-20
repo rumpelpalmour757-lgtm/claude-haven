@@ -26,7 +26,7 @@ try {
   $binary = Join-Path $dest 'resources\runtime\qemu\qemu-system-x86_64.exe'
   if ((Get-FileHash -LiteralPath $binary).Hash -ne $prior.qemuSha256) { throw 'Unexpected QEMU runtime' }
   Write-Output "Verified installer and QEMU runtime $env:HAVEN_QA_BUILD"
-  node scripts/vm-idle/scale.mjs "$env:RUNNER_TEMP/scale-guest" $binary "$env:RUNNER_TEMP/haven-scale.json"
+  node scripts/vm-idle/boot-diagnostic.mjs "$env:RUNNER_TEMP/scale-guest" $binary
   if ($LASTEXITCODE -ne 0) { throw 'Offline scale checks did not complete' }
 } finally {
   $remove = Start-Process -FilePath (Join-Path $dest 'Uninstall.exe') -ArgumentList '/S' -PassThru

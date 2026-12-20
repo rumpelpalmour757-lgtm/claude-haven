@@ -1,7 +1,7 @@
-name: Haven Windows - offline guest scale
+name: Haven Windows - cold boot diagnostic
 on:
   push:
-    branches: [codex/qa-1220-scale]
+    branches: [codex/qa-1220-boot]
   workflow_dispatch:
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
       matrix:
         trial: [1, 2]
     env:
-      HAVEN_REPEAT_COLD: "4"
+      HAVEN_BOOT_PROBE: "1"
     runs-on: windows-2025
     timeout-minutes: 55
     steps:
@@ -59,17 +59,6 @@ jobs:
           github-token: ${{ github.token }}
           artifact-ids: '17360453754,17361036610'
           path: ${{ runner.temp }}/pinned
-      - name: Measure 1, 2, 3 and 5 simultaneous guests on the installed runtime
+      - name: Diagnose early boot on five diskless guests
         shell: pwsh
         run: ./scripts/vm-idle/scale-installed.ps1
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Haven-Offline-Windows-Scale-${{ matrix.trial }}
-          path: ${{ runner.temp }}/haven-scale.json
-          retention-days: 10
-          if-no-files-found: error
-          overwrite: true
-
-
-
