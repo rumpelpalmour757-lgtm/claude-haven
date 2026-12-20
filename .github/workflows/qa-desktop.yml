@@ -31,7 +31,7 @@ jobs:
         run: ./scripts/qa-installed-workbench.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Haven-Windows-x64-0.2.7-parallel.7-unsigned-QA
+          name: Haven-Windows-x64-0.2.7-parallel.7-unsigned-QA-with-sources
           path: ${{ runner.temp }}/accepted-build/
           if-no-files-found: error
           compression-level: 0
