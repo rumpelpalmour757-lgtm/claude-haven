@@ -11,25 +11,46 @@ import (
 const uiRedactedTag = "[已脱敏]"
 
 const (
-	uiPathChar         = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’\\/]`
+	// A truncated quoted value is private through the end of its line.
+	// Escaped quotes inside JSON do not terminate the value.
+	uiSensitiveValue = `(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|` +
+		`“[^”\r\n]*”?|‘[^’\r\n]*’?|「[^」\r\n]*」?|『[^』\r\n]*』?|＂[^＂\r\n]*＂?|＇[^＇\r\n]*＇?|` +
+		`[^\s,;}，。；！？、（）【】《》“”‘’「」『』＂＇"']+)`
+
+	// Match quoted paths before treating a space after a filename extension
+	// as the beginning of explanatory text. Keep the enclosing quotes.
+	uiPathRoot   = `(?:file://|[a-z]:[\\/]|\\\\|\\Users\\|/(?:Users|home)/)`
+	uiQuotedPath = `(?i)(["'“‘「『＂＇])` + uiPathRoot + `[^"'\r\n”’」』＂＇]+`
+	uiPathChar   = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]`
+	// Allow spaces in a bare filename up to the extension or message delimiter.
+	uiPathStem       = `[^.\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]+`
+	uiPathSpacedStem = `(?:` + uiPathStem + ` +)+` + uiPathStem
+	// For extensionless names, only continue past a space with a definite
+	// delimiter. Preserve unbounded status text such as "workspace failed".
+	uiPathDelimited    = `(?i)` + uiPathRoot + `(?:` + uiPathDirWord + `(?: +` + uiPathDirWord + `)*[\\/]+)+` + uiPathSpacedStem + `([，。；！？、])`
 	uiPathFinalBracket = `(?:（[^\r\n"'<>:` + "`" + `\s，。；！？、（）“”‘’\\/]+）|【[^\r\n"'<>:` + "`" + `\s，。；！？、【】“”‘’\\/]+】|《[^\r\n"'<>:` + "`" + `\s，。；！？、《》“”‘’\\/]+》)`
 	uiPathDirBracket   = `(?:（[^\r\n"'<>:` + "`" + `，。；！？、（）“”‘’\\/]+）|【[^\r\n"'<>:` + "`" + `，。；！？、【】“”‘’\\/]+】|《[^\r\n"'<>:` + "`" + `，。；！？、《》“”‘’\\/]+》)`
-	uiPathFinalSeg     = `(?:` + uiPathChar + `|` + uiPathFinalBracket + `)+`
+	uiPathFinalSeg     = `(?:` + uiPathSpacedStem + `\.)?(?:` + uiPathChar + `|` + uiPathFinalBracket + `)+`
 	uiPathDirWord      = `(?:` + uiPathChar + `|` + uiPathDirBracket + `)+`
-	uiWinPathBody      = `(?:(?:` + uiPathDirWord + `(?:[ ]+` + uiPathDirWord + `)*[\\/])+(?:` + uiPathFinalSeg + `)?|` + uiPathFinalSeg + `)`
+	uiWinPathBody      = `(?:(?:` + uiPathDirWord + `(?:[ ]+` + uiPathDirWord + `)*[\\/]+)+(?:` + uiPathFinalSeg + `)?|` + uiPathFinalSeg + `)`
 	uiUnixPathBody     = `(?:(?:` + uiPathDirWord + `(?:[ ]+` + uiPathDirWord + `)*/)+(?:` + uiPathFinalSeg + `)?|` + uiPathFinalSeg + `)`
+)
+
+var (
+	uiQuotedFilename    = regexp.MustCompile(uiQuotedPath)
+	uiDelimitedFilename = regexp.MustCompile(uiPathDelimited)
 )
 
 var uiFallbackRedactions = []*regexp.Regexp{
 	// Credentials and synthetic/real tokens (including Chinese-punctuated, Chinese-quoted & JSON-quoted errors).
 	regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`),
 	regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]+|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]+|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`),
-	regexp.MustCompile(`(?i)["'“‘]?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|preshared[_-]?key|psk|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|token|secret)["'”’]?\s*[:=：]\s*(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|“[^”\r\n]*”|“[^”\r\n\s,;}，。；！？、]+|‘[^’\r\n]*’|‘[^’\r\n\s,;}，。；！？、]+|「[^」\r\n]*」|『[^』\r\n]*』|[^\s,;}，。；！？、（）【】《》“”‘’「」『』"']+)`),
+	regexp.MustCompile(`(?i)["'“‘「『＂＇]?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|preshared[_-]?key|psk|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|token|secret)["'”’」』＂＇]?\s*[:=：]\s*` + uiSensitiveValue),
 	// Sensitive file URI, extended/UNC Windows paths, drive paths, and Unix home paths.
-	regexp.MustCompile(`(?i)file://+` + uiUnixPathBody),
+	regexp.MustCompile(`(?i)file://+(?:[a-z]:/)?` + uiUnixPathBody),
+	regexp.MustCompile(`(?i)(?:\\\\\?\\)?[A-Za-z]:[\\/]+Users[\\/]+` + uiWinPathBody),
 	regexp.MustCompile(`(?i)\\\\\?\\UNC\\[A-Za-z0-9._-]+\\` + uiWinPathBody),
 	regexp.MustCompile(`(?i)\\\\[A-Za-z0-9._-]+\\` + uiWinPathBody),
-	regexp.MustCompile(`(?i)(?:\\\\\?\\)?[A-Za-z]:[\\/]Users[\\/]` + uiWinPathBody),
 	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《“‘])\\Users\\` + uiWinPathBody),
 	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《“‘])/(?:Users|home)/` + uiUnixPathBody),
 }
@@ -156,6 +177,8 @@ func uiRedact(s string, secrets []string) string {
 			s = re.ReplaceAllString(s, uiRedactedTag)
 		}
 	}
+	s = uiQuotedFilename.ReplaceAllString(s, "${1}"+uiRedactedTag)
+	s = uiDelimitedFilename.ReplaceAllString(s, uiRedactedTag+"${1}")
 	for _, re := range uiFallbackRedactions {
 		s = re.ReplaceAllStringFunc(s, func(m string) string {
 			if len(m) > 0 {
