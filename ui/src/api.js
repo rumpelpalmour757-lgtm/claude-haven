@@ -28,6 +28,13 @@ function accountRequestCurrent(meta) {
     (!live.connectionId || live.connectionId === meta.connectionId));
 }
 
+// Multi-step operations must keep the session that started the first step,
+// even when a later request would start under a different account.
+export function captureAccountGuard() {
+  const meta = captureAccountEventMeta(getClientContext().connection_id);
+  return () => accountRequestCurrent(meta);
+}
+
 function dispatchAccountEvent(name, meta, extra = {}) {
   if (!accountRequestCurrent(meta)) return;
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {

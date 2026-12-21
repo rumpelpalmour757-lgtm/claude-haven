@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 // Bundled into the renderer below. Keep the first picker open through the
 // second click, then release it even if an erroneous cancellation arrived.
-async function exercise(React, createRoot, flushSync, BrowserUploads) {
+async function exercise(React, createRoot, flushSync, BrowserUploads, setClientContext, registerActiveAccountSession) {
   // Keep the same mounted instance to catch a lock that never gets released.
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
@@ -27,9 +27,16 @@ async function exercise(React, createRoot, flushSync, BrowserUploads) {
   const modes = [
     "choose", "dismiss", "cancel", "double", "sameTick", "doubleDismiss",
     "uploadCancel", "finishClose", "finishErrorClose", "finishRejectedClose", "bridgeError", "next",
+    "finishCleared", "finishErrorCleared", "finishReplaced", "finishAccount", "finishConnection",
+    "finishRejectedCleared", "finishRelogin", "finishDetachedAccount", "finishUnmount",
   ];
+  let account;
+  const unregister = registerActiveAccountSession(() => account);
   for (const [index, mode] of modes.entries()) {
-    const request = { id: `a8df9310-0b2a-4429-9078-17a4e7d2733${index.toString(16)}`, target: "browser", multiple: false };
+    setClientContext({ mode: "local", connection_id: "original" });
+    account = { connectionId: "original", binding: "account-A", generation: 1 };
+    const request = { id: `a8df9310-0b2a-4429-9078-17a4e7d273${index.toString(16).padStart(2, "0")}`, target: "browser", multiple: false };
+    const next = { ...request, id: "c9c43676-52e6-4fe2-9f4c-7087c40299d1" };
     const events = results[mode] = [];
     const closeAtFinish = mode.startsWith("finish");
     let release, signalStage, releaseStage;
@@ -57,27 +64,35 @@ async function exercise(React, createRoot, flushSync, BrowserUploads) {
     }};
     window.fetch = async (path, options) => {
       if (path.startsWith("/api/browser/upload-")) {
-        const valid = options.method === "POST" && JSON.parse(options.body).id === request.id;
+        const id = JSON.parse(options.body).id;
+        if (mode === "finishReplaced" && id === next.id && path.endsWith("upload-cancel")) {
+          events.push("cancel next");
+          return Response.json({ ok: true });
+        }
+        const valid = options.method === "POST" && id === request.id;
         events.push(valid ? path.slice("/api/browser/upload-".length) : "wrong request");
         if (closeAtFinish && path.endsWith("upload-finish")) {
           signalStage();
           await stageDone;
-          if (mode === "finishRejectedClose") {
+          if (mode.startsWith("finishRejected")) {
             events.push("rejected");
             return new Response("环境尚未就绪", { status: 409 });
           }
-          return Response.json({ ok: mode !== "finishErrorClose" });
+          // Synchronous fixture data keeps the whole delayed reply in one
+          // microtask chain, including cases where the session has gone stale.
+          return { ok: true, status: 200, json: async () => ({ ok: !mode.startsWith("finishError") }) };
         }
       }
       return Response.json({ ok: true });
     };
-    flushSync(() => root.render(React.createElement(BrowserUploads, {
-      requests: [request],
+    const render = requests => flushSync(() => root.render(React.createElement(BrowserUploads, {
+      requests,
       onStatus: message => {
         if (!message) throw new Error("empty upload status");
         events.push(message === "所选文件已交给应用，请在应用中确认上传结果" ? "success" : "error");
       },
     })));
+    render([request]);
     await wait(0);
     const button = container.querySelector(".browser-upload-body button.primary");
     button.click();
@@ -97,8 +112,26 @@ async function exercise(React, createRoot, flushSync, BrowserUploads) {
       if (closeAtFinish) await waitFor(() => footer.textContent === "关闭", "still offers cancellation");
       footer.click();
       await waitFor(() => !container.querySelector(".browser-upload-body"), "dialog still open");
+      // The guest broadcasts the updated chooser list before sending the HTTP reply.
+      // An update on the original session must preserve its receipt. A switched
+      // account or connection must never see the old result, even before re-render.
+      if (mode.endsWith("Cleared")) render([]);
+      if (mode === "finishReplaced") render([next]);
+      if (mode === "finishDetachedAccount") render([]);
+      if (mode === "finishUnmount") flushSync(() => root.render(null));
+      if (mode === "finishRelogin") account = { ...account, generation: 3 };
+      if (mode === "finishAccount" || mode === "finishDetachedAccount") account = { ...account, binding: "account-B", generation: 2 };
+      if (mode === "finishConnection") setClientContext({ mode: "local", connection_id: "other" });
       releaseStage();
-      if (closeAtFinish) {
+      // Let the resolved JSON reply drain through the API client before checking
+      // that the replacement chooser still works, or that stale replies stayed silent.
+      await wait(0);
+      if (mode === "finishReplaced") {
+        const nextButton = container.querySelector(".browser-upload-body button.primary");
+        if (!nextButton || nextButton.disabled) throw new Error("previous finish blocked the next chooser");
+        container.querySelector(".modal-footer button").click();
+      }
+      if (closeAtFinish && (mode.endsWith("Close") || mode.endsWith("Cleared"))) {
         await waitFor(() => events.includes("success") || events.includes("error"), "missing finish result");
       }
     }
@@ -106,6 +139,7 @@ async function exercise(React, createRoot, flushSync, BrowserUploads) {
     // Let callbacks for canceled requests settle before replacing the bridge.
     await wait(0);
   }
+  unregister();
   root.unmount();
   return results;
 }
@@ -126,7 +160,9 @@ const bundle = await build({
       import { createRoot } from "react-dom/client";
       import { flushSync } from "react-dom";
       import { BrowserUploads } from "./browser-uploads.jsx";
-      window.exercise = () => (${exercise})(React, createRoot, flushSync, BrowserUploads);
+      import { setClientContext } from "./client-context.mjs";
+      import { registerActiveAccountSession } from "./account-lock.mjs";
+      window.exercise = () => (${exercise})(React, createRoot, flushSync, BrowserUploads, setClientContext, registerActiveAccountSession);
     ` : null,
   }],
   build: {
@@ -183,6 +219,12 @@ try {
     finishClose: success, finishErrorClose: ["choose", "upload", "finish", "error"],
     finishRejectedClose: ["choose", "upload", "finish", "rejected", "cancel", "error"],
     bridgeError: [...canceled, "error"], next: success,
+    finishCleared: success, finishErrorCleared: ["choose", "upload", "finish", "error"],
+    finishReplaced: [...success, "cancel next"],
+    finishRejectedCleared: ["choose", "upload", "finish", "rejected", "error"],
+    finishAccount: ["choose", "upload", "finish"], finishConnection: ["choose", "upload", "finish"],
+    finishRelogin: ["choose", "upload", "finish"], finishDetachedAccount: ["choose", "upload", "finish"],
+    finishUnmount: ["choose", "upload", "finish"],
   });
 } finally {
   clearTimeout(timeout);
