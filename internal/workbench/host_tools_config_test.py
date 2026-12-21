@@ -65,6 +65,146 @@ class HostToolsConfigTests(unittest.TestCase):
         self.assertEqual(json.loads(path.read_text()), {"mcpServers": {"computer": ENTRY}})
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_server_updates_rebase_after_client_save(self):
+        for action in ("create", "add", "remove"):
+            for desktop in (False, True):
+                with self.subTest(action=action, desktop=desktop):
+                    home = self.home / (action + str(desktop))
+                    home.mkdir()
+                    path = home / (".config/Claude/claude_desktop_config.json" if desktop else ".claude.json")
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    if action != "create":
+                        path.write_text('{"theme":"before"}')
+                    if action == "remove":
+                        config.configure(home, "computer", ENTRY, "relay")
+                    write = config.write_private
+                    changed = False
+
+                    def save_first(target, *args, **kwargs):
+                        nonlocal changed
+                        if path == target and not changed:
+                            changed = True
+                            edited = json.loads(path.read_bytes()) if path.exists() else {}
+                            edited["theme"] = "changed"
+                            edited.setdefault("mcpServers", {})["other"] = {"args": ["keep"]}
+                            tmp = path.with_suffix(".saving")
+                            tmp.write_text(json.dumps(edited))
+                            tmp.chmod(0o600)
+                            os.replace(tmp, path)
+                        return write(target, *args, **kwargs)
+
+                    with patch.object(config, "write_private", save_first):
+                        if action == "remove":
+                            config.unconfigure(home, "computer", ENTRY)
+                        else:
+                            config.configure(home, "computer", ENTRY, "relay")
+                    self.assertTrue(changed)
+                    actual = json.loads(path.read_bytes())
+                    self.assertEqual(actual.get("theme"), "changed")
+                    self.assertEqual(actual["mcpServers"]["other"], {"args": ["keep"]})
+                    self.assertEqual("computer" in actual["mcpServers"], action != "remove")
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_retry_rechecks_server_ownership(self):
+        path = self.home / ".claude.json"
+        replacement = {"mcpServers": {"computer": {"command": "user-server"}}}
+        for remove in (False, True):
+            with self.subTest(remove=remove):
+                path.write_text(json.dumps({"mcpServers": {"computer": ENTRY}} if remove else {}))
+                write = config.write_private
+
+                def edit(target, *args, **kwargs):
+                    target.write_text(json.dumps(replacement))
+                    return write(target, *args, **kwargs)
+
+                with patch.object(config, "write_private", edit):
+                    if remove:
+                        self.assertFalse(config.remove_server(path, "computer", ours))
+                    else:
+                        self.assertFalse(config.add_server(path, "computer", ENTRY, ours))
+                self.assertEqual(json.loads(path.read_bytes()), replacement)
+
+    def test_repeated_client_save_aborts_without_overwriting(self):
+        path = self.home / ".claude.json"
+        path.write_text("{}")
+        write = config.write_private
+        saves = 0
+
+        def edit(target, *args, **kwargs):
+            nonlocal saves
+            saves += 1
+            target.write_text(json.dumps({"count": saves}))
+            return write(target, *args, **kwargs)
+
+        with patch.object(config, "write_private", edit):
+            with self.assertRaisesRegex(OSError, "client settings changed"):
+                config.add_server(path, "computer", ENTRY, ours)
+        self.assertGreater(saves, 1)
+        self.assertLessEqual(saves, 4)
+        self.assertEqual(json.loads(path.read_bytes()), {"count": saves})
+        self.assertEqual(list(self.home.iterdir()), [path])
+
+    def test_late_client_save_between_check_and_commit(self):
+        path = self.home / ".claude.json"
+        path.write_text("{}")
+        saved = False
+        read = Path.read_bytes
+
+        def edit_after_check(target):
+            nonlocal saved
+            data = read(target)
+            if target == path and not saved and any(self.home.glob("..claude.json.*")):
+                saved = True
+                tmp = path.with_suffix(".saving")
+                tmp.write_text('{"theme": "last-instant"}')
+                os.replace(tmp, path)
+            return data
+
+        with patch.object(Path, "read_bytes", edit_after_check):
+            config.add_server(path, "computer", ENTRY, ours)
+        self.assertTrue(saved)
+        result = json.loads(path.read_bytes())
+        self.assertEqual(result["theme"], "last-instant")
+        self.assertEqual(result["mcpServers"], {"computer": ENTRY})
+        self.assertEqual(list(self.home.iterdir()), [path])
+
+    def test_second_save_during_conflict_recovery_keeps_both_edits(self):
+        for after_swap in (False, True):
+            with self.subTest(after_swap=after_swap):
+                home = self.home / str(after_swap)
+                home.mkdir()
+                path = home / ".claude.json"
+                path.write_text("{}")
+                exchange = config.exchange_files
+                swaps = 0
+
+                def competing_saves(staged, target):
+                    nonlocal swaps
+                    swaps += 1
+                    if swaps == 1:
+                        target.write_text('{"theme":"one"}')
+                    if swaps == 2 and not after_swap:
+                        target.write_text('{"theme":"two"}')
+                    exchange(staged, target)
+                    if swaps == 1 and after_swap:
+                        target.write_text('{"theme":"two"}')
+
+                with patch.object(config, "exchange_files", competing_saves):
+                    with self.assertRaisesRegex(OSError, "retained"):
+                        config.add_server(path, "computer", ENTRY, ours)
+                self.assertEqual(sorted(json.loads(p.read_bytes())["theme"] for p in home.iterdir()),
+                                 ["one", "two"])
+
+    def test_existing_server_config_is_unchanged_on_exchange_error(self):
+        path = self.home / ".claude.json"
+        initial = b'{"theme":"keep"}'
+        path.write_bytes(initial)
+        with patch.object(config, "exchange_files", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                config.add_server(path, "computer", ENTRY, ours)
+        self.assertEqual(path.read_bytes(), initial)
+        self.assertEqual(list(self.home.iterdir()), [path])
+
     def test_unchanged_entry_is_not_rewritten(self):
         path = self.home / ".claude.json"
         config.add_server(path, "computer", ENTRY, ours)

@@ -122,6 +122,12 @@ func (s *Store) files() ([]os.FileInfo, error) {
 	return files, nil
 }
 func (s *Store) cleanLocked(reserve int64) error {
+	return s.cleanLockedExcept(reserve, nil)
+}
+
+// Already published parts of a retried import are included in reserve.
+// Do not count or evict them a second time.
+func (s *Store) cleanLockedExcept(reserve int64, reserved map[string]bool) error {
 	files, err := s.files()
 	if err != nil {
 		return err
@@ -132,6 +138,9 @@ func (s *Store) cleanLocked(reserve int64) error {
 	for _, f := range files {
 		path := filepath.Join(s.dir, f.Name())
 		seen[path] = true
+		if reserved[path] {
+			continue
+		}
 		born := s.born(path, f)
 		if s.now().Sub(born) > s.retention {
 			if err := os.Remove(filepath.Join(s.dir, f.Name())); err != nil {
@@ -261,6 +270,24 @@ func (s *Store) EventsSince(since time.Time, source string) ([]Event, error) {
 	return events, err
 }
 
+func marshalEvent(event Event) ([]byte, error) {
+	switch event.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		event.Level = "error"
+	}
+	// Redact before bounding; partial secrets must not reach disk.
+	event.Message = Redact(event.Message)
+	if len(event.Message) > MaxMessage {
+		event.Message = event.Message[:MaxMessage] + " [truncated]"
+	}
+	event.Source = Redact(event.Source)
+	if len(event.Source) > 64 {
+		event.Source = "unknown"
+	}
+	return json.Marshal(event)
+}
+
 // appendEvents amortizes filesystem and permission checks across one bounded
 // stream chunk. Rotation still applies between records, under the process lock.
 func (s *Store) appendEvents(events []Event) error {
@@ -270,23 +297,9 @@ func (s *Store) appendEvents(events []Event) error {
 	records := make([][]byte, 0, len(events))
 	var size int64
 	for _, event := range events {
-		switch event.Level {
-		case "debug", "info", "warn", "error":
-		default:
-			event.Level = "error"
-		}
-		// Redact before bounding; partial secrets must not reach disk.
-		event.Message = Redact(event.Message)
-		if len(event.Message) > MaxMessage {
-			event.Message = event.Message[:MaxMessage] + " [truncated]"
-		}
-		event.Source = Redact(event.Source)
-		if len(event.Source) > 64 {
-			event.Source = "unknown"
-		}
 		event.Time = s.now().UTC().Format(time.RFC3339Nano)
 		event.PID = os.Getpid()
-		b, err := json.Marshal(event)
+		b, err := marshalEvent(event)
 		if err != nil {
 			return err
 		}

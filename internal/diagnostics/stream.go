@@ -27,6 +27,11 @@ type Stream struct {
 	reported             time.Time
 	batch                []Event
 	batchBytes           int
+
+	// Only finite imports require durable writes. Live subprocess streams must
+	// keep draining stdout/stderr even if diagnostics storage is unavailable.
+	archive    func([]Event) error
+	archiveErr error
 }
 
 func (s *Store) Stream(source, level string) *Stream {
@@ -48,7 +53,11 @@ func NewStreamWithConsumer(store *Store, source, level string, sink func(string)
 // flush writes at most 64 KiB of redacted messages; no background queue can
 // grow while a slow disk is being drained.
 func (s *Stream) flush() {
-	if s.store != nil {
+	if s.archive != nil {
+		if s.archiveErr == nil && len(s.batch) != 0 {
+			s.archiveErr = s.archive(s.batch)
+		}
+	} else if s.store != nil {
 		_ = s.store.appendEvents(s.batch)
 	}
 	s.batch = nil
@@ -80,7 +89,8 @@ func (s *Stream) output(level, line string) {
 	// just because redaction removes their values. Never coalesce progress records.
 	if line == s.last && !strings.HasPrefix(line, "CAGE_") {
 		s.repeated++
-		if time.Since(s.reported) >= time.Second {
+		// A finite archive must frame repeated lines identically on retry.
+		if s.archive == nil && time.Since(s.reported) >= time.Second {
 			s.summary()
 			s.reported = time.Now()
 		}
@@ -172,7 +182,7 @@ func (s *Stream) Write(p []byte) (int, error) {
 		s.line = append(s.line, b)
 	}
 	s.flush()
-	return len(p), nil
+	return len(p), s.archiveErr
 }
 func (s *Stream) Close() error {
 	s.mu.Lock()
@@ -181,7 +191,7 @@ func (s *Stream) Close() error {
 	s.summary()
 	s.flush()
 	s.last = ""
-	return nil
+	return s.archiveErr
 }
 func (s *Store) Capture(source, level string, r io.Reader) error {
 	w := s.Stream(source, level)

@@ -10,7 +10,7 @@ permissions:
 jobs:
   picker:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,6 +25,14 @@ jobs:
         run: |
           npm --prefix ui ci --no-audit --no-fund
           npm --prefix ui run build
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test diagnostic migration, redaction and host tool synchronization
+        run: |
+          python3 -I -B internal/workbench/host_tools_config_test.py -v
+          go test -count=1 -race -timeout=6m ./internal/diagnostics
+          go test -count=1 -race -timeout=6m -run '^TestHostTools(Config|Relay)' ./internal/workbench
       - name: Verify candidate versions, input, switching and recovery
         run: |
           node scripts/check-version.mjs

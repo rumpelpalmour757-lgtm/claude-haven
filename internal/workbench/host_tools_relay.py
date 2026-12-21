@@ -1,6 +1,7 @@
 # Carries MCP messages between stdin/stdout and an HTTP MCP server, for
 # clients that can only start a server as a local program.
 # Usage: relay.py <endpoint.json>, a file holding {"url": ..., "headers": {...}}.
+import http.client
 import json
 import sys
 import threading
@@ -30,19 +31,39 @@ class Relay:
             headers["Mcp-Session-Id"] = self.session
         if self.version:
             headers["MCP-Protocol-Version"] = self.version
-        request = urllib.request.Request(self.url, json.dumps(message).encode(), headers, method="POST")
+        pending = isinstance(message, dict) and "method" in message and "id" in message
         try:
+            request = urllib.request.Request(self.url, json.dumps(message).encode(), headers, method="POST")
             # A tool call may run for a long time; the server ends it.
             with urllib.request.urlopen(request, timeout=None) as response:
                 self.session = response.headers.get("Mcp-Session-Id") or self.session
-                kind = (response.headers.get("Content-Type") or "").split(";")[0].strip()
+                # The HTTP response to a client notification or response is
+                # an acknowledgement, never a reply to another pending call.
+                if not pending:
+                    return
+                kind = response.headers.get_content_type()
                 if kind == "text/event-stream":
-                    for reply in events(response):
-                        self.deliver(reply)
+                    replies = events(response)
                 elif kind == "application/json":
-                    self.deliver(json.loads(response.read()))
-        except (urllib.error.URLError, OSError, ValueError) as error:
-            self.fail(message, error)
+                    replies = (json.loads(response.read()),)
+                else:
+                    raise ValueError("unexpected response content type")
+                for reply in replies:
+                    if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
+                        continue
+                    # Server requests and notifications are independent of
+                    # the reply, even when a server request uses the same ID.
+                    if "method" in reply:
+                        if isinstance(reply["method"], str) and "result" not in reply and "error" not in reply:
+                            self.write(reply)
+                    elif pending and matches_response(reply, message["id"]):
+                        pending = False
+                        self.deliver(reply)
+                if pending:
+                    raise ValueError("response ended without a matching reply")
+        except (http.client.HTTPException, urllib.error.URLError, OSError, ValueError) as error:
+            if pending:
+                self.fail(message, error)
 
     def deliver(self, reply):
         result = reply.get("result") if isinstance(reply, dict) else None
@@ -51,10 +72,19 @@ class Relay:
         self.write(reply)
 
     def fail(self, message, error):
-        # Only a request has an id to answer; a failed notification is dropped.
-        if isinstance(message, dict) and "id" in message and "method" in message:
-            reason = getattr(error, "reason", None) or error
-            self.write({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32000, "message": "server unavailable: %s" % reason}})
+        reason = getattr(error, "reason", None) or error
+        self.write({"jsonrpc": "2.0", "id": message["id"], "error": {"code": -32000, "message": "server unavailable: %s" % reason}})
+
+
+def matches_response(reply, request_id):
+    # JSON booleans compare equal to integer IDs 0 and 1 in Python.
+    if "id" not in reply or type(reply["id"]) is not type(request_id) or reply["id"] != request_id:
+        return False
+    if "result" in reply:
+        return "error" not in reply
+    error = reply.get("error")
+    return (isinstance(error, dict) and type(error.get("code")) is int
+            and isinstance(error.get("message"), str))
 
 
 def events(response):

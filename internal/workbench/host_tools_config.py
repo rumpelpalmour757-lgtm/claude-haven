@@ -40,14 +40,14 @@ def desktop_config_dirs(home):
 MISSING = object()
 
 
-def write_private(path, text, mode=0o600, *, original=None):
+def write_private(path, text, mode=0o600, *, original=None, server=False):
     """Replaces path in one step; returns whether its content changed."""
     try:
         current = path.read_bytes()
     except FileNotFoundError:
         current = MISSING
     if original is not None and current != original:
-        raise OSError("client settings changed during synchronization")
+        raise SettingsChanged("client settings changed during synchronization")
     if current == text.encode("utf-8"):
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -55,61 +55,123 @@ def write_private(path, text, mode=0o600, *, original=None):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as output:
             output.write(text)
+            if server:
+                output.flush()
+                os.fsync(output.fileno())
         os.chmod(temporary, mode)
+
+        # Select the commit operation only after preparing the complete file.
         if original is MISSING:
             # Install only if the client has not created its own settings meanwhile.
             os.link(temporary, path)
-            os.unlink(temporary)
         else:
             if original is not None and path.read_bytes() != original:
-                raise OSError("client settings changed during synchronization")
-            os.replace(temporary, path)
-    except BaseException:
-        os.unlink(temporary)
-        raise
+                raise SettingsChanged("client settings changed during synchronization")
+            if server:
+                # The exchange takes over cleanup. After it succeeds, the
+                # temporary name may hold the client's only copy of an edit.
+                staged, temporary = Path(temporary), None
+                publish_server(staged, path, original, text.encode("utf-8"))
+            else:
+                os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            Path(temporary).unlink(missing_ok=True)
     return True
 
 
-def add_server(path, name, entry, ours):
-    """Adds the entry to a client's configuration; returns whether it wrote.
+class SettingsChanged(OSError):
+    pass
 
-    ours tells whether an existing entry of this name is one written here, as
-    opposed to the user's own server, which is kept.
-    """
+
+def exchange_files(first, second):
+    """Swap names atomically on the Linux guest, keeping the displaced file."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    rename = getattr(libc, "renameat2", None)
+    if rename is None:
+        raise OSError("Atomic settings exchange unavailable")
+    # AT_FDCWD, RENAME_EXCHANGE. Never fall back to a blind overwrite.
+    if rename(-100, os.fsencode(first), -100, os.fsencode(second), 2) != 0:
+        raise OSError(ctypes.get_errno(), "Cannot exchange client settings")
+
+
+def publish_server(staged, path, original, proposed):
+    # Claude does not share our locks. Even a check immediately before rename
+    # can miss a save. Inspect the exact file displaced by the atomic exchange.
+    candidate = staged.lstat()
+
+    def unchanged(file):
+        return os.path.samestat(candidate, file.lstat()) and file.read_bytes() == proposed
+
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        data = {}
-    except ValueError:
-        # The client may be part-way through rewriting it; the next start retries.
-        return False
-    if not isinstance(data, dict):
-        return False
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict):
-        servers = {}
-    current = servers.get(name)
-    if current == entry or (current is not None and not ours(current)):
-        return False
-    servers[name] = entry
-    data["mcpServers"] = servers
-    mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-    return write_private(path, json.dumps(data, indent=2), mode)
+        exchange_files(staged, path)
+    except OSError:
+        if unchanged(staged):
+            staged.unlink()
+        raise
+    if staged.read_bytes() == original:
+        staged.unlink()
+        return
+
+    # Restore a late edit before retrying. Never delete a third writer's file
+    # if the client saves again during recovery.
+    if unchanged(path):
+        exchange_files(staged, path)
+        if unchanged(staged):
+            staged.unlink()
+            raise SettingsChanged("client settings changed during synchronization")
+    raise OSError("Concurrent client saves; displaced settings retained in " + staged.name)
+
+
+def add_server(path, name, entry, ours):
+    """Add a managed entry without replacing a client's own server."""
+    return update_server(path, name, entry, ours)
 
 
 def remove_server(path, name, ours):
-    """Removes the entry written here from a client's configuration."""
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, ValueError):
-        return False
-    servers = data.get("mcpServers") if isinstance(data, dict) else None
-    if not isinstance(servers, dict) or name not in servers or not ours(servers[name]):
-        return False
-    del servers[name]
-    if not servers:
-        del data["mcpServers"]
-    return write_private(path, json.dumps(data, indent=2), path.stat().st_mode & 0o777)
+    """Remove only the entry installed by this tool."""
+    return update_server(path, name, None, ours)
+
+
+def update_server(path, name, entry, ours):
+    for attempt in range(3):
+        try:
+            with path.open("rb") as source:
+                original = source.read()
+                mode = os.fstat(source.fileno()).st_mode & 0o777
+            data = json.loads(original.decode("utf-8"))
+        except FileNotFoundError:
+            if entry is None:
+                return False
+            original, mode, data = MISSING, 0o600, {}
+        except ValueError:
+            # The client may be part-way through rewriting the file.
+            return False
+
+        servers = data.get("mcpServers", {}) if isinstance(data, dict) else None
+        if not isinstance(servers, dict):
+            return False
+        if name in servers and not ours(servers[name]):
+            return False
+        if entry is None:
+            if name not in servers:
+                return False
+            del servers[name]
+            if not servers:
+                del data["mcpServers"]
+        else:
+            if servers.get(name) == entry:
+                return False
+            servers[name] = entry
+            data["mcpServers"] = servers
+
+        try:
+            return write_private(path, json.dumps(data, indent=2), mode, original=original, server=True)
+        except (SettingsChanged, FileExistsError):
+            # Reload preferences, ownership and mode on every retry.
+            if attempt == 2:
+                raise
 
 
 def relay_files(home, name):

@@ -13,17 +13,29 @@ const ipv4Address = `(?:[0-9]{1,3}\.){3}[0-9]{1,3}`
 // colon-separated hex would also erase timestamps and their diagnostic value.
 const ipv6Address = `(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){6}` + ipv4Address + `|(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{0,4}::[0-9a-f:.]*)`
 
-// Path characters that never cross sentence punctuation or enclosing delimiters.
-// Balanced Chinese bracket pairs are allowed inside segments; spaces inside
-// intermediate directory names (guaranteed to end with a separator) never cross
-// into a trailing diagnostic message or a sibling path starting with " /" or " \\".
 const (
-	pathChar         = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’\\/]`
+	// A truncated quoted value is private through the end of its line.
+	// Escaped quotes inside JSON do not terminate the value.
+	sensitiveValue = `(?:"(?:\\[^\r\n]|[^"\\\r\n])*"?|'(?:\\[^\r\n]|[^'\\\r\n])*'?|` +
+		`“[^”\r\n]*”?|‘[^’\r\n]*’?|「[^」\r\n]*」?|『[^』\r\n]*』?|＂[^＂\r\n]*＂?|＇[^＇\r\n]*＇?|` +
+		`[^\s,;}，。；！？、（）【】《》“”‘’「」『』＂＇"']+)`
+
+	// Match quoted paths before treating a space after a filename extension
+	// as the beginning of explanatory text. Keep the enclosing quotes.
+	pathRoot   = `(?:file://|[a-z]:[\\/]|\\\\|\\Users\\|/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|Applications|usr|etc|run)/|~/)`
+	quotedPath = `(?i)(["'“‘「『＂＇])` + pathRoot + `[^"'\r\n”’」』＂＇]+`
+	pathChar   = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]`
+	// Allow spaces in a bare filename up to the extension or message delimiter.
+	pathStem       = `[^.\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]+`
+	pathSpacedStem = `(?:` + pathStem + ` +)+` + pathStem
+	// For extensionless names, only continue past a space with a definite
+	// delimiter. Preserve unbounded status text such as "workspace failed".
+	pathDelimited    = `(?i)` + pathRoot + `(?:` + pathDirWord + `(?: +` + pathDirWord + `)*[\\/]+)+` + pathSpacedStem + `([，。；！？、])`
 	pathFinalBracket = `(?:（[^\r\n"'<>:` + "`" + `\s，。；！？、（）“”‘’\\/]+）|【[^\r\n"'<>:` + "`" + `\s，。；！？、【】“”‘’\\/]+】|《[^\r\n"'<>:` + "`" + `\s，。；！？、《》“”‘’\\/]+》)`
 	pathDirBracket   = `(?:（[^\r\n"'<>:` + "`" + `，。；！？、（）“”‘’\\/]+）|【[^\r\n"'<>:` + "`" + `，。；！？、【】“”‘’\\/]+】|《[^\r\n"'<>:` + "`" + `，。；！？、《》“”‘’\\/]+》)`
-	pathFinalSeg     = `(?:` + pathChar + `|` + pathFinalBracket + `)+`
+	pathFinalSeg     = `(?:` + pathSpacedStem + `\.)?(?:` + pathChar + `|` + pathFinalBracket + `)+`
 	pathDirWord      = `(?:` + pathChar + `|` + pathDirBracket + `)+`
-	winPathBody      = `(?:(?:` + pathDirWord + `(?:[ ]+` + pathDirWord + `)*[\\/])+(?:` + pathFinalSeg + `)?|` + pathFinalSeg + `)`
+	winPathBody      = `(?:(?:` + pathDirWord + `(?:[ ]+` + pathDirWord + `)*[\\/]+)+(?:` + pathFinalSeg + `)?|` + pathFinalSeg + `)`
 	unixPathBody     = `(?:(?:` + pathDirWord + `(?:[ ]+` + pathDirWord + `)*/)+(?:` + pathFinalSeg + `)?|` + pathFinalSeg + `)`
 )
 
@@ -34,6 +46,10 @@ var patterns = []struct {
 	{regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`), ""},
 	{regexp.MustCompile(`(?i)(\b(?:cookie|set-cookie|authorization|proxy-authorization)["']?[ \t]*[:=][ \t]*).*`), "${1}[redacted]"},
 	{regexp.MustCompile(`(?is)-----BEGIN [^-]*(?:PRIVATE KEY|CERTIFICATE)-----.*?(?:-----END [^-]+-----|$)`), "[redacted key]"},
+	{regexp.MustCompile(quotedPath), "${1}[home path]"},
+	{regexp.MustCompile(pathDelimited), "[home path]${1}"},
+	// The generic URL pattern would stop partway through a spaced file URI.
+	{regexp.MustCompile(`(?i)file://+(?:[a-z]:/)?` + unixPathBody), "[url]"},
 	{regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s<>"'` + "`" + `]+`), "[url]"},
 	// A proxy address can be logged without its scheme. Redact the entire
 	// authority before the email or host patterns can leave the password.
@@ -41,16 +57,16 @@ var patterns = []struct {
 	{regexp.MustCompile(`\b[0-9a-fA-F]{8}(?:[- \t]+[0-9a-fA-F]{8}){7}\b`), "[redacted recovery key]"},
 	{regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[a-z0-9._~+/=-]+`), "[redacted authorization]"},
 	{regexp.MustCompile(`(?i)([?&](?:code|state|session|ticket|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|key|secret|password|sig|signature|auth)=)[^&\s"'<>]+`), "${1}[redacted]"},
-	{regexp.MustCompile(`(?i)(["'“‘]?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|preshared[_-]?key|psk|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|secret|client[_-]?secret|authorization|proxy-authorization|cookie|set-cookie|auth|credential|subscription[_-]?url)["'”’]?\s*[:=：]\s*)(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|“[^”\r\n]*”|“[^”\r\n\s,;}，。；！？、]+|‘[^’\r\n]*’|‘[^’\r\n\s,;}，。；！？、]+|「[^」\r\n]*」|『[^』\r\n]*』|[^\s,;}，。；！？、（）【】《》“”‘’「」『』]+)`), "${1}[redacted]"},
+	{regexp.MustCompile(`(?i)(["'“‘「『＂＇]?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|preshared[_-]?key|psk|token|access[_-]?token|refresh[_-]?token|id[_-]?token|api[_-]?key|apikey|secret|client[_-]?secret|authorization|proxy-authorization|cookie|set-cookie|auth|credential|subscription[_-]?url)["'”’」』＂＇]?\s*[:=：]\s*)` + sensitiveValue), "${1}[redacted]"},
 	{regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]+|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]+|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`), "[redacted token]"},
 	// Imported proxy names are replaced with 24-character node IDs at runtime.
 	{regexp.MustCompile(`\b(?:[a-fA-F0-9]{24,}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})\b`), "[redacted id]"},
 	// Lima formats socket paths with Go's %#q, usually as backtick strings.
 	{regexp.MustCompile("(?i)`(?:[a-z]:[\\\\/]|/|\\\\\\\\)[^`\\r\\n]+`"), "`[home path]`"},
+	{regexp.MustCompile(`(?i)(?:\\\\\?\\)?[a-z]:[\\/]+` + winPathBody), "[home path]"},
 	{regexp.MustCompile(`(?i)\\\\\?\\UNC\\[a-z0-9._-]+\\` + winPathBody), "[home path]"},
 	{regexp.MustCompile(`(?i)\\\\[a-z0-9._-]+\\` + winPathBody), "[home path]"},
 	{regexp.MustCompile(`(?i)(^|[\s"'(=：，。（【《“‘])~/` + unixPathBody), "${1}[home path]"},
-	{regexp.MustCompile(`(?i)(?:\\\\\?\\)?[a-z]:[\\/]` + winPathBody), "[home path]"},
 	{regexp.MustCompile(`(?i)(^|[\s"'(=：，。（【《“‘])\\Users\\` + winPathBody), "${1}[home path]"},
 	{regexp.MustCompile(`(?i)/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|Applications|usr|etc|run)/` + unixPathBody), "[home path]"},
 	{regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`), "[email]"},
