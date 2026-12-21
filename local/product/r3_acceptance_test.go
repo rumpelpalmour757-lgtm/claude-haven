@@ -53,6 +53,46 @@ func (r3FailingWriter) Write([]byte) (int, error) {
 	return 0, errors.New("broken terminal output")
 }
 
+// Synthetic cache tests must not depend on applications running on the test host.
+func r3Idle() bool { return true }
+
+func TestR3RecheckProcessBeforeCacheMove(t *testing.T) {
+	for _, undo := range []bool{true, false} {
+		t.Run(fmt.Sprintf("restore=%v", undo), func(t *testing.T) {
+			home := t.TempDir()
+			id := r3MakeSyntheticBatches(t, home, 1)[0]
+			_, items, err := cacheReadBatch(home, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			item := items[0]
+			src := filepath.Join(home, cacheShelf, id, item.parked())
+			dst := filepath.Join(home, item.original())
+			if !undo {
+				if err := os.Rename(src, dst); err != nil {
+					t.Fatal(err)
+				}
+				src, dst = dst, src
+			}
+			// Simulate an app starting after the initial confirmation, while the
+			// operation was waiting for the lock or re-reading the batch.
+			_, err = cacheTransferIfIdle(home, id, items, undo, func() bool { return false })
+			if !errors.Is(err, errCacheBusy) {
+				t.Fatalf("busy application did not stop transfer: %v", err)
+			}
+			if _, err := os.Stat(src); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(dst); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected destination: %v", err)
+			}
+			if _, err := cacheTransferIfIdle(home, id, items, undo, r3Idle); err != nil {
+				t.Fatalf("fresh attempt after app exit: %v", err)
+			}
+		})
+	}
+}
+
 func TestR3HelperChildRestore(t *testing.T) {
 	if os.Getenv("HAVEN_R3_HELPER") != "1" {
 		return
@@ -71,7 +111,7 @@ func TestR3HelperChildRestore(t *testing.T) {
 		t.Logf("READ_ERR:%v", err)
 		os.Exit(11)
 	}
-	msg, err := cacheTransfer(home, id, items, true)
+	msg, err := cacheTransferIfIdle(home, id, items, true, r3Idle)
 	if err != nil {
 		t.Logf("TRANSFER_ERR:%v", err)
 		os.Exit(12)
@@ -140,14 +180,18 @@ func TestR3CacheScaleMultiProcessAndLocks(t *testing.T) {
 
 		userFile := filepath.Join(home, ".claude", "stats-cache.json")
 		userOriginal := `{"user_owned":true}`
-		if err := os.WriteFile(userFile, []byte(userOriginal), 0600); err != nil {
-			t.Fatal(err)
+		// Introduce the collision after preflight so the first move must roll back.
+		conflict := func() bool {
+			if err := os.WriteFile(userFile, []byte(userOriginal), 0600); err != nil {
+				t.Fatal(err)
+			}
+			return true
 		}
 		items := []cacheItem{
 			{label: "cache/changelog.md", digest: hex.EncodeToString(s1[:]), size: int64(len(c1))},
 			{label: "stats-cache.json", digest: hex.EncodeToString(s2[:]), size: int64(len(c2))},
 		}
-		if _, err := cacheTransfer(home, id, items, true); err == nil {
+		if _, err := cacheTransferIfIdle(home, id, items, true, conflict); err == nil || errors.Is(err, errCacheConflict) {
 			t.Fatal("expected rollback error when second file conflicts with user file")
 		}
 		if got, _ := os.ReadFile(userFile); string(got) != userOriginal {
@@ -162,13 +206,13 @@ func TestR3CacheScaleMultiProcessAndLocks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := cacheTransfer(home, id, items, true); err == nil {
+			if _, err := cacheTransferIfIdle(home, id, items, true, r3Idle); err == nil {
 				_ = f.Close()
 				t.Fatal("expected restore failure while source file locked on Windows")
 			}
 			_ = f.Close()
 		}
-		if _, err := cacheTransfer(home, id, items, true); err != nil {
+		if _, err := cacheTransferIfIdle(home, id, items, true, r3Idle); err != nil {
 			t.Fatalf("restart restore failed: %v", err)
 		}
 		if b, _ := os.ReadFile(userFile); string(b) != c2 {

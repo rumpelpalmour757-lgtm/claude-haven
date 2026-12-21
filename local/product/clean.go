@@ -368,6 +368,10 @@ func sameCacheItems(a, b []cacheItem) bool {
 }
 
 func cacheTransfer(home, id string, items []cacheItem, undo bool) (string, error) {
+	return cacheTransferIfIdle(home, id, items, undo, cacheClaudeIdle)
+}
+
+func cacheTransferIfIdle(home, id string, items []cacheItem, undo bool, idle func() bool) (string, error) {
 	if !cacheBatchPattern.MatchString(id) || len(items) == 0 || len(items) > len(cacheLabels) {
 		return "", errCacheUnsafe
 	}
@@ -399,6 +403,11 @@ func cacheTransfer(home, id string, items []cacheItem, undo bool) (string, error
 		if !sameCacheItems(current, items) {
 			return "", errCacheChanged
 		}
+	}
+	// A process may have started during the lock wait or the file checks.
+	// Check once before the first move, never interrupt a rollback.
+	if !idle() {
+		return "", errCacheBusy
 	}
 	move := func(it cacheItem, back bool) bool {
 		from, to := it.original(), filepath.Join(cacheShelf, id, it.parked())
