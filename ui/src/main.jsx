@@ -113,6 +113,7 @@ import {
 import { AppUpdateButton, AppUpdateDialog, useAppUpdates } from "./app-updates";
 import "./appearance.css";
 import { stopAndExit } from "./quit";
+import { createConfirmDialogs } from "./confirm-dialog.mjs";
 import { useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
 import { createToastChannel } from "./toast-channel.mjs";
@@ -675,8 +676,8 @@ function App({ queue }) {
     standard: status?.standard_desktops, activeDesktopID, accountDesktops,
     pluginDesktopOpen, pluginKey: pluginDesktopOpen ? openPage.key : "", pluginInstance: pluginDesktopInstance,
   });
-  const confirm = (options) =>
-    new Promise((resolve) => setDialog({ ...options, resolve }));
+  const [confirmDialogs] = useState(() => createConfirmDialogs(setDialog));
+  const confirm = confirmDialogs.confirm;
   const desktopFiles = useDesktopFiles(Boolean(status?.ready), notify, nativeDesktops, windowVisible,
     dialog ? null : () => confirm({
       title: "允许在本机显示文件位置？",
@@ -1936,7 +1937,7 @@ function App({ queue }) {
           return;
         }
         if (connectionError || fatal) {
-          setDialog({
+          confirmDialogs.quit({
             title: "退出 Cage",
             body: "工作台连接已中断，暂时无法确认环境状态。仍在运行的后台任务会继续。",
             confirm: "仅退出桌面应用",
@@ -1944,7 +1945,7 @@ function App({ queue }) {
           });
           return;
         }
-        setDialog({
+        confirmDialogs.quit({
           title: "退出 Cage",
           body: "退出前请保存文件和设置。可以保留环境，让后台任务继续运行；下次打开会重新连接。",
           confirm: "停止环境并退出",
@@ -2097,21 +2098,7 @@ function App({ queue }) {
   useEffect(() => {
     if (status?.workspace) setSelectedProject(status.workspace);
   }, [status?.workspace]);
-  const finishDialog = async (value) => {
-    if (!dialog || dialog.pending) return;
-    if (value === true && dialog.submit) {
-      setDialog({ ...dialog, pending: true, error: "" });
-      try { await dialog.submit(); }
-      catch (error) {
-        setDialog({ ...dialog, pending: false, error: error.message });
-        return;
-      }
-    }
-    const resolve = dialog.resolve;
-    setDialog(null);
-    // A dialog with a checkbox answers a confirmation with what was ticked.
-    resolve(value === true && dialog.check ? { checked: Boolean(dialog.checked) } : value);
-  };
+  const finishDialog = (value) => confirmDialogs.finish(dialog, value);
   const sidebarButton = side => sidebarCollapsed && side !== "right" &&
     <ExpandSidebar onClick={() => persist("cage-sidebar-collapsed", false, setSidebarCollapsed)} />;
   const expandButton = tab => (split || visibleTerminalTree) && tab && <ExpandPane onClick={() => {
@@ -2209,7 +2196,7 @@ function App({ queue }) {
             <p>{tr(dialog.body ?? dialog.message)}</p>
             {dialog.check && <label className="modal-check">
               <input type="checkbox" checked={Boolean(dialog.checked)} disabled={dialog.pending}
-                onChange={event => setDialog(current => current && { ...current, checked: event.target.checked })} />
+                onChange={event => confirmDialogs.check(dialog, event.target.checked)} />
               <span>{tr(dialog.check)}</span>
             </label>}
             {dialog.error && <div className="error-message" role="alert"><SafetyMessage message={

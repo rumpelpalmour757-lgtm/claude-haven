@@ -18,7 +18,7 @@ func TestSessionRotationRejectsStaleWritesWithoutClosingView(t *testing.T) {
 	for _, tc := range []struct {
 		action string
 		late   bool
-	}{{"password", false}, {"recovery-reset", true}, {"device-revoke", true}} {
+	}{{"password", false}, {"recovery-reset", true}, {"device-revoke", true}, {"logout", false}, {"logout", true}} {
 		t.Run(tc.action, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -40,6 +40,8 @@ func TestSessionRotationRejectsStaleWritesWithoutClosingView(t *testing.T) {
 					close(oldArrived)
 					select {
 					case <-releaseOld:
+					case <-ctx.Done():
+						return
 					case <-r.Context().Done():
 						return
 					}
@@ -48,6 +50,8 @@ func TestSessionRotationRejectsStaleWritesWithoutClosingView(t *testing.T) {
 					close(rotationArrived)
 					select {
 					case <-releaseRotation:
+					case <-ctx.Done():
+						return
 					case <-r.Context().Done():
 						return
 					}

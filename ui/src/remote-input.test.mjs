@@ -398,6 +398,152 @@ function inputEvent(f, type, properties = {}) {
   return event;
 }
 
+for (const withSession of [false, true]) {
+  test(`Pinyin compositionend immediately before window blur is cancelled (guest session: ${withSession})`, async () => {
+    const clock = fakeClock();
+    const f = fixture(false, withSession, clock);
+    try {
+      f.rfb.focus();
+      await clock.advance(0);
+      for (const [preedit, raw] of [["ni'hao", "nihao"], ["ce'shi", "ceshi"], ["zhong'wen", "zhongwen"]]) {
+        inputEvent(f, "compositionstart");
+        f.target.value = preedit;
+        inputEvent(f, "input", { inputType: "insertCompositionText", isComposing: true });
+        // Windows can finalize the literal Pinyin while hasFocus() is still true.
+        inputEvent(f, "compositionend", { data: raw });
+        f.doc.hasFocus = () => false;
+        f.win.dispatchEvent(new Event("blur"));
+        f.target.value = raw;
+        inputEvent(f, "input", { inputType: "insertText", data: raw });
+        f.doc.hasFocus = () => true;
+        f.win.dispatchEvent(new Event("focus"));
+        await clock.advance(20);
+      }
+      assert.deepEqual(f.texts, []);
+      assert.deepEqual(f.compositions.filter(e => e.mode === "commit"), []);
+      assert.equal(f.compositions.filter(e => e.mode === "cancel").length, withSession ? 3 : 0);
+      assert.equal(f.target.value, "");
+    } finally { f.controller.dispose(); }
+  });
+}
+
+// Observed Win11 Microsoft Pinyin gaps between compositionend and window blur.
+for (const [raw, gap] of [["nihao", 1.3], ["ceshi", 1.8], ["zhongwen", 5]]) {
+  for (const withSession of [false, true]) {
+    test(`Pinyin ${raw} cancelled on blur ${gap} ms after compositionend (guest session: ${withSession})`, async () => {
+      const clock = fakeClock();
+      const f = fixture(false, withSession, clock);
+      try {
+        f.rfb.focus();
+        await clock.advance(0);
+        inputEvent(f, "compositionstart");
+        inputEvent(f, "compositionupdate", { data: raw });
+        f.target.value = raw;
+        inputEvent(f, "input", { inputType: "insertCompositionText", isComposing: true, data: raw });
+        inputEvent(f, "compositionend", { data: raw });
+        await clock.advance(gap);
+        f.doc.hasFocus = () => false;
+        f.win.dispatchEvent(new Event("blur"));
+        f.doc.hasFocus = () => true;
+        f.win.dispatchEvent(new Event("focus"));
+        await clock.advance(50);
+        await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(f.texts, []);
+        assert.deepEqual(f.compositions.map(event => event.mode), withSession ? ["begin", "update", "cancel"] : []);
+        assert.equal(f.target.value, "");
+      } finally { f.controller.dispose(); }
+    });
+  }
+}
+
+test("inactive textarea blocks raw noVNC keydown, input and IME while focus is elsewhere", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, false, clock);
+  try {
+    f.rfb.focus();
+    const transport = [];
+    f.doc.addEventListener("keydown", event => transport.push(event.code));
+    inputEvent(f, "compositionstart");
+    inputEvent(f, "compositionend", { data: "nihao" });
+    f.doc.hasFocus = () => false;
+    await clock.advance(20);
+    assert.equal(f.key("keydown", "a", "KeyA").defaultPrevented, true);
+    f.key("keydown", "中", "");
+    f.target.value = "a";
+    inputEvent(f, "input", { inputType: "insertText" });
+    inputEvent(f, "compositionstart");
+    inputEvent(f, "compositionend", { data: "旧词" });
+    assert.deepEqual(transport, []);
+    assert.deepEqual(f.texts, []);
+    f.doc.hasFocus = () => true;
+    f.key("keydown", "b", "KeyB");
+    assert.deepEqual(transport, ["KeyB"]);
+  } finally { f.controller.dispose(); }
+});
+
+test("a final insertText echo before blur is suppressed; fresh dictation after intentional Latin survives", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, false, clock);
+  try {
+    f.rfb.focus();
+    inputEvent(f, "compositionstart");
+    inputEvent(f, "compositionend", { data: "nihao" });
+    f.target.value = "nihao";
+    inputEvent(f, "input", { inputType: "insertText", data: "nihao" });
+    inputEvent(f, "blur");
+    await clock.advance(20);
+    assert.deepEqual(f.texts, []);
+    f.rfb.focus();
+    inputEvent(f, "compositionstart");
+    inputEvent(f, "compositionend", { data: "abc" });
+    f.target.value = "🙂";
+    inputEvent(f, "input", { inputType: "insertText", data: "🙂" });
+    await clock.advance(20);
+    assert.deepEqual(f.texts, ["abc", "🙂"]);
+  } finally { f.controller.dispose(); }
+});
+
+test("an untyped Chromium final input echo sends intentional Latin once and still allows blur cancellation", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, false, clock);
+  try {
+    f.rfb.focus();
+    for (const raw of ["nihao", "ceshi"]) {
+      inputEvent(f, "compositionstart");
+      inputEvent(f, "compositionend", { data: raw });
+      inputEvent(f, "input", { inputType: "", data: raw });
+      if (raw === "ceshi") f.win.dispatchEvent(new Event("blur"));
+      await clock.advance(20);
+      assert.deepEqual(f.texts, ["nihao"]);
+    }
+  } finally { f.controller.dispose(); }
+});
+
+test("intentional ASCII IME output keeps order, but cannot cross tabs or survive disposal", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, false, clock);
+  const compose = data => {
+    inputEvent(f, "compositionstart");
+    inputEvent(f, "compositionend", { data });
+  };
+  f.rfb.focus();
+  compose("nihao");
+  await clock.advance(20);
+  assert.deepEqual(f.texts, ["nihao"]);
+  compose("abc");
+  f.key("keydown", "Enter", "Enter");
+  assert.deepEqual(f.texts, ["nihao", "abc"]);
+  compose("def");
+  compose("中文");
+  compose("stale");
+  f.setTabId("tab-2");
+  await clock.advance(20);
+  compose("disposed");
+  f.controller.dispose();
+  await clock.advance(20);
+  assert.deepEqual(f.texts, ["nihao", "abc", "def", "中文"]);
+});
+
 test("a late IME confirmation between native focus loss and deactivation is discarded", async () => {
   const clock = fakeClock();
   const f = fixture(false, true, { ...clock });
@@ -1311,6 +1457,169 @@ test("copy results from before a focus or tab round-trip cannot write after retu
     assert.equal(f.writes.length, 0);
     await f.controller.receiveCopy({ ...oldCopy, text: "new copy", context: latest });
     assert.deepEqual(f.writes, ["new copy"]);
+  } finally { f.controller.dispose(); }
+});
+
+test("an isolated window copies a single explicit selection privately, never on passive updates", async () => {
+  const writes = [];
+  const f = fixture(true, false, {
+    native: async (name, payload) => {
+      if (name === "clipboardRevision") return 7;
+      writes.push([name, payload]);
+      return true;
+    },
+  });
+  const guest = text => f.rfb.dispatchEvent(new CustomEvent("clipboard", { detail: { text } }));
+  f.win.cageAccountMode = "isolated";
+  try {
+    const passive = f.armCopy();
+    guest("background");
+    await f.controller.receiveCopy({ id: "tab-1", context: passive, text: "passive" });
+    assert.deepEqual(writes, []);
+    f.key("keydown", "c", "KeyC", { ctrlKey: true });
+    guest("选中文字");
+    guest("duplicate");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(writes.map(([name, data]) => [name, { ...data }]), [
+      ["clipboardCopySelection", { explicit: true, revision: 7, text: "选中文字" }],
+    ]);
+    f.controller.copy();
+    f.win.dispatchEvent(new Event("blur"));
+    guest("late");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(writes.length, 1);
+  } finally { f.controller.dispose(); }
+});
+
+test("isolated selection refuses images, files, absent revisions and failed native writes", async () => {
+  const writes = [], requests = [];
+  let content, revision = 10;
+  const f = fixture(true, false, {
+    copyText: async () => content,
+    native: async (name, payload) => {
+      if (name === "clipboardRevision") return revision;
+      writes.push([name, payload.text]);
+      return false;
+    },
+    api: async path => { requests.push(path); return { png: "image" }; },
+  });
+  f.win.cageAccountMode = "isolated";
+  f.win.cageSharedClipboardActive = true;
+  try {
+    for (content of [{ clipboard: { mime: "image/png", size: 3 } }, { png: "image", text: "caption" },
+      { files: "a", text: "path" }, { text: "" }]) await f.controller.copy();
+    revision = 0;
+    content = { text: "missing version" };
+    await f.controller.copy();
+    assert.deepEqual(writes, []);
+    assert.deepEqual(requests, []);
+    revision = 12;
+    content = { text: "selected" };
+    await f.controller.copy();
+    assert.deepEqual(writes, [["clipboardCopySelection", "selected"]]);
+    assert.ok(!f.statuses.includes("已复制到本机"));
+  } finally { f.controller.dispose(); }
+});
+
+for (const failure of ["read revision", "zero revision", "write rejected", "write failed", "adapter failed", "read selection"]) {
+  test(`isolated copy hides the selection on failure: ${failure}`, async () => {
+    const fallbacks = [], writes = [];
+    const selection = "private selection";
+    const f = fixture(true, false, {
+      copyText: async () => {
+        if (failure === "adapter failed") throw new Error(selection);
+        if (failure === "read selection") return { clipboard: { id: "copy", mime: "text/plain", size: 10 } };
+        return { text: selection };
+      },
+      native: async (name, payload) => {
+        if (name === "clipboardRevision") {
+          if (failure === "read revision") throw new Error(selection);
+          return failure === "zero revision" ? 0 : 7;
+        }
+        writes.push([name, payload.text]);
+        if (failure === "write failed") throw new Error(selection);
+        return false;
+      },
+      api: async () => { throw new Error(selection); },
+      onFallback: text => fallbacks.push(text),
+    });
+    f.win.cageAccountMode = "isolated";
+    try {
+      await f.controller.copy();
+      assert.deepEqual(writes, failure.startsWith("write") ? [["clipboardCopySelection", selection]] : []);
+      assert.deepEqual(fallbacks, []);
+      assert.equal(f.controller.text(), "");
+      assert.deepEqual(f.statuses, ["正在复制所选文本…", "复制未完成，请重新选择内容后重试。"]);
+    } finally { f.controller.dispose(); }
+  });
+}
+
+test("isolated explicit copy ignores stale RFB replies while a dedicated selection is pending", async () => {
+  const writes = [];
+  let finish;
+  const f = fixture(true, false, {
+    copyText: () => new Promise(resolve => { finish = resolve; }),
+    native: async (name, value) => {
+      if (name === "clipboardRevision") return 8;
+      writes.push([name, value.text]);
+      return true;
+    },
+  });
+  f.win.cageAccountMode = "isolated";
+  try {
+    const pending = f.controller.copy();
+    await new Promise(resolve => setImmediate(resolve));
+    f.rfb.dispatchEvent(new CustomEvent("clipboard", { detail: { text: "stale reply" } }));
+    finish({ text: "fresh selection" });
+    await pending;
+    assert.deepEqual(writes, [["clipboardCopySelection", "fresh selection"]]);
+    assert.equal(f.controller.text(), "");
+    assert.deepEqual(f.keys, []);
+  } finally { f.controller.dispose(); }
+});
+
+test("isolated copy accepts RFB text only once the adapter falls back to keyboard copying", async () => {
+  const writes = [];
+  let finish;
+  const f = fixture(true, false, {
+    copyText: () => new Promise(resolve => { finish = resolve; }),
+    native: async (name, value) => {
+      if (name === "clipboardRevision") return 8;
+      writes.push([name, value.text]);
+      return true;
+    },
+  });
+  f.win.cageAccountMode = "isolated";
+  const guest = text => f.rfb.dispatchEvent(new CustomEvent("clipboard", { detail: { text } }));
+  try {
+    const pending = f.controller.copy("x");
+    await new Promise(resolve => setImmediate(resolve));
+    guest("old selection");
+    finish(undefined);
+    await pending;
+    assert.equal(f.keys.length, 4);
+    guest("fresh cut");
+    guest("duplicate");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(writes, [["clipboardCopySelection", "fresh cut"]]);
+    assert.equal(f.controller.text(), "");
+  } finally { f.controller.dispose(); }
+});
+
+test("main window keeps its manual text fallback on native copy failure", async () => {
+  const fallbacks = [];
+  const f = fixture(true, false, {
+    copyText: async () => ({ text: "main selection" }),
+    native: async name => {
+      if (name === "clipboardRevision") return 11;
+      throw new Error("not available");
+    },
+    onFallback: text => fallbacks.push(text),
+  });
+  try {
+    await f.controller.copy();
+    assert.deepEqual(fallbacks, ["main selection"]);
+    assert.equal(f.controller.text(), "main selection");
   } finally { f.controller.dispose(); }
 });
 

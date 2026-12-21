@@ -26,15 +26,36 @@ internal sealed class ClipboardPrivacy(IPrivateClipboard clipboard)
 
     internal static object Redacted(uint revision) => new { revision, sensitive = true };
 
+    // Independent workspaces can export an explicit text selection, never
+    // accept a background clipboard update or import a file or image here.
+    internal bool CopySelection(JsonElement request, nint window)
+    {
+        if (window == 0 || window != clipboard.Foreground || request.ValueKind != JsonValueKind.Object ||
+            request.EnumerateObject().Any(p => p.Name is not ("action" or "connection_id" or "explicit" or "revision" or "text")) ||
+            !request.TryGetProperty("explicit", out var manual) || manual.ValueKind != JsonValueKind.True ||
+            !request.TryGetProperty("revision", out var version) || version.ValueKind != JsonValueKind.Number ||
+            !version.TryGetUInt32(out var expected) || expected == 0 || expected != clipboard.Revision ||
+            !request.TryGetProperty("text", out var value) || value.ValueKind != JsonValueKind.String ||
+            value.GetString() is not { Length: > 0 } text || text.Contains('\0') ||
+            System.Text.Encoding.UTF8.GetByteCount(text) > 2 * 1024 * 1024) return false;
+        return Publish(window, text, false, 0, expected);
+    }
+
+    internal void Copy(nint window, string text, bool secret, long now) =>
+        Publish(window, text, secret, now, null);
+
     // Publish all formats while the clipboard is locked. The marker is visible
     // to other processes, including a separately launched account window.
-    internal void Copy(nint window, string text, bool secret, long now)
+    private bool Publish(nint window, string text, bool secret, long now, uint? expected)
     {
         if (window == 0 || text.Length == 0 || text.Contains('\0') || text.Length > 2 * 1024 * 1024)
             throw new InvalidDataException("无法复制此内容");
         if (!clipboard.Open(window)) throw new System.Runtime.InteropServices.ExternalException("剪贴板正在使用，请重试");
         try
         {
+            // A newer copy may win the race while OpenClipboard waits.
+            if (expected is uint revision && (clipboard.Foreground != window || clipboard.Revision != revision))
+                return false;
             clipboard.Clear();
             lease = null;
             clipboard.SetZero(Private);
@@ -48,6 +69,7 @@ internal sealed class ClipboardPrivacy(IPrivateClipboard clipboard)
         // cannot be cleared because it does not belong to our top-level HWND.
         if (secret && clipboard.Owner == window && clipboard.Has(Private))
             lease = (window, clipboard.Revision, now + LifetimeSeconds * 1000L);
+        return true;
     }
 
     // Run on the UI thread. Check and clear under the same Win32 lock so a

@@ -46,6 +46,14 @@ func LocalSession(ctx context.Context, origin string, manifest PublicManifest, j
 	return s, nil
 }
 
+type browserViewKey struct{}
+
+// BrowserView limits a single local proxy request without mutating the
+// controller cookie jar used concurrently by the native window.
+func BrowserView(ctx context.Context) context.Context {
+	return context.WithValue(ctx, browserViewKey{}, true)
+}
+
 type localViewTransport struct{ base *sessionTransport }
 
 func (t localViewTransport) RoundTrip(r *http.Request) (*http.Response, error) {

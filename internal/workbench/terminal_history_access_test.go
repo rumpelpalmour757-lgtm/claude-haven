@@ -148,3 +148,49 @@ func TestStandardTerminalRetryVerifiesFrozenSource(t *testing.T) {
 		t.Fatal("refused retry changed pending record", err)
 	}
 }
+
+func TestCustomManagedTerminalRetainsLaunchOwner(t *testing.T) {
+	s := testServer(t)
+	list := standardTerminalAccounts(t, s)
+	owner, err := list.explicitCodeAccount(list.Accounts[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newControlledTerminal()
+	close(f.waitRelease)
+	defer s.terminals.close()
+	session, err := s.terminals.startSessionWithPTY(nil, "/project", "claude", owner, nil, func() (terminalPTY, error) { return f, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.checkTerminalReplay(session); err != nil {
+		t.Fatalf("original owner: %v", err)
+	}
+	list.Accounts[0].Status = "changed"
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.checkTerminalReplay(session); !errors.Is(err, errCodeRecheck) {
+		t.Fatalf("changed identity still in registry: %v", err)
+	}
+	list.Accounts = list.Accounts[1:]
+	if err := s.saveClaudeAccounts(list); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.checkTerminalReplay(&terminalSession{claudeAccountID: owner.ID}); !errors.Is(err, errEnvironmentIdentity) {
+		t.Fatalf("legacy terminal still carries its old account ID: %v", err)
+	}
+	for _, id := range []string{"", "isolated-session"} {
+		session.mu.Lock()
+		session.sharedID = id
+		session.mu.Unlock()
+		if err := s.checkTerminalReplay(session); !errors.Is(err, errEnvironmentIdentity) {
+			t.Fatalf("expected owner mismatch for %q, got %v", id, err)
+		}
+	}
+	for _, kind := range []string{"shell", "claude-login"} {
+		if err := s.checkTerminalReplay(&terminalSession{kind: kind}); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+	}
+}

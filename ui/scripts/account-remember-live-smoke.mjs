@@ -34,10 +34,15 @@ const account = () => page.evaluate(async () => {
 const menu = () => page.getByRole("button", { name: /^账户菜单，/ });
 const remember = () => page.getByRole("checkbox", { name: /^记住我/ });
 const password = randomBytes(24).toString("base64url");
-const restart = async () => {
+const restart = async (desktop = true) => {
   await context?.close();
   await command("prepare-update", "--json");
-  const entry = await command("desktop", "--json");
+  // Model the owning launcher process for the native-window checks. The
+  // ordinary browser launch has no window owner and stays password-only.
+  const launchEnv = { ...env };
+  delete launchEnv.CAGE_DESKTOP_OWNER_PID;
+  if (desktop) launchEnv.CAGE_DESKTOP_OWNER_PID = String(process.pid);
+  const entry = JSON.parse((await run(cage, ["desktop", "--json"], { env: launchEnv, timeout: 60000 })).stdout);
   context = await browser.newContext();
   page = await context.newPage();
   page.on("pageerror", e => errors.push(e.message));
@@ -76,6 +81,11 @@ try {
   assert.equal(record.devices?.automatic, undefined);
   assert.equal(record.trusted_unlock.sealed_key.length > 0, true);
 
+  await restart(false);
+  await page.getByLabel("账户密码", { exact: true }).waitFor();
+  assert.equal(await remember().count(), 0, "browser offered desktop-only login");
+  assert.equal((await account()).unlocked, false, "browser inherited a remembered desktop login");
+
   await restart();
   await menu().waitFor();
   assert.equal((await account()).unlocked, true);
@@ -96,13 +106,16 @@ try {
   await unlock(true);
   await menu().click();
   await page.getByRole("menuitem", { name: "退出账户", exact: true }).click();
+  // The account gate hides the workspace before logout has completed.
+  const loggedOut = page.waitForResponse(r => r.url().endsWith("/api/account/logout"));
   await page.getByRole("dialog").getByRole("button", { name: "停止环境并退出账户", exact: true }).click();
+  assert.equal((await loggedOut).status(), 200);
   await page.getByRole("region", { name: "解锁 Claude Haven", exact: true }).waitFor();
   assert.equal(Boolean((await account()).trusted_login), false);
   const final = JSON.parse(await fs.readFile(path.join(root, "profile", "account.json"), "utf8"));
   assert.equal(final.sealed_key, record.sealed_key, "workspace password-wrapped key changed");
   assert.deepEqual(errors, []);
-  console.log("PASS: real production UI/controller, isolated OS trust, create opt-out, password opt-in, controller restart, remembered login, persistent manual lock, opt-out restart, logout revocation and unchanged workspace key");
+  console.log("PASS: real production UI/controller, isolated OS trust, browser stays locked, create opt-out, password opt-in, controller restart, remembered login, persistent manual lock, opt-out restart, logout revocation and unchanged workspace key");
 } finally {
   await browser.close();
   await command("prepare-update", "--json");

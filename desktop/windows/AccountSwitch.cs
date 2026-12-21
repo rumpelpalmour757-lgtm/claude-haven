@@ -185,17 +185,19 @@ internal sealed partial class MainWindow
                     await Task.WhenAny(Task.Delay(window.Activated ? 4000 : 2000, token), exited);
                 }
             }
-            catch (Exception) when (token.IsCancellationRequested) { }
             catch (Exception)
             {
-                if (!child.HasExited || child.ExitCode != 0)
-                    lastAccountFailure = "独立窗口连接中断，请检查对应窗口。其他桌面继续运行。";
+                // A closed pipe can accompany either a user close or a crash.
+                // Use the same exit check as the polling and idle-stop paths.
             }
             finally
             {
                 window.Closed = true;
                 window.Connected = false;
-                openAccounts.Detach(selected, window);
+                if (openAccounts.Detach(selected, window) &&
+                    await AccountWindowExit.ShouldReport(exited, () => child.ExitCode, token) &&
+                    !openAccounts.Windows.Any(w => w.Account.Id == selected.Id))
+                    lastAccountFailure = "独立窗口连接中断，请检查对应窗口。其他桌面继续运行。";
             }
         }
     }

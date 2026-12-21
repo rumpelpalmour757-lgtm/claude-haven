@@ -842,7 +842,10 @@ internal sealed partial class MainWindow : Form
                         result = ShowPickerDialog(picker) == DialogResult.OK ? picker.SelectedPath : "";
                     break;
                 case "clipboardRead": result = SharedClipboard.ReadText(request, Handle); break;
-                case "clipboardRevision": result = SharedClipboard.Revision; break;
+                case "clipboardRevision": result = workspace == null ? SharedClipboard.Revision : SharedClipboard.PrivateRevision; break;
+                case "clipboardCopySelection" when workspace != null:
+                    result = SharedClipboard.CopySelection(request, Handle);
+                    break;
                 case "clipboardSyncCancel": SharedClipboard.Cancel(); result = true; break;
                 case "clipboardSyncRead": result = await SharedClipboard.Read(request, Handle, lifetime.Token); break;
                 case "clipboardSyncWrite": result = await SharedClipboard.Write(request, lifetime.Token); break;

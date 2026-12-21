@@ -230,6 +230,69 @@ try {
   await cdp.send("Input.insertText", { text: "🙂" });
   assert.deepEqual(await texts(), ["🙂"]);
   await clear();
+  // Simulate Windows Pinyin and blur in the same and separate tasks. Exact
+  // fractional gaps are checked by the unit tests with a controlled clock.
+  for (const [raw, gap] of [
+    ["nihao", 0], ["ceshi", 0], ["zhongwen", 0],
+    ["nihao", 1.3], ["ceshi", 1.8], ["zhongwen", 5],
+  ]) {
+    await target.evaluate(async (node, { raw, gap }) => {
+      node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      node.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: raw }));
+      node.value = raw;
+      node.dispatchEvent(new InputEvent("input", {
+        bubbles: true, inputType: "insertCompositionText", isComposing: true, data: raw,
+      }));
+      node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: raw }));
+      if (gap) await new Promise(resolve => setTimeout(resolve, gap));
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }, { raw, gap });
+    assert.deepEqual(await texts(), [], `raw Pinyin ${raw} escaped on blur (requested delay: ${gap} ms)`);
+    assert.deepEqual(await keys(), []);
+    assert.equal(await target.inputValue(), "");
+    await page.evaluate(() => probe.rfb.focus());
+  }
+  const blocked = await target.evaluate(node => {
+    Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
+    try {
+      return !node.dispatchEvent(new KeyboardEvent("keydown", {
+        key: "a", code: "KeyA", bubbles: true, cancelable: true,
+      }));
+    } finally { delete document.hasFocus; }
+  });
+  assert.equal(blocked, true);
+  assert.deepEqual(await keys(), [], "inactive keyboard reached noVNC");
+  await compose("nihao");
+  await page.waitForFunction(() => probe.texts.length > 0);
+  assert.deepEqual(await texts(), ["nihao"]);
+  await clear();
+  // Use only a synthetic clipboard bridge, with no system clipboard reads.
+  await page.evaluate(() => {
+    window.cageAccountMode = "isolated";
+    probe.selectionRequests = [];
+    window.cageNativeBridge = { postMessage: async request => {
+      probe.selectionRequests.push(request);
+      return request.action === "clipboardRevision" ? 17 : true;
+    } };
+    probe.rfb.dispatchEvent(new CustomEvent("clipboard", { detail: { text: "passive" } }));
+  });
+  await page.keyboard.press("Control+c");
+  const selectionRequests = await page.evaluate(async () => {
+    for (const text of ["selected", "duplicate"]) {
+      probe.rfb.dispatchEvent(new CustomEvent("clipboard", { detail: { text } }));
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+    delete window.cageNativeBridge;
+    delete window.cageAccountMode;
+    return probe.selectionRequests.map(({ connection_id, ...request }) => request);
+  });
+  assert.deepEqual(selectionRequests, [
+    { action: "clipboardRevision" },
+    { action: "clipboardCopySelection", explicit: true, revision: 17, text: "selected" },
+  ]);
+  await clear();
   await cdp.detach();
   await dispatch("compositionstart", { data: "" });
   const accepted = await target.evaluate((node) =>
@@ -414,6 +477,7 @@ try {
     JSON.stringify(
       {
         passed: true,
+        browser: browser.version(),
         checks: [
           "real noVNC keyboard and RFB encoding",
           "Shift+Enter and native modifier recovery",
@@ -426,6 +490,9 @@ try {
           "native host composition, punctuation and stale owner rejection",
           "native focus returns to local inputs",
           "Chromium IME engine commit",
+          "simulated Pinyin before blur, inactive raw keyboard and intentional Latin commit",
+          "simulated Pinyin across tasks with requested blur delays of 1.3, 1.8 and 5 ms",
+          "isolated Ctrl+C, one private text request through a synthetic clipboard bridge",
           "composition default action",
           "candidate suppression",
           "Unicode text transfer",
@@ -441,7 +508,7 @@ try {
           "reconnect and disposal",
         ],
         limitation:
-          "Covers the Chromium composition engine and simulated event sequences; native macOS IME and guest rendering require separate acceptance.",
+          "Covers the Chromium composition engine and simulated event sequences; native Windows and macOS IMEs and guest rendering require separate acceptance.",
       },
       null,
       2,

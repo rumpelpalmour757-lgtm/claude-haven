@@ -99,6 +99,23 @@ test("stale timer callback cannot clear a newer toast even if invoked late", () 
   assert.equal(channel.text, "");
 });
 
+test("a plain status replaces an error's color as well as its text", () => {
+  for (const delay of [150, 1200, 5200]) {
+    const clock = fakeTimers();
+    const channel = createToastChannel(4500, clock);
+    const snapshots = [];
+    channel.subscribe(value => snapshots.push(value));
+    channel.publish("保存失败", "error");
+    clock.advance(delay);
+    channel.publish("项目文件已刷新");
+    assert.deepEqual(snapshots.at(-1), { text: "项目文件已刷新", tone: "" });
+    clock.advance(4499);
+    assert.equal(channel.text, "项目文件已刷新");
+    clock.advance(1);
+    assert.equal(channel.text, "");
+  }
+});
+
 test("tone update keeps message alive and clearing empty toast is a no-op", () => {
   const clock = fakeTimers();
   const channel = createToastChannel(4500, clock);

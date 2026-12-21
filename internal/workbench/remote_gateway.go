@@ -57,6 +57,7 @@ func (g *remoteGateway) setRemote(remote bool) {
 }
 
 type ClientContext struct {
+	BrowserView     bool                       `json:"browser_view,omitempty"`
 	DesktopGateway  bool                       `json:"desktop_gateway,omitempty"`
 	WindowOnly      bool                       `json:"window_only,omitempty"`
 	Candidate       *desktopCandidate          `json:"candidate,omitempty"`
@@ -130,12 +131,23 @@ func (s *Server) clientRequest(w http.ResponseWriter, r *http.Request) {
 		defer g.drainClosedClientShares()
 		defer g.drainClosedRemotePluginServices()
 	}
-	if g.desktop != nil && g.desktop.handle(path, w, r) {
+	if g.desktop != nil && path == "trusted-login" {
+		if !s.approvalFromWindow(r) {
+			http.Error(w, "请在本机桌面窗口管理本机登录", http.StatusForbidden)
+			return
+		}
+		g.desktop.trustedLogin(w, r)
+		return
+	}
+	browser := g.desktop != nil && !s.hasTrustedView(r)
+	if g.desktop != nil && g.desktop.handle(path, w, r, browser) {
 		return
 	}
 	switch {
 	case r.Method == "GET" && path == "context":
-		jsonReply(w, g.context())
+		view := g.context()
+		view.BrowserView = browser
+		jsonReply(w, view)
 	case r.Method == "GET" && path == "connection":
 		jsonReply(w, g.context().State)
 	case r.Method == "GET" && path == "hosts":
@@ -376,6 +388,11 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 	ctx, cancel := context.WithCancel(r.Context())
 	stop := context.AfterFunc(session.Context, cancel)
 	defer func() { stop(); cancel() }()
+	// A password-authenticated browser may still use the local controller,
+	// but must never borrow the launcher's desktop-only authorization.
+	if !remote && !s.hasTrustedView(r) {
+		ctx = remotehost.BrowserView(ctx)
+	}
 	proxy := &httputil.ReverseProxy{
 		Transport:     session.Transport,
 		FlushInterval: -1,

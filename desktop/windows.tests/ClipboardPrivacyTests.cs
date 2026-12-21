@@ -11,6 +11,7 @@ internal static class ClipboardPrivacyTests
         public nint Owner { get; set; }
         public uint Revision { get; set; } = 1;
         public bool Busy, FailFlags;
+        public Action? OnOpen;
         public int Published, Cleared;
         public readonly HashSet<string> Zeros = new();
         private nint open;
@@ -19,6 +20,7 @@ internal static class ClipboardPrivacyTests
             if (open != 0) throw new Exception("Clipboard still open.");
             if (Busy) return false;
             open = window;
+            OnOpen?.Invoke();
             return true;
         }
         public void Close() { open = 0; Revision++; }
@@ -95,6 +97,32 @@ internal static class ClipboardPrivacyTests
         var published = fake.Published;
         try { policy.Copy(101, "must not be published", true, 0); throw new Exception("Ignored failed metadata"); }
         catch (IOException) { Check(fake.Published == published, "Exclusion failure exposed text"); }
+
+        var isolated = new Fake();
+        var selection = new ClipboardPrivacy(isolated);
+        bool Send(object message) => selection.CopySelection(JsonSerializer.SerializeToElement(message), 101);
+        bool CopyCurrent() => Send(new { @explicit = true, revision = isolated.Revision, text = "selected" });
+        Check(!Send(new { revision = 1, text = "auto" }), "Automatic transfer accepted");
+        Check(!Send(new { @explicit = "true", revision = 1, text = "auto" }), "Invalid explicit flag");
+        Check(!Send(new { @explicit = true, text = "missing" }), "Missing revision");
+        Check(!Send(new { @explicit = true, revision = 0, text = "unknown" }), "Unknown revision");
+        Check(!Send(new { @explicit = true, revision = 1, text = "", png = "image" }), "Image accepted");
+        Check(!Send(new { @explicit = true, revision = 1, text = "caption", files = "id" }), "File accepted");
+        Check(!Send(new { @explicit = true, revision = 1, text = "caption", png = "image" }), "Mixed content accepted");
+        Check(!Send(new { @explicit = true, revision = 1, text = "" }), "Empty selection accepted");
+        Check(!Send(new { @explicit = true, revision = 1, text = new string('界', 700000) }), "Oversized UTF-8 copy");
+        isolated.Foreground = 202;
+        Check(!CopyCurrent(), "Unfocused copy accepted");
+        isolated.Foreground = 101;
+        isolated.OnOpen = () => isolated.Revision++;
+        Check(!CopyCurrent(), "Clipboard changed while opening");
+        isolated.OnOpen = () => isolated.Foreground = 202;
+        Check(!CopyCurrent(), "Lost foreground while opening");
+        Check(isolated.Cleared == 0 && isolated.Published == 0, "Refusal disturbed clipboard");
+        isolated.OnOpen = null;
+        isolated.Foreground = 101;
+        Check(CopyCurrent() && isolated.Cleared == 1 && isolated.Published == 1, "Explicit selection not copied privately");
+        Check(!selection.CanRead(paste, 101, isolated.Revision), "Private selection was readable");
 
         Console.WriteLine($"Clipboard privacy: {count} synthetic assertions passed.");
         FileSelections();

@@ -490,11 +490,7 @@ func (d *desktopGateway) close() {
 	}
 }
 
-func (d *desktopGateway) handle(path string, w http.ResponseWriter, r *http.Request) bool {
-	if path == "trusted-login" {
-		d.trustedLogin(w, r)
-		return true
-	}
+func (d *desktopGateway) handle(path string, w http.ResponseWriter, r *http.Request, browser bool) bool {
 	if path == "local-status" && r.Method == http.MethodGet {
 		if d.local == nil {
 			jsonReply(w, DesktopLocalStatus{Known: true})
@@ -552,6 +548,8 @@ func (d *desktopGateway) handle(path string, w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), code)
 		return true
 	}
-	jsonReply(w, d.context())
+	view := d.context()
+	view.BrowserView = browser
+	jsonReply(w, view)
 	return true
 }

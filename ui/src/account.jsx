@@ -41,7 +41,10 @@ import {
 
 const AccountContext = createContext(null);
 export const useAccount = () => useContext(AccountContext);
-const localDesktop = () => getClientContext().desktop_gateway && !isRemoteClient();
+const localDesktop = () => {
+  const context = getClientContext();
+  return context.desktop_gateway && !context.browser_view && !isRemoteClient();
+};
 const hasFileTrust = () => localDesktop() && getClientContext().client_platform !== "windows";
 const fileTrustWarning = "本机信任凭据以明文文件保存。以同一系统用户运行的程序也能读取它，建议仅在可信电脑上开启。";
 const trustedLogin = (action, password) => api("/client/trusted-login", {

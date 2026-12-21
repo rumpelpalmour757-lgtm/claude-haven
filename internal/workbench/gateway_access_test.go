@@ -175,3 +175,37 @@ func TestDesktopGatewayRejectsUnverifiedControllerResponse(t *testing.T) {
 		t.Fatalf("ordinary 200 response was accepted as controller authorization: %d", got.Code)
 	}
 }
+
+func TestDesktopGatewayRespectsViewScope(t *testing.T) {
+	s, controller, id := authenticatedDesktop(t)
+	for _, desktop := range []bool{false, true} {
+		var resp *httptest.ResponseRecorder
+		if desktop {
+			resp = trustedDesktopRequest(t, s, "GET", "/api/client/context", "", nil)
+		} else {
+			resp = gatewayRequest(s, "/api/client/context", id)
+		}
+		var view ClientContext
+		if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &view) != nil || !view.DesktopGateway || view.BrowserView == desktop {
+			t.Fatalf("wrong sign-in options for desktop=%t", desktop)
+		}
+	}
+	controller.account.mu.Lock()
+	controller.account.trustedSession = true
+	controller.account.mu.Unlock()
+	if got := gatewayRequest(s, "/api/client/notifications", id); got.Code != http.StatusLocked {
+		t.Errorf("browser must retain its own lock state: %d", got.Code)
+	}
+	if got := gatewayRequest(s, "/api/account", id); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"unlocked":false`) {
+		t.Errorf("browser account status must stay locked (%d)", got.Code)
+	}
+	for _, path := range []string{"/api/client/notifications", "/api/account"} {
+		got := trustedDesktopRequest(t, s, "GET", path, "", map[string]string{connectionHeader: id})
+		if got.Code != http.StatusOK || (path == "/api/account" && !strings.Contains(got.Body.String(), `"unlocked":true`)) {
+			t.Errorf("desktop lost access to %s: %d", path, got.Code)
+		}
+	}
+	if got := request(s, "POST", "/api/client/trusted-login", s.origin, "{}", true); got.Code != http.StatusForbidden {
+		t.Errorf("desktop approval required: %d", got.Code)
+	}
+}

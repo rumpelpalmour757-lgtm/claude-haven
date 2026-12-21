@@ -14,6 +14,10 @@ import (
 // disconnect, or changed selection ends the corresponding desktop request.
 const gatewayEpochHeader = "X-Cage-Access-Epoch"
 
+// The internal epoch check authenticates the gateway itself, but may only
+// grant access within the original caller's view of the account.
+const gatewayBrowserHeader = "X-Cage-Browser-View"
+
 type gatewayEpochKey struct{}
 
 func (s *Server) gatewayAccess(w http.ResponseWriter, r *http.Request) {
@@ -23,7 +27,8 @@ func (s *Server) gatewayAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	epoch, _ := r.Context().Value(accountEpochKey{}).(context.Context)
 	s.account.mu.Lock()
-	if epoch == nil || epoch != s.account.epoch || epoch.Err() != nil || len(s.account.key) != 32 || s.account.vaultLease == "" {
+	desktopOnly := s.account.trustedSession && r.Header.Get(gatewayBrowserHeader) == "1"
+	if desktopOnly || epoch == nil || epoch != s.account.epoch || epoch.Err() != nil || len(s.account.key) != 32 || s.account.vaultLease == "" {
 		s.account.mu.Unlock()
 		http.Error(w, "账户已锁定", http.StatusLocked)
 		return
@@ -64,6 +69,9 @@ func (s *Server) enforceGatewayAccess(w http.ResponseWriter, r *http.Request, se
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, session.Origin+"/api/gateway-access", nil)
 	var resp *http.Response
 	if err == nil {
+		if s.remote != nil && s.remote.desktop != nil && !s.hasTrustedView(r) {
+			req.Header.Set(gatewayBrowserHeader, "1")
+		}
 		resp, err = session.Client.Do(req)
 	}
 	if err != nil {

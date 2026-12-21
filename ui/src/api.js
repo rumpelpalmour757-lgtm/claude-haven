@@ -292,7 +292,7 @@ export async function native(action, extra = {}) {
   }
   catch (error) {
     // Bridge failures may echo request details. Never record or display a secret.
-    if (action === "clipboardWrite" && extra.sensitive) throw new Error(translate("无法写入本机剪贴板"));
+    if (action === "clipboardCopySelection" || (action === "clipboardWrite" && extra.sensitive)) throw new Error(translate("无法写入本机剪贴板"));
     reportDiagnostic("frontend", error);
     const original = error?.message || String(error);
     const message = nativeFailureMessage(action, original, translate);

@@ -216,6 +216,12 @@ func (s *Server) pinDesktopFile(id string) func() {
 		return func() {}
 	}
 	s.mu.Lock()
+	// Another poll may have evicted the request since its owner was read.
+	// A late pin must not recreate metadata without an owner.
+	if _, known := s.desktopFileOwners[id]; !known {
+		s.mu.Unlock()
+		return func() {}
+	}
 	if s.desktopFileMeta == nil {
 		s.desktopFileMeta = map[string]desktopFileMeta{}
 	}

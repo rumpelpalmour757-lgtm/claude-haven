@@ -12,6 +12,7 @@
     "cancelAccountQueue",
     "chooseFolder",
     "chooseUploadFiles",
+    "clipboardCopySelection",
     "clipboardRead",
     "clipboardReadContent",
     "clipboardRevision",
@@ -63,6 +64,10 @@
     "cancelAccountQueue": {
       "macos": "Independent account VM switching is only available on Windows.",
       "linux": "Independent account VM switching is only available on Windows."
+    },
+    "clipboardCopySelection": {
+      "macos": "Independent account windows use the Windows private clipboard.",
+      "linux": "Independent account windows use the Windows private clipboard."
     },
     "listAccountEnvironments": {
       "macos": "Only the Windows launcher owns the independent environment catalog.",

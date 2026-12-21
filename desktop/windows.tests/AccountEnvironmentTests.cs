@@ -3,6 +3,29 @@ using System.Text.Json;
 
 internal static class AccountEnvironmentTests
 {
+    internal static async Task CheckWindowExit()
+    {
+        var exiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var check = AccountWindowExit.ShouldReport(exiting.Task, () => 0, CancellationToken.None);
+        if (check.IsCompleted) throw new Exception("Did not wait for the process after pipe close");
+        exiting.SetResult();
+        if (await check) throw new Exception("Clean window exit reported as a disconnect");
+        if (await AccountWindowExit.ShouldReport(Task.CompletedTask, () => 0, CancellationToken.None))
+            throw new Exception("Already exited clean window reported as a disconnect");
+        if (!await AccountWindowExit.ShouldReport(Task.CompletedTask, () => 1, CancellationToken.None))
+            throw new Exception("Abnormal exit suppressed");
+        var pending = new TaskCompletionSource();
+        if (!await AccountWindowExit.ShouldReport(pending.Task, () => throw new Exception("Process is still running"), CancellationToken.None))
+            throw new Exception("Stalled child suppressed");
+        if (await AccountWindowExit.ShouldReport(pending.Task, () => 1, new CancellationToken(true)))
+            throw new Exception("Application shutdown reported as a disconnect");
+        using var shuttingDown = new CancellationTokenSource();
+        var waiting = AccountWindowExit.ShouldReport(pending.Task, () => 1, shuttingDown.Token);
+        shuttingDown.Cancel();
+        if (await waiting) throw new Exception("Shutdown during disconnect reported as a failure");
+        Console.WriteLine("Account exit: immediate and delayed clean exits, abnormal exit, timeout and both shutdown cases passed.");
+    }
+
     internal static void Run()
     {
         static void Require(bool condition, string message)

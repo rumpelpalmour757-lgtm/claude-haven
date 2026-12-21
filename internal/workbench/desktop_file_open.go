@@ -127,6 +127,7 @@ func (s *Server) resolveDesktopDownloadOpen(downloadID, guest string, directory 
 	if !browserFileID.MatchString(downloadID) {
 		return "", errors.New("下载标识无效")
 	}
+	var bindOnReveal bool
 	if saved, err := readSavedDownload(s.profile, downloadID); err == nil {
 		if saved.Desktop != desktop {
 			return "", errDesktopFileExpired
@@ -144,7 +145,14 @@ func (s *Server) resolveDesktopDownloadOpen(downloadID, guest string, directory 
 			}
 		}
 	} else if desktop != "" {
-		if _, err := s.desktopFileOwner(downloadID, desktop); err != nil {
+		// A broker can publish a new download while claiming an existing open
+		// request. Only a missing receipt and an unbound ID allow first use.
+		s.mu.Lock()
+		_, known := s.desktopFileOwners[downloadID]
+		s.mu.Unlock()
+		if !known && os.IsNotExist(err) {
+			bindOnReveal = true
+		} else if _, err := s.desktopFileOwner(downloadID, desktop); err != nil {
 			return "", errDesktopFileExpired
 		}
 	}
@@ -156,6 +164,28 @@ func (s *Server) resolveDesktopDownloadOpen(downloadID, guest string, directory 
 	}
 	if !matched {
 		return "", errors.New("文件已移动、删除或无法访问")
+	}
+	if bindOnReveal {
+		// New exports are published directly under Downloads. A directory
+		// claim names Downloads itself, never an arbitrary child directory.
+		expected := filepath.Join(s.environmentDir(), "Downloads")
+		if !directory {
+			name := pathpkg.Base(guest)
+			if !browserFileName(name) {
+				return "", errDesktopFileExpired
+			}
+			expected = filepath.Join(expected, name)
+		}
+		info, err := os.Lstat(expected)
+		if err != nil || guest != guestPath(expected) || info.IsDir() != directory || (!directory && !info.Mode().IsRegular()) {
+			return "", errDesktopFileExpired
+		}
+		if err := checkRevealTarget(target); err != nil {
+			return "", err
+		}
+		if s.allowEnvironmentDesktop(desktop) != nil || !s.rememberDesktopFileOwner(downloadID, desktop) {
+			return "", errDesktopFileExpired
+		}
 	}
 	return target, nil
 }

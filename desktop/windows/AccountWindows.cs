@@ -25,3 +25,19 @@ internal sealed class AccountWindows<T> where T : class
             entries.Remove(account.Id);
     }
 }
+
+// Closing a child window disposes its pipe before its process signals exit.
+internal static class AccountWindowExit
+{
+    internal static async Task<bool> ShouldReport(Task exited, Func<int> exitCode, CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return false;
+        try
+        {
+            await exited.WaitAsync(TimeSpan.FromSeconds(1), token);
+            return !token.IsCancellationRequested && exitCode() != 0;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
+        catch (TimeoutException) { return !token.IsCancellationRequested; }
+    }
+}

@@ -335,7 +335,7 @@ func rotatesControllerSession(r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/api/account/password", "/api/account/recovery-reset", "/api/account/device-revoke":
+	case "/api/account/password", "/api/account/recovery-reset", "/api/account/device-revoke", "/api/account/logout":
 		return true
 	}
 	return false
@@ -367,7 +367,11 @@ func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, err
 	if rotating {
 		t.rotations++
 	}
+	browser, _ := ctx.Value(browserViewKey{}).(bool)
 	for _, cookie := range t.jar.Cookies(req.URL) {
+		if browser && strings.HasSuffix(cookie.Name, "-desktop") {
+			continue
+		}
 		req.AddCookie(cookie)
 	}
 	t.cookieMu.Unlock()
@@ -381,7 +385,8 @@ func (t *sessionTransport) RoundTrip(request *http.Request) (*http.Response, err
 	if err == nil && response.StatusCode != http.StatusUnauthorized {
 		cookies := response.Cookies()
 		t.jar.SetCookies(req.URL, cookies)
-		if rotating && response.StatusCode == http.StatusOK && len(cookies) > 0 {
+		// Logout rotates before the environment stop, even if the stop fails.
+		if rotating && len(cookies) > 0 && (response.StatusCode == http.StatusOK || req.URL.Path == "/api/account/logout") {
 			t.generation++
 		}
 	}

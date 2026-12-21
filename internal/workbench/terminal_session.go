@@ -38,6 +38,7 @@ type terminalSession struct {
 	kind, claudeAccountID string
 	loginGuestID          string
 	physicalProfile       string
+	launchSubject         string // immutable owner of a custom managed command
 	loginRequested        time.Time
 	loginPrefix           int
 	loginLinkMu           sync.Mutex

@@ -24,12 +24,14 @@ export function installRemoteInput(
     physical = new Set(),
     remote = new Map();
   let lastText = "",
-    copyRequested = false,
+    copySource = "",
     copyContext = "",
+    copyTarget = "",
     copyRevision,
     copyTimer,
     pending = 0,
     composing = false,
+    pendingPinyin = null,
     compositionTarget = "",
     compositionSession = "",
     compositionSequence = 0,
@@ -74,24 +76,28 @@ export function installRemoteInput(
     isActive() &&
     (nativeOwned || container.contains(document.activeElement) ||
       document.activeElement === target);
-  const sharedClipboard = () => systemClipboard() && clipboardActive();
+  const isolatedWindow = () => window.cageAccountMode === "isolated";
+  const sharedClipboard = () => !isolatedWindow() && systemClipboard() && clipboardActive();
   const shortcutModifier = () => {
     return physical.has("ControlRight") ? [0xffe4, "ControlRight"] : [0xffe3, "ControlLeft"];
   };
   const cancelCopy = () => {
     copyContext = "";
+    copyTarget = "";
     copyRevision = undefined;
-    copyRequested = false;
+    copySource = "";
     clearTimeout(copyTimer);
   };
-  const prepareCopy = () => {
+  const prepareCopy = (explicit = false) => {
     if (!isActive() || disposed) return;
+    if (isolatedWindow() && !explicit) { cancelCopy(); return; }
     // The shared clipboard delivers guest copies independently of RFB input.
     if (sharedClipboard()) {
       if (copyContext) cancelCopy();
       return;
     }
     copyContext = crypto.randomUUID().replaceAll("-", "");
+    copyTarget = getTargetId();
     copyRevision = nativeAvailable() ? native("clipboardRevision").catch(() => undefined) : Promise.resolve(undefined);
     const context = copyContext;
     void setCopyContext?.(context, () => !disposed && isActive() && context === copyContext).catch(() => {
@@ -224,6 +230,7 @@ export function installRemoteInput(
     "pointerdown",
     (event) => {
       acted();
+      flushPinyin();
       flushText();
       caretKnown = false;
       if (webviewComposition()) clickedField = true;
@@ -329,6 +336,8 @@ export function installRemoteInput(
     });
   };
   const resetComposition = () => {
+    if (pendingPinyin) clearTimeout(pendingPinyin.timer);
+    pendingPinyin = null;
     composing = false;
     preedit = "";
     previewContext = "";
@@ -341,8 +350,10 @@ export function installRemoteInput(
   // Chromium can refocus the hidden textarea to deliver a pending IME result.
   // DOM focus alone does not mean the native window is active again.
   const hostInactive = () => window.cageWindowFocused === false || document.visibilityState === "hidden";
+  const domInactive = () => hostInactive() || !document.hasFocus();
   const startComposition = () => {
     if (hostInactive()) return;
+    flushPinyin();
     suppressLateCommit = false;
     refocusOnWindowFocus = false;
     acted();
@@ -368,14 +379,16 @@ export function installRemoteInput(
     }
     void syncCaret();
   };
-  on(target, "compositionstart", startComposition);
+  on(target, "compositionstart", () => {
+    if (!domInactive()) startComposition();
+  });
   on(target, "compositionupdate", () => {
     void syncCaret();
   });
   const endComposition = (text) => {
     const late = lateSymbolComposition;
     lateSymbolComposition = false;
-    if (composing && late && symbolAnswer.test(text)) {
+    if (composing && (!text || (late && symbolAnswer.test(text)))) {
       if (compositionSession) queueComposition({ mode: "cancel" });
     } else if (composing) {
       if (compositionSession) queueComposition({ mode: "commit", text, selectionStart: 0, selectionEnd: 0 });
@@ -384,17 +397,48 @@ export function installRemoteInput(
     resetComposition();
     void syncCaret();
   };
-  on(target, "compositionend", (event) => endComposition(event.data || ""));
+  // Microsoft Pinyin can finalize raw syllables several tasks before Chrome
+  // reports blur (up to 5 ms observed). Allow roughly one frame for cancellation.
+  const pinyinBlurGraceMs = 16;
+  const flushPinyin = () => {
+    if (!pendingPinyin) return;
+    const valid = !domInactive() && isActive() && document.activeElement === target &&
+      compositionTarget === getTargetId();
+    endComposition(valid ? pendingPinyin.text : "");
+  };
+  on(target, "compositionend", (event) => {
+    const text = event.data || "";
+    if (domInactive()) { endComposition(""); return; }
+    // Converted text stays immediate. A new key or composition flushes
+    // intentional Latin text first to preserve input order.
+    if (composing && /^[a-zA-Z][a-zA-Z0-9' ]*$/.test(text)) {
+      if (pendingPinyin) clearTimeout(pendingPinyin.timer);
+      pendingPinyin = { text, timer: setTimeout(flushPinyin, pinyinBlurGraceMs) };
+      return;
+    }
+    endComposition(text);
+  });
   on(target, "focus", () => {
     if (hostInactive()) return;
     suppressLateCommit = false;
     refocusOnWindowFocus = false;
   });
   on(target, "input", (event) => {
-    if (hostInactive() || document.activeElement !== target || suppressLateCommit) {
+    if (domInactive() || document.activeElement !== target || suppressLateCommit) {
       cancelSymbols();
       if (!composing) target.value = "";
       return;
+    }
+    if (pendingPinyin) {
+      // Chromium can expose an unsupported final inputType as the empty
+      // string. Only ignore such an echo if it matches the pending text.
+      if (["insertFromComposition", "insertCompositionText"].includes(event.inputType) ||
+          ((!event.inputType || event.inputType === "insertText") && event.data === pendingPinyin.text)) return;
+      // Settling the composition clears the textarea. Keep a distinct
+      // follow-up input (e.g. dictation) that already replaced its contents.
+      const next = event.data ?? target.value;
+      flushPinyin();
+      target.value = next;
     }
     if (composing || event.isComposing) {
       preedit = target.value;
@@ -486,30 +530,51 @@ export function installRemoteInput(
     flushText();
     shortcutKeys(key, shift).forEach(value => transport.sendKey(...value));
   };
-  const receiveCopy = async ({ id, text, clipboard, context, document: sourceDocument, error }) => {
+  const copyFailed = "复制未完成，请重新选择内容后重试。";
+  const receiveCopy = async ({ id, text, clipboard, context, document: sourceDocument, error, png, files }, source = "keyboard") => {
     if (sharedClipboard()) return;
+    const isolated = isolatedWindow();
     const valid = () => !disposed && Boolean(copyContext) && context === copyContext && id === getTargetId() && focused() &&
-      document.visibilityState !== "hidden" && (nativeOwned || document.hasFocus());
+      !hostInactive() && (nativeOwned || document.hasFocus());
     if (!valid()) return;
-    if (error) { copyRequested = false; clearTimeout(copyTimer); say("复制未完成，请重新选择内容后重试。"); return; }
+    if (isolated) {
+      // Only one reply to a copy/cut command may write. Claim it before
+      // awaiting the revision so two simultaneous replies cannot both win.
+      if (copySource !== source || copyTarget !== id) return;
+      copySource = "";
+      clearTimeout(copyTimer);
+      if (!nativeAvailable() || png !== undefined || files !== undefined || (clipboard && clipboard.mime !== "text/plain")) {
+        say("未收到新的选中文本，请重新选择后复制。");
+        return;
+      }
+    }
+    if (error) { copySource = ""; clearTimeout(copyTimer); say(copyFailed); return; }
     const revision = copyRevision;
     let content = { text };
     try {
       const expected = await revision;
       if (!valid()) return;
+      if (isolated && (!Number.isInteger(expected) || expected <= 0)) { say(copyFailed); return; }
       if (clipboard) {
         const limit = clipboard.mime === "image/png" ? 20 * 1024 * 1024 : 2 * 1024 * 1024;
         if (!["text/plain", "image/png"].includes(clipboard.mime) || !Number.isInteger(clipboard.size) || clipboard.size < 0 || clipboard.size > limit) return;
         content = await api("/browser/clipboard", { id: clipboard.id, tab: id, context, document: sourceDocument });
         if (!valid()) return;
       }
+      if (isolated && (!content.text || typeof content.text !== "string" || content.png !== undefined || content.files !== undefined)) {
+        say("未收到新的选中文本，请重新选择后复制。");
+        return;
+      }
       if (typeof content.text === "string") {
         if (new TextEncoder().encode(content.text).length > 2 * 1024 * 1024) return;
-        lastText = content.text;
+        if (!isolated) lastText = content.text;
       } else if (typeof content.png !== "string" || content.png.length > 28 * 1024 * 1024) return;
-      copyRequested = false;
+      copySource = "";
       clearTimeout(copyTimer);
-      if (nativeAvailable()) {
+      if (isolated) {
+        const accepted = await native("clipboardCopySelection", { explicit: true, revision: expected, text: content.text });
+        if (accepted !== true) { if (valid()) say(copyFailed); return; }
+      } else if (nativeAvailable()) {
         if (typeof expected !== "number") throw new Error("无法确认本机剪贴板版本，请重新复制。");
         const result = await native("clipboardSyncWrite", { ...content, revision: expected });
         if (result?.superseded) { if (valid()) say("本机剪贴板已更新，请重新复制客机内容。"); return; }
@@ -523,26 +588,31 @@ export function installRemoteInput(
       if (valid()) say("已复制到本机");
     } catch (error) {
       if (!valid()) return;
+      if (isolated) { say(copyFailed); return; }
       if (typeof content.text === "string") onFallback(content.text, "请在这里复制到本机。");
       else say(error.name === "NotAllowedError" ? "浏览器未允许写入图片剪贴板，请允许剪贴板访问后重试。" : error.message || "复制内容读取失败，请重试。");
     }
   };
   const waitForCopy = () => {
-    if (!copyRequested) return;
+    if (!copySource) return;
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => {
-      copyRequested = false;
+      copySource = "";
+      if (isolatedWindow()) { say("未收到新的选中文本，请重新选择后复制。"); return; }
       onFallback(lastText, "未收到新的选中文本，可在这里复制 Cage 剪贴板。");
     }, 1600);
   };
   const copy = (key = "c") => {
     if (disposed || !isActive()) return;
     flushText();
-    copyRequested = true;
+    // RFB clipboard events carry no request ID. They cannot be matched to
+    // a dedicated selection request, even while that request is pending.
+    const isolated = isolatedWindow();
+    copySource = isolated && copyText ? "adapter" : "keyboard";
     say("正在复制所选文本…");
     clearTimeout(copyTimer);
-    if (sharedClipboard()) { chord(key); copyRequested = false; return; }
-    prepareCopy();
+    if (sharedClipboard()) { chord(key); copySource = ""; return; }
+    prepareCopy(true);
     if (copyText) {
       const context = copyContext, id = getTargetId();
       const valid = () => !disposed && isActive() && context === copyContext && id === getTargetId() &&
@@ -554,11 +624,20 @@ export function installRemoteInput(
           for (const value of shortcutKeys(key)) await sendKey(...value);
         };
         const content = await copyText(sendCopy, valid, { id, context, key });
-        if (content === undefined) { await sendCopy(); waitForCopy(); return; }
+        if (content === undefined) {
+          if (isolated && valid()) copySource = "keyboard";
+          await sendCopy();
+          waitForCopy();
+          return;
+        }
         const after = await caretRect?.();
         if (before?.available && (!after?.available || before.context !== after.context)) throw new Error("复制位置已变化，请重新选择文本。");
-        if (valid()) await receiveCopy({ ...content, id, context });
-      }).catch(error => { if (valid()) say(error.message || "未收到新的选中文本，请重新选择后复制。"); });
+        if (valid()) await receiveCopy({ ...content, id, context }, "adapter");
+      }).catch(error => {
+        if (!valid()) return;
+        if (isolated) { cancelCopy(); say(copyFailed); return; }
+        say(error.message || "未收到新的选中文本，请重新选择后复制。");
+      });
     }
     chord(key);
     waitForCopy();
@@ -626,13 +705,17 @@ export function installRemoteInput(
     return receive(readClipboardContent(), preparation);
   };
   on(transport.events, "clipboard", async (event) => {
+    if (isolatedWindow()) {
+      if (copySource === "keyboard") await receiveCopy({ ...event.detail, id: copyTarget, context: copyContext });
+      return;
+    }
     lastText = event.detail.text;
     if (sharedClipboard()) {
-      copyRequested = false;
+      copySource = "";
       clearTimeout(copyTimer);
       return;
     }
-    if (copyRequested) await receiveCopy({ id: getTargetId(), text: lastText, context: copyContext });
+    if (copySource) await receiveCopy({ id: getTargetId(), text: lastText, context: copyContext });
   });
   // Electron opens its menu bar after a lone Alt press and release. Alt+Tab
   // would produce exactly that once blur releases held keys, so outside Mac
@@ -705,6 +788,7 @@ export function installRemoteInput(
   on(window, "blur", () => {
     // Moving between the native editor and WebView2 also raises DOM blur.
     if (!window.chrome?.webview) focusHandoff = null;
+    if (pendingPinyin) { loseWindow(); return; }
     release();
   });
   on(
@@ -712,6 +796,13 @@ export function installRemoteInput(
     "keydown",
     (event) => {
       focusHandoff = null;
+      if (focused() && (hostInactive() || (!event.cageNativeInput && !document.hasFocus()))) {
+        // Returning alone still lets noVNC's textarea listener send the key.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      flushPinyin();
       if (pendingText && (composing || event.isComposing || event.metaKey || event.ctrlKey ||
           [...(event.key || "")].length !== 1 || event.key.codePointAt(0) <= 127)) flushText();
       if (hostInactive() || !focused()) return;
@@ -979,6 +1070,7 @@ export function installRemoteInput(
       flushText();
       if (composing && compositionSession)
         queueComposition({ mode: "cancel", text: "", selectionStart: 0, selectionEnd: 0 });
+      if (pendingPinyin) resetComposition();
       disposed = true;
       deactivateNative();
       clearTimeout(copyTimer);

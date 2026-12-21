@@ -22,12 +22,24 @@ const (
 
 	// Match quoted paths before treating a space after a filename extension
 	// as the beginning of explanatory text. Keep the enclosing quotes.
-	pathRoot   = `(?:file://|[a-z]:[\\/]|\\\\|\\Users\\|/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|Applications|usr|etc|run)/|~/)`
-	quotedPath = `(?i)(["'“‘「『＂＇])` + pathRoot + `[^"'\r\n”’」』＂＇]+`
-	pathChar   = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]`
+	pathRoot = `(?:file://|[a-z]:[\\/]|\\\\|\\Users\\|/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|Applications|usr|etc|run)/|~/)`
+	// An apostrophe inside a double-quoted path belongs to the filename.
+	quotedPath       = `(?i)(["“「『＂])` + pathRoot + `[^"\r\n”」』＂]+`
+	singleQuotedPath = `(?i)(['‘＇])` + pathRoot + `[^'\r\n’＇]+`
+	pathChar         = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]`
 	// Allow spaces in a bare filename up to the extension or message delimiter.
 	pathStem       = `[^.\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]+`
 	pathSpacedStem = `(?:` + pathStem + ` +)+` + pathStem
+	// In these complete messages the verb and status delimit unquoted
+	// home paths. Do not cross field separators or consume other lines.
+	homeRoot = `(?:[A-Za-z]:[\\/]+(?i:Users)[\\/]+|/(?:Users|home)/)`
+	homeWord = `[^.\s"'<>:;=,，。；！？、（）【】《》“”‘’「」『』＂＇\\/]+`
+	homeOpen = `(?m)^open ` + homeRoot + `(?:` + homeWord + `(?: +` + homeWord + `)*[\\/]+)+` +
+		homeWord + `(?: +` + homeWord + `)+( failed\r?)$`
+	// Prefer a known status before matching an optional second name.
+	// A longer unstructured description is left to the normal path rules.
+	homeProfile = `(?m)^profile dir ` + homeRoot + homeWord + `(?: +` + homeWord + `)??` +
+		`((?: (?:failed|permission denied|access denied|not found|失败|权限不足|拒绝访问|未找到))?\r?)$`
 	// For extensionless names, only continue past a space with a definite
 	// delimiter. Preserve unbounded status text such as "workspace failed".
 	pathDelimited    = `(?i)` + pathRoot + `(?:` + pathDirWord + `(?: +` + pathDirWord + `)*[\\/]+)+` + pathSpacedStem + `([，。；！？、])`
@@ -47,6 +59,9 @@ var patterns = []struct {
 	{regexp.MustCompile(`(?i)(\b(?:cookie|set-cookie|authorization|proxy-authorization)["']?[ \t]*[:=][ \t]*).*`), "${1}[redacted]"},
 	{regexp.MustCompile(`(?is)-----BEGIN [^-]*(?:PRIVATE KEY|CERTIFICATE)-----.*?(?:-----END [^-]+-----|$)`), "[redacted key]"},
 	{regexp.MustCompile(quotedPath), "${1}[home path]"},
+	{regexp.MustCompile(singleQuotedPath), "${1}[home path]"},
+	{regexp.MustCompile(homeOpen), "open [home path]${1}"},
+	{regexp.MustCompile(homeProfile), "profile dir [home path]${1}"},
 	{regexp.MustCompile(pathDelimited), "[home path]${1}"},
 	// The generic URL pattern would stop partway through a spaced file URI.
 	{regexp.MustCompile(`(?i)file://+(?:[a-z]:/)?` + unixPathBody), "[url]"},
@@ -64,8 +79,8 @@ var patterns = []struct {
 	// Lima formats socket paths with Go's %#q, usually as backtick strings.
 	{regexp.MustCompile("(?i)`(?:[a-z]:[\\\\/]|/|\\\\\\\\)[^`\\r\\n]+`"), "`[home path]`"},
 	{regexp.MustCompile(`(?i)(?:\\\\\?\\)?[a-z]:[\\/]+` + winPathBody), "[home path]"},
-	{regexp.MustCompile(`(?i)\\\\\?\\UNC\\[a-z0-9._-]+\\` + winPathBody), "[home path]"},
-	{regexp.MustCompile(`(?i)\\\\[a-z0-9._-]+\\` + winPathBody), "[home path]"},
+	// UNC prefixes and separators may be doubled in JSON diagnostics.
+	{regexp.MustCompile(`(?i)\\{2,4}(?:\?\\{1,2}UNC\\{1,2})?[a-z0-9._-]+\\{1,2}` + winPathBody), "[home path]"},
 	{regexp.MustCompile(`(?i)(^|[\s"'(=：，。（【《“‘])~/` + unixPathBody), "${1}[home path]"},
 	{regexp.MustCompile(`(?i)(^|[\s"'(=：，。（【《“‘])\\Users\\` + winPathBody), "${1}[home path]"},
 	{regexp.MustCompile(`(?i)/(?:Users|home|Volumes|mnt|media|private|tmp|var|opt|Applications|usr|etc|run)/` + unixPathBody), "[home path]"},

@@ -70,6 +70,7 @@ test("sensitive copies never retry via the browser after native refusal or failu
   }
   bridge.postMessage = async request => { throw new Error(request.text); };
   await assert.rejects(writeSensitiveClipboard("fixture"), { message: "无法写入本机剪贴板" });
+  await assert.rejects(native("clipboardCopySelection", { text: "private selection" }), { message: "无法写入本机剪贴板" });
   delete window.webkit;
   await assert.rejects(writeSensitiveClipboard("fixture", { requireNative: true }), /无法写入本机剪贴板/);
   await assert.rejects(writeSensitiveClipboard("browser only"), /无法写入本机剪贴板/);

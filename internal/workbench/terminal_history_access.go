@@ -113,9 +113,24 @@ func (s *Server) checkTerminalHistory(b terminalHistoryBinding) error {
 func (s *Server) checkTerminalReplay(terminal *terminalSession) error {
 	terminal.mu.Lock()
 	id, connection := terminal.sharedID, terminal.connectionID
+	kind := terminal.kind
+	owner := claudeSelection{ID: terminal.claudeAccountID, GuestID: terminal.physicalProfile, Subject: terminal.launchSubject}
 	terminal.mu.Unlock()
 	if !mobileID(id) {
-		// Ordinary shells and login terminals have no shared CLI record.
+		// Custom commands need the same registry check as shared CLI records.
+		// A login can still be establishing its identity. For everything
+		// else, a saved account binding takes precedence over the kind.
+		if kind == "claude-login" || owner == (claudeSelection{}) {
+			return nil
+		}
+		if err := s.checkTerminalHistory(terminalHistoryBinding{owner: owner}); err != nil {
+			return err
+		}
+		terminal.mu.Lock()
+		defer terminal.mu.Unlock()
+		if terminal.sharedID != id || terminal.connectionID != connection || terminal.claudeAccountID != owner.ID || terminal.physicalProfile != owner.GuestID {
+			return errEnvironmentIdentity
+		}
 		return nil
 	}
 	m := &s.mobileCLI

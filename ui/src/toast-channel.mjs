@@ -33,9 +33,8 @@ export function createToastChannel(duration = 4500, timers = {}) {
     emit();
   };
 
-  const publish = (nextText, nextTone) => {
+  const publish = (nextText, resolvedTone = "") => {
     const resolvedText = nextText ?? "";
-    const resolvedTone = nextTone !== undefined ? nextTone : tone;
     clearTimer();
     if (!resolvedText) {
       seq += 1;

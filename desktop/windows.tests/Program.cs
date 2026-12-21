@@ -40,6 +40,7 @@ if (args is ["prepare-update", "--json", "--stop"])
 ClipboardPrivacyTests.Run();
 if (args is ["--clipboard-privacy"]) return;
 AccountEnvironmentTests.Run();
+await AccountEnvironmentTests.CheckWindowExit();
 AccountQueueTests.Run();
 AccountProjectPlanTests.Run();
 if (args is ["--account-environments"]) return;

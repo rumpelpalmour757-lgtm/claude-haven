@@ -105,6 +105,9 @@ func (m *terminalManager) startReplacing(input terminalRequest, cmd *exec.Cmd, w
 		session.id = previous.id
 	}
 	session.kind, session.claudeAccountID, session.physicalProfile = kind, selection.ID, selection.GuestID
+	if kind == "claude" {
+		session.launchSubject = selection.Subject
+	}
 	if kind == "claude-login" {
 		session.loginGuestID = selection.GuestID
 	}

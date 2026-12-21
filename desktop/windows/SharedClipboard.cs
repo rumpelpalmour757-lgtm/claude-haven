@@ -31,6 +31,12 @@ internal static class SharedClipboard
         catch (ExternalException) { /* Retry while the clipboard is busy. */ }
     }
 
+    // Reading the revision alone must not start file collection in a private window.
+    public static uint PrivateRevision => native.Revision;
+
+    public static bool CopySelection(JsonElement request, nint window) =>
+        WithRetry(() => privacy.CopySelection(request, window));
+
     public static void CopyText(JsonElement request, nint window, bool isolated)
     {
         var text = request.Text("text");
