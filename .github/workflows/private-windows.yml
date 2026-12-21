@@ -138,6 +138,11 @@ jobs:
     permissions:
       contents: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: VERSION
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
           name: Haven-Windows-x64-windows-2025
@@ -150,7 +155,9 @@ jobs:
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') {
             throw 'Requires a clean GitHub-hosted Windows ARM64 runner'
           }
-          $file = 'NativeCage-0.2.7-parallel.7-windows-amd64-setup-unsigned.exe'
+          $version = (Get-Content -LiteralPath VERSION -Raw).Trim()
+          if ($version -cnotmatch '^\d+\.\d+\.\d+-parallel\.\d+$') { throw 'Unexpected parallel version' }
+          $file = "NativeCage-$version-windows-amd64-setup-unsigned.exe"
           $matchesFound = @(Get-ChildItem -LiteralPath candidate -Recurse -File -Filter $file)
           if ($matchesFound.Count -ne 1) { throw "Expected exactly one $file" }
           $exe = $matchesFound[0]

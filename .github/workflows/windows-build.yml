@@ -14,6 +14,10 @@ on:
         description: Release artifact name, or development artifact prefix
         required: true
         type: string
+      retain_development_package:
+        description: Keep the unsigned test installer after the disposable job completes
+        type: boolean
+        default: true
       all_windows_versions:
         description: Also test the development package on Windows Server 2022
         type: boolean
@@ -97,6 +101,7 @@ jobs:
           retention-days: 7
           overwrite: true
       - uses: actions/upload-artifact@v4
+        if: inputs.retain_development_package
         with:
           name: ${{ inputs.artifact_name }}-${{ matrix.os }}
           path: |

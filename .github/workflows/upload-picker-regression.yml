@@ -1,7 +1,7 @@
-name: File picker regression tests
+name: Windows candidate and file picker tests
 on:
   push:
-    branches: [codex/windows-upload-regression, codex/windows-multi-desktop]
+    branches: [codex/haven-windows-parallel-8, codex/windows-upload-regression, codex/windows-multi-desktop]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +25,45 @@ jobs:
         run: |
           npm --prefix ui ci --no-audit --no-fund
           npm --prefix ui run build
+      - name: Verify candidate versions, input, switching and recovery
+        run: |
+          node scripts/check-version.mjs
+          node --test scripts/windows-unsupported-installer.test.mjs scripts/windows-native-bridge.test.mjs
+          npm --prefix ui run lint
+          npm --prefix ui test
       - name: Check picker requests in Chrome with a simulated native bridge
         run: |
           export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
           test -x "$CAGE_TEST_BROWSER_PATH"
           node scripts/browser-picker-smoke.mjs
+  windows-candidate:
+    if: github.ref == 'refs/heads/codex/haven-windows-parallel-8'
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      ref: ${{ github.sha }}
+      release: false
+      retain_development_package: false
+      artifact_name: Haven-parallel-8-check
+  windows-recovery:
+    if: github.ref == 'refs/heads/codex/haven-windows-parallel-8'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test installation file ownership and replacement handling
+        shell: pwsh
+        run: |
+          ./scripts/test-windows-verified-file-deletion.ps1
+          ./scripts/test-windows-installation-files.ps1
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Test updates and rollback with isolated test certificates
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires a disposable hosted runner' }
+          ./scripts/install-nsis.ps1
+          ./scripts/install-webview2.ps1
+          ./scripts/test-windows-update-flow.ps1
