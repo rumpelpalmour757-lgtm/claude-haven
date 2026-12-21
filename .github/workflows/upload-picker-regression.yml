@@ -60,10 +60,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
-      - name: Test updates and rollback with isolated test certificates
+      - name: Prepare verified installer tools on a disposable runner
         shell: pwsh
         run: |
           if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Requires a disposable hosted runner' }
           ./scripts/install-nsis.ps1
           ./scripts/install-webview2.ps1
-          ./scripts/test-windows-update-flow.ps1
+      # The verified compiler is added to GITHUB_PATH for subsequent steps.
+      - name: Test updates and rollback with isolated test certificates
+        shell: pwsh
+        run: ./scripts/test-windows-update-flow.ps1
