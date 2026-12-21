@@ -53,6 +53,8 @@ export function installRemoteInput(
     pendingText = "",
     pendingTimer,
     clickedField = false,
+    suppressLateCommit = false,
+    refocusOnWindowFocus = false,
     disposed = false;
   const target = document.createElement("textarea");
   target.setAttribute("aria-label", translate(inputLabel));
@@ -337,6 +339,8 @@ export function installRemoteInput(
     target.value = "";
   };
   const startComposition = () => {
+    suppressLateCommit = false;
+    refocusOnWindowFocus = false;
     acted();
     flushText();
     // A click can move guest focus to a field whose input context replaces
@@ -377,8 +381,12 @@ export function installRemoteInput(
     void syncCaret();
   };
   on(target, "compositionend", (event) => endComposition(event.data || ""));
+  on(target, "focus", () => {
+    suppressLateCommit = false;
+    refocusOnWindowFocus = false;
+  });
   on(target, "input", (event) => {
-    if (document.activeElement !== target) {
+    if (document.activeElement !== target || suppressLateCommit) {
       cancelSymbols();
       if (!composing) target.value = "";
       return;
@@ -414,11 +422,12 @@ export function installRemoteInput(
     resetComposition();
   });
   on(document, "focusin", (event) => {
-    if (!container.contains(event.target)) { cancelCopy(); cancelSymbols(); }
+    if (!container.contains(event.target)) { refocusOnWindowFocus = false; cancelCopy(); cancelSymbols(); }
     if (nativeOwned && !container.contains(event.target)) deactivateNative();
   });
   on(document, "pointerdown", (event) => {
     focusHandoff = null;
+    refocusOnWindowFocus = false;
     if (!container.contains(event.target)) cancelCopy();
   }, true);
   on(window, "cage-native-input", (event) => {
@@ -641,17 +650,44 @@ export function installRemoteInput(
   };
   on(window, "cage-input-interrupted", () => { focusHandoff = null; });
   // A desktop switch can leave DOM focus on this textarea. Release held
-  // modifiers AND cancel any in-progress IME composition so returning keys are
-  // never swallowed by stale composing state.
+  // modifiers, cancel any in-progress OS/guest IME composition, blur the hidden
+  // textarea so Windows TSF closes its candidate session instead of emitting a
+  // delayed commit, and restore focus cleanly when the window regains focus.
   const loseWindow = () => {
     focusHandoff = null;
     if (composing) {
       if (compositionSession) queueComposition({ mode: "cancel", text: "", selectionStart: 0, selectionEnd: 0 });
       resetComposition();
+      suppressLateCommit = true;
+      const owner = nativeOwner;
+      if (owner) void native("remoteInput", { operation: "cancel", owner }).catch(() => {});
+      if (document.activeElement === target) {
+        refocusOnWindowFocus = true;
+        target.blur?.();
+      }
     }
     release();
   };
   on(window, "cage-window-deactivated", loseWindow);
+  const restoreFocus = () => {
+    if (window.cageWindowFocused === false) return;
+    suppressLateCommit = false;
+    if (
+      refocusOnWindowFocus &&
+      !disposed &&
+      isActive() &&
+      document.visibilityState !== "hidden" &&
+      target.isConnected &&
+      (!document.activeElement || document.activeElement === document.body)
+    ) {
+      refocusOnWindowFocus = false;
+      target.focus({ preventScroll: true });
+      return;
+    }
+    refocusOnWindowFocus = false;
+  };
+  on(window, "focus", restoreFocus);
+  on(window, "cage-window-focus", restoreFocus);
   on(document, "visibilitychange", () => {
     if (document.visibilityState === "hidden") loseWindow();
   });
@@ -668,6 +704,7 @@ export function installRemoteInput(
       if (pendingText && (composing || event.isComposing || event.metaKey || event.ctrlKey ||
           [...(event.key || "")].length !== 1 || event.key.codePointAt(0) <= 127)) flushText();
       if (!focused()) return;
+      suppressLateCommit = false;
       acted();
       if ((event.isTrusted || event.cageNativeInput) && (!copyContext || ["Enter", " ", "Tab"].includes(event.key) ||
           event.ctrlKey || event.metaKey || event.altKey)) prepareCopy();
@@ -901,10 +938,17 @@ export function installRemoteInput(
     text: () => lastText,
     deactivate() {
       focusHandoff = null;
-      if (composing && compositionSession) {
-        queueComposition({ mode: "cancel", text: "", selectionStart: 0, selectionEnd: 0 });
+      refocusOnWindowFocus = false;
+      if (composing) {
+        if (compositionSession) {
+          queueComposition({ mode: "cancel", text: "", selectionStart: 0, selectionEnd: 0 });
+        }
+        resetComposition();
+        suppressLateCommit = true;
+        if (document.activeElement === target) target.blur?.();
+      } else {
+        resetComposition();
       }
-      resetComposition();
       deactivateNative();
       release();
     },

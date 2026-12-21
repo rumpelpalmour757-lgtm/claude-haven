@@ -44,6 +44,74 @@ func TestDesktopFileOwnersFIFOEvictionPreservesActiveInFlightRequests(t *testing
 	}
 }
 
+func TestDesktopFileOwnersProtectLivePolledInFlightAndEvictEndedFirst(t *testing.T) {
+	s := standardFileServer(t)
+	entries := []desktopEntry{{ID: fileDesktopA}, {ID: fileDesktopB}}
+	counter := 0
+	poll := func(count int) bool {
+		t.Helper()
+		r, err := s.pollFileDesktops(entries, func(id string) (map[string]any, error) {
+			if id == fileDesktopA {
+				return map[string]any{"uploads": []any{map[string]any{"id": fileRequestA}}}, nil
+			}
+			downloads := make([]any, 0, count)
+			for i := 0; i < count; i++ {
+				counter++
+				downloads = append(downloads, map[string]any{"id": fmt.Sprintf("22222222-2222-4222-8222-%012x", counter)})
+			}
+			return map[string]any{"downloads": downloads}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(r["uploads"].([]any)) == 1
+	}
+	if !poll(0) {
+		t.Fatal("missing initial upload")
+	}
+	// Mark a newer historical request as ended so it must be evicted before unended entries.
+	endedID := "55555555-5555-4555-8555-000000000001"
+	if !s.rememberDesktopFileOwner(endedID, fileDesktopB) {
+		t.Fatal("failed to register ended entry")
+	}
+	s.markDesktopFileEnded(endedID)
+	// Pin an older in-flight request that is not re-advertised during the flood.
+	pinnedID := "66666666-6666-4666-8666-000000000001"
+	if !s.rememberDesktopFileOwner(pinnedID, fileDesktopA) {
+		t.Fatal("failed to register pinned entry")
+	}
+	unpin := s.pinDesktopFile(pinnedID)
+	defer unpin()
+
+	for i := 0; i < 255; i++ {
+		if !poll(32) {
+			t.Fatalf("live upload dropped early at counter=%d", counter)
+		}
+	}
+	if !poll(32) {
+		t.Fatal("live upload dropped across 8192 boundary despite being advertised in same poll")
+	}
+	if len(s.desktopFileOwners) > desktopFileOwnerLimit {
+		t.Fatalf("owner map exceeded limit: %d", len(s.desktopFileOwners))
+	}
+	if owner, err := s.desktopFileOwner(fileRequestA, fileDesktopA); err != nil || owner != fileDesktopA {
+		t.Fatalf("live upload owner lost: owner=%q err=%v", owner, err)
+	}
+	if owner, err := s.desktopFileOwner(pinnedID, fileDesktopA); err != nil || owner != fileDesktopA {
+		t.Fatalf("in-flight pinned request evicted: owner=%q err=%v", owner, err)
+	}
+	if _, err := s.desktopFileOwner(endedID, fileDesktopB); err == nil {
+		t.Fatal("expected ended record to be evicted first")
+	}
+	// Conflict invalidation across brokers must remain intact.
+	if s.rememberDesktopFileOwner(fileRequestA, fileDesktopB) {
+		t.Fatal("accepted conflicting desktop owner")
+	}
+	if _, err := s.desktopFileOwner(fileRequestA, fileDesktopA); err == nil {
+		t.Fatal("conflicting request remained valid")
+	}
+}
+
 func TestCorruptedDownloadRecordRecovery(t *testing.T) {
 	s := testServer(t)
 	s.ready = true

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -72,10 +73,23 @@ func desktopFileSocket(desktopID string) (string, error) {
 	}
 }
 
+const desktopFileOwnerLimit = 8192
+
+type desktopFileMeta struct {
+	seq      uint64
+	pollGen  uint64
+	inFlight int
+	ended    bool
+}
+
 // A request ID is valid only in the controller that received it from the
 // selected broker. Keep "default" explicit so a cache miss can never route
 // a transfer to the default Desktop.
 func (s *Server) rememberDesktopFileOwner(id, desktopID string) bool {
+	return s.rememberDesktopFileOwnerInPoll(id, desktopID, 0)
+}
+
+func (s *Server) rememberDesktopFileOwnerInPoll(id, desktopID string, pollGen uint64) bool {
 	if !browserFileID.MatchString(id) || !validDesktopInstance(desktopID) {
 		return false
 	}
@@ -86,25 +100,157 @@ func (s *Server) rememberDesktopFileOwner(id, desktopID string) bool {
 			// Follow-up native actions carry only the request ID. Two brokers
 			// claiming it must invalidate both, whichever was polled first.
 			s.desktopFileOwners[id] = ""
+			meta := s.desktopFileMeta[id]
+			if pollGen != 0 {
+				meta.pollGen = pollGen
+			}
+			s.desktopFileSeq++
+			meta.seq = s.desktopFileSeq
+			if s.desktopFileMeta == nil {
+				s.desktopFileMeta = map[string]desktopFileMeta{}
+			}
+			s.desktopFileMeta[id] = meta
 			return false
 		}
+		if s.desktopFileMeta == nil {
+			s.desktopFileMeta = map[string]desktopFileMeta{}
+		}
+		meta := s.desktopFileMeta[id]
+		s.desktopFileSeq++
+		meta.seq = s.desktopFileSeq
+		if pollGen != 0 {
+			meta.pollGen = pollGen
+		}
+		meta.ended = false
+		s.desktopFileMeta[id] = meta
 		return true
 	}
 	if s.desktopFileOwners == nil {
 		s.desktopFileOwners = map[string]string{}
 	}
-	if len(s.desktopFileOwners) >= 8192 {
-		// Evict only the oldest 1024 entries FIFO so active in-flight uploads
-		// or downloads near the cap are never invalidated mid-transfer.
-		evict := min(1024, len(s.desktopFileOrder))
-		for _, oldID := range s.desktopFileOrder[:evict] {
-			delete(s.desktopFileOwners, oldID)
-		}
-		s.desktopFileOrder = append([]string(nil), s.desktopFileOrder[evict:]...)
+	if s.desktopFileMeta == nil {
+		s.desktopFileMeta = map[string]desktopFileMeta{}
 	}
+	if len(s.desktopFileOwners) >= desktopFileOwnerLimit {
+		if !s.evictDesktopFileOwnersLocked(time.Now()) {
+			return false
+		}
+	}
+	s.desktopFileSeq++
 	s.desktopFileOwners[id] = desktopID
-	s.desktopFileOrder = append(s.desktopFileOrder, id)
+	s.desktopFileMeta[id] = desktopFileMeta{seq: s.desktopFileSeq, pollGen: pollGen}
 	return true
+}
+
+// evictDesktopFileOwnersLocked reclaims bounded capacity while never dropping
+// requests advertised in an active poll, actively executing on the host, or
+// backed by an unexpired upload receipt. Completed requests are evicted first,
+// followed by the least-recently-seen historical entries.
+func (s *Server) evictDesktopFileOwnersLocked(now time.Time) bool {
+	protectedReceipts := map[string]bool{}
+	for _, receipt := range s.uploadReceipts {
+		if receipt != nil && receipt.Target == "desktop" && now.Before(receipt.expires) {
+			protectedReceipts[receipt.ID] = true
+		}
+	}
+	type candidate struct {
+		id    string
+		ended bool
+		seq   uint64
+	}
+	candidates := make([]candidate, 0, len(s.desktopFileOwners))
+	for id := range s.desktopFileOwners {
+		meta := s.desktopFileMeta[id]
+		if meta.inFlight > 0 || protectedReceipts[id] {
+			continue
+		}
+		if meta.pollGen != 0 && s.desktopFileActivePolls[meta.pollGen] > 0 {
+			continue
+		}
+		candidates = append(candidates, candidate{id: id, ended: meta.ended, seq: meta.seq})
+	}
+	if len(candidates) == 0 {
+		return false
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].ended != candidates[j].ended {
+			return candidates[i].ended
+		}
+		if candidates[i].seq != candidates[j].seq {
+			return candidates[i].seq < candidates[j].seq
+		}
+		return candidates[i].id < candidates[j].id
+	})
+	evict := min(1024, len(candidates))
+	for _, c := range candidates[:evict] {
+		delete(s.desktopFileOwners, c.id)
+		delete(s.desktopFileMeta, c.id)
+	}
+	return len(s.desktopFileOwners) < desktopFileOwnerLimit
+}
+
+func (s *Server) beginDesktopFilePoll() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.desktopFilePollGen++
+	gen := s.desktopFilePollGen
+	if s.desktopFileActivePolls == nil {
+		s.desktopFileActivePolls = map[uint64]int{}
+	}
+	s.desktopFileActivePolls[gen]++
+	return gen
+}
+
+func (s *Server) endDesktopFilePoll(gen uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.desktopFileActivePolls[gen] <= 1 {
+		delete(s.desktopFileActivePolls, gen)
+	} else {
+		s.desktopFileActivePolls[gen]--
+	}
+}
+
+func (s *Server) pinDesktopFile(id string) func() {
+	if !browserFileID.MatchString(id) {
+		return func() {}
+	}
+	s.mu.Lock()
+	if s.desktopFileMeta == nil {
+		s.desktopFileMeta = map[string]desktopFileMeta{}
+	}
+	meta := s.desktopFileMeta[id]
+	meta.inFlight++
+	s.desktopFileSeq++
+	meta.seq = s.desktopFileSeq
+	s.desktopFileMeta[id] = meta
+	s.mu.Unlock()
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		meta, ok := s.desktopFileMeta[id]
+		if !ok {
+			return
+		}
+		if meta.inFlight > 0 {
+			meta.inFlight--
+		}
+		s.desktopFileMeta[id] = meta
+	}
+}
+
+func (s *Server) markDesktopFileEnded(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.desktopFileOwners[id]; !ok {
+		return
+	}
+	if s.desktopFileMeta == nil {
+		s.desktopFileMeta = map[string]desktopFileMeta{}
+	}
+	meta := s.desktopFileMeta[id]
+	meta.ended = true
+	s.desktopFileMeta[id] = meta
 }
 
 var errDesktopFileExpired = errors.New("此文件请求已失效，请在当前桌面重新选择文件")
@@ -112,6 +258,15 @@ var errDesktopFileExpired = errors.New("此文件请求已失效，请在当前�
 func (s *Server) desktopFileOwner(id, requested string) (string, error) {
 	s.mu.Lock()
 	owner, known := s.desktopFileOwners[id]
+	if known && validDesktopInstance(owner) && (requested == "" || requested == owner) {
+		if s.desktopFileMeta == nil {
+			s.desktopFileMeta = map[string]desktopFileMeta{}
+		}
+		meta := s.desktopFileMeta[id]
+		s.desktopFileSeq++
+		meta.seq = s.desktopFileSeq
+		s.desktopFileMeta[id] = meta
+	}
 	s.mu.Unlock()
 	if !known || !validDesktopInstance(owner) || (requested != "" && requested != owner) {
 		return "", errDesktopFileExpired
@@ -142,6 +297,10 @@ func desktopFilePollScript(asWorkUser, desktopID string) (string, error) {
 // Project only the selected broker's request arrays. No guest-provided
 // desktop tag or nested source can redirect the follow-up to another socket.
 func (s *Server) desktopFilePollResult(desktopID string, raw map[string]any) (map[string]any, error) {
+	return s.desktopFilePollResultInPoll(desktopID, raw, 0)
+}
+
+func (s *Server) desktopFilePollResultInPoll(desktopID string, raw map[string]any, pollGen uint64) (map[string]any, error) {
 	if err := s.allowEnvironmentDesktop(desktopID); err != nil {
 		return nil, err
 	}
@@ -158,7 +317,7 @@ func (s *Server) desktopFilePollResult(desktopID string, raw map[string]any) (ma
 			item, _ := value.(map[string]any)
 			id, _ := item["id"].(string)
 			owner, tagged := item["desktop"]
-			if (present && !available) || (tagged && owner != desktopID) || seen[id] || !s.rememberDesktopFileOwner(id, desktopID) {
+			if (present && !available) || (tagged && owner != desktopID) || seen[id] || !s.rememberDesktopFileOwnerInPoll(id, desktopID, pollGen) {
 				continue
 			}
 			seen[id] = true
@@ -330,6 +489,8 @@ func (s *Server) pollRegisteredDesktopFiles(poll func(string) (map[string]any, e
 }
 
 func (s *Server) pollFileDesktops(entries []desktopEntry, poll func(string) (map[string]any, error)) (map[string]any, error) {
+	pollGen := s.beginDesktopFilePoll()
+	defer s.endDesktopFilePoll(pollGen)
 	var results []map[string]any
 	available := false
 	for _, entry := range entries {
@@ -337,7 +498,7 @@ func (s *Server) pollFileDesktops(entries []desktopEntry, poll func(string) (map
 		if err != nil {
 			return nil, err
 		}
-		result, err := s.desktopFilePollResult(entry.ID, raw)
+		result, err := s.desktopFilePollResultInPoll(entry.ID, raw, pollGen)
 		if err != nil {
 			return nil, err
 		}
@@ -579,6 +740,7 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
+			defer s.pinDesktopFile(input.ID)()
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -635,6 +797,8 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, errDesktopFileExpired.Error(), http.StatusConflict)
 			return
 		}
+	} else if action == "finish" || action == "cancel" {
+		s.markDesktopFileEnded(input.ID)
 	}
 	jsonReply(w, result)
 }
@@ -753,6 +917,7 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
+		defer s.pinDesktopFile(id)()
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()

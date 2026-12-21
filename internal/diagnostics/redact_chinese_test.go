@@ -54,6 +54,42 @@ func TestChineseErrorRedactionPathsAndFakeTokens(t *testing.T) {
 			forbidden: []string{"FakeWireGuardPSK99887766"},
 			required:  []string{"[redacted]", "，请检查配置"},
 		},
+		{
+			name:      "unc_share_with_spaced_user_name",
+			input:     `读取失败：\\host\Users\DemoAccount Family\样例草稿簿，操作取消`,
+			forbidden: []string{"host", "DemoAccount", "Family", "样例草稿簿"},
+			required:  []string{"读取失败：", "[home path]", "，操作取消"},
+		},
+		{
+			name:      "extended_unc_share_with_spaced_user_name",
+			input:     `读取失败：\\?\UNC\host\Users\DemoAccount Family\样例草稿簿，操作取消`,
+			forbidden: []string{"host", "DemoAccount", "Family", "样例草稿簿"},
+			required:  []string{"读取失败：", "[home path]", "，操作取消"},
+		},
+		{
+			name:      "chinese_quoted_token_after_fullwidth_colon",
+			input:     "错误：token：“demo_value_for_test”，操作取消",
+			forbidden: []string{"demo_value_for_test"},
+			required:  []string{"错误：", "[redacted]", "，操作取消"},
+		},
+		{
+			name:      "chinese_quoted_password_after_equals",
+			input:     "错误：password=“demo_value_for_test”，操作取消",
+			forbidden: []string{"demo_value_for_test"},
+			required:  []string{"错误：", "[redacted]", "，操作取消"},
+		},
+		{
+			name:      "windows_path_with_chinese_parentheses_folder",
+			input:     `无法打开 C:\Users\DemoAccount\项目（初稿）\样例草稿簿，操作取消`,
+			forbidden: []string{"DemoAccount", "初稿", "样例草稿簿"},
+			required:  []string{"无法打开 ", "[home path]", "，操作取消"},
+		},
+		{
+			name:      "windows_path_followed_by_diagnostic_code_preserves_code",
+			input:     `无法打开 C:\Users\DemoAccount\报告（最终版）.docx（代码 node.connect.timeout）`,
+			forbidden: []string{"DemoAccount", "最终版"},
+			required:  []string{"无法打开 ", "[home path]", "（代码 node.connect.timeout）"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -68,6 +104,9 @@ func TestChineseErrorRedactionPathsAndFakeTokens(t *testing.T) {
 				if !strings.Contains(got, req) {
 					t.Errorf("MISSING %q in redacted output: %q", req, got)
 				}
+			}
+			if Redact(got) != got {
+				t.Errorf("redaction not idempotent: %q -> %q", got, Redact(got))
 			}
 		})
 	}

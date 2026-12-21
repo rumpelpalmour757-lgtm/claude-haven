@@ -1575,6 +1575,14 @@ test('remote hover shape updates even without an editable focus and rejects arbi
       await clock.advance(0);
       assert.ok(f.compositions.some(e => e.mode === "cancel"), "expected composition cancel on window deactivation");
 
+      // Late compositionend or insertText input after deactivation must NOT send stale text.
+      inputEvent(f, "compositionend", { data: "中文" });
+      f.target.value = "中文";
+      inputEvent(f, "input", { inputType: "insertText", data: "中文", isComposing: false });
+      await clock.advance(20);
+      assert.deepEqual(f.texts, [], "late Chinese commit after deactivation must be suppressed");
+      assert.ok(!f.compositions.some(e => e.mode === "commit"), "late compositionend must not commit");
+
       // Subsequent normal keystrokes must NOT be swallowed by stale composing state.
       const shiftDown = f.key("keydown", "Shift", "ShiftLeft");
       assert.equal(shiftDown.defaultPrevented, true, "Shift keydown must be handled after deactivation, not swallowed by stale composition");

@@ -115,6 +115,7 @@ import "./appearance.css";
 import { stopAndExit } from "./quit";
 import { useTranslation } from "./interface-language.mjs";
 import { localizeBackendMessage } from "./backend-message.mjs";
+import { createToastChannel } from "./toast-channel.mjs";
 
 function readStoredProjectAppearances(key) {
   try { return readProjectAppearances(key); }
@@ -129,18 +130,12 @@ function StatusFeedback({ bus, fallback, profiles, desktops }) {
   const [state, setState] = useState(() => ({ text: bus.current.text, tone: bus.current.tone }));
   useEffect(() => {
     const channel = bus.current;
-    const listener = (next) => setState(next);
-    channel.listeners.add(listener);
+    const unsubscribe = channel.subscribe((next) => setState(next));
     setState((prev) => (prev.text === channel.text && prev.tone === channel.tone
       ? prev
       : { text: channel.text, tone: channel.tone }));
-    return () => { channel.listeners.delete(listener); };
+    return unsubscribe;
   }, [bus]);
-  useEffect(() => {
-    if (!state.text) return;
-    const timer = setTimeout(() => bus.current.publish("", ""), 4500);
-    return () => clearTimeout(timer);
-  }, [state.text, bus]);
   const text = state.text;
   const message = (profiles.hideNames && text
     ? accountRedactor({ accounts: profiles.accounts, detected: profiles.detected, desktops }, tr)(text)
@@ -501,21 +496,9 @@ function App({ queue }) {
   }, [tabs, claudeProfiles.load]);
   const toastBus = useRef(null);
   if (!toastBus.current) {
-    const channel = {
-      text: "",
-      tone: "",
-      listeners: new Set(),
-      publish(text, tone) {
-        const nextTone = tone !== undefined ? tone : channel.tone;
-        if (text === channel.text && nextTone === channel.tone) return;
-        channel.text = text;
-        channel.tone = nextTone;
-        const snapshot = { text, tone: nextTone };
-        for (const fn of channel.listeners) fn(snapshot);
-      },
-    };
-    toastBus.current = channel;
+    toastBus.current = createToastChannel(4500);
   }
+  useEffect(() => () => { toastBus.current?.dispose(); }, []);
   const setToast = useCallback((text) => toastBus.current.publish(text), []);
   const setToastTone = useCallback((tone) => toastBus.current.publish(toastBus.current.text, tone), []);
   // A plugin page may mark its notice as an error, shown in the error color.

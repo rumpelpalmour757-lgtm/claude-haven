@@ -118,7 +118,10 @@ type Server struct {
 	networkIntentError                               string
 	credentials                                      guestCredentials
 	desktopFileOwners                                map[string]string
-	desktopFileOrder                                 []string
+	desktopFileMeta                                  map[string]desktopFileMeta
+	desktopFileSeq                                   uint64
+	desktopFilePollGen                               uint64
+	desktopFileActivePolls                           map[uint64]int
 	uploadReceipts                                   map[string]*uploadReceipt
 	terminals                                        terminalManager
 	notifications                                    notificationHub
