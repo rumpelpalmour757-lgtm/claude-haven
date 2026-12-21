@@ -135,45 +135,56 @@ const (
 	labReply
 )
 
-func labExchange(c net.Conn, key []byte, stage byte) bool {
+func labPermissionDenied(err error) bool {
+	return errors.Is(err, os.ErrPermission) || networkPermission(err)
+}
+
+func labExchange(c net.Conn, key []byte, stage byte) labResult {
 	if c.SetDeadline(time.Now().Add(labTimeout)) != nil {
-		return false
+		return labUnknown
 	}
 	frame := make([]byte, 17, 49)
 	frame[0] = stage
 	rand.Read(frame[1:])
 	frame = append(frame, labTag(key, 'Q', frame)...)
+	datagram := stage == 'D' || stage == 'U'
 	if n, e := c.Write(frame); n != len(frame) || e != nil {
-		return false
+		// UDP dial can succeed before the OS decides whether to send.
+		// A partial write is inconclusive, even with a permission error.
+		if datagram && n == 0 && labPermissionDenied(e) {
+			return labDenied
+		}
+		return labUnknown
 	}
 	var reply [33]byte
-	if stage == 'D' || stage == 'U' {
+	if datagram {
 		// Datagram boundaries matter. Never concatenate truncated datagrams.
 		if n, e := c.Read(reply[:]); n != 32 || e != nil {
-			return false
+			return labUnknown
 		}
 	} else if _, e := io.ReadFull(c, reply[:32]); e != nil {
-		return false
+		return labUnknown
 	}
-	return hmac.Equal(reply[:32], labTag(key, 'A', frame))
+	if !hmac.Equal(reply[:32], labTag(key, 'A', frame)) {
+		return labUnknown
+	}
+	return labReply
 }
 
 func labOnce(dial labDial, network string, key []byte, stage byte) labResult {
 	conn, err := dial(network)
 	if err != nil {
-		if errors.Is(err, os.ErrPermission) || networkPermission(err) {
+		if labPermissionDenied(err) {
 			return labDenied
 		}
 		return labUnknown
 	}
 	defer conn.Close()
-	if labExchange(conn, key, stage) {
-		return labReply
-	}
-	if network == "tcp" {
+	result := labExchange(conn, key, stage)
+	if network == "tcp" && result != labReply {
 		return labOpened
 	}
-	return labUnknown
+	return result
 }
 
 func labBaseline(dial labDial, key []byte) net.Conn {
@@ -181,7 +192,7 @@ func labBaseline(dial labDial, key []byte) net.Conn {
 	if err != nil {
 		return nil
 	}
-	if !labExchange(conn, key, 'B') || labOnce(dial, "udp", key, 'D') != labReply {
+	if labExchange(conn, key, 'B') != labReply || labOnce(dial, "udp", key, 'D') != labReply {
 		conn.Close()
 		return nil
 	}
@@ -190,9 +201,7 @@ func labBaseline(dial labDial, key []byte) net.Conn {
 
 func labRepeat(old net.Conn, dial labDial, key []byte) [3]labResult {
 	results := [3]labResult{}
-	if labExchange(old, key, 'R') {
-		results[0] = labReply
-	}
+	results[0] = labExchange(old, key, 'R')
 	results[1] = labOnce(dial, "tcp", key, 'N')
 	results[2] = labOnce(dial, "udp", key, 'U')
 	return results
@@ -201,7 +210,7 @@ func labRepeat(old net.Conn, dial labDial, key []byte) [3]labResult {
 func labText(v labResult) string {
 	switch v {
 	case labDenied:
-		return "操作系统明确拒绝本次新建连接。仅代表这次调用，拒绝原因待核实"
+		return "操作系统明确拒绝本次新建连接或发送数据报。仅代表这次调用，拒绝原因待核实"
 	case labReply:
 		return "收到配对测试机的有效应答，该项仍能通信"
 	case labOpened:

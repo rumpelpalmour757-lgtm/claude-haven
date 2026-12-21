@@ -31,7 +31,7 @@ var (
 	errCacheUnsafe   = errors.New("缓存目录或文件无法核实。请检查链接、硬链接、访问权限及单文件 16 MiB 限制。")
 	errCacheBusy     = errors.New("当前账户的 Claude 或 Node 可能仍在运行，或进程归属未能核实。请先退出本账户相关程序再重试。不会读取命令行或结束进程。")
 	errCacheLocked   = errors.New("另一个暂存或还原操作正在进行，请稍后重试。")
-	errCacheChanged  = errors.New("暂存批次内容已变化，已停止本次还原。请刷新后重新核对，原文件均未改动。")
+	errCacheChanged  = errors.New("缓存内容已变化，已停止本次操作。请刷新后重新核对，原文件均未改动。")
 	errCacheEmpty    = errors.New("未发现可处理的两种缓存文件。其他内容保持原样。")
 	errCacheNone     = errors.New("没有待还原的缓存批次。")
 	errCacheMultiple = errors.New("有多个缓存批次，时间戳不能证明先后。请在菜单 16 明确选择。")
@@ -235,18 +235,27 @@ func cacheChoose(home string, ask askUser) (string, error) {
 	return cacheChooseTo(home, ask, os.Stdout)
 }
 
-func cacheChooseTo(home string, ask askUser, out io.Writer) (string, error) {
+func cacheScanBatches(home string, interactive bool) ([]cacheBatch, error) {
 	if e := cacheCheckShelf(home); e != nil {
-		return "", e
+		return nil, e
+	}
+	// Never enumerate a batch while its permissions or contents are changing.
+	unlock, err := cacheLock(home)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if err := cacheCheckShelf(home); err != nil {
+		return nil, err
 	}
 	shelf := filepath.Join(home, cacheShelf)
 	entries, e := os.ReadDir(shelf)
 	if e != nil {
-		return "", errCacheUnsafe
+		return nil, errCacheUnsafe
 	}
 	checkDir, e := platformBatchDirChecker(len(entries))
 	if e != nil {
-		return "", errCacheUnsafe
+		return nil, errCacheUnsafe
 	}
 	batches := make([]cacheBatch, 0, min(len(entries), 64))
 	for _, entry := range entries {
@@ -256,17 +265,27 @@ func cacheChooseTo(home string, ask askUser, out io.Writer) (string, error) {
 		}
 		items, e := cacheBatchEntriesChecked(shelf, id, checkDir)
 		if e != nil {
-			return "", e
+			return nil, e
 		}
 		if len(items) == 0 {
 			continue
 		}
 		// No selection or restore can proceed once ambiguity is established.
 		// A caller that can choose still needs every validated batch in order.
-		if ask == nil && len(batches) != 0 {
-			return "", errCacheMultiple
+		if !interactive && len(batches) != 0 {
+			return nil, errCacheMultiple
 		}
 		batches = append(batches, cacheBatch{id, cacheSummary(items)})
+	}
+	return batches, nil
+}
+
+func cacheChooseTo(home string, ask askUser, out io.Writer) (string, error) {
+	// The prompt may remain open indefinitely. Selection and transfer both
+	// recheck the chosen batch, so the scan lock need not outlive the scan.
+	batches, err := cacheScanBatches(home, ask != nil)
+	if err != nil {
+		return "", err
 	}
 	switch len(batches) {
 	case 0:
@@ -312,23 +331,18 @@ func cachePark(home string) (string, error) {
 	return parkReviewed(home, items)
 }
 func parkReviewed(home string, items []cacheItem) (string, error) {
-	if !cacheClaudeIdle() {
+	return parkReviewedIfIdle(home, items, cacheClaudeIdle)
+}
+func parkReviewedIfIdle(home string, items []cacheItem, idle func() bool) (string, error) {
+	if !idle() {
 		return "", errCacheBusy
 	}
 	key, e := randomID()
-	if e != nil {
+	if e != nil || privateDir(filepath.Join(home, cacheShelf), true) != nil {
 		return "", errCacheUnsafe
 	}
 	id := time.Now().UTC().Format(cacheTime) + "-" + key
-	shelf := filepath.Join(home, cacheShelf)
-	if privateDir(shelf, true) != nil {
-		return "", errCacheUnsafe
-	}
-	dir := filepath.Join(shelf, id)
-	if os.Mkdir(dir, 0700) != nil || platformSecureDir(dir) != nil || privateDir(dir, false) != nil {
-		return "", errCacheUnsafe
-	}
-	return cacheTransfer(home, id, items, false)
+	return cacheMoveReviewed(home, id, items, cacheCreateBatch, idle)
 }
 func cacheUndo(home string) (string, error) {
 	id, items, e := cacheLatest(home)
@@ -372,6 +386,23 @@ func cacheTransfer(home, id string, items []cacheItem, undo bool) (string, error
 }
 
 func cacheTransferIfIdle(home, id string, items []cacheItem, undo bool, idle func() bool) (string, error) {
+	action := cacheFillBatch
+	if undo {
+		action = cacheRestoreBatch
+	}
+	return cacheMoveReviewed(home, id, items, action, idle)
+}
+
+type cacheAction uint8
+
+const (
+	cacheCreateBatch cacheAction = iota
+	cacheFillBatch               // Caller supplied a pre-existing batch. Never clean it up.
+	cacheRestoreBatch
+)
+
+func cacheMoveReviewed(home, id string, items []cacheItem, action cacheAction, idle func() bool) (message string, resultErr error) {
+	undo := action == cacheRestoreBatch
 	if !cacheBatchPattern.MatchString(id) || len(items) == 0 || len(items) > len(cacheLabels) {
 		return "", errCacheUnsafe
 	}
@@ -408,6 +439,29 @@ func cacheTransferIfIdle(home, id string, items []cacheItem, undo bool, idle fun
 	// Check once before the first move, never interrupt a rollback.
 	if !idle() {
 		return "", errCacheBusy
+	}
+	if action == cacheCreateBatch {
+		dir := filepath.Join(home, cacheShelf, id)
+		if cacheCheckShelf(home) != nil || os.Mkdir(dir, 0700) != nil {
+			return "", errCacheUnsafe
+		}
+		created, err := os.Lstat(dir)
+		if err != nil || !created.IsDir() {
+			return "", errCacheUnsafe
+		}
+		// A partial rollback can leave the only copy of a cache file here.
+		// Remove only this operation's empty directory, before unlocking.
+		defer func() {
+			if resultErr == nil {
+				return
+			}
+			if current, e := os.Lstat(dir); e == nil && current.IsDir() && os.SameFile(created, current) {
+				_ = os.Remove(dir)
+			}
+		}()
+		if platformSecureDir(dir) != nil || privateDir(dir, false) != nil {
+			return "", errCacheUnsafe
+		}
 	}
 	move := func(it cacheItem, back bool) bool {
 		from, to := it.original(), filepath.Join(cacheShelf, id, it.parked())
