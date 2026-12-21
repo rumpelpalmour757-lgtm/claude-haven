@@ -37,7 +37,7 @@ func descriptorGrants(sd *windows.SECURITY_DESCRIPTOR) grants {
 		// Distinguish a missing DACL from an API/format failure. Only the
 		// former is evidence that this descriptor lacks access controls.
 		g.unprotected = errors.Is(e, windows.ERROR_OBJECT_NOT_FOUND)
-		g.unknown = !g.unprotected
+		g.unknown = g.unknown || !g.unprotected
 		return g
 	}
 	if dacl == nil {

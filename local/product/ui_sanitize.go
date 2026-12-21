@@ -19,12 +19,24 @@ const (
 
 	// Match quoted paths before treating a space after a filename extension
 	// as the beginning of explanatory text. Keep the enclosing quotes.
-	uiPathRoot   = `(?:file://|[a-z]:[\\/]|\\\\|\\Users\\|/(?:Users|home)/)`
-	uiQuotedPath = `(?i)(["'“‘「『＂＇])` + uiPathRoot + `[^"'\r\n”’」』＂＇]+`
-	uiPathChar   = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]`
+	uiPathRoot = `(?:file://|[a-z]:[\\/]|\\\\|\\Users\\|/(?:Users|home)/)`
+	// An apostrophe inside a double-quoted path belongs to the filename.
+	uiQuotedPath       = `(?i)(["“「『＂])` + uiPathRoot + `[^"\r\n”」』＂]+`
+	uiSingleQuotedPath = `(?i)(['‘＇])` + uiPathRoot + `[^'\r\n’＇]+`
+	uiPathChar         = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]`
 	// Allow spaces in a bare filename up to the extension or message delimiter.
 	uiPathStem       = `[^.\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’「」『』＂＇\\/]+`
 	uiPathSpacedStem = `(?:` + uiPathStem + ` +)+` + uiPathStem
+	// In these complete messages the verb and status delimit unquoted
+	// home paths. Do not cross field separators or consume other lines.
+	uiHomeRoot = `(?:[A-Za-z]:[\\/]+(?i:Users)[\\/]+|/(?:Users|home)/)`
+	uiHomeWord = `[^.\s"'<>:;=,，。；！？、（）【】《》“”‘’「」『』＂＇\\/]+`
+	uiHomeOpen = `(?m)^open ` + uiHomeRoot + `(?:` + uiHomeWord + `(?: +` + uiHomeWord + `)*[\\/]+)+` +
+		uiHomeWord + `(?: +` + uiHomeWord + `)+( failed\r?)$`
+	// Prefer a known status before matching an optional second name.
+	// A longer unstructured description is left to the normal path rules.
+	uiHomeProfile = `(?m)^profile dir ` + uiHomeRoot + uiHomeWord + `(?: +` + uiHomeWord + `)??` +
+		`((?: (?:failed|permission denied|access denied|not found|失败|权限不足|拒绝访问|未找到))?\r?)$`
 	// For extensionless names, only continue past a space with a definite
 	// delimiter. Preserve unbounded status text such as "workspace failed".
 	uiPathDelimited    = `(?i)` + uiPathRoot + `(?:` + uiPathDirWord + `(?: +` + uiPathDirWord + `)*[\\/]+)+` + uiPathSpacedStem + `([，。；！？、])`
@@ -37,8 +49,11 @@ const (
 )
 
 var (
-	uiQuotedFilename    = regexp.MustCompile(uiQuotedPath)
-	uiDelimitedFilename = regexp.MustCompile(uiPathDelimited)
+	uiQuotedFilename       = regexp.MustCompile(uiQuotedPath)
+	uiSingleQuotedFilename = regexp.MustCompile(uiSingleQuotedPath)
+	uiOpenFailure          = regexp.MustCompile(uiHomeOpen)
+	uiProfileDir           = regexp.MustCompile(uiHomeProfile)
+	uiDelimitedFilename    = regexp.MustCompile(uiPathDelimited)
 )
 
 var uiFallbackRedactions = []*regexp.Regexp{
@@ -49,8 +64,8 @@ var uiFallbackRedactions = []*regexp.Regexp{
 	// Sensitive file URI, extended/UNC Windows paths, drive paths, and Unix home paths.
 	regexp.MustCompile(`(?i)file://+(?:[a-z]:/)?` + uiUnixPathBody),
 	regexp.MustCompile(`(?i)(?:\\\\\?\\)?[A-Za-z]:[\\/]+Users[\\/]+` + uiWinPathBody),
-	regexp.MustCompile(`(?i)\\\\\?\\UNC\\[A-Za-z0-9._-]+\\` + uiWinPathBody),
-	regexp.MustCompile(`(?i)\\\\[A-Za-z0-9._-]+\\` + uiWinPathBody),
+	// UNC prefixes and separators may be doubled in JSON diagnostics.
+	regexp.MustCompile(`(?i)\\{2,4}(?:\?\\{1,2}UNC\\{1,2})?[a-z0-9._-]+\\{1,2}` + uiWinPathBody),
 	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《“‘])\\Users\\` + uiWinPathBody),
 	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《“‘])/(?:Users|home)/` + uiUnixPathBody),
 }
@@ -148,6 +163,11 @@ func uiSecretVariants(secret string) []string {
 }
 
 func uiRedact(s string, secrets []string) string {
+	// Redact the whole delimited path before replacing a known home prefix.
+	s = uiQuotedFilename.ReplaceAllString(s, "${1}"+uiRedactedTag)
+	s = uiSingleQuotedFilename.ReplaceAllString(s, "${1}"+uiRedactedTag)
+	s = uiOpenFailure.ReplaceAllString(s, "open "+uiRedactedTag+"${1}")
+	s = uiProfileDir.ReplaceAllString(s, "profile dir "+uiRedactedTag+"${1}")
 	for _, secret := range secrets {
 		if len(secret) < 4 {
 			continue
@@ -177,7 +197,6 @@ func uiRedact(s string, secrets []string) string {
 			s = re.ReplaceAllString(s, uiRedactedTag)
 		}
 	}
-	s = uiQuotedFilename.ReplaceAllString(s, "${1}"+uiRedactedTag)
 	s = uiDelimitedFilename.ReplaceAllString(s, uiRedactedTag+"${1}")
 	for _, re := range uiFallbackRedactions {
 		s = re.ReplaceAllStringFunc(s, func(m string) string {

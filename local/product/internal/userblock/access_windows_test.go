@@ -54,3 +54,23 @@ func TestSpecificMappedWFPGrantsAndMixedACL(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingDACLDoesNotClearUnknownOwner(t *testing.T) {
+	for _, tc := range []struct {
+		descriptor string
+		unknown    bool
+		want       error
+	}{
+		{"G:SY", true, errUnknownAccess},
+		{"O:SYG:SY", false, errReviewAccess},
+	} {
+		sd, err := windows.SecurityDescriptorFromString(tc.descriptor)
+		if err != nil {
+			t.Fatal(tc.descriptor, err)
+		}
+		g := descriptorGrants(sd)
+		if !g.unprotected || g.unknown != tc.unknown || g.review() != tc.want {
+			t.Errorf("%s: got %+v, review %v", tc.descriptor, g, g.review())
+		}
+	}
+}
