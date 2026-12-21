@@ -104,7 +104,7 @@ final class Host: NSObject, NSApplicationDelegate, OSSystemExtensionRequestDeleg
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        window.title = "Haven Local 0.5.0 修订 2   /   Mac 账户联网控制"
+        window.title = "Haven Local 0.5.0 修订 3   /   Mac 账户联网控制"
         window.isReleasedWhenClosed = false
         guard let body = window.contentView else { return }
         func row(_ label: NSTextField, _ y: Int, _ h: Int, _ size: CGFloat, _ bold: Bool = false) {

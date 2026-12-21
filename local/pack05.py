@@ -48,7 +48,7 @@ def verifyBin(osname):
    pe=struct.unpack_from('<I',b,60)[0]
    assert b[pe:pe+4]==bytes([80,69,0,0]) and struct.unpack_from('<H',b,pe+4)[0]==(0xaa64 if arch=='arm64' else 0x8664)
    assert struct.unpack_from('<H',b,pe+24+68)[0]==3
-   assert '修订 2'.encode() in b and b'0.5.0' in b and b'LsaEnumerateAccountRights' in b and b'FwpmFilterEnum0' in b and b'WTSQuerySessionInformationW' in b
+   assert '修订 3'.encode() in b and b'0.5.0' in b and b'LsaEnumerateAccountRights' in b and b'FwpmFilterEnum0' in b and b'WTSQuerySessionInformationW' in b
    assert all(x in b for x in [b'FwpmFilterAdd0',b'FwpmFilterDeleteByKey0',b'FwpmTransactionAbort0',b'WorkUserV1',b'RESTORE'])
    result[title.replace('HavenLocal','HavenGuard')]=b
   return result
@@ -59,10 +59,10 @@ def verifyBin(osname):
   assert cpu==[0x1000007,0x100000c][i] and off%(2**alignment)==0
   assert b[off:off+n]==Path('obj/Haven-darwin-'+a).read_bytes()
  return {'HavenLocal':b}
-assert len(re.findall('^--- PASS:',Path('tests.txt').read_text(),re.M))>=144
-for item in ['PASS: 216 console cases + 32 registration cases','28 synthetic signing checks','32 个拒绝样例']:
+assert len(re.findall('^--- PASS:',Path('tests.txt').read_text(),re.M))>=181
+for item in ['PASS: 216 console cases + 32 registration cases','30 synthetic signing checks','32 个拒绝样例']:
  assert item in Path('release-build.log').read_text()
-for item in ['TestEnrollmentStopsBeforeFirstRuleAfterRoleDrift','TestLabLoopbackSockets','TestProbeUsesBothAccountTypeAndPreparedRole','TestPreCommitIdentityCheckProtectsChangedReceipt']:
+for item in ['TestUISanitizeWindowsHomeVariants','TestUILineByteBoundary','TestUILineRejectsPaddedConfirmation','TestCacheRestoreScale','TestCacheIncompleteListCancelsSelection','TestUIReportKeepsOnlyCurrentAccountSample','TestEnrollmentStopsBeforeFirstRuleAfterRoleDrift','TestLabLoopbackSockets','TestProbeUsesBothAccountTypeAndPreparedRole','TestPreCommitIdentityCheckProtectsChangedReceipt']:
  assert '--- PASS: '+item+' (' in Path('tests.txt').read_text()
 assert 'PASS  Menu' in Path('release-build.log').read_text()
 assert not any(s in Path('tests.txt').read_text() for s in ['--- SKIP:', '--- FAIL:'])
@@ -75,7 +75,7 @@ assert 'PASS: offline checklist' in Path('release-build.log').read_text() and 'P
 for osname in ['windows','darwin']:
  for arch in ['amd64','arm64']:
   contents=Path('obj/Haven-'+osname+'-'+arch).read_bytes()
-  assert '修订 2'.encode() in contents
+  assert '修订 3'.encode() in contents
   assert b'KIT_VERSION = "0.7.0"' in contents and b'KIT_VERSION = "0.6.1"' not in contents and b'0.5.0' in contents
 for platform in ['Windows','macOS','Source']:
  payload={f'LICENSES/{f.name}':f.read_bytes() for f in Path('LICENSES').iterdir()}
@@ -104,12 +104,17 @@ for platform in ['Windows','macOS','Source']:
   payload['START.html']=guide(platform)
   payload.update(verifyBin(platform))
  assert not any(k.lower().endswith(('.zip','.logins','.jsonl','.key','.pfx','.p12','.pem','.mobileprovision','.provisionprofile')) for k in payload)
- assert '0.5.0' in payload['ACCEPTANCE.html'].decode() and '0.5.0' in payload['README.md'].decode()
+ assert all('0.5.0 修订 3' in payload[k].decode() for k in ('ACCEPTANCE.html','README.md'))
+ if platform != 'Source':
+  assert '0.5.0 修订 3' in payload['START.html'].decode()
+ else:
+  for name in plat:
+   assert payload['guides/'+name+'.html'] == Path('guides',name+'.html').read_bytes()
  for name,data in payload.items():
   for needle in [b'/work'+b'space/scratch/',b'/home/'+b'agent/',b'libfile'+b'_fde',b'libdir'+b'_fde']:
    assert needle not in data,(name,needle)
  payload['SHA256SUMS.txt']=''.join(sha(v)+'  '+k+'\n' for k,v in sorted(payload.items())).encode()
- folder='Haven-Local-0.5.0-r2-'+platform+'/'
+ folder='Haven-Local-0.5.0-r3-'+platform+'/'
  dest=out/(folder.rstrip('/')+'.zip')
  with zipfile.ZipFile(dest,'w') as z:
   for name,data in sorted(payload.items()):

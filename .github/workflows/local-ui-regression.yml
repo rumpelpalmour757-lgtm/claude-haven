@@ -1,7 +1,7 @@
 name: Local UI regression tests
 on:
   push:
-    branches: [codex/local-ui-regression, codex/local-windows-integration, main]
+    branches: [codex/haven-local-r3, codex/local-ui-regression, codex/local-windows-integration, main]
     paths:
       - 'local/**'
       - '.github/workflows/local-ui-regression.yml'
@@ -37,7 +37,7 @@ jobs:
         run: |
           set -euo pipefail
           tests="$(go test -mod=vendor -list '^TestUI' .)"
-          for name in TestUIReportRechecksExportBoundary TestUIReportKeepsOnlyCurrentAccountSample TestUIFirstScreenAtEveryColumnWidth TestUILaunchErrorRedactsSplitHome TestUITruncatedKitVersion; do
+          for name in TestUILineByteBoundary TestUILineRejectsPaddedConfirmation TestUIReportRechecksExportBoundary TestUIReportKeepsOnlyCurrentAccountSample TestUIFirstScreenAtEveryColumnWidth TestUILaunchErrorRedactsSplitHome TestUITruncatedKitVersion; do
             grep -Fxq "$name" <<< "$tests" || { echo "Test not found: $name"; exit 1; }
           done
           go test -mod=vendor -count=1 -v -run '^TestUI' .

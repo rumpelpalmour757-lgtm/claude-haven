@@ -239,7 +239,7 @@ def run(primary):
     require(sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty(),
             "本机交互终端必需，请勿重定向记录。")
     require(sys.version_info >= (3, 10) and sys.flags.isolated and sys.dont_write_bytecode, "请用 Python 3.10+ 加 -I -B 参数启动。")
-    print("Haven Local 0.5.0 修订 2 · 只核对人工记录。全程不联网、不改设置、不保存数据。")
+    print("Haven Local 0.5.0 修订 3 · 只核对人工记录。全程不联网、不改设置、不保存数据。")
     print("批次最多 30 分钟，每阶段 10 分钟。主账户填完后 5 分钟内核对工作账户。")
     print("仅在同一台授权测试机，使用不同的本地账户。请勿分享本轮码、阶段码和回执。")
     print("程序在内存中用当前用户、登录组和本次启动信息检查角色及批次，不读取硬件编号。")

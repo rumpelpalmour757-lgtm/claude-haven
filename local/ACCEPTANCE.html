@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-QWZ61bkHUJlQJ8AqVxpw4g4aod0DTVue/iR4S1uVW9Q='; base-uri 'none'; form-action 'none'">
-<title>Haven Local 0.5.0 修订 2 · 双账户真机验收单</title>
+<title>Haven Local 0.5.0 修订 3 · 双账户真机验收单</title>
 <style>
 *{box-sizing:border-box}
 :root{--ink:#173932;--accent:#0c6953;--dim:#45625b;--line:#d6e2dc;--paper:#fff;--bg:#eef4f1;--warn:#873715}
@@ -122,7 +122,7 @@ button.primary:hover{background:#10483a}
 </head>
 <body>
 <main>
-<header><div class="brand"><span aria-hidden="true">H</span>Haven Local</div><div>v0.5.0 修订 2　/　内部测试　·　离线填写</div></header>
+<header><div class="brand"><span aria-hidden="true">H</span>Haven Local</div><div>v0.5.0 修订 3　/　内部测试　·　离线填写</div></header>
 <div class="intro">
 <h1>双账户真机验收单</h1>
 <b>没有真机证据就不能交付。</b>
@@ -173,7 +173,7 @@ button.primary:hover{background:#10483a}
 <div class="row" data-check="before"><p><b>两边各自记录启用前的状态</b>普通权限下确认两个账户原本可正常连接，记录主账户日常应用、VPN、DNS、系统路由与规则状态。原本无法测试的协议不能算已被阻断。</p></div>
 </section>
 <section class="page">
-<div class="paper">Haven Local 0.5.0 修订 2　·　双账户真机验收单　/　02　　没有真机证据就不能交付。</div>
+<div class="paper">Haven Local 0.5.0 修订 3　·　双账户真机验收单　/　02　　没有真机证据就不能交付。</div>
 <div class="headline"><span>02</span><h2>同一时段对照两个账户</h2></div>
 <p class="lead">限制工作账户后，双方在普通权限下分别测试。使用获准的测试服务和无敏感内容的流量。每项用启用前相同的对象复测，结合端点记录和系统证据判断。超时、解析失败、证书错误都不能证明已阻断。</p>
 <div class="row" data-check="owner_apps"><p><b>主账户日常应用</b>浏览器、通信软件和命令行都能继续使用。分别复查新请求和持续中的会话，不能只看管理程序的本机回环自检。</p></div>
@@ -187,7 +187,7 @@ button.primary:hover{background:#10483a}
 <div class="row" data-check="existing"><p><b>已有会话</b>由测试人员保留一条专用的无敏感数据会话，核对启用后它是否仍能传输。期间保持原会话，不注销。若仍能对外收发则记异常。注销后的对照另开一轮。</p></div>
 </section>
 <section class="page">
-<div class="paper">Haven Local 0.5.0 修订 2　·　双账户真机验收单　/　03　　没有真机证据就不能交付。</div>
+<div class="paper">Haven Local 0.5.0 修订 3　·　双账户真机验收单　/　03　　没有真机证据就不能交付。</div>
 <div class="headline"><span>03</span><h2>复核容易遗漏的场景</h2></div>
 <p class="lead">这些项目检验“工作账户离线、主账户照常使用”的目标，可能超出当前组件能覆盖的范围。每次变更后重复第二页的对照。只要有一个时段缺乏证据，就不能把整项记为符合。</p>
 <div class="row" data-check="local"><p><b>本地通信与回环</b>两个账户各自验证 TCP 和 UDP IPv4、IPv6 本机回环自连，另查本地服务与登录回调。限制影响开发工具或原本可用的日常程序时要单独记录。</p></div>
@@ -201,7 +201,7 @@ button.primary:hover{background:#10483a}
 <div class="row" data-check="unavailable"><p><b>组件异常或升级</b>在获准的故障测试中核查管理程序中断、过滤服务未就绪、扩展重载或升级时的流量。组件不可核实时界面不能误报保护成功。</p></div>
 </section>
 <section class="page">
-<div class="paper">Haven Local 0.5.0 修订 2　·　双账户真机验收单　/　04　　没有真机证据就不能交付。</div>
+<div class="paper">Haven Local 0.5.0 修订 3　·　双账户真机验收单　/　04　　没有真机证据就不能交付。</div>
 <div class="headline"><span>04</span><h2>撤回后再核对一次</h2></div>
 <p class="lead">先做正常撤回。异常恢复与账户删除只在专用测试副本中分开验证，使用可丢弃的测试身份和虚构数据。不要删除真实账户、清理未知策略或强制断电。</p>
 <div class="row" data-check="normal"><p><b>正常撤回</b>管理员按 CONTROL.md 核实原目标后撤回。重新读取系统状态，确认只移除了本工具的目标限制及相关登记。</p></div>

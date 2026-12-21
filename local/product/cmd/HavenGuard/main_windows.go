@@ -51,7 +51,7 @@ func main() {
 		}
 		return strings.TrimSpace(input.Text())
 	}
-	fmt.Println("\n  HAVEN   /   GUARD   0.5.0   修订 2    Windows 工作账户连接限制测试")
+	fmt.Println("\n  HAVEN   /   GUARD   0.5.0   修订 3    Windows 工作账户连接限制测试")
 	fmt.Println("  只管理 Haven 专属规则，不修改 VPN 或路由。请在可恢复的本机测试环境中操作。")
 	fmt.Println("  异常退出、断电或重启后先选 2 核实。原登记缺失或损坏时选 4 查找恢复线索。")
 	fmt.Println("  仅本机物理控制台上的本地管理员可以新增。域账户不用于新增。Entra 管理账户不能运行本管理端。")

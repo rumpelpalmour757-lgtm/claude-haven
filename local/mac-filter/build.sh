@@ -53,7 +53,7 @@ elif mode == "signed":
 elif mode == "info":
     require(data.get("CFBundleIdentifier") == bundle and
             data.get("CFBundleShortVersionString") == "0.5.0" and
-            data.get("CFBundleVersion") == "501" and
+            data.get("CFBundleVersion") == "502" and
             data.get("CFBundlePackageType") == ("SYSX" if extension else "APPL") and
             data.get("CFBundleExecutable") == ("HavenData" if extension else "HavenFilter"))
     if extension:
@@ -191,7 +191,7 @@ for side in app data; do
 <key>CFBundlePackageType</key><string>$kind</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundleShortVersionString</key><string>0.5.0</string>
-<key>CFBundleVersion</key><string>501</string>
+<key>CFBundleVersion</key><string>502</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSSystemExtensionUsageDescription</key><string>请求限制可明确归属于工作账户的新连接，启动后需分别验证两个账户。</string>

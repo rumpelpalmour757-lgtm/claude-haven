@@ -18,6 +18,7 @@ import (
 )
 
 const version = "0.5.0"
+const reportVersion = version + "-r3"
 const vault = "HavenLocal-Private"
 const workspace = "HavenLocal-Work"
 const sample = "Haven-Sample.txt"
@@ -308,7 +309,7 @@ func (v verdict) summary() string {
 const limits = "仅确认助手对指定路径的访问状态。文件是否仍在、Claude 实际权限均未独立验证。\n同一台设备、同一操作系统。本次检查不验证账户断网、应用出口或平台关联。"
 
 func reportText(v verdict) string {
-	return "Haven Local " + version + "  /  本机权限检查\n" + v.summary() + limits + "\n本报告仅限本次读写尝试，无账号安全评分。\n"
+	return "Haven Local " + reportVersion + "  /  本机权限检查\n" + v.summary() + limits + "\n本报告仅限本次读写尝试，无账号安全评分。\n"
 }
 
 // Change only the two documented options on the child and its descendants.

@@ -1,4 +1,4 @@
-Haven Local 0.5.0 revision 2   /   Internal evaluation
+Haven Local 0.5.0 revision 3   /   Internal evaluation
 本包是独立的本机辅助程序，不包含 Claude 客户端，未获 Anthropic 背书。
 
 网络环境包源自 Celeste 的 cross-platform-privacy-environment-kit v0.7.0，MIT 许可。

@@ -35,7 +35,7 @@ for ext in [False,True]:
     assert p["com.apple.application-identifier"] == team + "." + i["CFBundleIdentifier"]
     assert p["com.apple.security.application-groups"] == [group]
     assert p["com.apple.developer.networking.networkextension"] == ["content-filter-provider-systemextension"]
-    assert i["CFBundleVersion"]=="501" and i["CFBundleShortVersionString"]=="0.5.0"
+    assert i["CFBundleVersion"]=="502" and i["CFBundleShortVersionString"]=="0.5.0"
     assert i["NSSystemExtensionUsageDescription"] and i["LSMinimumSystemVersion"]=="13.0"
     if ext:
         ne=i["NetworkExtension"]
@@ -50,6 +50,7 @@ for ext in [False,True]:
     check("info",i)
     check("info",{**i,"CFBundleVersion":"400"},False)
     check("info",{**i,"CFBundleVersion":"500"},False)
+    check("info",{**i,"CFBundleVersion":"501"},False)
     check("info",{**i,"CFBundleIdentifier":"org.example.unrelated"},False)
     check("signed",p)
     check("signed",{**p,group_key:[group,group+".extra"]},False)

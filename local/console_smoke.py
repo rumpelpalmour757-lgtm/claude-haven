@@ -15,6 +15,7 @@ label="FixtureOwner"
 full_label=label+"#"+hashlib.sha256(("Haven Local sample / "+label).encode()).hexdigest()[:6]
 try:
  c.expect_exact("0.5.0")
+ c.expect_exact("修订 3")
  c.expect_exact("当前角色：待核实")
  c.expect_exact("环境包 0.7.0")
  menu(20)

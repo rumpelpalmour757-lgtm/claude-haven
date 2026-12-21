@@ -217,21 +217,21 @@ func buildUIBanner(width int) string {
 	b.WriteByte('\n')
 	switch {
 	case width < 38:
-		b.WriteString("HAVEN LOCAL " + version + " · 修订 2\n")
+		b.WriteString("HAVEN LOCAL " + version + " · 修订 3\n")
 		b.WriteString(uiWrapParagraph("本机工作区 · 内部测试版。系统限制仅针对可归属连接，不能证明全部离线。", width, ""))
 		b.WriteByte('\n')
 		b.WriteString(uiWrapParagraph("18 查控制，19 双账户验收，20 只读查角色（不可互相代替）。", width, ""))
 		b.WriteByte('\n')
 	case width < 54:
-		b.WriteString("HAVEN / LOCAL " + version + " · 修订 2 · 测试版\n")
+		b.WriteString("HAVEN / LOCAL " + version + " · 修订 3 · 测试版\n")
 		b.WriteString(uiWrapParagraph("系统限制仅针对可归属的连接，不能证明全部离线。18 查控制，19 双账户验收，20 只读查角色（三者不可互相代替）。", width, ""))
 		b.WriteByte('\n')
 	case width < 80:
-		b.WriteString("  HAVEN / LOCAL  " + version + "  本机工作区 · 修订 2 · 测试版\n")
+		b.WriteString("  HAVEN / LOCAL  " + version + "  本机工作区 · 修订 3 · 测试版\n")
 		b.WriteString(uiWrapParagraph("内部测试。系统限制仅针对可归属的连接，不能证明全部离线。18 查控制，19 双账户验收，20 只读查角色（不可互相代替）。", width, "  "))
 		b.WriteByte('\n')
 	default:
-		b.WriteString("  HAVEN   /   LOCAL      " + version + "      本机工作区   ·   修订 2  ·  测试版\n")
+		b.WriteString("  HAVEN   /   LOCAL      " + version + "      本机工作区   ·   修订 3  ·  测试版\n")
 		b.WriteString(uiWrapParagraph("内部测试。系统限制仅针对可归属的连接，不能证明全部离线。18 查控制，19 双账户验收，20 只读查角色（三者不可互相代替）。", width, "  "))
 		b.WriteByte('\n')
 	}

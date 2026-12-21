@@ -81,7 +81,7 @@ func TestUIFirstScreenZeroSideEffectsAndRoleHint(t *testing.T) {
 	app.run()
 
 	text := out.String()
-	for _, want := range []string{"0.5.0", "修订 2", "当前角色：待核实", "选 20", "环境包 0.7.0", "选择编号 › "} {
+	for _, want := range []string{"0.5.0", "修订 3", "当前角色：待核实", "选 20", "环境包 0.7.0", "选择编号 › "} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("first screen missing %q:\n%s", want, text)
 		}
@@ -101,7 +101,7 @@ func TestUIResponsiveWidths32To120AndAll21Menus(t *testing.T) {
 		})
 		app.run()
 		text := out.String()
-		for _, want := range []string{"0.5.0", "修订 2", "环境包 0.7.0", "选择编号 › "} {
+		for _, want := range []string{"0.5.0", "修订 3", "环境包 0.7.0", "选择编号 › "} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("width %d missing %q", w, want)
 			}
