@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -222,6 +223,10 @@ func cacheReadBatch(home, id string) (string, []cacheItem, error) {
 }
 
 func cacheChoose(home string, ask askUser) (string, error) {
+	return cacheChooseTo(home, ask, os.Stdout)
+}
+
+func cacheChooseTo(home string, ask askUser, out io.Writer) (string, error) {
 	if e := cacheCheckShelf(home); e != nil {
 		return "", e
 	}
@@ -239,9 +244,15 @@ func cacheChoose(home string, ask askUser) (string, error) {
 		if e != nil {
 			return "", e
 		}
-		if len(items) != 0 {
-			batches = append(batches, cacheBatch{id, cacheSummary(items)})
+		if len(items) == 0 {
+			continue
 		}
+		// No selection or restore can proceed once ambiguity is established.
+		// A caller that can choose still needs every validated batch in order.
+		if ask == nil && len(batches) != 0 {
+			return "", errCacheMultiple
+		}
+		batches = append(batches, cacheBatch{id, cacheSummary(items)})
 	}
 	switch len(batches) {
 	case 0:
@@ -249,12 +260,13 @@ func cacheChoose(home string, ask askUser) (string, error) {
 	case 1:
 		return batches[0].id, nil
 	}
-	if ask == nil {
-		return "", errCacheMultiple
-	}
-	fmt.Println("存在多个暂存批次。以下按批次名排列，时钟可能回拨，编号不代表操作先后。")
+	list := bufio.NewWriter(out)
+	fmt.Fprintln(list, "存在多个暂存批次。以下按批次名排列，时钟可能回拨，编号不代表操作先后。")
 	for i, b := range batches {
-		fmt.Printf(" %d   %s\n%s", i+1, b.id, b.summary)
+		fmt.Fprintf(list, " %d   %s\n%s", i+1, b.id, b.summary)
+	}
+	if err := list.Flush(); err != nil {
+		return "", errors.New("无法完整显示暂存批次，已取消还原。")
 	}
 	n, e := strconv.Atoi(ask("请输入要还原的批次编号，无法确认请直接回车取消 › "))
 	if e != nil || n < 1 || n > len(batches) {
