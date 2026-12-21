@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $helper = Join-Path $PSScriptRoot '../packaging/windows/installation-files.ps1'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('cage-install-files-' + [guid]::NewGuid().ToString('N'))
 $checks = 0
-$windows = $env:OS -eq 'Windows_NT'
+$windows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 function Check([bool]$Value, [string]$Message) {
     if (!$Value) { throw $Message }
     $script:checks++
@@ -219,6 +219,8 @@ try {
         Write-File $entry @'
 param([string]$Helper, [string]$Operation, [string]$Target, [string]$Source)
 $ErrorActionPreference = 'Stop'
+# The helper must still protect the staging directory in a minimal environment.
+$env:OS = $null
 function global:Get-Acl { throw 'Get-Acl is unavailable in this helper fixture.' }
 function global:Set-Acl { throw 'Set-Acl is unavailable in this helper fixture.' }
 & $Helper -Operation $Operation -Target $Target -Source $Source

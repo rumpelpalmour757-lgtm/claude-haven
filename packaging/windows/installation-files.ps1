@@ -60,7 +60,8 @@ function Get-InstallDirectoryAcl([string]$Path) {
 # Installation is per user. Never take ownership of another user's app or
 # accept a link in place of an application, staging or rollback directory.
 function Assert-InstallOwner([string]$Path) {
-    if ($env:OS -ne 'Windows_NT') { return }
+    # A child with a filtered environment must still enforce Windows ownership.
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
     if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw '请选择实际的本地程序目录。' }
     $owner = (Get-InstallDirectoryAcl $item.FullName).GetOwner([Security.Principal.SecurityIdentifier])
@@ -80,7 +81,7 @@ function New-InstallAcl {
 
 function New-PrivateInstallDirectory([string]$Path) {
     if (Test-Path -LiteralPath $Path) { throw '暂存或备份目录已存在，请重试。' }
-    if ($env:OS -ne 'Windows_NT') { [IO.Directory]::CreateDirectory($Path) | Out-Null; return }
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { [IO.Directory]::CreateDirectory($Path) | Out-Null; return }
     $acl = New-InstallAcl
     # Supply the protected DACL at creation time, not after extraction.
     if ($PSVersionTable.PSEdition -eq 'Desktop') { [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null }
@@ -252,7 +253,7 @@ function Remove-MatchingFile([string]$Root, [string]$Relative, [string]$Hash, $D
     $Path = Join-Path $Root $Relative
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return }
     if ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
-    $windows = $env:OS -eq 'Windows_NT'
+    $windows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
     if ($windows) { Initialize-VerifiedDeletion; $stream = [CageVerifiedFile]::Open($Root, $Relative) }
     else { $stream = Open-ReadLocked $Path }
     try {
@@ -300,7 +301,7 @@ function Move-TopLevel([string]$From, [string]$To, [string[]]$Keep, [switch]$Rem
     $entry = $null
     if ($RemoveEmptyTarget -or !(Test-Path -LiteralPath $To)) {
         New-PrivateInstallDirectory $To
-    } elseif ($env:OS -eq 'Windows_NT') {
+    } elseif ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
         Assert-InstallOwner $To
         # A user-selected empty folder can be held open, preventing the
         # installer's rename. Do not change ACLs on an existing data tree.
@@ -474,7 +475,7 @@ if ($Operation -eq 'prepare') {
     # Completing the receipt deletes it through the verified-deletion type.
     # Compiling it before the receipt exists stops an installation that could
     # not complete before any file is published.
-    if ($env:OS -eq 'Windows_NT') {
+    if ([Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT) {
         $diagnosticStep = 'loading_verified_deletion'
         Initialize-VerifiedDeletion
         $diagnosticStep = 'reading_new_manifest'

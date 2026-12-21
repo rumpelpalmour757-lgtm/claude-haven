@@ -3,7 +3,7 @@
 # the installer or normalizing any pre-existing directory.
 function New-UserInstallFixture([string]$Path) {
     $dir = New-Item -ItemType Directory -Path $Path -ErrorAction Stop
-    if ($env:OS -ne 'Windows_NT') { return }
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { return }
     if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected fixture directory link.' }
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
     $acl = Get-Acl -LiteralPath $dir.FullName -ErrorAction Stop
