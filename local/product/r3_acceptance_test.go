@@ -18,6 +18,8 @@ import (
 	"time"
 )
 
+// Use ctxHome for test homes: macOS temporary directories may start under
+// the /var symlink. The real private-directory check rejects such aliases.
 func r3MakeSyntheticBatches(t *testing.T, home string, count int) []string {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(home, ".claude", "cache"), 0700); err != nil {
@@ -59,7 +61,7 @@ func r3Idle() bool { return true }
 func TestR3RecheckProcessBeforeCacheMove(t *testing.T) {
 	for _, undo := range []bool{true, false} {
 		t.Run(fmt.Sprintf("restore=%v", undo), func(t *testing.T) {
-			home := t.TempDir()
+			home := ctxHome(t)
 			id := r3MakeSyntheticBatches(t, home, 1)[0]
 			_, items, err := cacheReadBatch(home, id)
 			if err != nil {
@@ -123,7 +125,7 @@ func TestR3HelperChildRestore(t *testing.T) {
 func TestR3CacheScaleMultiProcessAndLocks(t *testing.T) {
 	t.Run("scale_1_100_1000_batches", func(t *testing.T) {
 		for _, n := range []int{1, 100, 1000} {
-			home := t.TempDir()
+			home := ctxHome(t)
 			ids := r3MakeSyntheticBatches(t, home, n)
 			var m0, m1 runtime.MemStats
 			runtime.GC()
@@ -143,7 +145,7 @@ func TestR3CacheScaleMultiProcessAndLocks(t *testing.T) {
 	})
 
 	t.Run("incomplete_list_output_and_cancel_keep_originals", func(t *testing.T) {
-		home := t.TempDir()
+		home := ctxHome(t)
 		r3MakeSyntheticBatches(t, home, 3)
 		if sel, err := cacheChooseTo(home, func(string) string {
 			t.Fatal("should not prompt after write failure")
@@ -157,7 +159,7 @@ func TestR3CacheScaleMultiProcessAndLocks(t *testing.T) {
 	})
 
 	t.Run("locked_file_rollback_conflict_and_restart", func(t *testing.T) {
-		home := t.TempDir()
+		home := ctxHome(t)
 		if err := os.MkdirAll(filepath.Join(home, ".claude", "cache"), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +223,7 @@ func TestR3CacheScaleMultiProcessAndLocks(t *testing.T) {
 	})
 
 	t.Run("multiprocess_two_file_batches_never_mix", func(t *testing.T) {
-		home := t.TempDir()
+		home := ctxHome(t)
 		if err := os.MkdirAll(filepath.Join(home, ".claude", "cache"), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +303,7 @@ func TestR3HelperLockHolder(t *testing.T) {
 
 func TestR3CacheLockContentionAndBatchMutation(t *testing.T) {
 	t.Run("contention_and_immediate_retries_after_release", func(t *testing.T) {
-		home := t.TempDir()
+		home := ctxHome(t)
 		r3MakeSyntheticBatches(t, home, 1)
 		exe, err := os.Executable()
 		if err != nil {
@@ -349,7 +351,7 @@ func TestR3CacheLockContentionAndBatchMutation(t *testing.T) {
 	})
 
 	t.Run("batch_changed_during_lock_wait_refuses_intact", func(t *testing.T) {
-		home := t.TempDir()
+		home := ctxHome(t)
 		batch := r3MakeSyntheticBatches(t, home, 1)[0]
 		unlock, err := cacheLock(home)
 		if err != nil {
@@ -394,7 +396,7 @@ func TestR3CacheLockContentionAndBatchMutation(t *testing.T) {
 }
 
 func TestR3BackupRestoreProtectsOriginals(t *testing.T) {
-	home := t.TempDir()
+	home := ctxHome(t)
 	claudeDir := filepath.Join(home, ".claude")
 	if err := os.MkdirAll(claudeDir, 0700); err != nil {
 		t.Fatal(err)
