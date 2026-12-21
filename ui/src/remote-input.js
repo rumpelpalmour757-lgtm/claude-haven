@@ -338,7 +338,11 @@ export function installRemoteInput(
     compositionSession = "";
     target.value = "";
   };
+  // Chromium can refocus the hidden textarea to deliver a pending IME result.
+  // DOM focus alone does not mean the native window is active again.
+  const hostInactive = () => window.cageWindowFocused === false || document.visibilityState === "hidden";
   const startComposition = () => {
+    if (hostInactive()) return;
     suppressLateCommit = false;
     refocusOnWindowFocus = false;
     acted();
@@ -382,11 +386,12 @@ export function installRemoteInput(
   };
   on(target, "compositionend", (event) => endComposition(event.data || ""));
   on(target, "focus", () => {
+    if (hostInactive()) return;
     suppressLateCommit = false;
     refocusOnWindowFocus = false;
   });
   on(target, "input", (event) => {
-    if (document.activeElement !== target || suppressLateCommit) {
+    if (hostInactive() || document.activeElement !== target || suppressLateCommit) {
       cancelSymbols();
       if (!composing) target.value = "";
       return;
@@ -441,6 +446,7 @@ export function installRemoteInput(
       return;
     }
     if (!isActive() || nativeTarget !== getTargetId()) { deactivateNative(); return; }
+    if (hostInactive() && value.kind !== "keyup") return;
     if (value.kind === "compositionstart") startComposition();
     else if (value.kind === "compositionupdate" && composing) {
       preedit = value.text || "";
@@ -670,7 +676,11 @@ export function installRemoteInput(
   };
   on(window, "cage-window-deactivated", loseWindow);
   const restoreFocus = () => {
-    if (window.cageWindowFocused === false) return;
+    if (hostInactive()) {
+      // Native focus loss can precede the deactivation notification.
+      if (composing) loseWindow();
+      return;
+    }
     suppressLateCommit = false;
     if (
       refocusOnWindowFocus &&
@@ -690,6 +700,7 @@ export function installRemoteInput(
   on(window, "cage-window-focus", restoreFocus);
   on(document, "visibilitychange", () => {
     if (document.visibilityState === "hidden") loseWindow();
+    else if (refocusOnWindowFocus && document.hasFocus()) restoreFocus();
   });
   on(window, "blur", () => {
     // Moving between the native editor and WebView2 also raises DOM blur.
@@ -703,7 +714,7 @@ export function installRemoteInput(
       focusHandoff = null;
       if (pendingText && (composing || event.isComposing || event.metaKey || event.ctrlKey ||
           [...(event.key || "")].length !== 1 || event.key.codePointAt(0) <= 127)) flushText();
-      if (!focused()) return;
+      if (hostInactive() || !focused()) return;
       suppressLateCommit = false;
       acted();
       if ((event.isTrusted || event.cageNativeInput) && (!copyContext || ["Enter", " ", "Tab"].includes(event.key) ||

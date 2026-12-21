@@ -398,6 +398,57 @@ function inputEvent(f, type, properties = {}) {
   return event;
 }
 
+test("a late IME confirmation between native focus loss and deactivation is discarded", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, true, { ...clock });
+  try {
+    f.rfb.focus();
+    inputEvent(f, "compositionstart");
+    // Windows announces focus loss before the separate deactivation callback.
+    f.win.cageWindowFocused = false;
+    f.win.dispatchEvent(new Event("cage-window-focus"));
+    inputEvent(f, "compositionend", { data: "旧词" });
+    f.win.dispatchEvent(new Event("cage-window-deactivated"));
+    await clock.advance(100);
+    assert.deepEqual(f.texts, []);
+    assert.ok(!f.compositions.some(e => e.mode === "commit"));
+  } finally {
+    f.controller.dispose();
+  }
+});
+
+test("a hidden input refocus cannot relay late IME text while the host window is inactive", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, true, { ...clock });
+  try {
+    f.win.cageWindowFocused = true;
+    f.rfb.focus();
+    inputEvent(f, "compositionstart");
+    f.win.cageWindowFocused = false;
+    f.win.dispatchEvent(new Event("cage-window-deactivated"));
+    // Chromium can refocus its textarea while the Windows host is still inactive.
+    f.target.focus();
+    inputEvent(f, "focus");
+    f.target.value = "旧字";
+    inputEvent(f, "input", { inputType: "insertText", data: "旧字" });
+    inputEvent(f, "compositionstart");
+    inputEvent(f, "compositionend", { data: "旧词" });
+    await clock.advance(100);
+    assert.deepEqual(f.texts, []);
+    assert.ok(!f.compositions.some(e => e.mode === "commit"));
+    assert.equal(f.target.value, "");
+
+    f.win.cageWindowFocused = true;
+    f.win.dispatchEvent(new Event("cage-window-focus"));
+    f.target.value = "新字";
+    inputEvent(f, "input", { inputType: "insertText", data: "新字" });
+    await clock.advance(100);
+    assert.deepEqual(f.texts, ["新字"]);
+  } finally {
+    f.controller.dispose();
+  }
+});
+
 test("host IME receives composition keys and sends only committed Unicode in order", () => {
   const f = fixture();
   try {
