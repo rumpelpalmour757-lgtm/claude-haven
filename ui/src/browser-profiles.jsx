@@ -908,8 +908,8 @@ export function BrowserProfilesPanel({
   const handleRotate = async (profile) => {
     const ok = await onConfirm?.({
       title: tr("一键换机 · {0}", profile.name),
-      message: tr("将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？"),
-      confirmLabel: tr("确认换机"),
+      body: tr("将关闭该环境当前标签页、清除该环境的加密 Cookie 仓库，并重新随机音频型号、窗口尺寸、主机标识与扩展后缀（不影响其他环境与宿主机）。是否继续？"),
+      confirm: tr("确认换机"),
       danger: true,
     });
     if (!ok) return;
@@ -928,8 +928,8 @@ export function BrowserProfilesPanel({
   const handleDelete = async (profile) => {
     const ok = await onConfirm?.({
       title: tr("删除浏览器环境 · {0}", profile.name),
-      message: tr("删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。"),
-      confirmLabel: tr("删除环境"),
+      body: tr("删除后将关闭此环境的标签页并永久清除该环境的加密 Cookie 与下载目录。"),
+      confirm: tr("删除环境"),
       danger: true,
     });
     if (!ok) return;

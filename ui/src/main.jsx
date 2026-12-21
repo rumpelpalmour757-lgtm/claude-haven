@@ -121,6 +121,37 @@ function readStoredProjectAppearances(key) {
   catch { return {}; }
 }
 
+// Isolate transient status-bar toast updates from the root App tree so showing
+// or clearing feedback (for example right as BrowserUploads dismisses) never
+// forces a full workbench re-render.
+function StatusFeedback({ bus, fallback, profiles, desktops }) {
+  const tr = useTranslation();
+  const [state, setState] = useState(() => ({ text: bus.current.text, tone: bus.current.tone }));
+  useEffect(() => {
+    const channel = bus.current;
+    const listener = (next) => setState(next);
+    channel.listeners.add(listener);
+    setState((prev) => (prev.text === channel.text && prev.tone === channel.tone
+      ? prev
+      : { text: channel.text, tone: channel.tone }));
+    return () => { channel.listeners.delete(listener); };
+  }, [bus]);
+  useEffect(() => {
+    if (!state.text) return;
+    const timer = setTimeout(() => bus.current.publish("", ""), 4500);
+    return () => clearTimeout(timer);
+  }, [state.text, bus]);
+  const text = state.text;
+  const message = (profiles.hideNames && text
+    ? accountRedactor({ accounts: profiles.accounts, detected: profiles.detected, desktops }, tr)(text)
+    : text) || fallback;
+  return (
+    <span className={`status-feedback${text && state.tone ? ` ${state.tone}` : ""}`} role="status">
+      <SafetyMessage message={message} />
+    </span>
+  );
+}
+
 function App({ queue }) {
   const tr = useTranslation();
   const { account } = useAccount();
@@ -217,8 +248,6 @@ function App({ queue }) {
     [privateTabMetadata, setPrivateTabMetadata] = useState({}),
     [projectDialog, setProjectDialog] = useState(null),
     [rename, setRename] = useState(null),
-    [toast, setToast] = useState(""),
-    [toastTone, setToastTone] = useState(""),
     [projectRefreshing, setProjectRefreshing] = useState(false),
     [fatal, setFatal] = useState(""),
     [connectionError, setConnectionError] = useState(""),
@@ -470,8 +499,27 @@ function App({ queue }) {
     finishedLogins.current = new Set(closed);
     if (newlyClosed) void claudeProfiles.load();
   }, [tabs, claudeProfiles.load]);
+  const toastBus = useRef(null);
+  if (!toastBus.current) {
+    const channel = {
+      text: "",
+      tone: "",
+      listeners: new Set(),
+      publish(text, tone) {
+        const nextTone = tone !== undefined ? tone : channel.tone;
+        if (text === channel.text && nextTone === channel.tone) return;
+        channel.text = text;
+        channel.tone = nextTone;
+        const snapshot = { text, tone: nextTone };
+        for (const fn of channel.listeners) fn(snapshot);
+      },
+    };
+    toastBus.current = channel;
+  }
+  const setToast = useCallback((text) => toastBus.current.publish(text), []);
+  const setToastTone = useCallback((tone) => toastBus.current.publish(toastBus.current.text, tone), []);
   // A plugin page may mark its notice as an error, shown in the error color.
-  const notify = (text, tone) => { setToast(text); setToastTone(tone === "error" ? "error" : ""); };
+  const notify = useCallback((text, tone) => toastBus.current.publish(text, tone === "error" ? "error" : ""), []);
   const handleDefaultDesktopRemoved = useCallback(() => {
     setDefaultDesktopRunning(false);
     setDefaultDesktopStopped(true);
@@ -1689,11 +1737,6 @@ function App({ queue }) {
     if (current && !current.incognito) rememberActive(active);
   }, [current?.id, current?.url, current?.title, current?.incognito, active, rememberActive]);
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 4500);
-    return () => clearTimeout(timer);
-  }, [toast]);
-  useEffect(() => {
     if (!tailnetLogin) return;
     if (!status?.ready || managementPage || showHome || desktopOpen) {
       setTailnetLogin(null);
@@ -2174,13 +2217,13 @@ function App({ queue }) {
                 </button>
               )}
               <button className={dialog.danger ? "primary danger" : "primary"} disabled={dialog.pending} onClick={() => finishDialog(true)}>
-                {tr(dialog.pending ? dialog.pendingLabel : dialog.confirm)}
+                {tr(dialog.pending ? dialog.pendingLabel : (dialog.confirm ?? dialog.confirmLabel ?? "确定"))}
               </button>
             </>
           }
         >
           <div className="modal-body">
-            <p>{tr(dialog.body)}</p>
+            <p>{tr(dialog.body ?? dialog.message)}</p>
             {dialog.check && <label className="modal-check">
               <input type="checkbox" checked={Boolean(dialog.checked)} disabled={dialog.pending}
                 onChange={event => setDialog(current => current && { ...current, checked: event.target.checked })} />
@@ -2896,18 +2939,18 @@ function App({ queue }) {
             {/* Messages sit in the free space and grow toward the start, so the
                 clock and controls after them keep their place as text changes. */}
             <span className="status-spacer">
-              <span className={`status-feedback${toast && toastTone ? ` ${toastTone}` : ""}`} role="status">
-                <SafetyMessage message={(claudeProfiles.hideNames && toast
-                  ? accountRedactor({ accounts: claudeProfiles.accounts, detected: claudeProfiles.detected, desktops: accountDesktops.catalog?.instances }, tr)(toast)
-                  : toast) ||
-                  (busy
-                    ? status.job.message
-                    : running
-                      ? status.ready
-                        ? isRemoteClient() ? "文件保存在云端" : ""
-                        : "环境运行中 · 浏览器待恢复"
-                      : "")} />
-              </span>
+              <StatusFeedback
+                bus={toastBus}
+                profiles={claudeProfiles}
+                desktops={accountDesktops.catalog?.instances}
+                fallback={busy
+                  ? status.job.message
+                  : running
+                    ? status.ready
+                      ? isRemoteClient() ? "文件保存在云端" : ""
+                      : "环境运行中 · 浏览器待恢复"
+                    : ""}
+              />
               {status.job?.log && (
                 <button title={tr("操作详情")} onClick={() => setDetails(true)}>
                   <MoreHorizontal size={15} />

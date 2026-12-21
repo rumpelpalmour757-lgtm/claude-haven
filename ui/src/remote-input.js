@@ -640,9 +640,17 @@ export function installRemoteInput(
     handled.clear();
   };
   on(window, "cage-input-interrupted", () => { focusHandoff = null; });
-  // A desktop switch can leave DOM focus on this textarea. Release the
-  // modifiers intercepted here even if the physical keyup goes elsewhere.
-  const loseWindow = () => { focusHandoff = null; release(); };
+  // A desktop switch can leave DOM focus on this textarea. Release held
+  // modifiers AND cancel any in-progress IME composition so returning keys are
+  // never swallowed by stale composing state.
+  const loseWindow = () => {
+    focusHandoff = null;
+    if (composing) {
+      if (compositionSession) queueComposition({ mode: "cancel", text: "", selectionStart: 0, selectionEnd: 0 });
+      resetComposition();
+    }
+    release();
+  };
   on(window, "cage-window-deactivated", loseWindow);
   on(document, "visibilitychange", () => {
     if (document.visibilityState === "hidden") loseWindow();

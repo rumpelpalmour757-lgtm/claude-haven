@@ -90,10 +90,20 @@ func (s *Server) rememberDesktopFileOwner(id, desktopID string) bool {
 		}
 		return true
 	}
-	if s.desktopFileOwners == nil || len(s.desktopFileOwners) >= 8192 {
+	if s.desktopFileOwners == nil {
 		s.desktopFileOwners = map[string]string{}
 	}
+	if len(s.desktopFileOwners) >= 8192 {
+		// Evict only the oldest 1024 entries FIFO so active in-flight uploads
+		// or downloads near the cap are never invalidated mid-transfer.
+		evict := min(1024, len(s.desktopFileOrder))
+		for _, oldID := range s.desktopFileOrder[:evict] {
+			delete(s.desktopFileOwners, oldID)
+		}
+		s.desktopFileOrder = append([]string(nil), s.desktopFileOrder[evict:]...)
+	}
 	s.desktopFileOwners[id] = desktopID
+	s.desktopFileOrder = append(s.desktopFileOrder, id)
 	return true
 }
 

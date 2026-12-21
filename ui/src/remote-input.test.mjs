@@ -1554,4 +1554,33 @@ test('remote hover shape updates even without an editable focus and rejects arbi
       f.controller.dispose();
     }
   });
+
+  test("window deactivation cancels active IME composition so returning keystrokes are not swallowed", async () => {
+    const clock = fakeClock();
+    const f = fixture(false, true, {
+      ...clock,
+      caretRect: async () => ({ available: true, context: "ctx-ime", rect: [10, 10, 2, 20], width: 800, height: 600 }),
+    });
+    try {
+      f.rfb.focus();
+      await clock.advance(0);
+      inputEvent(f, "compositionstart");
+      f.target.value = "zhongwen";
+      inputEvent(f, "input", { data: "zhongwen", inputType: "insertCompositionText", isComposing: true });
+      await clock.advance(0);
+      assert.ok(f.compositions.some(e => e.mode === "begin"), "expected composition begin");
+
+      // Desktop switch on Windows fires cage-window-deactivated without necessarily firing DOM blur.
+      f.win.dispatchEvent(new Event("cage-window-deactivated"));
+      await clock.advance(0);
+      assert.ok(f.compositions.some(e => e.mode === "cancel"), "expected composition cancel on window deactivation");
+
+      // Subsequent normal keystrokes must NOT be swallowed by stale composing state.
+      const shiftDown = f.key("keydown", "Shift", "ShiftLeft");
+      assert.equal(shiftDown.defaultPrevented, true, "Shift keydown must be handled after deactivation, not swallowed by stale composition");
+      assert.ok(f.keys.some(k => k[0] === 0xffe1 && k[2] === true), "expected Shift keydown to reach RFB");
+    } finally {
+      f.controller.dispose();
+    }
+  });
 }

@@ -78,9 +78,13 @@ export function BrowserUploads({ requests = [], onStatus }) {
   };
   const valid = job => !job.controller.signal.aborted && job.current();
   const close = () => {
-    // Several requests can finish before polling refreshes the list.
+    // Several requests can finish before polling refreshes the list. Reset
+    // phase/progress/error in the same batch so useLayoutEffect never triggers
+    // a synchronous second render pass while dismissing the modal.
     setHidden(previous => [...previous.filter(id => requests.some(item => item.id === id)), request.id]);
+    setPhase("idle");
     setProgress("");
+    setError("");
   };
   const dismiss = () => {
     if (!active() || (transfer.current && !valid(transfer.current))) return;
