@@ -77,6 +77,15 @@ class RedirectedOutputTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("请勿重定向记录", result.stdout.decode("utf-8"))
 
+    def test_cp950_lab_echo_redirected_refused_without_encoding_crash(self):
+        lab_echo = Path(__file__).resolve().parent / "lab_echo.py"
+        setup = ("import sys, runpy; sys.stdout.reconfigure(encoding='cp950', errors='strict'); "
+                 "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", setup, str(lab_echo)],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("本机交互终端", result.stdout.decode("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

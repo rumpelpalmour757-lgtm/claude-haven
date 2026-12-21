@@ -16,8 +16,12 @@ import (
 type askUser func(string) string
 
 func display(text string, err error) {
+	displayWith(text, err)
+}
+
+func displayWith(text string, err error, secrets ...string) {
 	if err != nil {
-		fmt.Println("已停止 ·", uiSanitizeError(err))
+		fmt.Println("已停止 ·", uiSanitizeError(err, secrets...))
 		return
 	}
 	fmt.Println(text)
@@ -61,7 +65,7 @@ func backupUI(home, action string, ask askUser) {
 	if action == "12" {
 		plan, e := vaultPreview(home)
 		if e != nil {
-			display("", e)
+			displayWith("", e, home)
 			return
 		}
 		fmt.Println(plan)
@@ -70,12 +74,12 @@ func backupUI(home, action string, ask askUser) {
 			return
 		}
 		if !cacheClaudeIdle() {
-			display("", errCacheBusy)
+			displayWith("", errCacheBusy, home)
 			return
 		}
 		pw, e := secretInput("新备份口令，至少 12 个字符（输入隐藏）› ")
 		if e != nil {
-			display("", e)
+			displayWith("", e, home)
 			return
 		}
 		defer clear(pw)
@@ -92,7 +96,7 @@ func backupUI(home, action string, ask askUser) {
 		fmt.Println("正在加密并逐文件校验，请勿关闭窗口。")
 		file, e := vaultSave(home, pw)
 		if e != nil {
-			display("", e)
+			displayWith("", e, home)
 			return
 		}
 		fmt.Println("已加密并校验 › ~/" + backupFolder + "/" + file)
@@ -100,7 +104,7 @@ func backupUI(home, action string, ask askUser) {
 	}
 	files, e := vaultList(home)
 	if e != nil {
-		display("", e)
+		displayWith("", e, home)
 		return
 	}
 	if len(files) == 0 {
@@ -125,23 +129,23 @@ func backupUI(home, action string, ask askUser) {
 	}
 	pw, e := secretInput("请输入备份口令（输入隐藏）› ")
 	if e != nil {
-		display("", e)
+		displayWith("", e, home)
 		return
 	}
 	defer clear(pw)
 	if action == "13" {
-		display("完整性校验通过。未解密到磁盘。", vaultVerify(home, base, pw))
+		displayWith("完整性校验通过。未解密到磁盘。", vaultVerify(home, base, pw), home)
 		return
 	}
 	folder, e := vaultRestore(home, base, pw)
 	if e != nil {
-		display("", e)
+		displayWith("", e, home)
 		return
 	}
 	fmt.Println("已恢复到 ~/" + backupFolder + "/" + filepath.Base(folder))
 	if ask("输入 1 查看恢复目录，其他输入返回 › ") == "1" {
 		if e := platformOpenFolder(folder); e != nil {
-			display("", e)
+			displayWith("", e, home)
 		}
 	} else {
 		fmt.Println("已返回主菜单（恢复目录保留在当前账户的 ~/" + backupFolder + " 下）。")
@@ -154,7 +158,7 @@ func cacheUI(home string, undo bool, ask askUser) {
 		var e error
 		selected, e = cacheChoose(home, ask)
 		if e != nil {
-			display("", e)
+			displayWith("", e, home)
 			return
 		}
 		if selected == "" {
@@ -171,7 +175,7 @@ func cacheUI(home string, undo bool, ask askUser) {
 	}
 	id, items, e := review()
 	if e != nil {
-		display("", e)
+		displayWith("", e, home)
 		return
 	}
 	if undo {
@@ -190,13 +194,15 @@ func cacheUI(home string, undo bool, ask askUser) {
 		return
 	}
 	if !cacheClaudeIdle() {
-		display("", errCacheBusy)
+		displayWith("", errCacheBusy, home)
 		return
 	}
 	if undo {
-		display(cacheTransfer(home, id, items, true))
+		msg, err := cacheTransfer(home, id, items, true)
+		displayWith(msg, err, home)
 	} else {
-		display(parkReviewed(home, items))
+		msg, err := parkReviewed(home, items)
+		displayWith(msg, err, home)
 	}
 }
 
@@ -250,7 +256,7 @@ func (q *inspection) advanced(home string, ask askUser) {
 	fmt.Println("正在检查，请稍候…")
 	n, at := q.beforeSample()
 	kit, e := runKit(home, path, mode == "2")
-	display(kit, e)
+	displayWith(kit, e, home)
 	if e == nil && q.afterSample(n, at) {
 		q.kit, q.kitAt = kit, at
 	}

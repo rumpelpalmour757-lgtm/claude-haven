@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,4 +125,28 @@ func cacheMoveExclusive(home, from, to, digest string) error {
 	rename.Length = uint32(2 * (len(name) - 1))
 	copy(rename.Name[:], name)
 	return windows.NtSetInformationFile(h, &windows.IO_STATUS_BLOCK{}, (*byte)(unsafe.Pointer(&rename)), uint32(unsafe.Sizeof(rename)), windows.FileRenameInformation)
+}
+
+// cacheLock serializes cross-process cache park/restore operations using a
+// per-user kernel named mutex (automatically abandoned/released on crash, zero
+// extra files inside the quarantine shelf).
+func cacheLock(home string) (func(), error) {
+	sum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
+	name, err := windows.UTF16PtrFromString(`Local\HavenLocal-Cache-` + hex.EncodeToString(sum[:12]))
+	if err != nil {
+		return nil, errCacheUnsafe
+	}
+	m, err := windows.CreateMutex(nil, false, name)
+	if err != nil {
+		return nil, errCacheBusy
+	}
+	ev, err := windows.WaitForSingleObject(m, 30000)
+	if err != nil || (ev != windows.WAIT_OBJECT_0 && ev != uint32(windows.WAIT_ABANDONED)) {
+		_ = windows.CloseHandle(m)
+		return nil, errCacheBusy
+	}
+	return func() {
+		_ = windows.ReleaseMutex(m)
+		_ = windows.CloseHandle(m)
+	}, nil
 }

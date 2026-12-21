@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -8,6 +9,20 @@ import (
 )
 
 const uiRedactedTag = "[已脱敏]"
+
+var uiFallbackRedactions = []*regexp.Regexp{
+	// Credentials and synthetic/real tokens (including Chinese-punctuated & JSON-quoted errors).
+	regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`),
+	regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]+|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]+|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`),
+	regexp.MustCompile(`(?i)["']?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|preshared[_-]?key|psk|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|token|secret)["']?\s*[:=：]\s*(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;}，。；！？、（）【】《》“”"']+)`),
+	// Sensitive file URI, extended/UNC Windows paths, drive paths, and Unix home paths.
+	regexp.MustCompile(`(?i)file://+[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
+	regexp.MustCompile(`(?i)\\\\\?\\UNC\\[A-Za-z0-9._-]+\\[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
+	regexp.MustCompile(`(?i)\\\\[A-Za-z0-9._-]+\\(?:[A-Za-z]\$\\)?Users\\[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
+	regexp.MustCompile(`(?i)(?:\\\\\?\\)?[A-Za-z]:[\\/]Users[\\/][^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
+	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《])\\Users\\[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
+	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《])/(?:Users|home)/[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
+}
 
 // uiSanitizeText removes ANSI escape sequences and unsafe control/bidi
 // characters from terminal output or error text, and redacts any explicitly
@@ -23,16 +38,85 @@ func uiSanitizeText(s string, secrets ...string) string {
 	return uiRedact(uiStripControls(s), secrets)
 }
 
+func uiReplaceCaseFold(s, target string) string {
+	if len(target) < 4 {
+		return s
+	}
+	lowerS := strings.ToLower(s)
+	lowerT := strings.ToLower(target)
+	if len(lowerS) != len(s) || len(lowerT) != len(target) {
+		return strings.ReplaceAll(s, target, uiRedactedTag)
+	}
+	var b strings.Builder
+	pos := 0
+	for {
+		idx := strings.Index(lowerS[pos:], lowerT)
+		if idx < 0 {
+			if pos == 0 {
+				return s
+			}
+			b.WriteString(s[pos:])
+			return b.String()
+		}
+		b.WriteString(s[pos : pos+idx])
+		b.WriteString(uiRedactedTag)
+		pos += idx + len(lowerT)
+	}
+}
+
+func uiSecretVariants(secret string) []string {
+	out := []string{secret}
+	add := func(v string) {
+		if len(v) < 4 {
+			return
+		}
+		for _, existing := range out {
+			if existing == v {
+				return
+			}
+		}
+		out = append(out, v)
+	}
+	if strings.ContainsAny(secret, `\/`) {
+		slash := strings.ReplaceAll(secret, `\`, `/`)
+		back := strings.ReplaceAll(secret, `/`, `\`)
+		add(slash)
+		add(back)
+		trimmed := strings.TrimRight(slash, `/`)
+		add(trimmed)
+		add(strings.ReplaceAll(trimmed, `/`, `\`))
+		parts := strings.Split(trimmed, "/")
+		for i, p := range parts {
+			if i == 0 && len(p) == 2 && p[1] == ':' {
+				continue
+			}
+			parts[i] = url.PathEscape(p)
+		}
+		enc := strings.Join(parts, "/")
+		add(enc)
+		if strings.HasPrefix(enc, "/") {
+			add("file://" + enc)
+		} else {
+			add("file:///" + enc)
+		}
+	}
+	return out
+}
+
 func uiRedact(s string, secrets []string) string {
 	for _, secret := range secrets {
 		if len(secret) < 4 {
 			continue
 		}
-		s = strings.ReplaceAll(s, secret, uiRedactedTag)
+		for _, variant := range uiSecretVariants(secret) {
+			s = uiReplaceCaseFold(s, variant)
+		}
 		if !uiIsCleanText(secret) {
 			secret = uiStripControls(secret)
 			if secret != "" {
-				s = strings.ReplaceAll(s, secret, uiRedactedTag)
+				for _, variant := range uiSecretVariants(secret) {
+					s = uiReplaceCaseFold(s, variant)
+				}
 			}
 		}
 		// Windows diagnostics may change case or use JSON-escaped separators.
@@ -48,6 +132,17 @@ func uiRedact(s string, secrets []string) string {
 			}
 			s = re.ReplaceAllString(s, uiRedactedTag)
 		}
+	}
+	for _, re := range uiFallbackRedactions {
+		s = re.ReplaceAllStringFunc(s, func(m string) string {
+			if len(m) > 0 {
+				r, size := utf8.DecodeRuneInString(m)
+				if unicode.IsSpace(r) || strings.ContainsRune(`"'(=：，。（【《`, r) {
+					return m[:size] + uiRedactedTag
+				}
+			}
+			return uiRedactedTag
+		})
 	}
 	return s
 }

@@ -179,6 +179,10 @@ def self_test():
 
 
 def main():
+    # Pipes can default to a legacy Windows code page such as CP950. Only
+    # diagnostics and the offline self-test may be printed without a terminal.
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1:] == ["--self-test"]:
         self_test()
         return 0

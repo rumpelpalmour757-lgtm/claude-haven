@@ -170,6 +170,26 @@ func platformCheckDir(path string) error {
 	return nil
 }
 
+// platformBatchDirChecker validates each batch directory's ownership, mode,
+// and non-symlink status without spawning /bin/ls once per historical batch
+// during large menu scans; the selected batch is still fully re-validated via
+// cacheReadBatch -> platformCheckDir before any restore moves files.
+func platformBatchDirChecker(count int) (func(string) error, error) {
+	if count <= 16 {
+		return func(d string) error { return privateDir(d, false) }, nil
+	}
+	return func(d string) error {
+		if plainDir(d) != nil || !macOwnedDir(d) {
+			return errCacheUnsafe
+		}
+		f, e := os.Lstat(d)
+		if e != nil || f.Mode().Perm() != 0700 || f.Mode()&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+			return errCacheUnsafe
+		}
+		return nil
+	}, nil
+}
+
 func platformOpenUsers() error {
 	_, err := macRun("/usr/bin/open", "x-apple.systempreferences:com.apple.Users-Groups-Settings.extension")
 	if err != nil {

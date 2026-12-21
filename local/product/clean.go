@@ -164,8 +164,14 @@ func cacheBatchEntries(home, id string) ([]cacheItem, error) {
 	if e := cacheCheckShelf(home); e != nil {
 		return nil, e
 	}
-	d := filepath.Join(home, cacheShelf, id)
-	if privateDir(d, false) != nil {
+	return cacheBatchEntriesChecked(filepath.Join(home, cacheShelf), id, func(d string) error {
+		return privateDir(d, false)
+	})
+}
+
+func cacheBatchEntriesChecked(shelf, id string, checkDir func(string) error) ([]cacheItem, error) {
+	d := filepath.Join(shelf, id)
+	if checkDir(d) != nil {
 		return nil, errCacheUnsafe
 	}
 	leaves, e := os.ReadDir(d)
@@ -230,17 +236,22 @@ func cacheChooseTo(home string, ask askUser, out io.Writer) (string, error) {
 	if e := cacheCheckShelf(home); e != nil {
 		return "", e
 	}
-	entries, e := os.ReadDir(filepath.Join(home, cacheShelf))
+	shelf := filepath.Join(home, cacheShelf)
+	entries, e := os.ReadDir(shelf)
 	if e != nil {
 		return "", errCacheUnsafe
 	}
-	var batches []cacheBatch
+	checkDir, e := platformBatchDirChecker(len(entries))
+	if e != nil {
+		return "", errCacheUnsafe
+	}
+	batches := make([]cacheBatch, 0, min(len(entries), 64))
 	for _, entry := range entries {
 		id := entry.Name()
 		if !cacheBatchPattern.MatchString(id) {
 			continue
 		}
-		items, e := cacheBatchEntries(home, id)
+		items, e := cacheBatchEntriesChecked(shelf, id, checkDir)
 		if e != nil {
 			return "", e
 		}
@@ -335,6 +346,11 @@ func cacheTransfer(home, id string, items []cacheItem, undo bool) (string, error
 			return "", errCacheUnsafe
 		}
 	}
+	unlock, lockErr := cacheLock(home)
+	if lockErr != nil {
+		return "", lockErr
+	}
+	defer unlock()
 	move := func(it cacheItem, back bool) bool {
 		from, to := it.original(), filepath.Join(cacheShelf, id, it.parked())
 		if back {
@@ -360,6 +376,9 @@ func cacheTransfer(home, id string, items []cacheItem, undo bool) (string, error
 		}
 	}
 	if undo {
+		// Best-effort removal of now-empty batch directory so historical empty
+		// folders do not accumulate and slow down future restore menu scans.
+		_ = os.Remove(filepath.Join(home, cacheShelf, id))
 		return fmt.Sprintf("已还原 %d 项缓存，未覆盖已有文件。", len(items)), nil
 	}
 	return fmt.Sprintf("已暂存 %d 项缓存，可在还原菜单撤回。位置 ~/%s/%s", len(items), cacheShelf, id), nil

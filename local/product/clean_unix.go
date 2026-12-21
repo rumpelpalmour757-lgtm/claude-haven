@@ -61,3 +61,22 @@ func cacheMoveExclusive(home, from, to, digest string) error {
 	}
 	return cacheRename(old, leaf, dst, filepath.Base(to))
 }
+
+// cacheLock serializes cross-process cache park/restore operations via flock on
+// the quarantine shelf directory descriptor itself (zero extra files on disk;
+// kernel automatically releases on process crash).
+func cacheLock(home string) (func(), error) {
+	shelf := filepath.Join(home, cacheShelf)
+	fd, err := unix.Open(shelf, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, errCacheUnsafe
+	}
+	if err := unix.Flock(fd, unix.LOCK_EX); err != nil {
+		_ = unix.Close(fd)
+		return nil, errCacheBusy
+	}
+	return func() {
+		_ = unix.Flock(fd, unix.LOCK_UN)
+		_ = unix.Close(fd)
+	}, nil
+}

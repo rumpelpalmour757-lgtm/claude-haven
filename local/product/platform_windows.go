@@ -99,6 +99,10 @@ func winWorkspaceACL(path string, initialize bool) error {
 	if err != nil {
 		return err
 	}
+	return winWorkspaceACLWithID(path, id, initialize)
+}
+
+func winWorkspaceACLWithID(path, id string, initialize bool) error {
 	if err := platformPlain(path); err != nil {
 		return err
 	}
@@ -179,6 +183,22 @@ func winWorkspaceACL(path string, initialize bool) error {
 
 func platformSecureDir(path string) error { return winWorkspaceACL(path, true) }
 func platformCheckDir(path string) error  { return winWorkspaceACL(path, false) }
+
+// platformBatchDirChecker resolves the current user's SID once before checking
+// many cache batch directories, preserving full per-directory NTFS owner and
+// protected-DACL verification while avoiding O(N) redundant token lookups.
+func platformBatchDirChecker(_ int) (func(string) error, error) {
+	_, id, _, err := platformAccount()
+	if err != nil {
+		return nil, err
+	}
+	return func(d string) error {
+		if plainDir(d) != nil {
+			return errCacheUnsafe
+		}
+		return winWorkspaceACLWithID(d, id, false)
+	}, nil
+}
 
 var shellExecuteW = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteW")
 

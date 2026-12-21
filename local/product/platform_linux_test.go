@@ -27,3 +27,7 @@ func platformCheckDir(p string) error {
 }
 
 func platformOpenFolder(string) error { return nil }
+
+func platformBatchDirChecker(_ int) (func(string) error, error) {
+	return func(d string) error { return privateDir(d, false) }, nil
+}
