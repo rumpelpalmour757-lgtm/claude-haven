@@ -91,7 +91,7 @@ for platform in ['Windows','macOS','Source']:
    assert not q.is_symlink()
    payload[q.as_posix()]=q.read_bytes()
  if platform=='Source':
-  for name in ['check_acceptance.py','BUILD.md','universal.py','console_smoke.py','start.tmpl','rebuild.sh','tests.txt','race.log','release-build.log','pack05.py','verify05.sh']:
+  for name in ['check_acceptance.py','check_acceptance_browser.mjs','test_evidence.py','BUILD.md','universal.py','console_smoke.py','start.tmpl','rebuild.sh','tests.txt','race.log','release-build.log','pack05.py','verify05.sh']:
    payload[name]=Path(name).read_bytes()
   d=Path('product')
   for p in sorted(d.rglob('*')):

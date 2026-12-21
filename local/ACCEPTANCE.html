@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-QWZ61bkHUJlQJ8AqVxpw4g4aod0DTVue/iR4S1uVW9Q='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-1vm0EHr+liqt9DEAaNW+0y4NkFpBV8R768uHbtEO+jA='; base-uri 'none'; form-action 'none'">
 <title>Haven Local 0.5.0 修订 3 · 双账户真机验收单</title>
 <style>
 *{box-sizing:border-box}
@@ -95,7 +95,6 @@ button.primary:hover{background:#10483a}
  label,.options label,.row:not([data-ready])::after{font-size:9pt;min-height:0;padding:0 2pt;border:0;gap:0;opacity:1!important;white-space:nowrap}
  label input{display:none}label span::before{content:"□ ";font-family:sans-serif}
  label input:checked+span::before{content:"■ "}label input:checked+span{font-weight:800;text-decoration:underline}
- .options input:disabled+span::before{content:"□ "}.options input:disabled+span{font-weight:500;text-decoration:none}
 }
 
 .matrix{background:white;border:1px solid var(--line);border-radius:16px;padding:16px 20px;margin:15px 0}
@@ -143,7 +142,7 @@ button.primary:hover{background:#10483a}
 </div>
 <div class="matrix">
 <h2>同一批次 · 两账户三阶段</h2>
-<p>在同一台测试机上运行 <b>native-check/evidence.py</b>。主账户选 --main，工作账户选 --work，步骤见 LAB.md。核实两个窗口显示的本轮编号相同。在主账户看到该阶段已配对后再填“已核对”。不要把编号、配对码或用户信息填进网页。</p>
+<p>在同一台测试机上运行 <b>native-check/evidence.py</b>。主账户选 --main，工作账户选 --work，步骤见 LAB.md。核实两个窗口都显示“配对格式 P3”，并且本轮编号相同。在主账户看到该阶段已配对后再填“已核对”。不要把编号、配对码或用户信息填进网页。</p>
 <p>每阶段逐项核实真实应用、原有 VPN 和代理、新旧连接、UDP、QUIC、DNS、后台服务、本地通信及独立端点记录。单纯超时或未收到回复，一律待核实。发现异常先撤回。</p>
 <div class="phase"><strong>启用前</strong><label>主账户<select id="before-main" aria-label="启用前 主账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label><label>工作账户<select id="before-work" aria-label="启用前 工作账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label></div>
 <div class="phase"><strong>限制中</strong><label>主账户<select id="during-main" aria-label="限制中 主账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label><label>工作账户<select id="during-work" aria-label="限制中 工作账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label></div>
@@ -275,17 +274,19 @@ function update(event) {
     ready = ready && cell.value === 'paired';
   }
   const active = selected && kinds.some(input => input.checked);
-  const issue = cells.some(c => c.value === 'issue');
+  const issue = cells.some(c => c.value === 'issue') ||
+    fields.some(field => field.checked && field.value === 'issue');
   const message = !active ? '请选择测试系统和来源。' :
     !live ? '模拟演练 · 没有真机证据，不得交付。' :
     expired ? '记录已失效。若已启用，请先撤回。另开新单重新取证。' :
-    issue ? '有异常，暂停测试并撤回。' :
+    issue ? '有异常，请暂停测试。若已启用限制，请先撤回。' :
     ready ? '六格已手动填写，等待独立核对原始证据。不代表实测通过。' :
     '双账户证据不足，暂缓交付。';
   if (byId('verdict').textContent !== message) byId('verdict').textContent = message;
   const counts = {pass:0, issue:0, unknown:0, todo:0};
   for (const field of fields) {
-    if (field.value === 'pass' && field.checked && (!live || expired || issue)) {
+    // An anomaly blocks new passes, but keep earlier observations on screen and in print.
+    if (field.value === 'pass' && field.checked && (!live || expired)) {
       field.closest('.options').querySelector('[value="unknown"]').checked = true;
     }
     field.disabled = !active || (field.value === 'pass' && (!live || expired || issue));

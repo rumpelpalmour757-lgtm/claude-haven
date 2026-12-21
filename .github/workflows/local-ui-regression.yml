@@ -24,6 +24,28 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: local
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify pairing, redirected output and the offline checklist
+        shell: bash
+        working-directory: local
+        run: |
+          set -euo pipefail
+          python -I -B native-check/evidence.py --self-test
+          python -I -B test_evidence.py
+          python -I -B check_acceptance.py
+      - name: Exercise checklist warnings and print layout in Chrome
+        if: runner.os == 'Linux'
+        working-directory: local
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/haven-browser" --ignore-scripts --no-save --no-audit --no-fund playwright-core@1.65.0
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/haven-browser/node_modules/playwright-core"
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          test -x "$CAGE_TEST_BROWSER_PATH"
+          node check_acceptance_browser.mjs
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'

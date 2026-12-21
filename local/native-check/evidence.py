@@ -15,7 +15,10 @@ import uuid
 PHASES = ("启用前", "限制中", "撤回后")
 FIELDS = ("真实应用", "原有 VPN 和代理", "新建 TCP", "UDP / QUIC", "DNS 和后台服务",
           "已有会话", "本地通信", "规则与独立端点记录")
-VERSION = b"haven-evidence/0.5.0/boot-pair-v2"
+# Earlier r3 packages shared their pairing format with r2. Bind both the
+# product revision and the displayed format to every round and receipt.
+PAIR_FORMAT = "P3"
+VERSION = f"haven-evidence/0.5.0-r3/{PAIR_FORMAT}".encode("ascii")
 MAX_RUN = 1800
 MAX_STAGE = 600
 PAIR_WINDOW = 300
@@ -211,7 +214,8 @@ def verify(text, key, owner, expected, phase, challenge):
     raw = base64.b32decode(text + "======")
     user = raw[:8]
     want = receipt(key, user, phase, challenge, "1" * len(FIELDS))
-    require(hmac.compare_digest(text, want), "批次、系统启动环境、阶段、记录或校验码不符。")
+    require(hmac.compare_digest(text, want),
+            f"回执不匹配。请先核对两边的工具版本均为修订 3、配对格式 {PAIR_FORMAT}，再核对本轮编号、系统启动环境、阶段和记录。")
     require(user != owner, "两边使用了同一账户。")
     require(expected is None or hmac.compare_digest(user, expected), "工作账户已改变。")
     return user
@@ -239,7 +243,8 @@ def run(primary):
     require(sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty(),
             "本机交互终端必需，请勿重定向记录。")
     require(sys.version_info >= (3, 10) and sys.flags.isolated and sys.dont_write_bytecode, "请用 Python 3.10+ 加 -I -B 参数启动。")
-    print("Haven Local 0.5.0 修订 3 · 只核对人工记录。全程不联网、不改设置、不保存数据。")
+    print(f"Haven Local 0.5.0 修订 3 · 配对格式 {PAIR_FORMAT} · 只核对人工记录。全程不联网、不改设置、不保存数据。")
+    print(f"请核实两边都显示配对格式 {PAIR_FORMAT}。缺少此标识或本轮编号不一致时，停止并核对两边的版本。")
     print("批次最多 30 分钟，每阶段 10 分钟。主账户填完后 5 分钟内核对工作账户。")
     print("仅在同一台授权测试机，使用不同的本地账户。请勿分享本轮码、阶段码和回执。")
     print("程序在内存中用当前用户、登录组和本次启动信息检查角色及批次，不读取硬件编号。")
@@ -339,10 +344,14 @@ def self_test():
         except Stop:
             continue
         raise AssertionError("negative test")
-    print(f"PASS offline self-test · {len(bad)} 个拒绝样例。仅模拟状态校验，无真机结论。")
+    print(f"PASS offline self-test · {len(bad)} 个拒绝样例。仅模拟状态校验，无真机结论。配对格式 {PAIR_FORMAT}。")
 
 
 def main():
+    # Pipes can default to a legacy Windows code page such as CP950. Only
+    # diagnostics and the offline self-test may be printed without a terminal.
+    if not sys.stdout.isatty() and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     if sys.argv[1:] == ["--self-test"]:
         self_test()
         return 0

@@ -127,7 +127,7 @@ def verify(text):
                                     "late(now, pair, 5)", "field.value === 'pass'", "!live || expired || issue",
                                     "'beforeprint', update", "later.value = 'none'", "performance.now()"]), "Missing handling")
     copy = "".join(sheet.parts)
-    for key in ["没有真机证据就不能交付", "v0.5.0", "native-check/evidence.py", "同一批次", "记录来源", "演练", "真机记录", "v0.7.0", "16 项", "主账户 VPN",
+    for key in ["没有真机证据就不能交付", "v0.5.0", "native-check/evidence.py", "配对格式 P3", "同一批次", "记录来源", "演练", "真机记录", "v0.7.0", "16 项", "主账户 VPN",
                 "TCP", "UDP", "QUIC", "DNS", "IPv4", "IPv6", "已有会话", "本地通信",
                 "系统服务代发", "账户删除", "授权", "签名与公证", "重启", "休眠",
                 "独立复核", "不能证明所有网络流量都被隔离"]:

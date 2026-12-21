@@ -2,6 +2,12 @@
 
 请按 BUILD.md 对当前源码运行验证，核对输入边界、账户切换、批次恢复与网络变化用例。当前构建结果以本次日志为准。跨平台编译无法代替实际联网、撤回及恢复测试。
 
+## 双账户配对与验收单
+
+执行 `python3 -I -B test_evidence.py` 检查三阶段同版配对、双向混用旧版、CP950 输出环境和交互限制。此检查已接入 verify05.sh，不需要真实账户。
+
+验收页的浏览器检查使用临时 Chrome 配置与合成数据。将 CAGE_PLAYWRIGHT_MODULE 指向已安装的 playwright-core 1.65.0 的绝对目录，将 CAGE_TEST_BROWSER_PATH 指向 Chrome 可执行文件，再运行 `node check_acceptance_browser.mjs`。自动检查在 Linux 运行这一步，覆盖 Windows 和 Mac 两套表单、异常提示、原记录保留、打印样式和演练模式。页面模拟无法证明网络隔离实际生效。
+
 ## 修订 2 的历史结果
 
 **未达到真机验收条件。** 执行环境为普通 Linux 账户，Go 1.26.12 和 Python 3.12。没有在 Windows 或 macOS 执行测试二进制，没有安装网络规则、扩展或代理，也没有改动用户电脑。

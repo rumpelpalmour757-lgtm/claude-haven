@@ -16,5 +16,6 @@ python3 console_smoke.py
 python3 -I -B lab_echo.py --self-test
 python3 -B check_acceptance.py
 python3 -I -B native-check/evidence.py --self-test
+python3 -I -B test_evidence.py
 (cd mac-filter && bash -n build.sh && python3 -B test-bundle.py && cc -std=c17 -Wall -Wextra -Werror test-policy.c -o ../obj/filter-matrix && ../obj/filter-matrix)
 echo "PASS verification suite (Linux, no native execution)"
