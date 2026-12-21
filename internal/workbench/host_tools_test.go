@@ -164,9 +164,19 @@ func TestHostToolsRelayAnswersWhenTheServerIsGone(t *testing.T) {
 	dir := t.TempDir()
 	relay := filepath.Join(dir, "relay.py")
 	endpoint := filepath.Join(dir, "endpoint.json")
-	_ = os.WriteFile(relay, []byte(hostToolsRelayScript), 0o600)
-	_ = os.WriteFile(endpoint, []byte(`{"url":"http://127.0.0.1:1/"}`), 0o600)
-	cmd := exec.Command(python, relay, endpoint)
+	// A fixed port may be in use or silently filtered. Start and close our
+	// own local server so that the relay sees a real shutdown instead.
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	if err := os.WriteFile(relay, []byte(hostToolsRelayScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(endpoint, []byte(`{"url":"`+server.URL+`/"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, python, relay, endpoint)
 	cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/list"}` + "\n")
 	output, err := cmd.Output()
 	if err != nil || !strings.Contains(string(output), `"id":7`) || !strings.Contains(string(output), `"error"`) {
