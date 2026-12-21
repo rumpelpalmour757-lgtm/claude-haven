@@ -113,3 +113,17 @@ func TestUIMenuAtLongestKitVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestUISanitizeWindowsHomeVariants(t *testing.T) {
+	const home = "Z:\\Profiles\\测试人员 (1)"
+	for _, path := range []string{
+		"z:/profiles/测试人员 (1)",
+		"Z:\\PROFILES\\测试\u200b人员 (1)",
+		"Z:\\\\Profiles\\\\测试人员 (1)",
+	} {
+		got := uiSanitizeError(errors.New("启动失败 "+path+"，请重试"), home)
+		if got != "启动失败 "+uiRedactedTag+"，请重试" {
+			t.Errorf("unmasked profile for %q", path)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -29,9 +30,23 @@ func uiRedact(s string, secrets []string) string {
 		}
 		s = strings.ReplaceAll(s, secret, uiRedactedTag)
 		if !uiIsCleanText(secret) {
-			if clean := uiStripControls(secret); clean != "" {
-				s = strings.ReplaceAll(s, clean, uiRedactedTag)
+			secret = uiStripControls(secret)
+			if secret != "" {
+				s = strings.ReplaceAll(s, secret, uiRedactedTag)
 			}
+		}
+		// Windows diagnostics may change case or use JSON-escaped separators.
+		// Only match the supplied drive path. Treat every component literally.
+		if len(secret) >= 4 && secret[1] == ':' && (secret[2] == '\\' || secret[2] == '/') && strings.ContainsAny(s, "/\\") {
+			parts := strings.Split(strings.ReplaceAll(secret, "\\", "/"), "/")
+			for i := range parts {
+				parts[i] = regexp.QuoteMeta(parts[i])
+			}
+			re, err := regexp.Compile("(?i)" + strings.Join(parts, `[\\/]{1,2}`))
+			if err != nil {
+				return uiRedactedTag
+			}
+			s = re.ReplaceAllString(s, uiRedactedTag)
 		}
 	}
 	return s
