@@ -16,7 +16,7 @@ function fixture() {
   const open = socket => { socket.readyState = 1; socket.dispatchEvent(new Event("open")); };
   const data = (socket, text) => {
     const event = new Event("message");
-    event.data = new TextEncoder().encode(text).buffer;
+    event.data = typeof text === "string" ? new TextEncoder().encode(text).buffer : text;
     socket.dispatchEvent(event);
   };
   return { channel, sockets, open, data };
@@ -62,7 +62,10 @@ test("broken input connection is retried only for a new request", async () => {
 });
 
 test("invalid relay replies reject the whole queue before dequeue and cannot replay input", async () => {
-  for (const reply of ["null", "false", "1", '""', "[]", '{"error":{"toString":null}}']) {
+  for (const reply of [
+    "null", "false", "1", '""', "[]", "{}", '{"error":{"toString":null}}',
+    '{"error":""}', '{"available":"false","context":"old"}', '{"available":1}',
+  ]) {
     const f = fixture();
     try {
       const jobs = Promise.allSettled([
@@ -94,4 +97,54 @@ test("a normal input error rejects only its own request", async () => {
     await assert.rejects(first, /unavailable/);
     assert.deepEqual(await second, { available: false });
   } finally { f.channel.dispose(); }
+});
+
+test("an unsolicited partial reply cannot acknowledge a later commit", async () => {
+  const f = fixture();
+  try {
+    const first = f.channel.request({ mode: "status" });
+    f.open(f.sockets[0]);
+    f.data(f.sockets[0], '{"available":true}\n{"available":');
+    assert.deepEqual(await first, { available: true });
+    assert.equal(f.sockets[0].readyState, 3);
+    const next = f.channel.request({ mode: "commit", text: "fixture" });
+    f.open(f.sockets[1]);
+    f.data(f.sockets[0], 'true}\n');
+    f.data(f.sockets[1], '{"available":false}\n');
+    assert.deepEqual(await next, { available: false });
+    assert.equal(f.sockets[1].sent.length, 1);
+  } finally { f.channel.dispose(); }
+});
+
+test("the first new request after a closing socket uses a fresh connection", async () => {
+  const f = fixture();
+  try {
+    const old = f.channel.request({ mode: "commit", text: "old" });
+    const rejected = assert.rejects(old);
+    f.open(f.sockets[0]);
+    f.sockets[0].readyState = 2;
+    const next = f.channel.request({ mode: "status" });
+    const result = Promise.allSettled([next]);
+    assert.equal(f.sockets.length, 2);
+    f.open(f.sockets[1]);
+    f.sockets[0].dispatchEvent(new Event("close"));
+    f.data(f.sockets[1], '{"available":true}\n');
+    await rejected;
+    assert.deepEqual(await result, [{ status: "fulfilled", value: { available: true } }]);
+    assert.deepEqual(f.sockets[1].sent.map(line => JSON.parse(line)), [{ mode: "status" }]);
+  } finally { f.channel.dispose(); }
+});
+
+test("an invalid relay frame cannot echo its payload in the error", async () => {
+  const invalidUTF8 = new TextEncoder().encode('{"available":true,"context":"?"}\n');
+  invalidUTF8[invalidUTF8.indexOf(63)] = 0xff;
+  for (const frame of ['PRIVATE-FIXTURE\n', invalidUTF8.buffer]) {
+    const f = fixture();
+    try {
+      const pending = f.channel.request({ mode: "status" });
+      f.open(f.sockets[0]);
+      f.data(f.sockets[0], frame);
+      await assert.rejects(pending, /^Error: 此实例的输入连接已变化，请重新点击输入框$/);
+    } finally { f.channel.dispose(); }
+  }
 });
