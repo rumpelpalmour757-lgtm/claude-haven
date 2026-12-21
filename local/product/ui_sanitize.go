@@ -10,18 +10,28 @@ import (
 
 const uiRedactedTag = "[已脱敏]"
 
+const (
+	uiPathChar         = `[^\r\n"'<>:` + "`" + `\s，。；！？、（）【】《》“”‘’\\/]`
+	uiPathFinalBracket = `(?:（[^\r\n"'<>:` + "`" + `\s，。；！？、（）“”‘’\\/]+）|【[^\r\n"'<>:` + "`" + `\s，。；！？、【】“”‘’\\/]+】|《[^\r\n"'<>:` + "`" + `\s，。；！？、《》“”‘’\\/]+》)`
+	uiPathDirBracket   = `(?:（[^\r\n"'<>:` + "`" + `，。；！？、（）“”‘’\\/]+）|【[^\r\n"'<>:` + "`" + `，。；！？、【】“”‘’\\/]+】|《[^\r\n"'<>:` + "`" + `，。；！？、《》“”‘’\\/]+》)`
+	uiPathFinalSeg     = `(?:` + uiPathChar + `|` + uiPathFinalBracket + `)+`
+	uiPathDirWord      = `(?:` + uiPathChar + `|` + uiPathDirBracket + `)+`
+	uiWinPathBody      = `(?:(?:` + uiPathDirWord + `(?:[ ]+` + uiPathDirWord + `)*[\\/])+(?:` + uiPathFinalSeg + `)?|` + uiPathFinalSeg + `)`
+	uiUnixPathBody     = `(?:(?:` + uiPathDirWord + `(?:[ ]+` + uiPathDirWord + `)*/)+(?:` + uiPathFinalSeg + `)?|` + uiPathFinalSeg + `)`
+)
+
 var uiFallbackRedactions = []*regexp.Regexp{
-	// Credentials and synthetic/real tokens (including Chinese-punctuated & JSON-quoted errors).
+	// Credentials and synthetic/real tokens (including Chinese-punctuated, Chinese-quoted & JSON-quoted errors).
 	regexp.MustCompile(`(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+`),
 	regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]+|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]+|AIza[0-9A-Za-z_-]{20,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b`),
-	regexp.MustCompile(`(?i)["']?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|preshared[_-]?key|psk|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|token|secret)["']?\s*[:=：]\s*(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|[^\s,;}，。；！？、（）【】《》“”"']+)`),
+	regexp.MustCompile(`(?i)["'“‘]?(?:password|passwd|pwd|pass[_-]?phrase|private[_-]?key|preshared[_-]?key|psk|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|token|secret)["'”’]?\s*[:=：]\s*(?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|“[^”\r\n]*”|“[^”\r\n\s,;}，。；！？、]+|‘[^’\r\n]*’|‘[^’\r\n\s,;}，。；！？、]+|「[^」\r\n]*」|『[^』\r\n]*』|[^\s,;}，。；！？、（）【】《》“”‘’「」『』"']+)`),
 	// Sensitive file URI, extended/UNC Windows paths, drive paths, and Unix home paths.
-	regexp.MustCompile(`(?i)file://+[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
-	regexp.MustCompile(`(?i)\\\\\?\\UNC\\[A-Za-z0-9._-]+\\[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
-	regexp.MustCompile(`(?i)\\\\[A-Za-z0-9._-]+\\(?:[A-Za-z]\$\\)?Users\\[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
-	regexp.MustCompile(`(?i)(?:\\\\\?\\)?[A-Za-z]:[\\/]Users[\\/][^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
-	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《])\\Users\\[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
-	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《])/(?:Users|home)/[^\s"'<>` + "`" + `，。；！？、（）【】《》“”]+`),
+	regexp.MustCompile(`(?i)file://+` + uiUnixPathBody),
+	regexp.MustCompile(`(?i)\\\\\?\\UNC\\[A-Za-z0-9._-]+\\` + uiWinPathBody),
+	regexp.MustCompile(`(?i)\\\\[A-Za-z0-9._-]+\\` + uiWinPathBody),
+	regexp.MustCompile(`(?i)(?:\\\\\?\\)?[A-Za-z]:[\\/]Users[\\/]` + uiWinPathBody),
+	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《“‘])\\Users\\` + uiWinPathBody),
+	regexp.MustCompile(`(?i)(?:^|[\s"'(=：，。（【《“‘])/(?:Users|home)/` + uiUnixPathBody),
 }
 
 // uiSanitizeText removes ANSI escape sequences and unsafe control/bidi
@@ -99,6 +109,19 @@ func uiSecretVariants(secret string) []string {
 		} else {
 			add("file:///" + enc)
 		}
+		// If secret is a user profile directory (e.g. C:\Users\First Family),
+		// also add the Users/<name> suffix so trailing-slash-free UNC forms
+		// like \\HOST\Users\First Family are never partially exposed.
+		if len(parts) >= 2 {
+			parent := strings.ToLower(parts[len(parts)-2])
+			rawParts := strings.Split(trimmed, "/")
+			leaf := rawParts[len(rawParts)-1]
+			if (parent == "users" || parent == "home") && len(leaf) >= 4 {
+				suffix := rawParts[len(rawParts)-2] + "/" + leaf
+				add(suffix)
+				add(strings.ReplaceAll(suffix, `/`, `\`))
+			}
+		}
 	}
 	return out
 }
@@ -137,7 +160,7 @@ func uiRedact(s string, secrets []string) string {
 		s = re.ReplaceAllStringFunc(s, func(m string) string {
 			if len(m) > 0 {
 				r, size := utf8.DecodeRuneInString(m)
-				if unicode.IsSpace(r) || strings.ContainsRune(`"'(=：，。（【《`, r) {
+				if unicode.IsSpace(r) || strings.ContainsRune(`"'(=：，。（【《“‘`, r) {
 					return m[:size] + uiRedactedTag
 				}
 			}

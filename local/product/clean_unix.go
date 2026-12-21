@@ -3,10 +3,13 @@
 package main
 
 import (
+	"errors"
 	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
 
 func cacheUnique(f *os.File) bool {
@@ -64,19 +67,38 @@ func cacheMoveExclusive(home, from, to, digest string) error {
 
 // cacheLock serializes cross-process cache park/restore operations via flock on
 // the quarantine shelf directory descriptor itself (zero extra files on disk;
-// kernel automatically releases on process crash).
+// kernel automatically releases on process crash). Uses bounded waiting so a
+// stalled peer surfaces errCacheLocked instead of blocking indefinitely.
 func cacheLock(home string) (func(), error) {
 	shelf := filepath.Join(home, cacheShelf)
 	fd, err := unix.Open(shelf, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, errCacheUnsafe
 	}
-	if err := unix.Flock(fd, unix.LOCK_EX); err != nil {
-		_ = unix.Close(fd)
-		return nil, errCacheBusy
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		err = unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EAGAIN) {
+			_ = unix.Close(fd)
+			return nil, errCacheLocked
+		}
+		if !time.Now().Before(deadline) {
+			_ = unix.Close(fd)
+			return nil, errCacheLocked
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
+	var once sync.Once
 	return func() {
-		_ = unix.Flock(fd, unix.LOCK_UN)
-		_ = unix.Close(fd)
+		once.Do(func() {
+			_ = unix.Flock(fd, unix.LOCK_UN)
+			_ = unix.Close(fd)
+		})
 	}, nil
 }

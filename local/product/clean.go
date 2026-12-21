@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,8 @@ var cacheLabels = [...]string{"cache/changelog.md", "stats-cache.json"}
 var (
 	errCacheUnsafe   = errors.New("缓存目录或文件无法核实。请检查链接、硬链接、访问权限及单文件 16 MiB 限制。")
 	errCacheBusy     = errors.New("当前账户的 Claude 或 Node 可能仍在运行，或进程归属未能核实。请先退出本账户相关程序再重试。不会读取命令行或结束进程。")
+	errCacheLocked   = errors.New("另一个暂存或还原操作正在进行，请稍后重试。")
+	errCacheChanged  = errors.New("暂存批次内容已变化，已停止本次还原。请刷新后重新核对，原文件均未改动。")
 	errCacheEmpty    = errors.New("未发现可处理的两种缓存文件。其他内容保持原样。")
 	errCacheNone     = errors.New("没有待还原的缓存批次。")
 	errCacheMultiple = errors.New("有多个缓存批次，时间戳不能证明先后。请在菜单 16 明确选择。")
@@ -337,6 +340,33 @@ func cacheUndo(home string) (string, error) {
 	}
 	return cacheTransfer(home, id, items, true)
 }
+func sameCacheItems(a, b []cacheItem) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	sa := slices.Clone(a)
+	sb := slices.Clone(b)
+	cmp := func(x, y cacheItem) int {
+		if c := strings.Compare(x.label, y.label); c != 0 {
+			return c
+		}
+		if c := strings.Compare(x.digest, y.digest); c != 0 {
+			return c
+		}
+		switch {
+		case x.size < y.size:
+			return -1
+		case x.size > y.size:
+			return 1
+		default:
+			return 0
+		}
+	}
+	slices.SortFunc(sa, cmp)
+	slices.SortFunc(sb, cmp)
+	return slices.Equal(sa, sb)
+}
+
 func cacheTransfer(home, id string, items []cacheItem, undo bool) (string, error) {
 	if !cacheBatchPattern.MatchString(id) || len(items) == 0 || len(items) > len(cacheLabels) {
 		return "", errCacheUnsafe
@@ -351,6 +381,25 @@ func cacheTransfer(home, id string, items []cacheItem, undo bool) (string, error
 		return "", lockErr
 	}
 	defer unlock()
+	if undo {
+		// Re-read and verify the confirmed batch after acquiring the lock so
+		// items added or changed while waiting never result in a partial restore.
+		_, current, err := cacheReadBatch(home, id)
+		if err != nil {
+			return "", err
+		}
+		if !sameCacheItems(current, items) {
+			return "", errCacheChanged
+		}
+	} else {
+		current, err := cacheInspect(home)
+		if err != nil {
+			return "", err
+		}
+		if !sameCacheItems(current, items) {
+			return "", errCacheChanged
+		}
+	}
 	move := func(it cacheItem, back bool) bool {
 		from, to := it.original(), filepath.Join(cacheShelf, id, it.parked())
 		if back {

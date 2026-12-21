@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -240,6 +241,114 @@ func TestR3CacheScaleMultiProcessAndLocks(t *testing.T) {
 	})
 }
 
+func TestR3HelperLockHolder(t *testing.T) {
+	home := os.Getenv("HAVEN_R3_LOCK_HOME")
+	if home == "" {
+		return
+	}
+	unlock, err := cacheLock(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println("LOCKED")
+	_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+	unlock()
+}
+
+func TestR3CacheLockContentionAndBatchMutation(t *testing.T) {
+	t.Run("contention_and_immediate_retries_after_release", func(t *testing.T) {
+		home := t.TempDir()
+		r3MakeSyntheticBatches(t, home, 1)
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := exec.Command(exe, "-test.run=^TestR3HelperLockHolder$")
+		child.Env = append(os.Environ(), "HAVEN_R3_LOCK_HOME="+home)
+		sin, err := child.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sin.Close()
+		sout, err := child.StdoutPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		line, err := bufio.NewReader(sout).ReadString('\n')
+		if err != nil || strings.TrimSpace(line) != "LOCKED" {
+			t.Fatalf("child failed to lock: %v %q", err, line)
+		}
+		released := make(chan error, 1)
+		go func() {
+			time.Sleep(250 * time.Millisecond)
+			_ = sin.Close()
+			released <- child.Wait()
+		}()
+		if unlock, e := cacheLock(home); e == nil {
+			unlock()
+		} else if errors.Is(e, errCacheBusy) {
+			t.Fatalf("lock contention misreported Claude/Node busy: %v", e)
+		}
+		if err = <-released; err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i <= 3; i++ {
+			unlock, err := cacheLock(home)
+			if err != nil {
+				t.Fatalf("retry %d after release failed: %v", i, err)
+			}
+			unlock()
+		}
+	})
+
+	t.Run("batch_changed_during_lock_wait_refuses_intact", func(t *testing.T) {
+		home := t.TempDir()
+		batch := r3MakeSyntheticBatches(t, home, 1)[0]
+		unlock, err := cacheLock(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, items, err := cacheReadBatch(home, batch)
+		if err != nil {
+			unlock()
+			t.Fatal(err)
+		}
+		ch := make(chan error, 1)
+		go func() {
+			_, e := cacheTransfer(home, batch, items, true)
+			ch <- e
+		}()
+		select {
+		case e := <-ch:
+			unlock()
+			if e == nil {
+				t.Fatal("restored while lock was held")
+			}
+			return
+		case <-time.After(120 * time.Millisecond):
+		}
+		extraBody := []byte("second synthetic item")
+		second := filepath.Join(home, cacheShelf, batch, fmt.Sprintf("changelog.md-%x", sha256.Sum256(extraBody)))
+		if err := os.WriteFile(second, extraBody, 0600); err != nil {
+			unlock()
+			t.Fatal(err)
+		}
+		unlock()
+		if err := <-ch; !errors.Is(err, errCacheChanged) {
+			t.Fatalf("expected errCacheChanged when batch mutated while waiting, got %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".claude", "stats-cache.json")); !os.IsNotExist(err) {
+			t.Fatalf("partial restore occurred after batch changed: %v", err)
+		}
+		if _, err := os.Stat(second); err != nil {
+			t.Fatalf("second parked item missing: %v", err)
+		}
+	})
+}
+
 func TestR3BackupRestoreProtectsOriginals(t *testing.T) {
 	home := t.TempDir()
 	claudeDir := filepath.Join(home, ".claude")
@@ -366,6 +475,24 @@ func TestR3AccountDirSwitchAndChineseErrorRedaction(t *testing.T) {
 			raw:       `open C:\Users\隐秘用户Bob\HavenBackups\snap.enc: Access is denied.`,
 			secrets:   nil, // simulates desk.go display("", err) or fallback path errors
 			forbidden: []string{`隐秘用户Bob`},
+		},
+		{
+			name:      "unc_and_extended_unc_with_spaces_in_user_and_folder",
+			raw:       `读取失败：\\host\Users\DemoAccount Family\样例草稿簿，以及 \\?\UNC\TEST-HOST\C$\Users\First Family\private folder\report.txt，操作取消`,
+			secrets:   []string{`C:\Users\First Family`},
+			forbidden: []string{`DemoAccount`, `Family`, `样例草稿簿`, `private folder`, `report.txt`},
+		},
+		{
+			name:      "chinese_quoted_secrets_after_colon_and_equals",
+			raw:       `错误：token：“demo_value_for_test” 与 password=“demo_value_two”，操作取消`,
+			secrets:   nil,
+			forbidden: []string{`demo_value_for_test`, `demo_value_two`},
+		},
+		{
+			name:      "windows_path_with_chinese_parentheses_folder",
+			raw:       `无法打开 C:\Users\DemoAccount\项目（初稿）\样例草稿簿，操作取消`,
+			secrets:   nil,
+			forbidden: []string{`DemoAccount`, `初稿`, `样例草稿簿`},
 		},
 	}
 	for _, tc := range cases {

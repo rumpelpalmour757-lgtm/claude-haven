@@ -3,9 +3,12 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -129,7 +132,9 @@ func cacheMoveExclusive(home, from, to, digest string) error {
 
 // cacheLock serializes cross-process cache park/restore operations using a
 // per-user kernel named mutex (automatically abandoned/released on crash, zero
-// extra files inside the quarantine shelf).
+// extra files inside the quarantine shelf). Handles ERROR_ALREADY_EXISTS cleanly
+// without leaking mutex handles and pins the goroutine to its OS thread while
+// owning the mutex so ReleaseMutex always executes on the acquiring thread.
 func cacheLock(home string) (func(), error) {
 	sum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(home))))
 	name, err := windows.UTF16PtrFromString(`Local\HavenLocal-Cache-` + hex.EncodeToString(sum[:12]))
@@ -137,16 +142,28 @@ func cacheLock(home string) (func(), error) {
 		return nil, errCacheUnsafe
 	}
 	m, err := windows.CreateMutex(nil, false, name)
-	if err != nil {
-		return nil, errCacheBusy
+	if err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		if m != 0 {
+			_ = windows.CloseHandle(m)
+		}
+		return nil, errCacheLocked
 	}
-	ev, err := windows.WaitForSingleObject(m, 30000)
-	if err != nil || (ev != windows.WAIT_OBJECT_0 && ev != uint32(windows.WAIT_ABANDONED)) {
+	if m == 0 {
+		return nil, errCacheLocked
+	}
+	runtime.LockOSThread()
+	ev, waitErr := windows.WaitForSingleObject(m, 5000)
+	if waitErr != nil || (ev != windows.WAIT_OBJECT_0 && ev != uint32(windows.WAIT_ABANDONED)) {
 		_ = windows.CloseHandle(m)
-		return nil, errCacheBusy
+		runtime.UnlockOSThread()
+		return nil, errCacheLocked
 	}
+	var once sync.Once
 	return func() {
-		_ = windows.ReleaseMutex(m)
-		_ = windows.CloseHandle(m)
+		once.Do(func() {
+			_ = windows.ReleaseMutex(m)
+			_ = windows.CloseHandle(m)
+			runtime.UnlockOSThread()
+		})
 	}, nil
 }
