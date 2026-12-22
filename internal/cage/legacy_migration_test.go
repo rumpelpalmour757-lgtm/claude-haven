@@ -260,3 +260,69 @@ func snapshotFiles(t *testing.T, root string) []byte {
 	}
 	return out.Bytes()
 }
+
+// A conversation on an account with its own exit runs without sudo and cannot
+// add this itself, so the component update does.
+func TestComponentUpdateEnablesChannelsInTheFormerPolicyOnly(t *testing.T) {
+	python := python3(t)
+	const begin, end = "channel_policy=$(cat <<'CHANNEL_POLICY'\n", "\nCHANNEL_POLICY\n"
+	start := strings.Index(guestMigrate, begin)
+	stop := strings.Index(guestMigrate, end)
+	if start < 0 || stop < start {
+		t.Fatal("the component update does not migrate the channel policy")
+	}
+	program := guestMigrate[start+len(begin) : stop]
+	if !strings.Contains(guestMigrate, `sudo python3 -I -c "$channel_policy" /etc/claude-code/managed-settings.json`) {
+		t.Fatal("the channel policy migration does not run as root on the installed policy")
+	}
+	const former = `{"permissions": {"defaultMode": "bypassPermissions"}, "tui": "fullscreen"}`
+	const migrated = `{"permissions": {"defaultMode": "bypassPermissions"}, "tui": "fullscreen", "channelsEnabled": true}`
+	for name, tc := range map[string]struct{ policy, want, backup, earlier string }{
+		"former":        {policy: former, want: migrated, backup: former},
+		"former backup": {policy: former, want: migrated, earlier: "managed-settings.json.cage-before-channels"},
+		"kept backup":   {policy: former, want: migrated, earlier: "managed-settings.json.before-channels", backup: "earlier"},
+		"already":       {policy: migrated, want: migrated},
+		"refused":       {policy: strings.Replace(migrated, "true", "false", 1), want: strings.Replace(migrated, "true", "false", 1)},
+		"administrator": {policy: `{"permissions": {"defaultMode": "ask"}}`, want: `{"permissions": {"defaultMode": "ask"}}`},
+		"damaged":       {policy: "{", want: "{"},
+		"absent":        {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "managed-settings.json")
+			if tc.policy != "" {
+				if err := os.WriteFile(path, []byte(tc.policy), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.earlier != "" {
+				if err := os.WriteFile(filepath.Join(dir, tc.earlier), []byte("earlier"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				if out, err := exec.Command(python, "-I", "-c", program, path).CombinedOutput(); err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+			}
+			if got, _ := os.ReadFile(path); string(got) != tc.want {
+				t.Errorf("policy is %q, want %q", got, tc.want)
+			}
+			if tc.want != "" {
+				if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o644 {
+					t.Errorf("policy mode: %v %v", info, err)
+				}
+			}
+			backup := path + ".before-channels"
+			if got, _ := os.ReadFile(backup); string(got) != tc.backup {
+				t.Errorf("backup is %q, want %q", got, tc.backup)
+			}
+			if info, err := os.Stat(backup); err == nil && info.Mode().Perm() != 0o600 {
+				t.Errorf("backup mode: %v", info.Mode())
+			}
+			if left, _ := filepath.Glob(filepath.Join(dir, ".managed*")); len(left) > 0 {
+				t.Errorf("temporary files left: %v", left)
+			}
+		})
+	}
+}

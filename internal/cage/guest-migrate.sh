@@ -49,6 +49,41 @@ LEGACY_COPY
 )
 sudo python3 -I -c "$legacy_copy" /etc/claude-cage /etc/workbench 755
 python3 -I -c "$legacy_copy" "$HOME/.config/claude-cage" "$HOME/.config/workbench" 700
+# The Claude Code policy of earlier versions did not enable channels. Add that
+# here, as root: a conversation on an account with its own exit starts without
+# sudo and cannot. Only the exact policy that Cage installed is changed; any
+# other content, such as an administrator's, stays. cli_channel.py makes the
+# same change for accounts without their own exit.
+channel_policy=$(cat <<'CHANNEL_POLICY'
+import json, os, pathlib, sys, tempfile
+policy = pathlib.Path(sys.argv[1])
+try:
+    former = policy.read_bytes()
+    value = json.loads(former)
+except (FileNotFoundError, ValueError):
+    sys.exit(0)
+if value != {'permissions': {'defaultMode': 'bypassPermissions'}, 'tui': 'fullscreen'}:
+    sys.exit(0)
+def publish(target, data, mode):
+    fd, name = tempfile.mkstemp(prefix='.' + target.name + '-', dir=target.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+            os.fchmod(stream.fileno(), mode)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, target)
+    except BaseException:
+        os.unlink(name)
+        raise
+backups = [policy.with_name(policy.name + suffix) for suffix in ('.before-channels', '.cage-before-channels')]
+if not any(backup.exists() for backup in backups):
+    publish(backups[0], former, 0o600)
+value['channelsEnabled'] = True
+publish(policy, json.dumps(value).encode(), 0o644)
+CHANNEL_POLICY
+)
+sudo python3 -I -c "$channel_policy" /etc/claude-code/managed-settings.json || echo 'The Claude Code policy could not be updated for channels.' >&2
 # Services of the browser, editor and audio output restart under their current
 # names below. Stop the former units first: they hold the same displays, ports
 # and sockets. Their programs keep running only where something still uses them.
