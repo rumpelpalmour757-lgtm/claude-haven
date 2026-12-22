@@ -275,6 +275,7 @@ async function openerHarness(t, { selfNamespace = true } = {}) {
       }
     },
     noNamespaces() { for (const name of fs.readdirSync(netns)) fs.rmSync(join(netns, name), { force: true }); },
+    dropNamespace(id) { fs.rmSync(join(netns, `net-${id}`)); },
     brokenNamespace(id) { fs.rmSync(join(netns, `net-${id}`), { force: true }); fs.symlinkSync(join(root, "gone"), join(netns, `net-${id}`)); },
     // The account marker of the ordinary desktop, as desktop_registry.go writes it.
     scope(text) {
@@ -457,6 +458,29 @@ test("the ordinary desktop keeps opening links in the shared browser", async t =
   result = await h.open([signIn], { LOGIN_ID: loginID });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(h.windows, [{ window: "login", url: signIn, login: loginID, route: undefined, account: undefined }]);
+});
+
+test("an account whose exit was cleared opens links and sign-ins in the shared browser", async t => {
+  const link = "https://example.invalid/cleared", signIn = "https://claude.ai/oauth/authorize?state=fictional";
+  // The controller removes the account's namespace with its exit. Until then,
+  // or if another account keeps one, nothing moves to the wrong window.
+  for (const [args, env] of [
+    [["--account-id", workAccount, "--login-id", loginID, signIn], () => ({})],
+    [["--account-id", workAccount, link], () => ({})],
+    [[link], h => ({ XDG_RUNTIME_DIR: h.desktopSession })],
+  ]) {
+    const h = await openerHarness(t);
+    h.inside();
+    h.scope(`${workAccount} shared x y\n`);
+    assertStopped(h, await h.open(args, env(h)), args.at(-1));
+    h.dropNamespace(workAccount);
+    const result = await h.open(args, env(h));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(h.windows.length, 1);
+    assert.equal(h.windows[0].url, args.at(-1));
+    assert.equal(h.windows[0].route, undefined);
+    assert.deepEqual([h.opener(workAccount), h.opener(otherAccount)], [[], []]);
+  }
 });
 
 test("independent desktops open links with their own handlers", async t => {
