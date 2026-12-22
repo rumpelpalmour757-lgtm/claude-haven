@@ -3971,3 +3971,32 @@ test("wave55: reuse with every tab destroyed and live check failing never activa
     await browser.close(PROFILE_A).catch(() => {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave56: leaf swapped during final allowAndName is caught by post-allow recheck and denied", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave56-allow-"));
+  try {
+    const { cdp, calls } = createMockCDP();
+    const downloadBase = join(dir, "downloads");
+    const shared = join(dir, "shared");
+    mkdirSync(shared, { recursive: true });
+    const leaf = join(downloadBase, "profile-" + PROFILE_A);
+    let allows = 0;
+    const wrapped = async (m, p, s) => {
+      // Swap the leaf for a symlink while the final (handoff) allow is
+      // in flight: pre-allow checks already passed, so only a
+      // post-allow recheck can catch it before isolated=true returns.
+      if (m === "Browser.setDownloadBehavior" && p.behavior === "allowAndName" && ++allows === 2) {
+        rmSync(leaf, { recursive: true, force: true });
+        symlinkSync(shared, leaf);
+      }
+      return cdp(m, p, s);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { downloadBase, navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    assert.equal(opened.downloads_isolated, false, "swapped leaf still reported isolated");
+    assert.equal(opened.downloads_denied, true);
+    const behaviors = calls.filter((c) => c.method === "Browser.setDownloadBehavior").map((c) => c.params.behavior);
+    assert.equal(behaviors[behaviors.length - 1], "deny", "allow left in effect after swap: " + behaviors.join(","));
+    await browser.close(PROFILE_A).catch(() => {});
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

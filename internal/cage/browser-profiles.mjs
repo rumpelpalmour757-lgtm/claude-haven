@@ -456,6 +456,28 @@ export class ProfileBrowser {
           undefined,
           this.commandTimeout,
         ), "Browser.setDownloadBehavior");
+        // Post-allow recheck (wave56): the checks above ran before the
+        // allow round-trip, so a leaf/base swapped for a symlink (or a
+        // loose-mode replacement directory) during that window still
+        // returned isolated=true with the allow in effect pointing at
+        // the swapped path. Re-verify ancestors, real-directory
+        // identity, POSIX mode, and realpath after allow; a failure
+        // throws into the catch below, which enforces deny. A swap
+        // after this recheck (steady state) is still only caught at
+        // the next reuse/handoff verify, not claimed solved here.
+        await this.assertDownloadBaseAncestors();
+        for (const path of [this.downloadBase, profileDownloads]) {
+          const after = await lstat(path);
+          if (after.isSymbolicLink() || !after.isDirectory()) {
+            throw new Error("profile download path is not a real directory");
+          }
+          if (process.platform !== "win32" && (after.mode & 0o077) !== 0) {
+            throw new Error("profile download path permissions are not private");
+          }
+        }
+        if (await realpath(this.downloadBase) !== this.downloadBase || await realpath(profileDownloads) !== profileDownloads) {
+          throw new Error("profile download path resolves through a symlink");
+        }
         isolated = true;
       } catch (error) {
         reason = String(error?.code || "isolation_failed").slice(0, 64);
