@@ -254,6 +254,25 @@ try {
     assert.equal(await target.inputValue(), "");
     await page.evaluate(() => probe.rfb.focus());
   }
+  // Exercise Enter as Chromium may expose it during composition, including
+  // the final input echo. Focus leaves before the old blur timer could fire.
+  for (const [raw, key, code] of [["nihao", "Process", "Enter"], ["ceshi", "Enter", "NumpadEnter"]]) {
+    await target.evaluate((node, { raw, key, code }) => {
+      node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      node.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: raw }));
+      node.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key, code, isComposing: true }));
+      node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: raw }));
+      node.value = raw;
+      node.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: raw }));
+      node.blur();
+      window.dispatchEvent(new Event("blur"));
+    }, { raw, key, code });
+    await page.waitForTimeout(30);
+    assert.deepEqual(await texts(), [raw], "confirmed Latin must survive blur exactly once");
+    assert.deepEqual(await keys(), [], "IME confirmation must not send Enter to the guest");
+    await page.evaluate(() => { window.dispatchEvent(new Event("focus")); probe.rfb.focus(); });
+    await clear();
+  }
   const blocked = await target.evaluate(node => {
     Object.defineProperty(document, "hasFocus", { configurable: true, value: () => false });
     try {
@@ -492,6 +511,7 @@ try {
           "Chromium IME engine commit",
           "simulated Pinyin before blur, inactive raw keyboard and intentional Latin commit",
           "simulated Pinyin across tasks with requested blur delays of 1.3, 1.8 and 5 ms",
+          "simulated Enter and NumpadEnter confirmation before immediate blur",
           "isolated Ctrl+C, one private text request through a synthetic clipboard bridge",
           "composition default action",
           "candidate suppression",

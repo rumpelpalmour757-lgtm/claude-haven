@@ -31,7 +31,8 @@ export function installRemoteInput(
     copyTimer,
     pending = 0,
     composing = false,
-    pendingPinyin = null,
+    pinyinEnter = false,
+    pinyinResult = null,
     compositionTarget = "",
     compositionSession = "",
     compositionSequence = 0,
@@ -335,9 +336,13 @@ export function installRemoteInput(
           say(error.message || "输入法组合文字未能同步");
     });
   };
+  const clearPinyin = () => {
+    if (pinyinResult) clearTimeout(pinyinResult.timer);
+    pinyinResult = null;
+    pinyinEnter = false;
+  };
   const resetComposition = () => {
-    if (pendingPinyin) clearTimeout(pendingPinyin.timer);
-    pendingPinyin = null;
+    clearPinyin();
     composing = false;
     preedit = "";
     previewContext = "";
@@ -354,6 +359,7 @@ export function installRemoteInput(
   const startComposition = () => {
     if (hostInactive()) return;
     flushPinyin();
+    pinyinEnter = false;
     suppressLateCommit = false;
     refocusOnWindowFocus = false;
     acted();
@@ -400,11 +406,12 @@ export function installRemoteInput(
   // Microsoft Pinyin can finalize raw syllables several tasks before Chrome
   // reports blur (up to 5 ms observed). Allow roughly one frame for cancellation.
   const pinyinBlurGraceMs = 16;
+  const pinyinTargetActive = () => !domInactive() && isActive() &&
+    document.activeElement === target && compositionTarget === getTargetId();
   const flushPinyin = () => {
-    if (!pendingPinyin) return;
-    const valid = !domInactive() && isActive() && document.activeElement === target &&
-      compositionTarget === getTargetId();
-    endComposition(valid ? pendingPinyin.text : "");
+    if (!pinyinResult) return;
+    if (pinyinResult.committed) { clearPinyin(); return; }
+    endComposition(pinyinTargetActive() ? pinyinResult.text : "");
   };
   on(target, "compositionend", (event) => {
     const text = event.data || "";
@@ -412,8 +419,13 @@ export function installRemoteInput(
     // Converted text stays immediate. A new key or composition flushes
     // intentional Latin text first to preserve input order.
     if (composing && /^[a-zA-Z][a-zA-Z0-9' ]*$/.test(text)) {
-      if (pendingPinyin) clearTimeout(pendingPinyin.timer);
-      pendingPinyin = { text, timer: setTimeout(flushPinyin, pinyinBlurGraceMs) };
+      const committed = pinyinEnter;
+      clearPinyin();
+      if (!pinyinTargetActive()) { endComposition(""); return; }
+      // An explicit Enter belongs to the old window even if focus leaves
+      // immediately. Keep the result briefly to ignore a matching input echo.
+      if (committed) endComposition(text);
+      pinyinResult = { text, committed, timer: setTimeout(flushPinyin, pinyinBlurGraceMs) };
       return;
     }
     endComposition(text);
@@ -429,14 +441,17 @@ export function installRemoteInput(
       if (!composing) target.value = "";
       return;
     }
-    if (pendingPinyin) {
+    if (pinyinResult) {
+      const next = event.data ?? target.value;
       // Chromium can expose an unsupported final inputType as the empty
       // string. Only ignore such an echo if it matches the pending text.
       if (["insertFromComposition", "insertCompositionText"].includes(event.inputType) ||
-          ((!event.inputType || event.inputType === "insertText") && event.data === pendingPinyin.text)) return;
+          ((!event.inputType || event.inputType === "insertText") && next === pinyinResult.text)) {
+        if (pinyinResult.committed) target.value = "";
+        return;
+      }
       // Settling the composition clears the textarea. Keep a distinct
       // follow-up input (e.g. dictation) that already replaced its contents.
-      const next = event.data ?? target.value;
       flushPinyin();
       target.value = next;
     }
@@ -788,7 +803,8 @@ export function installRemoteInput(
   on(window, "blur", () => {
     // Moving between the native editor and WebView2 also raises DOM blur.
     if (!window.chrome?.webview) focusHandoff = null;
-    if (pendingPinyin) { loseWindow(); return; }
+    if (pinyinResult && !pinyinResult.committed) { loseWindow(); return; }
+    pinyinEnter = false;
     release();
   });
   on(
@@ -802,10 +818,22 @@ export function installRemoteInput(
         event.stopImmediatePropagation();
         return;
       }
-      flushPinyin();
+      // Alt+Tab and OS window shortcuts can arrive just before blur.
+      // A modifier alone is not evidence that the user accepted the text.
+      const switching = event.key === "Alt" || event.key === "Meta" ||
+        (event.key === "Tab" && (event.altKey || event.metaKey));
+      if (!switching) flushPinyin();
       if (pendingText && (composing || event.isComposing || event.metaKey || event.ctrlKey ||
           [...(event.key || "")].length !== 1 || event.key.codePointAt(0) <= 127)) flushText();
       if (hostInactive() || !focused()) return;
+      // Chromium can report key="Process" and keyCode=229 for the IME.
+      // Only an unmodified Enter in this composition confirms raw letters.
+      if (composing) {
+        pinyinEnter = !event.cageNativeInput && !event.repeat &&
+          !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey &&
+          (event.code === "Enter" || event.code === "NumpadEnter" || event.key === "Enter") &&
+          pinyinTargetActive();
+      }
       suppressLateCommit = false;
       acted();
       if ((event.isTrusted || event.cageNativeInput) && (!copyContext || ["Enter", " ", "Tab"].includes(event.key) ||
@@ -1070,7 +1098,7 @@ export function installRemoteInput(
       flushText();
       if (composing && compositionSession)
         queueComposition({ mode: "cancel", text: "", selectionStart: 0, selectionEnd: 0 });
-      if (pendingPinyin) resetComposition();
+      if (pinyinResult) resetComposition();
       disposed = true;
       deactivateNative();
       clearTimeout(copyTimer);

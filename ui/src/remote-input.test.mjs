@@ -427,6 +427,133 @@ for (const withSession of [false, true]) {
   });
 }
 
+for (const withSession of [false, true]) {
+  test(`Enter-confirmed Pinyin survives immediate blur exactly once (guest session: ${withSession})`, async () => {
+    const clock = fakeClock();
+    const f = fixture(false, withSession, clock);
+    try {
+      const expected = [];
+      const sent = () => [...f.texts, ...f.compositions.filter(e => e.mode === "commit").map(e => e.text)];
+      for (const [key, code, raw] of [["Process", "Enter", "nihao"], ["Enter", "NumpadEnter", "ceshi"], ["Enter", "Enter", "zhongwen"]]) {
+        for (const gap of [0, 1.3, 13.6, 15.9, 16, 18.2]) {
+          f.rfb.focus();
+          await clock.advance(0);
+          inputEvent(f, "compositionstart");
+          inputEvent(f, "compositionupdate", { data: raw });
+          f.key("keydown", key, code, { isComposing: true, keyCode: 229 });
+          inputEvent(f, "compositionend", { data: raw });
+          expected.push(raw);
+          assert.deepEqual(sent(), expected, "the confirming key must settle the text before focus leaves");
+          f.target.value = raw;
+          inputEvent(f, "input", { inputType: "insertText", data: raw });
+          f.key("keyup", "Enter", code);
+          await clock.advance(gap);
+          f.doc.hasFocus = () => false;
+          f.win.dispatchEvent(new Event("blur"));
+          await clock.advance(32);
+          f.doc.hasFocus = () => true;
+          f.win.dispatchEvent(new Event("focus"));
+          assert.deepEqual(sent(), expected);
+          assert.equal(f.target.value, "");
+          assert.deepEqual(f.keys, [], "the IME confirmation must not type a newline");
+        }
+      }
+    } finally { f.controller.dispose(); }
+  });
+
+  test(`only a plain confirmation in the current composition survives blur (guest session: ${withSession})`, async () => {
+    const clock = fakeClock();
+    const f = fixture(false, withSession, clock);
+    try {
+      f.rfb.focus();
+      await clock.advance(0);
+      for (const action of ["cancel", "modified", "editing", "unknown", "repeat", "unconfirmed", "other-tab"]) {
+        inputEvent(f, "compositionstart");
+        if (action !== "unconfirmed") {
+          f.key("keydown", "Process", action === "unknown" ? "" : "Enter", {
+            isComposing: true, keyCode: 229, ctrlKey: action === "modified", repeat: action === "repeat",
+          });
+        }
+        if (action === "cancel") {
+          inputEvent(f, "compositionend", { data: "" });
+          inputEvent(f, "compositionstart");
+        }
+        if (action === "editing") f.key("keydown", "Process", "KeyN", { isComposing: true, keyCode: 229 });
+        if (action === "other-tab") f.setTabId("tab-2");
+        inputEvent(f, "compositionend", { data: "nihao" });
+        await clock.advance(15.9);
+        f.win.dispatchEvent(new Event("blur"));
+        f.setTabId("tab-1");
+        f.win.dispatchEvent(new Event("focus"));
+        f.rfb.focus();
+        await clock.advance(25);
+        assert.deepEqual(f.texts, [], action);
+        assert.ok(!f.compositions.some(e => e.mode === "commit"), action);
+      }
+    } finally { f.controller.dispose(); }
+  });
+}
+
+test("an immediate Pinyin confirmation suppresses only the matching echo, not a fresh edit", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, false, clock);
+  try {
+    f.rfb.focus();
+    const confirm = () => {
+      inputEvent(f, "compositionstart");
+      f.key("keydown", "Enter", "Enter", { isComposing: true });
+      inputEvent(f, "compositionend", { data: "abc" });
+    };
+    confirm();
+    f.target.value = "abc";
+    inputEvent(f, "input", { inputType: "", data: "abc" });
+    assert.deepEqual(f.texts, ["abc"]);
+    f.key("keydown", "a", "KeyA");
+    f.target.value = "abc";
+    inputEvent(f, "input", { inputType: "insertText", data: "abc" });
+    assert.deepEqual(f.texts, ["abc", "abc"]);
+    confirm();
+    f.target.value = "🙂";
+    inputEvent(f, "input", { inputType: "insertText", data: "🙂" });
+    assert.deepEqual(f.texts, ["abc", "abc", "abc", "🙂"]);
+  } finally { f.controller.dispose(); }
+});
+
+test("Pinyin echoes without input data use the textarea value before blur", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, false, clock);
+  try {
+    for (const confirmed of [false, true]) {
+      f.rfb.focus();
+      inputEvent(f, "compositionstart");
+      if (confirmed) f.key("keydown", "Process", "Enter", { isComposing: true });
+      inputEvent(f, "compositionend", { data: "ceshi" });
+      f.target.value = "ceshi";
+      inputEvent(f, "input", { inputType: "insertText", data: null });
+      f.win.dispatchEvent(new Event("blur"));
+      await clock.advance(25);
+      assert.deepEqual(f.texts, confirmed ? ["ceshi"] : []);
+    }
+  } finally { f.controller.dispose(); }
+});
+
+test("window-switch modifiers before blur do not flush unconfirmed Pinyin", async () => {
+  const clock = fakeClock();
+  const f = fixture(false, false, clock);
+  try {
+    f.setMode("native");
+    for (const [key, code, mods] of [["Alt", "AltLeft", { altKey: true }], ["Meta", "MetaLeft", { metaKey: true }], ["Tab", "Tab", { altKey: true }]]) {
+      f.rfb.focus();
+      inputEvent(f, "compositionstart");
+      inputEvent(f, "compositionend", { data: "nihao" });
+      f.key("keydown", key, code, mods);
+      f.win.dispatchEvent(new Event("blur"));
+      await clock.advance(25);
+      assert.deepEqual(f.texts, []);
+    }
+  } finally { f.controller.dispose(); }
+});
+
 // Observed Win11 Microsoft Pinyin gaps between compositionend and window blur.
 for (const [raw, gap] of [["nihao", 1.3], ["ceshi", 1.8], ["zhongwen", 5]]) {
   for (const withSession of [false, true]) {

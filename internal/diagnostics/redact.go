@@ -105,7 +105,7 @@ const sourceLead = `panic at `
 // usererror.Coded closes a message with （代码 <code>）. Dial-failure codes are
 // dotted, so bareHost would mask them. The marker does not start on a word
 // boundary, unlike the leads above, so it has to be its own alternative.
-// The same dotted words without the marker are still hosts.
+// The same dotted words outside a diagnostic context are still hosts.
 const diagnosticLead = `（代码 `
 
 // The 18 codes in docs/guide/network.md, “节点连不上时提示里的代码”.
@@ -117,11 +117,17 @@ const diagnosticCode = `node\.(?:` +
 	`handshake\.(?:reality|ech|certificate|not-tls|rejected|timeout|closed|tls)|` +
 	`forward\.closed)`
 
-var hostInMessage = regexp.MustCompile(`(\b(?:` + operationLead + `|` + localeLead + `|` + fileLead + `|` + sourceLead + `)|` + diagnosticLead + `|\b)(` + bareHost + `)`)
+// Match only a complete JSON code field. The same value in a host field,
+// or with an extra label, port or path, still goes through bareHost.
+const jsonDiagnostic = `[{,][ \t]*"code"[ \t]*:[ \t]*"` + diagnosticCode + `"[ \t]*[,}]`
+
+var hostInMessage = regexp.MustCompile(jsonDiagnostic + `|` +
+	`(\b(?:` + operationLead + `|` + localeLead + `|` + fileLead + `|` + sourceLead + `)|` + diagnosticLead + `|\b)(` + bareHost + `)`)
 
 // A filename such as setup.sh can also be an endpoint. Preserve only complete,
 // known diagnostic forms. A port or a further domain label still masks the host.
 var publicDiagnostic = regexp.MustCompile(`^(?:` +
+	jsonDiagnostic + `|` +
 	operationLead + `(?:network\.check|settings\.probe|proxy\.(?:route|select))|` +
 	localeLead + `(?:C|[a-zA-Z]{2,3}_[a-zA-Z]{2,3})\.UTF-8|` +
 	fileLead + cageFile + `|` +

@@ -71,6 +71,14 @@ func TestRedactProxyAddresses(t *testing.T) {
 		{"Login browser open failed (stage=navigate): Browser command timed out: Page/navigate at api.example.com", "Login browser open failed (stage=navigate): Browser command timed out: Page/navigate at [host]"},
 		{"2026-11-14T10:20:30+08:00 v0.1.7 HTTP 502 dns resolve failed: context deadline exceeded", "2026-11-14T10:20:30+08:00 v0.1.7 HTTP 502 dns resolve failed: context deadline exceeded"},
 		{"外网保持关闭。（代码 node.handshake.timeout）", "外网保持关闭。（代码 node.handshake.timeout）"},
+		{`{"path":"\\\\HOST01\\Users\\Example\\note.txt","code":"node.handshake.timeout"}`, `{"path":"[home path]","code":"node.handshake.timeout"}`},
+		{`{"code" : "node.resolve.not-found", "host":"node.handshake.timeout"}`, `{"code" : "node.resolve.not-found", "host":"[host]"}`},
+		{`{"code":"node.handshake.timeout.example.com"}`, `{"code":"[host]"}`},
+		{`{"code":"node.handshake.timeout:443"}`, `{"code":"[host]"}`},
+		{`{"code":"node.handshake.example"}`, `{"code":"[host]"}`},
+		{`{"code":"NODE.HANDSHAKE.TIMEOUT"}`, `{"code":"[host]"}`},
+		{`{"code":"node.handshake.timeout/path"}`, `{"code":"[host]/path"}`},
+		{`{"code":"node.handshake.timeout`, `{"code":"[host]`},
 		{"node.handshake.timeout", "[host]"},
 		{"dial node.handshake.timeout:443", "dial [host]"},
 		{"（代码 node.example.com）", "（代码 [host]）"},
@@ -128,6 +136,10 @@ func documentedDialFailureCodes(t *testing.T) []string {
 func TestDialFailureCodesRemainAfterRedaction(t *testing.T) {
 	for _, code := range documentedDialFailureCodes(t) {
 		t.Run(code, func(t *testing.T) {
+			field := `{"code":"` + code + `"}`
+			if got := Redact(field); got != field {
+				t.Errorf("lost documented code in JSON: %q", got)
+			}
 			err := usererror.Coded(code, "与代理节点握手", "已向 api.example.com 发出握手，但没有等到应答", "外网保持关闭。", errors.New("dial tcp api.example.com:443: i/o timeout"))
 			line := fmt.Sprintf("%v; cause=%v", err, errors.Unwrap(err))
 			got := Redact(line)
@@ -276,6 +288,8 @@ func TestGuestRunnerRedactsProxyAddresses(t *testing.T) {
 	input := setupHint + "\nLANG=C.UTF-8 LC_ALL=C.UTF-8.example\n" + proxyFailure + "\n[::ffff:192.0.2.8]:443 fe80::1%en0 0123456789abcdef01234567 token=private-token" +
 		"\nError: socket path `/Users/alice/deep folder/state/ssh.sock.1234` is too long: >= UNIX_PATH_MAX=104" +
 		"\n外网保持关闭。（代码 node.handshake.timeout） api.example.com\n（代码 node.example.com）"
+	input += "\n" + `{"path":"\\\\HOST01\\Users\\Example\\note.txt","code":"node.handshake.timeout","host":"node.handshake.timeout"}`
+	input += "\n" + `{"code":"node.handshake.timeout.example.com"}`
 	cmd := exec.Command("uv", "run", "--no-project", "python", script, "/bin/sh", "-c", `printf '%s\n' "$1"`, "sh", input)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
