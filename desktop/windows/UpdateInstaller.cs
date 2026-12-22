@@ -249,9 +249,9 @@ internal static class UpdateInstaller
                     await UpdateRecovery.WaitForInstalledProcesses(plan.Target, TimeSpan.FromSeconds(30));
                     var restored = plan.Target + ".restore-" + plan.Confirmation;
                     var failed = plan.Target + ".failed-" + plan.Confirmation;
-                    // The helper accepts only a restore root owned by this user's
-                    // SID. A plain folder made with an elevated token belongs to
-                    // Administrators, so give it the installer's own owner and DACL.
+                    // A plain folder takes the parent's inherited ACL, and one made
+                    // with an elevated token belongs to Administrators. Give the
+                    // restore root this user's SID as owner and a private DACL.
                     CreatePrivateDirectory(restored);
                     CopyTree(backup, restored);
                     var receipt = plan.Target + ".cage-installation.json";
@@ -377,8 +377,8 @@ internal static class UpdateInstaller
         }
     }
 
-    // Same owner and protected DACL as New-InstallAcl in installation-files.ps1:
-    // the current user, SYSTEM and Administrators, nothing inherited.
+    // Owned by the current user; a protected DACL grants only that user, SYSTEM
+    // and Administrators, nothing inherited.
     private static void CreatePrivateDirectory(string path)
     {
         path = Path.GetFullPath(path);

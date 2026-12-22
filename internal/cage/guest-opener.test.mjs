@@ -95,6 +95,8 @@ test("links opened inside a routed account's network namespace use its own opene
       let stderr = "";
       child.stderr.on("data", chunk => { stderr += chunk; });
       child.on("error", reject);
+      // The opener may exit without reading its input.
+      child.stdin.on("error", () => {});
       child.on("close", status => resolve({ status, stderr }));
       child.stdin.end(input);
     });
@@ -292,6 +294,8 @@ async function openerHarness(t, { selfNamespace = true } = {}) {
         let stderr = "";
         child.stderr.on("data", chunk => { stderr += chunk; });
         child.on("error", reject);
+        // The opener may exit without reading its input.
+        child.stdin.on("error", () => {});
         child.on("close", status => resolve({ status, stderr }));
         child.stdin.end(input);
       });
