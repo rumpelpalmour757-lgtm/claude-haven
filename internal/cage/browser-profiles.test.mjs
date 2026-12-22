@@ -4008,3 +4008,26 @@ test("wave56: leaf swapped during final allowAndName is caught by post-allow rec
     await browser.close(PROFILE_A).catch(() => {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave58: async closeTarget still closing gets a grace poll before close is refused", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave58-grace-"));
+  try {
+    const { cdp, liveTargets, faults } = createMockCDP();
+    const wrapped = async (m, p, s) => {
+      // Chromium closeTarget can return before the tab is actually
+      // gone; the target disappears a little later.
+      if (m === "Target.closeTarget") {
+        setTimeout(() => liveTargets.delete(p.targetId), 260);
+        return {};
+      }
+      return cdp(m, p, s);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, closeGraceMs: 150 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.dispose = true; // force the residual closeTarget path
+    await browser.close(PROFILE_A);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "close refused while tab was still closing");
+    assert.equal(liveTargets.size, 0, "residual tab left live");
+    assert.equal(browser.destroyedIds.has(opened.tab_id), true, "confirmed-closed tab not tombstoned");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

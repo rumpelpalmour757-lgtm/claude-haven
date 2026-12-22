@@ -114,7 +114,7 @@ async function removeAndVerify(path, options) {
 // optional per-node network namespace proxy bridge, and honest CDP region
 // overrides without ever enabling DevTools runtime domain on user pages.
 export class ProfileBrowser {
-  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000, shutdownTimeoutMs = 45000 } = {}) {
+  constructor(cdp, cookies, { downloadBase = "", commandTimeout = 12000, navigateTimeout = 25000, navigateWait = 2500, ownership, persistThrottleMs = 1000, shutdownTimeoutMs = 45000, closeGraceMs = 250 } = {}) {
     this.ownership = ownership || new OwnershipRegistry();
     // Timer config is validated like spec fields (wave54): >2^31-1
     // overflowed setTimeout to 1ms and shutdown reported orphan
@@ -144,6 +144,9 @@ export class ProfileBrowser {
     this.commandTimeout = timerMs(commandTimeout, 12000, 120000) || 12000;
     this.navigateTimeout = timerMs(navigateTimeout, 25000, 300000) || 25000;
     this.navigateWait = timerMs(navigateWait, 2500, 60000);
+    // Grace between residual closeTarget rounds (wave58), capped so a
+    // stuck close still refuses promptly.
+    this.closeGraceMs = timerMs(closeGraceMs, 250, 5000);
     this.profiles = new Map();
     this.contexts = new Map();
     this.targets = new Map();
@@ -1820,6 +1823,15 @@ export class ProfileBrowser {
         await Promise.allSettled(
           residual.map((targetId) => this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout)),
         );
+        // closeTarget can return before the tab is actually gone
+        // (wave58): three immediate re-checks all saw the still-
+        // closing tab and refused the close, retaining the entry for
+        // a window that died moments later. Wait a bounded grace
+        // before the next verify (and the final one below); a
+        // foreign-only blocker issued no close and does not wait.
+        if (residual.length && this.closeGraceMs) {
+          await new Promise((resolve) => setTimeout(resolve, this.closeGraceMs));
+        }
       }
       if (!confirmedClosed) {
         try {
