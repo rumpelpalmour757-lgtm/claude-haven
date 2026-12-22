@@ -55,6 +55,21 @@ async def pipe_pair(reader, writer, incoming, remote):
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def allowed_destination(host, port, *, local_callback=False):
+    # Validate the resolved, numeric peer. Internal listeners must never be
+    # reachable through browser requests or the transparent TCP handler.
+    if not 0 < port <= 65535 or port in (53, 15301, TOOLS_PORT):
+        return False
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ipaddress.AddressValueError:
+        return False
+    if address.is_loopback:
+        return local_callback and str(address) == "127.0.0.1" and port >= 1024
+    return (address.is_global and not address.is_multicast and
+            not address.is_reserved and address.packed[0] != 0)
+
+
 async def browser_peer(reader, writer):
     version, count = await reader.readexactly(2)
     if version != 5 or 0 not in await reader.readexactly(count):
@@ -72,19 +87,20 @@ async def browser_peer(reader, writer):
     else:
         raise ValueError("unsupported SOCKS address")
     port = int.from_bytes(await reader.readexactly(2), "big")
-    if not port or port in (53, 15301):
+    if not port or port in (53, 15301, TOOLS_PORT):
         raise ValueError("reserved port")
-    if host.rstrip(".").lower() == "localhost":
+    local_callback = host.rstrip(".").lower() in ("localhost", "127.0.0.1")
+    if local_callback:
         host = "127.0.0.1"
     else:
         addresses = await asyncio.get_running_loop().getaddrinfo(
             host, port, family=socket.AF_INET, type=socket.SOCK_STREAM
         )
+        if not addresses:
+            raise ValueError("no destination")
         host = addresses[0][4][0]
-    if ipaddress.ip_address(host).is_loopback and (
-        host != "127.0.0.1" or port < 1024 or port == TOOLS_PORT
-    ):
-        raise ValueError("invalid callback")
+    if not allowed_destination(host, port, local_callback=local_callback):
+        raise ValueError("destination not permitted")
     return await asyncio.open_connection(host, port, family=socket.AF_INET)
 
 
@@ -134,6 +150,8 @@ async def tcp(reader, writer):
             target = writer.get_extra_info("socket").getsockopt(socket.SOL_IP, 80, 16)
             address = socket.inet_ntoa(target[4:8])
             port = int.from_bytes(target[2:4], "big")
+            if not allowed_destination(address, port):
+                return
             dest = f"{address}:{port}"
             incoming, remote, _ = await upstream(
                 f"CONNECT {dest} HTTP/1.1\r\nHost: {dest}\r\n\r\n".encode()
@@ -238,4 +256,5 @@ async def main():
         server.close()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
