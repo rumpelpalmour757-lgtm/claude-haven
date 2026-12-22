@@ -432,6 +432,67 @@ class DesktopDownloadsDirectoryTests(unittest.TestCase):
         self.assertEqual(resolved['download_id'], snap[0]['id'])
         self.assertEqual(resolved['path'], snap[0]['path'])
 
+    @unittest.skipUnless(sys.platform == 'linux', 'inotify user Downloads watcher runs on Linux')
+    def test_user_downloads_watcher_never_skips_a_file_silently(self):
+        root = Path(tempfile.mkdtemp(prefix='cage-watch-names-'))
+        self.addCleanup(shutil.rmtree, root, True)
+        home, workspace = root / 'home', root / 'workspace'
+        home.mkdir()
+        workspace.mkdir()
+        manager = downloads.Downloads(root / 'private', str(workspace), copy.copy_to_workspace,
+                                      home_dir=home, watch_user_downloads=True)
+        self.addCleanup(manager.close)
+
+        def wait_for(count):
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                snap = manager.snapshot()
+                if len(snap) == count and all(item['state'] in ('saved', 'failed') for item in snap):
+                    break
+                time.sleep(0.05)
+            return manager.snapshot()
+
+        # Ordinary Linux names that only Windows refuses are shared under a
+        # name every host can store.
+        for number, (name, shared) in enumerate([
+            ('plain.txt', 'plain.txt'), ('shot 10:30.txt', 'shot 10_30.txt'),
+            ('what?.txt', 'what_.txt'), ('nul.txt', '_nul.txt'),
+        ], 1):
+            with self.subTest(name=name):
+                (home / 'Downloads' / name).write_bytes(name.encode())
+                item = wait_for(number)[0]
+                self.assertEqual((item['state'], item['name']), ('saved', shared))
+                self.assertEqual((workspace / 'Downloads' / shared).read_bytes(), name.encode())
+                # Showing that file reuses its record.
+                self.assertEqual(manager.resolve_open(str(home / 'Downloads' / name))['download_id'], item['id'])
+
+        # A disguised or undecodable name is never shared, and says so.
+        for number, name in enumerate([b'report\xe2\x80\xaefdp.exe', b'bad\xff.txt'], 5):
+            with self.subTest(name=name):
+                with open(os.fsencode(home / 'Downloads') + b'/' + name, 'wb') as output:
+                    output.write(b'x')
+                item = wait_for(number)[0]
+                self.assertEqual(item['state'], 'failed')
+                self.assertIn('文件名', item['error'])
+                self.assertFalse(item['retryable'])
+                self.assertTrue(downloads.valid_name(item['name']))
+        self.assertEqual(len(list((workspace / 'Downloads').iterdir())), 4)
+
+        # The records survive a restart of the service.
+        manager.close()
+        restored = downloads.Downloads(root / 'private', str(workspace), copy.copy_to_workspace, home_dir=home)
+        self.assertEqual([item['state'] for item in restored.snapshot()], ['failed'] * 2 + ['saved'] * 4)
+
+    def test_save_dialog_accepts_names_only_windows_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / 'shared'
+            workspace.mkdir()
+            manager = downloads.Downloads(Path(tmp) / 'private', str(workspace), copy.copy_to_workspace, home_dir=tmp)
+            self.assertEqual(Path(manager.begin_save('shot 10:30.txt')).name, 'shot 10_30.txt')
+            for name in ('report\u202efdp.exe', '../secret', 'a\nb', '..'):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    manager.begin_save(name)
+
 
 if __name__ == '__main__':
     unittest.main()

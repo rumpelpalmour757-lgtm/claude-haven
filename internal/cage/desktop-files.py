@@ -695,7 +695,7 @@ class Portal:
                     if saving:
                         if not self.broker.downloads:
                             raise ValueError('下载服务不可用')
-                        destination = self.broker.downloads.begin(self.option(options, 'current_name', '') or 'download')
+                        destination = self.broker.downloads.begin_save(self.option(options, 'current_name', '') or 'download')
                 except Exception:
                     self.unregister(self.connection, self.objects.pop(handle))
                     if key:

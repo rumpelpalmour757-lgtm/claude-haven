@@ -1,6 +1,8 @@
+import contextlib
 import errno
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import socket
@@ -226,6 +228,52 @@ with socket.socket(fileno=os.dup(0)) as channel:
                         mock.patch.object(sys, 'argv', ['save-download', *args]):
                     with self.assertRaisesRegex(ValueError, '账户无效'):
                         helper.main()
+
+    def run_browser_side(self, name, data):
+        """Run main() as the browser account through publish(), without sudo."""
+        guid = '01234567-89ab-cdef-0123-456789abcdef'
+        staging = self.root / 'staging'
+        staging.mkdir(exist_ok=True)
+        (staging / guid).write_bytes(data)
+        uid, real_open = os.getuid(), os.open
+        users = {'cage': mock.Mock(pw_uid=uid + 1, pw_name='worker'), 'cage-browser': mock.Mock(pw_uid=uid)}
+
+        def redirect(path, *args, **kwargs):
+            return real_open(staging if path == '/home/cage-browser/Downloads' else path, *args, **kwargs)
+
+        def handoff(source, source_name, shared_name, _user):
+            sender, receiver = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+            with sender, receiver:
+                socket.send_fds(sender, [(source_name + '\0' + shared_name).encode()], [source])
+                return helper.publish(receiver, uid, str(self.workspace))
+
+        output = io.StringIO()
+        with mock.patch.object(helper.pwd, 'getpwnam', side_effect=users.get), \
+                mock.patch.object(helper.os, 'geteuid', return_value=uid), \
+                mock.patch.object(helper.os, 'open', redirect), \
+                mock.patch.object(helper, 'request_publish', handoff), \
+                mock.patch.object(sys, 'argv', ['save-download', guid, name]), \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(helper.main(), 0)
+        return json.loads(output.getvalue())['name']
+
+    @unittest.skipIf(os.getuid() == 0, 'the publisher refuses to run as root')
+    def test_ordinary_page_names_are_fitted_instead_of_refused(self):
+        png = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+        self.assertEqual(self.run_browser_side('image.', png), 'image.png')
+        self.assertEqual(self.run_browser_side('report.pdf ', b'%PDF-1.7'), 'report.pdf')
+        saved = self.run_browser_side('图' * 90, png)
+        self.assertEqual(saved, '图' * 81 + '.png')
+        saved = self.run_browser_side('图' * 90 + '.jpeg', png)
+        self.assertEqual(saved, '图' * 81 + '.jpeg')
+        self.assertEqual((self.workspace / 'Downloads' / saved).read_bytes(), png)
+
+    @unittest.skipIf(os.getuid() == 0, 'the publisher refuses to run as root')
+    def test_fitting_a_name_never_admits_a_disguised_one(self):
+        for name in ('photo\u202egnp.exe.', '图' * 90 + '\u202egnp.exe', 'CON.', 'nul .', '...', '../outside.', 'a:b.'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, '下载文件名无效'):
+                self.run_browser_side(name, b'x')
+        self.assertFalse((self.workspace / 'Downloads').exists())
 
     def test_cleanup_keeps_source_modified_after_copy(self):
         directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)

@@ -52,6 +52,29 @@ def _is_valid_filename(name):
     return True
 
 
+def storable_name(name):
+    """Fit a browser's suggested name to the shared folder before it is checked.
+
+    Trailing dots and spaces and an excessive length are common in ordinary
+    page downloads and hide nothing once removed. Disguising or reserved names
+    are left as they are, for checked_download to refuse.
+    """
+    if any(ch in _BIDI_CONTROLS for ch in name):
+        return name  # Never cut the disguise out of a name and save it anyway.
+    name = name.rstrip('. ')
+    encoded = name.encode('utf-8', 'surrogatepass')
+    if len(encoded) <= 255:
+        return name
+    stem, extension = os.path.splitext(name)
+    suffix = extension.encode('utf-8', 'surrogatepass')
+    # A long "extension" is part of the text, not a file type. Leave room for
+    # " (999)" as _append_extension does.
+    if len(suffix) > 32:
+        stem, extension, suffix = name, '', b''
+    kept = stem.encode('utf-8', 'surrogatepass')[:249 - len(suffix)]
+    return kept.decode('utf-8', 'ignore').rstrip('. ') + extension
+
+
 def checked_download(source_name, name):
     if not re.fullmatch(r'[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}', source_name):
         raise ValueError('下载标识无效')
@@ -314,6 +337,7 @@ def main():
     if os.geteuid() != browser_uid:
         raise ValueError('下载源账户无效')
     source_name, name = sys.argv[1:] if len(sys.argv) == 3 else ('', '')
+    name = storable_name(name)
     checked_download(source_name, name)
     directory = os.open('/home/cage-browser/Downloads', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     source = None
