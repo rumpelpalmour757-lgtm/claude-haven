@@ -274,3 +274,42 @@ func TestLogoutWriteFailureStillLocksCurrentProcess(t *testing.T) {
 		t.Fatal("failed logout left the account unlocked")
 	}
 }
+
+// A task queued before a logout must not reach the next account's window,
+// whether or not the logout could be saved.
+func TestLogoutCancelsPendingNativeTasks(t *testing.T) {
+	for _, saveFails := range []bool{false, true} {
+		t.Run(map[bool]string{false: "saved", true: "save failed"}[saveFails], func(t *testing.T) {
+			s := testServer(t)
+			if saveFails {
+				s.account.path = t.TempDir() // Cannot replace an existing directory with a regular file.
+			}
+			s.agentNativeQueue.items = []*agentNativeItem{{Status: "pending"}, {Status: "running"}, {Status: "completed"}}
+			started := make(chan struct{})
+			job, err := s.submitJobWithInitiator("", "logout", func() error {
+				defer close(started)
+				if s.agentNativeQueue.items[0].Status != "pending" {
+					t.Error("cancelled before the environment stopped")
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-started
+			s.op.Lock()
+			defer s.op.Unlock()
+			if s.account.view().Unlocked {
+				t.Fatal("logout left the account unlocked")
+			}
+			if done, _ := s.jobs.find(job.ID); (done.Error != "") != saveFails {
+				t.Fatalf("save result not reported: %+v", done)
+			}
+			for i, want := range []string{"failed", "failed", "completed"} {
+				if got := s.agentNativeQueue.items[i].Status; got != want {
+					t.Errorf("task %d: %s, want %s", i, got, want)
+				}
+			}
+		})
+	}
+}
