@@ -18,6 +18,7 @@ func TestAccountNamespaceMasksServicesOutsideTheNamespace(t *testing.T) {
 		"/run/docker.sock",
 		"/var/run/docker.sock",
 		"/run/podman/podman.sock",
+		`tmpfs "/run/user/$SUDO_UID"`,
 		`/run/user/$SUDO_UID/bus`,
 		`/run/user/$SUDO_UID/systemd/private`,
 		`/run/user/$SUDO_UID/docker.sock`,
@@ -40,7 +41,7 @@ func TestAccountNamespaceMasksServicesOutsideTheNamespace(t *testing.T) {
 // sudo inside an account's namespace could enter another namespace again.
 func TestAccountNamespaceDropsPrivilegesForGood(t *testing.T) {
 	wrapped := wrapAccountNamespace("ip netns exec net-a unshare -m", "", "true")
-	if !strings.Contains(wrapped, `--init-groups --no-new-privs /bin/bash`) {
+	if !strings.Contains(wrapped, `--groups="${account_groups:-$SUDO_GID}" --no-new-privs /bin/bash`) {
 		t.Fatalf("setpriv keeps the ability to gain privileges:\n%s", wrapped)
 	}
 }

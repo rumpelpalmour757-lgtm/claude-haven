@@ -535,19 +535,37 @@ unset environment account_environment`
 // outside, so it can find the unmasked sockets through /proc/<pid>/root of one
 // of them, or change a file such as ~/.bashrc that a shell outside runs later.
 // Closing that needs a separate Linux user for each account.
+//
+// A mask over a single socket also ends when the service outside creates that
+// socket again, and one that does not exist yet cannot be masked. The user's
+// runtime folder is therefore replaced as a whole, and commands with an exit
+// of their own leave the container engines' groups as well. The resolvers and
+// the system bus have no such second barrier.
 const accountNamespaceMaskSockets = `set -eu
 mount --make-rprivate /
 for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket \
     /run/docker.sock /var/run/docker.sock /run/podman/podman.sock; do
   if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
 done
-if [ -n "${SUDO_UID:-}" ]; then
+if [ -n "${SUDO_UID:-}" ] && [ -d "/run/user/$SUDO_UID" ] &&
+    ! mount -t tmpfs -o "mode=0700,uid=$SUDO_UID,gid=${SUDO_GID:-$SUDO_UID},size=10%" tmpfs "/run/user/$SUDO_UID"; then
   for endpoint in "/run/user/$SUDO_UID/bus" "/run/user/$SUDO_UID/systemd/private" \
       "/run/user/$SUDO_UID/docker.sock" "/run/user/$SUDO_UID/podman/podman.sock"; do
     if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
   done
 fi
 if [ -d /run/account-routes ]; then mount -t tmpfs -o mode=0755,size=16k tmpfs /run/account-routes; fi`
+
+// Root on the container engine's side of its socket is outside the namespace.
+// Without the group, a socket the masks do not cover refuses the command, and
+// no-new-privs keeps it from joining the group again.
+const accountNamespaceGroups = `account_groups=
+for gid in $(id -G -- "$SUDO_USER"); do
+  case "$(getent group "$gid" | cut -d: -f1)" in
+    docker|podman) ;;
+    *) account_groups="${account_groups:+$account_groups,}$gid" ;;
+  esac
+done`
 
 const accountNamespaceRunPayload = `script=$ROUTE_COMMAND; unset ROUTE_COMMAND SUDO_COMMAND SUDO_UID SUDO_GID SUDO_USER; exec /bin/bash -c "$script"`
 
@@ -562,7 +580,7 @@ func wrapAccountNamespace(namespace, setup, command string) string {
 	// no-new-privs keeps sudo and setuid programs started in the namespace from
 	// leaving it, as NoNewPrivileges does for account desktops. A program that
 	// reaches a service outside is not bound by it; see the masks above.
-	enter := accountNamespaceMaskSockets + "\n" + setup + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
+	enter := accountNamespaceMaskSockets + "\n" + setup + accountNamespaceGroups + "\n" + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --groups="${account_groups:-$SUDO_GID}" --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
 	return "exec env ROUTE_COMMAND=" + shellescape.Quote(command) + " sudo -n --preserve-env=ROUTE_COMMAND,HOME,USER,LOGNAME,TERM " + namespace + " /bin/bash -c " + shellescape.Quote(enter)
 }
 
