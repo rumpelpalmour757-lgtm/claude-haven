@@ -109,7 +109,19 @@ fi
 sudo systemctl reset-failed "$unit.service" 2>/dev/null || :
 # The controller creates node namespaces. Older administrator-managed
 # namespaces keep their Desktop-only binding until the account is changed.
-props=("--property=EnvironmentFile=-/etc/workbench/environment")
+props=(
+  "--property=EnvironmentFile=-/etc/workbench/environment"
+  "--property=NoNewPrivileges=yes"
+  "--property=RestrictSUIDSGID=yes"
+  "--property=CapabilityBoundingSet="
+  "--property=AmbientCapabilities="
+  "--property=LockPersonality=yes"
+  "--property=InaccessiblePaths=-/run/docker.sock"
+  "--property=InaccessiblePaths=-/var/run/docker.sock"
+)
+if getent group workbench-open >/dev/null 2>&1; then
+  props+=("--property=SupplementaryGroups=workbench-open")
+fi
 if [[ $scope == dedicated || $scope == node-* ]]; then
   namespace=$unit
   if [[ $scope == node-* ]]; then route=${scope#node-}; [[ $route =~ ^[0-9a-f]{24}$ ]]; namespace="net-$route"; fi

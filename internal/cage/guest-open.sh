@@ -31,6 +31,24 @@ browser_request() {
 }
 
 send_browser_request() {
+  if [ -S /run/workbench-browser/open.sock ]; then
+    printf '%s' "${2:-}" | /usr/bin/node --input-type=module -e '
+import http from "node:http";
+import {readFileSync} from "node:fs";
+const body=JSON.stringify({url:readFileSync(0,"utf8"),login:process.argv[2],route:process.argv[3] || undefined,account:process.argv[4] || undefined});
+await new Promise((resolve,reject)=>{
+  const req=http.request({socketPath:"/run/workbench-browser/open.sock",path:process.argv[1],method:"POST",headers:{"Content-Type":"application/json","Content-Length":Buffer.byteLength(body)}},res=>{
+    let data="";
+    res.on("data",chunk=>{data+=chunk;});
+    res.on("end",()=>{if(res.statusCode>=200&&res.statusCode<300)resolve();else reject(new Error(data||("HTTP "+res.statusCode)));});
+  });
+  req.setTimeout(30000,()=>req.destroy(new Error("opener timed out")));
+  req.on("error",reject);
+  req.end(body);
+});
+' "$1" "${3:-}" "${4:-}" "${5:-}"
+    return $?
+  fi
   printf '%s' "${2:-}" | browser_request --input-type=module -e '
 import {readFileSync} from "node:fs";
 const {token}=JSON.parse(readFileSync("/etc/workbench/browser-control.json","utf8"));
@@ -100,7 +118,11 @@ case "${1:-}" in
     exec sudo -n -H -u cage /usr/local/bin/tailnet --browser-return
     ;;
   claude://*)
-    sudo -u cage /usr/local/libexec/claude-desktop-open "$1"
+    if [ -S /run/workbench-browser/open.sock ] && [ "$(id -un)" = cage ]; then
+      printf '%s\n' "$1" | /usr/local/libexec/claude-desktop-open --stdin
+    else
+      printf '%s\n' "$1" | sudo -u cage /usr/local/libexec/claude-desktop-open --stdin
+    fi
     # Publish focus only after the running application accepted the handoff.
     # The browser service never receives the login URL or its credentials.
     set -- /desktop-focus
@@ -114,7 +136,11 @@ case "${1:-}" in
       if [ -s "$XDG_RUNTIME_DIR/account-scope" ]; then
         read -r _ update_mode _ < "$XDG_RUNTIME_DIR/account-scope" || :
       fi
-      if [ "$update_mode" = node ] || [ "$update_mode" = dedicated ]; then
+      if [ -S /run/workbench-browser/open.sock ]; then
+        if send_browser_request /desktop-update "" "" "" "" 2>/dev/null; then
+          exit 0
+        fi
+      elif [ "$update_mode" = node ] || [ "$update_mode" = dedicated ]; then
         if sudo -n nsenter --net=/proc/1/ns/net setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups /usr/local/bin/xdg-open --desktop-update 2>/dev/null; then
           exit 0
         fi

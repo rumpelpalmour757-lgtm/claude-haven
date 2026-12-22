@@ -109,8 +109,10 @@ func ClaudeDesktopProvisionScript() string {
 		"sudo tee /usr/local/libexec/claude-desktop-open >/dev/null <<'CAGE_CLAUDE_OPEN'\n" + claudeDesktopOpen + "\nCAGE_CLAUDE_OPEN\n" +
 		"sudo tee /usr/local/libexec/claude-desktop-start >/dev/null <<'CAGE_CLAUDE_START'\n" + claudeDesktopStart + "\nCAGE_CLAUDE_START\n" +
 		"sudo chmod 0755 /usr/local/libexec/claude-desktop-session /usr/local/libexec/claude-desktop-open /usr/local/libexec/claude-desktop-start\n" + guestOpenScript() + `
-printf 'cage-browser ALL=(cage) NOPASSWD: /usr/local/libexec/claude-desktop-open *\n' | sudo tee /etc/sudoers.d/claude-desktop-open >/dev/null
+printf 'cage-browser ALL=(cage) NOPASSWD: /usr/local/libexec/claude-desktop-open --stdin\n' | sudo tee /etc/sudoers.d/claude-desktop-open >/dev/null
 sudo chmod 0440 /etc/sudoers.d/claude-desktop-open
+getent group workbench-open >/dev/null || sudo groupadd --system workbench-open
+sudo usermod -a -G workbench-open cage
 sudo tee /etc/workbench/desktop-openbox.xml >/dev/null <<'CAGE_CLAUDE_WINDOWS'
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_config xmlns="http://openbox.org/3.4/rc">
@@ -131,11 +133,18 @@ Description=Claude Desktop session
 Type=notify
 NotifyAccess=all
 User=cage
+SupplementaryGroups=workbench-open
 WorkingDirectory=/home/cage
 Environment=HOME=/home/cage
 EnvironmentFile=/etc/workbench/environment
 RuntimeDirectory=desktop-session
 RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/claude-desktop-session
 ExecStop=/bin/bash /usr/local/lib/desktop-finish.sh /run/desktop-session desktop-session.service
 LogNamespace=services

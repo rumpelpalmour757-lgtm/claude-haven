@@ -2,7 +2,7 @@
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 const runFile = promisify(execFile);
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, chmodSync, constants } from "node:fs";
 import { open } from "node:fs/promises";
 import http from "node:http";
 import { auditBrowser, classifyAuditFailure, waitUntilTabOpenSettles } from "./browser-audit.mjs";
@@ -1241,6 +1241,106 @@ const server = http.createServer(async (req, res) => {
 // them first, also in the middle of a request that had just been sent.
 server.keepAliveTimeout = 45000;
 server.listen(18500, "127.0.0.1");
+// Narrow opener socket for desktop sessions running under NoNewPrivileges=yes.
+// Exposes only the five URL/focus/update routes, never browser admin APIs.
+const openSocketDir = "/run/workbench-browser";
+const openSocketPath = `${openSocketDir}/open.sock`;
+const openServer = http.createServer(async (req, res) => {
+  res.setHeader("Content-Type", "application/json");
+  if (req.headers.origin !== undefined || req.method !== "POST" || !["/new", "/login-open", "/login-finish", "/desktop-focus", "/desktop-update"].includes(req.url)) {
+    res.writeHead(403);
+    res.end('{"error":"forbidden"}');
+    return;
+  }
+  if (!ready || shuttingDown) {
+    res.writeHead(503);
+    res.end('{"error":"browser unavailable"}');
+    return;
+  }
+  try {
+    req.setEncoding("utf8");
+    let text = "";
+    for await (const chunk of req) {
+      text += chunk;
+      if (Buffer.byteLength(text) > 65536) throw new Error("Request too large");
+    }
+    const input = JSON.parse(text || "{}");
+    // Only accept the fields supplied by guest-open. Never forward privileged
+    // browser options or allow an opener to navigate to an internal URL.
+    if (!input || typeof input !== "object" || Array.isArray(input) ||
+        Object.keys(input).some(k => !["url", "login", "route", "account"].includes(k)) ||
+        ["route", "account"].some(k => input[k] !== undefined &&
+          (typeof input[k] !== "string" || !/^[a-f0-9]{24}$/.test(input[k])))) {
+      throw new Error("invalid opener request");
+    }
+    if (req.url === "/login-open" || req.url === "/login-finish") {
+      if (typeof input.login !== "string" || !/^[a-f0-9-]{16,64}$/.test(input.login)) throw new Error("invalid login");
+    } else if (input.login) {
+      throw new Error("unexpected login");
+    }
+    if (req.url === "/new" || req.url === "/login-open") {
+      if (typeof input.url !== "string" || /[\x00-\x1f\x7f]/.test(input.url) ||
+          !(req.url === "/new" && input.url === "about:blank" ||
+            /^https?:\/\//.test(input.url) && new URL(input.url).hostname &&
+            (req.url === "/new" || input.url.startsWith("https://")))) {
+        throw new Error("invalid opener URL");
+      }
+    } else if (input.url) {
+      throw new Error("unexpected URL");
+    }
+    if (req.url === "/desktop-focus") {
+      broadcastState(false, true);
+      res.end('{"ok":true}');
+      return;
+    }
+    if (req.url === "/desktop-update") {
+      if (events.size === 0) {
+        res.writeHead(409);
+        res.end('{"error":"no workbench connected"}');
+        return;
+      }
+      const payload = "event: desktop-update\ndata: {}\n\n";
+      for (const stream of events) stream.write(payload);
+      res.end('{"ok":true}');
+      return;
+    }
+    await mutate(async () => {
+      const accountHome = input.account && (input.url === "https://claude.ai" || input.url === "https://claude.ai/");
+      if (req.url === "/login-open" || (req.url === "/new" && (input.route || accountHome || isClaudeSignIn(input.url)))) {
+        const external = req.url === "/new" && !isClaudeSignIn(input.url);
+        const privateLogin = !external && !existsSync("/etc/workbench/login-browser-mode");
+        openingTargets++;
+        try {
+          return await loginBrowser.open(input.login || randomUUID(), input.url, async tab => {
+            targets.set(tab.targetId, loginBrowser.tab(tab));
+            await activate(tab.targetId, true);
+            return session(tab.targetId);
+          }, { private: privateLogin, route: input.route, account: input.account, external });
+        } finally {
+          openingTargets--;
+        }
+      }
+      if (req.url === "/login-finish") {
+        await loginBrowser.finish(input.login);
+        return { ok: true };
+      }
+      return newTab(input.url);
+    });
+    // Acknowledge only. Tab data stays on the authenticated control channel.
+    res.end('{"ok":true}');
+  } catch {
+    res.writeHead(400);
+    res.end('{"error":"invalid opener request"}');
+  }
+});
+openServer.requestTimeout = 15000;
+if (existsSync(openSocketDir)) {
+  rmSync(openSocketPath, { force: true });
+  openServer.listen(openSocketPath, () => {
+    // Permission errors must fail the service so systemd can retry it.
+    chmodSync(openSocketPath, 0o660);
+  });
+}
 (async () => {
   // A cold guest can spend several seconds initializing the sandbox and fonts.
   // Keep ordinary commands bounded separately from this initial handshake.
@@ -1275,6 +1375,8 @@ server.listen(18500, "127.0.0.1");
 process.on("SIGTERM", () => {
   shuttingDown = true;
   server.close();
+  openServer.close();
+  try { rmSync(openSocketPath, { force: true }); } catch {}
   void phoneBrowser?.dispose();
   void Promise.allSettled([loginBrowser.shutdown(), profileBrowser.shutdown()]).finally(() => cdp("Browser.close")).catch(() => {});
   setTimeout(() => process.exit(0), 2000).unref();
