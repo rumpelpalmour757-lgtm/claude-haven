@@ -164,6 +164,10 @@ export class ProfileBrowser {
     this.orphanProxies = new Map();
     this.orphanAttemptedAt = new Map();
     this.cookieSaveErrorCodes = new Map();
+    // Close-time download deny failures whose dispose then succeeded:
+    // the entry is deleted, so without this record list() showed no
+    // trace of the escape window deny-first was meant to close (wave55).
+    this.downloadDenyErrors = new Set();
     this.queuePending = new Map();
     // Tombstones for destroyed target ids: a late tab-state snapshot
     // replayed through tab() must not resurrect a dead tab into the
@@ -610,7 +614,9 @@ export class ProfileBrowser {
     // (the targetDestroyed handler discards the rejection). Surface those
     // failures as error-only records so lost login state is visible
     // without reopening the profile.
-    for (const [id, error] of this.cookieSaveErrors) {
+    const errorOnlyIds = new Set([...this.cookieSaveErrors.keys(), ...this.downloadDenyErrors]);
+    for (const id of errorOnlyIds) {
+      const error = this.cookieSaveErrors.get(id) || "";
       if (this.profiles.has(id)) continue;
       items.push({
         id,
@@ -629,7 +635,7 @@ export class ProfileBrowser {
         dropped_partitioned_cookies: 0,
         downloads_isolated: false,
         downloads_denied: false,
-        downloads_reason: "",
+        downloads_reason: this.downloadDenyErrors.has(id) ? "deny_failed" : "",
         cookie_save_error_code: this.cookieSaveErrorCodes.get(id) || "",
         webrtc_policy: "",
         opened_at: "",
@@ -850,6 +856,11 @@ export class ProfileBrowser {
         // navigate for a request the host already told the user failed
         // (wave31; wave28 covered only the fresh-open path).
         this.throwIfStale(stale);
+        // Every tracked tab destroyed and the live check itself failed:
+        // firstTab is undefined and activateTab(undefined) only produced
+        // a misleading activation error (wave55). Route through the
+        // window-gone handling below instead.
+        if (!firstTab) throw new Error("profile window gone");
         const sessionId = requireId(
           await activateTab({ targetId: firstTab, browserContextId: existing.browserContextId, type: "page", reuse: true }),
           "activateTab",
@@ -1597,6 +1608,8 @@ export class ProfileBrowser {
       entry.navigationUrls?.delete(targetId);
       entry.replaySessions?.delete(targetId);
       entry.navTokens?.delete(targetId);
+      entry.navPending?.delete(targetId);
+      entry.navSuperseded?.delete(targetId);
       this.ownership.releaseId(targetId, "profile:" + entry.id);
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
@@ -1664,10 +1677,17 @@ export class ProfileBrowser {
         undefined, this.commandTimeout,
       ), "Browser.setDownloadBehavior");
       entry.downloadsIsolated = false; entry.downloadsDenied = true;
+      this.downloadDenyErrors.delete(id);
       if (!entry.downloadsReason) entry.downloadsReason = "closing";
     } catch (denyError) {
       console.error(`Profile close download deny failed: ${formatCDPDiagnostic(denyError)}`);
       entry.downloadsIsolated = false; entry.downloadsDenied = false; entry.downloadsReason = "deny_failed";
+      // Record beyond the entry (wave55): dispose success deletes the
+      // entry, and the failed deny was the only sign downloads could
+      // escape during the close window. list() surfaces it until a
+      // later close/open denies cleanly.
+      this.downloadDenyErrors.add(id);
+      while (this.downloadDenyErrors.size > 128) this.downloadDenyErrors.delete(this.downloadDenyErrors.values().next().value);
     }
     let saveError = null;
     const persistForClose = async () => {
@@ -1698,20 +1718,22 @@ export class ProfileBrowser {
     // and reported success. Fail closed like every other verify in
     // this file; the entry is retained and close is retryable,
     // killing another owner's page is not.
-    let foreignBlocker = false;
-    try {
-      const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
-      foreignBlocker = targetInfos.some(
-        (target) =>
-          target.type === "page" &&
-          (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) &&
-          this.ownership.ownerOf(target.targetId) &&
-          !this.ownership.isOwner(target.targetId, "profile:" + entry.id),
-      );
-    } catch (verifyError) {
-      console.error(`Profile close pre-check failed: ${formatCDPDiagnostic(verifyError)}`);
-      foreignBlocker = true;
-    }
+    const foreignBlockerPresent = async () => {
+      try {
+        const targetInfos = targetInfosOf(await this.cdp("Target.getTargets", {}, undefined, this.commandTimeout));
+        return targetInfos.some(
+          (target) =>
+            target.type === "page" &&
+            (target.browserContextId === entry.browserContextId || entry.targets.has(target.targetId)) &&
+            this.ownership.ownerOf(target.targetId) &&
+            !this.ownership.isOwner(target.targetId, "profile:" + entry.id),
+        );
+      } catch (verifyError) {
+        console.error(`Profile close pre-check failed: ${formatCDPDiagnostic(verifyError)}`);
+        return true;
+      }
+    };
+    let foreignBlocker = await foreignBlockerPresent();
     if (foreignBlocker) {
       // Insurance snapshot before retaining (entry stays live, retryable).
       await persistForClose();
@@ -1728,6 +1750,17 @@ export class ProfileBrowser {
     // the page set/rotated in that window and still reported success
     // (wave49). The dispose flight itself remains a residual window.
     await persistForClose();
+    // Persist can span multiple CDP timeouts: a foreign page arriving
+    // (popup claimed by login/audit) in that window was dispose-killed
+    // on the strength of the stale pre-check (wave55). Re-check tight
+    // against dispose; the snapshot above is the insurance copy.
+    if (await foreignBlockerPresent()) {
+      if (saveError) this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs, 0, { reset: true });
+      throw new Error(
+        "浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试" +
+          (saveError ? "；且 Cookie 保存失败，登录状态可能未保留" : ""),
+      );
+    }
     try {
       requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: entry.browserContextId }, undefined, this.commandTimeout), "Target.disposeBrowserContext");
       confirmedClosed = true;
@@ -1822,6 +1855,7 @@ export class ProfileBrowser {
     entry.replaySessions?.clear();
     entry.navTokens?.clear();
     entry.navPending?.clear();
+    entry.navSuperseded?.clear();
     // Orphaned context keeps its proxy (transferred above, wave50);
     // closing here freed the port for another profile to rebind.
     if (!this.orphanContexts.has(entry.browserContextId)) entry.proxy?.close();
@@ -1851,7 +1885,7 @@ export class ProfileBrowser {
     const { readdir } = await import("node:fs/promises");
     const names = await readdir(this.cookies.directory).catch((e) => { if (e?.code === "ENOENT") return []; throw e; });
     for (const name of names) {
-      if (name.startsWith(id + ".") && (/^[a-f0-9-]{36}$/.test(name.slice(id.length + 1)) || /^corrupt-\d+$/.test(name.slice(id.length + 1)))) {
+      if (name.startsWith(id + ".") && (/^[a-f0-9-]{36}$/.test(name.slice(id.length + 1)) || /^corrupt-(\d+|[a-f0-9-]{36})$/.test(name.slice(id.length + 1)))) {
         await removeAndVerify(join(this.cookies.directory, name), { force: true });
       }
     }

@@ -559,7 +559,10 @@ test('wave48: set undo is verified and page-concurrent cookies are left alone', 
       if (method === 'Storage.getCookies') return { cookies: jar.map(c => ({ ...c })) };
       if (method === 'Storage.setCookies') {
         writes++;
-        if (writes === 1) { jar = [{ ...jar[0], value: 'moved-by-chromium' }]; return {}; }
+        // Value landed but Secure was degraded: accepted=false, and the
+        // value proves the write is ours to undo (wave55 value gate;
+        // a foreign value is now left alone as a page rotation).
+        if (writes === 1) { jar = [{ ...jar[0], value: 'new', secure: false }]; return {}; }
         return undefined; // restore never lands
       }
       throw new Error(method);
@@ -773,4 +776,102 @@ test('wave54: key temp residue cleaned and corrupt jar blocks key minting', asyn
   await unlink(join(dir, '.key'));
   await assert.rejects(jar.load(account), (e) => e.code === 'cookie_key_missing',
     'new key minted over corrupt-only jar');
+});
+
+test('wave55: set undo does not clobber a page rotation that landed during the write', async () => {
+  // User edit is dropped by the browser while the page rotates the same
+  // cookie: undo must not restore the stale value over the rotation,
+  // and a dropped create must not delete the page's own new cookie.
+  let cookies = [{ name: 'added', value: 'old', domain: 'sub.example.test', path: '/', secure: true, httpOnly: false, session: true, expires: -1 }];
+  const cdp = async (method, params) => {
+    if (method === 'Storage.getCookies') return { cookies: cookies.map(c => ({ ...c })) };
+    if (method === 'Storage.setCookies') {
+      cookies = cookies.map(c => c.name === 'added' ? { ...c, value: 'page-rotated' } : c);
+      return {};
+    }
+    if (method === 'Network.deleteCookies') {
+      cookies = cookies.filter(c => !(c.name === params.name && c.domain === params.domain && c.path === params.path));
+      return {};
+    }
+    return {};
+  };
+  const listed = await browserCookies(cdp, async () => 'sid', tab, { mode: 'list', scope: 'site' });
+  await assert.rejects(browserCookies(cdp, async () => 'sid', tab,
+    { mode: 'set', scope: 'site', cookieKey: listed.cookies[0].key, cookie: fresh({ value: 'user-new' }) }), /未接受/);
+  assert.equal(cookies.find(c => c.name === 'added')?.value, 'page-rotated',
+    'undo restored stale value over page rotation');
+  // Create path: page creates the same identity during a dropped write.
+  cookies = [];
+  const cdp2 = async (method, params) => {
+    if (method === 'Storage.getCookies') return { cookies: cookies.map(c => ({ ...c })) };
+    if (method === 'Storage.setCookies') {
+      cookies = [{ name: 'added', value: 'page-created', domain: 'sub.example.test', path: '/', secure: true, httpOnly: false, session: true, expires: -1 }];
+      return {};
+    }
+    if (method === 'Network.deleteCookies') { cookies = []; return {}; }
+    return {};
+  };
+  await assert.rejects(browserCookies(cdp2, async () => 'sid', tab,
+    { mode: 'set', scope: 'site', cookie: fresh({ value: 'user-new' }) }), /未接受/);
+  assert.equal(cookies[0]?.value, 'page-created', 'undo deleted the page-created cookie');
+});
+
+test('wave55: rename does not delete an original the page rotated during the write', async () => {
+  let cookies = [{ name: 'added', value: 'old', domain: 'sub.example.test', path: '/', secure: true, httpOnly: false, session: true, expires: -1 }];
+  const cdp = async (method, params) => {
+    if (method === 'Storage.getCookies') return { cookies: cookies.map(c => ({ ...c })) };
+    if (method === 'Storage.setCookies') {
+      for (const param of params.cookies) {
+        cookies = cookies.map(c => c.name === 'added' ? { ...c, value: 'page-rotated' } : c)
+          .filter(c => !(c.name === param.name && c.domain === param.domain && c.path === param.path))
+          .concat({ ...param, session: !param.expires, expires: param.expires || -1 });
+      }
+      return {};
+    }
+    if (method === 'Network.deleteCookies') {
+      cookies = cookies.filter(c => !(c.name === params.name && c.domain === params.domain && c.path === params.path));
+      return {};
+    }
+    return {};
+  };
+  const listed = await browserCookies(cdp, async () => 'sid', tab, { mode: 'list', scope: 'site' });
+  await assert.rejects(browserCookies(cdp, async () => 'sid', tab,
+    { mode: 'set', scope: 'site', cookieKey: listed.cookies[0].key, cookie: fresh({ name: 'renamed' }) }), /原来的 Cookie 已变化/);
+  assert.equal(cookies.find(c => c.name === 'added')?.value, 'page-rotated',
+    'rotated original deleted after rename');
+  assert.ok(cookies.some(c => c.name === 'renamed'), 'new cookie lost');
+});
+
+test('wave55: partitioned dedupe keeps hasCrossSiteAncestor variants; corrupt-uuid jar blocks key minting', async () => {
+  const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, rename, unlink } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const base = { name: 's', domain: 'sub.example.test', path: '/', secure: true, sameSite: 'None', session: true };
+  const { cookies } = serializeCookies([
+    { ...base, value: 'cross', partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
+    { ...base, value: 'same', partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: false } },
+  ]);
+  assert.deepEqual(cookies.map(c => c.value).sort(), ['cross', 'same'],
+    'ancestor-bit variants deduped into one cookie');
+  const dir = await mkdtemp(join(tmpdir(), 'wave55-part-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'a'.repeat(24);
+  await jar.save(account, cookies);
+  assert.equal((await jar.load(account)).length, 2, 'load dedupe dropped ancestor variant');
+  await rename(join(dir, account), join(dir, account + '.corrupt-12345678-1234-1234-1234-123456789abc'));
+  await unlink(join(dir, '.key'));
+  await assert.rejects(jar.load(account), (e) => e.code === 'cookie_key_missing',
+    'new key minted over corrupt-<uuid> jar');
+});
+
+test('wave55: serialize rejects missing/empty path and persistent cookie without expiry', async () => {
+  const { serializeCookies } = await import('./browser-cookies.mjs');
+  const base = { name: 's', value: 'v', domain: 'example.test', path: '/', session: true };
+  assert.throws(() => serializeCookies([{ ...base, path: undefined }]), /malformed/, 'missing path widened to /');
+  assert.throws(() => serializeCookies([{ ...base, path: '' }]), /malformed/, 'empty path persisted verbatim');
+  assert.throws(() => serializeCookies([{ ...base, session: false }]), /malformed/,
+    'persistent cookie without expiry restored as never-expiring session cookie');
+  assert.equal(serializeCookies([base]).cookies.length, 1);
+  assert.equal(serializeCookies([{ ...base, session: false, expires: Date.now() / 1000 + 3600 }]).cookies.length, 1);
 });

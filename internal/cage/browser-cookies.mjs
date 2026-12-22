@@ -153,7 +153,8 @@ export function serializeCookies(cookies) {
     const bad =
       cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
       cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
-      (cookie.path !== undefined && (typeof cookie.path !== "string" || cookie.path.length > 1024 || (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) ||
+      (typeof cookie.path !== "string" || !cookie.path.startsWith("/") || cookie.path.length > 1024 || cookieControlPattern.test(cookie.path)) ||
+      (cookie.session === false && typeof cookie.expires !== "number") ||
       (cookie.sameSite === "None" && cookie.secure !== true) ||
       // SameParty requires Secure and SameSite != Strict in Chromium;
       // oversize name+value is likewise rejected whole-batch (wave35).
@@ -226,7 +227,7 @@ export function serializeCookies(cookies) {
   const byIdentity = new Map();
   for (const params of serialized) {
     const host = params.domain || new URL(params.url).hostname;
-    byIdentity.set(`${params.name}\n${host.toLowerCase()}\n${params.path || "/"}\n${params.partitionKey?.topLevelSite || ""}`, params);
+    byIdentity.set(`${params.name}\n${host.toLowerCase()}\n${params.path || "/"}\n${params.partitionKey?.topLevelSite || ""}\n${Boolean(params.partitionKey?.hasCrossSiteAncestor)}`, params);
   }
   return { cookies: [...byIdentity.values()], droppedPartitioned };
 }
@@ -348,6 +349,12 @@ export async function browserCookies(cdp, session, tab, input) {
       const moved = param.domain.startsWith(".") && cookie.domain === param.domain.slice(1) &&
         cookie.value === param.value;
       if (id !== target && !moved) continue;
+      // Target undo needs the same proof as the moved branch (wave55):
+      // value differs from what we wrote means the page rotated/created
+      // this identity during the write; restoring earlier or deleting
+      // would clobber the fresh session. Value equal but attributes
+      // degraded still undoes below.
+      if (cookie.value !== param.value) continue;
       try {
         if (!earlier) { await remove(cookie); undoChecks.push({ id, gone: true }); }
         else if (state(earlier) !== state(cookie)) {
@@ -375,6 +382,12 @@ export async function browserCookies(cdp, session, tab, input) {
     }
     if (!accepted) throw new Error("浏览器未接受此 Cookie；公共后缀域名（如 co.uk）及不符合 Secure、SameSite 规则的设置会被拒绝");
     if (original && key(original) !== target) {
+      // The page may have rotated the original during the write window
+      // (wave55): deleting by identity would kill the fresh session.
+      // Re-read and only delete the exact state we listed.
+      const current = (await all()).find(cookie => key(cookie) === key(original));
+      if (current && state(current) !== state(original))
+        throw new Error("已保存新的 Cookie，但原来的 Cookie 已变化，未删除；请刷新列表后核对");
       try { await remove(original); }
       catch (error) { throw new Error("已保存新的 Cookie，但未能删除原来的 Cookie；请刷新列表后手动删除", { cause: error }); }
       // Verify by readback like delete/clear/undo: a void reply is not
@@ -538,7 +551,7 @@ export class AccountLoginCookies {
     });
     // Quarantined jars count too (wave54): corrupt-only + missing key
     // minted a fresh key and made the quarantined jar unrecoverable.
-    if (names.some((name) => /^[a-f0-9]{24}(\.[a-f0-9-]{36}|\.corrupt-\d+)?$/.test(name))) {
+    if (names.some((name) => /^[a-f0-9]{24}(\.[a-f0-9-]{36}|\.corrupt-(\d+|[a-f0-9-]{36}))?$/.test(name))) {
       const error = new Error("Cookie jar key is missing; refusing to touch saved jars");
       error.code = "cookie_key_missing";
       throw error;
@@ -626,7 +639,7 @@ export class AccountLoginCookies {
       const byIdentity = new Map();
       for (const params of kept) {
         const host = params.domain || new URL(params.url).hostname;
-        byIdentity.set(`${params.name}\n${host.toLowerCase()}\n${params.path || "/"}\n${params.partitionKey?.topLevelSite || ""}`, params);
+        byIdentity.set(`${params.name}\n${host.toLowerCase()}\n${params.path || "/"}\n${params.partitionKey?.topLevelSite || ""}\n${Boolean(params.partitionKey?.hasCrossSiteAncestor)}`, params);
       }
       const deduped = [...byIdentity.values()];
       if (deduped.length !== parsed.length) {

@@ -78,6 +78,9 @@ function createMockCDP() {
       contextCookies.set(
         params.browserContextId,
         (params.cookies || []).map((cookie) => ({
+          // Chromium defaults a missing path to / and reports it back
+          // on getCookies (wave55 serialize now requires the field).
+          path: "/",
           ...cookie,
           domain: cookie.domain || new URL(cookie.url).hostname,
         })),
@@ -3902,5 +3905,69 @@ test("wave54: reuse fallback skips destroyed last tab when live check fails", as
     assert.equal(reopened.tab_id, opened.tab_id);
     faults.getTargets = false;
     await browser.close(PROFILE_A);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave55: foreign page arriving during close persist must not be dispose-killed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave55-foreign-"));
+  try {
+    const { cdp, liveTargets, calls } = createMockCDP();
+    let browser; let armed = false;
+    const wrapped = async (m, p, s) => {
+      if (armed && m === "Storage.getCookies") {
+        armed = false;
+        const entry = browser.profiles.get(PROFILE_A);
+        browser.ownership.claim("victim55", "login:x");
+        liveTargets.set("victim55", entry.browserContextId);
+      }
+      return cdp(m, p, s);
+    };
+    browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const disposeBefore = calls.filter((c) => c.method === "Target.disposeBrowserContext").length;
+    armed = true;
+    await assert.rejects(browser.close(PROFILE_A), /关闭失败/);
+    assert.equal(liveTargets.has("victim55"), true, "foreign page arriving in persist window killed by dispose");
+    assert.equal(browser.profiles.has(PROFILE_A), true, "tracking dropped while foreign page live");
+    assert.equal(calls.filter((c) => c.method === "Target.disposeBrowserContext").length, disposeBefore,
+      "dispose issued despite foreign page arriving during persist");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave55: close deny failure stays visible after successful dispose", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave55-deny-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    (entry.navSuperseded ||= new Map()).set("stale-tab", 1);
+    faults.denyDownloads = true;
+    await browser.close(PROFILE_A);
+    assert.equal(entry.navSuperseded.size, 0, "navSuperseded residue kept on closed entry");
+    const record = browser.list().find((item) => item.id === PROFILE_A);
+    assert.ok(record, "deny failure vanished with the entry: list() shows nothing");
+    assert.equal(record.running, false);
+    assert.equal(record.downloads_denied, false);
+    assert.equal(record.downloads_reason, "deny_failed");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("wave55: reuse with every tab destroyed and live check failing never activates undefined", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave55-reuse-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    browser.rememberDestroyed(opened.tab_id);
+    faults.getTargets = true;
+    const activated = [];
+    await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => {
+      activated.push(t.targetId);
+      return `sid-${t.targetId}`;
+    }), /激活失败/);
+    assert.deepEqual(activated, [], "activateTab called with no live tab: " + JSON.stringify(activated));
+    faults.getTargets = false;
+    await browser.close(PROFILE_A).catch(() => {});
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
