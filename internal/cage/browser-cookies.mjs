@@ -137,7 +137,10 @@ export function serializeCookies(cookies) {
   // them silently (wave48). Drop here so save/load agree. Session
   // cookies legitimately carry expires -1 and are kept.
   const nowSeconds = Date.now() / 1000;
-  cookies = cookies.filter((cookie) => cookie?.session || typeof cookie?.expires !== "number" ||
+  // Only session===false may be dropped as expired: a missing session
+  // flag with expires -1 was silently discarded here before validation
+  // could reject the malformed reply (wave57).
+  cookies = cookies.filter((cookie) => cookie?.session !== false || typeof cookie?.expires !== "number" ||
     !Number.isFinite(cookie.expires) || cookie.expires > nowSeconds);
   for (const cookie of cookies) {
     if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
@@ -170,7 +173,11 @@ export function serializeCookies(cookies) {
         // Beyond 9999-12-31 Chromium cannot rebuild the expiry; a huge
         // value poisoned the jar and rejected the whole restore batch.
         (!cookie.session && cookie.expires > 253402300799))) ||
-      ["httpOnly", "secure", "session", "sameParty", "partitionKeyOpaque"].some(
+      // getCookies always reports secure/httpOnly/session; a missing
+      // one silently downgraded the restored cookie (http url,
+      // script-readable, or session instead of persistent) (wave57).
+      ["httpOnly", "secure", "session"].some((field) => typeof cookie[field] !== "boolean") ||
+      ["sameParty", "partitionKeyOpaque"].some(
         (field) => cookie[field] !== undefined && typeof cookie[field] !== "boolean",
       ) ||
       (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) ||
@@ -456,6 +463,10 @@ function validStoredCookie(cookie) {
       if (!["http:", "https:"].includes(parsed.protocol) || !parsed.hostname ||
           parsed.port || cookie.url !== `${parsed.protocol}//${parsed.host}/`) return false;
       if (!validCookieDomain(parsed.hostname) || parsed.hostname.startsWith(".")) return false;
+      // Url form encodes secure in the scheme (wave57): https without
+      // secure:true restored downgraded, http with secure:true is a
+      // shape save never emits. Domain form may still omit secure.
+      if (parsed.protocol === "https:" ? cookie.secure !== true : cookie.secure !== false) return false;
     } catch { return false; }
   }
   if (cookie.path !== undefined && (typeof cookie.path !== "string" || cookie.path.length > 1024 ||

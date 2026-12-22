@@ -324,11 +324,11 @@ test('wave35: load isolates malformed stored cookies, keeps good ones', async ()
   const jar = new AccountLoginCookies(dir);
   const account = 'c'.repeat(24);
   await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
     null,
-    { name: 'bad', value: '1', url: 'https://example.test/', path: '/', sameSite: 'Bogus' },
+    { name: 'bad', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'Bogus' },
     { name: 'sp', value: '1', url: 'https://example.test/', path: '/', sameParty: true, secure: false },
-    { name: 'old', value: '1', url: 'https://example.test/', path: '/', expires: 1000 },
+    { name: 'old', value: '1', url: 'https://example.test/', path: '/', secure: true, expires: 1000 },
     { name: 'nodomain', value: '1', path: '/' },
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
@@ -348,7 +348,7 @@ test('wave35: load of new account fails fast when key missing but jars exist', a
 
 test('wave35: serialize rejects sameParty without secure/Lax-or-None and oversize cookies', async () => {
   const { serializeCookies } = await import('./browser-cookies.mjs');
-  const base = { name: 's', value: 'v', domain: 'example.test', path: '/' };
+  const base = { name: 's', value: 'v', domain: 'example.test', path: '/', secure: false, httpOnly: false, session: true };
   assert.throws(() => serializeCookies([{ ...base, sameParty: true, secure: false }]), /malformed/);
   assert.throws(() => serializeCookies([{ ...base, sameParty: true, secure: true, sameSite: 'Strict' }]), /malformed/);
   assert.throws(() => serializeCookies([{ ...base, value: 'x'.repeat(5000) }]), /malformed/);
@@ -364,12 +364,12 @@ test('wave37: load isolates stored cookies save-side validation would reject', a
   const jar = new AccountLoginCookies(dir);
   const account = 'e'.repeat(24);
   await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
     { name: '__Host-good', value: '1', url: 'https://example.test/', path: '/', secure: true },
-    { name: 'p', value: '1', url: 'https://example.test/', path: '/', priority: 'Bogus' },
-    { name: 'ss', value: '1', url: 'https://example.test/', path: '/', sourceScheme: 'Bogus' },
-    { name: 'sp', value: '1', url: 'https://example.test/', path: '/', sourcePort: '443' },
-    { name: 'sp0', value: '1', url: 'https://example.test/', path: '/', sourcePort: 0 },
+    { name: 'p', value: '1', url: 'https://example.test/', path: '/', secure: true, priority: 'Bogus' },
+    { name: 'ss', value: '1', url: 'https://example.test/', path: '/', secure: true, sourceScheme: 'Bogus' },
+    { name: 'sp', value: '1', url: 'https://example.test/', path: '/', secure: true, sourcePort: '443' },
+    { name: 'sp0', value: '1', url: 'https://example.test/', path: '/', secure: true, sourcePort: 0 },
     { name: '__Secure-x', value: '1', url: 'https://example.test/', path: '/', secure: false },
     { name: '__Host-x', value: '1', domain: '.example.test', path: '/', secure: true },
     { name: '__Http-x', value: '1', url: 'https://example.test/', path: '/', secure: true, httpOnly: false },
@@ -388,16 +388,16 @@ test('wave41: load isolates non-canonical stored cookie urls', async () => {
   const jar = new AccountLoginCookies(dir);
   const account = 'f'.repeat(24);
   await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
-    { name: 'ipv6', value: '1', url: 'http://[::1]/', path: '/' },
-    { name: 'under_score', value: '1', url: 'https://my_host.test/', path: '/' },
-    { name: 'wild', value: '1', url: 'https://*.example.test/', path: '/' },
-    { name: 'creds', value: '1', url: 'https://user:pass@example.test/', path: '/' },
-    { name: 'port0', value: '1', url: 'https://example.test:0/', path: '/' },
-    { name: 'port', value: '1', url: 'https://example.test:8443/', path: '/' },
-    { name: 'deep', value: '1', url: 'https://example.test/login', path: '/' },
-    { name: 'query', value: '1', url: 'https://example.test/?x=1', path: '/' },
-    { name: 'upper', value: '1', url: 'https://EXAMPLE.test/', path: '/' },
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
+    { name: 'ipv6', value: '1', url: 'http://[::1]/', path: '/', secure: false },
+    { name: 'under_score', value: '1', url: 'https://my_host.test/', path: '/', secure: true },
+    { name: 'wild', value: '1', url: 'https://*.example.test/', path: '/', secure: true },
+    { name: 'creds', value: '1', url: 'https://user:pass@example.test/', path: '/', secure: true },
+    { name: 'port0', value: '1', url: 'https://example.test:0/', path: '/', secure: true },
+    { name: 'port', value: '1', url: 'https://example.test:8443/', path: '/', secure: true },
+    { name: 'deep', value: '1', url: 'https://example.test/login', path: '/', secure: true },
+    { name: 'query', value: '1', url: 'https://example.test/?x=1', path: '/', secure: true },
+    { name: 'upper', value: '1', url: 'https://EXAMPLE.test/', path: '/', secure: true },
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good', 'ipv6', 'under_score']);
 });
@@ -411,11 +411,11 @@ test('wave42: load strips unknown fields and isolates malformed opposite url/dom
   const jar = new AccountLoginCookies(dir);
   const account = 'a'.repeat(24);
   await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/', evil: { x: 1 }, size: 9 },
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true, evil: { x: 1 }, size: 9 },
     { name: 'badurl', value: '1', url: 123, domain: '.example.test', path: '/' },
-    { name: 'baddomain', value: '1', domain: 123, url: 'https://example.test/', path: '/' },
+    { name: 'baddomain', value: '1', domain: 123, url: 'https://example.test/', path: '/', secure: true },
     { name: 'emptyurl', value: '1', url: '', domain: '.example.test', path: '/' },
-    { name: 'emptydomain', value: '1', domain: '', url: 'https://example.test/', path: '/' },
+    { name: 'emptydomain', value: '1', domain: '', url: 'https://example.test/', path: '/', secure: true },
     { name: 'pkextra', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'None',
       partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true, evil: 1 } },
   ]);
@@ -431,7 +431,7 @@ test('wave42: partitioned cookies require SameSite=None on save and load', async
   const { mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const base = { name: 'p', value: 'v', domain: 'example.test', path: '/', secure: true,
+  const base = { name: 'p', value: 'v', domain: 'example.test', path: '/', secure: true, httpOnly: false, session: true,
     partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } };
   for (const sameSite of ['Lax', 'Strict', undefined]) {
     assert.throws(() => serializeCookies([{ ...base, sameSite }]), /malformed/, `partitioned+${sameSite} saved`);
@@ -457,10 +457,10 @@ test('wave42: serialize canonicalizes host so saved cookies survive load', async
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { cookies } = serializeCookies([
-    { name: 'upper', value: '1', domain: 'EXAMPLE.test', path: '/' },
-    { name: 'dotupper', value: '1', domain: '.EXAMPLE.test', path: '/' },
-    { name: 'v6', value: '1', domain: '[0:0:0:0:0:0:0:1]', path: '/' },
-    { name: 'v6u', value: '1', domain: '[FE80::1]', path: '/' },
+    { name: 'upper', value: '1', domain: 'EXAMPLE.test', path: '/', secure: false, httpOnly: false, session: true },
+    { name: 'dotupper', value: '1', domain: '.EXAMPLE.test', path: '/', secure: false, httpOnly: false, session: true },
+    { name: 'v6', value: '1', domain: '[0:0:0:0:0:0:0:1]', path: '/', secure: false, httpOnly: false, session: true },
+    { name: 'v6u', value: '1', domain: '[FE80::1]', path: '/', secure: false, httpOnly: false, session: true },
   ]);
   assert.deepEqual(cookies.map(c => c.url || c.domain),
     ['http://example.test/', '.example.test', 'http://[::1]/', 'http://[fe80::1]/']);
@@ -480,11 +480,11 @@ test('wave45: load drops opaque partitioned cookies instead of washing them firs
   const jar = new AccountLoginCookies(dir);
   const account = 'd'.repeat(24);
   await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
-    { name: 'opaque-only', value: '1', url: 'https://example.test/', path: '/', partitionKeyOpaque: true },
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
+    { name: 'opaque-only', value: '1', url: 'https://example.test/', path: '/', secure: true, partitionKeyOpaque: true },
     { name: 'opaque-part', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'None',
       partitionKey: { topLevelSite: 'https://example.test' }, partitionKeyOpaque: true },
-    { name: 'opaque-bad-type', value: '1', url: 'https://example.test/', path: '/', partitionKeyOpaque: 'yes' },
+    { name: 'opaque-bad-type', value: '1', url: 'https://example.test/', path: '/', secure: true, partitionKeyOpaque: 'yes' },
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
 });
@@ -498,18 +498,18 @@ test('wave46: malformed cookie domain shapes rejected on save, isolated on load'
     '.com', '.localhost', '.127.0.0.1', '0177.0.0.1', 'a'.repeat(1100) + '.test'];
   for (const domain of bad) {
     assert.throws(
-      () => serializeCookies([{ name: 'n', value: '1', domain, path: '/' }]),
+      () => serializeCookies([{ name: 'n', value: '1', domain, path: '/', secure: false, httpOnly: false, session: true }]),
       /malformed/, `domain ${domain.slice(0, 40)} accepted on save`);
   }
   for (const domain of ['EXAMPLE.test', '.EXAMPLE.test', 'my_host.test', 'localhost', '127.0.0.1', '[::1]']) {
-    assert.equal(serializeCookies([{ name: 'n', value: '1', domain, path: '/' }]).cookies.length, 1,
+    assert.equal(serializeCookies([{ name: 'n', value: '1', domain, path: '/', secure: false, httpOnly: false, session: true }]).cookies.length, 1,
       `legit domain ${domain} rejected`);
   }
   const dir = await mkdtemp(join(tmpdir(), 'wave46-domain-'));
   const jar = new AccountLoginCookies(dir);
   const account = 'e'.repeat(24);
   await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
     ...bad.map((domain, i) => ({ name: `bad-${i}`, value: '1', domain, path: '/' })),
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
@@ -546,7 +546,7 @@ test('wave47: overlong cookie domain label/total rejected on save', async () => 
   const { serializeCookies } = await import('./browser-cookies.mjs');
   for (const domain of ['.' + 'a'.repeat(64) + '.test',
     '.' + Array(4).fill('a'.repeat(63)).join('.')]) {
-    assert.throws(() => serializeCookies([{ name: 'n', value: '1', domain, path: '/' }]), /malformed/);
+    assert.throws(() => serializeCookies([{ name: 'n', value: '1', domain, path: '/', secure: false, httpOnly: false, session: true }]), /malformed/);
   }
 });
 
@@ -633,7 +633,7 @@ test('wave48: expires range enforced on save, expired dropped, session -1 kept',
   const { mkdtemp } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const base = { name: 'n', value: '1', domain: 'example.test', path: '/' };
+  const base = { name: 'n', value: '1', domain: 'example.test', path: '/', secure: false, httpOnly: false };
   assert.throws(() => serializeCookies([{ ...base, session: false, expires: 1e308 }]), /malformed/);
   assert.deepEqual(serializeCookies([{ ...base, session: false, expires: 1000 }]).cookies, [],
     'already-expired cookie persisted only to be dropped on load');
@@ -644,8 +644,8 @@ test('wave48: expires range enforced on save, expired dropped, session -1 kept',
   const jar = new AccountLoginCookies(dir);
   const account = 'e'.repeat(24);
   await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/' },
-    { name: 'huge', value: '1', url: 'https://example.test/', path: '/', expires: 1e308 },
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
+    { name: 'huge', value: '1', url: 'https://example.test/', path: '/', secure: true, expires: 1e308 },
   ]);
   assert.deepEqual((await jar.load(account)).map(c => c.name), ['good'],
     'huge-expires stored cookie reaches whole-batch setCookies');
@@ -667,11 +667,11 @@ test('wave49: concurrent jar saves land in call order, old snapshot cannot win',
   try {
     const jar = new AccountLoginCookies(join(dir, 'c'));
     const account = 'a'.repeat(24);
-    await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/' }]);
-    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/' }];
+    await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/', secure: true }]);
+    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/', secure: true }];
     const first = jar.save(account, big);
     await new Promise((r) => setTimeout(r, 20));
-    const second = jar.save(account, [{ name: 'sid', value: 'rotated', url: 'https://example.test/', path: '/' }]);
+    const second = jar.save(account, [{ name: 'sid', value: 'rotated', url: 'https://example.test/', path: '/', secure: true }]);
     await Promise.all([first, second]);
     const loaded = await jar.load(account);
     assert.equal(loaded[0]?.value, 'rotated', 'older concurrent save overwrote newer rotation');
@@ -687,11 +687,11 @@ test('wave50: jar delete queues behind in-flight saves, wiped identity cannot re
   try {
     const jar = new AccountLoginCookies(join(dir, 'c'));
     const account = 'b'.repeat(24);
-    await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/' }]);
-    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/' }];
+    await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/', secure: true }]);
+    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/', secure: true }];
     const first = jar.save(account, big);
     await new Promise((r) => setTimeout(r, 20));
-    const second = jar.save(account, [{ name: 'sid', value: 'old-identity', url: 'https://example.test/', path: '/' }]);
+    const second = jar.save(account, [{ name: 'sid', value: 'old-identity', url: 'https://example.test/', path: '/', secure: true }]);
     await jar.delete(account);
     await Promise.allSettled([first, second]);
     assert.deepEqual(await jar.load(account), [], 'queued save resurrected wiped jar');
@@ -709,10 +709,10 @@ test('wave50: load quarantine cannot move a jar saved concurrently', async () =>
     const jar = new AccountLoginCookies(join(dir, 'c'));
     for (let i = 0; i < 20; i++) {
       const account = i.toString(16).padStart(24, '0');
-      await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/' }]);
+      await jar.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/', secure: true }]);
       writeFileSync(join(dir, 'c', account), 'corrupt-not-encrypted');
       const loading = jar.load(account);
-      const saving = jar.save(account, [{ name: 'sid', value: 'rotated', url: 'https://example.test/', path: '/' }]);
+      const saving = jar.save(account, [{ name: 'sid', value: 'rotated', url: 'https://example.test/', path: '/', secure: true }]);
       await Promise.allSettled([loading, saving]);
       const loaded = await jar.load(account);
       assert.equal(loaded[0]?.value, 'rotated', `concurrent save lost to quarantine (iter ${i})`);
@@ -847,7 +847,7 @@ test('wave55: partitioned dedupe keeps hasCrossSiteAncestor variants; corrupt-uu
   const { mkdtemp, rename, unlink } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const base = { name: 's', domain: 'sub.example.test', path: '/', secure: true, sameSite: 'None', session: true };
+  const base = { name: 's', domain: 'sub.example.test', path: '/', secure: true, httpOnly: false, sameSite: 'None', session: true };
   const { cookies } = serializeCookies([
     { ...base, value: 'cross', partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
     { ...base, value: 'same', partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: false } },
@@ -867,11 +867,43 @@ test('wave55: partitioned dedupe keeps hasCrossSiteAncestor variants; corrupt-uu
 
 test('wave55: serialize rejects missing/empty path and persistent cookie without expiry', async () => {
   const { serializeCookies } = await import('./browser-cookies.mjs');
-  const base = { name: 's', value: 'v', domain: 'example.test', path: '/', session: true };
+  const base = { name: 's', value: 'v', domain: 'example.test', path: '/', secure: false, httpOnly: false, session: true };
   assert.throws(() => serializeCookies([{ ...base, path: undefined }]), /malformed/, 'missing path widened to /');
   assert.throws(() => serializeCookies([{ ...base, path: '' }]), /malformed/, 'empty path persisted verbatim');
   assert.throws(() => serializeCookies([{ ...base, session: false }]), /malformed/,
     'persistent cookie without expiry restored as never-expiring session cookie');
   assert.equal(serializeCookies([base]).cookies.length, 1);
   assert.equal(serializeCookies([{ ...base, session: false, expires: Date.now() / 1000 + 3600 }]).cookies.length, 1);
+});
+
+test('wave57: serialize requires secure/httpOnly/session booleans; load enforces url-form secure match', async () => {
+  const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const base = { name: 's', value: 'v', domain: 'example.test', path: '/',
+    secure: true, httpOnly: true, session: true, expires: -1 };
+  for (const field of ['secure', 'httpOnly', 'session']) {
+    assert.throws(() => serializeCookies([{ ...base, [field]: undefined }]), /malformed/,
+      `missing ${field} silently downgraded`);
+  }
+  // Missing session with expires -1 was dropped pre-validation as expired.
+  assert.throws(() => serializeCookies([{ ...base, session: undefined }]), /malformed/);
+  assert.equal(serializeCookies([base]).cookies.length, 1);
+  assert.equal(serializeCookies([{ ...base, secure: false, httpOnly: false }]).cookies[0].url,
+    'http://example.test/');
+  const dir = await mkdtemp(join(tmpdir(), 'wave57-urlsecure-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'a'.repeat(24);
+  await jar.save(account, [
+    { name: 'https-secure', value: '1', url: 'https://example.test/', path: '/', secure: true },
+    { name: 'https-missing', value: '1', url: 'https://example.test/', path: '/' },
+    { name: 'https-false', value: '1', url: 'https://example.test/', path: '/', secure: false },
+    { name: 'http-false', value: '1', url: 'http://example.test/', path: '/', secure: false },
+    { name: 'http-missing', value: '1', url: 'http://example.test/', path: '/' },
+    { name: 'http-true', value: '1', url: 'http://example.test/', path: '/', secure: true },
+    { name: 'domain-omitted', value: '1', domain: '.example.test', path: '/' },
+  ]);
+  assert.deepEqual((await jar.load(account)).map(c => c.name),
+    ['https-secure', 'http-false', 'domain-omitted']);
 });

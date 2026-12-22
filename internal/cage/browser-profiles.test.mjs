@@ -89,7 +89,15 @@ function createMockCDP() {
     }
     if (method === "Storage.getCookies") {
       if (faults.malformedGetCookies) return {};
-      return { cookies: contextCookies.get(params.browserContextId) || [] };
+      // Chromium always reports secure/httpOnly/session/expires (wave57
+      // serialize requires them); synthesize defaults for fixtures that
+      // omit them, explicit bad values pass through untouched.
+      return { cookies: (contextCookies.get(params.browserContextId) || []).map((cookie) => ({
+        secure: false, httpOnly: false,
+        session: cookie.session ?? !cookie.expires,
+        expires: cookie.expires ?? -1, path: "/",
+        ...cookie,
+      })) };
     }
     if (method === "Target.disposeBrowserContext") {
       if (faults.dispose) throw new Error("disposeBrowserContext failed (simulated)");
@@ -1065,7 +1073,7 @@ test("team audit: malformed cookie/target/navigate replies and duplicate context
       { name: "sid", value: "keep", domain: "example.com", path: "/", secure: true },
     ]);
     // Malformed getCookies must not overwrite the saved jar with [].
-    await cookieStore.save(PROFILE_A, [{ name: "old", value: "1", url: "https://example.com/" }]);
+    await cookieStore.save(PROFILE_A, [{ name: "old", value: "1", url: "https://example.com/", path: "/", secure: true }]);
     faults.malformedGetCookies = true;
     await assert.rejects(() => browser.close(PROFILE_A), /Cookie 保存失败/);
     assert.equal((await cookieStore.load(PROFILE_A)).length, 1);
@@ -1906,7 +1914,7 @@ test("wave25: malformed optional cookie fields do not poison the saved jar", asy
   const dir = mkdtempSync(join(tmpdir(), "nc-wave25-"));
   try {
     const cookieStore = new AccountLoginCookies(join(dir, "c"));
-    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/", secure: true }]);
     const { cdp, contextCookies } = createMockCDP();
     const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
     await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);
@@ -2028,7 +2036,7 @@ test("wave28: malformed cookie name/value/path and zone-id domain do not poison 
   const dir = mkdtempSync(join(tmpdir(), "nc-wave28c-"));
   try {
     const cookieStore = new AccountLoginCookies(join(dir, "c"));
-    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    await cookieStore.save(PROFILE_A, [{ name: "good", value: "1", url: "https://example.com/", path: "/", secure: true }]);
     const { cdp, contextCookies } = createMockCDP();
     const browser = new ProfileBrowser(cdp, cookieStore, { navigateWait: 5 });
     await browser.open({ id: PROFILE_A, startup_urls: ["https://example.com/"] }, async (t) => `sid-${t.targetId}`);

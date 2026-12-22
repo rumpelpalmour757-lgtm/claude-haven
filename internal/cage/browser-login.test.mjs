@@ -52,7 +52,7 @@ test("regular account cookies survive a browser restart without entering other l
       }
       if (action==="Target.createTarget") return {targetId:"tab-"+sequence};
       if (action==="Storage.getCookies") return {cookies:contexts.get(params.browserContextId)};
-      if (action==="Storage.setCookies") { contexts.set(params.browserContextId,params.cookies.map(c => ({...c, domain:c.domain || new URL(c.url).hostname}))); return { frameId: "frame-1" }; }
+      if (action==="Storage.setCookies") { contexts.set(params.browserContextId,params.cookies.map(c => ({secure:false,httpOnly:false,session:!c.expires,expires:c.expires ?? -1,...c, domain:c.domain || new URL(c.url).hostname}))); return { frameId: "frame-1" }; }
       if (action==="Target.disposeBrowserContext") { contexts.delete(params.browserContextId); return { frameId: "frame-1" }; }
     };
     return {browser:new LoginBrowser(cdp,new AccountLoginCookies(root)),contexts};
@@ -549,7 +549,7 @@ test("wave32: login jar rejects malformed cookies and keeps last good jar", asyn
   try {
     const store = new AccountLoginCookies(join(dir, "c"));
     const key = "a".repeat(24);
-    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/", secure: true }]);
     let contexts = 0;
     const browser = new LoginBrowser(async (method, params) => {
       if (method === "Target.createBrowserContext") return { browserContextId: String(++contexts) };
@@ -573,7 +573,7 @@ test("wave32: bad key does not quarantine jars; loose permissions are tightened"
     const jarDir = join(dir, "c");
     const store = new AccountLoginCookies(jarDir);
     const key = "b".repeat(24);
-    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/" }]);
+    await store.save(key, [{ name: "good", value: "1", url: "https://example.com/", path: "/", secure: true }]);
     await chmod(jarDir, 0o755); await chmod(join(jarDir, ".key"), 0o644);
     await writeFile(join(jarDir, ".key"), Buffer.alloc(5)); // torn key
     await assert.rejects(store.load(key), /key|密钥/i);
