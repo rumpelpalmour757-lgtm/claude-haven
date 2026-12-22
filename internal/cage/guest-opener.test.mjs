@@ -117,6 +117,8 @@ test("links opened inside a routed account's network namespace use its own opene
     reset();
     result = await open(["http://169.254.169.254/latest"]);
     assert.equal(result.status, 2);
+    assert.match(result.stderr, /仅支持打开 https:/);
+    assert.doesNotMatch(result.stderr, /169\.254/);
     assert.equal(existsSync(routed), false);
     assert.deepEqual(shared, []);
 

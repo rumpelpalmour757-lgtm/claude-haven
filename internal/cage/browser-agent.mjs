@@ -1243,6 +1243,8 @@ server.keepAliveTimeout = 45000;
 server.listen(18500, "127.0.0.1");
 // Narrow opener socket for desktop sessions running under NoNewPrivileges=yes.
 // Exposes only the five URL/focus/update routes, never browser admin APIs.
+// It cannot tell which account a request comes from: guest-open checks that,
+// and a program that connects here itself can name another account's route.
 const openSocketDir = "/run/workbench-browser";
 const openSocketPath = `${openSocketDir}/open.sock`;
 const openServer = http.createServer(async (req, res) => {

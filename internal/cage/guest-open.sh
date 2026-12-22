@@ -227,7 +227,10 @@ case "${1:-}" in
             fi
             exit $?
             ;;
-          http://*) exit 2 ;;
+          http://*)
+            echo "此账户使用专属出口，仅支持打开 https:// 链接" >&2
+            exit 2
+            ;;
         esac
         account=
       else
