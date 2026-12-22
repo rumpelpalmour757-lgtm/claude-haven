@@ -62,6 +62,8 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 LockPersonality=yes
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
+# The user's service manager and bus would start programs without these limits.
+InaccessiblePaths=-/run/user
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/editor-start
 TimeoutStartSec=15
 ExecStartPost=/bin/sh -c 'until curl -fsS --noproxy "*" --max-time 1 --unix-socket /run/code-server/desktop/http.sock http://localhost/healthz >/dev/null 2>&1; do sleep .1; done'

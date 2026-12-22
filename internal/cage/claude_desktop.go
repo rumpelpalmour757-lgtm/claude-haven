@@ -145,6 +145,8 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 LockPersonality=yes
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
+# The user's service manager and bus would start programs without these limits.
+InaccessiblePaths=-/run/user
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/claude-desktop-session
 ExecStop=/bin/bash /usr/local/lib/desktop-finish.sh /run/desktop-session desktop-session.service
 LogNamespace=services

@@ -65,6 +65,17 @@ func TestDesktopServicesEnforceNoNewPrivilegesAndDropCapabilities(t *testing.T) 
 		}
 	}
 
+	// NoNewPrivileges and the network namespace end where the user's service
+	// manager starts a program. Every unit a user program runs in hides it, by
+	// the parent folder: the user's own folder is mounted again at each login.
+	editor := guestServices[strings.Index(guestServices, "Description=Code editor"):]
+	editor = editor[:strings.Index(editor, "\nUNIT")]
+	for name, unit := range map[string]string{"desktop-session.service": claudeUnit, "code-editor.service": editor} {
+		if !strings.Contains(unit, "\nInaccessiblePaths=-/run/user\n") {
+			t.Errorf("%s can reach the user's service manager", name)
+		}
+	}
+
 	// Verify linux-account-desktop.sh and linux-app-desktop.sh enforce the same systemd sandboxing.
 	for _, rel := range []string{
 		filepath.Join("..", "workbench", "linux-account-desktop.sh"),
@@ -83,6 +94,7 @@ func TestDesktopServicesEnforceNoNewPrivilegesAndDropCapabilities(t *testing.T) 
 			"--property=LockPersonality=yes",
 			"--property=InaccessiblePaths=-/run/docker.sock",
 			"--property=InaccessiblePaths=-/var/run/docker.sock",
+			`"--property=InaccessiblePaths=-/run/user"`,
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s missing %q", rel, want)

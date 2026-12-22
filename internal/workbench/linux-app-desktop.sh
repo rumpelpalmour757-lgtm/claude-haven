@@ -292,6 +292,8 @@ props=(
   "--property=LockPersonality=yes"
   "--property=InaccessiblePaths=-/run/docker.sock"
   "--property=InaccessiblePaths=-/var/run/docker.sock"
+  # The user's service manager and bus would start programs without these limits.
+  "--property=InaccessiblePaths=-/run/user"
 )
 if getent group workbench-open >/dev/null 2>&1; then
   props+=("--property=SupplementaryGroups=workbench-open")

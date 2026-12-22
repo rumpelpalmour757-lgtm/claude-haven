@@ -529,6 +529,12 @@ unset environment account_environment`
 // user buses, the user's service manager and container engines. The browser
 // sockets of every account's route stay out of reach as well; nothing inside a
 // namespace uses them.
+//
+// The masks keep ordinary programs on the account's own exit. They do not stop
+// a program that sets out to leave: it runs as the same Linux user as programs
+// outside, so it can find the unmasked sockets through /proc/<pid>/root of one
+// of them, or change a file such as ~/.bashrc that a shell outside runs later.
+// Closing that needs a separate Linux user for each account.
 const accountNamespaceMaskSockets = `set -eu
 mount --make-rprivate /
 for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket \
@@ -553,8 +559,9 @@ func wrapAccountNamespace(namespace, setup, command string) string {
 	if setup != "" {
 		setup += "\n"
 	}
-	// no-new-privs keeps sudo and setuid programs from leaving the namespace
-	// again, as NoNewPrivileges already does for account desktops.
+	// no-new-privs keeps sudo and setuid programs started in the namespace from
+	// leaving it, as NoNewPrivileges does for account desktops. A program that
+	// reaches a service outside is not bound by it; see the masks above.
 	enter := accountNamespaceMaskSockets + "\n" + setup + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
 	return "exec env ROUTE_COMMAND=" + shellescape.Quote(command) + " sudo -n --preserve-env=ROUTE_COMMAND,HOME,USER,LOGNAME,TERM " + namespace + " /bin/bash -c " + shellescape.Quote(enter)
 }

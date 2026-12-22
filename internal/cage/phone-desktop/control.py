@@ -67,7 +67,7 @@ def launch(request, record):
     for prop in ['RuntimeDirectory=phone-desktop',
                  'RuntimeDirectoryMode=0700', 'UMask=0077', 'KillMode=control-group', 'TimeoutStopSec=8',
                  'NoNewPrivileges=yes', 'RestrictSUIDSGID=yes', 'CapabilityBoundingSet=', 'AmbientCapabilities=',
-                 'LockPersonality=yes', 'InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock',
+                 'LockPersonality=yes', 'InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock -/run/user',
                  'ProtectSystem=strict', 'ProtectHome=read-only',
                  'ReadWritePaths=/run/desktop-session',
                  'ExecStopPost=' + TOOLS + '/session.sh --restore',
