@@ -158,9 +158,13 @@ RestrictSUIDSGID=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 LockPersonality=yes
+# This hides the engine's present socket. One created later, when an engine is
+# installed or restarted, shows until this service starts again.
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 # The user's service manager and bus would start programs without these limits.
 InaccessiblePaths=-/run/user
+# Only the browser service and the relays use the accounts' exits here.
+InaccessiblePaths=-/run/account-routes
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/claude-desktop-session
 ExecStop=/bin/bash /usr/local/lib/desktop-finish.sh /run/desktop-session desktop-session.service
 LogNamespace=services

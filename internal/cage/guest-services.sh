@@ -17,6 +17,10 @@ fi
 sudo install -d -m 0755 /usr/local/share
 cage_novnc_root=/usr/share/novnc
 sudo install -d -m 0755 /etc/workbench /usr/local/lib
+# Desktops hide this folder, which needs it to exist before the first exit does.
+sudo install -d -m 0755 /etc/tmpfiles.d
+printf 'd /run/account-routes 0755 root root -\n' | sudo tee /etc/tmpfiles.d/account-routes.conf >/dev/null
+sudo install -d -m 0755 /run/account-routes
 getent group workbench-open >/dev/null || sudo groupadd --system workbench-open
 sudo usermod -a -G workbench-open cage
 sudo usermod -a -G workbench-open cage-browser
@@ -61,9 +65,13 @@ RestrictSUIDSGID=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
 LockPersonality=yes
+# This hides the engine's present socket. One created later, when an engine is
+# installed or restarted, shows until this service starts again.
 InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 # The user's service manager and bus would start programs without these limits.
 InaccessiblePaths=-/run/user
+# Only the browser service and the relays use the accounts' exits here.
+InaccessiblePaths=-/run/account-routes
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/editor-start
 TimeoutStartSec=15
 ExecStartPost=/bin/sh -c 'until curl -fsS --noproxy "*" --max-time 1 --unix-socket /run/code-server/desktop/http.sock http://localhost/healthz >/dev/null 2>&1; do sleep .1; done'

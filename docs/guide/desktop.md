@@ -53,7 +53,7 @@ sudo apt update
 sudo apt install --only-upgrade claude-desktop
 ```
 
-设有专属出口的账号终端、Desktop 内和代码编辑器的终端不能使用 `sudo` 和 Docker，请在未设专属出口的 Cage 终端运行以上命令。
+设有专属出口的账号终端、Desktop 内和代码编辑器的终端不能使用 `sudo` 和 Docker，请在未设专属出口的 Cage 终端运行以上命令。Desktop 或代码编辑器打开期间安装或重启 Docker 后，这项限制要等它们重新打开才恢复。
 
 安装完成后从侧栏重新打开 Desktop。使用相同软件源重复更新会保留当前已安装版本。Linux 更新方式见 [Anthropic 安装说明](https://support.claude.com/en/articles/10065433-install-claude-desktop)。
 

@@ -74,6 +74,19 @@ func TestDesktopServicesEnforceNoNewPrivilegesAndDropCapabilities(t *testing.T) 
 		if !strings.Contains(unit, "\nInaccessiblePaths=-/run/user\n") {
 			t.Errorf("%s can reach the user's service manager", name)
 		}
+		if !strings.Contains(unit, "\nInaccessiblePaths=-/run/account-routes\n") {
+			t.Errorf("%s can reach every account's exit", name)
+		}
+	}
+
+	// systemd skips a path that is missing when the unit starts, and the browser
+	// service reaches the accounts' exits through this folder.
+	if !strings.Contains(guestServices, "sudo install -d -m 0755 /run/account-routes\n") {
+		t.Error("nothing creates /run/account-routes before the first exit")
+	}
+	browser := guestServices[strings.Index(guestServices, "Description=Persistent browser"):]
+	if browser = browser[:strings.Index(browser, "\nUNIT")]; strings.Contains(browser, "account-routes") {
+		t.Error("the browser service cannot reach the accounts' exits")
 	}
 
 	// Verify linux-account-desktop.sh and linux-app-desktop.sh enforce the same systemd sandboxing.
@@ -95,6 +108,7 @@ func TestDesktopServicesEnforceNoNewPrivilegesAndDropCapabilities(t *testing.T) 
 			"--property=InaccessiblePaths=-/run/docker.sock",
 			"--property=InaccessiblePaths=-/var/run/docker.sock",
 			`"--property=InaccessiblePaths=-/run/user"`,
+			`"--property=InaccessiblePaths=-/run/account-routes"`,
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s missing %q", rel, want)

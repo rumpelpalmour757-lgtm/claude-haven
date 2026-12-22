@@ -116,10 +116,14 @@ props=(
   "--property=CapabilityBoundingSet="
   "--property=AmbientCapabilities="
   "--property=LockPersonality=yes"
+  # This hides the engine's present socket. One created later, when an engine
+  # is installed or restarted, shows until this session starts again.
   "--property=InaccessiblePaths=-/run/docker.sock"
   "--property=InaccessiblePaths=-/var/run/docker.sock"
   # The user's service manager and bus would start programs without these limits.
   "--property=InaccessiblePaths=-/run/user"
+  # Only the browser service and the relays use the accounts' exits here.
+  "--property=InaccessiblePaths=-/run/account-routes"
 )
 if getent group workbench-open >/dev/null 2>&1; then
   props+=("--property=SupplementaryGroups=workbench-open")
