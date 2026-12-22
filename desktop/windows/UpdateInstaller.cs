@@ -378,7 +378,9 @@ internal static class UpdateInstaller
     }
 
     // Owned by the current user; a protected DACL grants only that user, SYSTEM
-    // and Administrators, nothing inherited.
+    // and Administrators, nothing inherited. Only the updater's restore and
+    // helper folders are made this way: the installer's staging folder still
+    // takes its parent's permissions (CageInstallerDirectory.nsh).
     private static void CreatePrivateDirectory(string path)
     {
         path = Path.GetFullPath(path);
