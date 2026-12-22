@@ -56,6 +56,19 @@ def shared_name(name):
     return name if valid_name(name) else None
 
 
+def _staged_name(name):
+    """Whether a saved record's source name stays inside its own folder.
+
+    Earlier versions staged files under names the current policy no longer
+    accepts. The name only locates the file; it is not published under it.
+    """
+    try:
+        return (isinstance(name, str) and bool(name) and len(name.encode('utf-8')) <= 255
+                and name not in ('.', '..') and not re.search(r'[/\\\x00-\x1f]', name))
+    except UnicodeEncodeError:
+        return False
+
+
 def _is_temp_download_name(name):
     lower = name.lower()
     return name.startswith('.') or any(lower.endswith(suffix) for suffix in TEMP_SUFFIXES)
@@ -165,9 +178,13 @@ class Downloads:
                 raise ValueError('下载记录过大')
             records = json.loads(self.manifest.read_text())
             for item in records[-100:]:
-                if (not re.fullmatch(r'[a-f0-9-]{36}', item['id']) or not valid_name(item['name'])
-                        or not valid_name(item['sourceName'])):
+                if (not re.fullmatch(r'[a-f0-9-]{36}', item['id']) or not _staged_name(item['name'])
+                        or not _staged_name(item['sourceName'])):
                     continue
+                name = shared_name(item['name'])
+                if name is None:
+                    continue
+                item['name'] = name
                 if item['state'] in ('downloading', 'saving'):
                     item.update(state='failed', error='下载或保存被中断；已完整写入的文件可重试保存。')
                 item['retryable'] = bool(item.get('complete') and self.source(item).is_file()
@@ -609,7 +626,7 @@ class Downloads:
                     if item.get('sourcePath') and (_stat_fingerprint(info) != item['sourceStat']
                                                    or _writer_state(source) != 'closed'):
                         raise ValueError('下载源文件已变化，请从原应用重新保存')
-                    result = self.copier(source, info.st_size, self.workspace, item['sourceName'])
+                    result = self.copier(source, info.st_size, self.workspace, item['name'])
                 finally:
                     os.close(source)
             with self.lock:

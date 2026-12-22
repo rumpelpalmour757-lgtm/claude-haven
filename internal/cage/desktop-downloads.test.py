@@ -294,6 +294,36 @@ class DesktopDownloadsTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_records_of_an_earlier_version_stay_under_fitted_names(self):
+        # The former rule accepted every name without separators or controls.
+        directory = self.root / 'upgraded'
+        directory.mkdir()
+        records = []
+        for state, name in (('saved', 'shot 10:30.txt'), ('failed', 'plan: draft.docx'), ('failed', 'aux.txt'),
+                            ('saved', 'ok.txt'), ('failed', 'report\u202efdp.exe'), ('failed', '../escape')):
+            key = str(downloads.uuid.uuid4())
+            (directory / key).mkdir()
+            if '/' not in name:
+                (directory / key / name).write_text(name)
+            records.append(dict(id=key, name=name, sourceName=name, state=state, target='desktop',
+                                complete=True, retryable=False, path='/shared/Downloads/' + name))
+        (directory / 'state.json').write_text(json.dumps(records))
+        manager = downloads.Downloads(directory, str(self.workspace), copy.copy_to_workspace)
+        shown = {item['name']: item for item in manager.snapshot()}
+        self.assertEqual({name: item['retryable'] for name, item in shown.items()},
+                         {'shot 10_30.txt': False, 'plan_ draft.docx': True, '_aux.txt': True, 'ok.txt': False})
+        for name, content in (('plan_ draft.docx', 'plan: draft.docx'), ('_aux.txt', 'aux.txt')):
+            key = shown[name]['id']
+            manager.retry(key)
+            deadline = time.monotonic() + 5
+            while manager.records[key]['state'] == 'saving' and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertEqual(manager.records[key]['state'], 'saved', manager.records[key])
+            self.assertEqual((self.workspace / 'Downloads' / name).read_text(), content)
+        # Writing the file again keeps the records an update must not lose.
+        again = downloads.Downloads(directory, str(self.workspace), copy.copy_to_workspace)
+        self.assertEqual({item['name'] for item in again.snapshot()}, set(shown))
+
 
 class DesktopDownloadsDirectoryTests(unittest.TestCase):
     def test_downloads_directory_isolates_account_desktop_instances(self):
