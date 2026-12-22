@@ -3,6 +3,8 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import socket
+import subprocess
 import tempfile
 import sys
 import unittest
@@ -160,11 +162,70 @@ class DownloadSaveTests(unittest.TestCase):
     def test_only_fixed_guid_and_leaf_names_are_accepted(self):
         valid = '01234567-89ab-cdef-0123-456789abcdef'
         helper.checked_download(valid, '中文文件.txt')
-        for name in ('../outside', '/absolute', '.', '..', 'bad\0name'):
-            with self.assertRaises(ValueError):
+        for name in (
+            '../outside', '/absolute', '.', '..', 'bad\0name',
+            'photo\u202Egnp.exe', 'CON', 'nul.txt', 'LPT1.exe', 'com9',
+            'a.exe.', 'a.exe ', 'x<y>.txt', 'a|b.txt', 'a?b.txt', 'a*b.txt',
+            'a"b.txt', 'bad\x7fname.txt', 'c1\x85name.txt',
+        ):
+            with self.assertRaises(ValueError, msg=f'expected rejection for {name!r}'):
                 helper.checked_download(valid, name)
         with self.assertRaises(ValueError):
             helper.checked_download('../outside', 'report.txt')
+
+    def test_browser_hands_only_a_readonly_file_to_fixed_publisher(self):
+        # Exercise the descriptor handoff to a real unprivileged subprocess.
+        # Substitute a local Python process for sudo in this test only.
+        run = subprocess.run
+        def invoke(command, **kwargs):
+            self.assertEqual(command, ['/usr/bin/sudo', '-n', '-u', 'worker', '--',
+                                       '/usr/local/libexec/save-download', '--publish'])
+            program = """
+import json, os, runpy, socket, sys
+publisher = runpy.run_path(sys.argv[1])['publish']
+with socket.socket(fileno=os.dup(0)) as channel:
+    print(json.dumps(publisher(channel, os.getuid(), sys.argv[2])))
+"""
+            return run([sys.executable, '-I', '-c', program, helper.__file__, str(self.workspace)],
+                       timeout=10, **kwargs)
+
+        with self.source.open('rb') as source, mock.patch.object(helper.subprocess, 'run', invoke):
+            result = helper.request_publish(source.fileno(), '01234567-89ab-cdef-0123-456789abcdef',
+                                            '报告 1.txt', mock.Mock(pw_name='worker'))
+        self.assertEqual(Path(result['path']), self.workspace / 'Downloads' / '报告 1.txt')
+        self.assertEqual(Path(result['path']).read_bytes(), self.source.read_bytes())
+
+    def test_publisher_rechecks_transfer_before_any_write(self):
+        guid = '01234567-89ab-cdef-0123-456789abcdef'
+        def reject(file, name, uid, count=1):
+            tx, rx = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM)
+            with tx, rx:
+                socket.send_fds(tx, [(guid + '\0' + name).encode()], [file.fileno()] * count)
+                with self.assertRaises(ValueError):
+                    helper.publish(rx, uid, str(self.workspace))
+            self.assertFalse((self.workspace / 'Downloads').exists())
+
+        uid = os.getuid()
+        with self.source.open('rb') as f:
+            for name in ('../other', 'a\\b', 'foo:bar', 'control\n', '图' * 86, 'a' * 550):
+                with self.subTest(name=name):
+                    reject(f, name, uid)
+            reject(f, 'file', uid + 1)
+            reject(f, 'file', uid, count=2)
+            reject(f, 'file', uid, count=0)
+        with self.source.open('r+b') as f:
+            reject(f, 'file', uid)
+        with open(os.devnull, 'rb') as f:
+            reject(f, 'file', os.fstat(f.fileno()).st_uid)
+
+    def test_no_root_or_mismatched_roles(self):
+        users = {'cage': mock.Mock(pw_uid=1001), 'cage-browser': mock.Mock(pw_uid=1002)}
+        with mock.patch.object(helper.pwd, 'getpwnam', side_effect=users.get):
+            for uid, args in [(0, ['--publish']), (1002, ['--publish']), (1001, ['other', 'file'])]:
+                with self.subTest(uid=uid), mock.patch.object(helper.os, 'geteuid', return_value=uid), \
+                        mock.patch.object(sys, 'argv', ['save-download', *args]):
+                    with self.assertRaisesRegex(ValueError, '账户无效'):
+                        helper.main()
 
     def test_cleanup_keeps_source_modified_after_copy(self):
         directory = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)

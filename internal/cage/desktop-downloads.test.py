@@ -188,6 +188,20 @@ class DesktopDownloadsTests(unittest.TestCase):
         self.assertFalse(interrupted.snapshot()[0]['retryable'])
         with self.assertRaises(ValueError): interrupted.retry(item['id'])
 
+    def test_download_name_policy_matches_publisher(self):
+        for name in ['CON', 'nul.txt', 'COM9 .zip', 'Lpt1.pdf', 'a\u202efile', 'a\u2068b',
+                     'file\x7f.txt', 'a\x80b', 'trailing.', 'trailing ', 'a:b', 'x<y', '名' * 86]:
+            with self.subTest(name=name):
+                self.assertFalse(copy._is_valid_filename(name))
+                self.assertFalse(downloads.valid_name(name))
+                with self.assertRaises(ValueError):
+                    self.manager.begin(name)
+        self.assertFalse(downloads.valid_name('\udcff'))
+        for name in ['视频 #+%.mp4', 'Nule.txt', '名' * 85, 'COM10.csv']:
+            self.assertTrue(copy._is_valid_filename(name))
+            self.assertTrue(downloads.valid_name(name))
+        self.assertEqual(self.manager.snapshot(), [])
+
     def test_invalid_names_and_symlinks_never_copy_arbitrary_files(self):
         for name in ['', '..', '../secret', 'a/b', 'a\\b', 'a\x00b', 'a\nb']:
             with self.assertRaises(ValueError): self.manager.begin(name)
