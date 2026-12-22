@@ -14,6 +14,9 @@ import (
 // them like any other file from the web.
 const zoneIdentifier = "[ZoneTransfer]\r\nZoneId=3\r\n"
 
+// MarkFromGuest marks a new, still open copy of a guest file as downloaded.
+func MarkFromGuest(file *os.File) error { return markFromGuest(file) }
+
 // markFromGuest marks the new, still open copy before it is handed on.
 func markFromGuest(file *os.File) error {
 	return markWith(file, volumeFlags, writeZone)

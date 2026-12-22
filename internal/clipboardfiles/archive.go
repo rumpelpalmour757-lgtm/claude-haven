@@ -97,8 +97,16 @@ func save(input io.Reader, name string, directory func() (string, error)) (path 
 
 func validName(name string) bool { return validNameOn(name, runtime.GOOS == "windows") }
 
+// SafeName reports whether a name supplied by the guest can be stored on this
+// host as it is shown, without its length, which callers bound themselves.
+func SafeName(name string) bool { return safeNameOn(name, runtime.GOOS == "windows") }
+
 func validNameOn(name string, windows bool) bool {
-	if name == "" || len(name) > 255 || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") ||
+	return len(name) <= 255 && safeNameOn(name, windows)
+}
+
+func safeNameOn(name string, windows bool) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") ||
 		strings.ContainsFunc(name, func(r rune) bool { return r < 32 || r == 127 || bidiControl(r) }) {
 		return false
 	}
