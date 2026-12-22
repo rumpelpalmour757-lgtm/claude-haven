@@ -13,11 +13,14 @@ except ImportError:
 import re
 import select
 import shutil
+import socket
 import socketserver
+import struct
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import uuid
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -27,6 +30,33 @@ ROOT = '/org/freedesktop/portal/desktop'
 SETTINGS_PORTAL = 'org.freedesktop.portal.Settings'
 APPEARANCE_NS = 'org.freedesktop.appearance'
 COLOR_SCHEMES = {'': 0, 'dark': 1, 'light': 2}
+
+
+_WINDOWS_RESERVED = frozenset(
+    {'CON', 'PRN', 'AUX', 'NUL'}
+    | {f'COM{i}' for i in range(1, 10)}
+    | {f'LPT{i}' for i in range(1, 10)}
+)
+_BIDI_CONTROLS = frozenset(
+    {'\u061c', '\u200e', '\u200f'}
+    | {chr(cp) for cp in range(0x202a, 0x202f)}
+    | {chr(cp) for cp in range(0x2066, 0x206a)}
+)
+
+
+def _is_valid_filename(name):
+    if (not isinstance(name, str) or not name or len(name.encode('utf-8', 'surrogatepass')) > 255
+            or name in ('.', '..') or name.endswith('.') or name.endswith(' ')):
+        return False
+    if re.search(r'[/\\:<>|"?*\x00-\x1f\x7f-\x9f]', name):
+        return False
+    for ch in name:
+        if ch in _BIDI_CONTROLS or unicodedata.category(ch) in ('Cc', 'Cs'):
+            return False
+    stem = name.split('.', 1)[0].rstrip(' ').upper()
+    if stem in _WINDOWS_RESERVED:
+        return False
+    return True
 
 
 def initial_color_scheme():
@@ -153,8 +183,7 @@ class Broker:
         return self.requests[key]
 
     def receive(self, key, name, chunks):
-        if (not isinstance(name, str) or not name or len(name.encode()) > 255
-                or name in ('.', '..') or re.search(r'[/\\\x00-\x1f]', name)):
+        if not _is_valid_filename(name):
             raise ValueError('文件名无效')
         with self.lock:
             request = self.get(key)
@@ -345,6 +374,20 @@ class Handler(BaseHTTPRequestHandler):
 
 class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
+
+    def verify_request(self, request, client_address):
+        if hasattr(socket, 'SO_PEERCRED') and hasattr(os, 'geteuid'):
+            try:
+                creds = request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i'))
+                _pid, uid, _gid = struct.unpack('3i', creds)
+            except (OSError, struct.error):
+                return False
+            expected = getattr(self, 'expected_uid', None)
+            if expected is None:
+                expected = os.geteuid()
+            if uid != expected:
+                return False
+        return super().verify_request(request, client_address)
 
 
 def bind(lib, name, result, *args):
