@@ -99,6 +99,22 @@ CAGE_DESKTOP_DOWNLOAD_CONFIG
 `
 }
 
+// claudeDesktopOpenScript installs the helper that hands a sign-in's return
+// link to a running Desktop, and the one command the browser may run for it.
+func claudeDesktopOpenScript() string {
+	return "sudo tee /usr/local/libexec/claude-desktop-open >/dev/null <<'CAGE_CLAUDE_OPEN'\n" + claudeDesktopOpen + "\nCAGE_CLAUDE_OPEN\n" + `sudo chmod 0755 /usr/local/libexec/claude-desktop-open
+printf 'cage-browser ALL=(cage) NOPASSWD: /usr/local/libexec/claude-desktop-open --stdin\n' | sudo tee /etc/sudoers.d/claude-desktop-open >/dev/null
+sudo chmod 0440 /etc/sudoers.d/claude-desktop-open
+`
+}
+
+// refreshClaudeDesktopOpenScript keeps that helper in step with the link
+// opener. A component update leaves Desktop running, so waiting for its next
+// start would lose the links of a sign-in finished before then.
+func refreshClaudeDesktopOpenScript() string {
+	return "if [ -f /usr/local/libexec/claude-desktop-open ]; then\n" + claudeDesktopOpenScript() + "fi\n"
+}
+
 // Provisioning is independent of the browser and never restarts it. Desktop
 // services are deliberately not enabled at boot: the user opens the app.
 func ClaudeDesktopProvisionScript() string {
@@ -106,11 +122,9 @@ func ClaudeDesktopProvisionScript() string {
 		"sudo install -d -m 0755 /etc/workbench\n" +
 		"sudo tee /usr/local/lib/desktop-history.py >/dev/null <<'DESKTOP_HISTORY'\n" + desktopHistory + "\nDESKTOP_HISTORY\n" +
 		"sudo tee /usr/local/libexec/claude-desktop-session >/dev/null <<'CAGE_CLAUDE_SESSION'\n" + claudeDesktopSession + "\nCAGE_CLAUDE_SESSION\n" +
-		"sudo tee /usr/local/libexec/claude-desktop-open >/dev/null <<'CAGE_CLAUDE_OPEN'\n" + claudeDesktopOpen + "\nCAGE_CLAUDE_OPEN\n" +
+		claudeDesktopOpenScript() +
 		"sudo tee /usr/local/libexec/claude-desktop-start >/dev/null <<'CAGE_CLAUDE_START'\n" + claudeDesktopStart + "\nCAGE_CLAUDE_START\n" +
-		"sudo chmod 0755 /usr/local/libexec/claude-desktop-session /usr/local/libexec/claude-desktop-open /usr/local/libexec/claude-desktop-start\n" + guestOpenScript() + `
-printf 'cage-browser ALL=(cage) NOPASSWD: /usr/local/libexec/claude-desktop-open --stdin\n' | sudo tee /etc/sudoers.d/claude-desktop-open >/dev/null
-sudo chmod 0440 /etc/sudoers.d/claude-desktop-open
+		"sudo chmod 0755 /usr/local/libexec/claude-desktop-session /usr/local/libexec/claude-desktop-start\n" + guestOpenScript() + `
 getent group workbench-open >/dev/null || sudo groupadd --system workbench-open
 sudo usermod -a -G workbench-open cage
 sudo tee /etc/workbench/desktop-openbox.xml >/dev/null <<'CAGE_CLAUDE_WINDOWS'
