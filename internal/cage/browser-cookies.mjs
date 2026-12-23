@@ -470,8 +470,12 @@ function validStoredCookie(cookie) {
       if (parsed.protocol === "https:" ? cookie.secure !== true : cookie.secure !== false) return false;
     } catch { return false; }
   }
-  if (cookie.path !== undefined && (typeof cookie.path !== "string" || Buffer.byteLength(cookie.path) > 1024 ||
-      (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) return false;
+  // Path is required, mirroring serializeCookies: a canonical jar
+  // always carries a string path starting with "/". Missing/empty
+  // was exempted here, so a non-canonical stored entry reached
+  // whole-batch setCookies while dedupe masked it as "/" (wave67).
+  if (typeof cookie.path !== "string" || !cookie.path.startsWith("/") ||
+      Buffer.byteLength(cookie.path) > 1024 || cookieControlPattern.test(cookie.path)) return false;
   if (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) return false;
   if (cookie.sameSite === "None" && cookie.secure !== true) return false;
   if (cookie.sameParty === true && (cookie.secure !== true || cookie.sameSite === "Strict")) return false;

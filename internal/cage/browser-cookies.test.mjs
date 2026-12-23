@@ -985,3 +985,26 @@ test('wave66: cookie path cap counts bytes, not chars, on save and load', async 
   const loaded = await jar.load(account);
   assert.deepEqual(loaded.map(c => c.name), ['ok'], 'multibyte path over byte cap loaded');
 });
+
+test('wave67: load drops stored cookies with missing or empty path', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave67-path-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'f'.repeat(24);
+  // serializeCookies has always required a string path starting with
+  // "/" (wave57-era), so a canonical jar never lacks one. Load-side
+  // exempted missing and "" paths, letting a non-canonical stored
+  // entry reach whole-batch setCookies (and dedupe masked it as "/").
+  await jar.save(account, [
+    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
+    { name: 'url-no-path', value: '2', url: 'https://example.test/', secure: true },
+    { name: 'domain-empty-path', value: '3', domain: '.example.test', path: '' },
+    { name: 'domain-no-path', value: '4', domain: '.example.test' },
+  ]);
+  const loaded = await jar.load(account);
+  assert.deepEqual(loaded.map(c => c.name), ['good'],
+    'missing/empty-path stored cookie loaded');
+});
