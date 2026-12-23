@@ -4262,3 +4262,43 @@ test("wave69: remove re-pins a download base recreated during close", async () =
       "victim file deleted through rebuilt symlink");
   } finally { rmSync(dir3, { recursive: true, force: true }); }
 });
+
+test("wave70: distinct targetClosed notices batch into one queue entry per epoch", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave70-targetclosed-batch-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    const entry = browser.profiles.get(PROFILE_A);
+    const popups = [];
+    for (let i = 0; i < 50; i++) {
+      const targetId = "wave70-tab-" + i;
+      browser.tab({ targetId, browserContextId: entry.browserContextId, type: "page" });
+      popups.push(targetId);
+    }
+    // Block the profile queue, then deliver destroy notices for 50
+    // distinct tabs. Wave60 coalesces only duplicates of the same
+    // targetId, so distinct notices each retained a force queue entry
+    // (unbounded behind a blocked queue, each rerunning the removal /
+    // persist-throttle path on drain). They must batch into one entry.
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const pending = [browser.enqueue(PROFILE_A, () => gate, { force: true })];
+    for (const targetId of popups) pending.push(browser.targetClosed(targetId));
+    assert.equal(browser.queuePending.get(PROFILE_A), 2,
+      "distinct targetClosed notices piled up: queuePending=" + browser.queuePending.get(PROFILE_A));
+    // An intervening non-cleanup operation breaks the batch: a notice
+    // after it must run after it, not join the earlier batch.
+    pending.push(browser.enqueue(PROFILE_A, async () => {}, { force: true }));
+    pending.push(browser.targetClosed(opened.tab_id));
+    assert.equal(browser.queuePending.get(PROFILE_A), 4,
+      "targetClosed after intervening op joined the earlier batch: queuePending=" +
+        browser.queuePending.get(PROFILE_A));
+    release();
+    await Promise.all(pending);
+    assert.equal(browser.profiles.has(PROFILE_A), false,
+      "batched last-tab notice did not close the profile");
+    assert.equal(browser.queuePending.has(PROFILE_A), false, "queue slot leaked after drain");
+    assert.equal(browser.targetClosedBatches?.size ?? 0, 0, "targetClosed batch leaked after drain");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

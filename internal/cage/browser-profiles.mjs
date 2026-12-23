@@ -182,6 +182,13 @@ export class ProfileBrowser {
     // close that runs before it.
     this.queueDeduped = new Map();
     this.queueEpochs = new Map();
+    // Pending destroy-notice batches per profile (wave70): distinct
+    // targetClosed ids each retained a force queue entry behind a
+    // blocked queue (wave60 coalesces only same-id duplicates), so
+    // notices for many tabs piled up unboundedly and each reran the
+    // removal/persist path on drain. One batch per queue epoch holds
+    // every notice until it starts; a started batch refuses joins.
+    this.targetClosedBatches = new Map();
     // Tombstones for destroyed target ids: a late tab-state snapshot
     // replayed through tab() must not resurrect a dead tab into the
     // tracking tables (no second destroy notice will ever clean it).
@@ -197,7 +204,7 @@ export class ProfileBrowser {
 
   // Serialize open/close/rotate/remove per profile so concurrent calls
   // cannot create duplicate contexts/proxies or race cookie persistence.
-  enqueue(id, operation, { force = false, stale, dedupeKey, dedupeAcrossOps = false } = {}) {
+  enqueue(id, operation, { force = false, stale, dedupeKey, dedupeAcrossOps = false, cleanup = false } = {}) {
     if (dedupeKey) {
       const existing = this.queueDeduped.get(dedupeKey);
       // epoch null = coalesce across intervening operations (a dead
@@ -213,7 +220,7 @@ export class ProfileBrowser {
       error.code = "profile_busy";
       return Promise.reject(error);
     }
-    if (!dedupeKey) {
+    if (!dedupeKey && !cleanup) {
       // Only an operation that actually queues counts as intervening
       // (wave63): bumping the epoch before the cap check let a
       // profile_busy rejection — which never runs — break close
@@ -1655,10 +1662,44 @@ export class ProfileBrowser {
     // and resurrect the old identity, and a late close notice must not
     // kill a window opened after it.
     this.rememberDestroyed(targetId);
-    return this.enqueue(known.id, async () => {
+    // Batch distinct notices into one queue entry per epoch (wave70):
+    // a notice joins the pending batch only when no non-cleanup
+    // operation queued since the batch was created, so it never runs
+    // ahead of an intervening open/rotate/remove. A started batch is
+    // removed from the map and refuses joins; later notices form the
+    // next batch behind it.
+    const epoch = this.queueEpochs.get(known.id) || 0;
+    const existing = this.targetClosedBatches.get(known.id);
+    if (existing && !existing.started && existing.epoch === epoch) {
+      existing.ids.set(targetId, known);
+      return existing.run;
+    }
+    const batch = { ids: new Map([[targetId, known]]), epoch, started: false, run: null };
+    this.targetClosedBatches.set(known.id, batch);
+    batch.run = this.enqueue(known.id, async () => {
+      batch.started = true;
+      if (this.targetClosedBatches.get(known.id) === batch) {
+        this.targetClosedBatches.delete(known.id);
+      }
+      await this.targetClosedBatch(batch);
+    }, { force: true, cleanup: true });
+    // Guard-thrown runs (shutdown deadline) never mark started; do
+    // not leave a dead batch absorbing later notices.
+    const forget = () => {
+      if (this.targetClosedBatches.get(known.id) === batch) {
+        this.targetClosedBatches.delete(known.id);
+      }
+    };
+    void batch.run.then(forget, forget);
+    return batch.run;
+  }
+
+  async targetClosedBatch(batch) {
+    const acted = new Set();
+    for (const [targetId, known] of batch.ids) {
       const entry = this.targets.get(targetId);
-      if (entry !== known) { this.rememberDestroyed(targetId); return; }
-      if (!entry || this.profiles.get(entry.id) !== entry) return;
+      if (entry !== known) { this.rememberDestroyed(targetId); continue; }
+      if (!entry || this.profiles.get(entry.id) !== entry) continue;
       this.rememberDestroyed(targetId);
       this.targets.delete(targetId);
       entry.targets.delete(targetId);
@@ -1670,6 +1711,10 @@ export class ProfileBrowser {
       entry.navPending?.delete(targetId);
       entry.navSuperseded?.delete(targetId);
       this.ownership.releaseId(targetId, "profile:" + entry.id);
+      acted.add(entry);
+    }
+    for (const entry of acted) {
+      if (this.profiles.get(entry.id) !== entry) continue;
       if (entry.targets.size === 0) {
         await this.closeLocked(entry.id, { persistCookies: true });
       } else {
@@ -1692,7 +1737,7 @@ export class ProfileBrowser {
           this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs - (now - entry.lastPersistAt));
         }
       }
-    }, { force: true, dedupeKey: "targetClosed:" + targetId, dedupeAcrossOps: true });
+    }
   }
 
   async close(id, options = {}) {
