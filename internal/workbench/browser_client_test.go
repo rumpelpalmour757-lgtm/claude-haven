@@ -219,3 +219,33 @@ func TestBrowserClientLogsAllowlistedReasonOnly(t *testing.T) {
 		t.Fatalf("guest error or request detail leaked into diagnostics log: %s", text)
 	}
 }
+
+func TestBrowserClientWave48ErrorMapping(t *testing.T) {
+	guest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/closed-disk-full":
+			w.WriteHeader(http.StatusInsufficientStorage)
+			_, _ = io.WriteString(w, `{"code":"disk_full","error":"浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留"}`)
+		case "/deny-failed":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":"downloads_deny_failed","error":"浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试"}`)
+		case "/window-closed":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":"window_closed_during_open","error":"浏览器档案窗口已关闭，请重试"}`)
+		}
+	}))
+	defer guest.Close()
+	client := localBrowserClient(t, context.Background(), guest)
+	// Closed semantics must survive disk_full so the close path stops
+	// the egress link (wave48).
+	if _, err := client.request(context.Background(), "first", http.MethodPost, "/closed-disk-full?token=x", nil); err == nil || !strings.Contains(err.Error(), "已关闭") {
+		t.Fatalf("closed disk_full lost 已关闭 semantics: %v", err)
+	}
+	if _, err := client.request(context.Background(), "second", http.MethodPost, "/deny-failed?token=x", nil); err == nil || !strings.Contains(err.Error(), "可能仍可下载") {
+		t.Fatalf("deny_failed generalized away: %v", err)
+	}
+	if _, err := client.request(context.Background(), "third", http.MethodPost, "/window-closed?token=x", nil); err == nil || !strings.Contains(err.Error(), "已关闭") {
+		t.Fatalf("window_closed_during_open generalized away: %v", err)
+	}
+}

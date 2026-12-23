@@ -81,3 +81,30 @@ test("a removed DOM input produces a recoverable cancellation", async (t) => {
   await assert.rejects(f.manager.finish(f.id), /Node/);
   assert.deepEqual(f.manager.snapshot(), []);
 });
+
+test("wave13 retained uploads evict oldest beyond cap, latest stays readable", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "cage-uploads-cap-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const manager = new UploadManager({ directory, cdp: async () => {}, retainedBatchCap: 2, retainedByteCap: 1024 });
+  const paths = [];
+  for (let i = 0; i < 4; i++) {
+    await manager.opened("tab-1", "s", { backendNodeId: 1, mode: "selectMultiple" });
+    const id = manager.snapshot().at(-1).id;
+    await manager.receive(id, "f.txt", Readable.from([Buffer.from("x".repeat(10))]));
+    paths.push(join(directory, id));
+    await manager.finish(id);
+  }
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(manager.retained.get("tab-1").length, 2);
+  await assert.rejects(stat(paths[0]));
+  assert.ok(await stat(paths[3]));
+});
+
+test("wave14 single batch cannot exceed retained byte cap", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "cage-uploads-batchcap-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const manager = new UploadManager({ directory, cdp: async () => {}, retainedByteCap: 10 });
+  await manager.opened("tab-1", "s", { backendNodeId: 1, mode: "selectMultiple" });
+  const id = manager.snapshot()[0].id;
+  await assert.rejects(manager.receive(id, "f.txt", Readable.from([Buffer.from("x".repeat(100))])), /上限|超过/);
+});

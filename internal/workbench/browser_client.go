@@ -133,10 +133,16 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 		stage, code := knownAuditFields(result.Stage, result.Code)
 		// Older guests sent Node's ENOSPC message in a 400. Never forward
 		// the raw message: it can contain a private path.
-		if path == "/homepage" && ((response.StatusCode == http.StatusInsufficientStorage && result.Code == "disk_full") ||
-			(response.StatusCode == http.StatusBadRequest && strings.HasPrefix(result.Error, "ENOSPC:"))) {
-			diagnostics.Log("warn", "browser", "operation=/homepage reason=disk_full")
-			return nil, errors.New("客机磁盘空间不足，无法保存浏览器主页。请在设置的“环境与恢复”中查看客机磁盘用量并清理 APT 安装包缓存，再重新检测。")
+		if (response.StatusCode == http.StatusInsufficientStorage && result.Code == "disk_full") ||
+			(response.StatusCode == http.StatusBadRequest && strings.HasPrefix(result.Error, "ENOSPC:")) {
+			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s reason=disk_full", path))
+			// Closed-but-save-failed (wave48): the guest preserves the
+			// 已关闭 marker so the close path stops the egress link;
+			// a bare disk message left it running forever.
+			if strings.Contains(result.Error, "已关闭") {
+				return nil, errors.New("浏览器环境已关闭，但客机磁盘空间不足，登录状态可能未保存。请在设置的“环境与恢复”中清理客机磁盘后重试。")
+			}
+			return nil, errors.New("客机磁盘空间不足。请在设置的“环境与恢复”中查看客机磁盘用量并清理 APT 安装包缓存，再重试。")
 		}
 		if code == "" && commandTimedOut(result.Error) {
 			code = "cdp_timeout"
@@ -190,8 +196,40 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			"授权页面未能打开":                                                   "浏览器未能打开授权页面，请检查浏览器状态并重试。",
 			"账号出口无效":                                                     "账号独立出口配置无效，请检查节点设置后重试。",
 			"浏览器档案无效":                                                    "浏览器环境档案参数无效，请刷新列表后重试。",
-			"浏览器档案未能打开":                                                  "浏览器环境档案未能打开，请确认节点与隔离环境运行正常后重试。",
-			"浏览器档案尚未打开":                                                  "浏览器环境档案当前未处于打开状态。",
+			"浏览器操作进行中，请稍后重试":                                             "浏览器操作进行中，请稍后重试。",
+			"浏览器操作已过期，请重试":                                               "浏览器操作已过期，请重试。",
+			"浏览器档案操作进行中，请稍后重试":                                           "浏览器环境操作进行中，请稍后重试。",
+			"客机磁盘空间不足，浏览器档案未能打开":                                         "客机磁盘空间不足，浏览器环境未能打开。请清理客机磁盘后重试。",
+			"启动页面无效":                                                     "启动页面配置无效，请检查后重试。",
+			"浏览器档案未能打开，旧窗口可能仍在运行，已保留档案，请重试": "浏览器环境未能打开，旧窗口可能仍在运行，档案已保留。请重试。",
+			"浏览器档案未能打开":                       "浏览器环境档案未能打开，请确认节点与隔离环境运行正常后重试。",
+			"浏览器档案尚未打开":                       "浏览器环境档案当前未处于打开状态。",
+			"浏览器档案数据删除失败，旧数据仍在":               "浏览器环境旧数据未能删除，旧登录状态仍在。请重试轮换或删除。",
+			"浏览器正在退出，无法打开档案":                  "浏览器正在退出，请稍后重试打开环境。",
+			"浏览器正在退出，无法轮换档案":                  "浏览器正在退出，请稍后重试轮换。",
+			"浏览器正在退出，无法删除档案":                  "浏览器正在退出，请稍后重试删除。",
+			"浏览器档案激活失败，旧窗口可能仍在运行，已保留档案，请重试":   "浏览器环境激活失败，旧窗口可能仍在运行，档案已保留。请重试打开。",
+			"浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试": "浏览器环境关闭失败，旧窗口可能仍在运行。请重试关闭。",
+			"浏览器档案关闭失败，旧窗口可能仍在运行，已保留追踪记录，请重试；且 Cookie 保存失败，登录状态可能未保留": "浏览器环境关闭失败，旧窗口可能仍在运行，且登录状态可能未保存。请重试关闭。",
+			"浏览器档案已关闭，但 Cookie 保存失败，登录状态可能未保留":                        "浏览器环境已关闭，但登录状态可能未保存，下次打开可能需要重新登录。",
+			"浏览器档案下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载，请重试":                 "下载隔离失效且无法禁止下载，关闭窗口也失败，窗口可能仍可下载。请重试关闭，不要在该窗口下载文件。",
+			"浏览器档案下载隔离失效且无法禁止下载，已关闭窗口，请重试":                            "下载隔离失效且无法禁止下载，已关闭窗口。请重试打开。",
+			"浏览器档案下载隔离失效且无法禁止下载，已关闭窗口；且 Cookie 保存失败，登录状态可能未保留，请重试":    "下载隔离失效且无法禁止下载，已关闭窗口，且登录状态可能未保存。请重试打开。",
+			"浏览器档案窗口已关闭，请重试":                      "浏览器环境窗口已关闭，请重试打开。",
+			"浏览器档案窗口已关闭，但残留窗口清理失败，已保留档案，请重试":      "浏览器环境窗口已关闭，但残留窗口清理失败，档案已保留。请重试。",
+			"浏览器退出超时，操作已放弃":                       "浏览器正在退出，这次操作已放弃，请稍后重试。",
+			"区域设置无效（时区）":                          "区域设置无效（时区）。请检查时区设置后重试。",
+			"区域设置无效（语言）":                          "区域设置无效（语言）。请检查语言设置后重试。",
+			"视口无效":                                "视口设置无效。请检查后重试。",
+			"WebRTC 策略无效":                         "WebRTC 策略无效。请检查后重试。",
+			"下载目录配置无效，已拒绝删除":                      "下载目录配置无效，已拒绝删除，浏览器环境未删除。",
+			"下载目录在删除期间发生变化，已拒绝删除下载文件":             "下载目录在删除期间发生变化，已拒绝删除下载文件，浏览器环境未删除。",
+			"当前标签上下文未知，不可管理 Cookie":               "当前标签上下文未知，不可管理 Cookie。请切换到普通网页标签。",
+			"Cookie 删除未生效，请刷新列表后重试":               "Cookie 删除未生效，请刷新列表后重试。",
+			"批量删除未完成，部分 Cookie 可能已删除；请刷新列表后重新选择。": "批量删除未完成，部分 Cookie 可能已删除。请刷新列表后重新选择。",
+			"清空未完成，部分 Cookie 可能已删除；请刷新列表。":        "清空未完成，部分 Cookie 可能已删除。请刷新列表。",
+			"清空未完成，部分 Cookie 可能仍存在；请刷新列表。":        "清空未完成，部分 Cookie 可能仍存在。请刷新列表。",
+			"下载目录不安全，已拒绝删除":                       "下载目录不安全（可能被替换为链接），已拒绝删除，浏览器环境未删除。",
 		}
 		if reason := known[result.Error]; reason != "" {
 			diagnostics.Log("warn", "browser", fmt.Sprintf("operation=%s http=%d reason=%s%s", path, response.StatusCode, result.Error, auditFieldSuffix(stage, code)))
@@ -263,7 +301,7 @@ func knownAuditFields(stage, code string) (string, string) {
 		stage = ""
 	}
 	switch code {
-	case "cdp_timeout", "browser_busy", "not_ready", "unreachable", "incomplete", "internal", "invalid_timezone":
+	case "cdp_timeout", "browser_busy", "not_ready", "unreachable", "incomplete", "internal", "invalid_timezone", "downloads_deny_failed", "window_closed_during_open", "shutdown_deadline", "cookie_key_missing", "cookie_key_invalid":
 	default:
 		code = ""
 	}

@@ -43,9 +43,21 @@ func (p Policy) Normalized() Policy {
 	}
 	p.IP = strings.TrimSpace(p.IP)
 	p.CountryCode = strings.ToUpper(strings.TrimSpace(p.CountryCode))
+	// Preserve display case (California/Los Angeles anchors are shown
+	// to the user); comparisons fold case via Equal/BoundConflicts.
 	p.Region = strings.Join(strings.Fields(p.Region), " ")
 	p.City = strings.Join(strings.Fields(p.City), " ")
 	return p
+}
+
+// Equal reports policy equality with region/city case folded, so a
+// pre-existing anchor recorded as "California" matches a request
+// normalized from "california" without rewriting display case.
+func (p Policy) Equal(other Policy) bool {
+	a, b := p.Normalized(), other.Normalized()
+	return a.Mode == b.Mode && a.Scope == b.Scope && a.IP == b.IP &&
+		a.CountryCode == b.CountryCode &&
+		strings.EqualFold(a.Region, b.Region) && strings.EqualFold(a.City, b.City)
 }
 
 func (p Policy) Validate() error {
@@ -103,6 +115,34 @@ func (p Policy) BindMissing(location Location) Policy {
 		}
 	}
 	return p.Normalized()
+}
+
+// BoundConflicts reports whether a persisted Bound anchor contradicts a
+// field the user explicitly set in Requested (stale/corrupt record).
+func BoundConflicts(requested, bound Policy) bool {
+	r, b := requested.Normalized(), bound.Normalized()
+	if r.IP != "" && r.IP != b.IP || r.CountryCode != "" && r.CountryCode != b.CountryCode ||
+		r.Region != "" && !strings.EqualFold(r.Region, b.Region) || r.City != "" && !strings.EqualFold(r.City, b.City) {
+		return true
+	}
+	// Fields BindMissing can never produce for this mode/scope mean a
+	// stale/corrupt record: the guard would compare the profile
+	// constraint against e.g. a Tokyo city anchor while Evaluate
+	// (scope=country) ignores it and passes any US exit.
+	if b.Mode == "static" {
+		return !strings.EqualFold(b.Region, r.Region) || !strings.EqualFold(b.City, r.City) || b.CountryCode != r.CountryCode
+	}
+	switch b.Scope {
+	case "any":
+		return b.IP != r.IP || b.CountryCode != r.CountryCode || !strings.EqualFold(b.Region, r.Region) || !strings.EqualFold(b.City, r.City)
+	case "country":
+		return b.IP != r.IP || !strings.EqualFold(b.Region, r.Region) || !strings.EqualFold(b.City, r.City)
+	case "region":
+		return b.IP != r.IP || !strings.EqualFold(b.City, r.City)
+	case "city":
+		return b.IP != r.IP
+	}
+	return false
 }
 
 func (p Policy) Evaluate(ip string, location *Location) (State, string) {

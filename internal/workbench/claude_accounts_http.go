@@ -233,7 +233,7 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
 	if a.DesktopInstanceID != "" {
 		delete(list.DesktopLabels, a.DesktopInstanceID)
 	}
-	guestID, node := a.guestID(), a.ProxyNodeID
+	guestID := a.guestID()
 	list.Accounts = slices.DeleteFunc(list.Accounts, func(a claudeAccount) bool { return a.ID == id })
 	if list.desktopCount() == 0 {
 		list.DefaultDesktopRemoved = false
@@ -242,9 +242,7 @@ func (s *Server) cancelClaudeDraft(id string) (claudeAccountList, error) {
 	if err == nil {
 		delete(m.attempted, id)
 		discard = guestID
-		if node != "" {
-			s.stopAccountNetworkLink(id)
-		}
+		s.stopAccountNetworkLink(id)
 	}
 	return list, err
 }
@@ -387,9 +385,7 @@ func (s *Server) deleteClaudeAccount(ctx context.Context, id string) (claudeAcco
 				delete(m.recent, project)
 			}
 		}
-		if removed.ProxyNodeID != "" {
-			s.stopAccountNetworkLink(id)
-		}
+		s.stopAccountNetworkLink(id)
 	}
 	return list, err
 }

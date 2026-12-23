@@ -220,3 +220,14 @@ test("settings audit does not open a new window on unrelated createTarget errors
   assert.equal(calls, 1);
   assert.equal(excluded.size, 0);
 });
+
+test("wave12: audit claim conflict must not close foreign target", async () => {
+  const { OwnershipRegistry } = await import("./browser-ownership.mjs");
+  const ownership = new OwnershipRegistry();
+  ownership.claim("victim", "profile:a");
+  const calls = [];
+  const cdp = async (method) => { calls.push(method); if (method === "Target.createTarget") return { targetId: "victim" }; return {}; };
+  await assert.rejects(auditBrowser(cdp, new Set(), false, "UTC", false, ownership));
+  assert.equal(calls.includes("Target.closeTarget"), false);
+  assert.equal(ownership.ownerOf("victim"), "profile:a");
+});

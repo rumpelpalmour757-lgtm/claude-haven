@@ -32,12 +32,91 @@ var accountRelay string
 type accountNetworkLink struct {
 	pid    int
 	node   string
+	owner  string
 	done   chan struct{}
 	cancel context.CancelFunc
+	// stopping marks a link whose relay was cancelled but has not exited
+	// yet. It stays in the map (the done goroutine deletes it on exit) so
+	// a later ensure waits for the ports instead of reusing a dying link
+	// or racing a fresh relay onto them.
+	stopping bool
 }
+
+// reusableLink returns the current link for key and whether ensure may
+// reuse it as-is: same node, compatible owner, not stopping, not dead.
+func (m *accountNetworks) reusableLink(key, node, owner string) (*accountNetworkLink, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	old := m.links[key]
+	if old == nil || old.node != node || (old.owner != "" && old.owner != owner) || old.stopping {
+		return old, false
+	}
+	select {
+	case <-old.done:
+		return old, false
+	default:
+		return old, true
+	}
+}
+
+func (m *accountNetworks) markStopping(link *accountNetworkLink) {
+	m.mu.Lock()
+	link.stopping = true
+	m.mu.Unlock()
+}
+
 type accountNetworks struct {
 	mu    sync.Mutex
 	links map[string]*accountNetworkLink
+	lanes map[string]*accountNetworkLane
+	// stopGen increments on every stop; ensure captures it under the
+	// lane and refuses to install a link a concurrent stop targeted.
+	stopGen map[string]uint64
+}
+
+type accountNetworkLane struct {
+	sem  chan struct{}
+	refs int
+}
+
+// acquireLane serializes ensure/stop/check per route key only: a slow
+// ensure for one profile/account must not freeze unrelated keys (the
+// old single mu held across prepare+SSH+25s ready wait did exactly
+// that, including no-proxy profiles via linkActive/stop). Same-key
+// stop stays in-lane so re-ensure cannot race the old relay's ports.
+func (m *accountNetworks) acquireLane(ctx context.Context, key string) (func(), error) {
+	m.mu.Lock()
+	if m.lanes == nil {
+		m.lanes = map[string]*accountNetworkLane{}
+	}
+	lane := m.lanes[key]
+	if lane == nil {
+		lane = &accountNetworkLane{sem: make(chan struct{}, 1)}
+		lane.sem <- struct{}{}
+		m.lanes[key] = lane
+	}
+	lane.refs++
+	m.mu.Unlock()
+	select {
+	case <-lane.sem:
+	case <-ctx.Done():
+		m.mu.Lock()
+		lane.refs--
+		if lane.refs == 0 {
+			delete(m.lanes, key)
+		}
+		m.mu.Unlock()
+		return nil, ctx.Err()
+	}
+	return func() {
+		lane.sem <- struct{}{}
+		m.mu.Lock()
+		lane.refs--
+		if lane.refs == 0 {
+			delete(m.lanes, key)
+		}
+		m.mu.Unlock()
+	}, nil
 }
 
 var (
@@ -238,6 +317,21 @@ func (s *Server) boundGuestAccount(id, subject string) (*claudeAccount, error) {
 }
 
 func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) error {
+	return s.ensureAccountNetworkKind(ctx, id, node, "account")
+}
+
+// routeKey namespaces profile routes (prof-<id>) away from account routes
+// (bare <id>, the pre-existing namespace persisted in guest units/markers),
+// so a same-id account and profile each keep their own egress link/netns.
+func routeKey(owner, id string) string {
+	if owner == "profile" {
+		return "prof-" + id
+	}
+	return id
+}
+
+func (s *Server) ensureAccountNetworkKind(ctx context.Context, id, node, owner string) error {
+	key := routeKey(owner, id)
 	if !validClaudeID(id) || !validClaudeID(node) || !s.accountDesktopsSupported() {
 		return errUnsupportedAccountNetwork
 	}
@@ -245,8 +339,14 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		return err
 	}
 	m := &s.accountNetworks
+	releaseLane, err := m.acquireLane(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer releaseLane()
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	ensureGen := m.stopGen[key]
+	m.mu.Unlock()
 	gate, err := cage.OpenGateClient(s.instanceDir())
 	if err != nil {
 		return err
@@ -259,22 +359,37 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 			cause:   err,
 		}
 	}
-	if old := m.links[id]; old != nil {
+	// Prepare ran above even for a reusable link: refresh() may have
+	// dropped the gate-side route listener, and skipping prepare left
+	// the profile permanently fake-alive. Prepare is idempotent when
+	// the revision is unchanged.
+	if _, reusable := m.reusableLink(key, node, owner); reusable {
+		return nil
+	}
+	m.mu.Lock()
+	old := m.links[key]
+	m.mu.Unlock()
+	if old != nil {
 		select {
 		case <-old.done:
 		default:
-			if old.node == node {
-				return nil
+			if old.owner != "" && old.owner != owner {
+				return errors.New("该出口标识正被另一类环境使用，已拒绝共用")
 			}
+			m.markStopping(old)
 			old.cancel()
+			// Hard bound: a wedged relay must not pin the lane forever
+			// for lifetime-ctx callers.
 			select {
 			case <-old.done:
 			case <-ctx.Done():
 				return ctx.Err()
+			case <-time.After(10 * time.Second):
+				return errors.New("旧出口通道未能及时停止，请重试")
 			}
 		}
 	}
-	ns := "net-" + id
+	ns := "net-" + key
 	remote := "/tmp/socket-" + randomToken()[:24]
 	forwardTarget := target
 	relayFlags := ""
@@ -291,8 +406,8 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		forwardTarget = bridge.addr()
 		relayFlags = " --stdin-auth"
 	}
-	relayArgs := remote + " /run/account-routes/" + id + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + relayFlags
-	cmdline := "set -eu; sudo /bin/bash -c " + shellescape.Quote(setupAccountNetwork) + " -- " + id +
+	relayArgs := remote + " /run/account-routes/" + key + "/browser.sock " + hostToolsSocket + " " + strconv.Itoa(hostToolsPort) + relayFlags
+	cmdline := "set -eu; sudo /bin/bash -c " + shellescape.Quote(setupAccountNetwork) + " -- " + key +
 		"; exec sudo ip netns exec " + ns + " setpriv --reuid=\"$(id -u)\" --regid=\"$(id -g)\" --init-groups python3 -I -c " + shellescape.Quote(accountRelay) + " " + relayArgs
 	life, cancel := context.WithCancel(s.lifetimeContext())
 	cmd := s.sshCommandWithForwarding(life, "-T", "-o", "ExitOnForwardFailure=yes", "-R", remote+":"+forwardTarget, s.sshTarget(), "--", "/bin/bash -c "+shellescape.Quote(cmdline))
@@ -341,7 +456,7 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 			}
 		}
 	}
-	link := &accountNetworkLink{node: node, done: make(chan struct{}), cancel: cancel}
+	link := &accountNetworkLink{node: node, owner: owner, done: make(chan struct{}), cancel: cancel}
 	type readySignal struct {
 		pid     int
 		readErr error
@@ -367,8 +482,8 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		}
 		close(link.done)
 		m.mu.Lock()
-		if m.links[id] == link {
-			delete(m.links, id)
+		if m.links[key] == link {
+			delete(m.links, key)
 		}
 		m.mu.Unlock()
 	}()
@@ -379,11 +494,37 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 	select {
 	case sig := <-ready:
 		if sig.pid > 0 {
+			select {
+			case <-link.done:
+				failStage = "handshake"
+				cause = errors.New("relay exited immediately after ready")
+				break
+			default:
+			}
+			if failStage != "" {
+				break
+			}
 			link.pid = sig.pid
+			m.mu.Lock()
+			if m.stopGen[key] != ensureGen {
+				// A stop raced this ensure and already returned (or is
+				// queued): installing would leak the egress link.
+				link.stopping = true
+				if m.links == nil {
+					m.links = map[string]*accountNetworkLink{}
+				}
+				if m.links[key] == nil {
+					m.links[key] = link
+				}
+				m.mu.Unlock()
+				cancel()
+				return errors.New("account network stopped during ensure")
+			}
 			if m.links == nil {
 				m.links = map[string]*accountNetworkLink{}
 			}
-			m.links[id] = link
+			m.links[key] = link
+			m.mu.Unlock()
 			return nil
 		}
 		failStage = "handshake"
@@ -395,6 +536,15 @@ func (s *Server) ensureAccountNetwork(ctx context.Context, id, node string) erro
 		failStage = "timeout"
 		cause = context.DeadlineExceeded
 	}
+	m.markStopping(link)
+	m.mu.Lock()
+	if m.links == nil {
+		m.links = map[string]*accountNetworkLink{}
+	}
+	if m.links[key] == nil {
+		m.links[key] = link
+	}
+	m.mu.Unlock()
 	cancel()
 	in.Close()
 	if bridge != nil {
@@ -627,37 +777,48 @@ func (s *Server) setLoginDraftNode(id, node string) error {
 	if s.claudeLoginActive(id) {
 		return errors.New("已有授权正在进行，请先完成或取消")
 	}
-	if list.PendingProxyNode != "" {
-		if node == "" && s.accountDesktopsSupported() && s.vmRunning() {
-			// As for a bound account: back on the shared network, the
-			// sign-in's namespace would keep its links on the old exit.
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := s.checkAccountNetworkIdle(ctx, id, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
-				return err
-			}
-			if err := s.dropAccountNetwork(ctx, id); err != nil {
-				return errors.New("无法移除该账号的专属网络，暂未更改出口")
-			}
+	oldNode := list.PendingProxyNode
+	if oldNode != "" && node == "" && s.accountDesktopsSupported() && s.vmRunning() {
+		// As for a bound account: back on the shared network, the
+		// sign-in's namespace would keep its links on the old exit.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := s.checkAccountNetworkIdle(ctx, id, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
+			return err
 		}
-		// Nothing more leaves through the previous exit. The next sign-in
-		// step starts a relay on the new one.
-		s.stopAccountNetworkLink(id)
+		if err := s.dropAccountNetwork(ctx, id); err != nil {
+			return errors.New("无法移除该账号的专属网络，暂未更改出口")
+		}
 	}
 	list.PendingProxyNode = node
-	return s.saveClaudeAccounts(list)
+	if err := s.saveClaudeAccounts(list); err != nil {
+		return err
+	}
+	if oldNode != "" {
+		s.stopAccountNetworkLink(id)
+	}
+	return nil
 }
 
 func (s *Server) validateAccountNode(node string) error {
 	store, err := managedproxy.Load(s.profile)
 	if err != nil {
-		return err
+		// Load errors embed host filesystem paths; never return them to
+		// the frontend. The raw error stays in the diagnostic log.
+		diagnostics.Log("warn", "account-network", fmt.Sprintf("validate node load failed err=%v", err))
+		return errors.New("代理节点配置未能读取，请重试")
 	}
 	if !validClaudeID(node) {
 		return errors.New("代理节点无效，请重新选择")
 	}
-	_, err = store.NodeEndpoint(node)
-	return err
+	if _, err = store.NodeEndpoint(node); err != nil {
+		if errors.Is(err, managedproxy.ErrLocalProxyNode) {
+			return err
+		}
+		diagnostics.Log("warn", "account-network", fmt.Sprintf("validate node endpoint failed err=%v", err))
+		return errors.New("代理节点无效，请重新选择")
+	}
+	return nil
 }
 
 // The caller holds the operation and account locks, also used by terminal admission.
@@ -711,13 +872,15 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput) 
 			}
 		}
 	}
-	if a.ProxyNodeID != "" && node != a.ProxyNodeID {
-		// Nothing more leaves through the previous exit. The namespace stays
-		// for the new one, whose relay starts when the account next needs it.
-		s.stopAccountNetworkLink(a.ID)
-	}
+	oldNode := a.ProxyNodeID
 	a.ProxyNodeID = node
 	a.DesktopDedicatedNetwork = false
+	if oldNode != "" && oldNode != node {
+		// Caller saves after; idle was verified above, tear the old
+		// egress down now instead of leaking relay+netns indefinitely
+		// (profile update already did this; account side was missing).
+		s.stopAccountNetworkLink(a.ID)
+	}
 	return nil
 }
 
@@ -748,9 +911,18 @@ func (s *Server) accountDesktopsStopped(ctx context.Context, list *claudeAccount
 
 func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, busyErrMsg string) error {
 	m := &s.accountNetworks
+	// In-lane: check must observe ensure settled, else a concurrent
+	// ensure can install a link after the idle verdict (stale pass).
+	releaseLane, err := m.acquireLane(ctx, id)
+	if err != nil {
+		return errors.New(probeErrMsg)
+	}
+	defer releaseLane()
 	m.mu.Lock()
 	relayPID := 0
-	if link := m.links[id]; link != nil {
+	if link := m.links[id]; link != nil && !link.stopping {
+		// A stopping link's relay is dying; exempting its pid let idle
+		// checks pass while the relay still held the namespace.
 		select {
 		case <-link.done:
 		default:
@@ -771,28 +943,52 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
 	return nil
 }
 
-// dropAccountNetwork stops the relay of id and removes its namespace from
-// the guest. The guest's link opener and desktops take an existing net-<id>
-// as an exit of the account's own, so one left behind keeps its sign-ins
-// and links on an exit it no longer has. ensureAccountNetwork sets the
-// namespace up again when an exit is chosen later: with the link gone it
-// no longer returns early. The networks' lock is held throughout, so a
-// relay being started for id cannot slip in between.
 func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
-	if !validClaudeID(id) {
+	return s.dropAccountNetworkKind(ctx, id, "account")
+}
+
+// Hold the same per-route lane as ensure until the guest removes the
+// namespace. An account and a profile can have identical raw IDs.
+func (s *Server) dropAccountNetworkKind(ctx context.Context, id, owner string) error {
+	if !validClaudeID(id) || (owner != "account" && owner != "profile") {
 		return errUnsupportedAccountNetwork
 	}
+	key := routeKey(owner, id)
 	m := &s.accountNetworks
+	releaseLane, err := m.acquireLane(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer releaseLane()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if link := m.links[id]; link != nil {
-		delete(m.links, id)
+	link := m.links[key]
+	if link != nil {
+		if link.owner != "" && link.owner != owner {
+			m.mu.Unlock()
+			return errUnsupportedAccountNetwork
+		}
+		link.stopping = true
+	}
+	m.mu.Unlock()
+	if link != nil {
 		if link.cancel != nil {
 			link.cancel()
 		}
+		if link.done != nil {
+			select {
+			case <-link.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		m.mu.Lock()
+		if m.links[key] == link {
+			delete(m.links, key)
+		}
+		m.mu.Unlock()
 	}
-	ns := "net-" + id
-	_, err := s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
+	ns := "net-" + key
+	_, err = s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
 	return err
 }
 
@@ -838,14 +1034,62 @@ func (s *Server) dropLeftoverAccountNetworks(parent context.Context) {
 }
 
 func (s *Server) stopAccountNetworkLink(id string) {
+	s.stopAccountNetworkLinkKind(id, "account")
+}
+
+func (s *Server) stopAccountNetworkLinkKind(id, owner string) {
 	m := &s.accountNetworks
+	key := routeKey(owner, id)
+	// Mark stopping and cancel before queueing for the lane: callers
+	// often hold the accounts lock, and an unbounded lane wait behind
+	// queued ensures froze the whole account table. Cancellation does
+	// not need the lane; the lane only confirms port drain, bounded.
 	m.mu.Lock()
-	link := m.links[id]
-	if link != nil {
-		delete(m.links, id)
+	if m.stopGen == nil {
+		m.stopGen = map[string]uint64{}
+	}
+	m.stopGen[key]++
+	link := m.links[key]
+	if link != nil && link.owner != "" && link.owner != owner {
+		link = nil // never tear down the other owner's link
+	} else if link != nil {
+		// Keep the entry until done closes (its goroutine deletes it):
+		// deleting now let an immediate re-ensure race the dying
+		// relay's ports after the bounded wait below timed out.
+		link.stopping = true
 	}
 	m.mu.Unlock()
 	if link != nil && link.cancel != nil {
 		link.cancel()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	releaseLane, err := m.acquireLane(ctx, key)
+	if err != nil {
+		// Link already cancelling; a later ensure waits on its done
+		// (bounded) before reusing ports.
+		return
+	}
+	defer releaseLane()
+	// Re-read: ensure may have installed a fresh link while stop
+	// waited for the lane; cancelling only the snapshot leaked it.
+	m.mu.Lock()
+	var fresh *accountNetworkLink
+	if cur := m.links[key]; cur != nil && cur != link && (cur.owner == "" || cur.owner == owner) {
+		cur.stopping = true
+		fresh = cur
+	}
+	m.mu.Unlock()
+	if fresh != nil && fresh.cancel != nil {
+		fresh.cancel()
+		if link == nil {
+			link = fresh
+		}
+	}
+	if link != nil && link.done != nil {
+		select {
+		case <-link.done:
+		case <-time.After(3 * time.Second):
+		}
 	}
 }

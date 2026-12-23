@@ -94,3 +94,10 @@ test("PhoneHistoryStore persists public visits, searches, deletes and clears ran
   const afterDelete = await store.request(profile, { mode: "list" });
   assert.equal(afterDelete.items.length, 0);
 });
+
+test("wave5: history excludes OAuth sign-in/callback URLs", () => {
+  assert.equal(isHistoryURL("https://claude.ai/oauth/authorize?state=secret"), false);
+  assert.equal(isHistoryURL("https://claude.ai/oauth/callback?code=secret"), false);
+  assert.equal(isHistoryURL("https://accounts.google.com/o/oauth2/v2/auth?state=secret"), false);
+  assert.equal(isHistoryURL("https://claude.ai/new"), true);
+});

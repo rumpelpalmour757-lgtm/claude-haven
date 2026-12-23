@@ -30,7 +30,7 @@ const accountNetworkStandIn = `printf '.\n' >>"$state/calls"
 for remote; do :; done
 case $remote in
 *'ip netns exec net-'*' python3 '*)
-  re='ip netns exec (net-[0-9a-f]{24}) '
+  re='ip netns exec (net-(prof-)?[0-9a-f]{24}) '
   if [[ $remote =~ $re ]]; then : >"$state/netns/${BASH_REMATCH[1]}"; fi
   printf '%s\n' "$@" >"$state/relay-$$.args"
   printf 'ready 4242\n'
@@ -38,7 +38,7 @@ case $remote in
   ;;
 *'ip netns del '*)
   if [ -e "$state/refuse-delete" ]; then echo 'Cannot remove namespace' >&2; exit 1; fi
-  re='ip netns del (net-[0-9a-f]{24})'
+  re='ip netns del (net-(prof-)?[0-9a-f]{24})'
   if [[ $remote =~ $re ]]; then rm -f "$state/netns/${BASH_REMATCH[1]}"; fi
   exit 0
   ;;
@@ -472,19 +472,58 @@ func browserProfileRequest(s *Server, handler func(http.ResponseWriter, *http.Re
 	return w
 }
 
+func serveStoppedBrowserProfile(t *testing.T, s *Server) {
+	t.Helper()
+	s.ready, s.credentials.Token = true, "token"
+	s.browserControl = browserClientForTest(t, s, browserTransport(func(r *http.Request) (*http.Response, error) {
+		reply := `{"profiles":[]}`
+		switch r.URL.Path {
+		case "/profile-list":
+		case "/profile-delete":
+			reply = `{"ok":true}`
+		default:
+			t.Errorf("unexpected guest request %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
+	}))
+}
+
+func guardOtherNetworks(t *testing.T, g *accountNetworkGuest, s *Server, id, node string) {
+	t.Helper()
+	for _, key := range []string{id, "prof-" + strings.Repeat("e", 24)} {
+		g.addNamespace(t, key)
+		relay := watchAccountLink(s, key, node)
+		t.Cleanup(func() {
+			if !g.hasNamespace(key) || relayStopped(relay) {
+				t.Errorf("profile operation affected unrelated network net-%s", key)
+			}
+		})
+	}
+}
+
 // A deleted browser environment's namespace goes with it.
 func TestDeletingBrowserProfileDropsItsNamespace(t *testing.T) {
 	g := newAccountNetworkGuest(t)
 	s := testServer(t)
 	markEnvironmentRunning(t, s)
-	id, node := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+	serveStoppedBrowserProfile(t, s)
+	id, node := "9e0f1a2b3c4d5e6f7a8b9c0d", testAccountNode(t, s, 0)
 	saveNetworkBrowserProfile(t, s, id, node)
-	g.addNamespace(t, id)
-	relay := watchAccountLink(s, id, node)
+	guardOtherNetworks(t, g, s, id, node)
+	startFakeAccountGate(t, s, node)
+	defer s.stopAccountNetworkLinkKind(id, "profile")
+	if err := s.ensureAccountNetworkKind(t.Context(), id, node, "profile"); err != nil {
+		t.Fatal(err)
+	}
+	link := accountLink(s, "prof-"+id)
+	if link == nil || !g.hasNamespace("prof-"+id) {
+		t.Fatal("profile creation did not use net-prof-<id>")
+	}
+	relay := link.done
 	if w := browserProfileRequest(s, s.deleteBrowserProfile, http.MethodDelete, id, ""); w.Code != http.StatusOK {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
-	if g.hasNamespace(id) || !relayStopped(relay) {
+	if g.hasNamespace("prof-"+id) || !relayStopped(relay) {
 		t.Fatal("deleting the browser environment left its namespace or relay")
 	}
 }
@@ -494,11 +533,12 @@ func TestDeletingBrowserProfileRefusedWhileNamespaceStays(t *testing.T) {
 	g := newAccountNetworkGuest(t)
 	s := testServer(t)
 	markEnvironmentRunning(t, s)
+	serveStoppedBrowserProfile(t, s)
 	id, node := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
 	saveNetworkBrowserProfile(t, s, id, node)
-	g.addNamespace(t, id)
+	g.addNamespace(t, "prof-"+id)
 	g.refuseDeletes(t)
-	if w := browserProfileRequest(s, s.deleteBrowserProfile, http.MethodDelete, id, ""); w.Code == http.StatusOK {
+	if w := browserProfileRequest(s, s.deleteBrowserProfile, http.MethodDelete, id, ""); w.Code != http.StatusConflict {
 		t.Fatal("deleted the browser environment with its namespace still in the guest")
 	}
 	store, err := s.loadBrowserProfiles()
@@ -513,32 +553,34 @@ func TestBrowserProfileExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.
 	g := newAccountNetworkGuest(t)
 	s := testServer(t)
 	markEnvironmentRunning(t, s)
+	serveStoppedBrowserProfile(t, s)
 	id, old := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
 	node := testAccountNode(t, s, 1)
+	guardOtherNetworks(t, g, s, id, old)
 	saveNetworkBrowserProfile(t, s, id, old)
-	g.addNamespace(t, id)
-	relay := watchAccountLink(s, id, old)
+	g.addNamespace(t, "prof-"+id)
+	relay := watchAccountLink(s, "prof-"+id, old)
 	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":"","proxy_node_id":"`+node+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body)
 	}
-	if !relayStopped(relay) || !g.hasNamespace(id) {
+	if !relayStopped(relay) || !g.hasNamespace("prof-"+id) {
 		t.Fatal("moving the browser environment to another exit kept the old relay or removed its namespace")
 	}
-	relay = watchAccountLink(s, id, node)
+	relay = watchAccountLink(s, "prof-"+id, node)
 	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":""}`); w.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", w.Code, w.Body)
 	}
-	if g.hasNamespace(id) || !relayStopped(relay) {
+	if g.hasNamespace("prof-"+id) || !relayStopped(relay) {
 		t.Fatal("clearing the browser environment's exit left its namespace or relay")
 	}
 	store, err := s.loadBrowserProfiles()
 	if err != nil || store.findIndex(id) < 0 || store.Profiles[store.findIndex(id)].ProxyNodeID != "" {
 		t.Fatalf("the browser environment kept its exit: %v", err)
 	}
-	g.addNamespace(t, id)
+	g.addNamespace(t, "prof-"+id)
 	g.refuseDeletes(t)
 	saveNetworkBrowserProfile(t, s, id, node)
-	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":""}`); w.Code == http.StatusOK {
+	if w := browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":""}`); w.Code != http.StatusConflict {
 		t.Fatal("cleared the browser environment's exit with its namespace still in the guest")
 	}
 	if store, err := s.loadBrowserProfiles(); err != nil || store.findIndex(id) < 0 || store.Profiles[store.findIndex(id)].ProxyNodeID != node {
@@ -551,7 +593,6 @@ func TestBrowserProfileExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.
 func TestBrowserProfileExitChangeRefusedWhileOpen(t *testing.T) {
 	g := newAccountNetworkGuest(t)
 	s := testServer(t)
-	markEnvironmentRunning(t, s)
 	id, old := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
 	node := testAccountNode(t, s, 1)
 	s.ready, s.credentials.Token = true, "token"
@@ -574,8 +615,16 @@ func TestBrowserProfileExitChangeRefusedWhileOpen(t *testing.T) {
 		return store.Profiles[store.findIndex(id)]
 	}
 	saveNetworkBrowserProfile(t, s, id, old)
-	g.addNamespace(t, id)
-	relay := watchAccountLink(s, id, old)
+	g.addNamespace(t, "prof-"+id)
+	relay := watchAccountLink(s, "prof-"+id, old)
+	guardOtherNetworks(t, g, s, id, old)
+	// A lost VM record and an unavailable profile list must leave both
+	// the profile relay and the same-ID account untouched.
+	status = http.StatusServiceUnavailable
+	if code := change(""); code != http.StatusConflict || relayStopped(relay) || !g.hasNamespace("prof-"+id) || exit().ProxyNodeID != old {
+		t.Fatalf("unknown guest state allowed exit cleanup: %d", code)
+	}
+	markEnvironmentRunning(t, s)
 	for _, c := range []struct {
 		name, reply string
 		status      int
@@ -585,7 +634,7 @@ func TestBrowserProfileExitChangeRefusedWhileOpen(t *testing.T) {
 			if code := change(to); code != http.StatusConflict {
 				t.Fatalf("%s, exit %q: got %d, want %d", c.name, to, code, http.StatusConflict)
 			}
-			if relayStopped(relay) || !g.hasNamespace(id) || exit().ProxyNodeID != old || exit().Notes != "" {
+			if relayStopped(relay) || !g.hasNamespace("prof-"+id) || exit().ProxyNodeID != old || exit().Notes != "" {
 				t.Fatalf("%s, exit %q: a refused change took effect", c.name, to)
 			}
 		}
@@ -601,7 +650,7 @@ func TestBrowserProfileExitChangeRefusedWhileOpen(t *testing.T) {
 		t.Fatalf("other settings of an open environment were not saved: %d", code)
 	}
 	reply = `{"profiles":[]}`
-	if code := change(""); code != http.StatusOK || !relayStopped(relay) || g.hasNamespace(id) || exit().ProxyNodeID != "" {
+	if code := change(""); code != http.StatusOK || !relayStopped(relay) || g.hasNamespace("prof-"+id) || exit().ProxyNodeID != "" {
 		t.Fatalf("a closed environment's exit was not cleared: %d", code)
 	}
 }

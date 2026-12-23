@@ -7,10 +7,14 @@ export function rememberOpener(target, previous) {
 }
 
 export function targetAfterClose(targets, closed) {
+  // Skip non-page ghosts: pool membership alone is not proof of a live
+  // page, and activating a service worker strands activeId (wave35).
+  const isPage = (target) => target && (target.type === undefined || target.type === "page");
   const opener = targets.get(closed?.openerId);
-  if (opener && opener.targetId !== closed.targetId &&
+  if (isPage(opener) && opener.targetId !== closed.targetId &&
       opener.browserContextId === closed.browserContextId) return opener.targetId;
-  return targets.keys().next().value || "";
+  for (const target of targets.values()) if (isPage(target)) return target.targetId;
+  return "";
 }
 
 // Chromium must observe a minimized window to throttle its hidden pages.
@@ -34,7 +38,15 @@ export class BrowserVisibility {
   }
 
   sync() {
-    const result = this.queue.catch(() => {}).then(() => this.apply());
+    // Coalesce: apply() reads latest visible/targets, so queued duplicates
+    // only repeat O(tab) CDP work. One running + one trailing latest.
+    if (this.syncQueued && this.tailKind === "sync") return this.syncQueued;
+    const result = this.queue.catch(() => {}).then(async () => {
+      if (this.syncQueued === result) this.syncQueued = null;
+      return this.apply();
+    });
+    this.syncQueued = result;
+    this.tailKind = "sync";
     this.queue = result;
     return result;
   }
@@ -46,7 +58,12 @@ export class BrowserVisibility {
   }
 
   activate(targetId) {
+    // Coalesce a queued (not yet running) activate for the same target:
+    // popup floods otherwise pile unbounded O(tab) replays behind a
+    // stalled window manager.
+    if (this.activateQueued && this.activateQueuedTarget === targetId && this.tailKind === "activate") return this.activateQueued;
     const result = this.queue.catch(() => {}).then(async () => {
+      if (this.activateQueued === result) { this.activateQueued = null; this.activateQueuedTarget = null; }
       await this.window("Target.activateTarget", { targetId });
       if (this.visible || !await this.canHide()) {
         const { windowId, bounds } = await this.window("Browser.getWindowForTarget", { targetId });
@@ -55,6 +72,9 @@ export class BrowserVisibility {
         await this.apply();
       }
     });
+    this.tailKind = "activate";
+    this.activateQueued = result;
+    this.activateQueuedTarget = targetId;
     this.queue = result;
     return result;
   }

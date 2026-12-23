@@ -222,6 +222,19 @@ def copy_to_workspace(source, size, workspace, name):
             os.fsync(dst.fileno())
             name = with_extension(name, head, destination, temporary)
             root, extension = os.path.splitext(name)
+            # Names may arrive up to 1024 chars; the filesystem caps one
+            # component at 255 bytes, so an untruncated long name failed
+            # ENAMETOOLONG on every retry. Truncate root (UTF-8 safe),
+            # leaving room for the " (999)" collision suffix.
+            if len(extension.encode('utf-8', 'surrogateescape')) > 32:
+                # Not a real extension: cap it too, else budget goes
+                # negative and the name stays ENAMETOOLONG forever.
+                root, extension = name, ''
+            budget = 249 - len(extension.encode('utf-8', 'surrogateescape'))
+            encoded = root.encode('utf-8', 'surrogateescape')
+            if len(encoded) > budget:
+                root = encoded[:max(budget, 1)].decode('utf-8', 'ignore') or 'download'
+                name = root + extension
             for number in range(1000):
                 candidate = name if number == 0 else f'{root} ({number}){extension}'
                 try:
@@ -264,6 +277,8 @@ def error_message(error):
     if isinstance(error, ValueError):
         return str(error)
     if isinstance(error, OSError):
+        if error.errno == errno.ENAMETOOLONG:
+            return '文件名过长，文件尚未保存到本机。'
         if error.errno == errno.ENOSPC:
             return '空间不足，文件尚未保存到本机。清理空间后可重试。'
         if error.errno in (errno.EACCES, errno.EPERM, errno.EROFS):

@@ -16,6 +16,10 @@ export function isHistoryURL(value) {
     const parsed = new URL(value);
     if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) return false;
     if (parsed.hostname === "127.0.0.1" && parsed.port === "18080") return false;
+    // OAuth authorize/callback URLs carry state/code; never surface them.
+    const official = ["claude.ai","claude.com","console.anthropic.com","platform.claude.com","platform.anthropic.com"];
+    if (official.includes(parsed.hostname) && /^\/(?:cai\/)?(?:login|auth|oauth|sso|sso-callback|magic-link|desktop\/(?:authorize|callback)|api\/auth)(?:\/|$)/i.test(parsed.pathname)) return false;
+    if ((parsed.hostname === "accounts.google.com" && /^\/o\/oauth2\//i.test(parsed.pathname)) || (parsed.hostname === "api.workos.com" && parsed.pathname.startsWith("/sso/"))) return false;
     return true;
   } catch {
     return false;

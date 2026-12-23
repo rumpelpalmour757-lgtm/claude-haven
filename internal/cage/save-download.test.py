@@ -106,6 +106,13 @@ class DownloadSaveTests(unittest.TestCase):
         self.assertLessEqual(len(second['name'].encode('utf-8')), 255)
         self.assertEqual(Path(second['path']).read_bytes(), payload)
 
+    def test_overlong_extension_truncated(self):
+        self.source.write_bytes(b'data')
+        result = self.copy('a.' + 'x' * 300)
+        self.assertLessEqual(len(result['name'].encode('utf-8')), 255)
+        second = self.copy('a.' + 'x' * 300)
+        self.assertLessEqual(len(second['name'].encode('utf-8')), 255)
+
     def test_zip_container_distinguishes_ooxml_epub_odf_and_plain_zip(self):
         cases = [
             ('doc_export', self._make_zip([('[Content_Types].xml', b'<Types/>', zipfile.ZIP_DEFLATED), ('word/document.xml', b'<w/>', zipfile.ZIP_DEFLATED)]), 'doc_export.docx'),
