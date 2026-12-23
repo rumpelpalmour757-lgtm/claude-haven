@@ -1043,3 +1043,37 @@ test('wave68: set-branch getCookies validates elements like read()', async () =>
     /Storage\.getCookies response malformed/);
   assert.equal(partial.writes(), 0);
 });
+
+test('wave71: unpaired surrogates in cookie name/value/path rejected on save, dropped on load', async () => {
+  const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const base = { name: 's', value: 'v', domain: '.example.test', path: '/', secure: true, httpOnly: true, session: true, expires: -1 };
+  // A lone surrogate survives JSON.stringify/parse verbatim, so it
+  // passed every save check, persisted, and then could not be
+  // rebuilt by Chromium's whole-batch setCookies on next open
+  // (UTF-8 encoding replaces it), poisoning the jar.
+  for (const bad of [
+    { ...base, name: 'a\ud800b' },
+    { ...base, value: 'a\udc00b' },
+    { ...base, path: '/a\ud800' },
+  ]) {
+    assert.throws(() => serializeCookies([bad]), /malformed/,
+      'unpaired surrogate serialized');
+  }
+  // A well-formed astral pair is legitimate and still passes.
+  assert.equal(serializeCookies([{ ...base, value: 'a\u{1f600}b' }]).cookies.length, 1);
+  const dir = await mkdtemp(join(tmpdir(), 'wave71-surrogate-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'a'.repeat(24);
+  await jar.save(account, [
+    { name: 'good', value: '1', domain: '.example.test', path: '/' },
+    { name: 'bad-value', value: 'x\ud800', domain: '.example.test', path: '/' },
+    { name: 'bad\udc00name', value: '2', domain: '.example.test', path: '/' },
+    { name: 'bad-path', value: '3', domain: '.example.test', path: '/\ud800' },
+  ]);
+  const loaded = await jar.load(account);
+  assert.deepEqual(loaded.map(c => c.name), ['good'],
+    'unpaired-surrogate stored cookie loaded');
+});

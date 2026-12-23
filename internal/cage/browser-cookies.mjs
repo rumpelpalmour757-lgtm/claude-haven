@@ -155,9 +155,12 @@ export function serializeCookies(cookies) {
     // wipes the identity. Reject the save instead, keeping the last good
     // jar (same fail-closed rule as the domain check above).
     const bad =
+      // Lone surrogates survive JSON verbatim but cannot be encoded
+      // for Chromium's whole-batch setCookies (wave71).
+      !cookie.name.isWellFormed() || !cookie.value.isWellFormed() ||
       cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
       cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
-      (typeof cookie.path !== "string" || !cookie.path.startsWith("/") || Buffer.byteLength(cookie.path) > 1024 || cookieControlPattern.test(cookie.path)) ||
+      (typeof cookie.path !== "string" || !cookie.path.isWellFormed() || !cookie.path.startsWith("/") || Buffer.byteLength(cookie.path) > 1024 || cookieControlPattern.test(cookie.path)) ||
       (cookie.session === false && typeof cookie.expires !== "number") ||
       (cookie.sameSite === "None" && cookie.secure !== true) ||
       // SameParty requires Secure and SameSite != Strict in Chromium;
@@ -445,9 +448,11 @@ function validStoredCookie(cookie) {
   // whitelist rebuild stripped the flag, resurrecting a third-party
   // embed cookie as first-party (wave45). Any present value drops.
   if (cookie.partitionKeyOpaque !== undefined) return false;
-  if (typeof cookie.name !== "string" || !cookie.name || cookie.name.trim() !== cookie.name ||
+  if (typeof cookie.name !== "string" || !cookie.name || !cookie.name.isWellFormed() ||
+      cookie.name.trim() !== cookie.name ||
       cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
-      typeof cookie.value !== "string" || cookie.value.trim() !== cookie.value ||
+      typeof cookie.value !== "string" || !cookie.value.isWellFormed() ||
+      cookie.value.trim() !== cookie.value ||
       cookieControlPattern.test(cookie.value) ||
       Buffer.byteLength(cookie.name + cookie.value) > 4096) return false;
   // A present-but-malformed opposite field (url:123 beside a valid
@@ -479,7 +484,7 @@ function validStoredCookie(cookie) {
   // always carries a string path starting with "/". Missing/empty
   // was exempted here, so a non-canonical stored entry reached
   // whole-batch setCookies while dedupe masked it as "/" (wave67).
-  if (typeof cookie.path !== "string" || !cookie.path.startsWith("/") ||
+  if (typeof cookie.path !== "string" || !cookie.path.isWellFormed() || !cookie.path.startsWith("/") ||
       Buffer.byteLength(cookie.path) > 1024 || cookieControlPattern.test(cookie.path)) return false;
   if (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) return false;
   if (cookie.sameSite === "None" && cookie.secure !== true) return false;
