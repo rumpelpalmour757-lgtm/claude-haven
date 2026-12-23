@@ -154,3 +154,29 @@ test("recoverable failed download capacity rejects new downloads without discard
     assert.equal(reopened.sourceFile(id), join(f.directory, "Downloads", id));
   }
 });
+
+test("browser saves directly with a bounded helper lifetime", async () => {
+  // Exercise the real callback without starting Chromium or invoking a guest command.
+  const { runInNewContext } = await import("node:vm");
+  const source = readFileSync(new URL("./browser-agent.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("const downloads = new DownloadManager(");
+  const end = source.indexOf("const uploadDirectory", start);
+  assert.ok(start >= 0 && end > start);
+  const calls = [];
+  let save;
+  runInNewContext(source.slice(start, end), {
+    DownloadManager: class {
+      constructor(options) { save = options.save; }
+    },
+    async runFile(file, args, options) {
+      calls.push({ file, args: [...args], ...options });
+      throw Object.assign(new Error("timeout"), { killed: true });
+    },
+  });
+  const id = randomUUID(), name = "test file.txt";
+  assert.equal((await save(id, name)).ok, false);
+  assert.deepEqual(calls, [{
+    file: "/usr/local/libexec/save-download", args: [id, name],
+    maxBuffer: 16384, timeout: 30000, killSignal: "SIGKILL",
+  }]);
+});

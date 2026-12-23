@@ -17,6 +17,13 @@ fi
 sudo install -d -m 0755 /usr/local/share
 cage_novnc_root=/usr/share/novnc
 sudo install -d -m 0755 /etc/workbench /usr/local/lib
+# Desktops hide this folder, which needs it to exist before the first exit does.
+sudo install -d -m 0755 /etc/tmpfiles.d
+printf 'd /run/account-routes 0755 root root -\n' | sudo tee /etc/tmpfiles.d/account-routes.conf >/dev/null
+sudo install -d -m 0755 /run/account-routes
+getent group workbench-open >/dev/null || sudo groupadd --system workbench-open
+sudo usermod -a -G workbench-open cage
+sudo usermod -a -G workbench-open cage-browser
 # New website passwords belong to the host vault. Keep existing browser data.
 cage_browser_policy_dir=/etc/chromium/policies/managed
 sudo install -d -m 0755 "$cage_browser_policy_dir"
@@ -53,6 +60,18 @@ Environment=HOME=/home/cage
 EnvironmentFile=/etc/workbench/environment
 RuntimeDirectory=code-server/desktop
 RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+# This hides the engine's present socket. One created later, when an engine is
+# installed or restarted, shows until this service starts again.
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
+# The user's service manager and bus would start programs without these limits.
+InaccessiblePaths=-/run/user
+# Only the browser service and the relays use the accounts' exits here.
+InaccessiblePaths=-/run/account-routes
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/editor-start
 TimeoutStartSec=15
 ExecStartPost=/bin/sh -c 'until curl -fsS --noproxy "*" --max-time 1 --unix-socket /run/code-server/desktop/http.sock http://localhost/healthz >/dev/null 2>&1; do sleep .1; done'
@@ -113,6 +132,12 @@ Description=Virtual browser display
 Wants=display-governor.service
 [Service]
 User=cage-browser
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 ExecStartPre=/usr/bin/rm -f /home/cage-browser/.vnc/display.sock
 ExecStart=/usr/local/libexec/service-log /usr/bin/Xtigervnc :77 -geometry 2880x1800 -depth 24 -rfbport 15900 -localhost -nolisten tcp -SecurityTypes VncAuth -PasswordFile /home/cage-browser/.vnc/passwd -AlwaysShared
 LogNamespace=services
@@ -135,6 +160,12 @@ After=browser-display.service
 [Service]
 User=cage-browser
 Environment=DISPLAY=:77
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 ExecStart=/usr/local/libexec/service-log /usr/bin/openbox --config-file /etc/workbench/openbox.xml
 LogNamespace=services
 Restart=on-failure
@@ -146,9 +177,12 @@ Requires=browser-display.service browser-window-manager.service
 After=browser-display.service browser-window-manager.service
 [Service]
 User=cage-browser
+SupplementaryGroups=workbench-open
 Environment=DISPLAY=:77
 EnvironmentFile=/etc/workbench/environment
 EnvironmentFile=-/etc/workbench/browser.env
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
+ExecStartPre=+/usr/bin/install -d -m 2750 -o cage-browser -g workbench-open /run/workbench-browser
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/input-session /usr/bin/node /usr/local/lib/browser-agent.mjs
 LogNamespace=services
 # Let the controller close Chromium and flush its tabs and profile before
@@ -169,6 +203,12 @@ User=cage-browser
 Environment=DISPLAY=:77
 # The browser controller reports here the scrolling it delivers to a page.
 Environment=DISPLAY_ACTIVITY_SOCKET=/home/cage-browser/.cache/display/activity.sock
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 ExecStart=/usr/local/libexec/service-log /usr/local/libexec/display-governor
 LogNamespace=services
 Restart=on-failure
@@ -183,6 +223,12 @@ After=browser-display.service
 User=cage-browser
 StandardInput=socket
 StandardOutput=journal
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock
 ExecStart=/usr/local/libexec/service-log /usr/bin/websockify --inetd --web=/usr/share/novnc 127.0.0.1:15900
 LogNamespace=services
 Restart=on-failure

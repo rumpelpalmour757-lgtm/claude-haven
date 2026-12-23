@@ -24,8 +24,46 @@ TEMP_SUFFIXES = ('.crdownload', '.part', '.tmp', '.download', '.opdownload')
 
 
 def valid_name(name):
+    # Keep staging, saved manifests and user Downloads in sync with the
+    # guest's save-download and desktop-files file-name policy.
+    if not isinstance(name, str) or not name or name in ('.', '..') or name.endswith(('.', ' ')):
+        return False
     try:
-        return (isinstance(name, str) and bool(name) and len(name.encode()) <= 255
+        if len(name.encode('utf-8')) > 255:
+            return False
+    except UnicodeEncodeError:
+        return False
+    if re.search(r'[/\\:<>|"?*\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]', name):
+        return False
+    stem = name.split('.', 1)[0].rstrip(' ').upper()
+    return not re.fullmatch(r'CON|PRN|AUX|NUL|(?:COM|LPT)[1-9]', stem)
+
+
+def shared_name(name):
+    """Name for a file an application already wrote under its own Linux name.
+
+    Characters that only Windows refuses, as in "shot 10:30.txt", are replaced
+    rather than dropping the file. Return None for names that hide what they
+    are or cannot be written on the host at all.
+    """
+    if re.search(r'[/\\\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ud800-\udfff]', name):
+        return None
+    if valid_name(name):
+        return name
+    name = re.sub(r'[:<>|"?*]', '_', name).rstrip('. ')
+    if name and not valid_name(name) and valid_name('_' + name):
+        name = '_' + name  # Windows device names such as NUL.
+    return name if valid_name(name) else None
+
+
+def _staged_name(name):
+    """Whether a saved record's source name stays inside its own folder.
+
+    Earlier versions staged files under names the current policy no longer
+    accepts. The name only locates the file; it is not published under it.
+    """
+    try:
+        return (isinstance(name, str) and bool(name) and len(name.encode('utf-8')) <= 255
                 and name not in ('.', '..') and not re.search(r'[/\\\x00-\x1f]', name))
     except UnicodeEncodeError:
         return False
@@ -140,9 +178,13 @@ class Downloads:
                 raise ValueError('下载记录过大')
             records = json.loads(self.manifest.read_text())
             for item in records[-100:]:
-                if (not re.fullmatch(r'[a-f0-9-]{36}', item['id']) or not valid_name(item['name'])
-                        or not valid_name(item['sourceName'])):
+                if (not re.fullmatch(r'[a-f0-9-]{36}', item['id']) or not _staged_name(item['name'])
+                        or not _staged_name(item['sourceName'])):
                     continue
+                name = shared_name(item['name'])
+                if name is None:
+                    continue
+                item['name'] = name
                 if item['state'] in ('downloading', 'saving'):
                     item.update(state='failed', error='下载或保存被中断；已完整写入的文件可重试保存。')
                 item['retryable'] = bool(item.get('complete') and self.source(item).is_file()
@@ -213,7 +255,7 @@ class Downloads:
         except ValueError:
             return None
         if (not rel.parts or any(part.startswith('.') for part in rel.parts)
-                or not valid_name(candidate.name) or _is_temp_download_name(candidate.name)):
+                or shared_name(candidate.name) is None or _is_temp_download_name(candidate.name)):
             return None
         # Keep each parent pinned while opening its child. A directory rename
         # during publication or retry cannot redirect this read through a link.
@@ -246,6 +288,7 @@ class Downloads:
 
     def _publish_user_file(self, candidate, auto_prompt=True):
         path = str(candidate)
+        published_name = shared_name(candidate.name)
         try:
             fd = self._open_user_file(candidate)
         except OSError:
@@ -270,8 +313,8 @@ class Downloads:
                 key = str(uuid.uuid4())
                 item = dict(
                     id=key,
-                    name=candidate.name,
-                    sourceName=candidate.name,
+                    name=published_name,
+                    sourceName=published_name,
                     sourcePath=path,
                     sourceStat=fingerprint,
                     state='saving',
@@ -286,7 +329,7 @@ class Downloads:
                 self.persist()
             try:
                 with self.copy_lock:
-                    result = self.copier(fd, info.st_size, self.workspace, candidate.name)
+                    result = self.copier(fd, info.st_size, self.workspace, published_name)
                 with self.lock:
                     item.update(
                         state='saved',
@@ -354,7 +397,7 @@ class Downloads:
                         wrote.clear()
                         moved.clear()
                         continue
-                    if not name or not valid_name(name) or _is_temp_download_name(name):
+                    if not name or _is_temp_download_name(name):
                         continue
                     if mask & (0x40 | 0x200):
                         wrote.discard(name)
@@ -373,6 +416,9 @@ class Downloads:
                         moved.discard(name)
                         if state != 'closed':
                             continue
+                        if shared_name(name) is None:
+                            self._refuse_user_file(target)
+                            continue
                         threading.Thread(
                             target=self._publish_user_file_quietly,
                             args=(target,),
@@ -382,6 +428,29 @@ class Downloads:
             pass
         finally:
             os.close(fd)
+
+    def _refuse_user_file(self, target):
+        """Show a file whose name cannot be shared instead of skipping it."""
+        # The record itself must not carry the disguise.
+        visible = re.sub(r'[^\w .()\[\]-]', '_', target.name.encode('utf-8', 'replace').decode()).strip('. ')
+        name = visible if valid_name(visible) else '下载文件'
+        # The path only identifies the file; undecodable bytes cannot be stored.
+        path = os.fsencode(target).decode('utf-8', 'backslashreplace')
+        try:
+            fingerprint = _stat_fingerprint(os.lstat(target))
+            with self.lock:
+                if any(item.get('sourcePath') == path and item.get('sourceStat') == fingerprint
+                       for item in self.records.values()):
+                    return
+                key = str(uuid.uuid4())
+                self.records[key] = dict(
+                    id=key, name=name, sourceName=name, sourcePath=path, sourceStat=fingerprint,
+                    state='failed', target='desktop', startedAt=datetime.now(timezone.utc).isoformat(),
+                    complete=False, retryable=False,
+                    error='文件名含有无法共享的字符，尚未保存到本机。请在环境内重命名后再试。')
+                self.persist()
+        except OSError:
+            pass
 
     def _publish_user_file_quietly(self, target):
         try:
@@ -451,6 +520,10 @@ class Downloads:
     def host_visible_path(self, path):
         """Translate retained SaveFile staging locations to the published file."""
         return self.resolve_open(path)['path']
+
+    def begin_save(self, name):
+        """Start a save under the name an application proposes in its dialog."""
+        return self.begin(shared_name(name) or name)
 
     def begin(self, name):
         if not valid_name(name):
@@ -553,7 +626,7 @@ class Downloads:
                     if item.get('sourcePath') and (_stat_fingerprint(info) != item['sourceStat']
                                                    or _writer_state(source) != 'closed'):
                         raise ValueError('下载源文件已变化，请从原应用重新保存')
-                    result = self.copier(source, info.st_size, self.workspace, item['sourceName'])
+                    result = self.copier(source, info.st_size, self.workspace, item['name'])
                 finally:
                     os.close(source)
             with self.lock:

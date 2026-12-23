@@ -674,10 +674,47 @@ fi
 unset environment account_environment`
 }
 
+// Each of these reaches a service that resolves names or starts programs
+// outside the account's network namespace: the host resolvers, the system and
+// user buses, the user's service manager and container engines. The browser
+// sockets of every account's route stay out of reach as well; nothing inside a
+// namespace uses them.
+//
+// The masks keep ordinary programs on the account's own exit. They do not stop
+// a program that sets out to leave: it runs as the same Linux user as programs
+// outside, so it can find the unmasked sockets through /proc/<pid>/root of one
+// of them, or change a file such as ~/.bashrc that a shell outside runs later.
+// Closing that needs a separate Linux user for each account.
+//
+// A mask over a single socket also ends when the service outside creates that
+// socket again, and one that does not exist yet cannot be masked. The user's
+// runtime folder is therefore replaced as a whole, and commands with an exit
+// of their own leave the container engines' groups as well. The resolvers and
+// the system bus have no such second barrier.
 const accountNamespaceMaskSockets = `set -eu
 mount --make-rprivate /
-for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket; do
+for endpoint in /run/systemd/resolve/io.systemd.Resolve /run/nscd/socket /run/dbus/system_bus_socket \
+    /run/docker.sock /var/run/docker.sock /run/podman/podman.sock; do
   if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
+done
+if [ -n "${SUDO_UID:-}" ] && [ -d "/run/user/$SUDO_UID" ] &&
+    ! mount -t tmpfs -o "mode=0700,uid=$SUDO_UID,gid=${SUDO_GID:-$SUDO_UID},size=10%" tmpfs "/run/user/$SUDO_UID"; then
+  for endpoint in "/run/user/$SUDO_UID/bus" "/run/user/$SUDO_UID/systemd/private" \
+      "/run/user/$SUDO_UID/docker.sock" "/run/user/$SUDO_UID/podman/podman.sock"; do
+    if [ -S "$endpoint" ]; then mount --bind /dev/null "$endpoint"; fi
+  done
+fi
+if [ -d /run/account-routes ]; then mount -t tmpfs -o mode=0755,size=16k tmpfs /run/account-routes; fi`
+
+// Root on the container engine's side of its socket is outside the namespace.
+// Without the group, a socket the masks do not cover refuses the command, and
+// no-new-privs keeps it from joining the group again.
+const accountNamespaceGroups = `account_groups=
+for gid in $(id -G -- "$SUDO_USER"); do
+  case "$(getent group "$gid" | cut -d: -f1)" in
+    docker|podman) ;;
+    *) account_groups="${account_groups:+$account_groups,}$gid" ;;
+  esac
 done`
 
 const accountNamespaceRunPayload = `script=$ROUTE_COMMAND; unset ROUTE_COMMAND SUDO_COMMAND SUDO_UID SUDO_GID SUDO_USER; exec /bin/bash -c "$script"`
@@ -690,7 +727,10 @@ func wrapAccountNamespace(namespace, setup, command string) string {
 	if setup != "" {
 		setup += "\n"
 	}
-	enter := accountNamespaceMaskSockets + "\n" + setup + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups /bin/bash -c '` + accountNamespaceRunPayload + `'`
+	// no-new-privs keeps sudo and setuid programs started in the namespace from
+	// leaving it, as NoNewPrivileges does for account desktops. A program that
+	// reaches a service outside is not bound by it; see the masks above.
+	enter := accountNamespaceMaskSockets + "\n" + setup + accountNamespaceGroups + "\n" + `exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --groups="${account_groups:-$SUDO_GID}" --no-new-privs /bin/bash -c '` + accountNamespaceRunPayload + `'`
 	return "exec env ROUTE_COMMAND=" + shellescape.Quote(command) + " sudo -n --preserve-env=ROUTE_COMMAND,HOME,USER,LOGNAME,TERM " + namespace + " /bin/bash -c " + shellescape.Quote(enter)
 }
 
@@ -738,6 +778,18 @@ func (s *Server) setLoginDraftNode(id, node string) error {
 		return errors.New("已有授权正在进行，请先完成或取消")
 	}
 	oldNode := list.PendingProxyNode
+	if oldNode != "" && node == "" && s.accountDesktopsSupported() && s.vmRunning() {
+		// As for a bound account: back on the shared network, the
+		// sign-in's namespace would keep its links on the old exit.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := s.checkAccountNetworkIdle(ctx, id, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
+			return err
+		}
+		if err := s.dropAccountNetwork(ctx, id); err != nil {
+			return errors.New("无法移除该账号的专属网络，暂未更改出口")
+		}
+	}
 	list.PendingProxyNode = node
 	if err := s.saveClaudeAccounts(list); err != nil {
 		return err
@@ -808,6 +860,15 @@ func (s *Server) setAccountNode(list *claudeAccountList, in claudeAccountInput) 
 		if a.ProxyNodeID != "" {
 			if err := s.checkAccountNetworkIdle(ctx, a.ID, "无法确认账号进程状态，暂未更改出口", "该账号仍有后台进程，请结束后再切换出口"); err != nil {
 				return err
+			}
+			if node == "" {
+				// The guest's desktop opener takes an existing namespace as the
+				// account still having its own exit and keeps sending its
+				// sign-in there. Without a node the account is back on the
+				// shared network, so the old relay and namespace must go.
+				if err := s.dropAccountNetwork(ctx, a.ID); err != nil {
+					return errors.New("无法移除该账号的专属网络，暂未更改出口")
+				}
 			}
 		}
 	}
@@ -880,6 +941,96 @@ func (s *Server) checkAccountNetworkIdle(ctx context.Context, id, probeErrMsg, b
 		}
 	}
 	return nil
+}
+
+func (s *Server) dropAccountNetwork(ctx context.Context, id string) error {
+	return s.dropAccountNetworkKind(ctx, id, "account")
+}
+
+// Hold the same per-route lane as ensure until the guest removes the
+// namespace. An account and a profile can have identical raw IDs.
+func (s *Server) dropAccountNetworkKind(ctx context.Context, id, owner string) error {
+	if !validClaudeID(id) || (owner != "account" && owner != "profile") {
+		return errUnsupportedAccountNetwork
+	}
+	key := routeKey(owner, id)
+	m := &s.accountNetworks
+	releaseLane, err := m.acquireLane(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer releaseLane()
+	m.mu.Lock()
+	link := m.links[key]
+	if link != nil {
+		if link.owner != "" && link.owner != owner {
+			m.mu.Unlock()
+			return errUnsupportedAccountNetwork
+		}
+		link.stopping = true
+	}
+	m.mu.Unlock()
+	if link != nil {
+		if link.cancel != nil {
+			link.cancel()
+		}
+		if link.done != nil {
+			select {
+			case <-link.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		m.mu.Lock()
+		if m.links[key] == link {
+			delete(m.links, key)
+		}
+		m.mu.Unlock()
+	}
+	ns := "net-" + key
+	_, err = s.guest(ctx, "if test -e /run/netns/"+ns+"; then sudo ip netns del "+ns+"; fi")
+	return err
+}
+
+// dropLeftoverAccountNetworks removes the namespaces of accounts that have no
+// exit of their own. Controllers before this one left them behind when an exit
+// was cleared, and a component update keeps the environment running, so the
+// updated opener would refuse those accounts' links until a restart. One still
+// in use, or one the guest does not remove, stays until then.
+func (s *Server) dropLeftoverAccountNetworks(parent context.Context) {
+	if !s.accountDesktopsSupported() || !s.vmRunning() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
+	defer cancel()
+	found, err := s.guest(ctx, "for entry in /run/netns/net-*; do if test -e \"$entry\"; then echo \"${entry##*/net-}\"; fi; done")
+	if err != nil {
+		diagnostics.Log("warn", "account-network", fmt.Sprintf("list namespaces failed err=%v", err))
+		return
+	}
+	left := strings.Fields(string(found))
+	if len(left) == 0 {
+		return
+	}
+	s.claudeAccounts.mu.Lock()
+	defer s.claudeAccounts.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return
+	}
+	for _, id := range left {
+		a := list.find(id)
+		if a == nil || a.ProxyNodeID != "" {
+			continue
+		}
+		err := s.checkAccountNetworkIdle(ctx, id, "namespace state unknown", "namespace in use")
+		if err == nil {
+			err = s.dropAccountNetwork(ctx, id)
+		}
+		if err != nil {
+			diagnostics.Log("warn", "account-network", fmt.Sprintf("leftover namespace kept err=%v", err))
+		}
+	}
 }
 
 func (s *Server) stopAccountNetworkLink(id string) {

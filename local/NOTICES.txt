@@ -1,0 +1,17 @@
+Haven Local 0.5.0 revision 2   /   Internal evaluation
+本包是独立的本机辅助程序，不包含 Claude 客户端，未获 Anthropic 背书。
+
+网络环境包源自 Celeste 的 cross-platform-privacy-environment-kit v0.7.0，MIT 许可。
+https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/tree/b015f0f035d3a64e5169c0cde93a9a7432b9f32b
+交付中的原始网络组件含该提交的只读采集与评估依赖。适配时限制了子进程环境、关闭字节码落盘、保留 Windows 系统脚本执行策略。新增的 haven.py 只输出定序的检查状态。Haven 不调用依赖代码中的代理配置写入、恢复或防火墙安装动作。
+许可证见 LICENSES/Kit-MIT.txt。
+
+本地维护与上下文检查参考了用户提供的设计。
+https://github.com/suyuan2022/suyuan-skill/tree/main/claude-cleanup
+在 Go 中独立实现，未分发或调用该项目清理脚本。
+参考文档的 Git blob 为 3014bbc2942291aac750a67574b33b03d5bc78ff，参考脚本为 9cedfc11907e496cdb7b67e9da3c8c53429a7e09。
+
+Go toolchain 1.26.12, golang.org/x/sys v0.34.0, golang.org/x/term v0.38.0
+终端组件来自 Go 工具链内置副本，只更改本地导入路径。许可证和附加说明见 LICENSES。
+
+单独的 Windows WFP 管理程序和 Mac 系统扩展源码由 Haven 实现，见 CONTROL.md。环境包检测模块没有管理系统网络策略的权限。

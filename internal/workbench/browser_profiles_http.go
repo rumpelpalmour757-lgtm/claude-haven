@@ -591,9 +591,6 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "浏览器环境运行中不能更换出口节点或出口策略，请先关闭后再修改", http.StatusConflict)
 			return
 		}
-		if in.ProxyNodeID != p.ProxyNodeID && p.ProxyNodeID != "" {
-			s.stopAccountNetworkLinkKind(id, "profile")
-		}
 	}
 	name, err := normalizeProfileName(in.Name, p.Number)
 	if err != nil {
@@ -639,6 +636,16 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if in.ProxyNodeID != p.ProxyNodeID && p.ProxyNodeID != "" {
+		if in.ProxyNodeID == "" {
+			if err := s.dropBrowserProfileNetwork(r.Context(), id); err != nil {
+				http.Error(w, "无法移除浏览器环境的专属网络，暂未更改出口", http.StatusConflict)
+				return
+			}
+		} else {
+			s.stopAccountNetworkLinkKind(id, "profile")
+		}
+	}
 	p.Name = name
 	p.Group = group
 	p.Tags = tags
@@ -873,7 +880,7 @@ func (s *Server) openBrowserProfile(w http.ResponseWriter, r *http.Request) {
 			requestError(w, err)
 			return
 		}
-		routeID = "prof-" + p.ID
+		routeID = routeKey("profile", p.ID)
 	}
 
 	tz, lang := s.resolveProfileRegion(p)
@@ -1123,6 +1130,16 @@ func (s *Server) rotateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, p)
 }
 
+func (s *Server) dropBrowserProfileNetwork(parent context.Context, id string) error {
+	if !s.accountDesktopsSupported() || !s.vmRunning() {
+		s.stopAccountNetworkLinkKind(id, "profile")
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
+	return s.dropAccountNetworkKind(ctx, id, "profile")
+}
+
 func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !validClaudeID(id) {
@@ -1168,7 +1185,10 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		requestError(w, errors.New("客机返回的浏览器档案删除结果无效，请重试"))
 		return
 	}
-	s.stopAccountNetworkLinkKind(id, "profile")
+	if err := s.dropBrowserProfileNetwork(r.Context(), id); err != nil {
+		http.Error(w, "客机档案已清除，但专属网络未移除，请重试删除", http.StatusConflict)
+		return
+	}
 
 	s.browserProfiles.mu.Lock()
 	fresh, loadErr := s.loadBrowserProfiles()

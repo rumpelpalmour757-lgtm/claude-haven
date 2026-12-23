@@ -11,6 +11,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/clipboardfiles"
 	"github.com/Lee-xeo/Claude-Cage/internal/host"
 )
 
@@ -42,7 +43,7 @@ func readSavedDownload(profile, id string) (SavedDownload, error) {
 	if err = json.NewDecoder(io.LimitReader(f, 16384)).Decode(&saved); err != nil {
 		return saved, err
 	}
-	if saved.ID != id || !filepath.IsAbs(saved.Path) || !browserDownloadName(saved.Name) {
+	if saved.ID != id || !filepath.IsAbs(saved.Path) || !browserDownloadName(saved.Name) || filepath.Base(saved.Path) != saved.Name {
 		return saved, errors.New("下载位置记录无效")
 	}
 	return saved, nil
@@ -148,7 +149,7 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 		result = saved
 	} else {
 		status, err = client.call("GET", "/api/browser/files/downloads/"+id, nil, &item)
-		if err != nil || status != 200 {
+		if err != nil || status != 200 || item.ID != id || !browserDownloadName(item.Name) {
 			return result, errors.New("下载文件不可用，请确认 Cage 已解锁且下载已完成")
 		}
 		result = SavedDownload{ID: id, Name: item.Name, Path: item.Path}
@@ -158,7 +159,7 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 		}
 	}
 	if action == "save" {
-		if !filepath.IsAbs(destination) || filepath.Base(destination) == "." {
+		if !filepath.IsAbs(destination) || !browserDownloadName(filepath.Base(destination)) {
 			return result, errors.New("保存位置无效")
 		}
 		parent, resolveErr := filepath.EvalSymlinks(filepath.Dir(destination))
@@ -199,6 +200,12 @@ func BrowserFileForConnection(configPath, connectionID, action, id, destination 
 }
 
 func saveDownloadedStream(destination string, source io.Reader, size int64) error {
+	return saveMarkedStream(destination, source, size, clipboardfiles.MarkFromGuest)
+}
+
+// The copy is marked as downloaded before it takes its final name, so an
+// unmarked program never appears there.
+func saveMarkedStream(destination string, source io.Reader, size int64, mark func(*os.File) error) error {
 	if existing, err := os.Lstat(destination); err == nil && !existing.Mode().IsRegular() {
 		return errors.New("请选择普通文件保存位置")
 	}
@@ -210,6 +217,9 @@ func saveDownloadedStream(destination string, source io.Reader, size int64) erro
 	count, err := io.Copy(temporary, source)
 	if err == nil && size >= 0 && count != size {
 		err = io.ErrUnexpectedEOF
+	}
+	if err == nil {
+		err = mark(temporary)
 	}
 	if err == nil {
 		err = temporary.Sync()

@@ -296,3 +296,25 @@ func (s *Server) agentNativeWindow(w http.ResponseWriter, r *http.Request) {
 	q.windows[proof] = now.Add(12 * time.Hour)
 	jsonReply(w, map[string]string{"window_proof": proof})
 }
+
+func (s *Server) cancelPendingAgentNative(reason string) {
+	q := &s.agentNativeQueue
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	changed := false
+	for _, item := range q.items {
+		if item.Status == "pending" || item.Status == "running" {
+			item.Error = reason
+			if item.Status == "running" {
+				item.Error = "此操作可能已执行，请先检查结果，避免重复操作。"
+			}
+			item.Request = nil
+			item.Status = "failed"
+			changed = true
+		}
+	}
+	if changed && q.notify != nil {
+		close(q.notify)
+		q.notify = nil
+	}
+}

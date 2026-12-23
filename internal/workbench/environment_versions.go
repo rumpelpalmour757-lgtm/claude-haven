@@ -220,6 +220,7 @@ func (s *Server) synchronizeEnvironment() error {
 	if err := s.attach(); err != nil {
 		return err
 	}
+	s.dropLeftoverAccountNetworks(s.operationContext())
 	s.mu.Lock()
 	paused := s.networkPaused
 	s.mu.Unlock()

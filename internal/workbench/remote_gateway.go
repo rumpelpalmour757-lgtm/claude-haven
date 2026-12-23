@@ -244,6 +244,22 @@ func requestConnection(r *http.Request) string {
 	return r.URL.Query().Get("connection")
 }
 
+// locksAccount reports whether the controller's answer to r can mean that its
+// account was locked or replaced.
+func locksAccount(r *http.Request, status int) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	switch r.URL.Path {
+	case "/api/account/lock", "/api/account/suspend":
+		// A lock that could not be saved is reported as an error but holds.
+		return true
+	case "/api/account/logout", "/api/account/recovery-reset":
+		return status == http.StatusOK
+	}
+	return false
+}
+
 // routeRemote runs after local Host/Origin/session authentication and before
 // the local account gate. Only business API requests cross SSH: neither the
 // remote server's scripts nor its bootstrap/update routes enter the client.
@@ -359,6 +375,11 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 			p.Out.URL.RawQuery = query.Encode()
 		},
 		ModifyResponse: func(response *http.Response) error {
+			if locksAccount(r, response.StatusCode) {
+				// The controller cancelled its own queue. Native tasks for this
+				// window wait in this process, which has no account of its own.
+				s.cancelPendingAgentNative("账户状态已变更，请重新操作")
+			}
 			response.Header.Del("Set-Cookie")
 			response.Header.Del("Content-Security-Policy")
 			response.Header.Del("Access-Control-Allow-Origin")

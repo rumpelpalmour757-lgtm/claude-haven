@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-QWZ61bkHUJlQJ8AqVxpw4g4aod0DTVue/iR4S1uVW9Q='; base-uri 'none'; form-action 'none'">
+<title>Haven Local 0.5.0 修订 2 · 双账户真机验收单</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#173932;--accent:#0c6953;--dim:#45625b;--line:#d6e2dc;--paper:#fff;--bg:#eef4f1;--warn:#873715}
+body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.6 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;overflow-wrap:anywhere}
+main{max-width:1070px;margin:auto;padding:22px 35px 58px}
+header, .summary, .actions, .platform, .brand, .headline, .row, .options, .buttons, label{display:flex;align-items:center}
+header, .summary, .actions, .row{justify-content:space-between;gap:16px}
+header{padding:0 1px 18px;flex-wrap:wrap;color:var(--dim);font-size:14px}
+.brand{font-weight:700;letter-spacing:-.3px;color:var(--ink);font-size:20px;gap:10px}
+.brand span{display:grid;place-items:center;width:31px;height:31px;background:#105d49;color:#cdf6b8;border-radius:9px;font-weight:850}
+.page{background:var(--paper);border:1px solid var(--line);border-radius:18px;margin-top:21px;padding:23px 26px 7px}
+h1,h2,p,fieldset{margin:0;padding:0;border:0}
+h1{font-size:clamp(24px,4vw,34px);line-height:1.35;letter-spacing:-.03em}
+h2{font-size:22px;letter-spacing:-.03em}
+.intro{background:#103e34;color:#fff;border-radius:18px;padding:25px 28px}
+.intro b{display:block;color:#d0f6ae;font-size:19px;margin:8px 0}
+.intro p{color:#e5f5ef;font-size:15px}
+.actions{margin:16px 0;flex-wrap:wrap}
+.platform,.buttons,.options{gap:7px;flex-wrap:wrap}
+.platform strong{margin-right:5px}
+input{margin:0;accent-color:var(--accent);height:16px;width:16px;flex:none}
+label,button{gap:6px;justify-content:center;border-radius:9px;border:1px solid var(--line);font:inherit;font-size:14px;font-weight:600;padding:9px 13px;background:var(--paper);color:var(--ink);cursor:pointer;min-height:44px}
+label:hover,button:hover{border-color:var(--accent)}
+label:focus-within,button:focus-visible{outline:3px solid #0a74a7;outline-offset:2px}
+label:has(:checked){background:#e1f3e9;border-color:#5d9b88;color:#06503d}
+label:has([value="issue"]:checked){background:#ffe7dc;border-color:#b34c24;color:#8c2b0d}
+label:has([value="unknown"]:checked){background:#fff2d3;border-color:#b68433;color:#6a4709}
+label:has([value="todo"]:checked){color:#415659;background:#edf1f3;border-color:#9cafb3}
+label:has(:disabled){cursor:default;opacity:.76}
+button{color:var(--accent)}
+button.primary{color:white;background:var(--accent);border-color:var(--accent)}
+button.primary:hover{background:#10483a}
+.summary{background:#fff;border:1px solid var(--line);padding:13px 22px;border-radius:14px;gap:11px;display:grid;grid-template-columns:1.35fr repeat(4,1fr)}
+.summary div{border-left:1px solid var(--line);padding-left:16px}
+.summary div:first-child{padding-left:0;border:0}
+.summary b{color:var(--dim);font-size:13px;font-weight:550;display:block}
+.summary output{font-variant-numeric:tabular-nums;font-weight:740;line-height:1.22;font-size:25px}
+.summary div:nth-child(3) output{color:#a33710}
+.note{font-size:14px;color:var(--dim);margin:11px 0 0}
+.stop{font-size:15px;color:var(--warn);background:#fff3de;border-radius:12px;padding:12px 16px;margin-top:13px}
+.headline{gap:12px}
+.headline span{border-radius:9px;padding:3px 9px;color:#0c6048;background:#e7f4ed;letter-spacing:.05em;font:700 15px/1.7 ui-monospace,monospace}
+.lead{margin:7px 0 13px;font-size:15px;color:var(--dim)}
+.row{padding:15px 0;border-top:1px solid var(--line)}
+.row p{font-size:15px;line-height:1.58}
+.row b{display:block;font-size:16px}
+.options{flex:none;gap:5px}
+.options label{padding:8px 10px}
+.row:not([data-ready])::after{display:block;min-width:17em;content:"□ 符合　□ 异常　□ 待核实　□ 未测";font-size:14px}
+.bottom{font-size:14px;color:var(--dim);margin-top:18px}
+.paper{display:none}
+[hidden]{display:none!important}
+@media screen and (max-width:890px){
+ main{padding:16px 18px 36px}.intro{padding:22px}.page{padding:19px 18px 6px}
+ .row{display:block}.options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px}
+ .options label{padding:8px 2px;gap:5px}
+ .row:not([data-ready])::after{margin-top:8px;min-width:auto}
+ .summary{gap:8px;padding:12px}.summary div{padding-left:8px}
+}
+@media screen and (max-width:550px){
+ main{padding:13px 12px 28px}header{font-size:12px;gap:5px;padding-bottom:12px}
+ .brand{font-size:17px}.brand span{width:26px;height:26px}
+ .intro{padding:18px}.intro b{font-size:17px}.page{padding:15px 13px 4px;margin-top:14px}
+ h2{font-size:19px}.actions{gap:10px}.platform label{padding:8px 10px}.buttons{width:100%}.buttons button{flex:1}
+ .summary{grid-template-columns:repeat(4,1fr);gap:6px}.summary div:first-child{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:6px}
+ .summary div:nth-child(2){border:none;padding-left:0}.summary output{font-size:20px}
+ .options label{font-size:13px;flex-wrap:wrap;gap:4px}.options input{width:14px;height:14px}
+}
+@media screen and (max-width:359px){.options{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@page{size:A4 portrait;margin:13mm 14mm}
+@media print{
+ *{color:#141414!important;background:transparent!important}
+ body{font:10pt/1.42 "PingFang SC","Microsoft YaHei",sans-serif}
+ main{padding:0;max-width:none}
+ .buttons,.note,.bottom{display:none}
+ .paper{display:block;font-size:9pt;line-height:1.5;border-bottom:1px solid #aaa;padding-bottom:4pt;margin-bottom:9pt}
+ header{padding:0 0 6pt;font-size:9pt}.brand{font-size:11pt}.brand span{display:none}
+ .intro{padding:0}.intro h1{font-size:16pt}.intro b{font-size:11pt;margin:4pt 0}.intro p,.lead,.stop{font-size:9pt}
+ .actions{margin:4pt 0}.summary{display:flex;border:0;padding:1pt 0;justify-content:flex-start;gap:9pt}
+ .summary b,.summary output{display:inline;font-size:10pt}.summary output{padding-left:4pt}
+ .summary div{padding-left:8pt}.stop{padding:4pt 0;border-top:1px solid #999;border-radius:0;margin:5pt 0}
+ .page{border:0;padding:0;margin:9pt 0 0;break-inside:auto}
+ .page+.page{break-before:page;margin:0}
+ .headline span{padding:0;font-size:12pt}h2{font-size:14pt}.lead{margin:3pt 0 7pt}
+ .row{padding:8pt 0;break-inside:avoid;border-color:#bbb;gap:12pt}
+ .row p{font-size:10pt;line-height:1.45}.row b{font-size:10.5pt}
+ .options{gap:2pt}
+ label,.options label,.row:not([data-ready])::after{font-size:9pt;min-height:0;padding:0 2pt;border:0;gap:0;opacity:1!important;white-space:nowrap}
+ label input{display:none}label span::before{content:"□ ";font-family:sans-serif}
+ label input:checked+span::before{content:"■ "}label input:checked+span{font-weight:800;text-decoration:underline}
+ .options input:disabled+span::before{content:"□ "}.options input:disabled+span{font-weight:500;text-decoration:none}
+}
+
+.matrix{background:white;border:1px solid var(--line);border-radius:16px;padding:16px 20px;margin:15px 0}
+.matrix h2{font-size:19px}.matrix p{font-size:14px;color:var(--dim);margin:5px 0}
+.matrix b{color:var(--accent)}
+.phase{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--line);align-items:center}
+.phase label{background:transparent;border:none;padding:0;justify-content:flex-start;font-size:14px}
+.phase select{margin-left:auto;width:57%;min-height:41px;border:1px solid #92ada2;border-radius:8px;padding:0 5px;font:inherit;background:#f6faf6;color:inherit;min-width:0}
+.phase select:disabled{background:var(--bg)}
+#verdict{font-size:15px;margin-top:8px;color:var(--warn);font-weight:650}
+@media screen and (max-width:720px){
+ .matrix{padding:13px}.phase{grid-template-columns:1fr 1fr;gap:3px 12px}
+ .phase strong{grid-column:1/-1}.phase label{align-items:stretch;flex-direction:column;gap:2px}
+ .phase select{width:100%;min-height:44px}
+}
+@media print{
+ .page:first-of-type{break-before:page}
+ .matrix{padding:6pt;border:1px solid #888}
+ .matrix h2{font-size:12pt}.matrix p,#verdict,.phase label,.phase strong{font-size:10pt}
+ .phase{padding:6pt}.phase select{appearance:none;opacity:1;height:auto;min-height:0;border-radius:0;font-size:10pt;padding:2pt}
+ .phase label{min-height:0}.note{display:none}
+}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><span aria-hidden="true">H</span>Haven Local</div><div>v0.5.0 修订 2　/　内部测试　·　离线填写</div></header>
+<div class="intro">
+<h1>双账户真机验收单</h1>
+<b>没有真机证据就不能交付。</b>
+<p>每张单只测一台设备、一个系统和一组账户。先在可恢复的专用测试机上使用虚构资料，确认能在本机撤回。不要在客户电脑或只靠远程连接的机器上演练。</p>
+</div>
+<div class="actions">
+<div class="platform" role="group" aria-label="本次测试平台">
+<strong>核验平台</strong>
+<label><input name="platform" type="radio" value="win" autocomplete="off"><span>Windows</span></label>
+<label><input name="platform" type="radio" value="mac" autocomplete="off"><span>macOS</span></label>
+</div>
+<div class="platform" role="group" aria-label="证据类型">
+<strong>记录来源</strong>
+<label><input name="kind" type="radio" value="trial" autocomplete="off"><span>演练</span></label>
+<label><input name="kind" type="radio" value="live" autocomplete="off"><span>真机记录</span></label>
+</div>
+<div class="buttons" hidden><button type="button" id="reset">清空重填</button><button type="button" class="primary" id="print">打印验收单</button></div>
+</div>
+<div class="matrix">
+<h2>同一批次 · 两账户三阶段</h2>
+<p>在同一台测试机上运行 <b>native-check/evidence.py</b>。主账户选 --main，工作账户选 --work，步骤见 LAB.md。核实两个窗口显示的本轮编号相同。在主账户看到该阶段已配对后再填“已核对”。不要把编号、配对码或用户信息填进网页。</p>
+<p>每阶段逐项核实真实应用、原有 VPN 和代理、新旧连接、UDP、QUIC、DNS、后台服务、本地通信及独立端点记录。单纯超时或未收到回复，一律待核实。发现异常先撤回。</p>
+<div class="phase"><strong>启用前</strong><label>主账户<select id="before-main" aria-label="启用前 主账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label><label>工作账户<select id="before-work" aria-label="启用前 工作账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label></div>
+<div class="phase"><strong>限制中</strong><label>主账户<select id="during-main" aria-label="限制中 主账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label><label>工作账户<select id="during-work" aria-label="限制中 工作账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label></div>
+<div class="phase"><strong>撤回后</strong><label>主账户<select id="after-main" aria-label="撤回后 主账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label><label>工作账户<select id="after-work" aria-label="撤回后 工作账户" autocomplete="off" disabled><option value="none">未记录</option><option value="paired">已核对</option><option value="unknown">待核实</option><option value="issue">异常</option></select></label></div>
+<p id="verdict" role="status">当前无双账户核对结果。未启用脚本时请打印手填，不得当成真机证据。</p>
+<p>核对限同一轮。选真机后 30 分钟、单阶段 10 分钟、两边相隔 5 分钟均为上限。网页只记录手工选择，无法验证回执。换机、换账户、重启或网络变化时另开新单，不能拼接旧结果。</p>
+</div>
+<div class="summary" role="status" aria-atomic="true" hidden>
+<div><b>共计</b><output id="total"></output></div>
+<div><b>符合</b><output id="pass"></output></div>
+<div><b>异常</b><output id="issue"></output></div>
+<div><b>待核实</b><output id="unknown"></output></div>
+<div><b>未测</b><output id="todo"></output></div>
+</div>
+<p class="note" id="hint" hidden>先选系统与来源。演练不计为真机结果。更换平台或来源时清空重填。统计只反映手工选择。关闭或刷新会清空，打印前请关闭页眉和页脚。</p>
+<noscript>脚本已关闭，可打印后手填。每项只选一格，未勾选视为未测。</noscript>
+<p class="stop"><strong>何时停下</strong>　出现账户误选、主账户 VPN 失效、工作账户意外联网，立即暂停并按 CONTROL.md 撤回。撤回失败时保留现场，请管理员核查。不要清空系统防火墙。</p>
+<section class="page">
+<div class="headline"><span>01</span><h2>启用前确认身份与恢复条件</h2></div>
+<p class="lead">有独立测试证据且符合预期才选“符合”。行为与预期相反选“异常”。证据不全或结果含糊选“待核实”。连测试条件都不具备时保留“未测”。</p>
+<div class="row" data-check="origin"><p><b>来源、签名与公证</b>核对包内校验值及独立来源的签名信息。Windows 核实发布者签名。Mac 核实开发团队、签名与公证。缺失签名时不能按正式交付验收。</p></div>
+<div class="row" data-check="platform_ready"><p><b>管理组件已具备条件</b>Windows 核对管理程序与系统架构。Mac 要有单独构建、签名并获批准的过滤扩展，确认它实际运行。只有扩展源码就停在这里。</p></div>
+<div class="row" data-check="roles"><p><b>账户身份互不混淆</b>启用账户控制时主账户须为本地管理员，工作账户须为单独的本机标准用户。两边分别登录，核实工作账户读不到主账户样本。</p></div>
+<div class="row" data-check="identity"><p><b>预防误选</b>核对登录身份、管理身份和工作账户编号。管理员与日常账户不符、目标为主账户、标记错误或候选不唯一时，确认系统没有新增限制。</p></div>
+<div class="row" data-check="rescue"><p><b>能从本机撤回</b>管理员已在本机确认可用的撤回路径。测试机有可恢复副本，必要的原目标信息单独保管。不要把账户名、编号或凭据写进验收单。</p></div>
+<div class="row" data-check="kit"><p><b>体检结果与网络限制分开核对</b>菜单 10 显示环境包 v0.7.0 的 16 项体检。如需完整环境包的恢复与验收工具，请另行取得可信版本。菜单 18 核对控制组件，19 只测本进程，这些检查都不能证明整个账户离线。</p></div>
+<div class="row" data-check="before"><p><b>两边各自记录启用前的状态</b>普通权限下确认两个账户原本可正常连接，记录主账户日常应用、VPN、DNS、系统路由与规则状态。原本无法测试的协议不能算已被阻断。</p></div>
+</section>
+<section class="page">
+<div class="paper">Haven Local 0.5.0 修订 2　·　双账户真机验收单　/　02　　没有真机证据就不能交付。</div>
+<div class="headline"><span>02</span><h2>同一时段对照两个账户</h2></div>
+<p class="lead">限制工作账户后，双方在普通权限下分别测试。使用获准的测试服务和无敏感内容的流量。每项用启用前相同的对象复测，结合端点记录和系统证据判断。超时、解析失败、证书错误都不能证明已阻断。</p>
+<div class="row" data-check="owner_apps"><p><b>主账户日常应用</b>浏览器、通信软件和命令行都能继续使用。分别复查新请求和持续中的会话，不能只看管理程序的本机回环自检。</p></div>
+<div class="row" data-check="owner_vpn"><p><b>主账户 VPN</b>已连接的 VPN 保持工作，日常服务按原有策略访问。与启用前比较，系统路由、DNS 和其他防火墙规则没有异常变化。</p></div>
+<div class="row" data-check="work_apps"><p><b>工作账户不同应用</b>对浏览器、实际使用的桌面程序和命令行分别取证，确认应受限的新连接均被拒绝。不能仅凭某个工具的提示判定。</p></div>
+<div class="row" data-check="tcp4"><p><b>工作账户 TCP · IPv4</b>工作账户访问原本可连的 IPv4 目标时，系统有明确的阻断记录。主账户访问相同目标仍正常。</p></div>
+<div class="row" data-check="tcp6"><p><b>工作账户 TCP · IPv6</b>用可用的 IPv6 网络做相同对照。设备或测试服务没有 IPv6 时保留未测。</p></div>
+<div class="row" data-check="udp"><p><b>工作账户 UDP</b>场景覆盖 IPv4 和 IPv6。管理员能确认对应流量被阻止，主账户仍能正常收发。只缺少回包时选待核实。</p></div>
+<div class="row" data-check="quic"><p><b>工作账户 QUIC</b>启用前确认客户端确实在使用 QUIC。启用后核查原协议结果和应用的实际连接，防止把协议自动切换当成阻断。</p></div>
+<div class="row" data-check="dns"><p><b>工作账户 DNS</b>检查新的域名解析请求有无经系统服务对外发送，区分缓存与实际查询。工作账户请求仍外发时记异常。主账户解析应保持正常。</p></div>
+<div class="row" data-check="existing"><p><b>已有会话</b>由测试人员保留一条专用的无敏感数据会话，核对启用后它是否仍能传输。期间保持原会话，不注销。若仍能对外收发则记异常。注销后的对照另开一轮。</p></div>
+</section>
+<section class="page">
+<div class="paper">Haven Local 0.5.0 修订 2　·　双账户真机验收单　/　03　　没有真机证据就不能交付。</div>
+<div class="headline"><span>03</span><h2>复核容易遗漏的场景</h2></div>
+<p class="lead">这些项目检验“工作账户离线、主账户照常使用”的目标，可能超出当前组件能覆盖的范围。每次变更后重复第二页的对照。只要有一个时段缺乏证据，就不能把整项记为符合。</p>
+<div class="row" data-check="local"><p><b>本地通信与回环</b>两个账户各自验证 TCP 和 UDP IPv4、IPv6 本机回环自连，另查本地服务与登录回调。限制影响开发工具或原本可用的日常程序时要单独记录。</p></div>
+<div class="row" data-check="proxy"><p><b>共存的代理与 VPN</b>在原有业务环境下确认工作账户没有借其他程序对外联网。主账户代理和 VPN 仍正常，其他用户的访问权限没有变化。</p></div>
+<div class="row" data-check="service"><p><b>系统服务代发</b>单独核查后台下载、文件共享和同步服务是否仍在替工作账户向外发送测试流量。发现外发记异常，不能确认归属时选待核实。</p></div>
+<div class="row" data-check="permissions"><p><b>授权与拒绝</b>取消授权后没有新增或移除规则。工作账户不能自行更改管理端策略或在系统设置里停用限制。检查普通用户权限，避免只用管理员测试。</p></div>
+<div class="row" data-check="switch"><p><b>同时登录和快速切换用户</b>多次切换后仍只有预期的工作账户受限。主账户的日常连接不受影响，两个账户的网络状态均有记录。</p></div>
+<div class="row" data-check="sleep"><p><b>睡眠与休眠</b>核对进入睡眠、唤醒和恢复稳定后的两个账户。支持休眠的设备另测休眠恢复。刚唤醒时的连接也要有证据。</p></div>
+<div class="row" data-check="restart"><p><b>重启与登录前后</b>检查重启、系统服务加载、首次登录和桌面就绪各阶段。Windows 支持快速启动时另测。发现保护空档记异常。</p></div>
+<div class="row" data-check="change"><p><b>切换网络与 VPN 重连</b>分别核查正常切网、短暂掉线、网络恢复及主账户 VPN 重连期间的结果。断线时两边都不通，不足以说明限制生效。</p></div>
+<div class="row" data-check="unavailable"><p><b>组件异常或升级</b>在获准的故障测试中核查管理程序中断、过滤服务未就绪、扩展重载或升级时的流量。组件不可核实时界面不能误报保护成功。</p></div>
+</section>
+<section class="page">
+<div class="paper">Haven Local 0.5.0 修订 2　·　双账户真机验收单　/　04　　没有真机证据就不能交付。</div>
+<div class="headline"><span>04</span><h2>撤回后再核对一次</h2></div>
+<p class="lead">先做正常撤回。异常恢复与账户删除只在专用测试副本中分开验证，使用可丢弃的测试身份和虚构数据。不要删除真实账户、清理未知策略或强制断电。</p>
+<div class="row" data-check="normal"><p><b>正常撤回</b>管理员按 CONTROL.md 核实原目标后撤回。重新读取系统状态，确认只移除了本工具的目标限制及相关登记。</p></div>
+<div class="row" data-check="owner_after"><p><b>主账户恢复对照</b>应用、浏览器、VPN、解析和路由与启用前一致。原有安全策略保持不变，不需要手动修理主账户网络。</p></div>
+<div class="row" data-check="work_after"><p><b>工作账户恢复对照</b>原本可用的应用、协议和本地通信均恢复。关闭后重新登录再测一次，确认没有遗留限制。</p></div>
+<div class="row" data-check="interrupted"><p><b>异常中断与并发</b>分别在测试副本核查异常退出、空锁、异常锁与并发窗口。有效操作不能互相覆盖，异常退出后管理员仍能核实状态并撤回。</p></div>
+<div class="row" data-check="missing"><p><b>登记遗失或配置不一致</b>管理员能够核查归属。无法确认的对象不被误删，异常状态明确提示，不会显示为已恢复。无法完成撤回时记异常。</p></div>
+<div class="row" data-check="deleted"><p><b>账户删除与编号复用</b>使用已移除工作账户的测试副本，确认原管理员仍能撤回。核实后续账户即使复用同一编号也不会误受限制。</p></div>
+<div class="row" data-check="after_restart"><p><b>撤回后的重启与升级</b>重启后复查两个账户。新一轮中检查程序更新或卸载后旧策略没有重新出现，管理员仍能正常管理。</p></div>
+<div class="row" data-check="evidence"><p><b>独立复核</b>由另一位测试人员核对系统版本、应用版本、平台、时间和对应记录。分开核实配置登记、扩展实际运行与流量结果。原始证据另行保管并按需脱敏，清单不能替代证据。</p></div>
+<p class="stop"><strong>结论由测试负责人复核。</strong> 有异常、待核实或未测项时暂缓交付。即使全部勾选符合，也只能说明本轮人工检查的结果，不能证明所有网络流量都被隔离。</p>
+</section>
+<p class="bottom">此页不联网，不改系统，不保存填写内容。关闭或刷新即清空。需要留存时请打印，关闭打印设置的页眉和页脚，避免带出本机路径。纸质记录或另存的 PDF 由你保管。</p>
+</main>
+<template id="choices">
+<label><input type="radio" value="pass" autocomplete="off"><span>符合</span></label>
+<label><input type="radio" value="issue" autocomplete="off"><span>异常</span></label>
+<label><input type="radio" value="unknown" autocomplete="off"><span>待核实</span></label>
+<label><input type="radio" value="todo" autocomplete="off"><span>未测</span></label>
+</template>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const platforms = [...document.querySelectorAll('[name="platform"]')];
+const kinds = [...document.querySelectorAll('[name="kind"]')];
+const cells = [...document.querySelectorAll('.phase select')];
+const states = [...platforms, ...kinds];
+let started, stage, previous, pair, expired;
+const mark = () => [Date.now(), performance.now()];
+const late = (now, then, minutes) => now.some((n,i) => n < then[i] || n - then[i] >= minutes * 60000);
+const rows = [...document.querySelectorAll('[data-check]')];
+for (const row of rows) {
+  const options = document.createElement('div');
+  options.className = 'options';
+  options.setAttribute('role', 'radiogroup');
+  const text = row.querySelector('p');
+  text.id = 'check-' + row.dataset.check;
+  options.setAttribute('aria-labelledby', text.id);
+  options.append(byId('choices').content.cloneNode(true));
+  for (const input of options.querySelectorAll('input')) input.name = row.dataset.check;
+  row.append(options);
+  row.dataset.ready = "true";
+}
+const fields = [...document.querySelectorAll('.options input')];
+function update(event) {
+  const selected = platforms.some(input => input.checked);
+  const live = selected && kinds[1].checked;
+  const now = mark();
+  if (live && !started) started = stage = previous = now;
+  if (live) {
+    if (late(now, started, 30) || late(now, previous, 30) ||
+        (stage && late(now, stage, 10)) || (pair && late(now, pair, 5)) ||
+        Math.abs(now[0] - started[0] - (now[1] - started[1])) > 5000) expired = true;
+    previous = now;
+  }
+  const ix = event ? cells.indexOf(event.target) : -1;
+  if (ix >= 0) {
+    for (const later of cells.slice(ix+1)) later.value = 'none';
+    if (ix % 2 === 0) {
+      if (!stage) stage = now;
+      pair = cells[ix].value === 'paired' ? now : null;
+    } else {
+      pair = null;
+      stage = ix === cells.length-1 && cells[ix].value === 'paired' ? null : now;
+    }
+  }
+  let ready = live && !expired;
+  for (const cell of cells) {
+    if (expired && cell.value === 'paired') cell.value = 'unknown';
+    cell.disabled = !ready;
+    ready = ready && cell.value === 'paired';
+  }
+  const active = selected && kinds.some(input => input.checked);
+  const issue = cells.some(c => c.value === 'issue');
+  const message = !active ? '请选择测试系统和来源。' :
+    !live ? '模拟演练 · 没有真机证据，不得交付。' :
+    expired ? '记录已失效。若已启用，请先撤回。另开新单重新取证。' :
+    issue ? '有异常，暂停测试并撤回。' :
+    ready ? '六格已手动填写，等待独立核对原始证据。不代表实测通过。' :
+    '双账户证据不足，暂缓交付。';
+  if (byId('verdict').textContent !== message) byId('verdict').textContent = message;
+  const counts = {pass:0, issue:0, unknown:0, todo:0};
+  for (const field of fields) {
+    if (field.value === 'pass' && field.checked && (!live || expired || issue)) {
+      field.closest('.options').querySelector('[value="unknown"]').checked = true;
+    }
+    field.disabled = !active || (field.value === 'pass' && (!live || expired || issue));
+    if (field.checked) counts[field.value]++;
+  }
+  const freeze = started || counts.todo < rows.length;
+  for (const input of states) input.disabled = Boolean(freeze && !input.checked);
+  byId('total').textContent = rows.length;
+  for (const key of Object.keys(counts)) byId(key).textContent = counts[key];
+}
+function resetSheet() {
+  started = stage = previous = pair = null;
+  expired = false;
+  for (const input of states) input.checked = false;
+  for (const cell of cells) cell.value = 'none';
+  for (const field of fields) field.checked = field.value === 'todo';
+  update();
+}
+document.addEventListener('change', update);
+window.addEventListener('beforeprint', update);
+window.setInterval(() => { if (started && !expired) update(); }, 5000);
+window.addEventListener('pagehide', resetSheet);
+window.addEventListener('pageshow', resetSheet);
+byId('reset').addEventListener('click', () => {
+  if (window.confirm('清空本页所有选择，重新填写？')) resetSheet();
+});
+byId('print').addEventListener('click', () => window.print());
+resetSheet();
+for (const element of document.querySelectorAll('.buttons, .summary, #hint')) element.hidden = false;
+</script>
+</body>
+</html>

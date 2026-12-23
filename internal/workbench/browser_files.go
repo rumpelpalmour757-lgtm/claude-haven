@@ -12,7 +12,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/Lee-xeo/Claude-Cage/internal/clipboardfiles"
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 	"github.com/Lee-xeo/Claude-Cage/internal/transfermeta"
 )
@@ -21,11 +23,15 @@ const browserFileLimit int64 = 2 << 30
 
 var browserFileID = regexp.MustCompile(`^[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$`)
 
+// browserFileName checks the name of a host file on its way into the guest.
 func browserFileName(name string) bool {
-	return len(name) <= 255 && browserDownloadName(name)
+	return name != "" && len(name) <= 255 && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00\r\n")
 }
+
+// browserDownloadName checks a name the guest supplies for a file on this
+// host. The guest applies the same rules, but the host does not rely on it.
 func browserDownloadName(name string) bool {
-	return name != "" && len(name) <= 1024 && name != "." && name != ".." && !strings.ContainsAny(name, "/\\\x00\r\n")
+	return len(name) <= 1024 && utf8.ValidString(name) && clipboardfiles.SafeName(name)
 }
 
 func (s *Server) browserUpload(w http.ResponseWriter, r *http.Request) {
