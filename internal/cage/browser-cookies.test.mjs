@@ -1101,3 +1101,31 @@ test('wave74: manager set rejects unpaired surrogates before any CDP write', asy
   }
   assert.equal(writes, 0, 'unpaired surrogate reached Storage.setCookies');
 });
+
+test('wave75: delete fsyncs the directory so a crash cannot resurrect the wiped jar', { skip: process.platform === 'win32' }, async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp, open } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'wave75-delete-fsync-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'b'.repeat(24);
+  await jar.save(account, [{ name: 's', value: 'v', domain: '.example.test', path: '/' }]);
+  // save()/key() fsync the directory after rename/link, but delete()
+  // only unlinked: without a directory fsync the unlink is not durable
+  // and a crash can resurrect the wiped identity after delete reported
+  // success. Count FileHandle.sync calls during delete only.
+  const probe = await open(dir, 'r');
+  const proto = Object.getPrototypeOf(probe);
+  await probe.close();
+  const original = proto.sync;
+  let syncs = 0;
+  proto.sync = async function (...args) { syncs++; return original.apply(this, args); };
+  try {
+    await jar.delete(account);
+  } finally {
+    proto.sync = original;
+  }
+  assert.ok(syncs >= 1, 'delete did not fsync the directory');
+  assert.deepEqual(await jar.load(account), []);
+});

@@ -749,6 +749,13 @@ export class AccountLoginCookies {
           await unlink(join(this.directory, name)).catch((e) => { if (e?.code !== "ENOENT") throw e; });
         }
       }
+      // Durable wipe (wave75): save/key fsync the directory after
+      // rename/link, but the unlinks above were not fsynced, so a
+      // crash could resurrect the wiped jar after delete reported
+      // success. Same best-effort pattern as saveLocked (some
+      // platforms cannot open/sync a directory handle).
+      const dir = await open(this.directory, "r").catch(() => null);
+      if (dir) { await dir.sync().catch(() => {}); await dir.close(); }
     });
   }
 
