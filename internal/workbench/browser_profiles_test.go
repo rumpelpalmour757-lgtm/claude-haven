@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -181,6 +182,59 @@ func TestSaveBrowserProfilesFailure(t *testing.T) {
 	}
 }
 
+func serveProfileListForTest(t *testing.T, s *Server, reply string) {
+	t.Helper()
+	s.ready, s.credentials.Token = true, "token"
+	s.browserControl = browserClientForTest(t, s, browserTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/profile-list" {
+			t.Errorf("unexpected guest request %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
+	}))
+}
+
+func TestBrowserProfileExitRequiresKnownRuntime(t *testing.T) {
+	const row = `{"profiles":[{"id":"` + testProfileID + `",`
+	const clearNode = `{"name":"edited","proxy_node_id":""}`
+	const changePolicy = `{"name":"edited","exit_policy":{"mode":"dynamic","scope":"country","country_code":"US"}}`
+	for _, tc := range []struct{ name, node, body, reply string }{
+		{"clear without guest or VM record", testProfileID2, clearNode, ""},
+		{"policy without guest or VM record", "", changePolicy, ""},
+		{"missing running", testProfileID2, clearNode, row + `"tab_count":0}]}`},
+		{"null running", testProfileID2, clearNode, row + `"running":null,"tab_count":0}]}`},
+		{"missing tab count", testProfileID2, clearNode, row + `"running":false}]}`},
+		{"contradictory status", testProfileID2, clearNode, row + `"running":false,"tab_count":1}]}`},
+		{"negative tab count", testProfileID2, clearNode, row + `"running":false,"tab_count":-1}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Server{profile: t.TempDir()}
+			p := validTestProfile(testProfileID, 1)
+			p.ProxyNodeID = tc.node
+			writeProfileStore(t, s.profile, browserProfileStore{
+				Version: browserProfilesVersion, NextNumber: 2, Profiles: []BrowserProfile{p},
+			})
+			if tc.reply != "" {
+				serveProfileListForTest(t, s, tc.reply)
+			}
+			req := httptest.NewRequest(http.MethodPut, "/api/browser-profiles/"+p.ID, strings.NewReader(tc.body))
+			req.SetPathValue("id", p.ID)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			s.updateBrowserProfile(rec, req)
+			if rec.Code != http.StatusConflict {
+				t.Fatalf("exit update returned %d, want 409", rec.Code)
+			}
+			store, err := s.loadBrowserProfiles()
+			if err != nil || len(store.Profiles) != 1 {
+				t.Fatalf("profile lost: %v", err)
+			}
+			if got := store.Profiles[0]; got.ProxyNodeID != p.ProxyNodeID || got.ExitPolicy != nil || got.Name != p.Name {
+				t.Fatalf("refused update changed profile: %+v", got)
+			}
+		})
+	}
+}
+
 // An invalid exit_policy must be rejected on create/update before it is
 // persisted: once stored, loadBrowserProfiles refuses the whole store and
 // every profile (including repairing this one) becomes inaccessible.
@@ -216,7 +270,8 @@ func TestCreateUpdateBrowserProfileRejectsInvalidExitPolicy(t *testing.T) {
 		t.Fatalf("store changed by rejected requests: %+v err=%v", store, err)
 	}
 
-	// A valid policy is accepted and stored normalized.
+	// A valid policy is accepted and stored normalized once the guest confirms it is stopped.
+	serveProfileListForTest(t, s, `{"profiles":[{"id":"`+testProfileID+`","running":false,"tab_count":0}]}`)
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPut, "/api/browser-profiles/"+testProfileID,
 		bytes.NewReader([]byte(`{"name":"环境 #1","exit_policy":{"mode":"dynamic","scope":"country","country_code":"us"}}`)))

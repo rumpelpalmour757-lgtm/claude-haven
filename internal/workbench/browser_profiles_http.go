@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Lee-xeo/Claude-Cage/internal/containerenv"
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 )
 
@@ -33,16 +32,25 @@ func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfil
 	if err != nil {
 		return result, false
 	}
+	// Missing or null status fields must not decode as a stopped profile.
+	type listedProfile struct {
+		guestProfileRuntime
+		Running  *bool `json:"running"`
+		TabCount *int  `json:"tab_count"`
+	}
 	var payload struct {
-		Profiles *[]guestProfileRuntime `json:"profiles"`
+		Profiles []listedProfile `json:"profiles"`
 	}
-	if json.Unmarshal(data, &payload) != nil || payload.Profiles == nil {
+	if json.Unmarshal(data, &payload) != nil || payload.Profiles == nil || len(payload.Profiles) > 512 {
 		return result, false
 	}
-	if len(*payload.Profiles) > 512 {
-		return result, false
-	}
-	for _, item := range *payload.Profiles {
+	for _, row := range payload.Profiles {
+		// Validate before display sanitization can normalize inconsistent counts.
+		if row.Running == nil || row.TabCount == nil || *row.TabCount < 0 || *row.Running != (*row.TabCount > 0) {
+			return map[string]guestProfileRuntime{}, false
+		}
+		item := row.guestProfileRuntime
+		item.Running, item.TabCount = *row.Running, *row.TabCount
 		sanitizeGuestRuntime(&item)
 		if !validGuestRuntime(item, false) {
 			return map[string]guestProfileRuntime{}, false
@@ -583,11 +591,12 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 		(p.ExitPolicy != nil && in.ExitPolicy != nil && !p.ExitPolicy.Equal(*in.ExitPolicy))
 	if in.ProxyNodeID != p.ProxyNodeID || policyChanged {
 		runtimeMap, runtimeOK := s.queryGuestProfiles(r.Context())
-		// ready=false does not prove the guest stopped (health blips and
-		// stop-in-progress both clear it while windows live): unknown
-		// state must fail closed.
-		confirmedDown := !s.vmRunning() && !containerenv.Configured(s.profile)
-		if (!runtimeOK && !confirmedDown) || runtimeMap[id].Running {
+		// A missing VM record does not prove that guest windows have closed.
+		if !runtimeOK {
+			http.Error(w, "无法确认浏览器环境是否在运行，暂未更改出口，请在连接恢复后重试", http.StatusConflict)
+			return
+		}
+		if runtimeMap[id].Running {
 			http.Error(w, "浏览器环境运行中不能更换出口节点或出口策略，请先关闭后再修改", http.StatusConflict)
 			return
 		}

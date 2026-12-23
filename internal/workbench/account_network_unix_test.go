@@ -593,7 +593,6 @@ func TestBrowserProfileExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.
 func TestBrowserProfileExitChangeRefusedWhileOpen(t *testing.T) {
 	g := newAccountNetworkGuest(t)
 	s := testServer(t)
-	markEnvironmentRunning(t, s)
 	id, old := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
 	node := testAccountNode(t, s, 1)
 	s.ready, s.credentials.Token = true, "token"
@@ -618,6 +617,14 @@ func TestBrowserProfileExitChangeRefusedWhileOpen(t *testing.T) {
 	saveNetworkBrowserProfile(t, s, id, old)
 	g.addNamespace(t, "prof-"+id)
 	relay := watchAccountLink(s, "prof-"+id, old)
+	guardOtherNetworks(t, g, s, id, old)
+	// A lost VM record and an unavailable profile list must leave both
+	// the profile relay and the same-ID account untouched.
+	status = http.StatusServiceUnavailable
+	if code := change(""); code != http.StatusConflict || relayStopped(relay) || !g.hasNamespace("prof-"+id) || exit().ProxyNodeID != old {
+		t.Fatalf("unknown guest state allowed exit cleanup: %d", code)
+	}
+	markEnvironmentRunning(t, s)
 	for _, c := range []struct {
 		name, reply string
 		status      int
