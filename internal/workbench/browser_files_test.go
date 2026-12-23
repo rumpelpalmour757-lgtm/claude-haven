@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -183,6 +184,52 @@ type failedDownloadReader struct{}
 
 func (failedDownloadReader) Read([]byte) (int, error) { return 0, errors.New("interrupted") }
 
+// The guest checks these names too, but the host does not depend on it.
+func TestBrowserDownloadNamesFromTheGuestAreChecked(t *testing.T) {
+	refused := []string{"", ".", "..", "../outside", "a\\b", "ok.txt\n", "report\x01.docx", "photo\u202egnp.txt", "note\u2066.pdf", "bad\xff.txt", strings.Repeat("a", 1025)}
+	if runtime.GOOS == "windows" {
+		refused = append(refused, "NUL.txt", "COM1", "LPT9.log", "a.exe.", "b ", "bad:stream", "1?2")
+	}
+	for _, name := range refused {
+		if browserDownloadName(name) {
+			t.Errorf("unsafe name accepted: %q", name)
+		}
+	}
+	for _, name := range []string{"记录 #1.docx", "snapshot.tar.gz"} {
+		if !browserDownloadName(name) {
+			t.Errorf("valid name rejected: %q", name)
+		}
+	}
+	// A host file on its way into the guest keeps whatever name it has here.
+	if !browserFileName("\u200eIMG_0001.jpg") {
+		t.Error("refused an upload that the host itself named")
+	}
+}
+
+func TestSaveDownloadMarksTheCopyBeforeItTakesItsName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tool.exe")
+	marked := false
+	err := saveMarkedStream(path, strings.NewReader("MZ"), 2, func(file *os.File) error {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Error("the final name existed before the mark")
+		}
+		data, err := os.ReadFile(file.Name())
+		marked = err == nil && string(data) == "MZ"
+		return nil
+	})
+	if err != nil || !marked {
+		t.Fatalf("complete copy was not marked: marked=%v err=%v", marked, err)
+	}
+
+	refused := filepath.Join(t.TempDir(), "tool.exe")
+	if err := saveMarkedStream(refused, strings.NewReader("MZ"), 2, func(*os.File) error { return errors.New("no mark") }); err == nil {
+		t.Fatal("handed out a copy that could not be marked")
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(refused)); len(entries) != 0 {
+		t.Fatalf("left %d entries behind", len(entries))
+	}
+}
+
 func TestSaveDownloadNeverPublishesPartialOrClobbersOnFailure(t *testing.T) {
 	directory := t.TempDir()
 	path := filepath.Join(directory, "video.mp4")
@@ -315,6 +362,13 @@ func TestNativeSaveUsesAuthenticatedControllerAndPersistsChosenPath(t *testing.T
 	record, err := readSavedDownload(s.profile, testBrowserFileID)
 	if err != nil || record.Path != destination {
 		t.Fatal("chosen path not persisted", err)
+	}
+	disguised := filepath.Join(directory, "clip\u202e4pm.exe")
+	if _, err = BrowserFile(s.configPath, "save", testBrowserFileID, disguised); err == nil {
+		t.Fatal("saved under a disguised name")
+	}
+	if _, err = os.Lstat(disguised); !os.IsNotExist(err) {
+		t.Fatal("disguised file exists", err)
 	}
 	s.account.lock()
 	refused := filepath.Join(directory, "locked.mp4")

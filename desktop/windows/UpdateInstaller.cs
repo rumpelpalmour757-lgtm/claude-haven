@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace Cage.Windows;
@@ -247,6 +249,10 @@ internal static class UpdateInstaller
                     await UpdateRecovery.WaitForInstalledProcesses(plan.Target, TimeSpan.FromSeconds(30));
                     var restored = plan.Target + ".restore-" + plan.Confirmation;
                     var failed = plan.Target + ".failed-" + plan.Confirmation;
+                    // A plain folder takes the parent's inherited ACL, and one made
+                    // with an elevated token belongs to Administrators. Give the
+                    // restore root this user's SID as owner and a private DACL.
+                    CreatePrivateDirectory(restored);
                     CopyTree(backup, restored);
                     var receipt = plan.Target + ".cage-installation.json";
                     await PreserveFiles("prepare", plan.Target, restored, receipt, failed);
@@ -335,7 +341,10 @@ internal static class UpdateInstaller
     private static async Task PreserveFiles(string operation, string source, string target, string receipt, string? backupPath = null, CancellationToken cancellation = default)
     {
         var directory = receipt + ".helper-" + Guid.NewGuid().ToString("N");
-        Directory.CreateDirectory(directory);
+        // This folder sits beside the installation and holds the script that
+        // runs next. On a drive whose folders let every local user change
+        // files, an inherited ACL would let another account replace it.
+        CreatePrivateDirectory(directory);
         var script = Path.Combine(directory, "installation-files.ps1");
         try
         {
@@ -366,6 +375,32 @@ internal static class UpdateInstaller
         {
             UpdateRecovery.CleanupDirectory(directory);
         }
+    }
+
+    // Owned by the current user; a protected DACL grants only that user, SYSTEM
+    // and Administrators, nothing inherited. Only the updater's restore and
+    // helper folders are made this way: the installer's staging folder still
+    // takes its parent's permissions (CageInstallerDirectory.nsh).
+    private static void CreatePrivateDirectory(string path)
+    {
+        path = Path.GetFullPath(path);
+        UpdatePolicy.PlainPath(path);
+        if (Directory.Exists(path) || File.Exists(path)) throw new IOException("暂存或备份目录已存在，请重试。");
+        var user = WindowsIdentity.GetCurrent().User ?? throw new IOException("无法确定当前 Windows 用户，原应用已保留。");
+        var security = new DirectorySecurity();
+        security.SetOwner(user);
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var identity in new[] { user, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null) })
+            security.AddAccessRule(new FileSystemAccessRule(identity, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        var directory = new DirectoryInfo(path);
+        // Create does nothing for a folder that appeared meanwhile; the checks
+        // below refuse one that someone else made.
+        directory.Create(security);
+        directory.Refresh();
+        if ((directory.Attributes & FileAttributes.ReparsePoint) != 0 || directory.EnumerateFileSystemInfos().Any() ||
+            directory.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)) is not SecurityIdentifier owner || owner != user)
+            throw new IOException("无法建立私有更新目录，原应用已保留。");
     }
 
     private static void CopyTree(string source, string target)

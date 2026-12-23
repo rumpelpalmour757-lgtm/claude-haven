@@ -987,7 +987,7 @@
   "插件": "Plugin",
   "插件不会运行。点此前往设置开启。": "Plugin-ku ma socon doono. Halkan guji si aad Dejinta uga daarto.",
   "插件不会运行，Claude 也看不到它提供的工具。打开上方开关即可恢复。": "Plugin-ku ma socon doono, Claude-na ma arki karo qalabka uu bixiyo. Daar furaha kore si aad u soo celiso.",
-  "插件以你的系统账户权限运行。只安装你信任的插件。": "Plugin-nadu waxay ku socdaan oggolaanshaha akoonka nidaamkaaga. Rakib oo keliya plugin-nada aad aaminsan tahay.",
+  "插件以你的系统账户权限运行，联网时走所在电脑的网络，不经过账号的专属出口。只安装你信任的插件。": "Plugin-nadu waxay ku socdaan oggolaanshaha akoonka nidaamkaaga, waxayna isticmaalaan shabakadda kombiyuutarka ay ku socdaan, ma aha bixitaanka gaarka ah ee akoonka. Rakib oo keliya plugin-nada aad aaminsan tahay.",
   "插件会停止运行。它的文件夹不会被删除，而是移到数据目录的 plugins-removed 中保留。": "Plugin-ku wuu joogsan doonaa. Galkiisa lama tirtiri doono, balse waxaa loo guurin doonaa plugins-removed ee hagaha xogta si loo hayo.",
   "插件信息": "Macluumaadka plugin-ka",
   "插件可能已停用或无法运行。可以在插件页查看它的状态。": "Plugin-ku waxaa laga yaabaa inuu dansan yahay ama uusan shaqayn karin. Xaaladdiisa waxaad ka eegi kartaa bogga plugin-nada.",

@@ -13,11 +13,14 @@ except ImportError:
 import re
 import select
 import shutil
+import socket
 import socketserver
+import struct
 import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import uuid
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -27,6 +30,33 @@ ROOT = '/org/freedesktop/portal/desktop'
 SETTINGS_PORTAL = 'org.freedesktop.portal.Settings'
 APPEARANCE_NS = 'org.freedesktop.appearance'
 COLOR_SCHEMES = {'': 0, 'dark': 1, 'light': 2}
+
+
+_WINDOWS_RESERVED = frozenset(
+    {'CON', 'PRN', 'AUX', 'NUL'}
+    | {f'COM{i}' for i in range(1, 10)}
+    | {f'LPT{i}' for i in range(1, 10)}
+)
+_BIDI_CONTROLS = frozenset(
+    {'\u061c', '\u200e', '\u200f'}
+    | {chr(cp) for cp in range(0x202a, 0x202f)}
+    | {chr(cp) for cp in range(0x2066, 0x206a)}
+)
+
+
+def _is_valid_filename(name):
+    if (not isinstance(name, str) or not name or len(name.encode('utf-8', 'surrogatepass')) > 255
+            or name in ('.', '..') or name.endswith('.') or name.endswith(' ')):
+        return False
+    if re.search(r'[/\\:<>|"?*\x00-\x1f\x7f-\x9f]', name):
+        return False
+    for ch in name:
+        if ch in _BIDI_CONTROLS or unicodedata.category(ch) in ('Cc', 'Cs'):
+            return False
+    stem = name.split('.', 1)[0].rstrip(' ').upper()
+    if stem in _WINDOWS_RESERVED:
+        return False
+    return True
 
 
 def initial_color_scheme():
@@ -153,8 +183,7 @@ class Broker:
         return self.requests[key]
 
     def receive(self, key, name, chunks):
-        if (not isinstance(name, str) or not name or len(name.encode()) > 255
-                or name in ('.', '..') or re.search(r'[/\\\x00-\x1f]', name)):
+        if not _is_valid_filename(name):
             raise ValueError('文件名无效')
         with self.lock:
             request = self.get(key)
@@ -343,8 +372,85 @@ class Handler(BaseHTTPRequestHandler):
     do_POST = route
 
 
+# Every account Desktop and plugin application Desktop is its own transient
+# system unit (desktop-<id>.service) running as the same Linux user, so the
+# peer UID alone cannot tell this Desktop's processes from another Desktop's.
+# The kernel-maintained cgroup of the connecting process can: a process cannot
+# move itself out of its root-owned unit cgroup. `systemd-run --user` from a
+# Desktop lands under the user's own manager (user@<uid>.service), which no
+# legitimate caller uses either. The host controller reaches the socket from
+# its SSH session, outside both, and stays accepted. This does not stop a
+# same-user process that can debug (ptrace) one of this Desktop's processes;
+# that needs a ptrace restriction or a separate user per Desktop.
+# The second name is the default Desktop's unit on guests set up before
+# guest profiles; it must be refused as well.
+_OTHER_DESKTOP = re.compile(r'(?:^|/)(?:desktop-(?!operation\.service(?:/|$))[^/]+|cage-claude-desktop)\.service(?:/|$)')
+_USER_MANAGER = re.compile(r'(?:^|/)user@[0-9]+\.service(?:/|$)')
+
+
+def read_cgroup(pid, proc_root='/proc'):
+    """Return the systemd cgroup path of a process, or None when unknown."""
+    try:
+        text = (Path(proc_root) / str(pid) / 'cgroup').read_text()
+    except (OSError, ValueError):
+        return None
+    unified = legacy = None
+    for line in text.splitlines():
+        parts = line.split(':', 2)
+        if len(parts) != 3 or not parts[2].startswith('/'):
+            continue
+        if parts[0] == '0' and parts[1] == '':
+            unified = parts[2]
+        elif parts[1] == 'name=systemd':
+            legacy = parts[2]
+    # On a hybrid system the unified hierarchy is the stricter one to move in.
+    return unified or legacy
+
+
+def peer_cgroup_allowed(peer, own):
+    if peer is None:
+        return False
+    root = own.rstrip('/') if own else ''
+    if root and (peer == own or peer.startswith(root + '/')):
+        return True
+    return not (_OTHER_DESKTOP.search(peer) or _USER_MANAGER.search(peer))
+
+
 class FileServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
+    proc_root = '/proc'
+    # The guest broker always runs in a systemd unit with /proc mounted. There
+    # an unreadable own cgroup is a fault, not a platform without cgroups.
+    require_cgroup = False
+
+    def verify_request(self, request, client_address):
+        if hasattr(socket, 'SO_PEERCRED') and hasattr(os, 'geteuid'):
+            try:
+                creds = request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('3i'))
+                pid, uid, _gid = struct.unpack('3i', creds)
+            except (OSError, struct.error):
+                return False
+            expected = getattr(self, 'expected_uid', None)
+            if expected is None:
+                expected = os.geteuid()
+            if uid != expected:
+                return False
+            # Without a readable cgroup for this broker (no /proc, or not
+            # Linux) only the UID check applies, except in the guest broker,
+            # which then refuses every peer until its own unit can be read.
+            # Once the broker knows its own unit, a peer whose cgroup cannot be
+            # read is refused. The first readable answer is kept, so a later
+            # failed read (for example out of file descriptors) cannot drop
+            # the check.
+            own = getattr(self, 'own_cgroup', None)
+            if own is None:
+                own = self.own_cgroup = read_cgroup('self', self.proc_root)
+            if own is None:
+                if self.require_cgroup:
+                    return False
+            elif not peer_cgroup_allowed(read_cgroup(pid, self.proc_root), own):
+                return False
+        return super().verify_request(request, client_address)
 
 
 def bind(lib, name, result, *args):
@@ -589,7 +695,7 @@ class Portal:
                     if saving:
                         if not self.broker.downloads:
                             raise ValueError('下载服务不可用')
-                        destination = self.broker.downloads.begin(self.option(options, 'current_name', '') or 'download')
+                        destination = self.broker.downloads.begin_save(self.option(options, 'current_name', '') or 'download')
                 except Exception:
                     self.unregister(self.connection, self.objects.pop(handle))
                     if key:
@@ -773,6 +879,8 @@ def main():
     socket = runtime / 'files.sock'
     socket.unlink(missing_ok=True)
     server = FileServer(str(socket), Handler)
+    server.require_cgroup = True
+    server.own_cgroup = read_cgroup('self')
     os.chmod(socket, 0o600)
     server.broker = broker
     server.portal = portal

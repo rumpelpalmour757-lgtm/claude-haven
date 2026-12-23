@@ -12,30 +12,32 @@ import (
 	"github.com/Lee-xeo/Claude-Cage/internal/guestprofile"
 )
 
-func (s *Server) queryGuestProfiles(ctx context.Context) map[string]guestProfileRuntime {
+// queryGuestProfiles returns the open browser environments. None can be open
+// while the guest is not ready, so that is an empty answer, not an error.
+func (s *Server) queryGuestProfiles(ctx context.Context) (map[string]guestProfileRuntime, error) {
 	result := map[string]guestProfileRuntime{}
 	s.mu.Lock()
 	ready, token := s.ready, s.credentials.Token
 	s.mu.Unlock()
 	if !ready || token == "" {
-		return result
+		return result, nil
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	data, err := s.guestAPI(probeCtx, token, http.MethodPost, "/profile-list", []byte("{}"))
 	if err != nil {
-		return result
+		return result, err
 	}
 	var payload struct {
 		Profiles []guestProfileRuntime `json:"profiles"`
 	}
-	if json.Unmarshal(data, &payload) != nil {
-		return result
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return result, err
 	}
 	for _, item := range payload.Profiles {
 		result[item.ID] = item
 	}
-	return result
+	return result, nil
 }
 
 func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +50,7 @@ func (s *Server) listBrowserProfiles(w http.ResponseWriter, r *http.Request) {
 	}
 
 	nodes, nodeByID := s.proxyNodeCatalog()
-	runtimeMap := s.queryGuestProfiles(r.Context())
+	runtimeMap, _ := s.queryGuestProfiles(r.Context())
 
 	s.mu.Lock()
 	ready := s.ready
@@ -297,6 +299,34 @@ func (s *Server) updateBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		requestError(w, err)
 		return
+	}
+	if in.ProxyNodeID != p.ProxyNodeID {
+		// Open tabs stay on the exit they were opened with. Changing it under
+		// them would cut them off while they still show as running.
+		open, err := s.queryGuestProfiles(r.Context())
+		if err != nil {
+			http.Error(w, "无法确认该浏览器环境是否在运行，暂未更改出口", http.StatusConflict)
+			return
+		}
+		if open[id].Running {
+			http.Error(w, "该浏览器环境正在运行，请先关闭它，再更改出口", http.StatusConflict)
+			return
+		}
+	}
+	if p.ProxyNodeID != "" && in.ProxyNodeID != p.ProxyNodeID {
+		if in.ProxyNodeID == "" && s.accountDesktopsSupported() && s.vmRunning() {
+			// The guest takes an existing namespace as an exit of the
+			// environment's own; back on the shared network it must go.
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			defer cancel()
+			if err := s.dropAccountNetwork(ctx, id); err != nil {
+				http.Error(w, "无法移除该浏览器环境的专属网络，暂未更改出口", http.StatusConflict)
+				return
+			}
+		}
+		// Nothing more leaves through the previous exit; the next open
+		// starts a relay on the new one.
+		s.stopAccountNetworkLink(id)
 	}
 
 	p.Name = name
@@ -611,6 +641,17 @@ func (s *Server) deleteBrowserProfile(w http.ResponseWriter, r *http.Request) {
 	if idx < 0 {
 		http.Error(w, "未找到指定的浏览器环境", http.StatusNotFound)
 		return
+	}
+	// Only a listed environment's namespace goes: accounts' namespaces share
+	// the guest's net-<id> names. A stopped environment has none, so
+	// deletion is never stuck on an unreachable guest.
+	if s.accountDesktopsSupported() && s.vmRunning() {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		if err := s.dropAccountNetwork(ctx, id); err != nil {
+			http.Error(w, "无法移除该浏览器环境的专属网络，请重新连接环境或先停止环境，再删除", http.StatusConflict)
+			return
+		}
 	}
 	store.Profiles = append(store.Profiles[:idx], store.Profiles[idx+1:]...)
 	if err := s.saveBrowserProfiles(store); err != nil {

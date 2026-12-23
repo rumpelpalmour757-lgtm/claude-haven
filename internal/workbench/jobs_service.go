@@ -57,7 +57,15 @@ func (s *Server) submitJobWithInitiatorTarget(initiator, kind, target string, ru
 	var afterSuccess func() error
 	if kind == "logout" {
 		kind = "stop"
-		afterSuccess = func() error { return s.account.lockAccess(true) }
+		// Runs only once the environment has stopped, so the guest browser and
+		// the passwords it held are already gone. Asking it to forget them would
+		// also take Server.mu, which this callback must not.
+		afterSuccess = func() error {
+			err := s.account.lockAccess(true)
+			// The account is locked even if saving that failed.
+			s.cancelPendingAgentNative("账户状态已变更，请重新操作")
+			return err
+		}
 	}
 	intentFailed := false
 	job, err := s.jobs.submitWithInitiatorTarget(&s.op, kind, target, initiator, s.safety.pauseVersion, func() error {

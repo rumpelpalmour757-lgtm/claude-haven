@@ -66,6 +66,8 @@ def launch(request, record):
     # This unit owns only capture and input. Closing it leaves Desktop running.
     for prop in ['RuntimeDirectory=phone-desktop',
                  'RuntimeDirectoryMode=0700', 'UMask=0077', 'KillMode=control-group', 'TimeoutStopSec=8',
+                 'NoNewPrivileges=yes', 'RestrictSUIDSGID=yes', 'CapabilityBoundingSet=', 'AmbientCapabilities=',
+                 'LockPersonality=yes', 'InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock -/run/user -/run/account-routes',
                  'ProtectSystem=strict', 'ProtectHome=read-only',
                  'ReadWritePaths=/run/desktop-session',
                  'ExecStopPost=' + TOOLS + '/session.sh --restore',
