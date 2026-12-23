@@ -5,6 +5,7 @@ package workbench
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -542,6 +543,66 @@ func TestBrowserProfileExitChangeStopsOldRelayAndClearDropsNamespace(t *testing.
 	}
 	if store, err := s.loadBrowserProfiles(); err != nil || store.findIndex(id) < 0 || store.Profiles[store.findIndex(id)].ProxyNodeID != node {
 		t.Fatalf("the browser environment lost its exit although its namespace stayed: %v", err)
+	}
+}
+
+// An open browser environment keeps its exit, relay and namespace until it is
+// closed; its other settings can still be saved.
+func TestBrowserProfileExitChangeRefusedWhileOpen(t *testing.T) {
+	g := newAccountNetworkGuest(t)
+	s := testServer(t)
+	markEnvironmentRunning(t, s)
+	id, old := "9e0f1a2b3c4d5e6f7a8b9c0d", strings.Repeat("b", 24)
+	node := testAccountNode(t, s, 1)
+	s.ready, s.credentials.Token = true, "token"
+	reply, status := "", http.StatusOK
+	s.browserControl = browserClientForTest(t, s, browserTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/profile-list" {
+			t.Errorf("unexpected guest request %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
+	}))
+	open := `{"profiles":[{"id":"` + id + `","running":true,"tab_count":1}]}`
+	change := func(to string) int {
+		return browserProfileRequest(s, s.updateBrowserProfile, http.MethodPost, id, `{"name":"","notes":"saved","proxy_node_id":"`+to+`"}`).Code
+	}
+	exit := func() BrowserProfile {
+		store, err := s.loadBrowserProfiles()
+		if err != nil || store.findIndex(id) < 0 {
+			t.Fatalf("the browser environment is gone: %v", err)
+		}
+		return store.Profiles[store.findIndex(id)]
+	}
+	saveNetworkBrowserProfile(t, s, id, old)
+	g.addNamespace(t, id)
+	relay := watchAccountLink(s, id, old)
+	for _, c := range []struct {
+		name, reply string
+		status      int
+	}{{"open", open, http.StatusOK}, {"unknown", `{"error":"failed"}`, http.StatusInternalServerError}, {"unreadable", "not json", http.StatusOK}} {
+		reply, status = c.reply, c.status
+		for _, to := range []string{node, ""} {
+			if code := change(to); code != http.StatusConflict {
+				t.Fatalf("%s, exit %q: got %d, want %d", c.name, to, code, http.StatusConflict)
+			}
+			if relayStopped(relay) || !g.hasNamespace(id) || exit().ProxyNodeID != old || exit().Notes != "" {
+				t.Fatalf("%s, exit %q: a refused change took effect", c.name, to)
+			}
+		}
+	}
+	// Giving an open environment its first exit waits as well.
+	reply, status = open, http.StatusOK
+	saveNetworkBrowserProfile(t, s, id, "")
+	if code := change(node); code != http.StatusConflict || exit().ProxyNodeID != "" {
+		t.Fatalf("an open environment got its first exit: %d", code)
+	}
+	saveNetworkBrowserProfile(t, s, id, node)
+	if code := change(node); code != http.StatusOK || exit().Notes != "saved" || relayStopped(relay) {
+		t.Fatalf("other settings of an open environment were not saved: %d", code)
+	}
+	reply = `{"profiles":[]}`
+	if code := change(""); code != http.StatusOK || !relayStopped(relay) || g.hasNamespace(id) || exit().ProxyNodeID != "" {
+		t.Fatalf("a closed environment's exit was not cleared: %d", code)
 	}
 }
 
