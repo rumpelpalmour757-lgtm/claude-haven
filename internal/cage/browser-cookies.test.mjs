@@ -907,3 +907,26 @@ test('wave57: serialize requires secure/httpOnly/session booleans; load enforces
   assert.deepEqual((await jar.load(account)).map(c => c.name),
     ['https-secure', 'http-false', 'domain-omitted']);
 });
+
+test('wave61: cross-instance same-dir delete queues behind other instance saves', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtempSync, rmSync, existsSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'nc-wave61-xinst-'));
+  try {
+    const jarA = new AccountLoginCookies(join(dir, 'c'));
+    // Same directory, different spelling: queues must still be shared.
+    const jarB = new AccountLoginCookies(join(dir, 'c', '.'));
+    const account = 'c'.repeat(24);
+    await jarA.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/', secure: true }]);
+    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/', secure: true }];
+    const first = jarA.save(account, big);
+    await new Promise((r) => setTimeout(r, 20));
+    const second = jarA.save(account, [{ name: 'sid', value: 'old-identity', url: 'https://example.test/', path: '/', secure: true }]);
+    await jarB.delete(account);
+    await Promise.allSettled([first, second]);
+    assert.deepEqual(await jarB.load(account), [], 'other instance queued save resurrected wiped jar');
+    assert.equal(existsSync(join(dir, 'c', account)), false, 'jar file back on disk after cross-instance delete');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

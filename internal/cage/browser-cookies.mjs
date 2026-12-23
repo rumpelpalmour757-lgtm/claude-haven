@@ -1,5 +1,5 @@
 import net from "node:net";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { chmod, readdir } from "node:fs/promises";
 import { link, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
@@ -520,8 +520,14 @@ export class AccountLoginCookies {
     // Serialize within the process: first-use creation clears stale key
     // temps, which would otherwise delete a concurrent creator's temp
     // before its link() and fail that save/load with ENOENT (wave33).
-    const run = (this.keyQueue || Promise.resolve()).then(() => this.keyLocked());
-    this.keyQueue = run.catch(() => {});
+    // Shared across instances on the same directory (wave61): a second
+    // instance's per-instance queue could not stop that clearing.
+    const queues = AccountLoginCookies.keyQueues ||= new Map();
+    const id = resolve(this.directory);
+    const run = (queues.get(id) || Promise.resolve()).then(() => this.keyLocked());
+    const tail = run.catch(() => {});
+    queues.set(id, tail);
+    void tail.then(() => { if (queues.get(id) === tail) queues.delete(id); });
     return run;
   }
 
@@ -595,11 +601,18 @@ export class AccountLoginCookies {
   // a concurrent save had just landed, and a wipe bypassing the
   // queue let queued saves resurrect the deleted identity.
   enqueueJar(account, operation) {
-    const queues = this.saveQueues ||= new Map();
-    const run = (queues.get(account) || Promise.resolve()).then(operation);
+    // Shared across instances on the same directory (wave61): with
+    // per-instance queues, one instance's delete() bypassed another
+    // instance's queued saves on the same jar and the wiped identity
+    // was resurrected after delete reported success. resolve() so
+    // different spellings of one directory share a queue. Cross-process
+    // writers still need a file lock (separate decision).
+    const queues = AccountLoginCookies.jarQueues ||= new Map();
+    const id = resolve(this.directory) + "\0" + account;
+    const run = (queues.get(id) || Promise.resolve()).then(operation);
     const tail = run.catch(() => {});
-    queues.set(account, tail);
-    void tail.then(() => { if (queues.get(account) === tail) queues.delete(account); });
+    queues.set(id, tail);
+    void tail.then(() => { if (queues.get(id) === tail) queues.delete(id); });
     return run;
   }
 
