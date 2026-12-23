@@ -2053,22 +2053,70 @@ export class ProfileBrowser {
         // stale flipping during the wipe must not start it (wave43).
         this.throwIfStale(stale);
         this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); this.cookieSaveErrorSeq.delete(id);
-        if (baseHandle) {
-          // /proc/self/fd pins the validated inode; leaf/nested symlinks
-          // are unlinked, not followed, by rm. Fall back to a dev/ino
-          // recheck where procfs is unavailable.
+        if (this.downloadBase) {
+          // Re-pin the base at the delete segment (wave69): the pin
+          // above predates the long close/wipe window. ENOENT then
+          // (baseHandle null) does not mean nothing to delete now —
+          // an in-flight download landing during close recreates
+          // base/profile-<id>/file, and skipping the segment reported
+          // success with that file left on disk. Symmetrically, a
+          // pinned base renamed away and recreated as a real directory
+          // leaves residue in the new inode that deleting only the
+          // pinned inode misses. Re-validate ancestors and re-open
+          // O_NOFOLLOW; a symlink/file rebuild is never followed.
+          // With a pinned inode already verified for deletion, an
+          // unsafe rebuild keeps wave21 semantics (delete pinned,
+          // touch nothing through the link, succeed); with no pin,
+          // residue behind the link is unverifiable, so fail closed.
           const leaf = "profile-" + id;
-          const procBase = `/proc/self/fd/${baseHandle.fd}`;
-          const procUsable = await access(procBase).then(() => true, () => false);
-          if (procUsable) {
-            await removeAndVerify(`${procBase}/${leaf}`, { recursive: true, force: true });
-          } else {
-            const pinned = await baseHandle.stat();
-            const now = await lstat(this.downloadBase).catch(() => null);
-            if (!now || now.isSymbolicLink() || now.dev !== pinned.dev || now.ino !== pinned.ino) {
-              throw new Error("下载目录在删除期间发生变化，已拒绝删除下载文件");
+          let currentHandle = null;
+          let rebuildUnsafe = false;
+          try { await this.assertDownloadBaseAncestors(); }
+          catch { rebuildUnsafe = true; }
+          if (!rebuildUnsafe) {
+            try {
+              currentHandle = await open(this.downloadBase, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | (fsConstants.O_NOFOLLOW || 0));
+            } catch (e) {
+              if (e?.code === "ENOENT") currentHandle = null;
+              else if (e?.code === "ELOOP" || e?.code === "ENOTDIR") rebuildUnsafe = true;
+              else throw e;
             }
-            await removeAndVerify(join(this.downloadBase, leaf), { recursive: true, force: true });
+          }
+          try {
+            const handles = [];
+            if (baseHandle) handles.push(baseHandle);
+            if (currentHandle) {
+              const [current, pinned] = await Promise.all([
+                currentHandle.stat(),
+                baseHandle ? baseHandle.stat() : null,
+              ]);
+              if (!pinned || current.dev !== pinned.dev || current.ino !== pinned.ino) {
+                handles.push(currentHandle);
+              }
+            }
+            for (const handle of handles) {
+              // /proc/self/fd pins the validated inode; leaf/nested
+              // symlinks are unlinked, not followed, by rm. Fall back
+              // to a dev/ino recheck where procfs is unavailable: only
+              // the inode still at the path can be addressed there.
+              const procBase = `/proc/self/fd/${handle.fd}`;
+              const procUsable = await access(procBase).then(() => true, () => false);
+              if (procUsable) {
+                await removeAndVerify(`${procBase}/${leaf}`, { recursive: true, force: true });
+              } else {
+                const pinned = await handle.stat();
+                const now = await lstat(this.downloadBase).catch(() => null);
+                if (!now || now.isSymbolicLink() || now.dev !== pinned.dev || now.ino !== pinned.ino) {
+                  throw new Error("下载目录在删除期间发生变化，已拒绝删除下载文件");
+                }
+                await removeAndVerify(join(this.downloadBase, leaf), { recursive: true, force: true });
+              }
+            }
+            if (rebuildUnsafe && !baseHandle) {
+              throw new Error("下载目录不安全，已拒绝删除下载文件");
+            }
+          } finally {
+            await currentHandle?.close().catch(() => {});
           }
         }
         this.throwIfStale(stale);

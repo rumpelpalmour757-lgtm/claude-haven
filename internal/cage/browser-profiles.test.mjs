@@ -4181,3 +4181,84 @@ test("wave65: deny_failed ghost surfaces in repeat close and shutdown summary", 
       "deny-failed profile counted as cleanly closed: " + JSON.stringify(summary));
   } finally { rmSync(dir2, { recursive: true, force: true }); }
 });
+
+test("wave69: remove re-pins a download base recreated during close", async () => {
+  // Pin-null: base absent when remove() pins, an in-flight download
+  // recreates base/profile-<id>/late.txt during the close window.
+  // Before wave69 the delete segment was skipped entirely and remove
+  // reported success with the download file left on disk.
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave69-repin-"));
+  try {
+    const base = join(dir, "Downloads");
+    const { cdp } = createMockCDP();
+    let recreated = false;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext" && !recreated) {
+        recreated = true;
+        mkdirSync(join(base, "profile-" + PROFILE_A), { recursive: true });
+        writeFileSync(join(base, "profile-" + PROFILE_A, "late.txt"), "late");
+      }
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5, downloadBase: base });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    rmSync(base, { recursive: true, force: true });
+    await browser.remove(PROFILE_A);
+    assert.equal(existsSync(join(base, "profile-" + PROFILE_A, "late.txt")), false,
+      "recreated download leaf survived remove");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+
+  // Symmetric variant: base pinned, then deleted/renamed away and
+  // recreated as a real directory during close. Deleting only the
+  // pinned old inode leaves the new base's leaf behind on success.
+  const dir2 = mkdtempSync(join(tmpdir(), "nc-wave69-newinode-"));
+  try {
+    const base = join(dir2, "Downloads");
+    const { cdp } = createMockCDP();
+    let swapped = false;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext" && !swapped) {
+        swapped = true;
+        const { renameSync } = await import("node:fs");
+        renameSync(base, join(dir2, "Downloads-old"));
+        mkdirSync(join(base, "profile-" + PROFILE_A), { recursive: true });
+        writeFileSync(join(base, "profile-" + PROFILE_A, "new.txt"), "new");
+      }
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir2, "c")), { navigateWait: 5, downloadBase: base });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    writeFileSync(join(base, "profile-" + PROFILE_A, "old.txt"), "old");
+    await browser.remove(PROFILE_A);
+    assert.equal(existsSync(join(dir2, "Downloads-old", "profile-" + PROFILE_A)), false,
+      "pinned old download leaf not deleted");
+    assert.equal(existsSync(join(base, "profile-" + PROFILE_A, "new.txt")), false,
+      "recreated-base download leaf survived remove");
+  } finally { rmSync(dir2, { recursive: true, force: true }); }
+
+  // Pin-null + symlink rebuild: the leaf may sit in the link target,
+  // which must not be followed; remove must fail closed instead of
+  // reporting success over unverifiable residue.
+  const dir3 = mkdtempSync(join(tmpdir(), "nc-wave69-symlink-"));
+  try {
+    const base = join(dir3, "Downloads"); const victim = join(dir3, "victim");
+    mkdirSync(join(victim, "profile-" + PROFILE_A), { recursive: true });
+    writeFileSync(join(victim, "profile-" + PROFILE_A, "keep.txt"), "keep");
+    const { cdp } = createMockCDP();
+    let linked = false;
+    const wrapped = async (method, params, sessionId) => {
+      if (method === "Target.disposeBrowserContext" && !linked) {
+        linked = true;
+        symlinkSync(victim, base);
+      }
+      return cdp(method, params, sessionId);
+    };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir3, "c")), { navigateWait: 5, downloadBase: base });
+    await browser.open({ id: PROFILE_A, startup_urls: ["https://a.example/"] }, async (tab) => `sid-${tab.targetId}`);
+    rmSync(base, { recursive: true, force: true });
+    await assert.rejects(browser.remove(PROFILE_A), /下载目录不安全/,
+      "symlink-rebuilt base reported clean success");
+    assert.equal(existsSync(join(victim, "profile-" + PROFILE_A, "keep.txt")), true,
+      "victim file deleted through rebuilt symlink");
+  } finally { rmSync(dir3, { recursive: true, force: true }); }
+});
