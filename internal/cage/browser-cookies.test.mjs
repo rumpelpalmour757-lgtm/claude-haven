@@ -1077,3 +1077,27 @@ test('wave71: unpaired surrogates in cookie name/value/path rejected on save, dr
   assert.deepEqual(loaded.map(c => c.name), ['good'],
     'unpaired-surrogate stored cookie loaded');
 });
+
+test('wave74: manager set rejects unpaired surrogates before any CDP write', async () => {
+  // wave71 closed save/load, but siteCookie (manager input) still let a
+  // lone surrogate in name/value/path through to Storage.setCookies,
+  // where UTF-8 encoding mangles it: the write either lands corrupted
+  // or fails with a misleading generic rejection.
+  let writes = 0;
+  const cdp = async (method) => {
+    if (method === 'Storage.getCookies') return { cookies: [] };
+    if (method === 'Storage.setCookies') { writes++; return {}; }
+    throw new Error('unexpected ' + method);
+  };
+  const base = { name: 's', value: 'v', domain: 'sub.example.test', path: '/', secure: true, httpOnly: true };
+  for (const bad of [
+    { ...base, name: 'a\ud800b' },
+    { ...base, value: 'a\udc00b' },
+    { ...base, path: '/a\ud800' },
+  ]) {
+    await assert.rejects(
+      browserCookies(cdp, async () => 'sid', tab, { mode: 'set', scope: 'site', cookie: bad }),
+      /Cookie (名称|值|路径)/, 'unpaired surrogate accepted by manager');
+  }
+  assert.equal(writes, 0, 'unpaired surrogate reached Storage.setCookies');
+});

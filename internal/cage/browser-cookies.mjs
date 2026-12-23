@@ -37,12 +37,14 @@ function siteCookie(input, url) {
   if (input.partitioned) throw new Error("暂不支持新增或编辑分区 Cookie");
   const { name, value, path } = input;
   const sameSite = input.sameSite || "", expires = input.expires || 0;
-  if (typeof name !== "string" || !name || name.trim() !== name || control.test(name) || name.includes("="))
+  // Lone surrogates cannot be UTF-8 encoded for Storage.setCookies
+  // (wave71 closed save/load; manager input was still open, wave74).
+  if (typeof name !== "string" || !name || !name.isWellFormed() || name.trim() !== name || control.test(name) || name.includes("="))
     throw new Error("Cookie 名称不能为空，且不能包含空格开头结尾、控制字符、分号或等号");
-  if (typeof value !== "string" || value.trim() !== value || control.test(value))
+  if (typeof value !== "string" || !value.isWellFormed() || value.trim() !== value || control.test(value))
     throw new Error("Cookie 值不能以空格开头结尾，且不能包含控制字符或分号");
   if (Buffer.byteLength(name + value) > 4096) throw new Error("Cookie 名称与值合计不能超过 4096 字节");
-  if (typeof path !== "string" || !path.startsWith("/") || Buffer.byteLength(path) > 1024 || control.test(path))
+  if (typeof path !== "string" || !path.isWellFormed() || !path.startsWith("/") || Buffer.byteLength(path) > 1024 || control.test(path))
     throw new Error("Cookie 路径必须以 / 开头，且不超过 1024 字节");
   if (!["", "Strict", "Lax", "None"].includes(sameSite)) throw new Error("SameSite 取值无效");
   if (typeof input.secure !== "boolean" && input.secure !== undefined || typeof input.httpOnly !== "boolean" && input.httpOnly !== undefined)
