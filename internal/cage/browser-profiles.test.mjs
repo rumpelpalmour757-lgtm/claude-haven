@@ -4057,3 +4057,44 @@ test("wave59: rotate/remove clear the deny_failed ghost record", async () => {
       "deny_failed ghost survived rotate");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave60: duplicate force close/targetClosed coalesce instead of piling up behind a blocked queue", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave60-dedupe-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    // Block the profile queue, then hammer it with duplicate cleanup
+    // notices: force enqueue bypasses the cap (wave31: cleanup must
+    // not be dropped), so without coalescing each duplicate is
+    // retained and reruns deny/persist/precheck when the queue drains.
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const blocker = browser.enqueue(PROFILE_A, () => gate, { force: true });
+    const pending = [];
+    for (let i = 0; i < 50; i++) {
+      pending.push(browser.close(PROFILE_A));
+      pending.push(browser.targetClosed(opened.tab_id));
+    }
+    assert.equal(browser.queuePending.get(PROFILE_A), 3,
+      "duplicate close/targetClosed piled up: queuePending=" + browser.queuePending.get(PROFILE_A));
+    // An intervening non-cleanup operation must break close
+    // coalescing: a close requested after it has to run after it,
+    // not share the earlier close that precedes it.
+    pending.push(browser.enqueue(PROFILE_A, async () => {}, { force: true }));
+    pending.push(browser.close(PROFILE_A));
+    assert.equal(browser.queuePending.get(PROFILE_A), 5,
+      "close after intervening op coalesced with the earlier close");
+    // A different persistCookies choice is a different close.
+    pending.push(browser.close(PROFILE_A, { persistCookies: false }));
+    assert.equal(browser.queuePending.get(PROFILE_A), 6,
+      "persistCookies:false close coalesced with persistCookies:true close");
+    release();
+    await blocker;
+    await Promise.all(pending);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "coalesced close did not close the profile");
+    assert.equal(browser.queuePending.has(PROFILE_A), false, "queue slot leaked after drain");
+    assert.equal(browser.queueDeduped.size, 0, "dedupe record leaked after drain");
+    assert.equal(browser.queueEpochs.has(PROFILE_A), false, "queue epoch leaked after drain");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

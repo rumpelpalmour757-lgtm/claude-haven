@@ -172,6 +172,16 @@ export class ProfileBrowser {
     // trace of the escape window deny-first was meant to close (wave55).
     this.downloadDenyErrors = new Set();
     this.queuePending = new Map();
+    // Coalesced duplicate cleanup operations (wave60): force enqueue
+    // bypasses the cap so cleanup is never dropped (wave31), but a
+    // duplicate close/targetClosed behind a blocked queue was retained
+    // unboundedly and each copy reran deny/persist/precheck on drain.
+    // queueDeduped maps a dedupe key to the in-flight run; queueEpochs
+    // counts non-cleanup operations per profile so a close requested
+    // after an intervening open/rotate/remove cannot share an earlier
+    // close that runs before it.
+    this.queueDeduped = new Map();
+    this.queueEpochs = new Map();
     // Tombstones for destroyed target ids: a late tab-state snapshot
     // replayed through tab() must not resurrect a dead tab into the
     // tracking tables (no second destroy notice will ever clean it).
@@ -187,7 +197,18 @@ export class ProfileBrowser {
 
   // Serialize open/close/rotate/remove per profile so concurrent calls
   // cannot create duplicate contexts/proxies or race cookie persistence.
-  enqueue(id, operation, { force = false, stale } = {}) {
+  enqueue(id, operation, { force = false, stale, dedupeKey, dedupeAcrossOps = false } = {}) {
+    if (dedupeKey) {
+      const existing = this.queueDeduped.get(dedupeKey);
+      // epoch null = coalesce across intervening operations (a dead
+      // target's duplicate destroy notice is handled by the first run
+      // no matter what queued between the notices).
+      if (existing && (existing.epoch === null || existing.epoch === (this.queueEpochs.get(id) || 0))) {
+        return existing.run;
+      }
+    } else {
+      this.queueEpochs.set(id, (this.queueEpochs.get(id) || 0) + 1);
+    }
     const pending = this.queuePending.get(id) || 0;
     if (!force && pending >= 16) {
       const error = new Error("浏览器档案操作进行中，请稍后重试");
@@ -215,12 +236,19 @@ export class ProfileBrowser {
       () => {},
     );
     this.queues.set(id, tail);
+    if (dedupeKey) {
+      const record = { run, epoch: dedupeAcrossOps ? null : (this.queueEpochs.get(id) || 0) };
+      this.queueDeduped.set(dedupeKey, record);
+      const forget = () => { if (this.queueDeduped.get(dedupeKey) === record) this.queueDeduped.delete(dedupeKey); };
+      void run.then(forget, forget);
+    }
     // Release the slot on run itself, registered before the caller can
     // await it: hanging it off tail freed the slot a microtask after the
     // waiter resumed, so a just-drained queue still rejected profile_busy.
     const releaseSlot = () => {
       const left = (this.queuePending.get(id) || 1) - 1;
-      if (left <= 0) this.queuePending.delete(id); else this.queuePending.set(id, left);
+      if (left <= 0) { this.queuePending.delete(id); this.queueEpochs.delete(id); }
+      else this.queuePending.set(id, left);
       if (this.queues.get(id) === tail) this.queues.delete(id);
     };
     void run.then(releaseSlot, releaseSlot);
@@ -1658,14 +1686,19 @@ export class ProfileBrowser {
           this.schedulePersistRetry(entry, entry.persistGeneration || 0, this.persistThrottleMs - (now - entry.lastPersistAt));
         }
       }
-    }, { force: true });
+    }, { force: true, dedupeKey: "targetClosed:" + targetId, dedupeAcrossOps: true });
   }
 
   async close(id, options = {}) {
     if (typeof id !== "string" || !idPattern.test(id)) throw new Error("浏览器档案无效");
     // Cleanup must not be dropped by the queue cap (internal force
     // notices can fill it): same rule as targetClosed/shutdown.
-    return this.enqueue(id, () => this.closeLocked(id, options), { force: true });
+    // Duplicate closes coalesce (wave60); the persistCookies choice
+    // is part of the key, and an intervening non-cleanup operation
+    // breaks coalescing via the queue epoch.
+    const persist = options?.persistCookies !== false;
+    return this.enqueue(id, () => this.closeLocked(id, options),
+      { force: true, dedupeKey: `close:${id}:${persist ? "persist" : "nopersist"}` });
   }
 
   async closeLocked(id, { persistCookies = true } = {}) {
