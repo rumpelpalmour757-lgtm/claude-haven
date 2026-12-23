@@ -556,7 +556,7 @@ export class ProfileBrowser {
     // behind a hung tab (wave32).
     const generation = this.targets.get(targetId)?.regionGeneration || 0;
     let chain = this.applyChains.get(targetId);
-    if (!chain) { chain = { running: false, queued: null }; this.applyChains.set(targetId, chain); }
+    if (!chain) { chain = { running: false, queued: null, profileId: this.targets.get(targetId)?.id || "" }; this.applyChains.set(targetId, chain); }
     if (chain.running && chain.queued) {
       chain.queued.sessionId = sessionId;
       chain.queued.generation = generation;
@@ -2384,6 +2384,17 @@ export class ProfileBrowser {
             failures.push({ id, error: "shutdown timed out before profile close/persist completed" });
           }
         }
+      }
+    }
+    // A region replay still in flight at summary time (shutdown
+    // deadline expired while draining applyChains, wave54) means
+    // Emulation CDP lands after the summary is final and its outcome
+    // is unknown at exit: the profile may be closed and persisted,
+    // but the shutdown was not clean and must not exit zero (wave73).
+    for (const [targetId, chain] of this.applyChains) {
+      const id = chain.profileId || targetId;
+      if (!failures.some((f) => f.id === id)) {
+        failures.push({ id, error: "shutdown timed out before region replay (applySession) completed" });
       }
     }
     for (const ctx of this.orphanContexts) failures.push({ id: ctx, error: "orphan browser context dispose failed" });

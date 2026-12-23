@@ -4302,3 +4302,26 @@ test("wave70: distinct targetClosed notices batch into one queue entry per epoch
     assert.equal(browser.targetClosedBatches?.size ?? 0, 0, "targetClosed batch leaked after drain");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave73: shutdown deadline with applySession in flight is not a clean summary", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave73-"));
+  try {
+    const { cdp } = createMockCDP();
+    let gate = null;
+    const wrapped = async (m, p, s) => { if (gate && m.startsWith("Emulation.")) await gate; return cdp(m, p, s); };
+    const browser = new ProfileBrowser(wrapped, new AccountLoginCookies(join(dir, "c")),
+      { navigateWait: 5, shutdownTimeoutMs: 100 });
+    const opened = await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    let release; gate = new Promise((r) => { release = r; });
+    const applying = browser.applySession(opened.tab_id, `sid-${opened.tab_id}`);
+    // Profile closes and its queue drains, but the region replay is
+    // still landing when the shutdown deadline expires: the summary
+    // must report that instead of claiming a clean shutdown (wave54
+    // drain defeated by the timeout path).
+    const summary = await browser.shutdown();
+    assert.ok(summary.failures.length > 0,
+      "shutdown timed out with applySession in flight but summary was clean: " + JSON.stringify(summary));
+    release(); gate = null;
+    await applying;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
