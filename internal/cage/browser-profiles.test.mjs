@@ -9,6 +9,18 @@ import { ProfileBrowser } from "./browser-profiles.mjs";
 const PROFILE_A = "a1b2c3d4e5f6a1b2c3d4e5f6";
 const PROFILE_B = "11223344556677889900aabb";
 
+// Poll instead of a fixed sleep (wave64): a queued targetClosed close
+// persists cookies (encrypt + fsync) before the entry is deleted,
+// which exceeds a fixed 20ms wait on loaded CI runners and flaked
+// run 51233493155 even though the close itself worked.
+async function waitForProfileClosed(browser, id, what) {
+  const deadline = Date.now() + 3000;
+  while (browser.profiles.has(id)) {
+    if (Date.now() > deadline) assert.fail(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 function createMockCDP() {
   let seq = 0;
   const calls = [];
@@ -2779,7 +2791,7 @@ test("wave41: tab closed during final re-verify is not reported running with dea
     // Fresh open: user closes the only tab during final re-verify.
     killAt = 3;
     await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate), /窗口已关闭|请重试/);
-    await new Promise((r) => setTimeout(r, 20));
+    await waitForProfileClosed(browser, PROFILE_A, "queued destroy notice to clean up fresh entry");
     assert.equal(browser.profiles.has(PROFILE_A), false, "queued destroy notice did not clean up fresh entry");
     // Reuse: same during reuse final re-verify; queued targetClosed must
     // persist cookies (login state) instead of a persist:false rollback.
@@ -2789,7 +2801,7 @@ test("wave41: tab closed during final re-verify is not reported running with dea
     contextCookies.set(entry.browserContextId, [{ name: "sid", value: "1", domain: "example.com", path: "/" }]);
     denyCount = 0; killAt = 4;
     await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate), /窗口已关闭|请重试/);
-    await new Promise((r) => setTimeout(r, 20));
+    await waitForProfileClosed(browser, PROFILE_A, "queued destroy notice to close profile");
     assert.equal(browser.profiles.has(PROFILE_A), false, "queued destroy notice did not close profile");
     const jar = await new AccountLoginCookies(join(dir, "c")).load(PROFILE_A);
     assert.equal(jar.length, 1, "cookie persist lost when tab closed during reuse");
@@ -3196,7 +3208,7 @@ test("wave46: fresh multi-startup first tab closed must not create later tabs or
         return `sid-${t.targetId}`;
       };
       await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: urls }, activate), /窗口已关闭/);
-      await new Promise((r) => setTimeout(r, 20));
+      await waitForProfileClosed(browser, PROFILE_A, "residual profile cleanup");
       assert.equal(calls.filter((c) => c.method === "Target.createTarget").length, 1,
         "later startup tab created after user closed first tab");
       assert.equal(browser.profiles.has(PROFILE_A), false, "residual profile kept");
@@ -3222,7 +3234,7 @@ test("wave46: fresh multi-startup first tab closed must not create later tabs or
         return `sid-${t.targetId}`;
       };
       await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: urls }, activate), /窗口已关闭/);
-      await new Promise((r) => setTimeout(r, 20));
+      await waitForProfileClosed(browser, PROFILE_A, "residual startup window cleanup");
       assert.equal(browser.profiles.has(PROFILE_A), false, "residual startup window kept after final-verify close");
       assert.equal(liveTargets.size, 0, "residual startup tab still live");
       const jar = await new AccountLoginCookies(join(dir, "b")).load(PROFILE_A);
@@ -3775,7 +3787,7 @@ test("wave53: closing all tabs during early reuse verify does not resurrect prof
     denyCount = 0; killAt = 1; // first deny-first of reuse, before live-tab check
     await assert.rejects(browser.open({ id: PROFILE_A, startup_urls: [] }, activate),
       (e) => e.code === "window_closed_during_open");
-    await new Promise((r) => setTimeout(r, 20));
+    await waitForProfileClosed(browser, PROFILE_A, "user-closed profile cleanup");
     assert.equal(browser.profiles.has(PROFILE_A), false, "user-closed profile was rebuilt/resurrected");
     const jar = await new AccountLoginCookies(join(dir, "c")).load(PROFILE_A);
     assert.equal(jar.length, 1, "cookies must persist before honouring the close");
