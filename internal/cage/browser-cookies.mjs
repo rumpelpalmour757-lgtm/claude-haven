@@ -157,7 +157,7 @@ export function serializeCookies(cookies) {
     const bad =
       cookie.name.trim() !== cookie.name || cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
       cookie.value.trim() !== cookie.value || cookieControlPattern.test(cookie.value) ||
-      (typeof cookie.path !== "string" || !cookie.path.startsWith("/") || cookie.path.length > 1024 || cookieControlPattern.test(cookie.path)) ||
+      (typeof cookie.path !== "string" || !cookie.path.startsWith("/") || Buffer.byteLength(cookie.path) > 1024 || cookieControlPattern.test(cookie.path)) ||
       (cookie.session === false && typeof cookie.expires !== "number") ||
       (cookie.sameSite === "None" && cookie.secure !== true) ||
       // SameParty requires Secure and SameSite != Strict in Chromium;
@@ -470,7 +470,7 @@ function validStoredCookie(cookie) {
       if (parsed.protocol === "https:" ? cookie.secure !== true : cookie.secure !== false) return false;
     } catch { return false; }
   }
-  if (cookie.path !== undefined && (typeof cookie.path !== "string" || cookie.path.length > 1024 ||
+  if (cookie.path !== undefined && (typeof cookie.path !== "string" || Buffer.byteLength(cookie.path) > 1024 ||
       (cookie.path !== "" && !cookie.path.startsWith("/")) || cookieControlPattern.test(cookie.path))) return false;
   if (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(cookie.sameSite)) return false;
   if (cookie.sameSite === "None" && cookie.secure !== true) return false;

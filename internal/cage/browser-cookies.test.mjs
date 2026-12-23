@@ -958,3 +958,30 @@ test('wave62: symlinked-alias directory shares jar/key queues across instances',
     assert.equal(existsSync(join(dir, 'real', account)), false, 'jar file back on disk after alias delete');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('wave66: cookie path cap counts bytes, not chars, on save and load', async () => {
+  const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const base = { name: 's', value: 'v', domain: '.example.test', secure: true, httpOnly: true, session: true, expires: -1 };
+  // 601 chars but 1201 UTF-8 bytes: char-count cap let it into the jar,
+  // where the manager-side byte cap (and Chromium) reject the batch.
+  const wide = '/' + 'é'.repeat(600);
+  assert.equal(Buffer.byteLength(wide), 1201);
+  assert.throws(() => serializeCookies([{ ...base, path: wide }]), /malformed/,
+    'multibyte path over byte cap serialized');
+  // Exactly 1024 bytes still passes.
+  const edge = '/' + 'é'.repeat(511) + 'a';
+  assert.equal(Buffer.byteLength(edge), 1024);
+  assert.equal(serializeCookies([{ ...base, path: edge }]).cookies.length, 1);
+  const dir = await mkdtemp(join(tmpdir(), 'wave66-path-'));
+  const jar = new AccountLoginCookies(dir);
+  const account = 'e'.repeat(24);
+  await jar.save(account, [
+    { name: 'ok', value: '1', domain: '.example.test', path: '/' },
+    { name: 'wide', value: 'v', domain: '.example.test', path: wide },
+  ]);
+  const loaded = await jar.load(account);
+  assert.deepEqual(loaded.map(c => c.name), ['ok'], 'multibyte path over byte cap loaded');
+});
