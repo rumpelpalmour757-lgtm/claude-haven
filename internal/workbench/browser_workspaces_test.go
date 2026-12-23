@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -10,7 +11,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/paths"
 )
@@ -117,18 +120,43 @@ func (r *browserGrantReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// firstDataWriteWriter signals once the first data line has been written,
+// i.e. after that snapshot's grants were resolved.
+type firstDataWriteWriter struct {
+	*httptest.ResponseRecorder
+	once  sync.Once
+	wrote chan struct{}
+}
+
+func (w *firstDataWriteWriter) Write(p []byte) (int, error) {
+	n, err := w.ResponseRecorder.Write(p)
+	if bytes.Contains(p, []byte("data: ")) {
+		w.once.Do(func() { close(w.wrote) })
+	}
+	return n, err
+}
+
 func TestBrowserEditorWorkspaceSSESeesProjectsAddedAfterConnection(t *testing.T) {
 	s := windowsBrowserWorkspaceServer(t)
 	second := `D:\跨盘 项目\two`
 	payload := `{"tabs":[{"kind":"editor","workspace":"/d/跨盘 项目/two","url":"http://127.0.0.1:18080/?folder=%2Fd%2F跨盘%20项目%2Ftwo"}]}`
 	frame := "data: " + payload + "\n\n"
+	w := &firstDataWriteWriter{ResponseRecorder: httptest.NewRecorder(), wrote: make(chan struct{})}
 	reader := &browserGrantReader{reader: strings.NewReader(frame), next: func() io.Reader {
+		// The read-watchdog producer scans ahead of the consumer, so an
+		// ungated next() can write projects.json before the first frame
+		// is mapped, granting it retroactively. Wait until the first
+		// data line is written (grants already resolved) so the project
+		// is genuinely added after that snapshot.
+		select {
+		case <-w.wrote:
+		case <-time.After(10 * time.Second):
+		}
 		if err := writePrivate(filepath.Join(s.profile, "projects.json"), sharedProjects{Paths: []string{second}}); err != nil {
-			t.Fatal(err)
+			t.Error(err)
 		}
 		return strings.NewReader(frame)
 	}}
-	w := httptest.NewRecorder()
 	if err := s.writeBrowserEvents(context.Background(), w, reader); err != nil {
 		t.Fatal(err)
 	}
