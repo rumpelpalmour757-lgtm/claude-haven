@@ -1721,6 +1721,15 @@ export class ProfileBrowser {
         if (code) failure.code = code;
         throw failure;
       }
+      // Same rule for the deny_failed ghost (wave55 record, wave65):
+      // repeat close reported clean success while downloads may have
+      // escaped isolation during the close window. Rotate/remove
+      // pass persistCookies:false and clear the record themselves.
+      if (persistCookies && this.downloadDenyErrors.has(id)) {
+        const failure = new Error("浏览器档案已关闭，但关闭时未能禁止下载，下载可能已逃逸隔离");
+        failure.code = "downloads_deny_failed";
+        throw failure;
+      }
       return;
     }
     // Do NOT cancel pending persist retries yet: if close fails the
@@ -2154,6 +2163,12 @@ export class ProfileBrowser {
     // work): without it their lost login state summary as clean and
     // the caller exits zero (wave42).
     const saveErrorBaseline = new Map(this.cookieSaveErrorSeq);
+    // Same baseline for deny_failed ghosts (wave65): a ghost recorded
+    // before shutdown for an idle profile is not shutdown's failure,
+    // but one created (or re-confirmed on an attempted profile) during
+    // the drain means downloads may have escaped isolation while
+    // closing and must not summary as clean.
+    const denyErrorBaseline = new Set(this.downloadDenyErrors);
     // Overall deadline (wave43): batch close, queue drain and orphan
     // retry each waited unbounded, so one hung op (save/load/activate
     // with no timeout, or late work arriving forever) meant summary
@@ -2255,6 +2270,17 @@ export class ProfileBrowser {
     for (const [id, error] of this.cookieSaveErrors) {
       if (!resultsById.has(id) && saveErrorBaseline.get(id) !== this.cookieSaveErrorSeq.get(id)) {
         failures.push({ id, error });
+      }
+    }
+    for (const id of this.downloadDenyErrors) {
+      // Attempted profiles count even when the ghost pre-dates
+      // shutdown: a successful deny during their close deletes the
+      // record, so presence at summary time means this shutdown's
+      // close (or a queued destroy notice that beat it) failed to
+      // deny. Non-attempted ids count only when newly recorded.
+      if ((attempted.has(id) || !denyErrorBaseline.has(id))
+        && !failures.some((f) => f.id === id)) {
+        failures.push({ id, error: "浏览器档案关闭时未能禁止下载，下载可能已逃逸隔离 (downloads_deny_failed)" });
       }
     }
     if (timedOut) {

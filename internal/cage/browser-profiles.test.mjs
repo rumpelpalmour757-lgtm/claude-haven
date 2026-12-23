@@ -4147,3 +4147,37 @@ test("wave63: cap-rejected operation does not break close coalescing", async () 
     assert.equal(browser.queueEpochs.has(PROFILE_A), false, "queue epoch leaked after drain");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave65: deny_failed ghost surfaces in repeat close and shutdown summary", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave65-deny-ghost-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.denyDownloads = true;
+    await browser.close(PROFILE_A);
+    // Repeat close must not report clean success over the ghost record.
+    await assert.rejects(browser.close(PROFILE_A),
+      (e) => e.code === "downloads_deny_failed",
+      "repeat close washed the deny_failed ghost into clean success");
+    // Rotate/remove path (persistCookies:false) still resolves.
+    await browser.close(PROFILE_A, { persistCookies: false });
+    // Pre-existing ghost for an idle profile is not shutdown's failure.
+    const idleSummary = await browser.shutdown();
+    assert.deepEqual(idleSummary.failures, [],
+      "shutdown blamed a pre-existing deny_failed ghost: " + JSON.stringify(idleSummary));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+
+  const dir2 = mkdtempSync(join(tmpdir(), "nc-wave65-deny-shutdown-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir2, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.denyDownloads = true;
+    const summary = await browser.shutdown();
+    assert.ok(summary.failures.some((f) => f.id === PROFILE_A),
+      "shutdown summary lost the deny_failed ghost: " + JSON.stringify(summary));
+    assert.ok(!summary.closed.includes(PROFILE_A),
+      "deny-failed profile counted as cleanly closed: " + JSON.stringify(summary));
+  } finally { rmSync(dir2, { recursive: true, force: true }); }
+});
