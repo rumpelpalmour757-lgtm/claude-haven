@@ -206,14 +206,20 @@ export class ProfileBrowser {
       if (existing && (existing.epoch === null || existing.epoch === (this.queueEpochs.get(id) || 0))) {
         return existing.run;
       }
-    } else {
-      this.queueEpochs.set(id, (this.queueEpochs.get(id) || 0) + 1);
     }
     const pending = this.queuePending.get(id) || 0;
     if (!force && pending >= 16) {
       const error = new Error("浏览器档案操作进行中，请稍后重试");
       error.code = "profile_busy";
       return Promise.reject(error);
+    }
+    if (!dedupeKey) {
+      // Only an operation that actually queues counts as intervening
+      // (wave63): bumping the epoch before the cap check let a
+      // profile_busy rejection — which never runs — break close
+      // coalescing, so repeating (rejected op + duplicate close)
+      // piled force closes up behind a blocked queue unboundedly.
+      this.queueEpochs.set(id, (this.queueEpochs.get(id) || 0) + 1);
     }
     this.queuePending.set(id, pending + 1);
     const previous = this.queues.get(id) || Promise.resolve();

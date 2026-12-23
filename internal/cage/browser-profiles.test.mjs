@@ -4098,3 +4098,40 @@ test("wave60: duplicate force close/targetClosed coalesce instead of piling up b
     assert.equal(browser.queueEpochs.has(PROFILE_A), false, "queue epoch leaked after drain");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave63: cap-rejected operation does not break close coalescing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave63-epoch-"));
+  try {
+    const { cdp } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    // Fill the queue to the cap behind a blocked head, then request a
+    // force close (bypasses the cap, deduped by epoch). A non-force
+    // operation is now rejected profile_busy without ever queueing,
+    // so it must not count as an intervening operation: if it bumps
+    // the epoch, every repeat of (rejected op + duplicate close)
+    // retains another force close behind the blocked queue,
+    // unboundedly, defeating wave60 coalescing.
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const pending = [browser.enqueue(PROFILE_A, () => gate, { force: true })];
+    for (let i = 0; i < 15; i++) pending.push(browser.enqueue(PROFILE_A, async () => {}, { force: true }));
+    assert.equal(browser.queuePending.get(PROFILE_A), 16);
+    pending.push(browser.close(PROFILE_A));
+    assert.equal(browser.queuePending.get(PROFILE_A), 17);
+    for (let i = 0; i < 5; i++) {
+      await assert.rejects(
+        browser.enqueue(PROFILE_A, async () => {}),
+        (e) => e.code === "profile_busy",
+        "over-cap operation was not rejected profile_busy");
+      pending.push(browser.close(PROFILE_A));
+    }
+    assert.equal(browser.queuePending.get(PROFILE_A), 17,
+      "cap-rejected op broke close coalescing: queuePending=" + browser.queuePending.get(PROFILE_A));
+    release();
+    await Promise.all(pending);
+    assert.equal(browser.profiles.has(PROFILE_A), false, "coalesced close did not close the profile");
+    assert.equal(browser.queuePending.has(PROFILE_A), false, "queue slot leaked after drain");
+    assert.equal(browser.queueEpochs.has(PROFILE_A), false, "queue epoch leaked after drain");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
