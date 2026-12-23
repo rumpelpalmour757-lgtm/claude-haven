@@ -1965,6 +1965,10 @@ export class ProfileBrowser {
       // handoff rule); retry is idempotent.
       this.throwIfStale(stale);
       this.cookieSaveErrors.delete(id); this.cookieSaveErrorCodes.delete(id); this.cookieSaveErrorSeq.delete(id);
+      // The deny_failed ghost (wave55) is about the destroyed
+      // identity's close window; rotate must clear it like the
+      // cookie-save records or list() reports it forever (wave59).
+      this.downloadDenyErrors.delete(id);
     }, { stale });
   }
 
@@ -2020,6 +2024,11 @@ export class ProfileBrowser {
           }
         }
         this.throwIfStale(stale);
+        // Clear the deny_failed ghost (wave55) only once the whole
+        // remove landed: clearing with the cookie records above
+        // would drop it even when the download delete then failed
+        // and the identity record must stay visible for retry.
+        this.downloadDenyErrors.delete(id);
       } finally {
         await baseHandle?.close().catch(() => {});
       }

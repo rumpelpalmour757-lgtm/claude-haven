@@ -4031,3 +4031,29 @@ test("wave58: async closeTarget still closing gets a grace poll before close is 
     assert.equal(browser.destroyedIds.has(opened.tab_id), true, "confirmed-closed tab not tombstoned");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("wave59: rotate/remove clear the deny_failed ghost record", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nc-wave59-deny-ghost-"));
+  try {
+    const { cdp, faults } = createMockCDP();
+    const browser = new ProfileBrowser(cdp, new AccountLoginCookies(join(dir, "c")), { navigateWait: 5 });
+    // Deny-failed close leaves the wave55 error-only record.
+    await browser.open({ id: PROFILE_A, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.denyDownloads = true;
+    await browser.close(PROFILE_A);
+    assert.equal(browser.list().find((i) => i.id === PROFILE_A)?.downloads_reason, "deny_failed");
+    // Remove destroys the identity; the ghost must not outlive it.
+    await browser.remove(PROFILE_A);
+    assert.equal(browser.list().find((i) => i.id === PROFILE_A), undefined,
+      "deny_failed ghost survived remove");
+    // Same for rotate on a second profile.
+    faults.denyDownloads = false;
+    await browser.open({ id: PROFILE_B, startup_urls: [] }, async (t) => `sid-${t.targetId}`);
+    faults.denyDownloads = true;
+    await browser.close(PROFILE_B);
+    assert.equal(browser.list().find((i) => i.id === PROFILE_B)?.downloads_reason, "deny_failed");
+    await browser.rotate(PROFILE_B);
+    assert.equal(browser.list().find((i) => i.id === PROFILE_B), undefined,
+      "deny_failed ghost survived rotate");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
