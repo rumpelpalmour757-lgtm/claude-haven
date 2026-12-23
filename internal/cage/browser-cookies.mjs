@@ -1,5 +1,6 @@
 import net from "node:net";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { realpathSync } from "node:fs";
 import { chmod, readdir } from "node:fs/promises";
 import { link, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
@@ -501,6 +502,28 @@ function validStoredCookie(cookie) {
   return true;
 }
 
+// Canonical queue identity for a cookie directory (wave62): lexical
+// resolve() splits the shared jar/key queues when the same directory
+// is reached through a symlink alias (migration link, mount point),
+// reopening the wave61 delete-vs-queued-save resurrection. realpath
+// the longest existing ancestor and re-append the not-yet-created
+// tail, so first use (directory absent) keys the same as later use.
+// Synchronous on purpose: enqueue order must be call order.
+function canonicalDirectory(directory) {
+  let current = resolve(directory);
+  const tail = [];
+  for (;;) {
+    try { return join(realpathSync(current), ...tail.reverse()); }
+    catch (error) {
+      if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") return resolve(directory);
+      const parent = dirname(current);
+      if (parent === current) return resolve(directory);
+      tail.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
 // The browser process keeps opted-in sign-in cookies in the guest user's
 // private profile. The account ID authenticates each encrypted record, so a
 // record moved to another account cannot be restored there.
@@ -523,7 +546,7 @@ export class AccountLoginCookies {
     // Shared across instances on the same directory (wave61): a second
     // instance's per-instance queue could not stop that clearing.
     const queues = AccountLoginCookies.keyQueues ||= new Map();
-    const id = resolve(this.directory);
+    const id = canonicalDirectory(this.directory);
     const run = (queues.get(id) || Promise.resolve()).then(() => this.keyLocked());
     const tail = run.catch(() => {});
     queues.set(id, tail);
@@ -605,10 +628,11 @@ export class AccountLoginCookies {
     // per-instance queues, one instance's delete() bypassed another
     // instance's queued saves on the same jar and the wiped identity
     // was resurrected after delete reported success. resolve() so
-    // different spellings of one directory share a queue. Cross-process
+    // different spellings/aliases of one directory share a queue
+    // (wave62). Cross-process
     // writers still need a file lock (separate decision).
     const queues = AccountLoginCookies.jarQueues ||= new Map();
-    const id = resolve(this.directory) + "\0" + account;
+    const id = canonicalDirectory(this.directory) + "\0" + account;
     const run = (queues.get(id) || Promise.resolve()).then(operation);
     const tail = run.catch(() => {});
     queues.set(id, tail);

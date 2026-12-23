@@ -930,3 +930,31 @@ test('wave61: cross-instance same-dir delete queues behind other instance saves'
     assert.equal(existsSync(join(dir, 'c', account)), false, 'jar file back on disk after cross-instance delete');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('wave62: symlinked-alias directory shares jar/key queues across instances', async () => {
+  const { AccountLoginCookies } = await import('./browser-cookies.mjs');
+  const { mkdtempSync, rmSync, existsSync, mkdirSync, symlinkSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'nc-wave62-alias-'));
+  try {
+    mkdirSync(join(dir, 'real'));
+    // Same directory reached through a symlink alias (data-dir migration
+    // link, mount point): lexical resolve() differs, so the wave61
+    // shared queue split in two and a delete through the alias bypassed
+    // saves queued through the real path, resurrecting the wiped jar.
+    symlinkSync(join(dir, 'real'), join(dir, 'alias'), 'dir');
+    const jarA = new AccountLoginCookies(join(dir, 'real'));
+    const jarB = new AccountLoginCookies(join(dir, 'alias'));
+    const account = 'd'.repeat(24);
+    await jarA.save(account, [{ name: 'sid', value: '0', url: 'https://example.test/', path: '/', secure: true }]);
+    const big = [{ name: 'sid', value: 'x'.repeat(8_000_000), url: 'https://example.test/', path: '/', secure: true }];
+    const first = jarA.save(account, big);
+    await new Promise((r) => setTimeout(r, 20));
+    const second = jarA.save(account, [{ name: 'sid', value: 'old-identity', url: 'https://example.test/', path: '/', secure: true }]);
+    await jarB.delete(account);
+    await Promise.allSettled([first, second]);
+    assert.deepEqual(await jarB.load(account), [], 'alias-instance delete bypassed queued saves, wiped jar resurrected');
+    assert.equal(existsSync(join(dir, 'real', account)), false, 'jar file back on disk after alias delete');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
