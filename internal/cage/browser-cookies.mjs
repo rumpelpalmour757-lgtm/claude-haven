@@ -282,13 +282,18 @@ export async function browserCookies(cdp, session, tab, input) {
   }
   // Every read and write stays in the tab's own normal or private context.
   const context = tab.browserContextId ? { browserContextId: tab.browserContextId } : {};
-  const read = async () => {
+  // Shared by read() and the set branch's all(): every getCookies
+  // reply must carry well-formed elements before key()/state() touch
+  // them, or a malformed element crashes with a bare TypeError
+  // instead of the malformed-response error (wave68).
+  const getCookies = async () => {
     const { cookies } = await cdp("Storage.getCookies", context);
     if (!Array.isArray(cookies) || cookies.some(cookie => !cookie || typeof cookie !== "object" ||
         typeof cookie.name !== "string" || typeof cookie.domain !== "string" || typeof cookie.path !== "string"))
       throw new Error("Storage.getCookies response malformed");
-    return cookies.filter(cookie => !hostname || forHost(cookie, hostname));
+    return cookies;
   };
+  const read = async () => (await getCookies()).filter(cookie => !hostname || forHost(cookie, hostname));
   let cookies = await read();
   const remove = async cookie => {
     // Opaque partition keys cannot be addressed exactly by Network.deleteCookies.
@@ -320,7 +325,7 @@ export async function browserCookies(cdp, session, tab, input) {
       throw new Error("批量删除未完成，部分 Cookie 可能已删除；请刷新列表后重新选择。");
   } else if (mode === "set") {
     const param = siteCookie(input.cookie, site);
-    const all = async () => { const r = await cdp("Storage.getCookies", context); if (!Array.isArray(r?.cookies)) throw new Error("Storage.getCookies response malformed"); return r.cookies; };
+    const all = getCookies;
     const before = await all();
     const original = input.cookieKey ? before.find(cookie => key(cookie) === input.cookieKey) : undefined;
     if (input.cookieKey && (!original || !forHost(original, site.hostname))) throw new Error("Cookie 已变化，请刷新列表");

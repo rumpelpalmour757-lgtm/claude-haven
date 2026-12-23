@@ -1008,3 +1008,38 @@ test('wave67: load drops stored cookies with missing or empty path', async () =>
   assert.deepEqual(loaded.map(c => c.name), ['good'],
     'missing/empty-path stored cookie loaded');
 });
+
+test('wave68: set-branch getCookies validates elements like read()', async () => {
+  // read() rejects malformed elements, but the set branch's all()
+  // only checked Array.isArray: a staged [null] crashed key() with a
+  // bare TypeError, pre-write and post-write alike.
+  const staged = responses => {
+    let writes = 0;
+    const cdp = async method => {
+      if (method === 'Storage.getCookies') return { cookies: responses.shift() };
+      assert.equal(method, 'Storage.setCookies');
+      writes++;
+      return {};
+    };
+    return { cdp, writes: () => writes };
+  };
+  // Malformed before-write snapshot: reject as malformed, no write.
+  const pre = staged([[], [null]]);
+  await assert.rejects(
+    browserCookies(pre.cdp, async () => 'sid', tab, { mode: 'set', scope: 'site', cookie: fresh() }),
+    /Storage\.getCookies response malformed/);
+  assert.equal(pre.writes(), 0, 'write attempted on malformed snapshot');
+  // Malformed post-write readback: reject as malformed (not a bare
+  // TypeError); the write already landed, no blind undo is attempted.
+  const post = staged([[], [], [null]]);
+  await assert.rejects(
+    browserCookies(post.cdp, async () => 'sid', tab, { mode: 'set', scope: 'site', cookie: fresh() }),
+    /Storage\.getCookies response malformed/);
+  assert.equal(post.writes(), 1);
+  // Element missing identity fields is malformed too.
+  const partial = staged([[], [{ name: 'x' }]]);
+  await assert.rejects(
+    browserCookies(partial.cdp, async () => 'sid', tab, { mode: 'set', scope: 'site', cookie: fresh() }),
+    /Storage\.getCookies response malformed/);
+  assert.equal(partial.writes(), 0);
+});
