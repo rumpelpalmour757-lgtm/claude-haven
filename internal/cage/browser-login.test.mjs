@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import net from "node:net";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -452,24 +454,88 @@ test("wave12: login tab adopt veto still redacts; foreign route rejected", async
   await assert.rejects(browser.open("e".repeat(24), "https://example.com/", async () => "sid", { private: false, external: true, route: "a".repeat(24), account: "b".repeat(24) }));
 });
 
-test("wave14 routeProxy accepts prof- route and reaps 1-byte stall", async (t) => {
-  const net = await import("node:net");
-  const upstream = net.createServer(c => c.on("data", () => {}));
-  await new Promise(r => upstream.listen(0, "127.0.0.1", r));
-  t.after(() => upstream.close());
-  // socketPath override points at a unix socket in prod; here use a dead path:
-  // connection to proxy still accepted, stall must be reaped by idle timer.
-  const proxy = await routeProxy("prof-" + "a".repeat(24), { firstByteTimeoutMs: 120, socketPath: "/tmp/nonexistent-wave14.sock" });
+async function proxyPair(t) {
+  const dir = await mkdtemp(join(tmpdir(), "route-"));
+  const path = process.platform === "win32" ? "\\\\.\\pipe\\haven-" + dir.split("\\").at(-1) : join(dir, "p");
+  const upstream = net.createServer();
+  t.after(async () => {
+    upstream.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  upstream.listen(path);
+  await once(upstream, "listening");
+  const proxy = await routeProxy("prof-" + "a".repeat(24), { socketPath: path });
   t.after(() => proxy.close());
-  const port = proxy.server.address().port;
-  const client = net.connect(port, "127.0.0.1"); client.on("error", () => {});
-  await new Promise(r => client.once("connect", r));
-  client.write(Buffer.from([5]));
-  const closed = await Promise.race([
-    new Promise(r => client.once("close", () => r(true))),
-    new Promise(r => setTimeout(() => r(false), 600)),
-  ]);
-  assert.equal(closed, true);
+  const accepted = once(proxy.server, "connection");
+  const connected = once(upstream, "connection");
+  const client = net.connect(proxy.server.address().port, "127.0.0.1");
+  const [[local], [relay]] = await Promise.all([accepted, connected]);
+  t.after(() => { client.destroy(); relay.destroy(); });
+  return { client, local, relay };
+}
+
+// Wait for each fragment to cross the bridge before sending the next one.
+async function transfer(from, to, bytes) {
+  const received = once(to, "data");
+  from.write(Buffer.from(bytes));
+  const [chunk] = await received;
+  assert.deepEqual(chunk, Buffer.from(bytes));
+}
+
+test("wave14 routeProxy reaps a 1-byte stall with a connected relay", { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { client, local, relay } = await proxyPair(t);
+  await transfer(client, relay, [5]);
+  t.mock.timers.tick(30_001);
+  assert.ok(local.destroyed);
+});
+
+test("routeProxy keeps established tunnels alive after a quiet period", { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { client, local, relay } = await proxyPair(t);
+  await transfer(client, relay, [5, 1, 0]);
+  await transfer(relay, client, [5, 0]);
+  await transfer(client, relay, [5, 1, 0, 1, 192, 0, 2, 1, 1, 187]);
+  await transfer(relay, client, [5, 0, 0, 1]);
+  await transfer(relay, client, [0, 0, 0, 0, 0, 0]);
+  t.mock.timers.tick(30_001);
+  assert.equal(local.destroyed, false, "handshake timeout closed an established tunnel");
+  await transfer(client, relay, [17]);
+  t.mock.timers.tick(30_001);
+  assert.equal(local.destroyed, false, "application traffic rearmed the handshake timer");
+  await transfer(relay, client, [18]);
+});
+
+test("failed shared login close retries only its failed tab on the next open", async () => {
+  const account = "a".repeat(24);
+  const closed = [], disposed = [];
+  let tabs = 0, contexts = 0;
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "ctx-" + ++contexts };
+    if (method === "Target.createTarget") return { targetId: "tab-" + ++tabs };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.closeTarget") {
+      closed.push(params.targetId);
+      return { success: closed.length !== 1 };
+    }
+    if (method === "Target.disposeBrowserContext") disposed.push(params.browserContextId);
+    return { frameId: "frame" };
+  }, { load: async () => [], save: async () => {} });
+  const open = (id) => browser.open(id.repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account });
+  const a = await open("1");
+  const b = await open("2");
+  browser.tab({ targetId: "popup", openerId: a.id, browserContextId: "ctx-1", url: "about:blank" });
+  await assert.rejects(browser.finish("1".repeat(24)), /closeTarget/);
+  await open("3");
+  assert.deepEqual(disposed, [], "another login still owns this context");
+  assert.deepEqual(closed, [a.id, "popup", a.id]);
+  assert.equal(contexts, 1);
+  assert.equal(browser.targets.get(b.id).login, "2".repeat(24));
+  await browser.finish("2".repeat(24));
+  await browser.finish("3".repeat(24));
+  await browser.retryOrphans();
+  assert.deepEqual(disposed, ["ctx-1"]);
+  assert.deepEqual(closed, [a.id, "popup", a.id, b.id]);
 });
 
 test("wave18: private finish does not delete shared account profile registry", async () => {
