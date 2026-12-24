@@ -490,12 +490,30 @@ test("wave14 routeProxy reaps a 1-byte stall with a connected relay", { timeout:
   assert.ok(local.destroyed);
 });
 
-test("routeProxy keeps established tunnels alive after a quiet period", { timeout: 5000 }, async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { client, local, relay } = await proxyPair(t);
+async function requestTunnel(client, relay) {
   await transfer(client, relay, [5, 1, 0]);
   await transfer(relay, client, [5, 0]);
   await transfer(client, relay, [5, 1, 0, 1, 192, 0, 2, 1, 1, 187]);
+}
+
+for (const [name, reply] of [
+  ["partial", [5, 0, 0, 1, 0, 0, 0, 0, 0]],
+  ["unsuccessful", [5, 1, 0, 1, 0, 0, 0, 0, 0, 0]],
+]) {
+  test(`routeProxy still times out on ${name} connect replies`, { timeout: 5000 }, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { client, local, relay } = await proxyPair(t);
+    await requestTunnel(client, relay);
+    await transfer(relay, client, reply);
+    t.mock.timers.tick(30_001);
+    assert.ok(local.destroyed);
+  });
+}
+
+test("routeProxy keeps established tunnels alive after a quiet period", { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { client, local, relay } = await proxyPair(t);
+  await requestTunnel(client, relay);
   await transfer(relay, client, [5, 0, 0, 1]);
   await transfer(relay, client, [0, 0, 0, 0, 0, 0]);
   t.mock.timers.tick(30_001);
@@ -506,7 +524,9 @@ test("routeProxy keeps established tunnels alive after a quiet period", { timeou
   await transfer(relay, client, [18]);
 });
 
-test("failed shared login close retries only its failed tab on the next open", async () => {
+test("failed shared login close retries only its failed tab on the next open", { timeout: 5000 }, async () => {
+  const closingPopup = Promise.withResolvers();
+  const releasePopup = Promise.withResolvers();
   const account = "a".repeat(24);
   const closed = [], disposed = [];
   let tabs = 0, contexts = 0;
@@ -516,6 +536,10 @@ test("failed shared login close retries only its failed tab on the next open", a
     if (method === "Storage.getCookies") return { cookies: [] };
     if (method === "Target.closeTarget") {
       closed.push(params.targetId);
+      if (params.targetId === "popup") {
+        closingPopup.resolve();
+        await releasePopup.promise;
+      }
       return { success: closed.length !== 1 };
     }
     if (method === "Target.disposeBrowserContext") disposed.push(params.browserContextId);
@@ -525,7 +549,12 @@ test("failed shared login close retries only its failed tab on the next open", a
   const a = await open("1");
   const b = await open("2");
   browser.tab({ targetId: "popup", openerId: a.id, browserContextId: "ctx-1", url: "about:blank" });
-  await assert.rejects(browser.finish("1".repeat(24)), /closeTarget/);
+  const finished = assert.rejects(browser.finish("1".repeat(24)), /closeTarget/);
+  await closingPopup.promise;
+  // Another open can trigger orphan cleanup while the popup is still closing.
+  await browser.retryOrphans();
+  releasePopup.resolve();
+  await finished;
   await open("3");
   assert.deepEqual(disposed, [], "another login still owns this context");
   assert.deepEqual(closed, [a.id, "popup", a.id]);
@@ -536,6 +565,32 @@ test("failed shared login close retries only its failed tab on the next open", a
   await browser.retryOrphans();
   assert.deepEqual(disposed, ["ctx-1"]);
   assert.deepEqual(closed, [a.id, "popup", a.id, b.id]);
+});
+
+test("closed tabs and retired shared contexts leave no stale close retries", async () => {
+  const closed = [], disposed = [];
+  let tabs = 0;
+  const browser = new LoginBrowser(async (method, params) => {
+    if (method === "Target.createBrowserContext") return { browserContextId: "shared" };
+    if (method === "Target.createTarget") return { targetId: "tab-" + ++tabs };
+    if (method === "Storage.getCookies") return { cookies: [] };
+    if (method === "Target.closeTarget") { closed.push(params.targetId); throw new Error("close failed"); }
+    if (method === "Target.disposeBrowserContext") disposed.push(params.browserContextId);
+    return { frameId: "frame" };
+  }, { load: async () => [], save: async () => {} });
+  const open = (id) => browser.open(id.repeat(24), "https://claude.ai/login", async () => "sid", { private: false, account: "a".repeat(24) });
+  const a = await open("1");
+  const b = await open("2");
+  await open("3");
+  await assert.rejects(browser.finish("1".repeat(24)), /close failed/);
+  await browser.targetClosed(a.id);
+  await browser.retryOrphans();
+  assert.deepEqual(disposed, []);
+  await assert.rejects(browser.finish("2".repeat(24)), /close failed/);
+  await browser.finish("3".repeat(24));
+  await browser.retryOrphans();
+  assert.deepEqual(closed, [a.id, b.id]);
+  assert.deepEqual(disposed, ["shared"]);
 });
 
 test("wave18: private finish does not delete shared account profile registry", async () => {

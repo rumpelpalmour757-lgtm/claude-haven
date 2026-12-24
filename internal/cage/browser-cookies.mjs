@@ -107,9 +107,9 @@ function validCookieDomain(domain) {
   // through Storage.setCookies; reject instead of poisoning the jar.
   return domain.startsWith("[") && domain.endsWith("]") && !domain.includes("%") && net.isIP(domain.slice(1, -1)) === 6;
 }
-// Name/value rules mirror the cookie manager (browser-cookies.mjs):
-// internal spaces and ":" in names are manager-legal and Chromium
-// reports them back; rejecting them froze the whole jar (wave29).
+// Chromium reports internal spaces and ":" in cookie names (wave29).
+// It also returns an empty name for Set-Cookie: B. Keep the nonempty
+// value in that case, even though the manual editor requires a name.
 const cookieControlPattern = /[\u0000-\u001f\u007f;]/;
 // topLevelSite is a serialized site (scheme://host[:port]), never a
 // full URL with credentials/path/query.
@@ -146,9 +146,9 @@ export function serializeCookies(cookies) {
   cookies = cookies.filter((cookie) => cookie?.session !== false || typeof cookie?.expires !== "number" ||
     !Number.isFinite(cookie.expires) || cookie.expires > nowSeconds);
   for (const cookie of cookies) {
-    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" || !cookie.name ||
-        typeof cookie.value !== "string" || typeof cookie.domain !== "string" ||
-        !validCookieDomain(cookie.domain)) {
+    if (!cookie || typeof cookie !== "object" || typeof cookie.name !== "string" ||
+        typeof cookie.value !== "string" || (cookie.name === "" && cookie.value === "") ||
+        typeof cookie.domain !== "string" || !validCookieDomain(cookie.domain)) {
       throw new Error("Storage.getCookies response malformed");
     }
     // Optional fields are validated too: a malformed expires/path/sameSite
@@ -191,14 +191,11 @@ export function serializeCookies(cookies) {
       (cookie.sourceScheme !== undefined && !["Unset", "NonSecure", "Secure"].includes(cookie.sourceScheme)) ||
       (cookie.sourcePort !== undefined &&
         (!Number.isInteger(cookie.sourcePort) || cookie.sourcePort === 0 || cookie.sourcePort < -1 || cookie.sourcePort > 65535)) ||
-      // Partitioned (CHIPS) cookies must be Secure, SameSite=None and
-      // carry a real
-      // site; an array/empty-site partitionKey passed the old check,
-      // lost topLevelSite in JSON, and poisoned the jar so the next
-      // open's whole-batch setCookies was rejected (wave30).
+      // Partitioned cookies require Secure and a valid site. SameSite
+      // is independent of partitioning and validated above.
       (!cookie.partitionKeyOpaque && cookie.partitionKey !== undefined &&
         (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
-          cookie.secure !== true || cookie.sameSite !== "None" ||
+          cookie.secure !== true ||
           !validPartitionSite(cookie.partitionKey.topLevelSite) ||
           (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
             typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean")));
@@ -450,10 +447,11 @@ function validStoredCookie(cookie) {
   // whitelist rebuild stripped the flag, resurrecting a third-party
   // embed cookie as first-party (wave45). Any present value drops.
   if (cookie.partitionKeyOpaque !== undefined) return false;
-  if (typeof cookie.name !== "string" || !cookie.name || !cookie.name.isWellFormed() ||
+  if (typeof cookie.name !== "string" || !cookie.name.isWellFormed() ||
       cookie.name.trim() !== cookie.name ||
       cookieControlPattern.test(cookie.name) || cookie.name.includes("=") ||
       typeof cookie.value !== "string" || !cookie.value.isWellFormed() ||
+      (cookie.name === "" && cookie.value === "") ||
       cookie.value.trim() !== cookie.value ||
       cookieControlPattern.test(cookie.value) ||
       Buffer.byteLength(cookie.name + cookie.value) > 4096) return false;
@@ -511,7 +509,7 @@ function validStoredCookie(cookie) {
         cookie.expires <= Date.now() / 1000 || cookie.expires > 253402300799)) return false;
   if (cookie.partitionKey !== undefined &&
       (!cookie.partitionKey || typeof cookie.partitionKey !== "object" || Array.isArray(cookie.partitionKey) ||
-        cookie.secure !== true || cookie.sameSite !== "None" ||
+        cookie.secure !== true ||
         !validPartitionSite(cookie.partitionKey.topLevelSite) ||
         (cookie.partitionKey.hasCrossSiteAncestor !== undefined &&
           typeof cookie.partitionKey.hasCrossSiteAncestor !== "boolean"))) return false;
