@@ -365,6 +365,9 @@ test('wave37: load isolates stored cookies save-side validation would reject', a
   const account = 'e'.repeat(24);
   await jar.save(account, [
     { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true },
+    { name: '', value: '', domain: '.example.test', path: '/' },
+    { name: 'insecure-partition', value: '1', domain: '.example.test', path: '/', secure: false, sameSite: 'Lax',
+      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
     { name: '__Host-good', value: '1', url: 'https://example.test/', path: '/', secure: true },
     { name: 'p', value: '1', url: 'https://example.test/', path: '/', secure: true, priority: 'Bogus' },
     { name: 'ss', value: '1', url: 'https://example.test/', path: '/', secure: true, sourceScheme: 'Bogus' },
@@ -426,29 +429,46 @@ test('wave42: load strips unknown fields and isolates malformed opposite url/dom
   assert.deepEqual(loaded[1].partitionKey, { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true });
 });
 
-test('wave42: partitioned cookies require SameSite=None on save and load', async () => {
+test('serialization still rejects empty name/value pairs and insecure partitioned cookies', async () => {
+  const { serializeCookies } = await import('./browser-cookies.mjs');
+  const base = cookie('example.test', { secure: false, httpOnly: false });
+  assert.throws(() => serializeCookies([{ ...base, name: '', value: '' }]), /malformed/);
+  const partitionKey = { topLevelSite: 'https://other.test', hasCrossSiteAncestor: true };
+  assert.throws(() => serializeCookies([{ ...base, sameSite: 'Lax', partitionKey }]), /malformed/);
+});
+
+async function roundTripCookies(t, incoming) {
   const { AccountLoginCookies, serializeCookies } = await import('./browser-cookies.mjs');
-  const { mkdtemp } = await import('node:fs/promises');
+  const { mkdtemp, rm } = await import('node:fs/promises');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  const base = { name: 'p', value: 'v', domain: 'example.test', path: '/', secure: true, httpOnly: false, session: true,
-    partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } };
-  for (const sameSite of ['Lax', 'Strict', undefined]) {
-    assert.throws(() => serializeCookies([{ ...base, sameSite }]), /malformed/, `partitioned+${sameSite} saved`);
-  }
-  assert.equal(serializeCookies([{ ...base, sameSite: 'None' }]).cookies.length, 1);
-  const dir = await mkdtemp(join(tmpdir(), 'wave42-pk-'));
-  const jar = new AccountLoginCookies(dir);
+  const { cookies, droppedPartitioned } = serializeCookies(incoming);
+  assert.equal(droppedPartitioned, 0);
+  const dir = await mkdtemp(join(tmpdir(), 'cookie-roundtrip-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const account = 'b'.repeat(24);
-  await jar.save(account, [
-    { name: 'good', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'None',
-      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
-    { name: 'lax', value: '1', url: 'https://example.test/', path: '/', secure: true, sameSite: 'Lax',
-      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
-    { name: 'none', value: '1', url: 'https://example.test/', path: '/', secure: true,
-      partitionKey: { topLevelSite: 'https://example.test', hasCrossSiteAncestor: true } },
-  ]);
-  assert.deepEqual((await jar.load(account)).map(c => c.name), ['good']);
+  await new AccountLoginCookies(dir).save(account, cookies);
+  const loaded = await new AccountLoginCookies(dir).load(account);
+  assert.deepEqual(loaded, cookies);
+  return loaded;
+}
+
+test('nameless cookies survive save and load alongside named cookies', async t => {
+  const base = cookie('example.test', { secure: true, httpOnly: false });
+  // Chromium reports Set-Cookie: B as an empty name and a nonempty value.
+  const loaded = await roundTripCookies(t, [base, { ...base, name: '', value: 'B' }]);
+  assert.deepEqual(loaded.map(c => [c.name, c.value]), [[base.name, base.value], ['', 'B']]);
+});
+
+test('wave42: partitioned cookies preserve SameSite on save and load', async t => {
+  const base = cookie('example.test', { secure: true, httpOnly: false });
+  const partitionKey = { topLevelSite: 'https://other.test', hasCrossSiteAncestor: true };
+  const variants = ['Lax', 'Strict', 'None', undefined];
+  const loaded = await roundTripCookies(t, [base, ...variants.map(sameSite => ({
+    ...base, name: sameSite || 'unspecified', sameSite, partitionKey,
+  }))]);
+  assert.equal(loaded[0].name, base.name);
+  assert.deepEqual(loaded.slice(1).map(c => [c.sameSite, c.partitionKey]), variants.map(s => [s, partitionKey]));
 });
 
 test('wave42: serialize canonicalizes host so saved cookies survive load', async () => {

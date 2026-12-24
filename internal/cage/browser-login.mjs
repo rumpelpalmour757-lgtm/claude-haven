@@ -20,6 +20,9 @@ export function isClaudeSignIn(address, explicitLogin = false) {
   } catch { return false; }
 }
 
+// No authentication, then a successful SOCKS5 CONNECT with an IPv4 bind address.
+const relaySuccessHeader = Buffer.from([5, 0, 5, 0, 0, 1]);
+
 // Chrome accepts TCP proxy URLs. The only upstream of this loopback listener
 // is the selected account's Unix socket; the relay resolves every name there.
 // Bounded: Chromium's socket pool is ~256; idle pre-greeting connections are
@@ -29,13 +32,26 @@ export async function routeProxy(route, { maxConnections = 256, firstByteTimeout
   const sockets = new Set();
   const server = net.createServer(client => {
     const remote = net.connect({ path: socketPath || `/run/account-routes/${route}/browser.sock` });
-    // Idle reap, not just first byte: a 1-byte stall previously held the
-    // connection (and one of 256 slots) forever. Any traffic resets it.
-    let timer;
-    const arm = () => { clearTimeout(timer); timer = setTimeout(() => client.destroy(), idleTimeoutMs ?? firstByteTimeoutMs); timer.unref?.(); };
+    // account-relay.py returns a 2-byte SOCKS5 method selection, then
+    // a 10-byte IPv4 CONNECT reply on success. Both can be fragmented.
+    // Count only relay bytes: client traffic cannot complete the handshake.
+    const reply = Buffer.alloc(2 + 10);
+    let timer, received = 0;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => client.destroy(), idleTimeoutMs ?? firstByteTimeoutMs);
+      timer.unref?.();
+    };
+    const onReply = chunk => {
+      received += chunk.copy(reply, received);
+      if (received < reply.length || !reply.subarray(0, relaySuccessHeader.length).equals(relaySuccessHeader)) return arm();
+      clearTimeout(timer);
+      client.off("data", arm);
+      remote.off("data", onReply);
+    };
     arm();
     client.on("data", arm);
-    remote.on("data", arm);
+    remote.on("data", onReply);
     for (const [socket, peer] of [[client, remote], [remote, client]]) {
       sockets.add(socket);
       socket.on("error", () => socket.destroy());
@@ -102,6 +118,7 @@ export class LoginBrowser {
     this.destroyedIds = new Map();
     this.finishingContexts = new Map(); // ctx -> {count, expires} refcounted tombstones
     this.orphanProfiles = new Map();
+    this.pendingTabCloses = new Map(); // targetId -> { profile, retryAt }
     this.orphanAttemptedAt = new Map();
     this.shuttingDown = false;
   }
@@ -200,7 +217,8 @@ export class LoginBrowser {
   }
 
   async retryOrphans() {
-    if (!this.orphanProfiles.size || this.orphanRetryPromise) return this.orphanRetryPromise;
+    if (this.orphanRetryPromise) return this.orphanRetryPromise;
+    if (!this.orphanProfiles.size && !this.pendingTabCloses.size) return;
     // Per-ctx cooldown like profiles (wave46/49): wave48 hung retry on
     // every login open, so one stuck orphan re-fired (and could stall
     // open by the dispose timeout) on every sequential login. Fresh
@@ -208,18 +226,30 @@ export class LoginBrowser {
     // its own loop and is not cooled down.
     const now = Date.now();
     const pending = [...this.orphanProfiles].filter(([ctx]) => now - (this.orphanAttemptedAt.get(ctx) || 0) >= 30000);
-    if (!pending.length) return;
+    const tabs = [...this.pendingTabCloses].filter(([, close]) => close.retryAt <= now);
+    if (!pending.length && !tabs.length) return;
     for (const [ctx] of pending) this.orphanAttemptedAt.set(ctx, now);
     const timeout = Math.min(this.commandTimeout || 12000, 2000);
     const flight = (async () => {
-      await Promise.allSettled(pending.map(async ([ctx, profile]) => {
+      const closeTabs = tabs.map(async ([targetId, close]) => {
+        // Never let a stale close act on a newly claimed target.
+        if (!close.profile.users || this.targets.has(targetId) || this.ownership.ownerOf(targetId)) {
+          this.pendingTabCloses.delete(targetId);
+          return;
+        }
+        close.retryAt = now + 30000;
+        requireVoid(await this.cdp("Target.closeTarget", { targetId }, undefined, timeout), "Target.closeTarget");
+        if (this.pendingTabCloses.get(targetId) === close) this.pendingTabCloses.delete(targetId);
+      });
+      const disposeContexts = pending.map(async ([ctx, profile]) => {
         try { requireVoid(await this.cdp("Target.disposeBrowserContext", { browserContextId: ctx }, undefined, timeout), "Target.disposeBrowserContext"); }
         catch (error) { if (error?.message !== `Failed to find context with id ${ctx}`) return; }
         if (this.orphanProfiles.get(ctx) === profile) {
           this.orphanProfiles.delete(ctx); this.orphanAttemptedAt.delete(ctx); this.finishingContexts.delete(ctx);
           this.ownership.release(profile.contextToken); profile.proxy?.close();
         }
-      }));
+      });
+      await Promise.allSettled([...closeTabs, ...disposeContexts]);
     })();
     this.orphanRetryPromise = flight;
     try { await flight; } finally { if (this.orphanRetryPromise === flight) this.orphanRetryPromise = null; }
@@ -429,6 +459,7 @@ export class LoginBrowser {
   }
 
   async targetClosed(id) {
+    this.pendingTabCloses.delete(id);
     const entry = this.targets.get(id);
     if (!entry) { this.rememberDestroyed(id); return; }
     this.rememberDestroyed(id);
@@ -483,7 +514,19 @@ export class LoginBrowser {
       this.capFinishingContexts(profile.browserContextId);
     }
     if (dispose && this.accountProfiles.get(entry.profileKey) === profile) this.accountProfiles.delete(entry.profileKey);
-    for (const id of entry.targets) { this.rememberDestroyed(id); this.targets.delete(id); }
+    if (dispose) {
+      // The last user takes responsibility for the entire context.
+      for (const [id, close] of this.pendingTabCloses) {
+        if (close.profile === profile) this.pendingTabCloses.delete(id);
+      }
+    }
+    for (const id of entry.targets) {
+      this.rememberDestroyed(id);
+      this.targets.delete(id);
+      // Register before awaiting the save so targetClosed can cancel a
+      // pending retry even if the tab disappears during cleanup.
+      if (profile && !dispose) this.pendingTabCloses.set(id, { profile, retryAt: Infinity });
+    }
     let saveError = null;
     try {
       if (profile && !entry.private) {
@@ -520,15 +563,17 @@ export class LoginBrowser {
       // Shared/default context: closeTarget failure was swallowed and
       // finish reported success with the auth tab alive and untracked
       // (wave47). Verify void replies; failures surface like dispose.
-      const results = await Promise.allSettled([...entry.targets].map(async targetId =>
-        requireVoid(await this.cdp("Target.closeTarget", {targetId}, undefined, this.commandTimeout), "Target.closeTarget")));
+      const results = await Promise.allSettled([...entry.targets].map(async targetId => {
+        requireVoid(await this.cdp("Target.closeTarget", { targetId }, undefined, this.commandTimeout), "Target.closeTarget");
+        this.pendingTabCloses.delete(targetId);
+      }));
       const failed = results.find(r => r.status === "rejected");
       if (failed) disposeError = failed.reason;
     }
     const finishedTargetIds = [...entry.targets]; entry.targets.clear();
     if (profile && tombstone) {
       const cur = this.finishingContexts.get(profile.browserContextId);
-      if (disposeError) {
+      if (dispose && disposeError) {
         // Context may live on with login cookies: keep tombstone + profile
         // for retry instead of dropping every reference. Rebuild the
         // tombstone unconditionally: it may have been evicted mid-finish.
@@ -546,7 +591,13 @@ export class LoginBrowser {
         } else if (cur.count <= 0) this.finishingContexts.delete(profile.browserContextId);
       }
     }
-    for (const id of finishedTargetIds) this.ownership.releaseId(id, "login:" + (entry.profileKey || login));
+    for (const id of finishedTargetIds) {
+      this.ownership.releaseId(id, "login:" + (entry.profileKey || login));
+      // Only failed closes remain. Don't expose them to concurrent opens
+      // until this finish has released ownership of the target.
+      const close = this.pendingTabCloses.get(id);
+      if (close) close.retryAt = 0;
+    }
     if (dispose && !disposeError && profile) this.ownership.release(profile.contextToken);
     // Neither error masks the other: a dispose failure must not hide
     // that login cookies were not saved, and vice versa.
