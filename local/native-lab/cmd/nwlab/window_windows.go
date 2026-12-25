@@ -2,21 +2,23 @@ package main
 
 import (
 	"os"
-	"syscall"
+	"runtime"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-func syscallN(fn uintptr, args ...uintptr) (uintptr, uintptr, syscall.Errno) {
-	return syscall.SyscallN(fn, args...)
-}
-
 // runTestWindow shows one plain native window with a text box and writes what
 // arrives in it to out. It exists to test the Windows mechanism without Claude.
 func runTestWindow(out string, life time.Duration) error {
-	str := func(s string) uintptr { p, _ := windows.UTF16PtrFromString(s); return uintptr(unsafe.Pointer(p)) }
+	var keep []*uint16
+	defer func() { runtime.KeepAlive(keep) }()
+	str := func(s string) uintptr {
+		p, _ := windows.UTF16PtrFromString(s)
+		keep = append(keep, p)
+		return uintptr(unsafe.Pointer(p))
+	}
 	create := user32.NewProc("CreateWindowExW")
 	const visible, overlapped, child, multiline, border = 0x10000000, 0x00CF0000, 0x40000000, 0x4, 0x00800000
 	top, _, err := create.Call(0, str("STATIC"), str("Haven lab test window"), visible|overlapped, 120, 120, 640, 420, 0, 0, 0, 0)

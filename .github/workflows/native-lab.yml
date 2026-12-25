@@ -32,6 +32,7 @@ jobs:
           go build -trimpath -o "$env:RUNNER_TEMP\nwlab.exe" ./cmd/nwlab
           if ($LASTEXITCODE) { exit 1 }
       - run: ./ci-windows.ps1 -Lab "$env:RUNNER_TEMP\nwlab.exe"
+        timeout-minutes: 25
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -39,7 +40,7 @@ jobs:
           path: |
             local/native-lab/shots
             local/native-lab/cases.txt
-          retention-days: 3
+          retention-days: 1
   macos:
     strategy:
       fail-fast: false
@@ -65,4 +66,4 @@ jobs:
           path: |
             local/native-lab/shots
             local/native-lab/cases.txt
-          retention-days: 3
+          retention-days: 1

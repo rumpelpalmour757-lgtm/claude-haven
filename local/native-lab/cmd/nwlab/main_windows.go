@@ -1,6 +1,7 @@
 // Command nwlab is the Windows side of the native window experiment.
 //
-//	A: baseline, observe, front      read window and process metadata only
+//	A: baseline, front               read window and process metadata only
+//	A: observe, click                unattended runs: also bring B's window forward
 //	B: whoami, attest, shell, activate, window
 //
 // It takes no password, starts nothing as another user, changes no permission
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -41,6 +43,8 @@ var (
 	getWindow           = user32.NewProc("GetWindow")
 	getWindowRect       = user32.NewProc("GetWindowRect")
 	getThreadPID        = user32.NewProc("GetWindowThreadProcessId")
+	wtsFreeMemoryEx     = wtsapi32.NewProc("WTSFreeMemoryExW")
+	getClassName        = user32.NewProc("GetClassNameW")
 	wtsEnumerate        = wtsapi32.NewProc("WTSEnumerateProcessesExW")
 )
 
@@ -66,6 +70,11 @@ func main() {
 		err = baseline(args)
 	case "observe":
 		err = observe(args)
+	case "front-kind":
+		h, _, _ := getForegroundWindow.Call()
+		o := observer{name: "claude.exe"}
+		_, q := o.sample(h)
+		fmt.Println(o.kind(q))
 	case "click":
 		err = clickB(args)
 	case "front":
@@ -78,7 +87,14 @@ func main() {
 	}
 }
 
-func fail(err error) { fmt.Fprintln(os.Stderr, "nwlab:", err); os.Exit(1) }
+func fail(err error) {
+	var p *os.PathError
+	if errors.As(err, &p) { // the path would show a user name
+		err = fmt.Errorf("%s: %w", p.Op, p.Err)
+	}
+	fmt.Fprintln(os.Stderr, "nwlab:", err)
+	os.Exit(1)
+}
 
 func show(v any) error {
 	b, err := json.Marshal(v)
@@ -98,6 +114,7 @@ func save(path string, v any) error {
 
 type process struct {
 	PID     uint32
+	Parent  uint32
 	Session uint32
 	SID     string
 	Name    string
@@ -114,7 +131,7 @@ type wtsProcess struct {
 // NtQuerySystemInformation gives the creation time. Neither needs a handle to
 // another user's process, which a standard user cannot open.
 func processes() (map[uint32]process, error) {
-	created, err := creationTimes()
+	kernel, err := kernelList()
 	if err != nil {
 		return nil, err
 	}
@@ -124,10 +141,10 @@ func processes() (map[uint32]process, error) {
 	if r == 0 {
 		return nil, fmt.Errorf("process list: %w", e)
 	}
-	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(list)))
+	defer wtsFreeMemoryEx.Call(0, uintptr(unsafe.Pointer(list)), uintptr(n))
 	out := map[uint32]process{}
 	for _, p := range unsafe.Slice(list, n) {
-		q := process{PID: p.pid, Session: p.session, Name: windows.UTF16PtrToString(p.name), Created: created[p.pid]}
+		q := process{PID: p.pid, Session: p.session, Name: windows.UTF16PtrToString(p.name), Created: kernel[p.pid].Created, Parent: kernel[p.pid].Parent}
 		if p.sid != nil && p.sid.IsValid() {
 			q.SID = p.sid.String()
 		}
@@ -136,7 +153,7 @@ func processes() (map[uint32]process, error) {
 	return out, nil
 }
 
-func creationTimes() (map[uint32]uint64, error) {
+func kernelList() (map[uint32]process, error) {
 	for size := uint32(1 << 20); size <= 1<<26; size *= 2 {
 		buf := make([]byte, size)
 		var need uint32
@@ -147,10 +164,10 @@ func creationTimes() (map[uint32]uint64, error) {
 		if err != nil {
 			return nil, fmt.Errorf("creation times: %w", err)
 		}
-		out := map[uint32]uint64{}
+		out := map[uint32]process{}
 		for off := uint32(0); ; {
 			p := (*windows.SYSTEM_PROCESS_INFORMATION)(unsafe.Pointer(&buf[off]))
-			out[uint32(p.UniqueProcessID)] = uint64(p.CreateTime)
+			out[uint32(p.UniqueProcessID)] = process{Created: uint64(p.CreateTime), Parent: uint32(p.InheritedFromUniqueProcessID)}
 			if p.NextEntryOffset == 0 {
 				return out, nil
 			}
@@ -279,14 +296,15 @@ func activate(args []string) error {
 	}
 	ole32.NewProc("CoInitializeEx").Call(0, 2)
 	clsid := windows.GUID{Data1: 0x45BA127D, Data2: 0x10A8, Data3: 0x46EA, Data4: [8]byte{0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C}}
-	iid := windows.GUID{Data1: 0x2e941141, Data2: 0x7f97, Data3: 0x4756, Data4: [8]byte{0xba, 0x1d, 0x9d, 0xec, 0xde, 0x89, 0x4a, 0x3f}}
+	iid := windows.GUID{Data1: 0x2e941141, Data2: 0x7f97, Data3: 0x4756, Data4: [8]byte{0xba, 0x1d, 0x9d, 0xec, 0xde, 0x89, 0x4a, 0x3d}}
 	var m *struct{ vtbl *[4]uintptr }
 	hr, _, _ := ole32.NewProc("CoCreateInstance").Call(uintptr(unsafe.Pointer(&clsid)), 0, 4, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&m)))
 	if hr != 0 {
 		return show(map[string]any{"api": "ActivateApplication", "step": "create", "hresult": fmt.Sprintf("0x%08X", uint32(hr))})
 	}
 	var pid uint32
-	hr, _, _ = syscallN(m.vtbl[3], uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(id)), 0, 0, uintptr(unsafe.Pointer(&pid)))
+	hr, _, _ = syscall.SyscallN(m.vtbl[3], uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(id)), 0, 0, uintptr(unsafe.Pointer(&pid)))
+	runtime.KeepAlive(id)
 	owner := "unknown"
 	if ps, err := processes(); err == nil && pid != 0 {
 		if me, err := mySID(); err == nil && ps[pid].SID != "" {
@@ -294,6 +312,14 @@ func activate(args []string) error {
 		}
 	}
 	return show(map[string]any{"api": "ActivateApplication", "step": "activate", "hresult": fmt.Sprintf("0x%08X", uint32(hr)), "returned_process": pid != 0, "process_owner": owner})
+}
+
+// before is the state just before the request.
+type before struct {
+	Name      string
+	At        time.Time
+	Processes []judge.Ident
+	Front     uint64
 }
 
 func baseline(args []string) error {
@@ -304,28 +330,21 @@ func baseline(args []string) error {
 	if err != nil {
 		return err
 	}
-	ids := []judge.Ident{}
+	h, _, _ := getForegroundWindow.Call()
+	b := before{Name: *name, At: time.Now(), Front: uint64(h)}
 	for _, p := range ps {
 		if strings.EqualFold(p.Name, *name) {
-			ids = append(ids, judge.Ident{PID: p.PID, Created: p.Created})
+			b.Processes = append(b.Processes, judge.Ident{PID: p.PID, Created: p.Created})
 		}
 	}
-	h, _, _ := getForegroundWindow.Call()
-	return save(*out, before{ids, uint64(h)})
-}
-
-// before is the state just before the request. Front tells A's window that was
-// already there from one that the request brought up.
-type before struct {
-	Processes []judge.Ident
-	Front     uint64
+	return save(*out, b)
 }
 
 type window struct {
-	h       uintptr
-	pid     uint32
-	big     bool
-	visible bool
+	h            uintptr
+	pid          uint32
+	large, shown bool
+	console      bool
 }
 
 func describe(h uintptr) window {
@@ -335,33 +354,53 @@ func describe(h uintptr) window {
 	owner, _, _ := getWindow.Call(h, 4) // GW_OWNER: dialogs and menus have one
 	var r struct{ l, t, r, b int32 }
 	getWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
-	w.visible = v != 0
-	w.big = owner == 0 && r.r-r.l >= 400 && r.b-r.t >= 300
+	class := make([]uint16, 64)
+	getClassName.Call(h, uintptr(unsafe.Pointer(&class[0])), 64)
+	w.console = windows.UTF16ToString(class) == "ConsoleWindowClass" // Claude Code is claude.exe too
+	w.shown = v != 0
+	w.large = owner == 0 && r.r-r.l >= 400 && r.b-r.t >= 300
 	return w
 }
 
-func windowsOf(match func(uint32) bool) []window {
-	var out []window
-	cb := windows.NewCallback(func(h, _ uintptr) uintptr {
-		if w := describe(h); w.visible && match(w.pid) {
-			out = append(out, w)
+var (
+	found   []window
+	collect = windows.NewCallback(func(h, _ uintptr) uintptr {
+		if w := describe(h); w.shown && w.large && !w.console {
+			found = append(found, w)
 		}
 		return 1
 	})
-	enumWindows.Call(cb, 0)
-	return out
+)
+
+func largeWindows() []window {
+	found = nil
+	enumWindows.Call(collect, 0)
+	return found
 }
 
 type observer struct {
 	b, me   string
+	name    string
+	plain   bool      // the lab's own test window, never a result about Claude
+	exe     string    // classic install: B's program file
+	trusted judge.Tri // the caller's signature check of that file or package
 	records []record
-	plain   bool   // the lab's own test window: no package or publisher expected
-	exe     string // classic install: file whose publisher the caller has verified
+}
+
+func (o observer) owner(sid string) judge.Owner {
+	switch sid {
+	case "":
+		return judge.UnknownOwner
+	case o.b:
+		return judge.B
+	case o.me:
+		return judge.A
+	}
+	return judge.Other
 }
 
 func (o observer) sample(h uintptr) (judge.Sample, process) {
-	var s judge.Sample
-	s.Owner, s.Session, s.Signature, s.Package, s.Main = judge.UnknownOwner, judge.Unknown, judge.Unknown, judge.Unknown, judge.Unknown
+	s := judge.Sample{Owner: judge.UnknownOwner, Target: judge.Unknown, Session: judge.Unknown, Signature: judge.Unknown, Package: judge.Unknown, Large: judge.Unknown}
 	if h == 0 {
 		return s, process{}
 	}
@@ -371,47 +410,65 @@ func (o observer) sample(h uintptr) (judge.Sample, process) {
 	if err != nil || !ok {
 		return s, process{}
 	}
-	s.Seen, s.Window, s.PID, s.Created = true, uint64(h), p.PID, p.Created
-	switch p.SID {
-	case "":
-	case o.b:
-		s.Owner = judge.B
-	case o.me:
-		s.Owner = judge.A
-	default:
-		s.Owner = judge.Other
-	}
-	s.Session = tri(p.Session == session())
-	s.Main = tri(w.visible && w.big)
-	if o.plain {
-		s.Signature = tri(strings.EqualFold(p.Name, "nwlab.exe"))
-		s.Package = s.Signature
+	s.Seen, s.Window, s.PID, s.Created, s.Owner = true, uint64(h), p.PID, p.Created, o.owner(p.SID)
+	s.Session, s.Large = tri(p.Session == session()), tri(w.shown && w.large)
+	s.Target = tri(strings.EqualFold(p.Name, o.name) && !w.console)
+	if s.Target != judge.Yes {
+		s.Signature, s.Package = judge.No, judge.No
 		return s, p
 	}
-	// An installed package runs only from its signed, system-protected folder,
-	// so a matching full name also carries the publisher.
+	if o.plain {
+		s.Signature, s.Package = judge.Yes, judge.Yes
+		return s, p
+	}
 	pkg, err := packageName(p.PID)
 	image := imagePath(p.PID)
-	if err != nil {
+	if err != nil { // A may not open B's process: use what B recorded about it
 		for _, r := range o.records {
 			if r.PID == p.PID && r.Created == p.Created && r.SID == p.SID {
 				pkg, image, err = r.Package, r.Image, nil
 			}
 		}
 	}
-	if err == nil && o.exe != "" {
-		// A's own copy has another path, so it stays unknown and is not waved off.
-		switch {
-		case pkg == "" && strings.EqualFold(image, o.exe):
-			s.Package, s.Signature = judge.Yes, judge.Yes
-		case !strings.EqualFold(p.Name, "claude.exe"):
-			s.Package, s.Signature = judge.No, judge.No
-		}
-	} else if err == nil {
-		ok := strings.HasPrefix(pkg, "Claude_") && strings.HasSuffix(pkg, "_pzs8sxrjxfjjc")
-		s.Package, s.Signature = tri(ok), tri(ok)
+	if err != nil {
+		return s, p
+	}
+	if o.exe != "" {
+		s.Package = tri(pkg == "" && strings.EqualFold(image, o.exe))
+	} else {
+		s.Package = tri(strings.HasPrefix(pkg, "Claude_") && strings.HasSuffix(pkg, "_pzs8sxrjxfjjc"))
+	}
+	if s.Package == judge.Yes {
+		s.Signature = o.trusted // a matching name or path alone proves no publisher
 	}
 	return s, p
+}
+
+// body is the owner of the window's process and of every helper below it.
+func (o observer) body(ps map[uint32]process, root uint32) judge.Owner {
+	owner, helpers := o.owner(ps[root].SID), 0
+	for _, p := range ps {
+		if p.PID == root || !strings.EqualFold(p.Name, o.name) {
+			continue
+		}
+		for q, n := p, 0; n < 10; n++ {
+			up, ok := ps[q.Parent]
+			if !ok || up.Created > q.Created {
+				break
+			}
+			if up.PID == root {
+				if helpers++; o.owner(p.SID) != owner {
+					return judge.Mixed
+				}
+				break
+			}
+			q = up
+		}
+	}
+	if helpers == 0 && !o.plain {
+		return judge.UnknownOwner
+	}
+	return owner
 }
 
 func tri(b bool) judge.Tri {
@@ -421,127 +478,250 @@ func tri(b bool) judge.Tri {
 	return judge.No
 }
 
-type look struct {
-	Seen           bool        `json:"seen"`
-	Owner          judge.Owner `json:"owner"`
-	SameSession    judge.Tri   `json:"same_session"`
-	Package        judge.Tri   `json:"official_package"`
-	Main           judge.Tri   `json:"main_window"`
-	CreationKnown  bool        `json:"creation_time_known"`
-	OpenableByA    bool        `json:"process_openable_by_A"`
-	BroughtToFront judge.Tri   `json:"brought_to_front"`
-	Front          string      `json:"front_program"`
+// kind names the program in front without revealing which private one it is.
+func (o observer) kind(p process) string {
+	switch n := strings.ToLower(p.Name); n {
+	case "":
+		return "none"
+	case strings.ToLower(o.name):
+		return "target of " + string(o.owner(p.SID))
+	case "msedge.exe", "chrome.exe", "firefox.exe":
+		return "browser of " + string(o.owner(p.SID))
+	case "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "windowsterminal.exe", "conhost.exe", "applicationframehost.exe", "shellhost.exe":
+		return strings.TrimSuffix(n, ".exe")
+	}
+	return "another program"
 }
 
-func observeFlags(name string, args []string) (*observer, before, bool, time.Duration, string, judge.Tri, judge.Tri, string, error) {
+type options struct {
+	o        *observer
+	was      before
+	known    bool
+	wait     time.Duration
+	in       judge.Input
+	openable bool
+}
+
+func parse(name string, args []string) (options, error) {
 	f := flag.NewFlagSet(name, flag.ExitOnError)
-	b := f.String("b", os.Getenv("HAVEN_LAB_B"), "SID of B, kept local")
-	base := f.String("baseline", "", "file from baseline")
-	rec := f.String("attest", "", "file from B")
+	b := f.String("b", "", "SID of B, or set HAVEN_LAB_B")
+	base, rec := f.String("baseline", "", "file from baseline"), f.String("attest", "", "file from B")
 	proc := f.String("name", "claude.exe", "process name")
 	plain := f.Bool("plain", false, "the lab's own window")
-	exe := f.String("exe", "", "classic install: verified program file")
+	exe := f.String("exe", "", "classic install: B's program file")
+	trusted := f.String("trusted", "unknown", "publisher's signature checked just now: yes, no, unknown")
 	wait := f.Duration("wait", 30*time.Second, "how long to look")
-	typed := f.String("typed", "unknown", "typing check: yes, no, unknown")
-	switched := f.String("switched", "unknown", "A left their desktop: yes, no, unknown")
+	requested := f.Bool("requested", false, "a start as B was asked for")
+	accepted := f.String("accepted", "unknown", "that request went through")
+	switched := f.String("switched", "unknown", "A left their desktop")
+	typed := f.String("typed", "unknown", "observe only: result of a typing check")
+	page := f.String("page", "", "observe only: chat or welcome")
 	f.Parse(args)
+	if *b == "" {
+		*b = os.Getenv("HAVEN_LAB_B")
+	}
 	me, err := mySID()
 	if err != nil || *b == "" || *b == me {
-		return nil, before{}, false, 0, "", "", "", "", errors.New("needs the SID of B, different from the current user")
+		return options{}, errors.New("needs the SID of B, different from the current user")
 	}
-	o := &observer{b: *b, me: me, plain: *plain, exe: *exe}
-	if *rec != "" {
-		if raw, err := os.ReadFile(*rec); err == nil {
-			json.Unmarshal(raw, &o.records)
-		}
+	p := options{o: &observer{b: *b, me: me, name: *proc, plain: *plain, exe: *exe, trusted: judge.Tri(*trusted)}, wait: *wait}
+	if raw, err := os.ReadFile(*rec); err == nil {
+		json.Unmarshal(raw, &p.o.records)
 	}
-	var was before
 	raw, err := os.ReadFile(*base)
-	known := err == nil && json.Unmarshal(raw, &was) == nil
-	return o, was, known, *wait, *proc, judge.Tri(*typed), judge.Tri(*switched), *rec, nil
+	p.known = err == nil && json.Unmarshal(raw, &p.was) == nil && strings.EqualFold(p.was.Name, *proc) && time.Since(p.was.At) < 15*time.Minute
+	p.in = judge.Input{Requested: *requested, Accepted: judge.Tri(*accepted), Switched: judge.Tri(*switched), Operable: judge.Tri(*typed), Page: judge.Page(*page),
+		Mirrored: judge.No, Before: p.was.Processes, BeforeKnown: p.known, ActivatedA: judge.Unknown}
+	if v, _, _ := user32.NewProc("GetSystemMetrics").Call(0x1000); v != 0 { // SM_REMOTESESSION
+		p.in.Mirrored = judge.Yes
+	}
+	return p, nil
 }
 
-// observe is for the unattended run: it looks only at windows of one program
-// and asks Windows to bring the chosen one forward, as a click would.
+// watch looks at the front window every round and remembers if A's Claude
+// ever took it, even when a window of B turns up later.
+func (p *options) watch(until func() bool) {
+	if p.known {
+		p.in.ActivatedA = judge.No
+	}
+	for end := time.Now().Add(p.wait); time.Now().Before(end) && !until(); time.Sleep(250 * time.Millisecond) {
+		h, _, _ := getForegroundWindow.Call()
+		if s, _ := p.o.sample(h); s.Owner == judge.A && s.Target == judge.Yes && (!p.known || uint64(h) != p.was.Front) {
+			p.in.ActivatedA = judge.Yes
+		}
+	}
+}
+
+// first records the chosen window with the process list of that moment.
+func (p *options) first(h uintptr) {
+	p.in.First, _ = p.o.sample(h)
+	ps, err := processes()
+	if err != nil || !p.in.First.Seen {
+		return
+	}
+	for _, q := range ps {
+		if strings.EqualFold(q.Name, p.o.name) {
+			p.in.Now = append(p.in.Now, judge.Proc{Ident: judge.Ident{PID: q.PID, Created: q.Created}, Owner: p.o.owner(q.SID)})
+		}
+	}
+	p.in.Body = p.o.body(ps, p.in.First.PID)
+	if h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, p.in.First.PID); err == nil {
+		windows.CloseHandle(h)
+		p.openable = true
+	}
+}
+
+// observe is for the unattended run. It chooses B's window by itself and
+// brings it forward the way a click on it would.
 func observe(args []string) error {
-	o, was, known, wait, name, typed, switched, _, err := observeFlags("observe", args)
+	p, err := parse("observe", args)
 	if err != nil {
 		return err
 	}
-	var first judge.Sample
-	var p process
-	counts := map[string]int{}
-	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
+	if p.in.Mirrored == judge.Yes { // nobody is looking at a hosted machine's screen
+		p.in.Mirrored = judge.Unknown
+	}
+	var h uintptr
+	p.watch(func() bool {
 		ps, err := processes()
 		if err != nil {
-			return err
+			return false
 		}
-		counts = map[string]int{}
-		for _, q := range ps {
-			if strings.EqualFold(q.Name, name) {
-				counts[map[string]string{o.b: "B", o.me: "A"}[q.SID]]++
+		for _, w := range largeWindows() {
+			if ps[w.pid].SID == p.o.b && strings.EqualFold(ps[w.pid].Name, p.o.name) {
+				h = w.h
+				return true
 			}
 		}
-		ws := windowsOf(func(pid uint32) bool { return strings.EqualFold(ps[pid].Name, name) })
-		for _, w := range ws {
-			if s, q := o.sample(w.h); s.Main == judge.Yes && s.Owner == judge.B {
-				first, p = s, q
-			}
-		}
-		// A's window counts only if it came to the front by itself.
-		if h, _, _ := getForegroundWindow.Call(); !first.Seen && known && uint64(h) != was.Front {
-			if s, q := o.sample(h); s.Owner == judge.A && strings.EqualFold(q.Name, name) {
-				first, p = s, q
-			}
-		}
-		if first.Seen && first.Owner == judge.B {
-			break
-		}
+		return false
+	})
+	if h == 0 {
+		return p.report("not looked at")
 	}
-	return o.finish(first, p, was, known, typed, switched, counts)
+	time.Sleep(2 * time.Second) // let it settle, and see who holds the front
+	front, _, _ := getForegroundWindow.Call()
+	s, q := p.o.sample(front)
+	if s.Owner == judge.A && s.Target == judge.Yes && uint64(front) != p.was.Front {
+		p.in.ActivatedA = judge.Yes
+	}
+	alone := p.o.kind(q)
+	p.first(h)
+	if p.in.ActivatedA != judge.Yes {
+		raise(h)
+	}
+	front, _, _ = getForegroundWindow.Call()
+	p.in.After, _ = p.o.sample(front)
+	return p.report(alone)
 }
 
-// front is for a person: click the window during the countdown.
+// front is for a person. It never moves focus: click the window during the
+// countdown, type when told, and answer afterwards.
 func front(args []string) error {
-	o, was, known, wait, _, typed, switched, _, err := observeFlags("front", args)
+	p, err := parse("front", args)
 	if err != nil {
 		return err
 	}
-	for t := wait; t > 0; t -= time.Second {
-		fmt.Fprintf(os.Stderr, "\r请点选目标窗口，%2d 秒后采样 ", int(t/time.Second))
-		time.Sleep(time.Second)
-	}
+	start := time.Now()
+	p.watch(func() bool {
+		fmt.Fprintf(os.Stderr, "\r请点选目标窗口，%2d 秒后采样 ", int((p.wait - time.Since(start)).Seconds()))
+		return false
+	})
 	h, _, _ := getForegroundWindow.Call()
-	s, p := o.sample(h)
-	return o.finish(s, p, was, known, typed, switched, nil)
+	p.first(h)
+	fmt.Fprintln(os.Stderr, "\n已采样。若确认是 B 的窗口，请在 15 秒内输入一小段虚构中文后删除，不要发送，并停留在该窗口")
+	time.Sleep(15 * time.Second)
+	h, _, _ = getForegroundWindow.Call()
+	p.in.After, _ = p.o.sample(h)
+	p.in.Operable = ask("文字是否正常出现在该窗口？y 是 / n 否 / 其他 不确定：")
+	switch ask("该窗口是 Chat 主界面吗？y 是 / n 只有欢迎或登录页 / 其他 不确定：") {
+	case judge.Yes:
+		p.in.Page = judge.Chat
+	case judge.No:
+		p.in.Page = judge.Welcome
+	}
+	return p.report("")
 }
 
-func (o observer) finish(first judge.Sample, p process, was before, known bool, typed, switched judge.Tri, counts map[string]int) error {
-	l := look{Seen: first.Seen, Owner: first.Owner, SameSession: first.Session, Package: first.Package, Main: first.Main, CreationKnown: first.Created != 0, BroughtToFront: judge.Unknown}
-	after := judge.Sample{}
-	if first.Seen {
-		if h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, p.PID); err == nil {
-			windows.CloseHandle(h)
-			l.OpenableByA = true
-		}
-		if counts != nil {
-			setForegroundWindow.Call(uintptr(first.Window))
-			time.Sleep(time.Second)
-			if h, _, _ := getForegroundWindow.Call(); h != uintptr(first.Window) {
-				click(uintptr(first.Window), 0.5, 0.03)
-			}
-		} else {
-			fmt.Fprintln(os.Stderr, "\n请在该窗口输入一小段虚构文字后删除，10 秒后复查")
-			time.Sleep(10 * time.Second)
-		}
-		h, _, _ := getForegroundWindow.Call()
-		l.BroughtToFront = tri(h == uintptr(first.Window))
-		var q process
-		after, q = o.sample(h)
-		l.Front = strings.ToLower(q.Name)
+func ask(q string) judge.Tri {
+	fmt.Fprint(os.Stderr, q)
+	var a string
+	fmt.Scanln(&a)
+	switch strings.ToLower(a) {
+	case "y":
+		return judge.Yes
+	case "n":
+		return judge.No
 	}
-	r := judge.Decide(judge.Input{Requested: true, Switched: switched, Mirrored: judge.No, Before: was.Processes, BeforeKnown: known, First: first, After: after, Operable: typed})
-	return show(map[string]any{"look": l, "processes_A": counts["A"], "processes_B": counts["B"], "processes_other": counts[""], "result": r})
+	return judge.Unknown
+}
+
+func (p options) report(alone string) error {
+	count := map[judge.Owner]int{}
+	for _, q := range p.in.Now {
+		count[q.Owner]++
+	}
+	s := p.in.First
+	_, q := p.o.sample(uintptr(p.in.After.Window))
+	return show(map[string]any{
+		"target": map[bool]string{true: "lab test window", false: "claude"}[p.o.plain],
+		"seen":   s.Seen, "owner": s.Owner, "body_owner": p.in.Body, "same_session": s.Session, "installation_matches": s.Package, "signature": s.Signature,
+		"large_window": s.Large, "front_before_any_action": alone, "front_at_second_look": p.o.kind(q), "a_window_came_up": p.in.ActivatedA,
+		"remote_session": p.in.Mirrored, "process_openable_by_A": p.openable, "processes": count, "result": judge.Decide(p.in)})
+}
+
+// raise brings a window forward, by a click on its title bar if Windows
+// refuses the plain request, and only when nothing else covers that spot.
+func raise(h uintptr) bool {
+	setForegroundWindow.Call(h)
+	time.Sleep(time.Second)
+	if f, _, _ := getForegroundWindow.Call(); f == h {
+		return true
+	}
+	return press(h, 0.5, 0.03)
+}
+
+func press(h uintptr, fx, fy float64) bool {
+	var r struct{ l, t, r, b int32 }
+	getWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
+	x, y := r.l+int32(fx*float64(r.r-r.l)), r.t+int32(fy*float64(r.b-r.t))
+	at, _, _ := user32.NewProc("WindowFromPoint").Call(uintptr(uint32(x)) | uintptr(uint32(y))<<32)
+	if top, _, _ := user32.NewProc("GetAncestor").Call(at, 2); top != h {
+		return false
+	}
+	user32.NewProc("SetCursorPos").Call(uintptr(x), uintptr(y))
+	mouse := user32.NewProc("mouse_event")
+	mouse.Call(2, 0, 0, 0, 0)
+	mouse.Call(4, 0, 0, 0, 0)
+	time.Sleep(time.Second)
+	f, _, _ := getForegroundWindow.Call()
+	return f == h
+}
+
+// clickB clicks in B's window for the unattended run.
+func clickB(args []string) error {
+	f := flag.NewFlagSet("click", flag.ExitOnError)
+	name := f.String("name", "claude.exe", "process name")
+	x, y := f.Float64("x", 0.5, "across"), f.Float64("y", 0.03, "down")
+	f.Parse(args)
+	b := os.Getenv("HAVEN_LAB_B")
+	me, err := mySID()
+	if err != nil || b == "" || b == me {
+		return errors.New("needs the SID of B in HAVEN_LAB_B")
+	}
+	ps, err := processes()
+	if err != nil {
+		return err
+	}
+	o := observer{b: b, me: me, name: *name}
+	for _, w := range largeWindows() {
+		if ps[w.pid].SID == b && strings.EqualFold(ps[w.pid].Name, *name) {
+			ok := raise(w.h) && press(w.h, *x, *y)
+			h, _, _ := getForegroundWindow.Call()
+			_, q := o.sample(h)
+			return show(map[string]any{"window": true, "target_in_front": ok, "front": o.kind(q)})
+		}
+	}
+	return show(map[string]any{"window": false, "target_in_front": false})
 }
 
 func testWindow(args []string) error {
@@ -550,44 +730,4 @@ func testWindow(args []string) error {
 	life := f.Duration("life", 40*time.Second, "close after this time")
 	f.Parse(args)
 	return runTestWindow(filepath.Clean(*out), *life)
-}
-
-// click presses the left button inside a window, as A would.
-func click(h uintptr, fx, fy float64) {
-	var r struct{ l, t, r, b int32 }
-	getWindowRect.Call(h, uintptr(unsafe.Pointer(&r)))
-	x, y := r.l+int32(fx*float64(r.r-r.l)), r.t+int32(fy*float64(r.b-r.t))
-	user32.NewProc("SetCursorPos").Call(uintptr(x), uintptr(y))
-	press := user32.NewProc("mouse_event")
-	press.Call(2, 0, 0, 0, 0)
-	press.Call(4, 0, 0, 0, 0)
-	time.Sleep(time.Second)
-}
-
-// clickB clicks in B's main window and says whose window is in front after it.
-func clickB(args []string) error {
-	f := flag.NewFlagSet("click", flag.ExitOnError)
-	b, name := f.String("b", os.Getenv("HAVEN_LAB_B"), "SID of B"), f.String("name", "claude.exe", "process name")
-	x, y := f.Float64("x", 0.5, "across"), f.Float64("y", 0.03, "down")
-	f.Parse(args)
-	me, err := mySID()
-	if err != nil {
-		return err
-	}
-	ps, err := processes()
-	if err != nil {
-		return err
-	}
-	ws := windowsOf(func(pid uint32) bool { return ps[pid].SID == *b && strings.EqualFold(ps[pid].Name, *name) })
-	for _, w := range ws {
-		if !w.big {
-			continue
-		}
-		setForegroundWindow.Call(w.h)
-		click(w.h, *x, *y)
-		h, _, _ := getForegroundWindow.Call()
-		_, q := observer{b: *b, me: me}.sample(h)
-		return show(map[string]any{"clicked": true, "target_in_front": h == w.h, "front_program": strings.ToLower(q.Name), "front_owner_is_B": q.SID == *b})
-	}
-	return show(map[string]any{"clicked": false})
 }

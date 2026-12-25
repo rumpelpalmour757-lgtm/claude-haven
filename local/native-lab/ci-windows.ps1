@@ -25,9 +25,26 @@ public static class AsUser {
 '@
 $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $user = "HvnB$tag"; $pw = 'Q7!z' + [guid]::NewGuid().ToString('N')
-$root = "C:\havenlab-$tag"; $drop = "$root\drop"; $shots = "$PWD\shots"
+$root = "C:\havenlab-$tag"; $drop = "$root\drop"; $shots = "$PWD\shots"; $sid = $null
+$private = "$env:USERPROFILE\haven-private-$tag.txt"
 $null = mkdir $root, $drop, $shots
 Copy-Item $Lab "$root\nwlab.exe"; $lab = "$root\nwlab.exe"
+function Case($n, $v) { "CASE $n $($v -join ' ')" -replace [regex]::Escape($user), '[B]' -replace 'S-1-5-21(-\d+){4}', '[sid]' -replace 'C:\\Users\\[^\\ "]+', '[profile]' | Tee-Object -Append "$PWD\cases.txt" }
+function Shot($n) { try { $r = [Windows.Forms.SystemInformation]::VirtualScreen; $i = [Drawing.Bitmap]::new($r.Width, $r.Height); $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($r.Location, [Drawing.Point]::Empty, $r.Size); $i.Save("$shots\$n.png"); $g.Dispose(); $i.Dispose() } catch { "shot ${n}: $($_.Exception.Message)" } }
+function AsB($cmd, $wait = 60000) { [AsUser]::Run($user, $pw, $cmd, $drop, $wait) }
+# Runs a console command as B and returns what it printed.
+function OutB($cmd, $wait = 60000) { $o = "$drop\$([guid]::NewGuid().ToString('N')).txt"; $r = AsB "cmd.exe /d /c `"$cmd > `"$o`" 2>&1`"" $wait; "$r $((Get-Content $o -Raw -ErrorAction Ignore) -replace '\s+', ' ')" }
+function PsB($script, $wait = 120000) { $f = "$root\$([guid]::NewGuid().ToString('N')).ps1"; Set-Content $f $script; OutB "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f" $wait }
+# Owner of every process of that name, read before anything is stopped.
+function Mine($name) { foreach ($p in Get-CimInstance Win32_Process -Filter "Name='$name'") { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid -ErrorAction Ignore; if ($o.Sid) { [pscustomobject]@{ Id = $p.ProcessId; Who = $(if ($o.Sid -eq $sid) { 'B' } else { 'A' }) } } } }
+# Every Claude on this fresh machine was started by this run.
+function StopClaude($who) { foreach ($i in 1..3) { $l = @(Mine claude.exe | Where-Object { $who -eq 'all' -or $_.Who -eq $who }); if (!$l) { break }; $l | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Ignore }; Start-Sleep 1 } }
+function Owners($name) { $l = @(Mine $name); "$name A=$(@($l | Where-Object Who -eq A).Count) B=$(@($l | Where-Object Who -eq B).Count)" }
+function Look($n, $more, $typed = 'unknown', $wait = '30s') { $r = & $lab observe -requested -accepted yes -baseline "$root\base.json" -attest "$drop\attest.json" -switched no -typed $typed -wait $wait @more 2>&1 | Out-String; Case $n $r.Trim(); Shot $n; $script:last = try { $r | ConvertFrom-Json } catch { $null } }
+function Base($name = 'claude.exe') { & $lab baseline -name $name -out "$root\base.json"; Remove-Item "$drop\attest.json" -ErrorAction Ignore }
+function Attest { $null = AsB "$lab attest -out $drop\attest.json" 20000 }
+
+try {
 $b = New-LocalUser -Name $user -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -AccountExpires (Get-Date).AddHours(2)
 $sid = $b.SID.Value
 if ($sid -notin (Get-LocalGroupMember -SID S-1-5-32-545).SID.Value) { Add-LocalGroupMember -SID S-1-5-32-545 -Member $b }
@@ -35,53 +52,46 @@ icacls $root /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)
 icacls $root /grant "*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value):(OI)(CI)F" | Out-Null
 icacls $drop /grant "*${sid}:(OI)(CI)M" | Out-Null
 $env:HAVEN_LAB_B = $sid
-
-function Case($n, $v) { "CASE $n $($v -join ' ')" -replace [regex]::Escape($user), '[B]' -replace 'S-1-5-21(-\d+){4}', '[sid]' -replace 'C:\\Users\\[^\\ "]+', '[profile]' | Tee-Object -Append "$PWD\cases.txt" }
-function Shot($n) { try { $r = [Windows.Forms.SystemInformation]::VirtualScreen; $i = [Drawing.Bitmap]::new($r.Width, $r.Height); $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($r.Location, [Drawing.Point]::Empty, $r.Size); $i.Save("$shots\$n.png"); $g.Dispose(); $i.Dispose() } catch { "shot ${n}: $($_.Exception.Message)" } }
-function AsB($cmd, $wait = 60000) { [AsUser]::Run($user, $pw, $cmd, $drop, $wait) }
-# Runs a console command as B and returns what it printed.
-function OutB($cmd, $wait = 60000) { $o = "$drop\$([guid]::NewGuid().ToString('N')).txt"; $r = AsB "cmd.exe /d /c `"$cmd > `"$o`" 2>&1`"" $wait; "$r $((Get-Content $o -Raw -ErrorAction Ignore) -replace '\s+', ' ')" }
-function PsB($script, $wait = 120000) { $f = "$root\$([guid]::NewGuid().ToString('N')).ps1"; Set-Content $f $script; OutB "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $f" $wait }
-# Only processes this run could have started: every Claude on a fresh machine.
-function StopClaude($who) { Get-CimInstance Win32_Process -Filter "Name='claude.exe'" | Where-Object { $s = (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid; $who -eq 'all' -or ($who -eq 'B') -eq ($s -eq $sid) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }; Start-Sleep 2 }
-function Look($n, $more, $typed = 'unknown', $wait = '45s') { $r = & $lab observe -baseline "$root\base.json" -attest "$drop\attest.json" -switched no -typed $typed -wait $wait @more 2>&1; Case $n $r; Shot $n }
-function Owners($name) { $n = @{ A = 0; B = 0 }; Get-CimInstance Win32_Process -Filter "Name='$name'" | ForEach-Object { $s = (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid; if ($s) { $n[$(if ($s -eq $sid) { 'B' } else { 'A' })]++ } }; "$name A=$($n.A) B=$($n.B)" }
-function Base($name = 'claude.exe') { & $lab baseline -name $name -out "$root\base.json"; Remove-Item "$drop\attest.json" -ErrorAction Ignore }
-function Attest { $null = AsB "$lab attest -out $drop\attest.json" 20000 }
-
-try {
   $os = Get-CimInstance Win32_OperatingSystem
   Case 'machine' "$($os.Caption) $($os.Version) $env:PROCESSOR_ARCHITECTURE"
   Case 'who-A' (& $lab whoami); Case 'who-B' (OutB "$lab whoami")
 
   # A fresh hosted Windows 11 still shows its first-run page over everything.
   Shot 'desktop-before'
-  Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp, SearchHost, StartMenuExperienceHost -ErrorAction Ignore | ForEach-Object { Case 'first-run-page' $_.ProcessName; Stop-Process $_ -Force -ErrorAction Ignore }
-  Start-Sleep 3; Shot 'desktop-ready'
+  Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker, WebExperienceHostApp -ErrorAction Ignore | ForEach-Object { Case 'first-run-page' $_.ProcessName; Stop-Process $_ -Force -ErrorAction Ignore }
+  foreach ($i in 1..6) { Start-Sleep 2; $f = & $lab front-kind; if ($f -notmatch 'searchhost|startmenu') { break }; [Windows.Forms.SendKeys]::SendWait('{ESC}') }
+  Case 'desktop-front' (& $lab front-kind); Shot 'desktop-ready'
 
   # Control: a plain native window of B on A's desktop, typed into by A.
-  Base 'nwlab.exe'
-  Case 'control-start' (AsB "$lab window -out $drop\typed.txt -life 60s" 0)
-  Look 'control-B' @('-plain', '-name', 'nwlab.exe') unknown 15s
-  $c = & $lab click -name nwlab.exe -y 0.5; Case 'control-click' $c
-  if (($c | ConvertFrom-Json).target_in_front) { [Windows.Forms.SendKeys]::SendWait('虚构测试 lab42'); Start-Sleep 2 }
-  $got = Get-Content "$drop\typed.txt" -Raw -Encoding utf8 -ErrorAction Ignore
-  $typed = if ($got -like '*虚构测试 lab42*') { 'yes' } else { 'no' }
-  Look 'control-B-typed' @('-plain', '-name', 'nwlab.exe') $typed 15s
-  Get-Process nwlab -ErrorAction Ignore | Stop-Process -Force; Start-Sleep 1
-  Base 'nwlab.exe'; $p = Start-Process $lab "window -out $root\a.txt -life 20s" -PassThru
-  Look 'control-A-must-fail' @('-plain', '-name', 'nwlab.exe') unknown 8s
+  $plain = '-plain', '-name', 'nwlab-window.exe'; Copy-Item $lab "$root\nwlab-window.exe"; $w = "$root\nwlab-window.exe"
+  Base 'nwlab-window.exe'
+  Case 'control-start' (AsB "$w window -out $drop\typed.txt -life 60s" 0)
+  Look 'control-B' $plain unknown 15s
+  $c = & $lab click -name nwlab-window.exe -y 0.5; Case 'control-click' $c
+  $typed = 'unknown'
+  if (($c | ConvertFrom-Json).target_in_front) {
+    [Windows.Forms.SendKeys]::SendWait('虚构测试 lab42'); Start-Sleep 2
+    $typed = if ((Get-Content "$drop\typed.txt" -Raw -Encoding utf8 -ErrorAction Ignore) -like '*虚构测试 lab42*') { 'yes' } else { 'no' }
+  }
+  Look 'control-B-typed' ($plain + '-page', 'chat') $typed 15s; $okB = $last.result.window -eq 'PASS'
+  Get-Process nwlab-window -ErrorAction Ignore | Stop-Process -Force; Start-Sleep 1
+  # The same request answered by A's window must be caught.
+  Base 'nwlab-window.exe'; $p = Start-Process $w "window -out $root\a.txt -life 20s" -PassThru -NoNewWindow
+  Look 'control-A-must-fail' $plain unknown 8s; $okA = $last.result.window -eq 'FAIL'
   Stop-Process $p -Force -ErrorAction Ignore
+  Case 'calibrated' "B-window-operable=$okB A-window-caught=$okA"
 
   # Files. A's private sample sits in A's profile with its normal permissions.
-  $private = "$env:USERPROFILE\haven-private-$tag.txt"; 'made-up private text' | Set-Content $private
+  'made-up private text' | Set-Content $private
   'made-up work text' | Set-Content "$drop\work.txt"
   Case 'work-sample-B' (OutB "type $drop\work.txt")
   Case 'private-sample-B' (OutB "type $private")
 
   . "$PSScriptRoot\ci-windows-claude.ps1"
 } catch { Case 'stopped' "$($_.Exception.Message) line $($_.InvocationInfo.ScriptLineNumber)"; throw } finally {
-  Shot 'end'; StopClaude all; Get-Process nwlab -ErrorAction Ignore | Stop-Process -Force
-  Remove-Item $private -ErrorAction Ignore
-  Remove-LocalUser -SID $sid; $pw = $null
+  foreach ($step in { StopClaude all }, { Get-Process nwlab, nwlab-window -ErrorAction Ignore | Stop-Process -Force }, { Remove-Item $private -ErrorAction Ignore },
+    { if ($sid) { Remove-LocalUser -SID $sid } }, { Get-CimInstance Win32_UserProfile | Where-Object { $sid -and $_.SID -eq $sid } | Remove-CimInstance }, { Remove-Item $root -Recurse -Force }) {
+    try { & $step } catch { "cleanup: $($_.Exception.GetType().Name)" }
+  }
+  $pw = $null; Case 'cleanup' "user-left=$([bool](Get-LocalUser -Name $user -ErrorAction Ignore))"
 }
