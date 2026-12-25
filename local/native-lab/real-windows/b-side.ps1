@@ -28,7 +28,7 @@ try {
   Write-Host "就绪，版本 $($exe.VersionInfo.ProductVersion)。" -ForegroundColor Green
   $last = ''
   while (!(Test-Path "$drop\stop.txt")) {
-    $go = Get-Content "$drop\go.txt" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $go = "$(Get-Content "$drop\go.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)" # plain text: 5.1 would write the file's details into the JSON
     if ($go -and $go -ne $last) {
       $last = $go; $exe = Find-Claude; $ok = Trusted $exe.FullName
       if ($ok) { Start-Process $exe.FullName }
