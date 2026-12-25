@@ -1,2 +1,0 @@
-The Makefile places Lima's templates and the gzipped Linux guest agent here.
-See ../share.go for extraction and guest selection.
