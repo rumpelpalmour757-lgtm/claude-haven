@@ -1,0 +1,37 @@
+name: Local window ownership calibration
+on:
+  push:
+    branches: [duet/local-verify-1226]
+permissions:
+  contents: read
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-2025, windows-11-arm] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - shell: powershell
+        run: ./windows/calibrate.ps1 -Out "$env:RUNNER_TEMP\res"
+      - shell: bash
+        run: |
+          cd "$RUNNER_TEMP" && tar -czf r.tgz res && openssl smime -encrypt -binary -aes256 -outform DER -in r.tgz -out result.bin "$GITHUB_WORKSPACE/result-recipient.pem"
+      - uses: actions/upload-artifact@v4
+        with: { name: "result-${{ matrix.os }}", path: "${{ runner.temp }}/result.bin", retention-days: 1 }
+  macos:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, macos-26-intel] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: bash macos/calibrate.sh "$RUNNER_TEMP/res"
+      - run: |
+          cd "$RUNNER_TEMP" && tar -czf r.tgz res && openssl smime -encrypt -binary -aes256 -outform DER -in r.tgz -out result.bin "$GITHUB_WORKSPACE/result-recipient.pem"
+      - uses: actions/upload-artifact@v4
+        with: { name: "result-${{ matrix.os }}", path: "${{ runner.temp }}/result.bin", retention-days: 1 }
