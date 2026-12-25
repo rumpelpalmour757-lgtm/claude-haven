@@ -7,7 +7,8 @@ function Trusted($f) { $s = Get-AuthenticodeSignature $f; ($s.Status -eq 'Valid'
 function Find-Claude { Get-ChildItem "$env:LOCALAPPDATA\AnthropicClaude" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue | Where-Object { $_.DirectoryName -match '\\app-' } | Sort-Object LastWriteTime | Select-Object -Last 1 }
 try {
   Write-Host '这是 B 的测试窗口。测试期间请保持打开。' -ForegroundColor Cyan
-  if ([Security.Principal.WindowsIdentity]::GetCurrent().Groups.Value -contains 'S-1-5-32-544') { throw '这个账户是管理员。B 必须是标准用户。' }
+  if ((& $lab whoami | ConvertFrom-Json).admin_group -ne $false) { # also sees an administrator whose rights are switched off
+    throw '这个账户是管理员。B 必须是标准用户。' }
   if (Get-AppxPackage -Name Claude) { throw 'B 已经装有新版打包的 Claude，两种安装会共用资料。为避免影响已有数据，测试停止。请换一个全新的测试用户。' }
   $exe = Find-Claude
   if (!$exe) {
@@ -31,7 +32,7 @@ try {
     $go = "$(Get-Content "$drop\go.txt" -ErrorAction SilentlyContinue | Select-Object -First 1)" # plain text: 5.1 would write the file's details into the JSON
     if ($go -and $go -ne $last) {
       $last = $go; $exe = Find-Claude; $ok = Trusted $exe.FullName
-      if ($ok) { Start-Process $exe.FullName }
+      if ($ok) { Start-Process $exe.FullName; if ($go -like '*-twice') { Start-Process $exe.FullName } }
       Tell @{ state = 'started'; ticket = $go; exe = $exe.FullName; version = $exe.VersionInfo.ProductVersion; trusted = $(if ($ok) { 'yes' } else { 'no' }) }
     }
     & $lab attest -out "$drop\attest.tmp"; try { Move-Item "$drop\attest.tmp" "$drop\attest.json" -Force } catch { } # A may be reading it

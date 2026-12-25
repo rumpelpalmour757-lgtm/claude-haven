@@ -442,6 +442,7 @@ func (o observer) sample(h uintptr) (judge.Sample, process) {
 	}
 	w := describe(h)
 	ps, err := processes()
+	o.fill(ps)
 	p, ok := ps[w.pid]
 	if err != nil || !ok {
 		return s, process{}
@@ -540,6 +541,17 @@ type options struct {
 	wait     time.Duration
 	in       judge.Input
 	openable bool
+	attest   string
+	switched string
+}
+
+// refresh reads what B last recorded about its own processes. B may be
+// replacing the file, so a failed read keeps the earlier records.
+func (p *options) refresh() {
+	var r []record
+	if raw, err := os.ReadFile(p.attest); err == nil && json.Unmarshal(raw, &r) == nil {
+		p.o.records = r
+	}
 }
 
 func parse(name string, args []string) (options, error) {
@@ -553,7 +565,7 @@ func parse(name string, args []string) (options, error) {
 	wait := f.Duration("wait", 30*time.Second, "how long to look")
 	requested := f.Bool("requested", false, "a start as B was asked for")
 	accepted := f.String("accepted", "unknown", "that request went through")
-	switched := f.String("switched", "unknown", "A left their desktop")
+	switched := f.String("switched", "unknown", "A left their desktop: yes, no, unknown, or ask")
 	typed := f.String("typed", "unknown", "observe only: result of a typing check")
 	page := f.String("page", "", "observe only: chat or welcome")
 	f.Parse(args)
@@ -565,9 +577,8 @@ func parse(name string, args []string) (options, error) {
 		return options{}, errors.New("needs the SID of B, different from the current user")
 	}
 	p := options{o: &observer{b: *b, me: me, name: *proc, plain: *plain, exe: *exe, trusted: judge.Tri(*trusted)}, wait: *wait}
-	if raw, err := os.ReadFile(*rec); err == nil {
-		json.Unmarshal(raw, &p.o.records)
-	}
+	p.attest, p.switched = *rec, *switched
+	p.refresh()
 	raw, err := os.ReadFile(*base)
 	p.known = err == nil && json.Unmarshal(raw, &p.was) == nil && strings.EqualFold(p.was.Name, *proc) && time.Since(p.was.At) < 15*time.Minute
 	p.in = judge.Input{Requested: *requested, Accepted: judge.Tri(*accepted), Switched: judge.Tri(*switched), Operable: judge.Tri(*typed), Page: judge.Page(*page),
@@ -594,12 +605,24 @@ func (p *options) watch(until func() bool) {
 
 // first records the chosen window with the process list of that moment.
 func (p *options) first(h uintptr) {
-	p.in.First, _ = p.o.sample(h)
-	ps, err := processes()
-	if err != nil || !p.in.First.Seen {
-		return
+	var ps map[uint32]process
+	for n := 0; ; n++ { // B's record of a new helper can be a moment behind
+		p.refresh()
+		p.in.First, _ = p.o.sample(h)
+		var err error
+		if ps, err = processes(); err != nil || !p.in.First.Seen {
+			return
+		}
+		p.o.fill(ps)
+		hidden := p.in.First.Target == judge.Yes && p.in.First.Package == judge.Unknown
+		for _, q := range ps {
+			hidden = hidden || q.SID == "" && strings.EqualFold(q.Name, p.o.name)
+		}
+		if !hidden || n == 6 {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
 	}
-	p.o.fill(ps)
 	for _, q := range ps {
 		if strings.EqualFold(q.Name, p.o.name) {
 			p.in.Now = append(p.in.Now, judge.Proc{Ident: judge.Ident{PID: q.PID, Created: q.Created}, Owner: p.o.owner(q.SID)})
@@ -672,6 +695,7 @@ func front(args []string) error {
 	fmt.Fprintln(os.Stderr, "\n已采样。若确认是 B 的窗口，请在 15 秒内输入一小段虚构中文后删除，不要发送，并停留在该窗口")
 	time.Sleep(15 * time.Second)
 	h, _, _ = getForegroundWindow.Call()
+	p.refresh()
 	p.in.After, _ = p.o.sample(h)
 	p.in.Operable = ask("文字是否正常出现在该窗口？y 是 / n 否 / 其他 不确定：")
 	switch ask("该窗口是 Chat 主界面吗？y 是 / n 只有欢迎或登录页 / 其他 不确定：") {
@@ -679,6 +703,9 @@ func front(args []string) error {
 		p.in.Page = judge.Chat
 	case judge.No:
 		p.in.Page = judge.Welcome
+	}
+	if p.switched == "ask" {
+		p.in.Switched = ask("从运行到现在，有没有切换过 Windows 用户？y 有 / n 没有 / 其他 不确定：")
 	}
 	return p.report("")
 }
@@ -707,7 +734,7 @@ func (p options) report(alone string) error {
 		"target": map[bool]string{true: "lab test window", false: "claude"}[p.o.plain],
 		"seen":   s.Seen, "owner": s.Owner, "body_owner": p.in.Body, "same_session": s.Session, "installation_matches": s.Package, "signature": s.Signature,
 		"large_window": s.Large, "front_before_any_action": alone, "front_at_second_look": p.o.kind(q), "a_window_came_up": p.in.ActivatedA,
-		"remote_session": p.in.Mirrored, "process_openable_by_A": p.openable, "processes": count, "result": judge.Decide(p.in)})
+		"switched_user": p.in.Switched, "remote_session": p.in.Mirrored, "process_openable_by_A": p.openable, "processes": count, "result": judge.Decide(p.in)})
 }
 
 // raise brings a window forward, by a click on its title bar if Windows

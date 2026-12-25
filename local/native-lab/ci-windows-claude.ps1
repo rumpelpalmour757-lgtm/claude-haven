@@ -13,7 +13,7 @@ foreach ($f in Get-ChildItem "$root\dl" -File | Where-Object Extension -in '.exe
 }
 function Trusted($f) { $s = Get-AuthenticodeSignature $f; $s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match 'O="?Anthropic, PBC' }
 
-function Send($k) { try { [Windows.Forms.SendKeys]::SendWait($k) } catch { Case 'keys-refused' $k }; Start-Sleep 1 }
+function Send($k) { try { [Windows.Forms.SendKeys]::SendWait($k) } catch { Case 'keys-refused' '' }; Start-Sleep 1 }
 function NewBrowsers($had) { (@(Mine msedge.exe; Mine chrome.exe; Mine firefox.exe) | Where-Object Id -notin $had | Group-Object Who | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' ' }
 
 # Start as B, let B record its own processes, then look from A.
@@ -55,14 +55,29 @@ if ($setup) {
     $o = "$root\limited.txt"; Attest
     Set-Content "$root\limited.cmd" "@`"$lab`" whoami > `"$o`" 2>&1`r`n@`"$lab`" observe -b $sid -requested -accepted yes -page welcome -trusted yes -baseline `"$root\base.json`" -attest `"$drop\attest.json`" -switched no -exe `"$($exe.FullName)`" -wait 10s >> `"$o`" 2>&1"
     runas.exe /trustlevel:0x20000 "$root\limited.cmd" | Out-Null; Start-Sleep 14; Case 'classic-A-without-admin' (Get-Content $o -ErrorAction Ignore)
-    # The kit for a real computer, with the helper started here instead of by runas.
-    StopClaude all
-    $kit = 'C:\HavenLab'; $null = mkdir "$kit\drop" -Force; Copy-Item $lab, "$PSScriptRoot\real-windows\b-side.ps1" $kit
-    icacls $kit /grant "*${sid}:(OI)(CI)RX" | Out-Null; icacls "$kit\drop" /grant "*${sid}:(OI)(CI)M" | Out-Null
-    Case 'kit-helper' (AsB "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $kit\b-side.ps1 -Dir $kit" 0)
-    Set-Content "$root\answers.txt" "n`r`nn`r`n"
-    $k = cmd.exe /d /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\real-windows\a-side.ps1`" -B $user -Case T01 -Seconds 15 -HelperRunning < `"$root\answers.txt`" 2>&1" | Out-String
-    Case 'kit-result' ($k -replace '\s+', ' '); Shot 'kit'; Set-Content "$kit\drop\stop.txt" 1; Start-Sleep 3; Remove-Item $kit -Recurse -Force -ErrorAction Ignore
+    # The kit for a real computer, through the real runas prompt and its own
+    # folder rights. Only the "not as administrator" check is off here.
+    StopClaude all; $kit = 'C:\HavenLab'; $here = "$PSScriptRoot\real-windows"; $out = "$here\结果.txt"
+    $cpu = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; Copy-Item $lab "$here\nwlab-$cpu.exe"
+    $say = New-Object -ComObject WScript.Shell
+    function Kit($n, $more, $secret) {
+      Remove-Item $out -ErrorAction Ignore; $old = Get-Content "$kit\drop\go.txt" -ErrorAction Ignore
+      Start-Process conhost.exe "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$here\a-side.ps1`" -B $user -Seconds 15 -Rehearsal $more"
+      if ($secret) { Start-Sleep 12; Case "$n-prompt" $say.AppActivate('Haven lab A'); Start-Sleep 1; Shot "$n-prompt"; Send "$secret{ENTER}" }
+      foreach ($i in 1..90) { Start-Sleep 1; if (Test-Path $out) { break }; $g = Get-Content "$kit\drop\go.txt" -ErrorAction Ignore; if ($g -and "$g" -ne "$old") { break } }
+      if (!(Test-Path $out)) {
+        Start-Sleep 10; Case "$n-click" (& $lab click -x 0.5 -y 0.3); Start-Sleep 24; Shot $n
+        $null = $say.AppActivate('Haven lab A'); Start-Sleep 1; foreach ($i in 1..3) { Send 'n{ENTER}' }; Start-Sleep 6
+      }
+      Case $n (Get-Content $out -Encoding UTF8 -ErrorAction Ignore); if (!(Test-Path $out)) { Shot "$n-stuck"; Case "$n-b" (Get-Content "$kit\drop\b.json" -ErrorAction Ignore) }
+      Case "$n-left" "private=$(Test-Path "$env:LOCALAPPDATA\haven-lab-private.txt") owners=$(Owners claude.exe)"
+      Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object CommandLine -like '*a-side.ps1*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }
+    }
+    Kit 'kit-T01' '-Case T01' $pw
+    Kit 'kit-T04-twice' '-Case T04 -Twice' $null
+    Set-Content "$kit\drop\stop.txt" 1; StopClaude all; Start-Sleep 12
+    Kit 'kit-T05' '-Case T05' 'wrong'
+    Remove-Item $kit -Recurse -Force -ErrorAction Ignore; Case 'kit-folder-left' (Test-Path $kit)
     # T05: refused sign-in must start nothing.
     StopClaude all
     Case 'classic-T05-wrong-password' ([AsUser]::Run($user, 'wrong', "`"$($exe.FullName)`"", $drop, 0))
