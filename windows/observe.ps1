@@ -94,9 +94,11 @@ function AppIdentity($p) {
     try { $g = Get-AuthenticodeSignature -LiteralPath $p.Path; $r.signature = "$($g.Status)"
       # The publisher name has to be a whole CN/O value, not a substring.
       $r.official = ($g.Status -eq 'Valid') -and ($g.SignerCertificate.Subject -match '(^|, )O="?Anthropic, PBC"?(,|$)') } catch { $r.signature = 'unreadable' }
-    if (-not $r.official -and $p.Package) {
-      try { $k = Get-AppxPackage | Where-Object { $_.PackageFullName -eq $p.Package }
-        if ($k -and "$($k.SignatureKind)" -in 'Store','Developer','Enterprise' -and $k.Publisher -match '(^|, )O="?Anthropic, PBC"?(,|$)') { $r.official = $true; $r.signature = "appx-$($k.SignatureKind)" } } catch {} }
+    # Packaged build: name and publisher hash as documented for the direct-download package.
+    # A Store build has another identity, so it is only flagged for a manual check.
+    if ($p.Package -and $p.Path -like "$env:ProgramFiles\WindowsApps\*") {
+      if ($p.Package -match '^Claude_[\d.]+_\w+_[^_]*_pzs8sxrjxfjjc$') { $r.official = $true; $r.signature = 'package-family' }
+      elseif ($p.Package -match '^AnthropicPBC\.Claude_') { $r.signature = 'store-package-check-by-hand' } }
   }; $r }
 function Observe {
   # Sample first. Anything slow comes afterwards.
