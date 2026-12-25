@@ -55,6 +55,14 @@ if ($setup) {
     $o = "$root\limited.txt"; Attest
     Set-Content "$root\limited.cmd" "@`"$lab`" whoami > `"$o`" 2>&1`r`n@`"$lab`" observe -b $sid -requested -accepted yes -page welcome -trusted yes -baseline `"$root\base.json`" -attest `"$drop\attest.json`" -switched no -exe `"$($exe.FullName)`" -wait 10s >> `"$o`" 2>&1"
     runas.exe /trustlevel:0x20000 "$root\limited.cmd" | Out-Null; Start-Sleep 14; Case 'classic-A-without-admin' (Get-Content $o -ErrorAction Ignore)
+    # The kit for a real computer, with the helper started here instead of by runas.
+    StopClaude all
+    $kit = 'C:\HavenLab'; $null = mkdir "$kit\drop" -Force; Copy-Item $lab, "$PSScriptRoot\real-windows\b-side.ps1" $kit
+    icacls $kit /grant "*${sid}:(OI)(CI)RX" | Out-Null; icacls "$kit\drop" /grant "*${sid}:(OI)(CI)M" | Out-Null
+    Case 'kit-helper' (AsB "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $kit\b-side.ps1 -Dir $kit" 0)
+    Set-Content "$root\answers.txt" "n`r`nn`r`n"
+    $k = cmd.exe /d /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\real-windows\a-side.ps1`" -B $user -Case T01 -Seconds 15 -HelperRunning < `"$root\answers.txt`" 2>&1" | Out-String
+    Case 'kit-result' ($k -replace '\s+', ' '); Shot 'kit'; Set-Content "$kit\drop\stop.txt" 1; Start-Sleep 3; Remove-Item $kit -Recurse -Force -ErrorAction Ignore
     # T05: refused sign-in must start nothing.
     StopClaude all
     Case 'classic-T05-wrong-password' ([AsUser]::Run($user, 'wrong', "`"$($exe.FullName)`"", $drop, 0))
