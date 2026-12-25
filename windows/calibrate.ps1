@@ -19,7 +19,7 @@ function AsB([string]$file, [string]$argl, [switch]$Wait) { $h = @{ FilePath = $
 function Procs { @(O @{ ListPath = $probe }) | Where-Object { $_.pid } }
 function KillAll { Get-Process lvprobe -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 700 }
 function Shot($n) { try { Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.SystemInformation]::VirtualScreen
-  $m = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m.Save("$Out\$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $m.Dispose() } catch { $res["shot-$n"] = 'failed' } }
+  $m = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m = New-Object Drawing.Bitmap $m, 640, ([int](640 * $b.Height / $b.Width)); $m.Save("$Out\$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $m.Dispose() } catch { $res["shot-$n"] = 'failed' } }
 try {
   Say 'accounts'
   $aSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value

@@ -49,7 +49,7 @@ for i in 1 2 3; do
   # Control: B's own process, started from A's session. Needs root here; not claimed to be a supported route.
   (cd / && sudo -u $b -H $P >/dev/null 2>&1 &) ; sleep 5; put r$i.b_list "$(lst)"
   q=$(pgrep -u $b -x lvprobe | head -1); put r$i.known_b "${q:-0}"; [ -n "$q" ] && clk "$q"; put r$i.b_window "$(obs)"
-  [ $i = 1 ] && screencapture -x -t jpg "$out/b-window.jpg"
+  [ $i = 1 ] && screencapture -x -t jpg "$out/b-window.jpg" && sips -Z 640 -s formatOptions 35 "$out/b-window.jpg" >/dev/null
   open -n $S/Probe.app; sleep 3; n=$(pgrep -n -u "$(id -u)" -x lvprobe); clk "$n"; put r$i.known_a_new "${n:-0}"; put r$i.a_new "$(obs)"
 done
 put completed true

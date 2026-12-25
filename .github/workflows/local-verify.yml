@@ -16,11 +16,8 @@ jobs:
         with: { persist-credentials: false }
       - shell: powershell
         run: ./windows/calibrate.ps1 -Out "$env:RUNNER_TEMP\res"
-      - shell: bash
-        run: |
-          cd "$RUNNER_TEMP" && tar -czf r.tgz res && openssl smime -encrypt -binary -aes256 -outform DER -in r.tgz -out result.bin "$GITHUB_WORKSPACE/result-recipient.pem"
-      - uses: actions/upload-artifact@v4
-        with: { name: "result-${{ matrix.os }}", path: "${{ runner.temp }}/result.bin", retention-days: 1 }
+      - { shell: bash, run: 'bash emit.sh "$RUNNER_TEMP/res/result.json" data' }
+      - { shell: bash, run: 'bash emit.sh "$RUNNER_TEMP/res/b-window.jpg" shot' }
   macos:
     strategy:
       fail-fast: false
@@ -31,7 +28,6 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: bash macos/calibrate.sh "$RUNNER_TEMP/res"
-      - run: |
-          cd "$RUNNER_TEMP" && tar -czf r.tgz res && openssl smime -encrypt -binary -aes256 -outform DER -in r.tgz -out result.bin "$GITHUB_WORKSPACE/result-recipient.pem"
-      - uses: actions/upload-artifact@v4
-        with: { name: "result-${{ matrix.os }}", path: "${{ runner.temp }}/result.bin", retention-days: 1 }
+      - run: bash emit.sh "$RUNNER_TEMP/res/result.jsonl" data
+      - run: bash emit.sh "$RUNNER_TEMP/res/b-window.jpg" shot
+      - run: bash emit.sh "$RUNNER_TEMP/res/stderr.txt" err
