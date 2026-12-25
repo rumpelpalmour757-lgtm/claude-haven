@@ -19,7 +19,7 @@ function AsB([string]$file, [string]$argl, [switch]$Wait) { $h = @{ FilePath = $
 function Procs { @(O @{ ListPath = $probe }) | Where-Object { $_.pid } }
 function KillAll { Get-Process lvprobe -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 700 }
 function Shot($n) { try { Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.SystemInformation]::VirtualScreen
-  $m = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m = New-Object Drawing.Bitmap $m, 640, ([int](640 * $b.Height / $b.Width)); $ep = New-Object Drawing.Imaging.EncoderParameters 1; $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]30); $m.Save("$Out\$n.jpg", ([Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'), $ep); $g.Dispose(); $m.Dispose() } catch { $res["shot-$n"] = 'failed' } }
+  $m = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m = New-Object Drawing.Bitmap $m, 480, ([int](480 * $b.Height / $b.Width)); $ep = New-Object Drawing.Imaging.EncoderParameters 1; $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]25); $m.Save("$Out\$n.jpg", ([Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'), $ep); $g.Dispose(); $m.Dispose() } catch { $res["shot-$n"] = 'failed' } }
 try {
   Say 'accounts'
   $aSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -33,6 +33,8 @@ try {
   & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$probe" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $PSScriptRoot 'probe.cs') | Out-Null
   if (-not (Test-Path $probe)) { throw 'probe build failed' }
   Copy-Item $obs "$shared\observe.ps1"
+
+  $res.setupScreen = O @{ HideSetup = $true }
 
   Say 'files'
   $priv = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'lv-private-sample.txt'; $null = New-Item -ItemType Directory -Force (Split-Path $priv)
@@ -65,6 +67,13 @@ $r=@{ private=(T $Private); privateDir="$l"; work=(T $w); workInOwnProfile=$w.St
     # Positive control: a window that really belongs to B, next to A's window.
     $b = AsB $probe ''; Start-Sleep 3; $q.b_alive = -not $b.HasExited; $q.b_click = O @{ ClickPid = $b.Id }; Start-Sleep -Milliseconds 400; $x = O; $q.b_window = $x; $q.b_isKnownB = ($x.pid -eq $b.Id); $q.b_list = @(Procs)
     if ($i -eq 1) { Shot 'b-window' }
+    if ($i -eq 1) {
+      # The same look at B's window, by A without administrator rights.
+      Remove-Item "$shared\lim.json" -ErrorAction SilentlyContinue
+      & runas.exe /trustlevel:0x20000 "$ps -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $shared\observe.ps1 -ASid $aSid -BSid $bSid -ProbePath $probe -DelaySeconds 5 -OutFile $shared\lim.json" | Out-Null
+      Start-Sleep 4; $null = O @{ ClickPid = $b.Id }; foreach ($t in 1..30) { if (Test-Path "$shared\lim.json") { break }; Start-Sleep 1 }; Start-Sleep 1
+      $q.limitedAObserver = if (Test-Path "$shared\lim.json") { Get-Content "$shared\lim.json" -Raw | ConvertFrom-Json } else { 'no output' }
+    }
     # Contrast: a second fresh copy that belongs to A.
     $c = Start-Process $probe -PassThru; Start-Sleep 2; $null = O @{ ClickPid = $c.Id }; Start-Sleep -Milliseconds 400; $x = O; $q.a_new = $x; $q.a_new_isKnown = ($x.pid -eq $c.Id)
     if ($i -eq 1) {

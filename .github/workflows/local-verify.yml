@@ -19,6 +19,7 @@ jobs:
       - { shell: bash, run: 'bash emit.sh "$RUNNER_TEMP/res/result.json" data' }
       - { shell: bash, run: 'bash emit.sh "$RUNNER_TEMP/res/b-window.jpg" shot' }
   macos:
+    if: ${{ !contains(github.event.head_commit.message, '[win]') }}
     strategy:
       fail-fast: false
       matrix: { os: [macos-26, macos-26-intel] }

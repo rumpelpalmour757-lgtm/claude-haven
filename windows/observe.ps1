@@ -9,7 +9,7 @@ param(
   [string]$BUser, [string]$ASid, [string]$BSid,
   [int]$DelaySeconds = 0, [int]$Repeat = 1,
   [string]$ProbePath, [string]$ListPath,
-  [int]$ClickPid, [int]$ClosePid, [switch]$EnvOnly, [string]$OutFile
+  [int]$ClickPid, [int]$ClosePid, [switch]$HideSetup, [switch]$EnvOnly, [string]$OutFile
 )
 $ErrorActionPreference = 'Stop'
 if (-not ('Lv.Native' -as [type])) {
@@ -63,6 +63,8 @@ public static class Native {
  public static bool Click(int pid){ foreach(var w in TopLevel(pid)) if(Real(w)){ var h=new IntPtr(w.Hwnd);
    SetWindowPos(h,new IntPtr(-1),0,0,0,0,3); SetWindowPos(h,new IntPtr(-2),0,0,0,0,3);
    RECT r; GetWindowRect(h,out r); SetCursorPos((r.L+r.R)/2,(r.T+r.B)/2); System.Threading.Thread.Sleep(80); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); return true;} return false; }
+ [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+ public static bool HideForeground(){ return ShowWindow(GetForegroundWindow(),0); }
  public static int CloseWindows(int pid){ int n=0; foreach(var w in TopLevel(pid)) if(Real(w)){ PostMessage(new IntPtr(w.Hwnd),0x112,new IntPtr(0xF060),IntPtr.Zero); n++; } return n; }
  public static Proc Query(int pid){ var r=new Proc(); int s; r.Session=ProcessIdToSessionId(pid,out s)?s:-1; var h=OpenProcess(0x1000,false,pid);
   if(h==IntPtr.Zero){ r.SidError="open-process-"+Marshal.GetLastWin32Error(); return r; }
@@ -127,6 +129,9 @@ function ListByPath($path) {
       visibleWindows = @([Lv.Native]::TopLevel($_.Id) | Where-Object { [Lv.Native]::Real($_) }).Count } } }) }
 if ($ClickPid) { $out = [Lv.Native]::Click($ClickPid) }
 elseif ($ClosePid) { $out = [Lv.Native]::CloseWindows($ClosePid) }
+elseif ($HideSetup) { # First-run setup screen of a fresh hosted Windows 11. Hidden, not ended.
+  $w = [Lv.Native]::Foreground(); $f = if ($w) { [IO.Path]::GetFileName([Lv.Native]::Query($w.Pid).Path) }
+  $out = [ordered]@{ found = ($f -eq "WWAHost.exe"); hidden = $false }; if ($out.found) { $null = [Lv.Native]::HideForeground(); Start-Sleep 1; $n = [Lv.Native]::Foreground(); $out.hidden = (-not $n -or $n.Hwnd -ne $w.Hwnd) } }
 elseif ($ListPath) { $out = @(ListByPath $ListPath) }
 elseif ($EnvOnly) { $me = [Lv.Native]::Query($PID); $os = Get-CimInstance Win32_OperatingSystem
   $out = [ordered]@{ os = $os.Caption; build = $os.BuildNumber; arch = $env:PROCESSOR_ARCHITECTURE; productType = $os.ProductType; session = $me.Session; consoleSession = [Lv.Native]::ConsoleSession(); inputDesktop = [Lv.Native]::InputDesktop(); interactive = [Environment]::UserInteractive; elevated = $me.Elevated } }
