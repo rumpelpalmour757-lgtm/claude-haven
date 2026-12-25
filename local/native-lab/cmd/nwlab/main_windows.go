@@ -374,7 +374,8 @@ func (o observer) sample(h uintptr) (judge.Sample, process) {
 	s.Session = tri(p.Session == session())
 	s.Main = tri(w.visible && w.big)
 	if o.plain {
-		s.Signature, s.Package = judge.Yes, judge.Yes
+		s.Signature = tri(strings.EqualFold(p.Name, "nwlab.exe"))
+		s.Package = s.Signature
 		return s, p
 	}
 	// An installed package runs only from its signed, system-protected folder,
@@ -414,6 +415,7 @@ type look struct {
 	CreationKnown  bool        `json:"creation_time_known"`
 	OpenableByA    bool        `json:"process_openable_by_A"`
 	BroughtToFront judge.Tri   `json:"brought_to_front"`
+	Front          string      `json:"front_program"`
 }
 
 func observeFlags(name string, args []string) (*observer, []judge.Ident, bool, time.Duration, string, judge.Tri, judge.Tri, string, error) {
@@ -510,7 +512,9 @@ func (o observer) finish(first judge.Sample, p process, before []judge.Ident, kn
 		}
 		h, _, _ := getForegroundWindow.Call()
 		l.BroughtToFront = tri(h == uintptr(first.Window))
-		after, _ = o.sample(h)
+		var q process
+		after, q = o.sample(h)
+		l.Front = strings.ToLower(q.Name)
 	}
 	r := judge.Decide(judge.Input{Requested: true, Switched: switched, Mirrored: judge.No, Before: before, BeforeKnown: known, First: first, After: after, Operable: typed})
 	return show(map[string]any{"look": l, "processes_A": counts["A"], "processes_B": counts["B"], "processes_other": counts[""], "result": r})

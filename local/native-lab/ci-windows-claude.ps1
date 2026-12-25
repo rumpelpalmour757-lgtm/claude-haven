@@ -1,10 +1,12 @@
-# Dot-sourced by ci-windows.ps1. Uses the publisher's own installers, found
-# through the public winget manifest, and stops at the welcome page.
+# Dot-sourced by ci-windows.ps1. Uses the publisher's own installers from its
+# download host, and stops at the welcome page.
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
-$info = winget show --id Anthropic.Claude --exact --source winget --accept-source-agreements --disable-interactivity 2>&1 | Out-String
-Case 'winget' (($info -split '\r?\n' | Where-Object { $_ -match 'Version|Installer (Type|Url)' }) -join ' | ')
 $null = mkdir "$root\dl" -Force
-winget download --id Anthropic.Claude --exact --source winget --architecture $arch --accept-source-agreements --accept-package-agreements --disable-interactivity -d "$root\dl" 2>&1 | Out-String | Write-Host
+$latest = "https://claude.ai/api/desktop/win32/$arch/msix/latest/redirect"
+$url = curl.exe -s -o NUL -m 30 -w '%{redirect_url}' $latest
+if ($url -notlike 'https://downloads.claude.ai/releases/win32/*.msix') { throw 'official download address not found' }
+Case 'version' ($url -split '/')[-2]
+foreach ($e in 'msix', 'exe') { curl.exe -sSf -m 300 -o "$root\dl\Claude.$e" ($url -replace 'msix$', $e); if ($LASTEXITCODE) { Case "download-$e" "curl $LASTEXITCODE" } }
 foreach ($f in Get-ChildItem "$root\dl" -File | Where-Object Extension -in '.exe', '.msix') {
   $s = Get-AuthenticodeSignature $f.FullName
   Case 'download' "$($f.Extension) $([int]($f.Length/1MB))MB signature=$($s.Status) publisher=$($s.SignerCertificate.Subject -match 'O="?Anthropic, PBC')"
@@ -14,7 +16,7 @@ function Trusted($f) { $s = Get-AuthenticodeSignature $f; $s.Status -eq 'Valid' 
 # Start as B, let B record its own processes, then look from A.
 function RunCase($n, $start, $more, $typed = 'unknown') {
   Base; $t = Get-Date; $r = & $start; Start-Sleep 15; Attest
-  Case "$n-start" "$r"; $null = Look $n $more $typed; Attest
+  Case "$n-start" "$r"; Look $n $more $typed; Attest
   Case "$n-seconds" ([int]((Get-Date) - $t).TotalSeconds)
 }
 
@@ -38,10 +40,6 @@ if ($setup) {
 }
 
 $msix = Get-ChildItem "$root\dl" -Filter *.msix | Select-Object -First 1
-if (!$msix) {
-  $url = "https://claude.ai/api/desktop/win32/$arch/msix/latest/redirect"
-  try { Invoke-WebRequest $url -OutFile "$root\dl\Claude.msix"; $msix = Get-Item "$root\dl\Claude.msix" } catch { Case 'msix-download' $_.Exception.Message }
-}
 if ($msix) {
   Case 'msix-file' "$([int]($msix.Length/1MB))MB trusted=$(Trusted $msix.FullName)"
   try { $null = Add-AppxProvisionedPackage -Online -PackagePath $msix.FullName -SkipLicense; Case 'msix-provision' 'ok' } catch { Case 'msix-provision' $_.Exception.Message }
