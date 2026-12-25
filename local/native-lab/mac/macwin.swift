@@ -37,16 +37,6 @@ func look(_ b: uid_t, _ name: String) {
         let comm = withUnsafeBytes(of: &info.pbsi_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         if comm == name { count[label(info.pbsi_uid, b)]! += 1 }
     }
-    let ofB = all.filter { w in (w[kCGWindowOwnerPID as String] as? pid_t).flatMap(owner) == b }
-    let front = NSWorkspace.shared.frontmostApplication
-    let known = NSWorkspace.shared.runningApplications.filter { $0.localizedName == name }.map { label(owner($0.processIdentifier), b) }
-    var count = ["A": 0, "B": 0, "other": 0, "unknown": 0]
-    var pids = [pid_t](repeating: 0, count: 8192)
-    let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-    for pid in pids.prefix(Int(max(n, 0))) {
-        var buf = [CChar](repeating: 0, count: 256)
-        if proc_name(pid, &buf, 256) > 0, String(cString: buf) == name { count[label(owner(pid), b)]! += 1 }
-    }
     let out: [String: Any] = ["windows": windows, "windows_of_B_any": ofB.count, "processes": count, "launchservices_sees": known,
         "front_is_target": front?.localizedName == name, "front_owner": front.map { label(owner($0.processIdentifier), b) } ?? "none"]
     print(String(data: try! JSONSerialization.data(withJSONObject: out, options: .sortedKeys), encoding: .utf8)!)

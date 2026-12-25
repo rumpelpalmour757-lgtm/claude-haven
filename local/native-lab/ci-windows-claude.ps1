@@ -13,6 +13,9 @@ foreach ($f in Get-ChildItem "$root\dl" -File | Where-Object Extension -in '.exe
 }
 function Trusted($f) { $s = Get-AuthenticodeSignature $f; $s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match 'O="?Anthropic, PBC' }
 
+function Send($k) { try { [Windows.Forms.SendKeys]::SendWait($k) } catch { Case 'keys-refused' $k }; Start-Sleep 1 }
+function NewBrowsers($had) { (@(Mine msedge.exe; Mine chrome.exe; Mine firefox.exe) | Where-Object Id -notin $had | Group-Object Who | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' ' }
+
 # Start as B, let B record its own processes, then look from A.
 function RunCase($n, $start, $more, $typed = 'unknown') {
   (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1; Base; $t = Get-Date; $r = & $start; Start-Sleep 8; Attest
@@ -34,12 +37,17 @@ if ($setup) {
     # Welcome page only: press its button, send nothing, see whose browser opens.
     $had = @(Mine msedge.exe; Mine chrome.exe; Mine firefox.exe).Id
     Case 'classic-click-start' (& $lab click -y 0.88); Start-Sleep 12; Shot 'classic-after-click'
-    Case 'classic-new-browser-owner' ((@(Mine msedge.exe; Mine chrome.exe; Mine firefox.exe) | Where-Object Id -notin $had | Group-Object Who | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' ')
+    Case 'classic-new-browser-owner' (NewBrowsers $had)
     # Typing: select all and copy back what arrived, through the shared clipboard.
-    $c = & $lab click -y 0.5; Set-Clipboard 'empty'
-    if (($c | ConvertFrom-Json).target_in_front) { [Windows.Forms.SendKeys]::SendWait('虚构测试 lab42'); Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('^a^c'); Start-Sleep 1 }
+    $c = & $lab click -y 0.475; Set-Clipboard 'empty'
+    if (($c | ConvertFrom-Json).target_in_front) { [Windows.Forms.SendKeys]::SendWait('虚构测试 lab42'); Start-Sleep 1; Send '^{a}'; Send '^{c}' }
     Case 'classic-typing' "front=$(($c | ConvertFrom-Json).target_in_front) copied-back=$((Get-Clipboard -Raw) -like '*虚构测试 lab42*')"; Shot 'classic-typed'
-    [Windows.Forms.SendKeys]::SendWait('{DEL}')
+    Send '{DEL}'
+    # An ordinary outside link, not a sign-in button: whose browser opens it?
+    $had = @(Mine msedge.exe; Mine chrome.exe; Mine firefox.exe).Id
+    Case 'classic-link-click' (& $lab click -x 0.647 -y 0.632); Start-Sleep 12; Shot 'classic-link'
+    Case 'classic-link-browser-owner' (NewBrowsers $had); Case 'classic-link-front' (& $lab front-kind)
+    Mine msedge.exe | Where-Object Id -notin $had | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Ignore }
     RunCase 'classic-T04-again' $go $m
     Base; $null = & $go; Case 'classic-T04-double-start' (& $go); Start-Sleep 8; Attest; Look 'classic-T04-double' ($m + '-page', 'welcome', '-trusted', 'yes')
     Case 'classic-data' "B-folder=$(Test-Path "C:\Users\$user\AppData\Roaming\Claude") A-folder=$(Test-Path "$env:APPDATA\Claude")"
