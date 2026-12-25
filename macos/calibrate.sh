@@ -50,6 +50,19 @@ for i in 1 2 3; do
   (cd / && sudo -u $b -H $P >/dev/null 2>&1 &) ; sleep 5; put r$i.b_list "$(lst)"
   q=$(pgrep -u $b -x lvprobe | head -1); put r$i.known_b "${q:-0}"; [ -n "$q" ] && clk "$q"; put r$i.b_window "$(obs)"
   [ $i = 1 ] && screencapture -x -t jpg "$out/b-window.jpg" && sips -Z 640 -s formatOptions 35 "$out/b-window.jpg" >/dev/null
+  put r$i.b_selfreport "$(cat /tmp/lvprobe-$q.json 2>/dev/null || echo null)"
   open -n $S/Probe.app; sleep 3; n=$(pgrep -n -u "$(id -u)" -x lvprobe); clk "$n"; put r$i.known_a_new "${n:-0}"; put r$i.a_new "$(obs)"
+done
+say routes
+# Same question with no copy of A running, over the other ways to start a program as B.
+for how in sudo asuser-a asuser-b open-new; do
+  sudo pkill -9 -x lvprobe; sleep 1
+  case $how in
+    sudo) (cd / && sudo -u $b -H $P >/dev/null 2>&1 &);;
+    asuser-a) (cd / && sudo launchctl asuser "$(id -u)" sudo -u $b -H $P >/dev/null 2>&1 &);;
+    asuser-b) (cd / && sudo launchctl asuser "$(id -u $b)" sudo -u $b -H $P >/dev/null 2>&1 &);;
+    open-new) (cd / && sudo -u $b -H /usr/bin/open -n $S/Probe.app >/dev/null 2>&1);;
+  esac
+  sleep 5; q=$(pgrep -x lvprobe | head -1); put route.$how.list "$(lst)"; put route.$how.selfreport "$(cat /tmp/lvprobe-${q:-0}.json 2>/dev/null || echo null)"; put route.$how.view "$(obs)"
 done
 put completed true

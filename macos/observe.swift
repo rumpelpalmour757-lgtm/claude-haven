@@ -37,8 +37,8 @@ func identity(_ pid: pid_t) -> [String: Any] {
   return r
 }
 struct W { let pid: pid_t; let id: Int; let w: Int; let h: Int; let x: Int; let y: Int }
-func windows() -> [W] {
-  let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+func windows(all: Bool = false) -> [W] {
+  let l = CGWindowListCopyWindowInfo(all ? [.optionAll] : [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
   return l.compactMap { d in
     guard (d[kCGWindowLayer as String] as? Int) == 0, let p = d[kCGWindowOwnerPID as String] as? Int, (d[kCGWindowAlpha as String] as? Double ?? 1) > 0,
       let b = d[kCGWindowBounds as String] as? [String: Any], let w = b["Width"] as? Double, let h = b["Height"] as? Double, w > 1, h > 1 else { return nil }
@@ -60,8 +60,8 @@ func observe() -> [String: Any] {
   return r
 }
 func list(_ p: String) -> [[String: Any]] {
-  let ws = windows(); var pids = [pid_t](repeating: 0, count: 8192); let n = Int(proc_listallpids(&pids, Int32(pids.count * 4)))
-  return pids.prefix(max(0, n)).filter { path($0) == p }.map { q in ["pid": Int(q), "role": role(kinfo(q)?.euid), "started": kinfo(q).map { iso($0.start) } ?? "", "visibleWindows": ws.filter { $0.pid == q }.count] }
+  let ws = windows(), wa = windows(all: true); var pids = [pid_t](repeating: 0, count: 8192); let n = Int(proc_listallpids(&pids, Int32(pids.count * 4)))
+  return pids.prefix(max(0, n)).filter { path($0) == p }.map { q in ["pid": Int(q), "role": role(kinfo(q)?.euid), "started": kinfo(q).map { iso($0.start) } ?? "", "visibleWindows": ws.filter { $0.pid == q }.count, "allWindows": wa.filter { $0.pid == q }.count] }
 }
 var out: Any
 if let p = opt["--list"] { out = list(p) }

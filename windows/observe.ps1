@@ -63,7 +63,7 @@ public static class Native {
  public static bool Click(int pid){ foreach(var w in TopLevel(pid)) if(Real(w)){ var h=new IntPtr(w.Hwnd);
    SetWindowPos(h,new IntPtr(-1),0,0,0,0,3); SetWindowPos(h,new IntPtr(-2),0,0,0,0,3);
    RECT r; GetWindowRect(h,out r); SetCursorPos((r.L+r.R)/2,(r.T+r.B)/2); System.Threading.Thread.Sleep(80); mouse_event(2,0,0,0,UIntPtr.Zero); mouse_event(4,0,0,0,UIntPtr.Zero); return true;} return false; }
- public static int CloseWindows(int pid){ int n=0; foreach(var w in TopLevel(pid)) if(Real(w)){ PostMessage(new IntPtr(w.Hwnd),0x10,IntPtr.Zero,IntPtr.Zero); n++; } return n; }
+ public static int CloseWindows(int pid){ int n=0; foreach(var w in TopLevel(pid)) if(Real(w)){ PostMessage(new IntPtr(w.Hwnd),0x112,new IntPtr(0xF060),IntPtr.Zero); n++; } return n; }
  public static Proc Query(int pid){ var r=new Proc(); int s; r.Session=ProcessIdToSessionId(pid,out s)?s:-1; var h=OpenProcess(0x1000,false,pid);
   if(h==IntPtr.Zero){ r.SidError="open-process-"+Marshal.GetLastWin32Error(); return r; }
   try{ long c,e,k,u; if(GetProcessTimes(h,out c,out e,out k,out u)) r.CreatedFileTime=c;

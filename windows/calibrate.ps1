@@ -13,13 +13,13 @@ $pw = 'aA1!' + [Convert]::ToBase64String($bytes); Write-Host "::add-mask::$pw"
 $sec = ConvertTo-SecureString $pw -AsPlainText -Force; $cred = New-Object Management.Automation.PSCredential("$env:COMPUTERNAME\$user", $sec)
 $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $probe = "$shared\lvprobe.exe"
-function O { param([hashtable]$x = @{}) $t = & $obs -ASid $aSid -BSid $bSid -ProbePath $probe @x; ConvertFrom-Json ($t -join "`n") }
+function O { param([hashtable]$x = @{}) $t = & $obs -ASid $aSid -BSid $bSid -ProbePath $probe @x; $j = ConvertFrom-Json ($t -join "`n"); foreach ($e in $j) { $e } }
 function AsB([string]$file, [string]$argl, [switch]$Wait) { $h = @{ FilePath = $file; Credential = $cred; WorkingDirectory = $shared; PassThru = $true; LoadUserProfile = $true }
   if ($argl) { $h.ArgumentList = $argl }; $p = Start-Process @h; if ($Wait) { if (-not $p.WaitForExit(60000)) { throw 'B helper timed out' } }; $p }
 function Procs { @(O @{ ListPath = $probe }) | Where-Object { $_.pid } }
 function KillAll { Get-Process lvprobe -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Milliseconds 700 }
 function Shot($n) { try { Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.SystemInformation]::VirtualScreen
-  $m = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m = New-Object Drawing.Bitmap $m, 640, ([int](640 * $b.Height / $b.Width)); $m.Save("$Out\$n.jpg", [Drawing.Imaging.ImageFormat]::Jpeg); $g.Dispose(); $m.Dispose() } catch { $res["shot-$n"] = 'failed' } }
+  $m = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $m = New-Object Drawing.Bitmap $m, 640, ([int](640 * $b.Height / $b.Width)); $ep = New-Object Drawing.Imaging.EncoderParameters 1; $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]30); $m.Save("$Out\$n.jpg", ([Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'), $ep); $g.Dispose(); $m.Dispose() } catch { $res["shot-$n"] = 'failed' } }
 try {
   Say 'accounts'
   $aSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -70,7 +70,8 @@ $r=@{ private=(T $Private); privateDir="$l"; work=(T $w); workInOwnProfile=$w.St
     if ($i -eq 1) {
       # What a standard-user observer can see of someone else's window.
       Remove-Item "$shared\std.json" -ErrorAction SilentlyContinue
-      $null = AsB $ps "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $shared\observe.ps1 -ASid $aSid -BSid $bSid -ProbePath $probe -OutFile $shared\std.json" -Wait
+      $h = AsB $ps "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $shared\observe.ps1 -ASid $aSid -BSid $bSid -ProbePath $probe -DelaySeconds 5 -OutFile $shared\std.json"
+      Start-Sleep 4; $null = O @{ ClickPid = $c.Id }; if (-not $h.WaitForExit(60000)) { throw 'std observer timed out' }
       $q.standardUserObserver = if (Test-Path "$shared\std.json") { Get-Content "$shared\std.json" -Raw | ConvertFrom-Json } else { 'no output' }
     }
     $res.rounds += $q
