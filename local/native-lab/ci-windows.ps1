@@ -41,7 +41,9 @@ function Mine($name) { foreach ($p in Get-CimInstance Win32_Process -Filter "Nam
 function StopClaude($who) { foreach ($i in 1..3) { $l = @(Mine claude.exe | Where-Object { $who -eq 'all' -or $_.Who -eq $who }); if (!$l) { break }; $l | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Ignore }; Start-Sleep 1 } }
 function Owners($name) { $l = @(Mine $name); "$name A=$(@($l | Where-Object Who -eq A).Count) B=$(@($l | Where-Object Who -eq B).Count)" }
 function Look($n, $more, $typed = 'unknown', $wait = '30s') { $r = & $lab observe -requested -accepted yes -baseline "$root\base.json" -attest "$drop\attest.json" -switched no -typed $typed -wait $wait @more 2>&1 | Out-String; Case $n $r.Trim(); Shot $n; $script:last = try { $r | ConvertFrom-Json } catch { $null } }
-function Base($name = 'claude.exe') { & $lab baseline -name $name -out "$root\base.json"; Remove-Item "$drop\attest.json" -ErrorAction Ignore }
+# The hosted Windows 11 image opens a WSL install prompt over everything.
+function NoWsl { Get-Process wsl -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore }
+function Base($name = 'claude.exe') { NoWsl; & $lab baseline -name $name -out "$root\base.json"; Remove-Item "$drop\attest.json" -ErrorAction Ignore }
 function Attest { $null = AsB "$lab attest -out $drop\attest.json" 20000 }
 
 try {
@@ -67,7 +69,7 @@ $env:HAVEN_LAB_B = $sid
   Base 'nwlab-window.exe'
   Case 'control-start' (AsB "$w window -out $drop\typed.txt -life 60s" 0)
   Look 'control-B' $plain unknown 15s
-  $c = & $lab click -name nwlab-window.exe -y 0.5; Case 'control-click' $c
+  NoWsl; $c = & $lab click -name nwlab-window.exe -y 0.5; Case 'control-click' $c
   $typed = 'unknown'
   if (($c | ConvertFrom-Json).target_in_front) {
     [Windows.Forms.SendKeys]::SendWait('虚构测试 lab42'); Start-Sleep 2

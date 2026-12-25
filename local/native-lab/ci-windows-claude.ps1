@@ -45,7 +45,7 @@ if ($setup) {
     Send '{DEL}'
     # An ordinary outside link, not a sign-in button: whose browser opens it?
     $had = @(Mine msedge.exe; Mine chrome.exe; Mine firefox.exe).Id
-    Case 'classic-link-click' (& $lab click -x 0.647 -y 0.632); Start-Sleep 25; Shot 'classic-link'
+    NoWsl; Case 'classic-link-click' (& $lab click -x 0.647 -y 0.632); Start-Sleep 25; Shot 'classic-link'
     Case 'classic-link-browser-owner' (NewBrowsers $had); Case 'classic-link-front' (& $lab front-kind)
     Mine msedge.exe | Where-Object Id -notin $had | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Ignore }
     RunCase 'classic-T04-again' $go $m
@@ -59,19 +59,35 @@ if ($setup) {
     # folder rights. Only the "not as administrator" check is off here.
     StopClaude all; $kit = 'C:\HavenLab'; $here = "$PSScriptRoot\real-windows"; $out = "$here\结果.txt"
     $cpu = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }; Copy-Item $lab "$here\nwlab-$cpu.exe"
-    $say = New-Object -ComObject WScript.Shell
+    Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Con {
+  [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowW(string c, string t);
+  [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  public static bool Front(string title) {
+    foreach (var t in new[]{ title, "Administrator: " + title, title + " - runas" }) {
+      var h = FindWindowW("ConsoleWindowClass", t); if (h == IntPtr.Zero) continue;
+      keybd_event(0x12, 0, 0, UIntPtr.Zero); SetForegroundWindow(h); keybd_event(0x12, 0, 2, UIntPtr.Zero);
+      System.Threading.Thread.Sleep(500); return GetForegroundWindow() == h;
+    }
+    return false;
+  }
+}
+'@
     function Kit($n, $more, $secret) {
       Remove-Item $out -ErrorAction Ignore; $old = Get-Content "$kit\drop\go.txt" -ErrorAction Ignore
       Start-Process conhost.exe "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$here\a-side.ps1`" -B $user -Seconds 15 -Rehearsal $more"
-      if ($secret) { Start-Sleep 12; Case "$n-prompt" $say.AppActivate('Haven lab A'); Start-Sleep 1; Shot "$n-prompt"; Send "$secret{ENTER}" }
+      if ($secret) { Start-Sleep 12; NoWsl; Case "$n-prompt" ([Con]::Front('Haven lab A')); Start-Sleep 1; Shot "$n-prompt"; Send "$secret{ENTER}" }
       foreach ($i in 1..90) { Start-Sleep 1; if (Test-Path $out) { break }; $g = Get-Content "$kit\drop\go.txt" -ErrorAction Ignore; if ($g -and "$g" -ne "$old") { break } }
       if (!(Test-Path $out)) {
-        Start-Sleep 10; Case "$n-click" (& $lab click -x 0.5 -y 0.3); Start-Sleep 24; Shot $n
-        $null = $say.AppActivate('Haven lab A'); Start-Sleep 1; foreach ($i in 1..3) { Send 'n{ENTER}' }; Start-Sleep 6
+        Start-Sleep 10; NoWsl; Case "$n-click" (& $lab click -x 0.5 -y 0.3); Start-Sleep 24; Shot $n
+        NoWsl; Case "$n-ask" ([Con]::Front('Haven lab A')); Shot "$n-ask"; Start-Sleep 1; foreach ($i in 1..3) { Send 'n{ENTER}' }; Start-Sleep 6
       }
       Case $n (Get-Content $out -Encoding UTF8 -ErrorAction Ignore); if (!(Test-Path $out)) { Shot "$n-stuck"; Case "$n-b" (Get-Content "$kit\drop\b.json" -ErrorAction Ignore) }
       Case "$n-left" "private=$(Test-Path "$env:LOCALAPPDATA\haven-lab-private.txt") owners=$(Owners claude.exe)"
-      Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object CommandLine -like '*a-side.ps1*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore }
+      Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object CommandLine -like '*a-side.ps1*' | ForEach-Object { taskkill.exe /f /t /pid $_.ProcessId | Out-Null }
     }
     Kit 'kit-T01' '-Case T01' $pw
     Kit 'kit-T04-twice' '-Case T04 -Twice' $null
