@@ -45,7 +45,7 @@ if ($setup) {
     Send '{DEL}'
     # An ordinary outside link, not a sign-in button: whose browser opens it?
     $had = @(Mine msedge.exe; Mine chrome.exe; Mine firefox.exe).Id
-    Case 'classic-link-click' (& $lab click -x 0.647 -y 0.632); Start-Sleep 12; Shot 'classic-link'
+    Case 'classic-link-click' (& $lab click -x 0.647 -y 0.632); Start-Sleep 25; Shot 'classic-link'
     Case 'classic-link-browser-owner' (NewBrowsers $had); Case 'classic-link-front' (& $lab front-kind)
     Mine msedge.exe | Where-Object Id -notin $had | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Ignore }
     RunCase 'classic-T04-again' $go $m
@@ -64,8 +64,8 @@ if ($setup) {
     $mine = Get-ChildItem "$env:LOCALAPPDATA\AnthropicClaude" -Recurse -Filter claude.exe -ErrorAction Ignore | Where-Object { $_.DirectoryName -match 'app-' } | Select-Object -Last 1
     if ($mine) {
       Start-Process $mine.FullName; Start-Sleep 12; Shot 'classic-A-open'; RunCase 'classic-T02-A-open' $go $m; Case 'classic-T02-owners' (Owners claude.exe)
-      StopClaude B; Get-Process claude -ErrorAction Ignore | Where-Object MainWindowHandle | ForEach-Object { $null = $_.CloseMainWindow() }; Start-Sleep 4
-      $left = @(Mine claude.exe | Where-Object Who -eq A).Count; $shown = @(Get-Process claude -ErrorAction Ignore | Where-Object MainWindowHandle).Count
+      StopClaude B; Get-Process claude -ErrorAction Ignore | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object { $null = $_.CloseMainWindow() }; Start-Sleep 4
+      $left = @(Mine claude.exe | Where-Object Who -eq A).Count; $shown = @(Get-Process claude -ErrorAction Ignore | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }).Count
       if ($left -and !$shown) { RunCase 'classic-T03-A-tray' $go $m } else { Case 'classic-T03-A-tray' "condition not reproduced: A processes=$left windows=$shown" }
       StopClaude B; Case 'classic-T10-after-B-stopped' (Owners claude.exe)
     }

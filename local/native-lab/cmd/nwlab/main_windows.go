@@ -249,6 +249,24 @@ func packageName(pid uint32) (string, error) {
 	return windows.UTF16ToString(buf), nil
 }
 
+func tokenOwner(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	var t windows.Token
+	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &t) != nil {
+		return ""
+	}
+	defer t.Close()
+	u, err := t.GetTokenUser()
+	if err != nil {
+		return ""
+	}
+	return u.User.Sid.String()
+}
+
 func attest(args []string) error {
 	f := flag.NewFlagSet("attest", flag.ExitOnError)
 	name, out := f.String("name", "claude.exe", "process name"), f.String("out", "", "file for A")
@@ -263,7 +281,8 @@ func attest(args []string) error {
 	}
 	var rs []record
 	for _, p := range ps {
-		if p.SID != me || !strings.EqualFold(p.Name, *name) {
+		// The system list hides the owner of sandboxed helpers: ask the process.
+		if !strings.EqualFold(p.Name, *name) || p.SID != me && (p.SID != "" || tokenOwner(p.PID) != me) {
 			continue
 		}
 		if pkg, err := packageName(p.PID); err == nil {
@@ -387,6 +406,23 @@ type observer struct {
 	records []record
 }
 
+// fill completes owners the system list hides from an ordinary user, from the
+// process itself or from what B recorded for the same PID and creation time.
+func (o observer) fill(ps map[uint32]process) {
+	for id, p := range ps {
+		if p.SID != "" || !strings.EqualFold(p.Name, o.name) {
+			continue
+		}
+		p.SID = tokenOwner(p.PID)
+		for _, r := range o.records {
+			if p.SID == "" && r.PID == p.PID && r.Created == p.Created && r.SID == o.b {
+				p.SID = r.SID
+			}
+		}
+		ps[id] = p
+	}
+}
+
 func (o observer) owner(sid string) judge.Owner {
 	switch sid {
 	case "":
@@ -446,7 +482,7 @@ func (o observer) sample(h uintptr) (judge.Sample, process) {
 
 // body is the owner of the window's process and of every helper below it.
 func (o observer) body(ps map[uint32]process, root uint32) judge.Owner {
-	owner, helpers := o.owner(ps[root].SID), 0
+	owner, helpers, hidden := o.owner(ps[root].SID), 0, false
 	for _, p := range ps {
 		if p.PID == root || !strings.EqualFold(p.Name, o.name) {
 			continue
@@ -457,7 +493,11 @@ func (o observer) body(ps map[uint32]process, root uint32) judge.Owner {
 				break
 			}
 			if up.PID == root {
-				if helpers++; o.owner(p.SID) != owner {
+				switch helpers++; o.owner(p.SID) {
+				case owner:
+				case judge.UnknownOwner:
+					hidden = true
+				default:
 					return judge.Mixed
 				}
 				break
@@ -465,7 +505,7 @@ func (o observer) body(ps map[uint32]process, root uint32) judge.Owner {
 			q = up
 		}
 	}
-	if helpers == 0 && !o.plain {
+	if hidden || helpers == 0 && !o.plain {
 		return judge.UnknownOwner
 	}
 	return owner
@@ -559,6 +599,7 @@ func (p *options) first(h uintptr) {
 	if err != nil || !p.in.First.Seen {
 		return
 	}
+	p.o.fill(ps)
 	for _, q := range ps {
 		if strings.EqualFold(q.Name, p.o.name) {
 			p.in.Now = append(p.in.Now, judge.Proc{Ident: judge.Ident{PID: q.PID, Created: q.Created}, Owner: p.o.owner(q.SID)})

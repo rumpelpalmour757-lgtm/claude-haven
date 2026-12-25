@@ -63,6 +63,11 @@ asB open "$APP" >"$ROOT/o.log" 2>&1; say claude-B-open-alone "exit $? $(cat "$RO
 stop
 asB "$APP/Contents/MacOS/Claude" >"$ROOT/c.log" 2>&1 & sleep 20; look claude-B-sudo-direct Claude; sleep 15; look claude-B-sudo-direct-2 Claude
 say claude-B-sudo-log "lines=$(wc -l <"$ROOT/c.log") crash=$(grep -cE 'Trace/BPT|Abort|FATAL' "$ROOT/c.log")"
+stop
+# B never signed in here, so it has no keychain. Give it an empty one and look again.
+KP=$(uuidgen); asB security create-keychain -p "$KP" login.keychain >/dev/null 2>&1; asB security default-keychain -s login.keychain >/dev/null 2>&1; asB security unlock-keychain -p "$KP" login.keychain >/dev/null 2>&1
+asB "$APP/Contents/MacOS/Claude" >"$ROOT/c.log" 2>&1 & sleep 20; look claude-B-sudo-with-keychain Claude; sleep 12; look claude-B-sudo-with-keychain-2 Claude
+"$ROOT/macwin" click "$U" Claude >"$ROOT/click.log" 2>&1; say claude-B-sudo-click "$(cat "$ROOT/click.log")"
 stop; perl -e 'alarm 30; exec @ARGV' open "$APP"; sleep 20
 asB "$APP/Contents/MacOS/Claude" >"$ROOT/c.log" 2>&1 & sleep 20; look claude-B-sudo-direct-A-open Claude; sleep 15; look claude-B-sudo-direct-A-open-2 Claude
 stop
