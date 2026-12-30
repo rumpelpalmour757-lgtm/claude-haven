@@ -45,6 +45,7 @@
     { rule: "domain:withpersona.com", cat: "身份核验" },
     { rule: "domain:datadoghq-browser-agent.com", cat: "观测遥测" },
     { rule: "domain:hexagon-analytics.com", cat: "风控验证" },
+    { rule: "domain:hexagon-cdn.com", cat: "风控验证" },
     { rule: "domain:segment.com", cat: "观测遥测" },
     { rule: "domain:statsigapi.net", cat: "观测遥测" },
     { rule: "domain:claude.site", cat: "Artifact CDN" },
@@ -654,7 +655,7 @@
 
   const CHECKLIST_ITEMS = [
     { id: "win-backup", cat: "备份与应急验证", priority: "高", title: "改网前已完成客户端与本地数据快照备份", desc: "运行 config_snapshot.py 与 claude_local_data.py backup，并将快照存放在启用磁盘加密的本机私有目录（避开云同步目录）。" },
-    { id: "win-routing", cat: "Windows 网络与防火墙", priority: "高", title: "已导入并校验 v2rayN 路由规则与 34 项远程 DoH 域名", desc: "使用 build_routing.py validate 核验规则文件，确认核心与外围 34 项域名排在 geosite:cn 之前并绑定加密 DoH。" },
+    { id: "win-routing", cat: "Windows 网络与防火墙", priority: "高", title: "已导入并校验 v2rayN 路由规则与 35 项远程 DoH 域名", desc: "使用 build_routing.py validate 核验规则文件，确认核心与外围 35 项域名排在 geosite:cn 之前并绑定加密 DoH。" },
     { id: "win-dns-guard", cat: "Windows 网络与防火墙", priority: "高", title: "分流模式下已核对物理网卡路由器 53 端口防旁路与防自锁", desc: "运行 Manage-WindowsLanDnsGuard.ps1 -Action Status -IncludeAllPhysicalAdapters 与 Watch-WindowsTunnelGuard.ps1 -Action Evaluate；无 TUN 或连接酒店认证页 Wi-Fi 时使用 -Action Suspend 或 Watch 自适应挂起。" },
     { id: "win-any-wifi-dns", cat: "Windows 网络与防火墙", priority: "高", title: "切 Wi-Fi 与认证页保留 NCSI 探测、直连改用 IP-DoH 并关闭并发 DNS 风暴", desc: "确认 Inspect-WindowsFirewall.ps1 的 CaptivePortalDetectionLikelyEnabled 为 true 且无频繁 WLAN AutoConfig 4003 重置；客户端直连 DNS 可改用 TCP/443 IP 直连 DoH（如 223.5.5.5 / 1.12.12.12）+ UDP 兜底，启用 ServeStale 并关闭 ParallelQuery 并发双发。" },
     { id: "win-killswitch-dhcp", cat: "Windows 网络与防火墙", priority: "高", title: "启用断网开关且使用 DHCP 时已填写 -DhcpServer", desc: "防止 DHCP 续租被阻断导致租约到期突然断网（v0.3.8 起 Install 会自动拦截漏填）。" },

@@ -796,6 +796,86 @@ class ClientBoundaryAuditTests(unittest.TestCase):
         self.assertIs(report["claudeDesktopTelemetry"]["antDidPresent"], False)
         self.assertIs(report["claudeDesktopTelemetry"]["crashpadUploadLatched"], False)
 
+    def test_desktop_network_state_sift_datadog_locale_bundled_cli_and_cli_backlog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            roaming = root / "Roaming"
+            local = root / "Local"
+            profile = local / "Claude-Data" / "anthropicpbc.claude_fnn82j28hfe8t"
+            (profile / "Network").mkdir(parents=True)
+            (profile / "claude-code" / "2.1.358" / "30b9c0b19dc4").mkdir(parents=True)
+            (profile / "claude-code" / "2.1.358" / "30b9c0b19dc4" / "claude.exe").write_bytes(b"MZ")
+            (profile / "config.json").write_text(
+                json.dumps({"locale": "zh-Hans", "oauth:tokenCache": "secret-oauth-value"}),
+                encoding="utf-8",
+            )
+            (profile / "Network" / "Network Persistent State").write_text(
+                json.dumps({
+                    "net": {
+                        "http_server_properties": {
+                            "servers": [
+                                {"server": "https://s-cdn.anthropic.com"},
+                                {"server": "https://browser-intake-us5-datadoghq.com"},
+                                {"server": "https://private-custom.example.invalid"},
+                            ],
+                        },
+                    },
+                }),
+                encoding="utf-8",
+            )
+            tel_dir = root / ".claude" / "telemetry"
+            tel_dir.mkdir(parents=True)
+            for idx in range(3):
+                (tel_dir / f"1p_failed_events.secret-{idx}.json").write_text(
+                    '{"device_id":"secret-device-id"}', encoding="utf-8",
+                )
+            (tel_dir / "other.log").write_text("ignored", encoding="utf-8")
+            (root / ".claude" / "settings.json").write_text(
+                json.dumps({
+                    "env": {
+                        "ANTHROPIC_BASE_URL": "http://127.0.0.1:9999/private-proxy",
+                        "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1",
+                    },
+                }),
+                encoding="utf-8",
+            )
+            report = boundary.collect_boundary_audit(
+                system="Windows",
+                home=root,
+                env={"APPDATA": str(roaming), "LOCALAPPDATA": str(local)},
+                service_inspector=lambda _sys: {"installed": False, "status": "not_installed", "startType": "not_installed"},
+            )
+        serialized = json.dumps(report)
+        for private in (
+            "secret-oauth-value", "private-custom.example.invalid", "secret-device-id",
+            "1p_failed_events.secret-0.json", "9999/private-proxy", "30b9c0b19dc4",
+        ):
+            self.assertNotIn(private, serialized)
+        tel = report["claudeDesktopTelemetry"]
+        self.assertIs(tel["siftBeaconObserved"], True)
+        self.assertIs(tel["datadogRumObserved"], True)
+        self.assertEqual(tel["desktopLocale"], "zh-Hans")
+        self.assertIs(tel["bundledCliPresent"], True)
+        self.assertEqual(report["cliTelemetryBacklogCount"], 3)
+        self.assertIs(report["cliAntiTelemetryFlags"]["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS_enabled"], True)
+        self.assertIs(report["cliPrivacyControls"]["gitInstructionsDisabled"], True)
+        self.assertTrue(any("Sift beacon" in note for note in report["boundaryNotes"]))
+        self.assertTrue(any("3 failed Claude Code 1p telemetry backlog" in note for note in report["boundaryNotes"]))
+        self.assertTrue(any("api.anthropic.com/api/event_logging/v2/batch" in note for note in report["boundaryNotes"]))
+
+    def test_privacy_settings_uncertain_stays_backward_compatible_without_optional_git_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = boundary.collect_boundary_audit(
+                system="Linux",
+                home=root,
+                env={"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+            )
+        legacy = json.loads(json.dumps(report))
+        legacy["cliAntiTelemetryFlags"].pop("CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS_enabled", None)
+        legacy["cliPrivacyControls"].pop("gitInstructionsDisabled", None)
+        self.assertFalse(boundary.privacy_settings_uncertain(legacy))
+
     def test_cli_passes_config_and_project_dirs(self):
         output = io.StringIO()
         with patch.object(boundary, "collect_boundary_audit", return_value={"ok": True}) as audit:

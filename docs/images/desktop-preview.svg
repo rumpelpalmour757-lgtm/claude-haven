@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xml:lang="zh-CN" width="1200" height="680" viewBox="0 0 1200 680" fill="none" role="img" aria-labelledby="dp-title dp-desc">
   <title id="dp-title">桌面体检窗口与多客户端路由一键导出预览</title>
-  <desc id="dp-desc">左侧展示桌面图形体检窗口的三态汇总卡片、筛选条、16 项只读检查列表与单项排查提示；右侧展示同源 34 项生态规则一键导出为 v2rayN、v2rayNG、Clash/Mihomo 与 Sing-box 四类格式。</desc>
+  <desc id="dp-desc">左侧展示桌面图形体检窗口的三态汇总卡片、筛选条、16 项只读检查列表与单项排查提示；右侧展示同源 35 项生态规则一键导出为 v2rayN、v2rayNG、Clash/Mihomo 与 Sing-box 四类格式。</desc>
   <defs>
     <style>
       text { font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
@@ -130,7 +130,7 @@
   <g transform="translate(756, 102)">
     <!-- 卡片 1：四客户端导出 -->
     <rect x="0" y="0" width="408" height="332" rx="14" fill="#FFFEFB" stroke="#CFC9BA" stroke-width="1.5"/>
-    <text x="20" y="34" class="ink" font-size="16.5" font-weight="700">34 项生态规则 · 四客户端一键导出</text>
+    <text x="20" y="34" class="ink" font-size="16.5" font-weight="700">35 项生态规则 · 四客户端一键导出</text>
     <text x="20" y="55" class="muted" font-size="12.5">与 build_routing.py 同源，支持命令行、桌面窗与离线网页</text>
 
     <!-- 客户端标签 -->
@@ -155,7 +155,7 @@
     <text x="34" y="234" class="mono" fill="#F0B98D" font-size="11.5">- IP-CIDR6,2607:6bc0::/48,REJECT,no-resolve</text>
     <text x="34" y="254" class="mono" fill="#DCE6F2" font-size="11.5">- GEOSITE,cn,DIRECT  /  - MATCH,PROXY</text>
 
-    <text x="20" y="294" class="muted" font-size="12">· Android 随包 v28 纯 ASCII 二维码（1,486 B）离线直扫</text>
+    <text x="20" y="294" class="muted" font-size="12">· Android 随包 v30 纯 ASCII 二维码（1,609 B）离线直扫</text>
     <text x="20" y="314" class="muted" font-size="12">· 命令行：<tspan class="mono" fill="#1D5F8A">build_routing.py export-client --format clash</tspan></text>
 
     <!-- 卡片 2：事后取证与风险模型 -->

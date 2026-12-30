@@ -8,7 +8,9 @@ import locale
 import os
 from pathlib import Path
 import platform
+import re
 import stat
+from urllib.parse import urlsplit
 
 
 # Client state files grow with per-project history; read them up to this size.
@@ -41,14 +43,31 @@ CLI_CONTENT_LOGGING_KEYS = (
 PRESENCE_FLAGS = {
     "DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
 }
-AUDITED_ENV_KEYS = CLI_ANTI_TELEMETRY_KEYS + (
+REQUIRED_ENV_KEYS = CLI_ANTI_TELEMETRY_KEYS + (
     "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY",
     "CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL",
 )
+OPTIONAL_ENV_KEYS = (
+    "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS",
+)
+AUDITED_ENV_KEYS = REQUIRED_ENV_KEYS + OPTIONAL_ENV_KEYS
 CORE_CONTROLS = ("telemetryOptOut", "errorReportingOptOut", "autoUpdatesDisabled",
                  "featureFlagsDisabled", "nonessentialTrafficDisabled")
 MSIX_CLAUDE_PREFIXES = ("claude_", "anthropicpbc.claude_")
 COWORK_VM_SERVICE_NAME = "CoworkVMServiceStore"
+SIFT_BEACON_DOMAINS = (
+    "s-cdn.anthropic.com",
+    "hexagon-cdn.com",
+    "hexagon-analytics.com",
+    "siftscience.com",
+)
+DATADOG_RUM_DOMAINS = (
+    "datadoghq.com",
+    "datadoghq-browser-agent.com",
+)
+DESKTOP_LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$")
+MAX_TELEMETRY_BACKLOG_SCAN = 10000
+MAX_BUNDLED_CLI_DIRS = 128
 MISSING = object()
 UNKNOWN = object()
 
@@ -302,6 +321,143 @@ def _extract_crashpad_latched(data, state):
     return value if type(value) is bool else None
 
 
+def _extract_hostname(raw_server):
+    if not isinstance(raw_server, str):
+        return ""
+    text = raw_server.strip().lower()
+    if not text:
+        return ""
+    parsed = urlsplit(text if "://" in text else f"https://{text}")
+    return (parsed.hostname or "").rstrip(".")
+
+
+def _host_matches_domain(host, domains):
+    if not host:
+        return False
+    return any(host == dom or host.endswith("." + dom) for dom in domains)
+
+
+def _inspect_desktop_network_state(profile_dir):
+    """Read-only check of Chromium Network Persistent State for Sift/Datadog hostnames (no raw hosts emitted)."""
+    data, state = _load_json_file(profile_dir / "Network" / "Network Persistent State")
+    if state == "absent":
+        return False, False
+    if state != "read" or not isinstance(data, dict):
+        return None, None
+    net = data.get("net")
+    if not isinstance(net, dict):
+        return False, False
+    props = net.get("http_server_properties")
+    if not isinstance(props, dict):
+        return False, False
+    servers = props.get("servers")
+    if not isinstance(servers, list):
+        return False, False
+    sift_hit = False
+    datadog_hit = False
+    for entry in servers:
+        if not isinstance(entry, dict):
+            continue
+        host = _extract_hostname(entry.get("server"))
+        if not host:
+            continue
+        if _host_matches_domain(host, SIFT_BEACON_DOMAINS):
+            sift_hit = True
+        if "browser-intake" in host or _host_matches_domain(host, DATADOG_RUM_DOMAINS):
+            datadog_hit = True
+    return sift_hit, datadog_hit
+
+
+def _inspect_desktop_locale(profile_dir):
+    """Read-only extraction of a safe BCP-47 locale tag from Desktop config.json, if present."""
+    data, state = _load_json_file(profile_dir / "config.json")
+    if state != "read" or not isinstance(data, dict):
+        return None
+    raw = data.get("locale")
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if DESKTOP_LOCALE_RE.fullmatch(cleaned):
+            return cleaned
+    return None
+
+
+def _is_regular_file(path):
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        return None
+    return True
+
+
+def _has_bundled_cli(profile_dir):
+    """Detect Desktop-bundled claude-code CLI binaries without following links or emitting paths."""
+    root = profile_dir / "claude-code"
+    exists = _safe_exists(root)
+    if exists is False:
+        return False
+    if exists is None or _is_regular_dir(root) is not True:
+        return None
+    queue = [(root, 0)]
+    visited = 0
+    saw_unreadable = False
+    while queue and visited < MAX_BUNDLED_CLI_DIRS:
+        current, depth = queue.pop(0)
+        visited += 1
+        try:
+            entries = sorted(current.iterdir(), key=lambda p: p.name.lower())
+        except (OSError, ValueError):
+            saw_unreadable = True
+            continue
+        for child in entries:
+            low = child.name.lower()
+            if low in ("claude.exe", "claude"):
+                file_state = _is_regular_file(child)
+                if file_state is True:
+                    return True
+                if file_state is None:
+                    saw_unreadable = True
+            elif depth < 3:
+                dir_state = _is_regular_dir(child)
+                if dir_state is True:
+                    queue.append((child, depth + 1))
+                elif dir_state is None:
+                    try:
+                        cinfo = os.lstat(child)
+                    except (OSError, ValueError):
+                        saw_unreadable = True
+                    else:
+                        if (stat.S_ISDIR(cinfo.st_mode)
+                                or getattr(cinfo, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                            saw_unreadable = True
+    return None if saw_unreadable else False
+
+
+def _count_cli_telemetry_backlog(cli_dir):
+    """Count pending 1p_failed_events.*.json files under ~/.claude/telemetry without reading contents."""
+    tel_dir = cli_dir / "telemetry"
+    exists = _safe_exists(tel_dir)
+    if exists is False:
+        return 0
+    if exists is None or _is_regular_dir(tel_dir) is not True:
+        return None
+    count = 0
+    try:
+        for entry in tel_dir.iterdir():
+            name = entry.name
+            if name.startswith("1p_failed_events.") and name.endswith(".json"):
+                if _is_regular_file(entry) is True:
+                    count += 1
+                    if count >= MAX_TELEMETRY_BACKLOG_SCAN:
+                        break
+    except (OSError, ValueError):
+        return None
+    return count
+
+
 def _unique_object(pairs):
     # Duplicate names make the effective value parser-dependent.
     result = {}
@@ -540,10 +696,14 @@ def privacy_settings_uncertain(boundary):
     if not isinstance(controls, dict) or any(type(value) is not bool for value in controls.values()):
         return True
     if any(key not in controls for key in CORE_CONTROLS) or any(
-        key + "_enabled" not in flags for key in AUDITED_ENV_KEYS
+        key + "_enabled" not in flags for key in REQUIRED_ENV_KEYS
     ):
         return True
-    switches = {key: flags[key + "_enabled"] for key in AUDITED_ENV_KEYS}
+    switches = {
+        key: flags[key + "_enabled"]
+        for key in AUDITED_ENV_KEYS
+        if key + "_enabled" in flags
+    }
     expected = _derived_privacy_controls(switches)
     return any(controls.get(key, value) is not value for key, value in expected.items())
 
@@ -580,7 +740,7 @@ def _audit_content_logging(layers, env):
 def _derived_privacy_controls(switches):
     bundle = switches["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]
     telemetry = _any_switch(bundle, switches["DISABLE_TELEMETRY"], switches["DO_NOT_TRACK"])
-    return {
+    derived = {
         "telemetryOptOut": telemetry,
         "errorReportingOptOut": _any_switch(bundle, switches["DISABLE_ERROR_REPORTING"]),
         "autoUpdatesDisabled": _any_switch(bundle, switches["DISABLE_AUTOUPDATER"]),
@@ -591,6 +751,9 @@ def _derived_privacy_controls(switches):
         "feedbackSurveyOptOutSwitch": switches["CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"],
         "surveyToOwnOtelSwitch": switches["CLAUDE_CODE_ENABLE_FEEDBACK_SURVEY_FOR_OTEL"],
     }
+    if "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS" in switches:
+        derived["gitInstructionsDisabled"] = switches["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"]
+    return derived
 
 
 def _audit_privacy_controls(layers, env):
@@ -700,6 +863,10 @@ def collect_boundary_audit(
     sentry_states = []
     fcache_states = []
     crashpad_states = []
+    sift_states = []
+    datadog_states = []
+    bundled_cli_states = []
+    desktop_locale = None
     for profile_dir in desktop_profile_dirs:
         data, state = _load_json_file(profile_dir / "claude_desktop_config.json")
         desktop_mcp_count += _mcp_entry_count(data)
@@ -712,12 +879,21 @@ def collect_boundary_audit(
             _safe_exists(profile_dir / "sentry"),
         ))
         fcache_states.append(_safe_exists(profile_dir / "fcache"))
+        sift_hit, datadog_hit = _inspect_desktop_network_state(profile_dir)
+        sift_states.append(sift_hit)
+        datadog_states.append(datadog_hit)
+        bundled_cli_states.append(_has_bundled_cli(profile_dir))
+        if desktop_locale is None:
+            desktop_locale = _inspect_desktop_locale(profile_dir)
 
     if desktop_unreadable_roots > 0 or desktop_appdata_present is None:
         ant_did_states.append(None)
         sentry_states.append(None)
         fcache_states.append(None)
         crashpad_states.append(None)
+        sift_states.append(None)
+        datadog_states.append(None)
+        bundled_cli_states.append(None)
 
     inspect_service = _inspect_cowork_vm_service if service_inspector is None else service_inspector
     cowork_vm_service = inspect_service(sys_name)
@@ -726,8 +902,13 @@ def collect_boundary_audit(
         "sentryStatePresent": _any_switch(*sentry_states) if sentry_states else False,
         "fcachePresent": _any_switch(*fcache_states) if fcache_states else False,
         "crashpadUploadLatched": _any_switch(*crashpad_states) if crashpad_states else False,
+        "siftBeaconObserved": _any_switch(*sift_states) if sift_states else False,
+        "datadogRumObserved": _any_switch(*datadog_states) if datadog_states else False,
+        "desktopLocale": desktop_locale,
+        "bundledCliPresent": _any_switch(*bundled_cli_states) if bundled_cli_states else False,
         "coworkVmService": cowork_vm_service,
     }
+    cli_telemetry_backlog = _count_cli_telemetry_backlog(cli_dir)
     cli_mcp_count = _mcp_entry_count(settings_data)
     cli_mcp_unreadable = int(_mcp_incomplete(settings_data, settings_state))
     for state_file in cli_state_files:
@@ -782,6 +963,24 @@ def collect_boundary_audit(
             + "). CLI anti-telemetry environment switches (such as DISABLE_TELEMETRY or "
             "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) do not disable Claude Desktop 1p telemetry."
         )
+    desktop_net_signals = [
+        label for key, label in (
+            ("siftBeaconObserved", "Sift beacon (s-cdn.anthropic.com/hexagon)"),
+            ("datadogRumObserved", "Datadog browser-intake"),
+        )
+        if desktop_telemetry[key] is True
+    ]
+    if desktop_net_signals:
+        warnings.append(
+            "Claude Desktop Network Persistent State observed third-party telemetry/risk-control endpoints ("
+            + ", ".join(desktop_net_signals)
+            + ")."
+        )
+    if isinstance(cli_telemetry_backlog, int) and cli_telemetry_backlog > 0:
+        warnings.append(
+            f"Detected {cli_telemetry_backlog} failed Claude Code 1p telemetry backlog file(s) under the CLI "
+            "telemetry directory (1p_failed_events.*.json). Contents and identifiers were not read."
+        )
     if isinstance(cowork_vm_service, dict) and cowork_vm_service.get("installed") is True:
         warnings.append(
             "Windows CoworkVMServiceStore service is installed "
@@ -821,7 +1020,19 @@ def collect_boundary_audit(
                         + ", ".join(whitespace_presence)
                         + ". Claude Code documents any nonempty string as enabling these opt-outs.")
     if env_flags["ANTHROPIC_BASE_URL_set"]:
-        warnings.append("A custom API base URL is configured in the inspected sources. Its value is redacted.")
+        if controls["telemetryOptOut"] is not True and controls["nonessentialTrafficDisabled"] is not True:
+            warnings.append(
+                "A custom API base URL is configured in the inspected sources. Its value is redacted. "
+                "ANTHROPIC_BASE_URL only redirects model API requests; Claude Code telemetry "
+                "(api.anthropic.com/api/event_logging/v2/batch, tagged custom_base_url) still posts directly "
+                "to api.anthropic.com unless DISABLE_TELEMETRY or CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is enabled."
+            )
+        else:
+            warnings.append(
+                "A custom API base URL is configured in the inspected sources. Its value is redacted. "
+                "ANTHROPIC_BASE_URL only redirects model API requests; suppressing telemetry to api.anthropic.com "
+                "still relies on the active CLI anti-telemetry opt-out switches."
+            )
     if desktop_mcp_count > 0 or cli_mcp_count > 0:
         warnings.append(
             "Local MCP / host-tool bridge configuration detected. Local MCP servers run in the host OS "
@@ -867,6 +1078,7 @@ def collect_boundary_audit(
         "cliSettingsReadState": settings_state,
         "localMcpBridges": local_mcp_bridges,
         "claudeDesktopTelemetry": desktop_telemetry,
+        "cliTelemetryBacklogCount": cli_telemetry_backlog,
         "boundaryNotes": warnings or [
             "No native Claude Desktop or CLI data footprints were observed in default host locations."
         ],

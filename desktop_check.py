@@ -54,9 +54,9 @@ ROUTING_CLIENT_CHOICES = (
 )
 
 ROUTING_MODE_CHOICES = (
-    ("eco-split", "国内分流 + 34 项生态（推荐）", {"claude_ecosystem": True, "global_proxy": False, "external_first_xray": False}),
-    ("eco-global", "全公网代理 + 34 项生态", {"claude_ecosystem": True, "global_proxy": True, "external_first_xray": False}),
-    ("eco-ext", "外网优先 + 34 项生态", {"claude_ecosystem": True, "global_proxy": False, "external_first_xray": True}),
+    ("eco-split", "国内分流 + 35 项生态（推荐）", {"claude_ecosystem": True, "global_proxy": False, "external_first_xray": False}),
+    ("eco-global", "全公网代理 + 35 项生态", {"claude_ecosystem": True, "global_proxy": True, "external_first_xray": False}),
+    ("eco-ext", "外网优先 + 35 项生态", {"claude_ecosystem": True, "global_proxy": False, "external_first_xray": True}),
     ("base-split", "标准国内直连分流（通用）", {"claude_ecosystem": False, "global_proxy": False, "external_first_xray": False}),
     ("base-global", "标准全公网代理（通用）", {"claude_ecosystem": False, "global_proxy": True, "external_first_xray": False}),
 )
@@ -185,7 +185,7 @@ class RoutingExportDialog:
         from tkinter.scrolledtext import ScrolledText
 
         self.window = w = tk.Toplevel(parent)
-        w.title("导出多客户端路由规则（34 项生态同源）")
+        w.title("导出多客户端路由规则（35 项生态同源）")
         w.transient(parent)
         w.configure(background="#f6f4ee")
         w.minsize(640, 460)

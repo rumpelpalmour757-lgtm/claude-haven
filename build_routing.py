@@ -53,6 +53,7 @@ CLAUDE_ECOSYSTEM_DOMAINS = [
     "domain:withpersona.com",
     "domain:datadoghq-browser-agent.com",
     "domain:hexagon-analytics.com",
+    "domain:hexagon-cdn.com",
     "domain:segment.com",
     "domain:statsigapi.net",
     "domain:claude.site",

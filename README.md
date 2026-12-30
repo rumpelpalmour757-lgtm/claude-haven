@@ -26,7 +26,7 @@
 
 <p align="center">
   <a href="https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/blob/main/CHANGELOG.md"><img alt="版本 v0.8.4" src="docs/images/home/badge-version.svg" width="95" height="26"></a>
-  <a href="claude-doh-domains.txt"><img alt="生态置顶条目 34 项" src="docs/images/home/badge-domains.svg" width="113" height="26"></a>
+  <a href="claude-doh-domains.txt"><img alt="生态置顶条目 35 项" src="docs/images/home/badge-domains.svg" width="113" height="26"></a>
   <a href="#验证到哪一步"><img alt="离线单元测试" src="docs/images/home/badge-tests.svg" width="106" height="26"></a>
   <img alt="需要 Python 3.10+" src="docs/images/home/badge-python.svg" width="106" height="26">
   <a href="LICENSE"><img alt="许可 MIT" src="docs/images/home/badge-license.svg" width="79" height="26"></a>
@@ -39,9 +39,9 @@
   <a href="docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md"><img alt="干净版综合报告" src="docs/images/home/cta-report.svg" width="151" height="38"></a>
 </p>
 
-![跨平台网络隐私与本机环境工具包四层架构图：从只读边界与链路体检，到跨端 34 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
+![跨平台网络隐私与本机环境工具包四层架构图：从只读边界与链路体检，到跨端 35 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
 
-![开箱即用预览：桌面一键体检窗口三态汇总卡片、状态筛选条、单行排查建议，以及 34 项生态规则一键导出 v2rayN / v2rayNG / Clash·Mihomo / Sing-box 四端格式与账号导出复盘](docs/images/desktop-preview.svg)
+![开箱即用预览：桌面一键体检窗口三态汇总卡片、状态筛选条、单行排查建议，以及 35 项生态规则一键导出 v2rayN / v2rayNG / Clash·Mihomo / Sing-box 四端格式与账号导出复盘](docs/images/desktop-preview.svg)
 
 **Claude 客户端隐私研究 · 公开脱敏版**　[在线阅读](docs/CLAUDE-PRIVACY-REVIEW.md) · [下载 PDF](docs/claude-privacy-review.pdf)
 
@@ -59,7 +59,7 @@
 
 1. 点「一键离线体检」。工具只读本机设置，不改网络或防火墙。顶部三态汇总卡片（已通过 / 存在缺口 / 待核实）和筛选条可直接定位缺口项，选中任意行可在下方看对应排查建议。窗口不会自动保存原始报告。
 2. 看「结论」旁的「依据」。例如，IPv6 从未尝试连接时显示「未实测」，发起连接后超时显示「实测超时」。两种情况都归为「待核实」。
-3. 点「导出多端路由…」可将 34 项生态规则一键预览、复制或另存为 **v2rayN**、**v2rayNG**、**Clash / Mihomo（YAML）** 或 **Sing-box（1.11+ JSON）**；点「恢复与验收… → 账号导出复盘」可离线脱敏核查官方账号导出包；底栏可一键打开随包离线工作台。
+3. 点「导出多端路由…」可将 35 项生态规则一键预览、复制或另存为 **v2rayN**、**v2rayNG**、**Clash / Mihomo（YAML）** 或 **Sing-box（1.11+ JSON）**；点「恢复与验收… → 账号导出复盘」可离线脱敏核查官方账号导出包；底栏可一键打开随包离线工作台。
 4. 点「导出脱敏结论」，选一个新的 HTML 文件名。**对外只发分享版**，默认名为 `privacy-summary.html`。桌面窗口不会覆盖同名文件。
 
 「连续采样 30 秒」会在确认后联网，测试站点能看到来源 IP。等窗口提示后再手动切换 Wi-Fi，确保换网前有可用的连接记录。点「停止」后，当前检查可能还需片刻才能返回。手机上的网页工作台只提供说明和命令，不能直接读取你的设备。

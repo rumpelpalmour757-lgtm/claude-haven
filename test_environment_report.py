@@ -1009,6 +1009,25 @@ class EvidenceCompletenessTests(unittest.TestCase):
         self.assertIn("时区", scope_line)
         self.assertIn("区域语言", scope_line)
 
+    def test_host_client_boundary_reports_sift_datadog_and_cli_backlog(self):
+        data = {
+            "localClientFootprints": {
+                "claudeDesktopDataPresent": True,
+                "claudeCliConfigDirPresent": True,
+            },
+            "claudeDesktopTelemetry": {
+                "antDidPresent": True,
+                "siftBeaconObserved": True,
+                "datadogRumObserved": True,
+            },
+            "cliTelemetryBacklogCount": 5,
+        }
+        check = checks_by_id(boundary_report(data))["host_client_boundary"]
+        self.assertEqual(check["status"], "gap")
+        self.assertIn("sift-beacon", check["detail"])
+        self.assertIn("datadog-rum", check["detail"])
+        self.assertIn("5 failed event file(s)", check["detail"])
+
 
 if __name__ == "__main__":
     unittest.main()
