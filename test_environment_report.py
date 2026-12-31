@@ -84,6 +84,8 @@ class ReportTests(unittest.TestCase):
         with patch("environment_report.capture_json", return_value={"status": "collected"}) as run:
             report = build_report("Darwin", config_dir=folder)
         self.assertEqual(report["network"]["status"], "collected")
+        self.assertEqual(run.call_args_list[0].args[0][1:7], ["-E", "-s", "-S", "-B", "-X", "utf8"])
+        self.assertEqual(run.call_args_list[1].args[0][1:7], ["-E", "-s", "-S", "-B", "-X", "utf8"])
         self.assertEqual(run.call_args_list[1].args[0][-2:], ["--config-dir", str(folder)])
 
     def test_windows_uses_system_powershell_and_explicit_evidence_path(self):

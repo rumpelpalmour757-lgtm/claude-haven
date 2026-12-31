@@ -1099,7 +1099,7 @@ def build_report(system, config_dir=None, project_dir=None, evidence_directory=N
         if not _ensure_unlinked_script(unix_collector):
             report["network"] = {"status": "unavailable", "reason": "collector-script-invalid"}
         else:
-            report["network"] = capture_json([sys.executable, "-B", str(unix_collector)])
+            report["network"] = capture_json([sys.executable, "-E", "-s", "-S", "-B", "-X", "utf8", str(unix_collector)])
 
     if cancelled is not None and cancelled():
         return None
@@ -1107,7 +1107,7 @@ def build_report(system, config_dir=None, project_dir=None, evidence_directory=N
     if not _ensure_unlinked_script(claude_script):
         report["claudeLocalData"] = {"status": "unavailable", "reason": "collector-script-invalid"}
     else:
-        local_data = [sys.executable, "-B", str(claude_script), "audit"]
+        local_data = [sys.executable, "-E", "-s", "-S", "-B", "-X", "utf8", str(claude_script), "audit"]
         if config_dir is not None:
             local_data.extend(["--config-dir", str(config_dir)])
         if project_dir is not None:
