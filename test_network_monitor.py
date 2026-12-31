@@ -22,10 +22,12 @@ class MonitorTests(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         self.now = 0.0
+        self.wall = 1700000000.0
         self.output = io.StringIO()
         stack.enter_context(patch("sys.stderr", self.output))
         stack.enter_context(patch("sys.stdout", self.output))
         stack.enter_context(patch.object(monitor, "monotonic", side_effect=lambda: self.now))
+        stack.enter_context(patch.object(monitor, "wall_now", side_effect=lambda: self.wall))
         stack.enter_context(patch.object(monitor, "sleep", side_effect=self.advance))
         self.interim = stack.enter_context(patch.object(monitor, "windows_tunnel_unchanged", return_value=True))
         self.wifi = stack.enter_context(patch.object(monitor, "observe_wifi", return_value=None))
@@ -38,6 +40,7 @@ class MonitorTests(unittest.TestCase):
 
     def advance(self, seconds):
         self.now += seconds
+        self.wall += seconds
 
     def test_duration_and_callback_validation_precede_all_io(self):
         for invalid in (None, False, True, 9, 301, -30, "10", 30.0, [], {}):
@@ -346,6 +349,35 @@ class MonitorTests(unittest.TestCase):
                 status, detail = monitor.evaluate(bad)
                 self.assertEqual(status, "unknown")
                 self.assertNotIn("private-string", detail)
+
+    def test_wall_clock_suspend_jump_stops_and_marks_incomplete(self):
+        def jump_on_second_round():
+            if self.resolve.call_count == 2:
+                self.wall += monitor.INTERVAL + 1.0
+            return row("test-target-a", "test-target-b")
+
+        self.resolve.side_effect = jump_on_second_round
+        raw = monitor.collect(30)
+        self.assertEqual(raw["end"], "incomplete")
+        self.assertEqual(len(raw["samples"]), 1)
+        self.assertEqual(monitor.reason(raw), "insufficient")
+        self.assertEqual(monitor.evaluate(raw)[0], "unknown")
+        self.assertIn("中途停顿", monitor.evaluate(raw)[1])
+
+    def test_missed_interval_between_rounds_never_reports_complete(self):
+        def slow_callback(count):
+            if count == 2:
+                self.advance(monitor.INTERVAL * 2 + 0.5)
+
+        raw = monitor.collect(30, on_sample=slow_callback)
+        self.assertEqual(raw["end"], "incomplete")
+        self.assertEqual(monitor.evaluate(raw)[0], "unknown")
+
+    def test_partial_wifi_visibility_reports_blind_rounds(self):
+        raw = dict(record(row(), row(), row(), row()), wifiSeen=2, wifiChanges=0)
+        status, detail = monitor.evaluate(raw)
+        self.assertEqual(status, "pass")
+        self.assertIn("另有 2 轮未读到 Wi-Fi", detail)
 
 
 if __name__ == "__main__":

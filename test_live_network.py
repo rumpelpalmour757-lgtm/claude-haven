@@ -66,6 +66,8 @@ class LiveNetworkTests(unittest.TestCase):
         self.run.assert_called_once()
         command = self.run.call_args.args[0]
         self.assertIn("-I", command)
+        self.assertIn("-S", command)
+        self.assertIn("-B", command)
         self.assertEqual(command[-1], live.HOST + ".")
         self.assertEqual(self.run.call_args.kwargs["timeout"], live.TIMEOUT)
         self.assertTrue(self.run.call_args.kwargs["check"])

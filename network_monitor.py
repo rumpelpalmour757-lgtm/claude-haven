@@ -5,7 +5,7 @@ and Wi-Fi comparison counts. In particular, neither the link comparison token
 nor endpoint addresses, input duration or timestamps leave the collector.
 """
 
-from time import monotonic, sleep
+from time import monotonic, sleep, time as wall_now
 
 import live_network as live
 from wifi_observation import observe_tunnel_token, observe_wifi, windows_tunnel_unchanged
@@ -37,39 +37,57 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
     initial_tunnel = None
     row = {}
     next_start = monotonic()
+    finished_at = next_start
+    start_mono, start_wall = next_start, wall_now()
     deadline = next_start + seconds
     next_link_check = next_start + 0.4
+    missed = False
 
-    def stop():
+    def poll(*, between_rounds=False):
+        """Return the current time while sampling can continue."""
+        nonlocal missed
         if cancelled is not None and cancelled():
             raw["end"] = "cancelled"
-            return True
-        return monotonic() >= deadline
+            return None
+        now = monotonic()
+        # A suspend can pause the interval clock. A forward clock adjustment
+        # is indistinguishable, so stop conservatively, never claim a cause.
+        # Wall time cannot extend the deadline and never enters the report.
+        if (wall_now() - start_wall) - (now - start_mono) >= INTERVAL:
+            if not between_rounds or next_start < deadline:
+                raw["end"] = "incomplete"
+            return None
+        # Include callback time and waits, even if they crossed the deadline.
+        # Do not charge active probe time or expect a round after the cutoff.
+        if (between_rounds and next_start < deadline
+                and now - max(next_start, finished_at) >= INTERVAL):
+            missed = True
+        return now if now < deadline else None
 
     try:
-        while not stop():
-            delay = next_start - monotonic()
+        while (now := poll(between_rounds=True)) is not None:
+            delay = next_start - now
             if delay > 0:
                 # Independently inspect the local adapter during the quiet part
                 # of the three-second interval. Do not add internet probes.
-                if monotonic() >= next_link_check:
+                if now >= next_link_check:
                     if not windows_tunnel_unchanged(initial_tunnel):
                         raw["end"] = "incomplete"
                         break
                     next_link_check = monotonic() + 0.4
-                    continue
-                sleep(min(0.2, delay))
+                else:
+                    sleep(min(0.2, delay))
                 continue
-            next_start = monotonic() + INTERVAL
+            next_start = now + INTERVAL
             # Incomplete rounds must not turn earlier successful samples green.
             raw["end"] = "incomplete"
             wifi = observe_wifi()
-            if stop():
+            if poll() is None:
                 break
             # Compare the whole set, not just "any tunnel up". A second VPN
             # can otherwise hide a disappearing adapter. Never persist tokens.
             before = observe_tunnel_token()
-            if stop():
+            if poll() is None:
                 break
             if not raw["samples"]:
                 initial_tunnel = before
@@ -84,7 +102,7 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
                 row = dict.fromkeys(live.FAMILIES, "dns_timeout")
             else:
                 for family in live.FAMILIES:
-                    if stop():
+                    if poll() is None:
                         break
                     row[family] = live._connect(addresses[family]) if family in addresses else "no_address"
                 if len(row) < len(live.FAMILIES):
@@ -97,24 +115,27 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
                 previous = wifi
             # Keep the completed observations even if the link vanished during
             # TLS. A consistently observed non-tunnel link (b"") is also valid.
-            if stop():
+            if poll() is None:
                 if on_sample is not None:
                     on_sample(len(raw["samples"]))
                 break
             after = observe_tunnel_token()
-            if initial_tunnel is not None and after == initial_tunnel and monotonic() <= deadline:
+            finished_at = monotonic()
+            if initial_tunnel is not None and after == initial_tunnel and finished_at <= deadline:
                 raw["end"] = "complete"
             if on_sample is not None:
                 on_sample(len(raw["samples"]))
             if after != initial_tunnel:
                 break
             if on_ready is not None and "tls" in row.values():
-                if stop():
+                if poll(between_rounds=True) is None:
                     break
                 on_ready()
                 on_ready = None
     except KeyboardInterrupt:
         raw["end"] = "cancelled"
+    if missed and raw["end"] == "complete":
+        raw["end"] = "incomplete"
     # Keep the finished IPv4 outcome even if the cutoff occurs before IPv6
     # or the user cancels during IPv6. Do not count a partial round as complete.
     if len(row) == 1:
@@ -245,7 +266,7 @@ def evaluate(raw):
     rows = _observations(raw)
     status, explanation = {
         "cancelled": ("unknown", "已取消持续体检。"),
-        "insufficient": ("unknown", "采样不足三轮、探测未完成，或隧道状态有变化或无法确认。"),
+        "insufficient": ("unknown", "采样不足三轮、探测未完成或中途停顿，或隧道状态有变化或无法确认。"),
         "timeout": ("unknown", "采样出现超时，无法确认原因。"),
         "dns_timeout": ("unknown", "域名解析超时，该轮没有发起连接。"),
         "unavailable": ("unknown", "未能在每轮确认 IPv4 和 IPv6 均可用。"),
@@ -263,4 +284,7 @@ def evaluate(raw):
         wifi = "无法比较 Wi-Fi。"
     else:
         wifi = f"可比较的 Wi-Fi 记录中观察到 {raw['wifiChanges']} 次变化。"
+    blind = len(raw["samples"]) - raw["wifiSeen"]
+    if raw["wifiSeen"] and blind:
+        wifi += f"另有 {blind} 轮未读到 Wi-Fi，无法判断是否变化。"
     return status, f"{explanation}{counts}。{wifi}轮次之间可能漏测，无法证明流量路径或断线保护。"

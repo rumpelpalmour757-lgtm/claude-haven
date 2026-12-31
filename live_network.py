@@ -48,7 +48,7 @@ def _public_ip(address):
 def _resolve():
     try:
         reply = subprocess.run(
-            [sys.executable, "-I", "-B", "-c", _LOOKUP, HOST + "."],
+            [sys.executable, "-I", "-S", "-B", "-c", _LOOKUP, HOST + "."],
             stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=TIMEOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
         )
