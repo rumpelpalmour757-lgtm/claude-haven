@@ -19,7 +19,7 @@
 | 宿主机与网页 | 运行 `py -3 environment_report.py --html-out env-health.html --quiet`，另查浏览器的站点授权 | 桌面端内置网页资源无法代表登录后的网页会话。本机有配置或缓存，也无法据此确认服务端收到了内容 |
 | macOS 桌面权限 | 在“隐私与安全性”里检查麦克风、摄像头、文件与自动化授权 | `19.9903.1` 只查看了包内权限声明，没有实测访问或传输 |
 | 项目中的 MCP 桥接 | 在 `environment_report.py` 后加 `--project-dir <项目目录>`，核对该项目的 `.mcp.json` | 桌面窗口只查默认位置。未指定项目时，即使没有发现桥接，也不能据此判为通过 |
-| CLI 隐私开关 | 运行 `py -3 audit_client_boundary.py` 查看 `cliPrivacyControls` 和 `cliAntiTelemetryFlags`。远程控制另按[官方说明](https://code.claude.com/docs/en/remote-control)核对版本和组织要求 | 11 月的 `2.1.330` 冷启动记录里，代理拒绝了连接尝试。缓存大小只反映本地文件，不能用作上传量。`2.1.346` 只检查了静态配置 |
+| CLI 隐私开关 | 运行 `py -3 audit_client_boundary.py` 查看 `cliPrivacyControls` 和 `cliAntiTelemetryFlags`。若配置了 `ANTHROPIC_BASE_URL`，需确认同时开启防遥测开关，详见下方核对段；远程控制另按[官方说明](https://code.claude.com/docs/en/remote-control)核对版本和组织要求 | 11 月的 `2.1.330` 冷启动记录里，代理拒绝了连接尝试；`2.1.358` 独立隔离实测显示未开防遥测开关时即使配置 `ANTHROPIC_BASE_URL` 仍会直连 `api.anthropic.com` 控制面并携带 `x-api-key`。缓存大小只反映本地文件，不能用作上传量 |
 | CLI 内容日志 | 查看 `cliContentLogging.flags` 与 `cliContentLoggingUndetermined`，使用 `--project-dir` 时另查 `projectKeys` 和 `projectReadIncomplete` | 原始开关只反映当前终端和用户设置。项目里出现的键名不能确认已经生效。工具不读取日志正文，也不验证实际传输 |
 | 域名清单 | 运行 `py -3 build_routing.py audit-domains`，离线对照 24 个主机名与现有 30 条规则 | 默认清单直接匹配 4 个，父域覆盖 3 个，未列入 17 个。命令不改路由，不测真实流量 |
 | 本地工具与插件 | 在个人体检单里看 `localMcpBridges`，再到客户端核对插件和授权 | 数量只反映读到的配置，不能说明具体工具已经运行、读取过哪些文件或发送过什么内容 |
@@ -36,6 +36,34 @@
 | 官方申诉或退款 | 分别使用 Anthropic 申诉、Apple 或购买渠道的退款页面，说明真实情况 | 账号处置与付款渠道分别调查，需等待正式回复。[Claude 申诉](https://support.claude.com/en/articles/8241253-safeguards-warnings-and-appeals) · [Apple 退款](https://support.apple.com/en-us/118223) |
 
 本地网络诊断只覆盖当时测试的连接和故障条件。服务资格请核对[官方支持地区](https://www.anthropic.com/legal/supported-regions)与使用条款。网络检查或网页自检评分无法预测账号处理结果。包里的脚本不要求你提供账号凭据。
+
+## CLI 反遥测与 `ANTHROPIC_BASE_URL` 核对
+
+设置 `ANTHROPIC_BASE_URL` 只会改写模型 API 请求地址。在独立隔离目录对 Claude Code `2.1.358` 的实测中，**未开启防遥测开关时**，CLI 仍会绕过 `ANTHROPIC_BASE_URL` 直连 `api.anthropic.com`：
+
+- 遥测批量上报：`/api/event_logging/v2/batch`
+- 控制面与特性开关：`/api/eval/sdk-*`、`/api/directory/server-urls`、`/api/claude_cli/bootstrap`、`/api/claude_code_penguin_mode`
+- 凭据暴露风险：上述控制面请求中有 3 个端点会直接携带当前配置的 `x-api-key` 请求头（例如第三方中转或自定义密钥）发往 `api.anthropic.com`
+
+在 `~/.claude/settings.json` 中显式开启以下开关后，对照实测中直连 `api.anthropic.com` 的请求数归零，且 `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS` 可减少默认系统提示词中的 Git 指令载荷（实际生效仍受版本与运行环境约束，静态检查仅核对配置是否存在）：
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_GROWTHBOOK": "1",
+    "CLAUDE_CODE_DISABLE_FEATURE_FLAGS": "1",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
+    "DO_NOT_TRACK": "1",
+    "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1"
+  }
+}
+```
+
+运行 `py -3 audit_client_boundary.py` 可离线核对以上开关、Desktop `Network Persistent State` 中的 Sift / Datadog / Stripe 遥测痕迹（`siftBeaconObserved`、`datadogRumObserved`、`stripeTelemetryObserved`），以及 `~/.claude/telemetry/` 下积压的失败事件文件计数。
 
 ## 网页登录遇到问题时
 

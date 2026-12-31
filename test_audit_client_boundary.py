@@ -816,6 +816,7 @@ class ClientBoundaryAuditTests(unittest.TestCase):
                             "servers": [
                                 {"server": "https://s-cdn.anthropic.com"},
                                 {"server": "https://browser-intake-us5-datadoghq.com"},
+                                {"server": "https://m.stripe.network"},
                                 {"server": "https://private-custom.example.invalid"},
                             ],
                         },
@@ -854,14 +855,89 @@ class ClientBoundaryAuditTests(unittest.TestCase):
         tel = report["claudeDesktopTelemetry"]
         self.assertIs(tel["siftBeaconObserved"], True)
         self.assertIs(tel["datadogRumObserved"], True)
+        self.assertIs(tel["stripeTelemetryObserved"], True)
         self.assertEqual(tel["desktopLocale"], "zh-Hans")
         self.assertIs(tel["bundledCliPresent"], True)
         self.assertEqual(report["cliTelemetryBacklogCount"], 3)
         self.assertIs(report["cliAntiTelemetryFlags"]["CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS_enabled"], True)
         self.assertIs(report["cliPrivacyControls"]["gitInstructionsDisabled"], True)
         self.assertTrue(any("Sift beacon" in note for note in report["boundaryNotes"]))
+        self.assertTrue(any("Stripe telemetry" in note for note in report["boundaryNotes"]))
         self.assertTrue(any("3 failed Claude Code 1p telemetry backlog" in note for note in report["boundaryNotes"]))
-        self.assertTrue(any("api.anthropic.com/api/event_logging/v2/batch" in note for note in report["boundaryNotes"]))
+        base_url_notes = [note for note in report["boundaryNotes"] if "ANTHROPIC_BASE_URL" in note]
+        self.assertEqual(len(base_url_notes), 1)
+        for token in (
+            "api.anthropic.com/api/event_logging/v2/batch",
+            "/api/eval/sdk-*",
+            "/api/directory/server-urls",
+            "/api/claude_cli/bootstrap",
+            "/api/claude_code_penguin_mode",
+            "x-api-key",
+        ):
+            self.assertIn(token, base_url_notes[0])
+
+    def test_stripe_telemetry_distinguishes_telemetry_hosts_absent_and_unreadable(self):
+        for servers, expected in (
+            ([{"server": "https://api.stripe.com"}, {"server": "https://js.stripe.com"}], False),
+            ([{"server": "https://r.stripe.com"}], True),
+            ([{"server": "https://m.stripe.com"}], True),
+            ([{"server": "https://m.stripe.network"}], True),
+        ):
+            with self.subTest(servers=servers), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                local = root / "Local"
+                profile = local / "Claude-Data" / "anthropicpbc.claude_demo"
+                (profile / "Network").mkdir(parents=True)
+                (profile / "Network" / "Network Persistent State").write_text(
+                    json.dumps({"net": {"http_server_properties": {"servers": servers}}}),
+                    encoding="utf-8",
+                )
+                report = boundary.collect_boundary_audit(
+                    system="Windows",
+                    home=root,
+                    env={"APPDATA": str(root / "Roaming"), "LOCALAPPDATA": str(local)},
+                    service_inspector=lambda _sys: {"installed": False, "status": "not_installed", "startType": "not_installed"},
+                )
+                self.assertIs(report["claudeDesktopTelemetry"]["stripeTelemetryObserved"], expected)
+                self.assertIs(report["claudeDesktopTelemetry"]["siftBeaconObserved"], False)
+                self.assertIs(report["claudeDesktopTelemetry"]["datadogRumObserved"], False)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            local = root / "Local"
+            profile = local / "Claude-Data" / "anthropicpbc.claude_demo"
+            (profile / "Network").mkdir(parents=True)
+            (profile / "Network" / "Network Persistent State").write_text("{corrupt", encoding="utf-8")
+            report = boundary.collect_boundary_audit(
+                system="Windows",
+                home=root,
+                env={"APPDATA": str(root / "Roaming"), "LOCALAPPDATA": str(local)},
+                service_inspector=lambda _sys: {"installed": False, "status": "not_installed", "startType": "not_installed"},
+            )
+            self.assertIsNone(report["claudeDesktopTelemetry"]["stripeTelemetryObserved"])
+            self.assertIsNone(report["claudeDesktopTelemetry"]["siftBeaconObserved"])
+            self.assertIsNone(report["claudeDesktopTelemetry"]["datadogRumObserved"])
+
+    def test_anthropic_base_url_with_optouts_notes_control_plane_and_key_reliance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = self._audit(
+                Path(tmp),
+                env={
+                    "ANTHROPIC_BASE_URL": "https://private-relay.example.invalid/v1",
+                    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+                },
+            )
+        notes = [note for note in report["boundaryNotes"] if "ANTHROPIC_BASE_URL" in note]
+        self.assertEqual(len(notes), 1)
+        for token in (
+            "/api/eval/sdk-*",
+            "/api/directory/server-urls",
+            "/api/claude_cli/bootstrap",
+            "/api/claude_code_penguin_mode",
+            "x-api-key",
+            "relies on the active CLI anti-telemetry opt-out switches",
+        ):
+            self.assertIn(token, notes[0])
+        self.assertNotIn("private-relay.example.invalid", json.dumps(report))
 
     def test_privacy_settings_uncertain_stays_backward_compatible_without_optional_git_key(self):
         with tempfile.TemporaryDirectory() as tmp:

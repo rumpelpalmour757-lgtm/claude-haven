@@ -1019,6 +1019,7 @@ class EvidenceCompletenessTests(unittest.TestCase):
                 "antDidPresent": True,
                 "siftBeaconObserved": True,
                 "datadogRumObserved": True,
+                "stripeTelemetryObserved": True,
             },
             "cliTelemetryBacklogCount": 5,
         }
@@ -1026,6 +1027,7 @@ class EvidenceCompletenessTests(unittest.TestCase):
         self.assertEqual(check["status"], "gap")
         self.assertIn("sift-beacon", check["detail"])
         self.assertIn("datadog-rum", check["detail"])
+        self.assertIn("stripe-telemetry", check["detail"])
         self.assertIn("5 failed event file(s)", check["detail"])
 
 

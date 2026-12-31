@@ -859,6 +859,7 @@ def build_tri_state_summary(report):
                         ("crashpadUploadLatched", "crashpadUploadLatched"),
                         ("siftBeaconObserved", "sift-beacon"),
                         ("datadogRumObserved", "datadog-rum"),
+                        ("stripeTelemetryObserved", "stripe-telemetry"),
                     )
                     if desktop_tel.get(key) is True
                 ]
@@ -866,7 +867,7 @@ def build_tri_state_summary(report):
                     detail += (
                         " Desktop telemetry artifacts observed ("
                         + ", ".join(tel_signals)
-                        + "); CLI anti-telemetry switches do not disable Desktop 1p telemetry or Sift beacons."
+                        + "); CLI anti-telemetry switches do not disable Desktop 1p telemetry, Sift beacons, or Stripe payment telemetry."
                     )
                 cowork = desktop_tel.get("coworkVmService")
                 if isinstance(cowork, dict) and cowork.get("installed") is True:

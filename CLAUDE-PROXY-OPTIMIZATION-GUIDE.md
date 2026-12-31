@@ -47,6 +47,28 @@ py -3 build_routing.py audit-domains
 | Windows 局域网 DNS | 先用 [Manage-WindowsLanDnsGuard.ps1](Manage-WindowsLanDnsGuard.ps1) 的 `Preview` 和 `Status` 查看涉及的网卡和规则。阻止访问局域网 DNS 可能影响内网解析、酒店认证页和隧道断开后的网络恢复，先看[副作用与回退步骤](WINDOWS-KILL-SWITCH.md) |
 | 切网与故障恢复 | 用 [Watch-WindowsTunnelGuard.ps1](Watch-WindowsTunnelGuard.ps1) 的 `Evaluate` 核对当前状态。检查系统网络探测、无线连接和网关恢复的顺序。事件时间接近无法单独说明断网原因，日志间隔也不能代替实际中断时长 |
 | 配置和备份 | 先备份当前设置并确认可恢复。`config_snapshot.py` 生成的快照是明文，可能含订阅地址和口令，请放在本机私有目录。手机端备份及导入步骤见[移动端指南](mobile/README.md) |
+| CLI `ANTHROPIC_BASE_URL` 与防遥测开关 | `ANTHROPIC_BASE_URL` 只重定向模型 API 请求。在 `2.1.358` 独立隔离实测中，未开防遥测开关时 CLI 仍会直连 `api.anthropic.com` 的 `/api/event_logging/v2/batch`、`/api/eval/sdk-*`、`/api/directory/server-urls`、`/api/claude_cli/bootstrap`、`/api/claude_code_penguin_mode`，并在控制面请求中携带 `x-api-key` 发往 `api.anthropic.com`。建议在 `~/.claude/settings.json` 中一并启用下方推荐开关（含 `CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS=1`） |
+| Desktop `20.10192+` 启动开关拦截边界 | Claude Desktop `20.10192+` 会在启动入口拦截 16 个调试与网络覆写参数并直接退出（退出码 1），包括 `--host-resolver-rules`、`--host-rules`、`--remote-debugging-port`、`--remote-debugging-pipe`、`--ignore-certificate-errors`、`--disable-web-security`、`--log-net-log`、`--net-log-capture-mode`、`--ssl-key-log-file` 及子进程启动器覆写参数。需要限制 QUIC/WebRTC 旁路时，仅建议使用已验证放行的 `--disable-quic` 与 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`（搭配 `--proxy-server` 时亦不要混入 `--host-resolver-rules`，以免启动闪退） |
+
+### Claude Code CLI 推荐反遥测配置片段（`~/.claude/settings.json`）
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "DISABLE_AUTOUPDATER": "1",
+    "DISABLE_GROWTHBOOK": "1",
+    "CLAUDE_CODE_DISABLE_FEATURE_FLAGS": "1",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
+    "DO_NOT_TRACK": "1",
+    "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1"
+  }
+}
+```
+
+以上开关仅覆盖命令行客户端；Claude Desktop 的第一方遥测、Sift 信标（`s-cdn.anthropic.com` / `hexagon-*`）、Datadog RUM 与 Stripe 支付遥测（`m.stripe.network` / `r.stripe.com` / `m.stripe.com`）不受 CLI 环境变量控制，可通过 `py -3 audit_client_boundary.py` 离线只读核查。
 
 ## 四、登录异常从哪一步开始
 

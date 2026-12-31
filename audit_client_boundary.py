@@ -65,6 +65,11 @@ DATADOG_RUM_DOMAINS = (
     "datadoghq.com",
     "datadoghq-browser-agent.com",
 )
+STRIPE_TELEMETRY_DOMAINS = (
+    "m.stripe.network",
+    "r.stripe.com",
+    "m.stripe.com",
+)
 DESKTOP_LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$")
 MAX_TELEMETRY_BACKLOG_SCAN = 10000
 MAX_BUNDLED_CLI_DIRS = 128
@@ -338,23 +343,24 @@ def _host_matches_domain(host, domains):
 
 
 def _inspect_desktop_network_state(profile_dir):
-    """Read-only check of Chromium Network Persistent State for Sift/Datadog hostnames (no raw hosts emitted)."""
+    """Read-only check of Chromium Network Persistent State for Sift/Datadog/Stripe telemetry hosts (no raw hosts emitted)."""
     data, state = _load_json_file(profile_dir / "Network" / "Network Persistent State")
     if state == "absent":
-        return False, False
+        return False, False, False
     if state != "read" or not isinstance(data, dict):
-        return None, None
+        return None, None, None
     net = data.get("net")
     if not isinstance(net, dict):
-        return False, False
+        return False, False, False
     props = net.get("http_server_properties")
     if not isinstance(props, dict):
-        return False, False
+        return False, False, False
     servers = props.get("servers")
     if not isinstance(servers, list):
-        return False, False
+        return False, False, False
     sift_hit = False
     datadog_hit = False
+    stripe_hit = False
     for entry in servers:
         if not isinstance(entry, dict):
             continue
@@ -365,7 +371,9 @@ def _inspect_desktop_network_state(profile_dir):
             sift_hit = True
         if "browser-intake" in host or _host_matches_domain(host, DATADOG_RUM_DOMAINS):
             datadog_hit = True
-    return sift_hit, datadog_hit
+        if _host_matches_domain(host, STRIPE_TELEMETRY_DOMAINS):
+            stripe_hit = True
+    return sift_hit, datadog_hit, stripe_hit
 
 
 def _inspect_desktop_locale(profile_dir):
@@ -865,6 +873,7 @@ def collect_boundary_audit(
     crashpad_states = []
     sift_states = []
     datadog_states = []
+    stripe_states = []
     bundled_cli_states = []
     desktop_locale = None
     for profile_dir in desktop_profile_dirs:
@@ -879,9 +888,10 @@ def collect_boundary_audit(
             _safe_exists(profile_dir / "sentry"),
         ))
         fcache_states.append(_safe_exists(profile_dir / "fcache"))
-        sift_hit, datadog_hit = _inspect_desktop_network_state(profile_dir)
+        sift_hit, datadog_hit, stripe_hit = _inspect_desktop_network_state(profile_dir)
         sift_states.append(sift_hit)
         datadog_states.append(datadog_hit)
+        stripe_states.append(stripe_hit)
         bundled_cli_states.append(_has_bundled_cli(profile_dir))
         if desktop_locale is None:
             desktop_locale = _inspect_desktop_locale(profile_dir)
@@ -893,6 +903,7 @@ def collect_boundary_audit(
         crashpad_states.append(None)
         sift_states.append(None)
         datadog_states.append(None)
+        stripe_states.append(None)
         bundled_cli_states.append(None)
 
     inspect_service = _inspect_cowork_vm_service if service_inspector is None else service_inspector
@@ -904,6 +915,7 @@ def collect_boundary_audit(
         "crashpadUploadLatched": _any_switch(*crashpad_states) if crashpad_states else False,
         "siftBeaconObserved": _any_switch(*sift_states) if sift_states else False,
         "datadogRumObserved": _any_switch(*datadog_states) if datadog_states else False,
+        "stripeTelemetryObserved": _any_switch(*stripe_states) if stripe_states else False,
         "desktopLocale": desktop_locale,
         "bundledCliPresent": _any_switch(*bundled_cli_states) if bundled_cli_states else False,
         "coworkVmService": cowork_vm_service,
@@ -967,6 +979,7 @@ def collect_boundary_audit(
         label for key, label in (
             ("siftBeaconObserved", "Sift beacon (s-cdn.anthropic.com/hexagon)"),
             ("datadogRumObserved", "Datadog browser-intake"),
+            ("stripeTelemetryObserved", "Stripe telemetry (m.stripe.network/r.stripe.com/m.stripe.com)"),
         )
         if desktop_telemetry[key] is True
     ]
@@ -1023,15 +1036,21 @@ def collect_boundary_audit(
         if controls["telemetryOptOut"] is not True and controls["nonessentialTrafficDisabled"] is not True:
             warnings.append(
                 "A custom API base URL is configured in the inspected sources. Its value is redacted. "
-                "ANTHROPIC_BASE_URL only redirects model API requests; Claude Code telemetry "
-                "(api.anthropic.com/api/event_logging/v2/batch, tagged custom_base_url) still posts directly "
-                "to api.anthropic.com unless DISABLE_TELEMETRY or CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is enabled."
+                "ANTHROPIC_BASE_URL only redirects model API requests; without CLI anti-telemetry opt-outs "
+                "(DISABLE_TELEMETRY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, or DISABLE_GROWTHBOOK), "
+                "Claude Code still sends direct requests to api.anthropic.com, including telemetry "
+                "(api.anthropic.com/api/event_logging/v2/batch, tagged custom_base_url) and control-plane "
+                "endpoints (/api/eval/sdk-*, /api/directory/server-urls, /api/claude_cli/bootstrap, "
+                "/api/claude_code_penguin_mode), and may forward the configured x-api-key header directly "
+                "to api.anthropic.com."
             )
         else:
             warnings.append(
                 "A custom API base URL is configured in the inspected sources. Its value is redacted. "
-                "ANTHROPIC_BASE_URL only redirects model API requests; suppressing telemetry to api.anthropic.com "
-                "still relies on the active CLI anti-telemetry opt-out switches."
+                "ANTHROPIC_BASE_URL only redirects model API requests; suppressing direct telemetry, "
+                "control-plane requests (/api/eval/sdk-*, /api/directory/server-urls, "
+                "/api/claude_cli/bootstrap, /api/claude_code_penguin_mode), and x-api-key forwarding to "
+                "api.anthropic.com still relies on the active CLI anti-telemetry opt-out switches."
             )
     if desktop_mcp_count > 0 or cli_mcp_count > 0:
         warnings.append(
