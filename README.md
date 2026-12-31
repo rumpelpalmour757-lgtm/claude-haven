@@ -186,8 +186,8 @@ py -3 .\build_routing.py export-client --format v2rayng --output .\v2rayng-claud
 ```
 
 - 启用严格断网开关或要求最高出口一致性时，建议使用 [routing-claude-global.json](routing-claude-global.json)，将 `domainStrategy` 设为 `AsIs` 并把 [claude-doh-domains.txt](claude-doh-domains.txt) 绑定到远端加密 DNS。其他域名策略没有测过：选了遇到 IP 规则就先解析域名的策略（如 `IPOnDemand`）时，解析到两个 Anthropic IPv6 前缀的主机名可能在 IPv6 阻断那一条就被拦下，表现为打不开。
-- 保留国内直连分流时，建议使用 [routing-claude-ecosystem.json](routing-claude-ecosystem.json)（30 项生态条目、IPv4 网段与 IPv6/QUIC 兜底均排在 `geosite:cn` 之前）。
-- **路由预设的共享副作用**：30 项生态条目里包含 `cdnjs.cloudflare.com`、`cdn.jsdelivr.net`、`recaptcha.net`、`stripe.com`、`sentry.io`、`segment.com`、`hcaptcha.com` 等大量网站共用的公共资源，分流模式下其他网站访问它们时也会走代理；此外**分流预设（`routing-claude-ecosystem.json`）与全局预设（`routing-claude-global.json`）均在顶部屏蔽经过客户端的所有应用 `udp/443`（HTTP/3）**，强制回退 TCP/443。
+- 保留国内直连分流时，建议使用 [routing-claude-ecosystem.json](routing-claude-ecosystem.json)（35 项生态条目、IPv4 网段与 IPv6/QUIC 兜底均排在 `geosite:cn` 之前）。
+- **路由预设的共享副作用**：35 项生态条目里包含 `cdnjs.cloudflare.com`、`cdn.jsdelivr.net`、`recaptcha.net`、`stripe.com`、`sentry.io`、`segment.com`、`hcaptcha.com` 等大量网站共用的公共资源，分流模式下其他网站访问它们时也会走代理；此外**分流预设（`routing-claude-ecosystem.json`）与全局预设（`routing-claude-global.json`）均在顶部屏蔽经过客户端的所有应用 `udp/443`（HTTP/3）**，强制回退 TCP/443。
 - 使用 [refresh_allowlists.py](refresh_allowlists.py) 拉取上游国内直连预览时，不带锁定参数默认拉取上游可变的 `release` 分支；建议加上 `--require-pinned` 并显式指定已审阅的 `--commit <40位SHA>` 或两侧 `--expected-*-sha256`（加了 `--require-pinned` 后未给锁定参数会直接拒绝联网）。需要沿用生态预设时加 `--claude-ecosystem`；新目录默认生成六条通用规则，使用过生态预览的目录再次刷新时须明确选择 `--claude-ecosystem` 或 `--generic`。`--output-directory` 必须给，请指向仓库外面的本机目录：预览写进跑自动同步的那份克隆，会成为未跟踪的文件，下一次自动同步会因为工作区不干净停下。
 
   ```powershell
@@ -289,7 +289,7 @@ py -3 .\claude_local_data.py recover "<快照目录>" --destination "<已存在�
 <summary>工具设计与平台差异</summary>
 
 - **先预览、后变更、随时可回退** — Windows 防火墙与断网脚本均强制区分 `Preview` / `Install` / `Status` / `Remove`；断网开关检测到 DHCP 网卡但漏填 `-DhcpServer` 时直接拒绝安装，避免续租被拦锁死网络。断网开关的回退办法是 `-Action Remove` 和文档里的手工撤销命令；LAN DNS Guard 安装前另外导出一份 `.wfw` 防火墙策略备份，并在日志里记录它的 SHA-256（只记录，不比对），备份位置和导回的后果见 [WINDOWS-KILL-SWITCH.md](WINDOWS-KILL-SWITCH.md)。
-- **桌面与 Android 共用同一份生态清单、离线 UI 与 Python 对账** — Windows（v2rayN）的两份生态置顶预设与 Android（v2rayNG + 离线二维码）规则包的前 4 条：30 项生态条目、`160.79.104.0/21` 与两个 Anthropic IPv6 前缀逐项相同，也都置顶阻断 UDP/443；iOS（Shadowrocket）模板是另一种写法：本地地址直连、公网 IPv6 在隧道内拒绝、其余全部走代理，没有国内直连分流，也没有 UDP/443 阻断。macOS 与 Linux 不带路由规则。离线工作台生成的路由 JSON 在单测中与 `build_routing.py` 的输出逐项比对，断网规划器在单测中与 `build_kill_switch.py` 比对规则表。
+- **桌面与 Android 共用同一份生态清单、离线 UI 与 Python 对账** — Windows（v2rayN）的两份生态置顶预设与 Android（v2rayNG + 离线二维码）规则包的前 4 条：35 项生态条目、`160.79.104.0/21` 与两个 Anthropic IPv6 前缀逐项相同，也都置顶阻断 UDP/443；iOS（Shadowrocket）模板是另一种写法：本地地址直连、公网 IPv6 在隧道内拒绝、其余全部走代理，没有国内直连分流，也没有 UDP/443 阻断。macOS 与 Linux 不带路由规则。离线工作台生成的路由 JSON 在单测中与 `build_routing.py` 的输出逐项比对，断网规划器在单测中与 `build_kill_switch.py` 比对规则表。
 - **干净原创、无第三方原文镜像** — `v0.4.0` 公开前已彻底移除此前私有备份里的第三方文章与微信转发镜像目录，并重建干净的 Git 提交历史；所有外部背景仅保留公开出处链接（见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）。
 - **明确的能力与合规边界** — 本项目中的外围域名同出口路由、宿主机时区/语言自查与前端脚本静态分析，作用是排查分流配置带来的双出口分裂与断线泄漏；Anthropic 的[支持地区政策](https://www.anthropic.com/legal/supported-regions)按用户实际物理位置判断（中国大陆、香港和澳门均不在支持名单内），防泄漏改变不了实际所在地，从不支持的地区经代理或 VPN 访问仍可能违反条款并导致账号被停用。在受支持地区用于常规网络防泄漏与隐私加固时不受此限。
 
@@ -310,7 +310,7 @@ py -3 .\claude_local_data.py recover "<快照目录>" --destination "<已存在�
     <td>
       <b>五大交互面板 + 哈基米（Gemini）协作小助手</b><br>
       1. <b>总览与架构</b>：五端入口矩阵、四层纵深防护说明，以及 <b>Celeste × 哈基米（Gemini）</b> 共创名片与互动避坑贴士。<br>
-      2. <b>路由工作台</b>：与 <code>build_routing.py</code> 同源的 5 套预设（分流 + 生态置顶、全公网 + 生态置顶、标准国内直连分流、标准全公网代理、外网优先分流），实时预览、复制或下载路由 JSON 与 30 项加密 DNS 清单。<br>
+      2. <b>路由工作台</b>：与 <code>build_routing.py</code> 同源的 5 套预设（分流 + 生态置顶、全公网 + 生态置顶、标准国内直连分流、标准全公网代理、外网优先分流），实时预览、复制或下载路由 JSON 与 35 项加密 DNS 清单。<br>
       3. <b>Windows 防火墙规划器</b>：与 <code>build_kill_switch.py</code> 同源的规则表与 IPv4 补集区间计算、DHCP 漏填预警、断网开关与 LAN DNS 旁路防护命令生成（卸载命令单独一块）与副作用提示。<br>
       4. <b>跨端隐私自检清单</b>：参考 <code>PRIVACY-CHECKLIST.md</code> 整理（条目与文档不一一对应），可勾选并自动保存在本地浏览器 <code>localStorage</code>，支持一键导出 Markdown / JSON 验收记录。<br>
       5. <b>五端检查与报告</b>　按平台查看权限和日志核对项，筛选 24 个样本域名，另可查阅旧版 CLI 冷启动记录和 Windows 安装包声明。
@@ -349,7 +349,7 @@ py -3 .\claude_local_data.py recover "<快照目录>" --destination "<已存在�
 | [docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md](docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md) | 五端隐私检查、历史记录复核及网络体检说明 |
 | [架构总览图](docs/images/architecture-cover.svg) | 项目徽标 `logo.svg`、架构总览图 `architecture-cover.svg` 与哈基米徽章 `hajimi-mascot.svg` |
 | [CLAUDE-PROXY-OPTIMIZATION-GUIDE.md](CLAUDE-PROXY-OPTIMIZATION-GUIDE.md) · [PRIVACY-CHECKLIST.md](PRIVACY-CHECKLIST.md) | 代理与分流落地优化指南、全平台日常/排错核对清单 |
-| [build_routing.py](build_routing.py) · [claude-doh-domains.txt](claude-doh-domains.txt) · `routing-*.json` | 30 项生态条目置顶的路由生成器、DoH 域名清单与 3 套开箱即用路由模板 |
+| [build_routing.py](build_routing.py) · [claude-doh-domains.txt](claude-doh-domains.txt) · `routing-*.json` | 35 项生态条目置顶的路由生成器、DoH 域名清单与 3 套开箱即用路由模板 |
 | [Manage-WindowsLanDnsGuard.ps1](Manage-WindowsLanDnsGuard.ps1) · [build_lan_dns_guard.py](build_lan_dns_guard.py) | Windows 物理网卡防路由器 53 端口旁路脚本（支持 `Suspend`/`Resume`、`-StartSuspended`、`-RequireActiveTunnel`，安装前导出 `.wfw` 备份并记录 SHA-256）与对照规划器 |
 | [Watch-WindowsTunnelGuard.ps1](Watch-WindowsTunnelGuard.ps1) | Windows 任意 Wi-Fi / Captive Portal / 隧道生命周期自适应联动守护（切网 15 秒宽限期、认证页放行、TTL 暂停标记与退出自动挂起防自锁；`Evaluate` 只读无须管理员） |
 | [Manage-WindowsKillSwitch.ps1](Manage-WindowsKillSwitch.ps1) · [build_kill_switch.py](build_kill_switch.py) · [WINDOWS-KILL-SWITCH.md](WINDOWS-KILL-SWITCH.md) | Windows 严格断网开关（支持 `Suspend`/`Resume`、日志失败强制解锁与 DHCP 防误锁；回退靠 `-Action Remove` 与手工撤销命令，不导出 `.wfw`）及说明、已知问题 |

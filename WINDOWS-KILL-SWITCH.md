@@ -16,7 +16,7 @@
 
 - 所选网卡上的 IPv6 出站全部阻断（拆分为 `::/1` 与 `8000::/1` 两段以兼容 Windows 11 `New-NetFirewallRule` 对 `::/0` 的参数校验）；IPv4 只放行指定上游的单一 TCP/UDP 端口。
 - 局域网里的打印机、NAS、路由器管理页都连不上（它们也是从物理网卡出去的私网地址）。
-- 直连分流（如 `geosite:cn` / `geoip:cn` 直连）会被拦。**启用断网保护时，客户端应配合使用全局代理路由，不要混用国内直连分流**：建议导入随包的 [routing-claude-global.json](routing-claude-global.json)（全公网代理，30 项生态条目置顶，与 README 推荐的是同一份）；不需要生态条目置顶时，可以用 `py -3 .\build_routing.py generate .\routing-global.json --global-proxy` 生成最简的全局代理规则。
+- 直连分流（如 `geosite:cn` / `geoip:cn` 直连）会被拦。**启用断网保护时，客户端应配合使用全局代理路由，不要混用国内直连分流**：建议导入随包的 [routing-claude-global.json](routing-claude-global.json)（全公网代理，35 项生态条目置顶，与 README 推荐的是同一份）；不需要生态条目置顶时，可以用 `py -3 .\build_routing.py generate .\routing-global.json --global-proxy` 生成最简的全局代理规则。
 - 从物理网卡发出的 DNS 查询也被拦：客户端里的节点如果写的是域名，客户端解析不了节点地址就连不上。上游要填本机代理直接拨接的固定 IPv4。
 - 服务商换了节点 IP 以后，新地址不在例外里，会一直断网，直到先 `Remove` 再用新地址 `Install`。
 - 需要网页登录的 Wi-Fi（酒店、商场、机场等）过不了认证页：先 `Remove`，认证完再装。
