@@ -235,6 +235,32 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(window.rows.set("live_monitor", "evidence"), "实测超时")
         self.assertNotIn(SECRET, repr(window.result))
 
+        # The exit check asks first, keeps the table and shows one verdict.
+        kept = window.result
+        with patch.object(app.exit_check, "collect") as look, patch.object(messagebox, "askyesno", return_value=False) as confirm:
+            window.exit.invoke()
+            look.assert_not_called()
+            self.assertEqual(confirm.call_args.kwargs["default"], "no")
+            self.assertIn("DNS", confirm.call_args.args[1])
+        hung = {"ipv4": "tunnel", "ipv6": "none", "tunnelUp": True, "reply": "silent", "changed": False}
+        release = Event()
+        self.addCleanup(release.set)
+
+        def slow_look():
+            # Held back until the buttons were looked at: an instant answer is handled before that.
+            release.wait(10)
+            return hung
+
+        with patch.object(app.exit_check, "collect", side_effect=slow_look), patch.object(messagebox, "askyesno", return_value=True), \
+                patch.object(messagebox, "showwarning") as shown:
+            window.exit.invoke()
+            self.assertTrue(window.offline.instate(["disabled"]))
+            release.set()
+            settle()
+        self.assertIn("没有回应", shown.call_args.args[0])
+        self.assertIs(window.result, kept)
+        self.assertTrue(window.exit.instate(["!disabled"]))
+
         # Test KPI cards, filter pills, static row guidance, and routing export dialog.
         self.assertEqual(int(window.kpi_values["pass"].cget("text"))
                          + int(window.kpi_values["gap"].cget("text"))
