@@ -204,17 +204,12 @@ def _is_claude_target(host: str) -> bool:
 
 def inspect_vaccess_logs(paths) -> dict:
     """Scan local Xray Vaccess logs offline for Claude ecosystem outbound tags only."""
-    files_read = 0
+    paths = list(paths)
     lines_scanned = 0
-    matched_total = 0
-    proxy_hits = 0
-    direct_hits = 0
-    block_hits = 0
-    other_hits = 0
+    hits = {"proxyHits": 0, "directHits": 0, "blockHits": 0, "otherHits": 0}
 
     for raw_path in paths:
         data = _read_safe_bytes(Path(raw_path), MAX_LOG_BYTES)
-        files_read += 1
         for line in data.decode("utf-8", errors="replace").splitlines():
             lines_scanned += 1
             match = VACCESS_LINE_RE.search(line)
@@ -223,26 +218,22 @@ def inspect_vaccess_logs(paths) -> dict:
             host = _extract_host(match.group("target"))
             if not _is_claude_target(host):
                 continue
-            matched_total += 1
             route = match.group("route")
             out_tag = route.split("->")[-1].split(">>")[-1].strip().lower()
             if out_tag == "direct":
-                direct_hits += 1
+                hits["directHits"] += 1
             elif out_tag == "block":
-                block_hits += 1
+                hits["blockHits"] += 1
             elif "proxy" in out_tag or out_tag == "out":
-                proxy_hits += 1
+                hits["proxyHits"] += 1
             else:
-                other_hits += 1
+                hits["otherHits"] += 1
 
     return {
-        "filesRead": files_read,
+        "filesRead": len(paths),
         "linesScanned": lines_scanned,
-        "claudeMatchedConnections": matched_total,
-        "proxyHits": proxy_hits,
-        "directHits": direct_hits,
-        "blockHits": block_hits,
-        "otherHits": other_hits,
+        "claudeMatchedConnections": sum(hits.values()),
+        **hits,
     }
 
 
@@ -252,19 +243,16 @@ def inspect_routing_file(path: Path) -> dict:
     if not isinstance(rules, list) or not rules:
         return {"valid": False, "ruleCount": 0, "hasExplicitProxyFallback": False, "error": "Not a non-empty rule array."}
 
-    has_proxy_fallback = False
-    for rule in rules:
-        if (
-            isinstance(rule, dict)
-            and rule.get("enabled") is True
-            and rule.get("outboundTag") == "proxy"
-            and str(rule.get("port", "")) == "0-65535"
-            and not rule.get("domain")
-            and not rule.get("ip")
-            and not rule.get("network")
-        ):
-            has_proxy_fallback = True
-            break
+    has_proxy_fallback = any(
+        isinstance(rule, dict)
+        and rule.get("enabled") is True
+        and rule.get("outboundTag") == "proxy"
+        and str(rule.get("port", "")) == "0-65535"
+        and not rule.get("domain")
+        and not rule.get("ip")
+        and not rule.get("network")
+        for rule in rules
+    )
 
     # Check against the kit's structural rules (mobile/v2rayNG validator covers all key invariants).
     try:
@@ -341,14 +329,14 @@ def evaluate_risk(
     case_tag=None,
 ) -> dict:
     """Compute the transparent v1 heuristic risk assessment and redacted feature row."""
-    if billing_window not in BILLING_WINDOWS:
-        raise RiskModelError(f"Unsupported billing_window: {billing_window}")
-    if payment_channel not in PAYMENT_CHANNELS:
-        raise RiskModelError(f"Unsupported payment_channel: {payment_channel}")
-    if outcome not in OUTCOMES:
-        raise RiskModelError(f"Unsupported outcome: {outcome}")
-    if appeal_result not in APPEAL_RESULTS:
-        raise RiskModelError(f"Unsupported appeal_result: {appeal_result}")
+    for name, value, allowed in (
+        ("billing_window", billing_window, BILLING_WINDOWS),
+        ("payment_channel", payment_channel, PAYMENT_CHANNELS),
+        ("outcome", outcome, OUTCOMES),
+        ("appeal_result", appeal_result, APPEAL_RESULTS),
+    ):
+        if value not in allowed:
+            raise RiskModelError(f"Unsupported {name}: {value}")
     if case_tag is not None and not CASE_TAG_RE.fullmatch(case_tag):
         raise RiskModelError("case_tag must be 1-40 ASCII characters from [A-Za-z0-9._-].")
 
