@@ -875,6 +875,75 @@ class CheckedReaders(Case):
 
         self.each(check, ("Android", "Shadowrocket"))
 
+        def strict(name, path, *_):  # this command has always asked for the final name
+            with patch.object(Path, "resolve", resolve), self.assertRaisesRegex(Refused, "Incorrect function"):
+                self.READERS[name][0](path)
+
+        self.each(strict, ("validate",))
+
+    def test_network_and_synced_folders_are_refused_even_behind_a_link(self):
+        def check(name, path, read, limit, good, value, kinds, texts, _):
+            net = path.parent / "net/sub"
+            net.mkdir(parents=True)
+            (net / "f").write_bytes(good)
+            linked = self.symlink(path.parent / "short", net.parent)
+            real = snap.storage_problem
+
+            def problem(place):
+                return "not local" if net.parent in (place, *Path(place).parents) else real(place)
+
+            real_lstat = Path.lstat
+
+            def lstat(place):  # Windows may send the login to a server as soon as a path on it is looked at
+                if net.parent in (place, *place.parents):
+                    raise AssertionError("the network path was touched")
+                return real_lstat(place)
+
+            for target in (net / "f", *([path.parent / "short/sub/f"] if linked else ())):
+                with self.subTest(target=target.parent.parent.name), self.never_opened(net / "f"), \
+                        patch.object(Path, "lstat", lstat), \
+                        patch.object(snap, "storage_problem", problem), self.assertRaises(kinds[2]) as caught:
+                    read(target)
+                self.assertEqual(str(caught.exception), texts[2] if name in self.SILENT else
+                                 "Error: not local\n" if name == "validate" else "not local")
+            self.assertEqual(read(path), value)
+
+        self.each(check)
+
+    def test_the_risk_model_refuses_an_empty_file(self):
+        path = self.room() / "f"
+        path.touch()
+        with self.never_opened(path), self.assertRaises(risk_model.RiskModelError) as caught:
+            risk_model._read_safe_bytes(path, 5000)
+        self.assertEqual(str(caught.exception), self.RISK[0])
+
+    @unittest.skipUnless(sys.platform == "win32" and os.environ.get("GITHUB_ACTIONS") == "true",
+                         "a disposable disk image on Windows CI only")
+    def test_files_on_usb_stick_formats_are_read(self):
+        # exFAT and FAT32 have no lasting file numbers. The number seen before and after the open must still agree.
+        for kind in ("exfat", "fat32"):
+            image, script = self.room() / "disk.vhd", self.room() / "steps.txt"
+            letter = next(c for c in "TUVWXYZ" if not os.path.exists(f"{c}:\\"))
+
+            def diskpart(*steps):
+                script.write_text("\n".join((f'select vdisk file="{image}"', *steps)) + "\n")
+                result = subprocess.run(["diskpart", "/s", str(script)], capture_output=True, text=True,
+                                        errors="replace", timeout=120)
+                self.assertEqual(result.returncode, 0, result.stdout)
+
+            script.write_text(f'create vdisk file="{image}" maximum=64 type=fixed\n')
+            subprocess.run(["diskpart", "/s", str(script)], check=True, capture_output=True, timeout=120)
+            diskpart("attach vdisk", "create partition primary", f"format fs={kind} quick", f"assign letter={letter}")
+            try:
+                folder = Path(f"{letter}:\\rules")
+                folder.mkdir()
+                for name, (read, limit, good, value, *_) in self.READERS.items():
+                    with self.subTest(format=kind, reader=name):
+                        (folder / "f").write_bytes(good)
+                        self.assertEqual(read(folder / "f"), value)
+            finally:
+                diskpart("detach vdisk")
+
     def test_mobile_scripts_start_from_any_folder_with_a_relative_name(self):
         mobile = Path(build_routing.__file__).resolve().parent / "mobile"
         for script, source in (("validate_android_v2rayng.py", "android-v2rayng-claude-routing.json"),

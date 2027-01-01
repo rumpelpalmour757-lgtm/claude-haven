@@ -641,6 +641,28 @@ class ClientBoundaryAuditTests(unittest.TestCase):
                     path.mkdir()
                 self.assertEqual(look(), wrong)
 
+    # What the same places show when the system does not let the program look at them.
+    BLOCKED = (
+        (0, 0, None), (0, 0, None), (0, 0, None), (0, 1, None), (0, 0, None), (0, 0, None),
+        None, None, None, None, 0, "unreadable", "unreadable",
+    )
+
+    def test_places_that_cannot_be_checked_are_reported(self):
+        for (system, name, subject, seen, *_), blocked in zip(self.PLACES, self.BLOCKED, strict=True):
+            _, path, look = self._place(system, name, subject)
+            self.assertEqual(look(), seen)
+            for error in (PermissionError(13, "denied"), ValueError("bad name")):
+                def refuse(real):
+                    def call(entry, **options):
+                        if Path(entry) == path:
+                            raise error
+                        return real(entry, **options)
+                    return call
+
+                with self.subTest(place=name, error=type(error).__name__), \
+                        patch.object(os, "lstat", refuse(os.lstat)), patch.object(Path, "lstat", refuse(Path.lstat)):
+                    self.assertEqual(look(), blocked)
+
     def test_reparse_points_are_never_followed(self):
         # The attribute Windows reports for junctions and app links, added to ordinary entries here.
         real_lstat, real_path_lstat = os.lstat, Path.lstat
