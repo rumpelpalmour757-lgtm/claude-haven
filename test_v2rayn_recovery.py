@@ -218,6 +218,16 @@ class RecoveryTests(TestCase):
             sleep.assert_called_once_with(15)
             self.assertIn('网页是否可用还需复测',out.getvalue())
 
+    def test_a_refused_reload_says_that_nothing_was_sent(self):
+        for result in ('hidden', 'owner', 'unsupported', 'unavailable'):
+            with self.subTest(result), patch.object(rec,'request_reload',return_value=result), \
+                    patch.object(rec.time,'sleep') as wait, patch('builtins.print') as out:
+                self.assertFalse(rec.verify_request(81,False))
+                text = ' '.join(str(call.args[0]) for call in out.call_args_list)
+                wait.assert_not_called()
+                self.assertEqual('没有发出' in text, result != 'unavailable')
+                self.assertIn('重启服务', text)
+
     def test_controller_scope(self):
         for marker in ('GetOwnerSid','OperationTimeoutSec','SessionId','menuReload','togEnableTun','ToggleState]::On','HasExited'):
             self.assertIn(marker,rec._RELOAD)

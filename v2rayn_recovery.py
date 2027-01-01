@@ -331,6 +331,14 @@ def read_fast():
         return read()
 
 
+# These results are returned before anything is clicked. Only 'unavailable' leaves that open.
+NOT_SENT = {
+    'hidden': 'v2rayN 主窗口没有打开，没有发出重启请求。请点托盘图标展开主窗口，再试一次。',
+    'owner': '这份 v2rayN 由另一个 Windows 账户运行，没有发出重启请求。请在那个账户里操作。',
+    'unsupported': '没能操作 v2rayN 里的「重启服务」，没有发出请求。v2rayN 以管理员身份运行时可能这样。',
+}
+
+
 def verify_request(pid, automatic):
     """Return whether to keep monitoring. A sent request is not proof of recovery."""
     result = request_reload(pid, automatic)
@@ -339,6 +347,9 @@ def verify_request(pid, automatic):
             print('未能确认 Tun 开关仍开启，已停止自动恢复。')
         elif result == 'changed':
             print('客户端已变化，已停止。')
+        elif result in NOT_SENT:
+            print(NOT_SENT[result])
+            print('也可以在 v2rayN 里手动点一次「重启服务」。')
         else:
             print('无法确认重启请求是否送达。请打开 v2rayN 主窗口，查看日志。')
             print('若尚未重启，请在 v2rayN 里手动点一次「重启服务」。')
@@ -466,6 +477,7 @@ def main():
                     else:
                         print('仅当原先正常的内核、网卡或路由持续异常 20 秒，且 Tun 仍开，才请求重启。')
                         print('每次故障最多一次，两次至少相隔 5 分钟，本次监控最多两次。')
+                        print('监控期间请保持 v2rayN 主窗口打开。关到托盘后，工具就没法替你重启服务。')
                         if input('输入 Y 开始监控  ').strip().lower() == 'y':
                             supervise(pid)
 

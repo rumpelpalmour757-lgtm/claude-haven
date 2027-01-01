@@ -175,6 +175,23 @@ def _read_state_text(state):
     return READ_STATE_TEXT.get(state, "could not be read")
 
 
+# Only fixed codes are translated. An unknown code from an imported report is shown as it is.
+REASON_TEXT = {
+    "collector-start-or-timeout": "采集程序无法启动或超时",
+    "collector-exit": "采集程序异常退出",
+    "invalid-collector-output": "采集结果无法读取",
+    "unexpected-collector-shape": "采集结果格式不对",
+    "collector-script-invalid": "采集脚本缺失或是链接，请重新完整解压",
+    "windows-system-root-unset": "找不到 Windows 系统目录",
+    "unavailable": "读取失败",
+    "missing": "没有这部分记录",
+}
+
+
+def _reason_text(reason):
+    return REASON_TEXT.get(reason, reason) if isinstance(reason, str) else "原因不明"
+
+
 def _has_observed_network_subsystem(network_data):
     if not isinstance(network_data, dict):
         return False
@@ -238,46 +255,31 @@ def _unix_ipv6_surface(platform_key, ipv6, split_v6):
     if not isinstance(ipv6, dict) or ipv6.get("status") != "observed":
         unsupported = {"status": "unavailable", "reason": "address_family_unsupported"}
         if platform_key == "linux" and ipv6 == unsupported and split_v6 in (None, unsupported):
-            return "clear", "the running kernel has no IPv6 support"
-        return "unknown", (
-            "Tunnel interface candidate observed in local IPv4 routes, but the local IPv6 route table "
-            "could not be observed; IPv6 exposure was not verified."
-        )
+            return "clear", "当前内核不支持 IPv6"
+        return "unknown", "IPv4 路由里看到疑似隧道网卡，但读不到 IPv6 路由表，无法核实 IPv6 是否绕过隧道。"
     defaults = _unix_route_interface_types(ipv6)
     splits = _unix_route_interface_types(split_v6, split_family="ipv6")
     if defaults is None or splits is None:
-        return "unknown", "IPv6 default or split-route evidence is incomplete or inconsistent."
+        return "unknown", "IPv6 路由记录不完整或前后矛盾，无法判断。"
     default_tunnel, default_other = "tunnel_candidate" in defaults, bool(defaults - {"tunnel_candidate"})
     split_tunnel, split_other = "tunnel_candidate" in splits, bool(splits - {"tunnel_candidate"})
     if not (default_tunnel or default_other or split_tunnel or split_other):
-        return "clear", "no forwarding IPv6 default or split-default route candidate observed"
+        return "clear", "没有看到可用的 IPv6 默认路由"
     if not (default_tunnel or split_tunnel):
-        return "gap", "Active non-tunnel IPv6 default route candidate observed; confirm IPv6 is tunnelled or blocked."
+        return "gap", "有一条 IPv6 默认路由没有走隧道网卡。请确认 IPv6 已走隧道，或已被阻断。"
     if split_tunnel and not default_tunnel and not split_other and (platform_key == "macos" or not default_other):
         prefixes = split_v6.get("tunnel_split_prefixes")
         # ::/1 contains 2000::/3. An isolated 8000::/1 cannot establish coverage.
         if not (isinstance(prefixes, list) and ("2000::/3" in prefixes or "::/1" in prefixes)):
-            return "unknown", (
-                "IPv6 split-default routes were not shown to cover global unicast (2000::/3); "
-                "IPv6 exposure was not verified."
-            )
+            return "unknown", "隧道上的 IPv6 路由没有覆盖全部公网地址（2000::/3），无法核实 IPv6 是否绕过隧道。"
     if not (default_other or split_other):
-        return "clear", "IPv6 default/split-default route candidates use tunnel interface candidates only"
+        return "clear", "看到的 IPv6 默认路由都在疑似隧道网卡上"
     if platform_key == "macos":
         # One routing table once interface-scoped rows are excluded: more-specific split routes win.
         if split_tunnel and not split_other and not default_tunnel:
-            return "clear", (
-                "more-specific IPv6 split-default routes over tunnel interface candidates cover global "
-                "unicast (2000::/3) ahead of a non-tunnel IPv6 default route"
-            )
-        return "gap", (
-            "Non-tunnel IPv6 default route candidate observed alongside a tunnel candidate; "
-            "confirm IPv6 is tunnelled or blocked."
-        )
-    return "unknown", (
-        "Both tunnel and non-tunnel IPv6 default/split-default route candidates were observed; "
-        "which one takes precedence (policy routing, metrics) was not tested."
-    )
+            return "clear", "隧道上更具体的 IPv6 路由已覆盖全部公网地址（2000::/3），优先于不走隧道的默认路由"
+        return "gap", "除了隧道，还有一条 IPv6 默认路由没有走隧道。请确认 IPv6 已走隧道，或已被阻断。"
+    return "unknown", "同时看到走隧道和不走隧道的 IPv6 默认路由，没有测试哪一条优先。"
 
 
 def _evaluate_routing_check(network_data):
@@ -288,7 +290,7 @@ def _evaluate_routing_check(network_data):
             "Default route and IPv6 surface",
             "unknown",
             "observed_local",
-            "Network collector data unavailable; routing and IPv6 surface were not observed.",
+            "没有采集到网络数据，路由和 IPv6 都未检查。",
         )
     if "Routing" in network_data:
         routing = network_data.get("Routing")
@@ -299,7 +301,7 @@ def _evaluate_routing_check(network_data):
                 "Default route and IPv6 surface",
                 "unknown",
                 "observed_local",
-                "Windows ActiveStore routing table could not be observed.",
+                "读不到 Windows 当前的路由表。",
             )
         candidates = routing.get("Candidates")
         if candidates is not None and not isinstance(candidates, list):
@@ -308,7 +310,7 @@ def _evaluate_routing_check(network_data):
             return _make_check(
                 "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
                 "unknown", "observed_local",
-                "Windows route candidates or interface states were unavailable; tunnel use was not determined.",
+                "缺少 Windows 路由或网卡状态，无法判断是否走隧道。",
             )
         active = {"IPv4": 0, "IPv6": 0}
         uncertain = set()
@@ -330,16 +332,14 @@ def _evaluate_routing_check(network_data):
                 "Default route and IPv6 surface",
                 "unknown",
                 "observed_local",
-                f"Observed {active['IPv6']} active IPv6 default/split-default route candidate(s); "
-                "confirm IPv6 is tunnelled or blocked to prevent dual-stack bypass or 502 errors. "
-                "Interface types are not collected on Windows, so a tunnelled IPv6 route is listed here as well.",
+                f"看到 {active['IPv6']} 条可用的 IPv6 默认路由。请确认 IPv6 已走隧道，或已被阻断。"
+                "Windows 上不采集网卡类型，走隧道的 IPv6 路由也会列在这里。",
             )
         if uncertain:
             return _make_check(
                 "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
                 "unknown", "observed_local",
-                "Incomplete Windows route or interface state for " + ", ".join(sorted(uncertain))
-                + ". Check Get-NetIPInterface and Get-NetRoute before drawing conclusions.",
+                "、".join(sorted(uncertain)) + " 的路由或网卡状态不完整。请先用 Get-NetIPInterface 和 Get-NetRoute 核对。",
             )
         if active["IPv4"]:
             return _make_check(
@@ -348,10 +348,8 @@ def _evaluate_routing_check(network_data):
                 "Default route and IPv6 surface",
                 "unknown",
                 "observed_local",
-                f"Observed {active['IPv4']} active IPv4 default/split-default route candidate(s) and 0 active "
-                "IPv6 default route candidates. This only shows that no IPv6 default route is active; interface "
-                "types are not collected on Windows, so whether IPv4 uses a tunnel was not determined. "
-                "Live proxy exit still requires Test-ProxyState.ps1.",
+                f"看到 {active['IPv4']} 条可用的 IPv4 默认路由，没有可用的 IPv6 默认路由。"
+                "Windows 上不采集网卡类型，无法判断 IPv4 是否走隧道。实际连通情况要另外运行 Test-ProxyState.ps1。",
             )
         return _make_check(
             "routing_and_ipv6_surface",
@@ -359,7 +357,7 @@ def _evaluate_routing_check(network_data):
             "Default route and IPv6 surface",
             "gap",
             "observed_local",
-            "No active IPv4 default or split-default route candidate was observed.",
+            "没有看到可用的 IPv4 默认路由，电脑可能没有联网。",
         )
 
     if "default_routes" in network_data:
@@ -367,7 +365,7 @@ def _evaluate_routing_check(network_data):
             return _make_check(
                 "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
                 "unknown", "observed_local",
-                "The platform of the saved route observations could not be determined.",
+                "保存的路由记录没有注明系统，无法判断。",
             )
         default_routes = network_data.get("default_routes") or {}
         split_routes = network_data.get("split_tunnel_routes") or {}
@@ -383,14 +381,14 @@ def _evaluate_routing_check(network_data):
                 "Default route and IPv6 surface",
                 "unknown",
                 "observed_local",
-                "IPv4 default or split-route evidence is incomplete or inconsistent.",
+                "IPv4 路由记录不完整或前后矛盾，无法判断。",
             )
         v4_types = v4_defaults | v4_splits
         split_v6 = split_routes.get("ipv6") if isinstance(split_routes, dict) else None
         v6_state, v6_detail = _unix_ipv6_surface(network_data.get("platform"), ipv6, split_v6)
         scoped = _as_count(ipv6.get("interface_scoped_route_count")) if isinstance(ipv6, dict) else 0
         scoped_note = (
-            f" {scoped} interface-scoped IPv6 default route row(s) were not counted as forwarding candidates."
+            f"另有 {scoped} 条只供指定网卡使用的 IPv6 默认路由，没有计入。"
             if scoped else ""
         )
         if v6_state == "gap":
@@ -409,7 +407,7 @@ def _evaluate_routing_check(network_data):
                 "Default route and IPv6 surface",
                 "gap",
                 "observed_local",
-                "No tunnel interface candidate observed in local IPv4 default or split-tunnel routes.",
+                "IPv4 默认路由里没有看到隧道网卡。没开隧道，或代理没有启用 TUN 时会这样。",
             )
         if v6_state == "unknown":
             return _make_check(
@@ -429,7 +427,7 @@ def _evaluate_routing_check(network_data):
             return _make_check(
                 "routing_and_ipv6_surface", "network", "Default route and IPv6 surface",
                 "unknown", "observed_local",
-                "The IPv4 candidates do not establish route precedence or full split-default coverage.",
+                "只凭这些 IPv4 路由，无法确认哪一条优先，也无法确认隧道覆盖了全部地址。",
             )
         return _make_check(
             "routing_and_ipv6_surface",
@@ -437,8 +435,7 @@ def _evaluate_routing_check(network_data):
             "Default route and IPv6 surface",
             "unknown",
             "observed_local",
-            f"Tunnel interface candidate observed in local IPv4 routes; {v6_detail}; "
-            f"policy-routing precedence and the actual traffic path were not verified.{scoped_note}",
+            f"IPv4 路由里看到疑似隧道网卡，{v6_detail}。没有核实策略路由的优先级和实际流量路径。{scoped_note}",
         )
 
     return _make_check(
@@ -447,7 +444,7 @@ def _evaluate_routing_check(network_data):
         "Default route and IPv6 surface",
         "unknown",
         "observed_local",
-        "Unrecognized routing snapshot shape.",
+        "路由记录的格式无法识别。",
     )
 
 
@@ -459,7 +456,7 @@ def _evaluate_dns_check(network_data):
             "System DNS and encrypted transport",
             "unknown",
             "observed_local",
-            "Network collector data unavailable; DNS configuration was not observed.",
+            "没有采集到网络数据，DNS 配置未检查。",
         )
     if "Dns" in network_data:
         dns = network_data.get("Dns")
@@ -470,12 +467,12 @@ def _evaluate_dns_check(network_data):
                 "System DNS and encrypted transport",
                 "unknown",
                 "observed_local",
-                "Windows adapter DNS resolvers could not be observed.",
+                "读不到 Windows 网卡的 DNS 设置。",
             )
         if dns.get("SystemRegistrations") != "observed":
             return _make_check(
                 "system_dns_observations", "network", "System DNS and encrypted transport",
-                "unknown", "observed_local", "Windows system DoH registrations were unavailable.",
+                "unknown", "observed_local", "读不到 Windows 的加密 DNS 登记。",
             )
         # Keep incomplete rows in the denominator, even when other adapters are strict.
         interfaces = dns.get("Interfaces")
@@ -501,25 +498,22 @@ def _evaluate_dns_check(network_data):
                 "System DNS and encrypted transport",
                 "unknown",
                 "static_config",
-                f"All {len(rows)} adapter resolver row(s) register OS-level DoH auto-upgrade without UDP "
-                "fallback for every configured resolver. This checks the registration only; actual DNS transport "
-                "and application-specific resolvers were not observed.",
+                f"{len(rows)} 项网卡 DNS 都登记了加密 DNS 自动升级，且不回退明文。"
+                "这里只核对登记，没有查看实际的 DNS 流量，也不包括应用自带的 DNS。",
             )
         if rows:
             named = ", ".join(failing[:MAX_LISTED_DNS_ROWS])
             if len(failing) > MAX_LISTED_DNS_ROWS:
-                named += f" and {len(failing) - MAX_LISTED_DNS_ROWS} more"
+                named += f" 等，另有 {len(failing) - MAX_LISTED_DNS_ROWS} 项"
             return _make_check(
                 "system_dns_observations",
                 "network",
                 "System DNS and encrypted transport",
                 "unknown",
                 "observed_local",
-                f"{len(failing)} of {len(rows)} adapter resolver row(s) lack evidence of "
-                f"strict OS-level DoH auto-upgrade: {named} (address family and interface index; "
-                "Get-DnsClientServerAddress lists them). Every row with resolvers counts, including tunnel, "
-                "virtual and disconnected adapters and IPv6 rows; live proxy DoH, LAN port-53 guard status, "
-                "and browser DNS traffic are not verified statically.",
+                f"{len(rows)} 项网卡 DNS 中有 {len(failing)} 项没有完整登记加密 DNS：{named}。"
+                "编号是网卡的接口编号，可用 Get-DnsClientServerAddress 对照。隧道、虚拟和未连接的网卡也计算在内。"
+                "代理自带的加密 DNS、局域网 DNS 防护和浏览器的 DNS 流量不在这项检查里。",
             )
         return _make_check(
             "system_dns_observations",
@@ -527,8 +521,7 @@ def _evaluate_dns_check(network_data):
             "System DNS and encrypted transport",
             "unknown",
             "observed_local",
-            "No configured adapter resolvers were observed; live proxy DoH, "
-            "LAN port-53 guard status, and browser DNS traffic are not verified statically.",
+            "没有看到网卡配置了 DNS。代理自带的加密 DNS、局域网 DNS 防护和浏览器的 DNS 流量不在这项检查里。",
         )
 
     if "dns_configuration" in network_data:
@@ -540,7 +533,7 @@ def _evaluate_dns_check(network_data):
                 "System DNS and encrypted transport",
                 "unknown",
                 "observed_local",
-                "Local Unix resolver configuration could not be observed.",
+                "读不到本机的 DNS 设置。",
             )
         source = dns.get("source") or "local"
         count = dns.get("configured_resolver_count", 0)
@@ -550,8 +543,7 @@ def _evaluate_dns_check(network_data):
             "System DNS and encrypted transport",
             "unknown",
             "observed_local",
-            f"Observed {count} configured resolver(s) via {source} (dns_transport_tested=false); "
-            "encrypted DNS transport and browser/app DNS are not tested by read-only snapshots.",
+            f"从 {source} 读到 {count} 个 DNS 服务器。没有测试 DNS 是否加密，也不包括浏览器和应用自带的 DNS。",
         )
 
     return _make_check(
@@ -560,7 +552,7 @@ def _evaluate_dns_check(network_data):
         "System DNS and encrypted transport",
         "unknown",
         "observed_local",
-        "DNS configuration data was not present in network snapshot.",
+        "网络记录里没有 DNS 配置。",
     )
 
 
@@ -572,7 +564,7 @@ def _evaluate_firewall_check(platform_name, network_data):
             "Firewall outbound policy and fail-closed verification",
             "unknown",
             "observed_local",
-            f"Windows Firewall checks do not apply on {platform_name}; verify pf/nftables/iptables separately.",
+            f"这项只检查 Windows 防火墙。{platform_name} 请另行核对 pf、nftables 或 iptables。",
         )
     if not isinstance(network_data, dict):
         return _make_check(
@@ -581,7 +573,7 @@ def _evaluate_firewall_check(platform_name, network_data):
             "Firewall outbound policy and fail-closed verification",
             "unknown",
             "observed_local",
-            "Windows network evidence unavailable; firewall profiles were not observed.",
+            "没有采集到网络数据，防火墙未检查。",
         )
     firewall = network_data.get("Firewall")
     if not isinstance(firewall, dict) or firewall.get("ActiveStore") != "observed":
@@ -591,7 +583,7 @@ def _evaluate_firewall_check(platform_name, network_data):
             "Firewall outbound policy and fail-closed verification",
             "unknown",
             "observed_local",
-            "Windows Firewall ActiveStore profiles could not be observed.",
+            "读不到 Windows 防火墙当前的配置。",
         )
     profiles = firewall.get("Profiles")
     if not isinstance(profiles, list) or not profiles:
@@ -601,7 +593,7 @@ def _evaluate_firewall_check(platform_name, network_data):
             "Firewall outbound policy and fail-closed verification",
             "unknown",
             "observed_local",
-            "No Windows Firewall profile entries were returned.",
+            "Windows 防火墙没有返回任何配置。",
         )
     disabled, allow_profiles, seen = [], [], set()
     incomplete = False
@@ -628,7 +620,7 @@ def _evaluate_firewall_check(platform_name, network_data):
             "Firewall outbound policy and fail-closed verification",
             "gap",
             "observed_local",
-            f"Disabled Windows Firewall profile(s): {', '.join(disabled)}.",
+            f"这些网络类型的 Windows 防火墙已关闭：{'、'.join(disabled)}。",
         )
     if allow_profiles:
         return _make_check(
@@ -637,8 +629,8 @@ def _evaluate_firewall_check(platform_name, network_data):
             "Firewall outbound policy and fail-closed verification",
             "gap",
             "observed_local",
-            f"DefaultOutboundAction is not Block on {', '.join(allow_profiles)} "
-            "(normal for split mode; enable Manage-WindowsKillSwitch.ps1 for strict fail-closed blocking).",
+            f"{'、'.join(allow_profiles)} 默认允许程序联网。这是 Windows 的常见设置，"
+            "只表示隧道断开后系统不会自动拦截。需要断网保护时，先看 WINDOWS-KILL-SWITCH.md。",
         )
     # A saved FailClosedVerified flag alone is not evidence of a disconnect drill.
     if incomplete or len(seen) < 3:
@@ -648,7 +640,7 @@ def _evaluate_firewall_check(platform_name, network_data):
             "Firewall outbound policy and fail-closed verification",
             "unknown",
             "observed_local",
-            "The firewall profiles or effective outbound actions are incomplete. A live check is separate.",
+            "防火墙配置读取不完整，无法判断。断网保护要另外演练。",
         )
     return _make_check(
         "firewall_and_fail_closed",
@@ -656,8 +648,7 @@ def _evaluate_firewall_check(platform_name, network_data):
         "Firewall outbound policy and fail-closed verification",
         "unknown",
         "observed_local",
-        "All active firewall profiles default-block outbound, but live disconnect verification and explicit "
-        "Allow-rule bypasses (such as MSIX Claude.exe) require Inspect-WindowsFirewall.ps1 and a disconnect drill.",
+        "防火墙默认拦截程序联网，但单独的放行规则仍可能绕过。请运行 Inspect-WindowsFirewall.ps1，再做一次断网演练。",
     )
 
 
@@ -769,7 +760,7 @@ def build_tri_state_summary(report):
             "Local network evidence collection",
             "pass",
             "observed_local",
-            f"Read-only local network observations collected for {platform_name}.",
+            f"已只读采集 {platform_name} 的网络设置。",
         ))
     elif network_data is not None:
         checks.append(_make_check(
@@ -778,7 +769,7 @@ def build_tri_state_summary(report):
             "Local network evidence collection",
             "unknown",
             "observed_local",
-            f"Network collector returned no observed routing, DNS, or firewall subsystem on {platform_name}.",
+            f"{platform_name} 的路由、DNS 和防火墙都没有读到。",
         ))
     else:
         reason = network.get("reason") or network.get("status") or "missing"
@@ -788,7 +779,7 @@ def build_tri_state_summary(report):
             "Local network evidence collection",
             "unknown",
             "observed_local",
-            f"Network collector unavailable ({reason}); network state was not verified.",
+            f"网络采集没有完成（{_reason_text(reason)}），网络状态未核实。",
         ))
 
     checks.append(_evaluate_routing_check(network_data))
@@ -977,9 +968,8 @@ def build_tri_state_summary(report):
                 "Redacted local Claude data inventory",
                 "unknown",
                 "static_config",
-                f"Inventory incomplete: {skipped} location(s) could not be inspected (symbolic link, special "
-                f"file, or unreadable); {file_count} file(s), {byte_count} bytes listed. If the configuration "
-                "directory is reached through a symbolic link, pass its resolved path with --config-dir.",
+                f"盘点不完整，有 {skipped} 处是链接、特殊文件或读不到。已列出 {file_count} 个文件，共 {byte_count} 字节。"
+                "如果配置目录是通过链接打开的，请用 --config-dir 指定它的实际位置。",
             ))
         else:
             checks.append(_make_check(
@@ -998,7 +988,7 @@ def build_tri_state_summary(report):
             "Redacted local Claude data inventory",
             "unknown",
             "static_config",
-            f"Local Claude data audit unavailable ({reason}).",
+            f"本地数据盘点没有完成（{_reason_text(reason)}）。",
         ))
 
     checks.append(_make_check(

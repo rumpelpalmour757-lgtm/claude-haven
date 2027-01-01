@@ -272,7 +272,7 @@ class ReportTests(unittest.TestCase):
         summary = build_tri_state_summary(sample)
         checks = {item["id"]: item for item in summary["checks"]}
         self.assertEqual(checks["routing_and_ipv6_surface"]["status"], "unknown")
-        self.assertIn("actual traffic path", checks["routing_and_ipv6_surface"]["detail"])
+        self.assertIn("实际流量路径", checks["routing_and_ipv6_surface"]["detail"])
         self.assertEqual(checks["system_dns_observations"]["status"], "unknown")
         self.assertEqual(checks["firewall_and_fail_closed"]["status"], "unknown")
         self.assertEqual(checks["host_client_boundary"]["status"], "pass")
@@ -575,6 +575,33 @@ class RoutingSurfaceTests(unittest.TestCase):
         self.assertEqual(status([dict(blocked[1], Enabled=False)]), "gap")
         self.assertEqual(status([dict(blocked[2], DefaultOutboundAction="Allow")]), "gap")
 
+    def test_network_explanations_are_readable_chinese_with_few_english_words(self):
+        windows = {"Routing": {"ActiveStore": "observed", "Interfaces": "observed", "Candidates": [
+            {"DestinationPrefix": "0.0.0.0/0", "AddressFamily": "IPv4", "InterfaceState": "Connected"}]},
+            "Dns": {"AdapterResolvers": "observed", "SystemRegistrations": "observed", "Interfaces": [
+                {"InterfaceIndex": 3, "AddressFamily": "IPv4", "ResolverCount": 1}]},
+            "Firewall": {"ActiveStore": "observed", "Profiles": [
+                {"Profile": name, "Enabled": "True", "DefaultOutboundAction": "Allow"}
+                for name in ("Domain", "Private", "Public")]}}
+        tunnel = {"tunnel_candidate": 1}
+        reports = [
+            {"platform": "Windows", "network": {"status": "collected", "data": windows},
+             "claudeLocalData": {"status": "collected", "data": {"files": 1, "bytes": 1, "unsafe_or_unavailable": 2}}},
+            {"platform": "Linux", "network": {"status": "collected", "data": unix_routes(tunnel, tunnel)}},
+            {"platform": "Windows", "network": {"status": "unavailable", "reason": "collector-start-or-timeout"}},
+            {"platform": "Darwin"},
+        ]
+        keys = ("network_collector", "routing_and_ipv6_surface", "system_dns_observations",
+                "firewall_and_fail_closed", "claude_local_data_audit")
+        for report in reports:
+            checks = checks_by_id(report)
+            for key in keys:
+                with self.subTest(platform=report["platform"], check=key):
+                    detail = checks[key]["detail"]
+                    self.assertRegex(detail, r"[\u4e00-\u9fff]{4}")
+                    self.assertNotRegex(detail, r"(?:[A-Za-z]{2,} ){3}")
+                    self.assertNotIn("collector-", detail)
+
     def test_macos_scoped_tunnel_rows_do_not_hide_native_ipv6_default(self):
         # IPv4-only tunnel, native IPv6 on the physical interface, system utun rows scoped (flag I).
         fixtures = {
@@ -591,8 +618,8 @@ class RoutingSurfaceTests(unittest.TestCase):
         data = inspect_unix_network.collect("Darwin", reader=lambda _: None, run=lambda *args: fixtures.get(args))
         check = routing_check(data, "Darwin")
         self.assertEqual(check["status"], "gap")
-        self.assertIn("non-tunnel IPv6", check["detail"])
-        self.assertIn("3 interface-scoped", check["detail"])
+        self.assertIn("没有走隧道", check["detail"])
+        self.assertIn("另有 3 条只供指定网卡使用", check["detail"])
 
     def test_macos_tunnel_split_routes_over_native_ipv6_default(self):
         def check(ipv6_split_rows):
@@ -620,13 +647,13 @@ class RoutingSurfaceTests(unittest.TestCase):
         data = inspect_unix_network.collect("Darwin", reader=lambda _: None, run=lambda *args: fixtures.get(args))
         check = routing_check(data, "Darwin")
         self.assertEqual(check["status"], "unknown")
-        self.assertIn("no forwarding IPv6", check["detail"])
+        self.assertIn("没有看到可用的 IPv6 默认路由", check["detail"])
 
     def test_linux_mixed_ipv6_candidates_are_unknown(self):
         mixed = {"tunnel_candidate": 1, "wired_or_wifi_candidate": 1}
         check = routing_check(unix_routes(mixed, mixed))
         self.assertEqual(check["status"], "unknown")
-        self.assertIn("precedence", check["detail"])
+        self.assertIn("哪一条优先", check["detail"])
         split_mixed = routing_check(unix_routes(
             {"tunnel_candidate": 1}, {"wired_or_wifi_candidate": 1}, split_ipv6={"tunnel_candidate": 1},
         ))
@@ -645,7 +672,7 @@ class RoutingSurfaceTests(unittest.TestCase):
                     tunnel, physical, split_ipv6=tunnel, platform_key="macos", tunnel_split_prefixes=prefixes,
                 ), "Darwin")
                 self.assertEqual(covered["status"], "unknown")
-                self.assertIn("cover global unicast", covered["detail"])
+                self.assertIn("已覆盖全部公网地址", covered["detail"])
         # 8000::/1 alone leaves 2000::/3 on the physical default route; a saved report
         # without the prefix list cannot show coverage either.
         for prefixes in (["8000::/1"], None):
@@ -654,7 +681,7 @@ class RoutingSurfaceTests(unittest.TestCase):
                     tunnel, physical, split_ipv6=tunnel, platform_key="macos", tunnel_split_prefixes=prefixes,
                 ), "Darwin")
                 self.assertEqual(uncovered["status"], "unknown")
-                self.assertIn("not shown to cover global unicast", uncovered["detail"])
+                self.assertIn("没有覆盖全部公网地址", uncovered["detail"])
         split_physical = routing_check(unix_routes(tunnel, tunnel, split_ipv6=physical, platform_key="macos"), "Darwin")
         self.assertEqual(split_physical["status"], "gap")
 
@@ -669,14 +696,14 @@ class RoutingSurfaceTests(unittest.TestCase):
         tunnel = {"tunnel_candidate": 1}
         unreadable = routing_check(unix_routes(tunnel, {"status": "unavailable"}))
         self.assertEqual(unreadable["status"], "unknown")
-        self.assertIn("IPv6 route table could not be observed", unreadable["detail"])
+        self.assertIn("读不到 IPv6 路由表", unreadable["detail"])
         missing = routing_check(unix_routes(tunnel, None))
         self.assertEqual(missing["status"], "unknown")
         no_stack = routing_check(unix_routes(
             tunnel, {"status": "unavailable", "reason": "address_family_unsupported"},
         ))
         self.assertEqual(no_stack["status"], "unknown")
-        self.assertIn("no IPv6 support", no_stack["detail"])
+        self.assertIn("不支持 IPv6", no_stack["detail"])
         no_tunnel = routing_check(unix_routes({"wifi_candidate": 1}, {"status": "unavailable"}))
         self.assertEqual(no_tunnel["status"], "gap")
 
@@ -685,7 +712,7 @@ class RoutingSurfaceTests(unittest.TestCase):
             {"DestinationPrefix": "0.0.0.0/0", "AddressFamily": "IPv4", "InterfaceState": "Connected"},
         ]}}, "Windows")
         self.assertEqual(check["status"], "unknown")
-        self.assertIn("was not determined", check["detail"])
+        self.assertIn("无法判断 IPv4 是否走隧道", check["detail"])
 
     def test_windows_routes_require_evidence_of_connection(self):
         v4 = {"AddressFamily": "IPv4", "DestinationPrefix": "0.0.0.0/1", "InterfaceState": "Connected"}
@@ -784,7 +811,7 @@ class EvidenceCompletenessTests(unittest.TestCase):
         empty = {"InterfaceIndex": 1, "AddressFamily": "IPv6", "ResolverCount": 0,
                  "RegisteredDohCount": 0, "AutoUpgradeCount": 0, "AutoUpgradeWithFallback": 0}
         self.assertEqual(self._dns([strict, empty])["status"], "unknown")
-        self.assertIn("without UDP fallback", self._dns([strict, empty])["detail"])
+        self.assertIn("不回退明文", self._dns([strict, empty])["detail"])
         self.assertEqual(self._dns([strict, empty])["evidenceTier"], "static_config")
         cases = {
             "another adapter is plain": [strict, dict(empty, ResolverCount=1)],
@@ -799,7 +826,7 @@ class EvidenceCompletenessTests(unittest.TestCase):
         for name, rows in cases.items():
             with self.subTest(name):
                 self.assertEqual(self._dns(rows)["status"], "unknown")
-        self.assertIn("1 of 2", self._dns(cases["another adapter is plain"])["detail"])
+        self.assertIn("2 项网卡 DNS 中有 1 项", self._dns(cases["another adapter is plain"])["detail"])
 
     def test_windows_dns_names_the_rows_that_kept_it_from_passing(self):
         rows = [
@@ -813,23 +840,23 @@ class EvidenceCompletenessTests(unittest.TestCase):
         ]
         check = self._dns(rows)
         self.assertEqual(check["status"], "unknown")
-        self.assertIn("3 of 4 adapter resolver row(s)", check["detail"])
+        self.assertIn("4 项网卡 DNS 中有 3 项", check["detail"])
         self.assertIn("IPv6 #40, IPv4 #12, ? #?", check["detail"])
         self.assertNotIn("IPv4 #40", check["detail"])
         self.assertNotIn("Wi-Fi", check["detail"])
         many = [dict(rows[2], InterfaceIndex=index) for index in range(10)]
-        self.assertIn("IPv4 #7 and 2 more", self._dns(many)["detail"])
+        self.assertIn("IPv4 #7 等，另有 2 项", self._dns(many)["detail"])
 
     def test_windows_dns_requires_explicit_zero_for_fallback_and_empty_rows(self):
         row = {"InterfaceIndex": 11, "AddressFamily": "IPv4", "ResolverCount": 1,
                "RegisteredDohCount": 1, "AutoUpgradeCount": 1}
         strict = dict(row, AutoUpgradeWithFallback=0)
         self.assertEqual(self._dns([strict])["status"], "unknown")
-        self.assertIn("register OS-level", self._dns([strict])["detail"])
+        self.assertIn("都登记了加密 DNS", self._dns([strict])["detail"])
         for key in strict:
             with self.subTest(missing=key):
                 self.assertEqual(self._dns([{k: v for k, v in strict.items() if k != key}])["status"], "unknown")
-                self.assertNotIn("register OS-level", self._dns([{k: v for k, v in strict.items() if k != key}])["detail"])
+                self.assertNotIn("都登记了加密 DNS", self._dns([{k: v for k, v in strict.items() if k != key}])["detail"])
         self.assertEqual(self._dns([row])["status"], "unknown")
         for invalid in (None, False, 0.0, -1, "0"):
             with self.subTest(invalid=invalid):
