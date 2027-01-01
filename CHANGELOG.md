@@ -1,10 +1,16 @@
 # 版本记录
 
-## 未发布
+## v0.8.5 — 多端路由导出与修复（2027-01-01）
 
-- 修复 sing-box 导出：分流预设引用了规则集却没有定义，启动时报 `rule-set not found`。现在引用本地 `.srs` 文件，启动前需自行下载，见 [README.md](README.md)。
-- sing-box 导出加上 `sniff`，只有 IP 的连接（如 TUN）也能按域名分流。Anthropic IPv6 阻断移到 `sniff` 之前，避免被域名规则绕过。
-- Clash 导出的 Anthropic IPv6 阻断移到域名规则之前。以前开启域名嗅探时，Claude 域名会先命中代理，绕过阻断。
+- 新增四端路由导出：v2rayN、v2rayNG、Clash / Mihomo 和 Sing-box，可在网页工作台、桌面体检窗口和命令行使用。域名规则从 30 条扩充到 35 条，Android 二维码同步更新。
+- sing-box 分流导出引用本地 `.srs` 规则集，启动前需自行下载，见 [README.md](README.md)。导出带 `sniff`，只有 IP 的连接（如 TUN）也能按域名分流。
+- sing-box 和 Clash 导出把 Anthropic IPv6 阻断放在域名规则之前，避免开启域名嗅探时被绕过。
+- 客户端边界检查支持 Microsoft Store 版 Claude 和重定位目录，新增桌面端遥测痕迹、CLI 遥测积压和 `ANTHROPIC_BASE_URL` 提醒。
+- 防火墙检查排除 `ClaudeCage` 等第三方规则，单独统计 Claude 的 `AllCapabilities` 放行规则。
+- 断线监控识别系统睡眠造成的时间跳变和漏采轮次。采集子进程改用隔离参数启动。
+- 桌面体检窗口新增结果筛选、逐项排查提示和路由导出。
+- 新增离线摩擦评估 `risk_model.py`。分值没有经过校准，不代表封号概率，也不能判断是否符合平台政策。
+- 项目显示名称改为 Claude Haven，并更换图标。仓库地址和下载地址不变。
 - 新增 CI 实跑：用固定版本的 sing-box、mihomo 和 Xray 启动四种导出的规则，核对每条连接走的出站。
 
 ## v0.8.4 — 账号导出包自查修正（2026-12-22）
