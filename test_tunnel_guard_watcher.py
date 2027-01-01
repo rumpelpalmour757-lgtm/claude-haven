@@ -751,6 +751,7 @@ function Start-Sleep {
     if ($step -eq 'off-and-tunnel-down') { $env:WATCH_TUNNEL = 'down'; foreach ($r in $script:fwRules.Values) { $r.Enabled = 'False' } }
     if ($step -eq 'one-off') { $script:fwRules["$LanDnsGroup-IPv4-UDP53"].Enabled = 'False' }
     if ($step -eq 'lose-one') { $script:fwRules.Remove("$LanDnsGroup-IPv4-UDP53") }
+    if ($step -eq 'delete-all') { $script:fwRules.Clear() }
     if ($step -eq 'tunnel-down') { $env:WATCH_TUNNEL = 'down' }
     if ($step -eq 'tunnel-up') { $env:WATCH_TUNNEL = 'up' }
 }
@@ -853,6 +854,29 @@ function Start-Sleep {
             ["-Action", "SyncOnce"], env_overrides={"WATCH_LAN_FOREIGN": "1", "WATCH_LAN_INIT": "suspended", "WATCH_KS_INIT": "suspended"})
         self.assertEqual(json.loads(out)["Decision"]["State"], "NotArmed")
         self.assertIn(foreign, err)
+
+    def test_nothing_installed_or_nothing_on_is_never_called_armed(self):
+        lan = ",".join(f"CPPEK-LanDnsGuard-v1-{x}" for x in ("IPv4-UDP53", "IPv4-TCP53", "IPv6-UDP53", "IPv6-TCP53"))
+        nothing = "foreach ($name in @($script:fwRules.Keys)) { $script:fwRules.Remove($name) }"
+        cases = (
+            ("neither group installed", "wait,wait", nothing, {}),
+            ("only a suspended kill switch", "wait,wait", "", {"WATCH_MISSING_RULES": lan, "WATCH_KS_INIT": "suspended"}),
+            ("both groups deleted while it runs", "wait,delete-all,wait,wait", "", {}),
+        )
+        for name, plan, mock, env in cases:
+            with self.subTest(name):
+                code, out, err, calls, _ = self.run_watcher(
+                    ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", str(plan.count(",") + 2), "-KeepStateOnExit"],
+                    extra_mock=self.BY_HAND + mock, env_overrides=dict(env, WATCH_BY_HAND=plan))
+                self.assertEqual(code, 0, err)
+                decision = json.loads(out)["LastDecision"]
+                self.assertEqual((decision["State"], decision["Reason"]), ("NotArmed", "no-rules-on"))
+                self.assertEqual(err.count("没有任何规则在起作用"), 1, err)
+        for mock, env in ((nothing, {}), ("", {"WATCH_MISSING_RULES": lan, "WATCH_KS_INIT": "suspended"})):
+            code, out, err, _, _ = self.run_watcher(["-Action", "SyncOnce"], extra_mock=mock, env_overrides=env)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["Decision"]["State"], "NotArmed")
+            self.assertIn("没有任何规则在起作用", err)
 
     def test_protection_that_cannot_be_read_back_is_not_called_armed(self):
         broken = "function Get-NetFirewallInterfaceFilter { process { throw 'Simulated CIM failure' } }"

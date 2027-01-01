@@ -1161,16 +1161,29 @@ function Get-ReportedGroupStates {
     [pscustomobject]@{ LanDns = $lan; KillSwitch = $kill }
 }
 
+$NothingOnText = -join [char[]](0x6CA1, 0x6709, 0x4EFB, 0x4F55, 0x89C4, 0x5219, 0x5728, 0x8D77, 0x4F5C, 0x7528)
+$script:NothingOnReported = $false
+
 function Set-GapDecision {
-    # Armed is only said when the rules were read back and nothing is missing.
+    # Armed is only said when the rules were read back, at least one is on and nothing is missing.
     param($Decision)
+    if ($script:AnyRuleOn) { $script:NothingOnReported = $false }
     if ($Decision.State -ne 'Armed') { return }
-    if (@($script:ProtectionGap.Values | Where-Object { $_ }).Count) {
-        $Decision.State = if ($script:AnyRuleOn) { 'PartiallyArmed' } else { 'NotArmed' }
-        $Decision.Reason = 'protection-has-gaps'
-    } elseif (@($script:ProtectionUnread.Values | Where-Object { $_ }).Count) {
+    $hasGap = [bool]@($script:ProtectionGap.Values | Where-Object { $_ }).Count
+    if (@($script:ProtectionUnread.Values | Where-Object { $_ }).Count) {
         $Decision.State = 'Unverified'
         $Decision.Reason = 'protection-could-not-be-read'
+    } elseif ($hasGap) {
+        $Decision.State = if ($script:AnyRuleOn) { 'PartiallyArmed' } else { 'NotArmed' }
+        $Decision.Reason = 'protection-has-gaps'
+    } elseif (-not $script:AnyRuleOn) {
+        # Not installed, or switched off in a group this watcher does not manage.
+        $Decision.State = 'NotArmed'
+        $Decision.Reason = 'no-rules-on'
+        if (-not $script:NothingOnReported) {
+            $script:NothingOnReported = $true
+            Write-WatcherWarning "No rule of this kit is on ($NothingOnText), so nothing is blocked if the tunnel drops. Use the Manage scripts: -Action Install if the rules are not installed, -Action Resume if they are switched off."
+        }
     }
 }
 
