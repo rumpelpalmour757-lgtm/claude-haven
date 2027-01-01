@@ -729,8 +729,22 @@ try {
         $lan = Get-GroupState $LanDnsGroup
         Add-Check 'LAN DNS guard: a Suspend by hand is still in effect 15 s later although the watcher is running' ($lan.State -eq 'suspended') "read back $($lan.Enabled)/$($lan.Total) enabled"
 
+        # Suspend by hand while the watcher has the rules off itself: the tunnel stand-in goes, the
+        # watcher opens DNS, the user suspends too, and the tunnel stand-in returns.
         Get-GroupRules $LanDnsGroup | Enable-NetFirewallRule
         Start-Sleep -Seconds 6
+        Remove-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $standIn.ifIndex -Confirm:$false
+        Start-Sleep -Seconds 8
+        $lanWhileDown = Get-GroupState $LanDnsGroup
+        $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Suspend', '-LogDirectory', $LogDir) -Quiet
+        New-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $standIn.ifIndex -NextHop '0.0.0.0' -RouteMetric 9000 | Out-Null
+        Start-Sleep -Seconds 12
+        $lan = Get-GroupState $LanDnsGroup
+        Add-Check 'LAN DNS guard: a Suspend by hand while the tunnel is down still holds after the tunnel is back' ($lanWhileDown.State -eq 'suspended' -and $lan.State -eq 'suspended') "tunnel down: $($lanWhileDown.State); after it returned: $($lan.Enabled)/$($lan.Total) enabled"
+        $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Resume', '-LogDirectory', $LogDir) -Quiet
+        Start-Sleep -Seconds 6
+        $lan = Get-GroupState $LanDnsGroup
+        Add-Check 'LAN DNS guard: Resume ends that, and the watcher keeps the rules on' ($lan.State -eq 'armed') "Resume exit $($r.ExitCode); $($lan.Enabled)/$($lan.Total) enabled"
         Stop-KitWatcher $watchProcess
         Remove-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $standIn.ifIndex -Confirm:$false
         Rename-NetAdapter -Name 'xray_tun' -NewName $standInName
@@ -752,15 +766,25 @@ try {
     $toOther = Test-Tcp $blocked 443
     Add-Check 'Kill switch: a Suspend by hand is still in effect 15 s later although the watcher manages the kill switch' ($r.ExitCode -eq 0 -and $state.State -eq 'suspended' -and $toOther -eq 'connected') "Suspend exit $($r.ExitCode); read back $($state.Enabled)/$($state.Total) enabled; ${blocked}:443 -> $toOther"
 
-    # The one-line way out that RECOVERY.md and v2rayn_recovery.py print. It needs no kit files.
-    Get-GroupRules $KillSwitchGroup | Enable-NetFirewallRule
-    Start-Sleep -Seconds 6
-    $stillBlocked = Test-Tcp $blocked 443
-    Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Group -like 'CPPEK-*' | Disable-NetFirewallRule
-    $toOther = Test-TcpUntil $blocked 443
-    Start-Sleep -Seconds 10
-    $state = Get-GroupState $KillSwitchGroup
-    Add-Check 'The one-line way out ends the block and it stays ended' ($stillBlocked -ne 'connected' -and $toOther -eq 'connected' -and $state.State -eq 'suspended') "before: $stillBlocked; after: $toOther; 10 s later $($state.Enabled)/$($state.Total) enabled"
+    # The one-line way out that RECOVERY.md and v2rayn_recovery.py print. It needs no kit files and
+    # takes no lock, so the watcher's check can fall in the middle of it: several rounds.
+    $rounds = 4
+    $ended = 0
+    $stayed = 0
+    $roundText = @()
+    for ($round = 1; $round -le $rounds; $round++) {
+        Get-GroupRules $KillSwitchGroup | Enable-NetFirewallRule
+        Start-Sleep -Milliseconds (5000 + 500 * $round)
+        $stillBlocked = Test-Tcp $blocked 443
+        Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Group -like 'CPPEK-*' | Disable-NetFirewallRule
+        $toOther = Test-TcpUntil $blocked 443
+        if ($stillBlocked -ne 'connected' -and $toOther -eq 'connected') { $ended += 1 }
+        Start-Sleep -Seconds 10
+        $state = Get-GroupState $KillSwitchGroup
+        if ($state.State -eq 'suspended') { $stayed += 1 }
+        $roundText += "$stillBlocked/$toOther/$($state.Enabled) of $($state.Total) on"
+    }
+    Add-Check "The one-line way out ends the block and it stays ended ($rounds rounds)" ($ended -eq $rounds -and $stayed -eq $rounds) ($roundText -join '; ')
     $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
     $state = Get-GroupState $KillSwitchGroup
     Add-Check 'Kill switch: Remove works on the first try while the watcher is running' ($r.ExitCode -eq 0 -and $state.Total -eq 0) "exit $($r.ExitCode); $($state.Total) rules left"

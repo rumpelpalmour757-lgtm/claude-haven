@@ -20,8 +20,8 @@ probe fails because the kill switch blocks it. Only a 200 or a redirect instead 
 portal. In Watch a portal suspension ends after -PortalSuspendMaxSeconds. SyncOnce never suspends
 the kill switch for a portal, because a one-shot run cannot end that suspension later; to log in
 with SyncOnce, use a pause marker (-PauseFilePath) with an expiresAt time.
-In Watch, rules that are switched off by hand after the watcher armed them stay off until they are
-resumed or the watcher is restarted. Failed checks end the watcher only if none ever succeeded.
+In Watch, rules that are switched off by hand while the watcher runs stay off until they are resumed
+or the watcher is restarted (state HeldByUser). Failed checks end the watcher only if none ever succeeded.
 When Watch exits through its finally block (end of -MaxIterations, Ctrl+C, five failed first checks)
 it suspends CPPEK-LanDnsGuard-v1 unless -KeepStateOnExit is set or the last observation was
 unknown, and re-arms CPPEK-KillSwitch-v1
@@ -801,7 +801,8 @@ function Sync-OwnedGroupState {
         [string]$ExpectedOwner,
         [string[]]$KnownNames,
         [ValidateSet('Armed', 'Suspended', 'Unchanged')][string]$DesiredState,
-        [switch]$RespectManualSuspend
+        [hashtable]$Memory,
+        [Threading.EventWaitHandle]$ReleaseMark
     )
     if ($DesiredState -eq 'Unchanged') {
         return [pscustomobject][ordered]@{
@@ -833,6 +834,38 @@ function Sync-OwnedGroupState {
         $foreignNames = @($all | Where-Object { -not (Test-OwnedGroupRule $_ $TargetGroup $ExpectedOwner $KnownNames) } |
             ForEach-Object { [string]$_.Name } | Sort-Object -Unique)
 
+        # Only the Watch loop passes -Memory. Has someone switched the rules off by hand?
+        $byHand = ''
+        if ($null -ne $Memory -and $owned.Count) {
+            $off = @($owned | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { [string]$_.Name } | Sort-Object)
+            $marked = $null -ne $ReleaseMark -and $ReleaseMark.WaitOne(0)
+            if ($marked -and $off.Count -eq 0) {
+                # Switched on again without -Action Resume.
+                [void]$ReleaseMark.Reset()
+                $marked = $false
+            }
+            $offKey = $off -join ','
+            if ($marked -or ($off.Count -eq $owned.Count -and ($Memory.Armed -or $Memory.Held))) {
+                $byHand = 'held-by-user'
+            } elseif ($DesiredState -eq 'Armed' -and $Memory.Armed -and $off.Count -and $offKey -ne $Memory.Off) {
+                # Disable-NetFirewallRule switches rules off one by one and takes no lock. Some are
+                # off that were on at the last check: see first whether the rest follow. If nothing
+                # has changed at the next check, it is damage and is repaired.
+                $byHand = 'being-switched-off'
+            }
+            $Memory.Off = $offKey
+        }
+        if ($byHand) {
+            return [pscustomobject][ordered]@{
+                Group         = $TargetGroup
+                DesiredState  = $DesiredState
+                Result        = $byHand
+                ToggledCount  = 0
+                OwnedCount    = $owned.Count
+                ForeignRules  = $foreignNames
+            }
+        }
+
         if ($DesiredState -eq 'Armed') {
             if ($foreignNames.Count -gt 0) {
                 return [pscustomobject][ordered]@{
@@ -855,16 +888,6 @@ function Sync-OwnedGroupState {
                 }
             }
             $toEnable = @($owned | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { $_.Name })
-            if ($RespectManualSuspend -and $toEnable.Count -eq $owned.Count) {
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'held-by-user'
-                    ToggledCount  = 0
-                    OwnedCount    = $owned.Count
-                    ForeignRules  = @()
-                }
-            }
             if ($toEnable.Count -gt 0) {
                 Enable-NetFirewallRule -PolicyStore PersistentStore -Name $toEnable -ErrorAction Stop | Out-Null
                 return [pscustomobject][ordered]@{
@@ -923,35 +946,62 @@ function Sync-OwnedGroupState {
     }
 }
 
-# What the running Watch loop last did with each rule group. Armed: its previous check left the
-# group armed. Held: an administrator has switched the group off since then.
+# What the running Watch loop knows about each rule group. Armed: its previous check left the group
+# armed. Held: an administrator has switched the group off since then. Off: the rules that were off.
 $script:GroupMemory = @{}
 
+# One named event per rule group, which exists only while a watcher runs. Manage-*.ps1 -Action
+# Suspend sets it and -Action Resume clears it, so a Suspend by hand also counts while this watcher
+# has the rules switched off itself (tunnel down, pause marker).
+$script:ReleaseMarks = @{}
+
+function New-WatcherEvent {
+    # $null when the name is already taken: only an event this process created is trusted.
+    param([string]$Name)
+    try {
+        $createdNew = $false
+        $handle = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset, $Name, [ref]$createdNew)
+        if ($createdNew) { return $handle }
+        $handle.Dispose()
+    } catch {
+        # Reported by the caller.
+    }
+    $null
+}
+
 function Sync-WatchedGroup {
-    # Sync-OwnedGroupState for the Watch loop. Rules that this loop left armed and now finds all
-    # switched off were switched off by hand (Suspend, or Disable-NetFirewallRule), usually because
-    # the network was blocked. They stay off until someone switches them on again, or the watcher is
-    # restarted; switching them back on a few seconds later would leave no way out of an outage.
+    # Sync-OwnedGroupState for the Watch loop. Rules that were switched off by hand (Suspend, or
+    # Disable-NetFirewallRule), usually because the network was blocked, stay off until someone
+    # switches them on again, or the watcher is restarted; switching them back on a few seconds
+    # later would leave no way out of an outage.
     param([string]$Group, [string]$Owner, [string[]]$Names, [string]$Desired)
     if (-not $script:GroupMemory.ContainsKey($Group)) {
-        $script:GroupMemory[$Group] = @{ Armed = $false; Held = $false }
+        $script:GroupMemory[$Group] = @{ Armed = $false; Held = $false; Off = '' }
     }
     $memory = $script:GroupMemory[$Group]
-    $sync = Sync-OwnedGroupState $Group $Owner $Names $Desired -RespectManualSuspend:($memory.Armed -or $memory.Held)
+    $sync = Sync-OwnedGroupState $Group $Owner $Names $Desired -Memory $memory -ReleaseMark $script:ReleaseMarks[$Group]
     if ($sync.Result -eq 'held-by-user') {
         if (-not $memory.Held) {
             Write-WatcherWarning "$Group was switched off by hand while this watcher was running. It stays off until you run -Action Resume or restart this watcher."
         }
         $memory.Held = $true
         $memory.Armed = $false
-    } elseif ($Desired -eq 'Armed') {
-        $memory.Armed = $sync.Result -in @('armed', 'unchanged')
+    } elseif ($Desired -ne 'Unchanged') {
+        $memory.Armed = $Desired -eq 'Armed' -and $sync.Result -in @('armed', 'unchanged', 'being-switched-off')
         $memory.Held = $false
-    } elseif ($Desired -eq 'Suspended') {
-        if ($sync.ToggledCount -gt 0) { $memory.Held = $false }
-        $memory.Armed = $false
     }
     $sync
+}
+
+function Set-HeldDecision {
+    # The network is ready, or the tunnel is down, but rules are off because someone switched them
+    # off. Say that instead of Armed or TunnelInactive.
+    param($Decision, $LanSync, $KillSync)
+    if ($Decision.State -in @('Armed', 'TunnelInactive') -and
+        ($LanSync.Result -eq 'held-by-user' -or $KillSync.Result -eq 'held-by-user')) {
+        $Decision.State = 'HeldByUser'
+        $Decision.Reason = 'rules-switched-off-by-hand'
+    }
 }
 
 function Write-WatcherLog {
@@ -1110,6 +1160,13 @@ function Sync-WatcherKillSwitch {
     # watcher started. After that, a Suspend by hand is respected (see Sync-WatchedGroup).
     param([string]$Desired, [string]$Reason, [hashtable]$State)
     $sync = Sync-WatchedGroup $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames $Desired
+    if ($State.Suspended -and $sync.Result -eq 'held-by-user') {
+        # Someone took the suspension over by hand, so this watcher no longer ends it.
+        $State.Suspended = $false
+        $State.RecordWritten = $false
+        Remove-Item -LiteralPath $State.RecordPath -Force -ErrorAction SilentlyContinue
+        return $sync
+    }
     if ($Desired -eq 'Suspended') {
         if ($sync.ToggledCount -gt 0 -and -not $State.Suspended) {
             $State.Suspended = $true
@@ -1361,6 +1418,12 @@ try {
     if (-not $ownsWatcherMutex) {
         throw 'Another Watch-WindowsTunnelGuard instance is already running.'
     }
+    foreach ($group in @($LanDnsGroup, $KillSwitchGroup)) {
+        $script:ReleaseMarks[$group] = New-WatcherEvent "$(Get-GroupMutexName $group)-Released"
+        if ($null -eq $script:ReleaseMarks[$group]) {
+            Write-WatcherWarning "$group -Action Suspend cannot tell this watcher that you want the rules off while the tunnel is down or a pause is active. Close this window first if you need that."
+        }
+    }
 
     [void](Resolve-StaleKillSwitchSuspension -State $killSwitchState -Adopt $ManageKillSwitch.IsPresent -Writer $logWriter)
 
@@ -1587,6 +1650,7 @@ try {
                     }
                 }
 
+                Set-HeldDecision $decision $lanSync $ksSync
                 $lastDecision = $decision
                 $lastLanSync = $lanSync
                 $lastKsSync = $ksSync
@@ -1639,6 +1703,11 @@ try {
             }
         }
     } finally {
+        $mark = $script:ReleaseMarks[$KillSwitchGroup]
+        if ($killSwitchState.Suspended -and $null -ne $mark -and $mark.WaitOne(0)) {
+            # Suspended by hand since the last check: leave it off.
+            $killSwitchState.Suspended = $false
+        }
         if ($killSwitchState.Suspended) {
             try {
                 $exitKsSync = Sync-WatcherKillSwitch 'Armed' 'watcher-exit' $killSwitchState
@@ -1691,6 +1760,7 @@ try {
             # Nothing left to restore at this point.
         }
     }
+    foreach ($mark in @($script:ReleaseMarks.Values)) { if ($null -ne $mark) { $mark.Dispose() } }
     if ($ownsWatcherMutex) { $watcherMutex.ReleaseMutex() }
     if ($null -ne $watcherMutex) { $watcherMutex.Dispose() }
     if ($null -ne $logWriter) { $logWriter.Dispose() } elseif ($null -ne $fileStream) { $fileStream.Dispose() }

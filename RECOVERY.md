@@ -20,7 +20,7 @@ Get-NetFirewallRule | Where-Object Name -like 'CPPEK-*' | Select-Object Name, En
 Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Group -like 'CPPEK-*' | Disable-NetFirewallRule
 ```
 
-解除后，代理没开时流量会直接走本机网络，网站能看到真实 IP。想恢复保护，用对应脚本的 `-Action Resume`。节点测速正常但电脑断网时，常见的是这三种：
+解除后，代理没开时流量会直接走本机网络，网站能看到真实 IP。这一行只关掉当时开着的规则：守护窗口开着、代理正好断开时，规则可能已被守护关掉，代理恢复后会自动打开。想一直关着，就用对应脚本的 `-Action Suspend`，或先关守护窗口。想恢复保护，用 `-Action Resume`。节点测速正常但电脑断网时，常见的是这三种：
 
 - **断网开关开着，节点换了地址或换了节点。** 规则只放行安装时填的那个地址和端口，新地址会一直被拦。先 `Remove`，再用新地址 `Install`。
 - **局域网 DNS 防护开着，代理掉线而守护没在运行。** 系统问不到路由器的 DNS，网页全部打不开。节点写的是域名时，客户端也可能因此连不回去。直接关掉守护窗口或重启电脑后，规则会留在启用状态。

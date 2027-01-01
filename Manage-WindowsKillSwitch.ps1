@@ -634,6 +634,22 @@ function Clear-WatcherSuspensionRecord {
     }
 }
 
+function Set-ReleaseMark {
+    # Tell a running Watch-WindowsTunnelGuard.ps1 that these rules were switched off by hand, or that
+    # this is over. The event exists only while a watcher runs; without one there is nothing to tell.
+    param([bool]$Released)
+    $mark = $null
+    try {
+        if ([Threading.EventWaitHandle]::TryOpenExisting("Global\$Group-Released", [ref]$mark)) {
+            if ($Released) { [void]$mark.Set() } else { [void]$mark.Reset() }
+        }
+    } catch {
+        [Console]::Error.WriteLine("WARNING: Could not tell the running watcher about this $Action ($($_.Exception.Message)). Close the watcher window if the rules do not stay as you set them.")
+    } finally {
+        if ($null -ne $mark) { $mark.Dispose() }
+    }
+}
+
 function Close-GuardLog {
     param($Stream)
     if ($null -eq $Stream) { return }
@@ -767,6 +783,7 @@ try {
         $ownsMutex = $true
     }
     if (-not $ownsMutex) { throw 'Another operation is already managing these rules.' }
+    Set-ReleaseMark ($Action -eq 'Suspend')
 
     try {
         $logDir = Assert-UnlinkedLocalDirectory -Path $LogDirectory -Label 'LogDirectory'
