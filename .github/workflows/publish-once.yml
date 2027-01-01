@@ -1,0 +1,311 @@
+# v0.9.0 单次发布，仅保留在独立发布分支。禁止合并到 main。
+name: 发布 Claude Haven v0.9.0 和桌面安装包
+on:
+  push:
+    branches: ['release/publish-v0.9.0']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    if: github.repository == 'rumpelpalmour757-lgtm/claude-haven' && github.event.created == true && github.run_attempt == 1
+    name: 桌面应用，${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-15
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: '2b263a53fcbd6a1ad30cb8249739a90ace966146'
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: 安装打包工具
+        run: >-
+          python -I -B -m pip install --disable-pip-version-check --only-binary=:all:
+          pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 pillow==12.2.0
+      - name: 打包、解压、在离线模式启动真实应用
+        run: python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
+      - name: Windows 安装、检查后台刷新并卸载
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location (Join-Path $env:RUNNER_TEMP 'haven-desktop/verified')
+          $folder = Join-Path $env:ProgramFiles 'Claude Haven'
+          $status = Join-Path $folder 'state/status.json'
+          function Invoke-HavenSetup([string]$Name) {
+            python -I -B -c 'import subprocess,sys; r=subprocess.run([sys.argv[1],"--non-interactive"], capture_output=True,timeout=150); sys.stderr.buffer.write(r.stderr); sys.exit(r.returncode)' (Resolve-Path $Name).Path
+            if ($LASTEXITCODE) { throw "Installer failed ($LASTEXITCODE)" }
+          }
+          Invoke-HavenSetup '.\安装.exe'
+          try {
+            python -I -B -c 'import subprocess, pathlib; base = pathlib.Path.cwd(); assert subprocess.run([base/"安装.exe","--non-interactive"],capture_output=True,timeout=90).returncode == 21; assert subprocess.run([base/"专用保护.exe","--non-interactive"],capture_output=True,timeout=30).returncode == 30'
+            if ($LASTEXITCODE) { throw 'Unexpected duplicate installation or silent protection' }
+            $before = (Get-Content -Raw -LiteralPath $status | ConvertFrom-Json).tick
+            Start-Sleep -Seconds 28
+            $after = Get-Content -Raw -LiteralPath $status | ConvertFrom-Json
+            if ($null -eq $before -or $after.tick -le $before -or
+                ($after.psobject.Properties.Name | Sort-Object) -join ',' -ne 'network,tick,time,timezone') {
+              throw 'Invalid or stale background status'
+            }
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+              throw 'Requires hosted runner'
+            }
+            $bytes = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+            $secret = ConvertTo-SecureString ('a9Z!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
+            $fixture = New-LocalUser -Name 'HavenProtected' -Password $secret -Description 'Claude Haven dedicated account'
+            try {
+              $group = Get-LocalGroup -SID 'S-1-5-32-545'
+              if ($fixture.SID.Value -notin @(Get-LocalGroupMember -Group $group | ForEach-Object { $_.SID.Value })) {
+                Add-LocalGroupMember -Group $group -Member $fixture
+              }
+              python -I -B "$env:GITHUB_WORKSPACE/tools/ci/desktop_guard_live.py"
+              if ($LASTEXITCODE) { throw 'Packaged guard failed' }
+            } finally {
+              Remove-LocalUser -SID $fixture.SID
+            }
+          } finally {
+            Invoke-HavenSetup '.\卸载.exe'
+          }
+          if ((Test-Path -LiteralPath $folder) -or
+              (Get-ScheduledTask -TaskName 'ClaudeHavenMachineWatch' -ErrorAction SilentlyContinue)) {
+            throw 'Incomplete removal'
+          }
+      - name: macOS 安装、检查后台刷新并卸载
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/haven-desktop/verified"
+          sudo -n /bin/bash ./Install.command --non-interactive
+          trap 'sudo -n /bin/bash ./Uninstall.command --non-interactive' EXIT
+          if sudo -n /bin/bash ./Install.command --non-interactive; then
+            echo "Duplicate installation accepted" >&2
+            exit 1
+          fi
+          python -I -B - <<'PY'
+          import json, pathlib, time
+          status = pathlib.Path('/Library/Application Support/Claude Haven/state/status.json')
+          before = json.loads(status.read_bytes())['tick']
+          time.sleep(28)
+          after = json.loads(status.read_bytes())
+          assert after.keys() == {'network', 'tick', 'time', 'timezone'}
+          assert after['tick'] > before
+          PY
+          sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            "$(command -v python3)" -I -B "$GITHUB_WORKSPACE/tools/ci/desktop_guard_live.py"
+          trap - EXIT
+          sudo -n /bin/bash ./Uninstall.command --non-interactive
+          test ! -e '/Applications/Claude Haven.app'
+          test ! -e '/Library/Application Support/Claude Haven'
+          test ! -e '/Library/LaunchDaemons/org.claudehaven.machine-watch.plist'
+      - name: 上传通过验收的桌面压缩包
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/haven-desktop/Claude-Haven-${{ matrix.target }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    needs: desktop
+    permissions:
+      contents: write
+      actions: read
+    if: github.repository == 'rumpelpalmour757-lgtm/claude-haven' && github.event.created == true && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          ref: '2b263a53fcbd6a1ad30cb8249739a90ace966146'
+          persist-credentials: false
+
+      - name: 核对标签和发布说明，确定要打包的提交
+        env:
+          TAG: 'v0.9.0'
+        run: |
+          set -euo pipefail
+          case "$TAG" in
+            ''|*[!A-Za-z0-9._-]*) echo "标签只能用字母、数字、点、下划线和连字符：$TAG"; exit 1 ;;
+          esac
+          test -f "docs/releases/$TAG.md" || { echo "缺发布说明 docs/releases/$TAG.md"; exit 1; }
+          ref='2b263a53fcbd6a1ad30cb8249739a90ace966146'
+          test "$(git rev-parse HEAD)" = "$ref"
+          test "$(git rev-parse refs/remotes/origin/main)" = "$ref"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "同名标签已存在，停止发布。"
+            exit 1
+          fi
+          echo "打包用的提交：$ref"
+          echo "$ref" > "$RUNNER_TEMP/ref.txt"
+
+
+      - name: 等候发布提交的主分支测试和路由验收
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref="$(cat "$RUNNER_TEMP/ref.txt")"
+          for id in 53196983517 53196983551; do
+            for attempt in {1..80}; do
+              run="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id")"
+              jq -e --arg ref "$ref" '.event == "push" and .head_branch == "main" and .head_sha == $ref' <<< "$run" >/dev/null
+              if jq -e '.status == "completed"' <<< "$run" >/dev/null; then break; fi
+              sleep 15
+            done
+            jq -e '.conclusion == "success"' <<< "$run" >/dev/null
+          done
+
+      - name: 查测试结果（要打包的提交上“测试”必须全绿）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ref="$(cat "$RUNNER_TEMP/ref.txt")"
+          # tests.yml 里 tests 任务的三个名字和 archive 任务的两个名字；那边改了名字，这里要一起改。
+          required=("ubuntu-latest，Python 3.10" "ubuntu-latest，Python 3.13" "windows-latest，Python 3.13"
+                    "发布包，ubuntu-latest" "发布包，windows-latest")
+          how="重跑办法见 .github/workflows/release.yml 开头的说明。"
+          # 这个提交上的 push 和手动运行，按开始时间从早到晚，一行一次：编号、状态、结论、网址。
+          runs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs" \
+            -f head_sha="$ref" -F per_page=100 \
+            --jq '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")]
+                  | sort_by(.run_started_at // .created_at) | .[]
+                  | [.id, .status, (.conclusion // "none"), .html_url] | @tsv')"
+          if [ -z "$runs" ]; then
+            echo "拒绝发布：提交 $ref 上没有“测试”工作流的 push 或手动运行记录。$how"; exit 1
+          fi
+          printf '%s\n' "$runs" | sed 's/^/  /'
+          if awk -F'\t' '$2 != "completed" { found = 1 } END { exit !found }' <<< "$runs"; then
+            echo "拒绝发布：这个提交上还有没跑完的“测试”。$how"; exit 1
+          fi
+          IFS=$'\t' read -r run_id status conclusion url <<< "$(tail -n 1 <<< "$runs")"
+          echo "取最近开始的一次：$url（结论 $conclusion）"
+          if [ "$conclusion" != "success" ]; then
+            echo "拒绝发布：这次“测试”的结论是 $conclusion，不是 success。$how"; exit 1
+          fi
+          jobs="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" -F per_page=100 \
+            --jq '.jobs[] | [.name, (.conclusion // .status)] | @tsv')"
+          printf '%s\n' "$jobs" | sed 's/^/  /'
+          bad=0
+          for name in "${required[@]}"; do
+            if ! grep -qxF "$name"$'\t'"success" <<< "$jobs"; then
+              echo "拒绝发布：任务“$name”不在这次运行里或没有通过。"; bad=1
+            fi
+          done
+          while IFS=$'\t' read -r name result; do
+            if [ -n "$name" ] && [ "$result" != "success" ]; then
+              echo "拒绝发布：任务“$name”的结果是 $result。"; bad=1
+            fi
+          done <<< "$jobs"
+          if [ "$bad" -ne 0 ]; then
+            echo "$how"; exit 1
+          fi
+          echo "测试闸门通过：提交 $ref 上“测试”的全部任务都是 success。"
+
+      - name: 生成附件
+        env:
+          TAG: 'v0.9.0'
+        run: |
+          set -euo pipefail
+          ref="$(cat "$RUNNER_TEMP/ref.txt")"
+          mkdir -p "$RUNNER_TEMP/assets"
+          git archive --format=zip --prefix="cross-platform-privacy-environment-kit-$TAG/" -o "$RUNNER_TEMP/assets/cross-platform-privacy-environment-kit-$TAG.zip" "$ref"
+          git show "$ref:LICENSE" > "$RUNNER_TEMP/assets/LICENSE"
+          git show "$ref:THIRD-PARTY-NOTICES.md" > "$RUNNER_TEMP/assets/THIRD-PARTY-NOTICES.md"
+          sha256sum "$RUNNER_TEMP"/assets/*
+
+
+      - name: 核验本次构建的三个原始 ZIP、程序入口、版本和摘要
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/assets"
+          python3 -I -B - <<'PYCODE'
+          import hashlib, io, json, os, pathlib, stat, subprocess, zipfile
+          from pathlib import Path, PurePosixPath
+          def api(path):
+              return subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/'+path])
+          rid = os.environ['GITHUB_RUN_ID']
+          artifacts = json.loads(api('runs/'+rid+'/artifacts'))['artifacts']
+          targets = ('windows-x64','macos-arm64','macos-x64')
+          expected = {'Claude-Haven-'+t+'.zip': t for t in targets}
+          assert len(artifacts)==3 and {a['name'] for a in artifacts}==expected.keys()
+          kit = (Path(os.environ['GITHUB_WORKSPACE'])/'environment_report.py').read_bytes()
+          assert b'KIT_VERSION = "0.9.0"' in kit
+          for a in artifacts:
+              platform = expected[a['name']]
+              assert not a['expired'] and a['size_in_bytes'] > 1000000
+              data = api('artifacts/'+str(a['id'])+'/zip')
+              def matches(blob):
+                  return 'sha256:'+hashlib.sha256(blob).hexdigest()==a['digest']
+              if not matches(data):
+                  with zipfile.ZipFile(io.BytesIO(data)) as wrapper:
+                      assert wrapper.namelist()==[a['name']]
+                      data=wrapper.read(a['name'])
+              assert matches(data) and len(data)==a['size_in_bytes']
+              with zipfile.ZipFile(io.BytesIO(data)) as z:
+                  assert z.testzip() is None
+                  names=set(z.namelist())
+                  assert len(names)==len(z.infolist())
+                  assert z.read('Toolkit/environment_report.py').replace(b'\r\n', b'\n')==kit
+                  for name in names:
+                      p=PurePosixPath(name)
+                      assert not p.is_absolute() and '..' not in p.parts
+                      assert p.name.lower() not in ('launch.key','broker.json','status.json','.env','.claude.json')
+                      assert not set(p.parts).intersection({'.git','.github','.ssh'})
+                  if platform=='windows-x64':
+                      for path in ('安装.exe','专用保护.exe','卸载.exe','Claude Haven/Claude Haven.exe'):
+                          assert z.read(path).startswith(b'MZ')
+                  else:
+                      for path in ('Install.command','Uninstall.command','SetupGuard.command','Claude Haven.app/Contents/MacOS/Claude Haven'):
+                          assert z.getinfo(path).external_attr >> 16 & 0o111
+              name='Claude-Haven-v0.9.0-'+platform+'.zip'
+              Path(name).write_bytes(data)
+              print('Verified',name,len(data),a['digest'])
+          PYCODE
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt"
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" .
+          sha256sum -c SHA256SUMS.txt
+
+      - name: 创建正式版并回读全部附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.9.0
+        run: |
+          set -euo pipefail
+          ref="$(cat "$RUNNER_TEMP/ref.txt")"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$ref"
+          test "$(git rev-parse HEAD)" = "$ref"
+          test -z "$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[] | select(.ref=="refs/tags/v0.9.0") | .ref')"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo '同名版本已存在，停止发布。'
+            exit 1
+          fi
+          title="$(head -n 1 "docs/releases/$TAG.md" | sed 's/^#[[:space:]]*//')"
+          tail -n +2 "docs/releases/$TAG.md" > "$RUNNER_TEMP/notes.md"
+          files=("$RUNNER_TEMP"/assets/*)
+          test "${#files[@]}" = 7
+          gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --target "$ref" --title "$title" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$ref"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/published.json"
+          jq -e '(.draft == false) and (.prerelease == false) and (.assets | length == 7) and all(.assets[]; .state == "uploaded")' "$RUNNER_TEMP/published.json"
+          jq -r '.html_url, (.assets[] | [.name, .size, .digest] | @tsv)' "$RUNNER_TEMP/published.json"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/readback"
+          cd "$RUNNER_TEMP/readback"
+          cmp SHA256SUMS.txt "$RUNNER_TEMP/assets/SHA256SUMS.txt"
+          sha256sum -c SHA256SUMS.txt
+          echo "Verified release $TAG at $ref"
