@@ -1358,6 +1358,27 @@ function Resolve-StaleKillSwitchSuspension {
     "restored-$($sync.Result)"
 }
 
+function Get-OneShotObservation {
+    # One observation and its decision for Evaluate and SyncOnce. Neither has earlier checks to wait
+    # for, so the grace period counts as over.
+    param([bool]$PauseActive)
+    $upstream = Get-GuardObservation
+    $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $PauseActive) {
+        Test-CaptivePortal204 -ProbeUrls $probeUrls
+    } else {
+        'Skipped'
+    }
+    $decision = Resolve-GuardDecision `
+        -PauseActive $PauseActive `
+        -ObservationIssue $upstream.Issue -HasUpstream ([bool]$upstream.HasUpstream) `
+        -PortalStatus $portalStatus `
+        -TunnelActive ([bool]$upstream.TunnelActive) `
+        -SecondsSinceSettle $GraceSeconds `
+        -GraceSeconds $GraceSeconds `
+        -ManageKillSwitch $ManageKillSwitch.IsPresent
+    [pscustomobject]@{ Upstream = $upstream; PortalStatus = $portalStatus; Decision = $decision }
+}
+
 # CPPEK-WATCHER-ENTRY
 Import-Module NetSecurity -ErrorAction Stop
 
@@ -1365,23 +1386,10 @@ $probeUrls = @(Resolve-PortalProbeUrls -Preset $PortalPreset -CustomUrls $Portal
 
 if ($Action -eq 'Evaluate') {
     $pauseActive = Test-PauseMarkerActive -Path $PauseFilePath -ReadOnly
-    $upstream = Get-GuardObservation
-    $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $pauseActive) {
-        Test-CaptivePortal204 -ProbeUrls $probeUrls
-    } else {
-        'Skipped'
-    }
-    $tunnelActive = $upstream.TunnelActive
-    $decision = Resolve-GuardDecision `
-        -PauseActive $pauseActive `
-        -ObservationIssue $upstream.Issue -HasUpstream ([bool]$upstream.HasUpstream) `
-        -PortalStatus $portalStatus `
-        -TunnelActive ([bool]$tunnelActive) `
-        -SecondsSinceSettle $GraceSeconds `
-        -GraceSeconds $GraceSeconds `
-        -ManageKillSwitch $ManageKillSwitch.IsPresent
+    $seen = Get-OneShotObservation $pauseActive
+    $upstream = $seen.Upstream
+    $decision = $seen.Decision
 
-    $recordState = 'unknown'
     try {
         $record = Read-KillSwitchSuspensionRecord (Join-Path $LogDirectory $KillSwitchRecordName)
         $recordState = if ($null -eq $record) {
@@ -1412,8 +1420,8 @@ if ($Action -eq 'Evaluate') {
         HasUpstream          = $upstream.HasUpstream
         NetworkSignature     = $upstream.NetworkSignature
         HasWlan              = $upstream.HasWlan
-        PortalStatus         = $portalStatus
-        TunnelActive         = $tunnelActive
+        PortalStatus         = $seen.PortalStatus
+        TunnelActive         = $upstream.TunnelActive
         NcsiActiveProbing    = (Get-NcsiActiveProbingState)
         RecommendedDecision  = $decision
         LanDnsGuardState     = (Get-GroupObservedState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames)
@@ -1465,21 +1473,9 @@ try {
     if ($Action -eq 'SyncOnce') {
         $staleResult = Resolve-StaleKillSwitchSuspension -State $killSwitchState -Adopt $ManageKillSwitch.IsPresent -Writer $logWriter
         $pauseActive = Test-PauseMarkerActive -Path $PauseFilePath
-        $upstream = Get-GuardObservation
-        $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $pauseActive) {
-            Test-CaptivePortal204 -ProbeUrls $probeUrls
-        } else {
-            'Skipped'
-        }
-        $tunnelActive = $upstream.TunnelActive
-        $decision = Resolve-GuardDecision `
-            -PauseActive $pauseActive `
-            -ObservationIssue $upstream.Issue -HasUpstream ([bool]$upstream.HasUpstream) `
-            -PortalStatus $portalStatus `
-            -TunnelActive ([bool]$tunnelActive) `
-            -SecondsSinceSettle $GraceSeconds `
-            -GraceSeconds $GraceSeconds `
-            -ManageKillSwitch $ManageKillSwitch.IsPresent
+        $seen = Get-OneShotObservation $pauseActive
+        $upstream = $seen.Upstream
+        $decision = $seen.Decision
 
         # A one-shot run cannot end a portal suspension after -PortalSuspendMaxSeconds, so SyncOnce
         # never suspends the kill switch for a portal. A taken-over suspension that this decision
@@ -1510,8 +1506,8 @@ try {
         Write-WatcherLog $logWriter 'synced' @{
             State            = $decision.State
             NetworkSignature = $upstream.NetworkSignature
-            PortalStatus     = $portalStatus
-            TunnelActive     = $tunnelActive
+            PortalStatus     = $seen.PortalStatus
+            TunnelActive     = $upstream.TunnelActive
             LanDnsResult     = $lanSync.Result
             KillSwitchResult = $ksSync.Result
         }
@@ -1521,8 +1517,8 @@ try {
             PauseMarkerActive = $pauseActive
             HasUpstream      = $upstream.HasUpstream
             NetworkSignature = $upstream.NetworkSignature
-            PortalStatus     = $portalStatus
-            TunnelActive     = $tunnelActive
+            PortalStatus     = $seen.PortalStatus
+            TunnelActive     = $upstream.TunnelActive
             Decision         = $decision
             KillSwitchDesired = $ksDesired
             LanDnsGuardSync  = $lanSync
