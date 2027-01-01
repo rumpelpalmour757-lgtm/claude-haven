@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -142,6 +143,43 @@ class ReportTests(unittest.TestCase):
                 self.assertIsNone(report)
                 self.assertEqual(collector.call_count, allowed)
                 boundary.assert_not_called()
+
+    def test_cancellation_stops_the_running_read_only_collector(self):
+        slow_script = (
+            "from pathlib import Path\n"
+            "import time\n"
+            "Path(__file__).with_name('started').touch()\n"
+            "time.sleep(2)\n"
+            "Path(__file__).with_name('finished').touch()\n"
+            "print('{}')\n"
+        )
+        for slow in ("inspect_unix_network.py", "claude_local_data.py"):
+            with self.subTest(collector=slow), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                for filename in ("inspect_unix_network.py", "claude_local_data.py"):
+                    (root / filename).write_text(slow_script if slow == filename else "print('{}')", encoding="utf-8")
+                started = root / "started"
+                with patch("environment_report.ROOT", root), patch("environment_report._collect_client_boundary") as boundary:
+                    report = build_report("Linux", cancelled=started.exists)
+                self.assertTrue(started.exists())
+                self.assertFalse((root / "finished").exists())
+                self.assertIsNone(report)
+                boundary.assert_not_called()
+
+    def test_cancellable_capture_preserves_output_across_polls(self):
+        script = """import time
+print('{"observed":', flush=True)
+time.sleep(0.25)
+print('true}')
+"""
+        result = capture_json([sys.executable, "-I", "-S", "-B", "-c", script], cancelled=lambda: False)
+        self.assertEqual(result, {"status": "collected", "data": {"observed": True}})
+
+    def test_cancellable_capture_has_one_total_timeout(self):
+        script = "import time; print('{}', flush=True); time.sleep(1)"
+        with patch("environment_report.COLLECTOR_TIMEOUT", 0.2):
+            result = capture_json([sys.executable, "-I", "-S", "-B", "-c", script], cancelled=lambda: False)
+        self.assertEqual(result, {"status": "unavailable", "reason": "collector-start-or-timeout"})
 
     def test_build_report_merges_client_boundary_and_tri_state_summary(self):
         with patch("environment_report.capture_json", return_value={"status": "collected"}):

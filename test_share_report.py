@@ -5,6 +5,7 @@ from copy import deepcopy
 from html.parser import HTMLParser
 import unittest
 
+import share_report
 from share_report import CHECK_LABELS_ZH, evidence_label, render_share_html, share_button
 
 
@@ -28,6 +29,19 @@ def _report(*checks):
 
 
 class ShareReportTests(unittest.TestCase):
+    def test_table_rows_match_individual_labels_and_recheck_changed_evidence(self):
+        source = _report({"id": "live_monitor", "status": "pass"})
+        sample = {"ipv4": "tls", "ipv6": "tls"}
+        source["networkMonitor"] = {"schema": 1, "end": "complete", "wifiSeen": 0,
+                                    "wifiChanges": 0, "samples": [sample] * 3}
+        for end, verdict in (("complete", "pass"), ("incomplete", "unknown")):
+            source["networkMonitor"]["end"] = end
+            rows = share_report.conclusion_rows(source)
+            self.assertEqual([key for key, _, _ in rows], list(CHECK_LABELS_ZH))
+            self.assertIn(("live_monitor", verdict, evidence_label(source, "live_monitor")), rows)
+            for key, _, label in rows:
+                self.assertEqual(label, evidence_label(source, key))
+
     def test_download_contains_exactly_the_same_standalone_conclusions(self):
         source = _report({"id": "network_collector", "status": "pass"})
         page = render_share_html(source)

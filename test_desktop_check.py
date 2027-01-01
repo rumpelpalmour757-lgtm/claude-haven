@@ -6,7 +6,7 @@ import tempfile
 from threading import Event
 from time import monotonic, sleep
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import desktop_check as app
 
@@ -109,6 +109,8 @@ class DesktopTests(unittest.TestCase):
                 prompts = [text for text in notes if "切换" in text]
                 if success_round:
                     self.assertIn(f"已完成 {success_round} 轮", prompts[0])
+                    self.assertEqual(len(prompts), 1)
+                    self.assertNotIn("切换", notes[-1])
                 else:
                     self.assertEqual(prompts, [])
 
@@ -156,6 +158,30 @@ class DesktopTests(unittest.TestCase):
         app.worker(False, Event(), messages)
         self.assertEqual(messages.get_nowait(), ("error", None))
         self.assertTrue(messages.empty())
+
+    def test_close_hides_busy_window_and_waits_for_cleanup_with_a_limit(self):
+        for worker_done in (True, False):
+            with self.subTest(worker_done=worker_done):
+                window = app.DesktopCheck.__new__(app.DesktopCheck)
+                window.root = Mock()
+                window.busy = True
+                window.poll_id = "pending"
+                window.stop_event = Event()
+                window.messages = SimpleQueue()
+                window.close_deadline = None
+                window.close()
+                self.assertTrue(window.stop_event.is_set())
+                window.root.withdraw.assert_called_once()
+                window.root.destroy.assert_not_called()
+                window.messages.put(("progress", "discard"))
+                window.poll()
+                window.root.destroy.assert_not_called()
+                if worker_done:
+                    window.messages.put(("finished", None))
+                else:
+                    window.close_deadline = 0
+                window.root.after.call_args.args[1]()
+                window.root.destroy.assert_called_once()
 
     def test_exports_only_fresh_html(self):
         result = self.offline()

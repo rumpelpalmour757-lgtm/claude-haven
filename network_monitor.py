@@ -23,8 +23,8 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
     """Sample explicitly. Caller discloses the network request before opting in.
 
     Notify on_sample(count) with a number only. Call on_ready() once after
-    a complete round with at least one verified TLS connection. Poll cancelled() between
-    bounded I/O calls and while waiting. Never catch up with a burst of probes.
+    a verified connection on an unchanged link, if another round is scheduled.
+    Poll cancelled() between bounded I/O calls and while waiting. Never catch up with a burst of probes.
     An operation already in progress may finish after the sampling deadline.
     """
     if (type(seconds) is not int or not MIN_SECONDS <= seconds <= MAX_SECONDS
@@ -120,18 +120,22 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
                     on_sample(len(raw["samples"]))
                 break
             after = observe_tunnel_token()
-            finished_at = monotonic()
-            if initial_tunnel is not None and after == initial_tunnel and finished_at <= deadline:
+            # The last adapter read is still part of this round. A suspend here
+            # must not be mistaken for idle time after the final observation.
+            finished_at = poll()
+            if finished_at is not None and initial_tunnel is not None and after == initial_tunnel:
                 raw["end"] = "complete"
             if on_sample is not None:
                 on_sample(len(raw["samples"]))
-            if after != initial_tunnel:
+            if finished_at is None or after != initial_tunnel:
                 break
-            if on_ready is not None and "tls" in row.values():
+            if (on_ready is not None and raw["end"] == "complete"
+                    and next_start < deadline and "tls" in row.values()):
                 if poll(between_rounds=True) is None:
                     break
-                on_ready()
-                on_ready = None
+                if not missed:
+                    on_ready()
+                    on_ready = None
     except KeyboardInterrupt:
         raw["end"] = "cancelled"
     if missed and raw["end"] == "complete":

@@ -166,22 +166,29 @@ def evidence_label(report, key):
     return _label(report, key, _conclusions(report)[key])
 
 
+def conclusion_rows(report):
+    """Evaluate all checks once per table, without caching across runs."""
+    report = report if isinstance(report, dict) else {}
+    return tuple((key, status, _label(report, key, status))
+                 for key, status in _conclusions(report).items())
+
+
 def render_share_html(report: dict) -> str:
     """Render only conclusions. Never embed, serialize or link to the source report."""
     report = report if isinstance(report, dict) else {}
-    statuses = _conclusions(report)
+    checks = conclusion_rows(report)
     # Never echo a user-supplied source string, date, hostname or file path.
     history = (" · 历史记录复核，未在当前设备复测"
                if report.get("evidenceOrigin") == "saved_report" else "")
-    counts = {state: sum(value == state for value in statuses.values()) for state in _STATUS_LABELS}
+    counts = {state: sum(status == state for _, status, _ in checks) for state in _STATUS_LABELS}
     totals = "".join(
         f'<li class="{state}"><strong>{counts[state]}</strong>{label}</li>'
         for state, label in _STATUS_LABELS.items()
     )
     rows = "".join(
-        f'<tr><th scope="row">{label}</th><td><span class="{statuses[key]}">'
-        f'{_STATUS_LABELS[statuses[key]]}</span></td><td>{_label(report, key, statuses[key])}</td></tr>'
-        for key, label in CHECK_LABELS_ZH.items()
+        f'<tr><th scope="row">{CHECK_LABELS_ZH[key]}</th><td><span class="{status}">'
+        f'{_STATUS_LABELS[status]}</span></td><td>{evidence}</td></tr>'
+        for key, status, evidence in checks
     )
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">

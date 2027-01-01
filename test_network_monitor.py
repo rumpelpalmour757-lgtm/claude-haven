@@ -246,6 +246,19 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(monitor.evaluate(raw)[0], "unknown")
         self.assertEqual(self.connect.call_count, 3)
 
+    def test_no_switch_prompt_if_last_round_is_first_success(self):
+        self.connect.side_effect = lambda _: "timeout" if self.now < 27 else "tls"
+        prompts = []
+        raw = monitor.collect(30, on_ready=lambda: prompts.append(self.now))
+        self.assertEqual(raw["samples"][-1], row())
+        self.assertEqual(len(raw["samples"]), 10)
+        self.assertEqual(prompts, [])
+
+    def test_no_switch_prompt_if_link_state_unobservable(self):
+        self.tunnel.return_value = None
+        raw = monitor.collect(10, on_ready=self.fail)
+        self.assertEqual(monitor.reason(raw), "insufficient")
+
     def test_cancel_on_first_completed_sample_suppresses_ready(self):
         counts = []
         raw = monitor.collect(10, on_sample=counts.append, on_ready=self.fail, cancelled=lambda: bool(counts))
@@ -363,6 +376,27 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(monitor.reason(raw), "insufficient")
         self.assertEqual(monitor.evaluate(raw)[0], "unknown")
         self.assertIn("中途停顿", monitor.evaluate(raw)[1])
+
+    def test_suspend_during_final_adapter_read_keeps_samples_but_cannot_pass(self):
+        def read_adapter():
+            if self.connect.call_count == 20:
+                self.wall += 60
+            return b""
+
+        self.tunnel.side_effect = read_adapter
+        counts = []
+        raw = monitor.collect(30, on_sample=counts.append)
+        self.assertEqual(counts, list(range(1, 11)))
+        self.assertEqual(raw, record(*([row()] * 10), end="incomplete"))
+        self.assertEqual(monitor.evaluate(raw)[0], "unknown")
+
+    def test_suspend_after_last_verified_round_does_not_invalidate_samples(self):
+        def finished(count):
+            if count == 10:
+                self.wall += 60
+
+        raw = monitor.collect(30, on_sample=finished)
+        self.assertEqual(monitor.reason(raw), "stable")
 
     def test_missed_interval_between_rounds_never_reports_complete(self):
         def slow_callback(count):

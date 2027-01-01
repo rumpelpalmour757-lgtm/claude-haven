@@ -8,10 +8,12 @@ import locale
 import os
 from pathlib import Path
 import platform
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+from time import monotonic
 
 import audit_client_boundary
 import live_network
@@ -44,6 +46,7 @@ DEFAULT_PREFIXES = {
     "IPv6": ("::/0", "::/1", "8000::/1"),
 }
 MAX_REPORT_JSON_BYTES = 16 * 1024 * 1024
+COLLECTOR_TIMEOUT = 70
 
 
 def _unique_fields(pairs):
@@ -72,17 +75,52 @@ def _ensure_unlinked_script(script_path):
         return False
 
 
-def capture_json(command):
+def _run_cancellable(command, cancelled, **kwargs):
+    """Drain the read-only collector while checking for a desktop stop request."""
+    if cancelled():
+        return None
+    deadline = monotonic() + COLLECTOR_TIMEOUT
+    # Unix network collectors run short-lived system tools. Give only this
+    # collector and its helpers a new process group, separate from the UI.
+    with subprocess.Popen(command, start_new_session=os.name == "posix", **kwargs) as child:
+        try:
+            while not cancelled():
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(command, COLLECTOR_TIMEOUT)
+                try:
+                    stdout, _ = child.communicate(timeout=min(0.1, remaining))
+                except subprocess.TimeoutExpired:
+                    continue
+                return subprocess.CompletedProcess(command, child.returncode, stdout)
+            return None
+        finally:
+            if child.returncode is None:
+                if os.name == "posix":
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                else:
+                    child.kill()
+                child.communicate()
+
+
+def capture_json(command, *, cancelled=None):
     try:
         run_kwargs = {
             "stdin": subprocess.DEVNULL,
-            "capture_output": True,
-            "timeout": 70,
-            "check": False,
+            "stdout": subprocess.PIPE,
+            "stderr": subprocess.DEVNULL,
         }
         if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
             run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        result = subprocess.run(command, **run_kwargs)
+        if cancelled is None:
+            result = subprocess.run(command, timeout=COLLECTOR_TIMEOUT, check=False, **run_kwargs)
+        else:
+            result = _run_cancellable(command, cancelled, **run_kwargs)
+            if result is None:
+                return None
     except (OSError, subprocess.SubprocessError):
         return {"status": "unavailable", "reason": "collector-start-or-timeout"}
     if result.returncode != 0:
@@ -1057,7 +1095,7 @@ def attach_monitor(report, raw):
 
 
 def build_report(system, config_dir=None, project_dir=None, evidence_directory=None, *, cancelled=None):
-    """Stop between local collectors, without starting the next one after cancellation."""
+    """Stop read-only child processes on request and skip any remaining checks."""
     if cancelled is not None and cancelled():
         return None
     report = {
@@ -1093,15 +1131,16 @@ def build_report(system, config_dir=None, project_dir=None, evidence_directory=N
             if evidence_directory is not None:
                 # Preserve symlinks/junctions so Collect-WindowsEvidence.ps1 can reject reparse points.
                 command.extend(["-EvidenceDirectory", os.path.abspath(evidence_directory)])
-            report["network"] = capture_json(command)
+            report["network"] = capture_json(command, cancelled=cancelled)
     else:
         unix_collector = ROOT / "inspect_unix_network.py"
         if not _ensure_unlinked_script(unix_collector):
             report["network"] = {"status": "unavailable", "reason": "collector-script-invalid"}
         else:
-            report["network"] = capture_json([sys.executable, "-E", "-s", "-S", "-B", "-X", "utf8", str(unix_collector)])
+            command = [sys.executable, "-E", "-s", "-S", "-B", "-X", "utf8", str(unix_collector)]
+            report["network"] = capture_json(command, cancelled=cancelled)
 
-    if cancelled is not None and cancelled():
+    if report["network"] is None or (cancelled is not None and cancelled()):
         return None
     claude_script = ROOT / "claude_local_data.py"
     if not _ensure_unlinked_script(claude_script):
@@ -1112,9 +1151,9 @@ def build_report(system, config_dir=None, project_dir=None, evidence_directory=N
             local_data.extend(["--config-dir", str(config_dir)])
         if project_dir is not None:
             local_data.extend(["--project-dir", str(project_dir)])
-        report["claudeLocalData"] = capture_json(local_data)
+        report["claudeLocalData"] = capture_json(local_data, cancelled=cancelled)
 
-    if cancelled is not None and cancelled():
+    if report["claudeLocalData"] is None or (cancelled is not None and cancelled()):
         return None
     report["clientBoundary"] = _collect_client_boundary(system, config_dir=config_dir, project_dir=project_dir)
     if cancelled is not None and cancelled():

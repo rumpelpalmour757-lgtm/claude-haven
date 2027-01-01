@@ -7,6 +7,7 @@ import platform
 from queue import Empty, SimpleQueue
 import sys
 from threading import Event, Thread
+from time import monotonic
 import webbrowser
 
 import build_routing
@@ -102,8 +103,7 @@ def run_check(monitor=False, *, cancelled, progress, ready=None):
         note += "域名解析和 IPv6 取首个完整轮次的结果。" + network_monitor.evaluate(raw)[1]
     elif not note:
         note = "离线体检完成。断网保护和 Wi-Fi 切换演练需在终端单独运行。"
-    statuses = share_report._conclusions(report)
-    rows = tuple((key, status, share_report.evidence_label(report, key)) for key, status in statuses.items())
+    rows = share_report.conclusion_rows(report)
     return Results(rows, note + SCOPE, er.render_share_html(report))
 
 
@@ -117,15 +117,15 @@ def worker(monitor, stop, messages):
         if not count:
             text = "正在采集首轮结果，请先保持当前网络。"
         elif connected:
-            text = f"已完成 {count} 轮。已记录成功连接，需要时可以手动切换一次 Wi-Fi。"
+            text = f"已完成 {count} 轮。正在记录后续连接情况。"
         else:
-            text = f"已完成 {count} 轮，尚未确认连接成功，请保持当前网络。"
+            text = f"已完成 {count} 轮，尚未就绪，请保持当前网络。"
         messages.put(("progress", text))
 
     def ready():
         nonlocal connected
         connected = True
-        progress(completed)
+        messages.put(("progress", f"已完成 {completed} 轮。已记录成功连接，需要时可以手动切换一次 Wi-Fi。"))
 
     try:
         result = run_check(monitor, cancelled=stop.is_set, progress=progress, ready=ready)
@@ -304,6 +304,7 @@ class DesktopCheck:
         self.result = None
         self.busy = False
         self.poll_id = None
+        self.close_deadline = None
         self.active_filter = "all"
         root.title(f"网络隐私体检  ·  v{er.KIT_VERSION}")
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -545,6 +546,9 @@ class DesktopCheck:
 
     def poll(self):
         self.poll_id = None
+        if self.close_deadline is not None and monotonic() >= self.close_deadline:
+            self.root.destroy()
+            return
         try:
             while True:
                 kind, data = self.messages.get_nowait()
@@ -552,6 +556,9 @@ class DesktopCheck:
                     if not self.stop_event.is_set():
                         self.note.configure(text=data)
                     continue
+                if self.close_deadline is not None:
+                    self.root.destroy()
+                    return
                 self.bar.stop()
                 self.bar.grid_remove()
                 self.busy = False
@@ -591,6 +598,13 @@ class DesktopCheck:
 
     def close(self):
         self.stop_event.set()
+        if self.busy:
+            # Keep the event loop alive briefly so the daemon worker can reap
+            # its collector. A slow system call must not hold the app open.
+            if self.close_deadline is None:
+                self.close_deadline = monotonic() + 2
+                self.root.withdraw()
+            return
         if self.poll_id is not None:
             self.root.after_cancel(self.poll_id)
         self.root.destroy()
