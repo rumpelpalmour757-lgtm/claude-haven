@@ -636,6 +636,43 @@ class RiskProperties(Properties):
                 self.assertEqual(result["valid"], change is None)
                 self.assertNotIn(CANARY, repr(result))
 
+    def test_a_direct_rule_may_not_catch_claude_before_the_claude_rules(self):
+        """The first match wins, so every place above the matching Claude rule is a leak."""
+        names = ("routing-claude-ecosystem.json", "routing-claude-global.json",
+                 "mobile/android-v2rayng-claude-routing.json")
+        leaks = [("domain", d) for d in (
+            "domain:claude.ai", "DOMAIN:Claude.AI", "full:api.anthropic.com", "domain:ai", "claude", "keyword:anthropic",
+            "regexp:.*", "geosite:cn", "geosite:geolocation-!cn", "domain:browser-intake-datadoghq.com")]
+        leaks += [("ip", i) for i in ("160.79.104.0/21", "160.79.105.7", "160.0.0.0/8", "2607:6bc0::1", "geoip:us", "geoip:cn")]
+        harmless = [{"domain": ["domain:example.org", "geosite:private"]}, {"ip": ["192.0.2.0/24", "fd00::/8", "geoip:private"]},
+                    {"domain": ["domain:notclaude.ai"]}, {"domain": ["domain:claude.ai"], "ip": ["10.0.0.0/8"]},
+                    {"domain": "full:nas.example.org,domain:example.net"}]
+        for name in names:
+            good = json.loads((ROOT / name).read_text(encoding="utf-8-sig"))
+            done = {"domain": next(i for i, r in enumerate(good) if "domain:claude.ai" in (r.get("domain") or ())),
+                    "ip": max(i for i, r in enumerate(good) if {"160.79.104.0/21", "2607:6bc0::/48"} & set(r.get("ip") or ()))}
+
+            def valid(at, rule):
+                rules = [*good[:at], {"enabled": True, "outboundTag": "direct", **rule}, *good[at:]]
+                result = risk.inspect_routing_file(self.folder([("r.json", rules)]) / "r.json")
+                self.assertEqual(result["valid"], result["error"] is None)
+                return result["valid"]
+
+            for field, entry in leaks:
+                for at in range(done[field] + 1):
+                    with self.subTest(file=name, at=at, rule=entry):
+                        self.assertFalse(valid(at, {field: [entry]}))
+                        self.assertFalse(valid(at, {field: ["192.0.2.1" if field == "ip" else "full:a.example", entry]}))
+                with self.subTest(file=name, rule=entry, place="below the Claude rules"):
+                    self.assertTrue(valid(len(good) - 1, {field: [entry]}))
+            for rule in harmless:
+                for at in range(len(good)):
+                    with self.subTest(file=name, at=at, rule=rule):
+                        self.assertTrue(valid(at, rule))
+            for junk in (5, None, {}, ["a"]):  # no traceback, and not taken for a harmless rule
+                with self.subTest(file=name, junk=junk):
+                    self.assertFalse(valid(0, {"domain": [junk, "claude"]}))
+
     def test_only_a_rule_for_all_traffic_counts_as_the_proxy_fallback(self):
         rules = json.loads((ROOT / "routing-claude-ecosystem.json").read_text(encoding="utf-8-sig"))[:-1]
         whole = {"enabled": True, "outboundTag": "proxy", "port": "0-65535"}
@@ -1030,14 +1067,6 @@ class KnownDefects(Properties):
         # browsers send through the system proxy. Then a direct leak is reported as 0 hits. No real log
         # is in the repository: confirm with one before fixing.
         self.assertEqual(self.log("from 127.0.0.1:5 accepted //claude.ai:443 [socks -> direct]")["directHits"], 1)
-
-    @unittest.expectedFailure
-    def test_routing_order_that_sends_claude_direct_is_invalid(self):
-        # The first match wins. The Android check refuses this order, then the desktop fallback, which
-        # ignores order, accepts the same file.
-        rules = json.loads((ROOT / "routing-claude-ecosystem.json").read_text(encoding="utf-8-sig"))
-        rules.insert(0, {"enabled": True, "outboundTag": "direct", "domain": ["domain:claude.ai"]})
-        self.assertFalse(risk.inspect_routing_file(self.folder([("r.json", rules)]) / "r.json")["valid"])
 
     @unittest.expectedFailure
     def test_risk_model_does_not_confirm_what_the_audit_left_open(self):

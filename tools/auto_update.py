@@ -60,10 +60,13 @@ EXCLUDED_NAMES = {
 LOCAL_OUTPUT_NAMES = {"env-health.html", "evidence"}
 LOCAL_OUTPUT_SUFFIXES = {".wfw", ".jsonl"}
 BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".zip", ".pdf", ".webp", ".ico"}
+# No \b in front: it sees no boundary after a Chinese character, a digit or "_", so a link glued to
+# one of those was missed. Only "ss" needs a check, because "wss://" is an ordinary address; "\n" in
+# the text of a JSON file is not part of a word.
 PROXY_LINK = re.compile(
-    r"\b(?:vless|vmess|trojan|hysteria2?|hy2|tuic|ssr?)://[A-Za-z0-9+/=_%@:.-]{8,}", re.IGNORECASE)
+    r"(?:vless|vmess|trojan|hysteria2?|hy2|tuic|ssr|(?:(?<![A-Za-z])|(?<=\\[nrt]))ss)://[A-Za-z0-9+/=_%@:.-]{8,}", re.IGNORECASE)
 CREDENTIAL_URL = re.compile(
-    r"\b(?:socks(?:4a?|5h?)?|https?)://[^\s/@:'\"<>`]+:(?P<secret>[^\s/@'\"<>`]+)@[A-Za-z0-9\[]",
+    r"(?:socks(?:4a?|5h?)?|https?)://[^\s/@:'\"<>`]+:(?P<secret>[^\s/@'\"<>`]+)@[A-Za-z0-9\[]",
     re.IGNORECASE)
 USER_HOME_PATH = re.compile(
     r"(?:(?<![A-Za-z0-9])[A-Za-z]:(?:/+|\\+)(?i:users)"
@@ -141,12 +144,14 @@ class Touched:
 
 
 def log(message):
+    # A file name that is not valid UTF-8 (see git()) is shown with \udcXX escapes.
+    message = str(message).encode("utf-8", "backslashreplace").decode("utf-8")
     print(f"[{datetime.datetime.now():%Y-%m-%d %H:%M:%S}] {message}", flush=True)
 
 
-def run(cmd, cwd=None, check=True, stdin=None, encoding="utf-8"):
+def run(cmd, cwd=None, check=True, stdin=None, encoding="utf-8", errors="replace"):
     result = subprocess.run(cmd, cwd=cwd or REPO, capture_output=True, text=True,
-                            encoding=encoding, errors="replace", input=stdin)
+                            encoding=encoding, errors=errors, input=stdin)
     if check and result.returncode:
         raise RuntimeError(f"{' '.join(cmd)} failed:\n{result.stdout}\n{result.stderr}")
     return result
@@ -171,7 +176,9 @@ def python_output_encoding():
 
 def git(*args, check=True, stdin=None):
     # Paths are always literal: a file named "notes[1].md" must not also match "notes1.md".
-    return run(["git", "--literal-pathspecs", *args], check=check, stdin=stdin)
+    # File names need not be UTF-8 on Linux (GBK names come out of ZIPs made on Chinese Windows).
+    # surrogateescape is how Python itself spells such names, so the file can still be opened.
+    return run(["git", "--literal-pathspecs", *args], check=check, stdin=stdin, errors="surrogateescape")
 
 
 def chunks(items, size=50):
@@ -296,14 +303,27 @@ def in_sync_scope(rel):
 
 
 def kit_files(root, skip_repo_only):
-    for path in sorted(root.rglob("*")):
-        rel = path.relative_to(root)
-        if is_excluded(rel) or rel.parts[0] == ".git":
-            continue
-        if skip_repo_only and rel.parts[0] in REPO_ONLY:
-            continue
-        if path.is_file():
-            yield rel
+    """Files below ``root``. A folder or file that cannot be read raises OSError: it is not "gone"."""
+    def skipped(rel):
+        return is_excluded(rel) or rel.parts[0] == ".git" or (skip_repo_only and rel.parts[0] in REPO_ONLY)
+
+    def stop(error):
+        raise error
+
+    found = []
+    for folder, folders, names in os.walk(root, onerror=stop):
+        here = Path(folder).relative_to(root)
+        folders[:] = [name for name in folders if not skipped(here / name)]
+        for name in names:
+            if skipped(here / name):
+                continue
+            try:
+                mode = os.stat(os.path.join(folder, name)).st_mode
+            except FileNotFoundError:
+                continue  # a link that points nowhere
+            if stat.S_ISREG(mode):
+                found.append(here / name)
+    return sorted(found)
 
 
 def head_blobs():
@@ -321,7 +341,8 @@ def ignored_by_git(names):
     if not names:
         return set()
     # check-ignore reads plain paths and refuses the --literal-pathspecs option.
-    result = run(["git", "check-ignore", "-z", "--stdin"], check=False, stdin="\0".join(names) + "\0")
+    result = run(["git", "check-ignore", "-z", "--stdin"], check=False,
+                 stdin="\0".join(names) + "\0", errors="surrogateescape")
     if result.returncode not in (0, 1):
         raise RuntimeError(f"git check-ignore failed:\n{result.stderr}")
     return {name for name in result.stdout.split("\0") if name}
@@ -350,7 +371,11 @@ def plan_sync(source, allow_new=(), source_wins=False):
     if not (source / "README.md").is_file():
         raise Refused(f"Kit source not found: {source}")
     tracked = head_blobs()
-    wanted = list(kit_files(source, skip_repo_only=True))
+    try:
+        wanted = kit_files(source, skip_repo_only=True)
+    except OSError as error:
+        # Its files would otherwise look deleted and be removed from the repository.
+        raise Refused(f"cannot read part of the source directory, so it is unclear which files are gone: {error}")
     wanted_names = {rel.as_posix() for rel in wanted}
     plan = SyncPlan()
     plan.wanted = len(wanted)
@@ -548,7 +573,7 @@ def gate_candidates():
     except OSError:
         listing = None
     if listing is None or listing.returncode:
-        return list(kit_files(REPO, skip_repo_only=False))
+        return kit_files(REPO, skip_repo_only=False)
     names = {name for name in listing.stdout.split("\0") if name}
     return [Path(name) for name in sorted(names) if os.path.islink(REPO / name) or (REPO / name).is_file()]
 

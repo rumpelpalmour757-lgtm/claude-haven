@@ -883,6 +883,65 @@ class AutoUpdateProperties(Case):
             self.assertEqual(box.status(), "")
             self.assertNotRegex(log, r"(?m)git: pushed|\] done$")
 
+    def test_files_with_names_that_are_not_utf8_are_scanned_and_synced(self):
+        """GBK names come out of ZIPs made on Chinese Windows; the gate must not skip them in silence."""
+        raw, link = "节点.md".encode("gbk"), "vless" + LINK + "abcdefgh12345678\n"
+
+        def write(root, text):
+            try:
+                with open(os.path.join(os.fsencode(root), raw), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            except (OSError, UnicodeError):
+                self.skipTest("this system only has Unicode file names")
+
+        for text, want in ((link, 1), ("clean\n", 0)):
+            box = self.sandbox()
+            write(box.repo, text)
+            box.git("add", "-A")
+            box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
+            code, log = self.run_main(box, "--no-sync")
+            self.assertEqual((code, "\\udcbd\u06b5\\udce3.md:1: proxy share link" in log), (want, want == 1), log)
+            log.encode("utf-8")  # the name can be written to the log
+        for text, allowed, want in (("clean\n", False, 2), ("clean\n", True, 0), (link, True, 1)):
+            box = self.sandbox()
+            write(box.source, text)
+            before = tree(box.repo)
+            code, log = self.run_main(box, *(["--allow-new", os.fsdecode(raw)] if allowed else []))
+            self.assertEqual(code, want, log)
+            if want:
+                self.assertEqual(tree(box.repo), before, log)
+            else:
+                self.assertEqual((box.repo / os.fsdecode(raw)).read_text("utf-8"), text)
+
+    def test_a_source_that_cannot_be_read_is_not_taken_for_deleted(self):
+        """A folder that cannot be listed, and one whose files cannot be looked at."""
+        real_scandir, real_stat = os.scandir, os.stat
+
+        def scandir(path="."):
+            if Path(os.fspath(path)).parts[-2:] == ("source", "private"):
+                raise PermissionError(13, "Access is denied", str(path))
+            return real_scandir(path)
+
+        def status(path, *args, **kwargs):
+            if not isinstance(path, int) and Path(os.fspath(path)).parts[-3:-1] == ("source", "private"):
+                raise PermissionError(13, "Access is denied", str(path))
+            return real_stat(path, *args, **kwargs)
+
+        owners = [os, getattr(glob, "_StringGlobber", None),  # Python 3.13 keeps its own reference
+                  getattr(sys.modules["pathlib"], "_NormalAccessor", None)]  # and so does 3.10
+        unlisted = [patch.object(owner, "scandir", scandir if owner is os else staticmethod(scandir))
+                    for owner in owners if hasattr(owner, "scandir")]
+        for patches, want in ((unlisted, 2), ([patch.object(os, "stat", status)], 2), ([], 0)):
+            box = self.sandbox()
+            for root in (box.repo, box.source):
+                kit.write(root / "private" / "rules.md", "keep\n")
+            box.git("add", "-A")
+            box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
+            before = tree(box.repo)
+            code, log = self.run_main(box, patches=patches)
+            self.assertEqual((code, tree(box.repo)), (want, before), log)
+            self.assertEqual("cannot read part of the source directory" in log, want == 2, log)
+
     def test_gate_reports_private_text_with_its_line_and_passes_placeholders(self):
         mod = kit.load_script(kit.SCRIPT, "auto_update_gate")
         home = self.room() / kit.FAKE_USER
@@ -890,6 +949,7 @@ class AutoUpdateProperties(Case):
         self.start(patch.dict(os.environ, kit.isolated_env(home), clear=True))
         schemes = "vless vmess trojan hysteria hysteria2 hy2 tuic ss ssr".split()
         before = ("", " ", "：", "，", "(", '"', "=", "`", "\t", "节点: ")
+        glued = ("节点", "一", "が", "é", "1", "_", "\\n", "\\t")  # \b sees no boundary here; "\\n" as in a JSON file
         encodings = ("utf-8", "utf-8", "utf-8-sig", "utf-16", "utf-32")
 
         def token(rng, kind):
@@ -905,12 +965,15 @@ class AutoUpdateProperties(Case):
                                               "/Users/{}", "/mnt/c/Users/{}/x")).format(user),
                 "e-mail address": "zhang.san+x" + "@" + rng.choice(("mail-host.cn", "a.b.com")),
                 None: rng.choice(("http" + LINK + "user:password@proxy:1", "/home/user/x", "C:\\Users\\<USER>\\x",
-                                  "git@" + "github.com", "a@" + "example.com", "see ss" + LINK + "...", "logo@2x.png")),
+                                  "git@" + "github.com", "a@" + "example.com", "see ss" + LINK + "...", "logo@2x.png",
+                                  "wss" + LINK + "echo.example.com/abcdefgh", "class" + LINK + "abcdefgh12345678")),
             }[kind]
 
         def make(rng):
             labels = ("proxy share link", "URL with embedded credentials", "user home path", "e-mail address", None)
-            return [(kind, rng.choice(before) + token(rng, kind), rng.randint(0, 5), rng.choice(encodings))
+            links = ("proxy share link", "URL with embedded credentials")
+            return [(kind, rng.choice(before + glued if kind in links else before) + token(rng, kind),
+                     rng.randint(0, 5), rng.choice(encodings))
                     for kind in rng.choices(labels, k=12)]
 
         def check(case):
@@ -993,17 +1056,6 @@ class KnownDefects(Case):
             self.skipTest(kit.skip_reason())
         return kit.load_script(kit.SCRIPT, "auto_update_defects")
 
-    # \b sees no boundary between a Chinese character and a letter: both are word characters.
-    @unittest.expectedFailure
-    def test_share_link_right_after_a_chinese_character(self):
-        mod = self.gate()
-        text = "节点vless" + LINK + "abcdefgh12345678"
-        self.assertTrue(mod.scan_text(text, [("proxy share link", mod.PROXY_LINK)]))
-
-    @unittest.expectedFailure
-    def test_proxy_password_right_after_a_chinese_character(self):
-        self.assertTrue(self.gate().scan_text("代理socks5" + LINK + "kim:hunter2@10.0.0.1:1080", []))
-
     def tracked_link(self, raw_name):
         """Exit code and log when a tracked file of that name (bytes) holds a share link."""
         def prepare(box):
@@ -1016,13 +1068,6 @@ class KnownDefects(Case):
             box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
 
         return self.planned("--no-sync", prepare=prepare)[2:]
-
-    # git's output is decoded with errors="replace", so the gate looks for a name that does not
-    # exist and drops the file without a word. GBK names come out of ZIPs made on Chinese Windows.
-    @unittest.expectedFailure
-    def test_file_with_a_gbk_name_is_scanned_too(self):
-        code, log = self.tracked_link("节点.md".encode("gbk"))
-        self.assertNotEqual(code, 0, log)
 
     def planned(self, *args, prepare=lambda box: None, patches=()):
         self.gate()
@@ -1047,23 +1092,6 @@ class KnownDefects(Case):
     def test_allow_new_with_the_current_folder_is_a_refusal(self):
         box, before, code, log = self.planned("--allow-new", ".")
         self.assertEqual((code, tree(box.repo)), (2, before), log)
-
-    # rglob() skips a folder it cannot list, and its tracked files then count as deleted.
-    @unittest.expectedFailure
-    def test_unreadable_source_folder_does_not_delete_tracked_files(self):
-        real = os.scandir
-
-        def scandir(path="."):
-            if Path(os.fspath(path)).parts[-2:] == ("source", "private"):
-                raise PermissionError(13, "Access is denied")
-            return real(path)
-
-        owners = [os, getattr(glob, "_StringGlobber", None),  # Python 3.13 keeps its own reference
-                  getattr(sys.modules["pathlib"], "_NormalAccessor", None)]  # and so does 3.10
-        box, _, code, log = self.planned(prepare=self.private_folder, patches=[
-            patch.object(owner, "scandir", scandir if owner is os else staticmethod(scandir))
-            for owner in owners if hasattr(owner, "scandir")])
-        self.assertTrue((box.repo / "private" / "rules.md").is_file(), log)
 
     # Windows follows a dangling link when it creates a new file, in spite of O_EXCL, so the export
     # lands at the place the link names. Linux refuses; so would a look at the target itself.

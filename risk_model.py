@@ -43,7 +43,7 @@ from config_snapshot import (
     tolerate_unencodable_output,
 )
 import environment_report
-from mobile.validate_android_v2rayng import validate_v2rayng_rules
+from mobile.validate_android_v2rayng import bypass_message, claude_bypass, validate_v2rayng_rules
 
 
 MODEL_VERSION = "heuristic-v1"
@@ -276,6 +276,9 @@ def inspect_routing_file(path: Path) -> dict:
         # LOCAL_NETWORKS instead of geoip:private and have 7-9 rules. Check core safety invariants.
         structural_ok = _check_desktop_routing_invariants(rules)
         err = None if structural_ok else str(exc)
+        bypass = claude_bypass(rules) if structural_ok else None
+        if bypass:
+            structural_ok, err = False, bypass_message(bypass)
 
     return {
         "valid": structural_ok,

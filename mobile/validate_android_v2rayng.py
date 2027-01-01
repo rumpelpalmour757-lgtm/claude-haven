@@ -2,6 +2,7 @@
 """Offline static check for the bundled Android v2rayNG Claude routing rule set."""
 
 import argparse
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,69 @@ from config_snapshot import SnapshotError, checked_stat, local_path
 
 FORBIDDEN_TYPO_DOMAINS = frozenset({"domain:claudemcpclient.com", "claudemcpclient.com"})
 REQUIRED_LAN_IPS = frozenset({"geoip:private", "100.64.0.0/10"})
+
+
+def _conditions(value):
+    """Entries of a "domain" or "ip" field. Xray also takes one string with commas in it."""
+    if isinstance(value, str):
+        value = value.split(",")
+    return [str(entry).strip() for entry in value or ()]
+
+
+def _domain_may_be_claude(entry):
+    """Could a host of the Claude ecosystem match this Xray domain condition?"""
+    kind, colon, value = entry.casefold().partition(":")
+    if not colon:
+        kind, value = "keyword", kind
+    if kind not in {"domain", "full", "keyword"}:
+        # Lists and regular expressions cannot be looked into here; only the private list is known.
+        return entry.casefold() != "geosite:private"
+    for protected in CLAUDE_ECOSYSTEM_DOMAINS:
+        protected_kind, _, name = protected.partition(":")
+        if "keyword" in (kind, protected_kind):
+            if value in name or name in value:
+                return True
+        elif value == name or value.endswith("." + name) or (kind == "domain" and name.endswith("." + value)):
+            return True
+    return False
+
+
+def _ip_may_be_claude(entry):
+    """Could an Anthropic address match this Xray IP condition?"""
+    try:
+        network = ipaddress.ip_network(entry, strict=False)
+    except ValueError:
+        return entry.casefold() != "geoip:private"
+    return any(network.version == own.version and network.overlaps(own)
+               for own in map(ipaddress.ip_network, ANTHROPIC_IPV4_CIDRS + ANTHROPIC_IPV6_BLOCK))
+
+
+def claude_bypass(rules):
+    """Number (from 1) of a direct rule that can catch Claude traffic before the Claude rules, or None.
+
+    Xray uses the first rule that matches, so the Claude rules only protect what reaches them.
+    """
+    domains_done, ips_done = False, set()
+    for number, rule in enumerate(rules, 1):
+        outbound = rule.get("outboundTag")
+        domains, ips = _conditions(rule.get("domain")), _conditions(rule.get("ip"))
+        if outbound == "direct":
+            done = domains_done if domains else len(ips_done) == 2
+            if not done and (not domains or any(map(_domain_may_be_claude, domains))) \
+                    and (not ips or any(map(_ip_may_be_claude, ips))):
+                return number
+        if outbound == "proxy" and set(CLAUDE_ECOSYSTEM_DOMAINS).issubset(domains):
+            domains_done = True
+        if outbound == "proxy" and set(ANTHROPIC_IPV4_CIDRS).issubset(ips):
+            ips_done.add("IPv4")
+        if outbound == "block" and set(ANTHROPIC_IPV6_BLOCK).issubset(ips):
+            ips_done.add("IPv6")
+    return None
+
+
+def bypass_message(number):
+    return (f"Rule {number} sends traffic direct before the Claude rules and can catch Claude "
+            "(or uses a list this check cannot look into). Move it below the Claude rules.")
 
 
 def validate_v2rayng_rules(rules):
@@ -87,6 +151,10 @@ def validate_v2rayng_rules(rules):
     if cn_idx is not None:
         if not (v6_guard_idx < cn_idx and claude_dom_idx < cn_idx and claude_v4_idx < cn_idx):
             raise ValueError("Claude ecosystem, IPv4 CIDR, and IPv6 guard rules must precede domestic direct rules.")
+
+    bypass = claude_bypass(rules)
+    if bypass:
+        raise ValueError(bypass_message(bypass))
 
     last = rules[-1]
     if str(last.get("port", "")) == "0-65535" and last.get("outboundTag") != "proxy":
