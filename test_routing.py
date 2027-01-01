@@ -247,19 +247,31 @@ class RoutingTests(unittest.TestCase):
         self.assertIn("  - IP-CIDR,160.79.104.0/21,PROXY,no-resolve", clash_yaml)
         self.assertIn("  - IP-CIDR6,2607:6bc0::/48,REJECT,no-resolve", clash_yaml)
         self.assertIn("  - MATCH,PROXY", clash_yaml)
-        self.assertLess(clash_yaml.index("DOMAIN-SUFFIX,claude.ai"), clash_yaml.index("IP-CIDR6,2607:6bc0::/48"))
+        self.assertLess(clash_yaml.index("IP-CIDR6,2607:6bc0::/48"), clash_yaml.index("DOMAIN-SUFFIX,claude.ai"))
 
         sb_text, sb_ext = export_client_rules("singbox", claude_ecosystem=True)
         self.assertEqual(sb_ext, ".json")
         sb_obj = json.loads(sb_text)
         self.assertEqual(sb_obj["route"]["final"], "proxy")
         self.assertEqual(sb_obj["route"]["rules"][0], {"network": "udp", "port": [443], "action": "reject"})
-        self.assertIn("withpersona.com", sb_obj["route"]["rules"][1]["domain_suffix"])
-        self.assertEqual(sb_obj["route"]["rules"][1]["domain_keyword"], ["browser-intake"])
+        # Blocks first, then sniff, then domain rules (see build_singbox_route).
+        self.assertIn("2607:6bc0::/48", sb_obj["route"]["rules"][1]["ip_cidr"])
+        self.assertEqual(sb_obj["route"]["rules"][1]["action"], "reject")
+        self.assertEqual(sb_obj["route"]["rules"][2], {"action": "sniff"})
+        self.assertIn("withpersona.com", sb_obj["route"]["rules"][3]["domain_suffix"])
+        self.assertEqual(sb_obj["route"]["rules"][3]["domain_keyword"], ["browser-intake"])
         self.assertEqual(sb_obj["route"]["rules"][-1], {"rule_set": ["geosite-cn", "geoip-cn"], "outbound": "direct"})
 
         sb_global, _ = export_client_rules("singbox", global_proxy=True, claude_ecosystem=True)
         self.assertNotIn("geosite-cn", sb_global)
+        self.assertNotIn("rule_set", sb_global)
+        for flags in ({}, {"external_first_xray": True}, {"global_proxy": True}, {"claude_ecosystem": False}):
+            with self.subTest(flags=flags):
+                route = json.loads(export_client_rules("singbox", **flags)[0])["route"]
+                used = [tag for rule in route["rules"] for tag in rule.get("rule_set", [])]
+                self.assertEqual([item["tag"] for item in route.get("rule_set", [])], used)
+                self.assertTrue(all(item["type"] == "local" for item in route.get("rule_set", [])))
+                self.assertEqual(route["rules"].count({"action": "sniff"}), 1)
 
         with tempfile.TemporaryDirectory() as directory:
             out_path = Path(directory) / "clash.yaml"
