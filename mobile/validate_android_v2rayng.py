@@ -4,9 +4,7 @@
 import argparse
 import ipaddress
 import json
-import os
 from pathlib import Path
-import stat
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -18,7 +16,7 @@ from build_routing import (
     CLAUDE_KEYWORDS,
     unique_json_object,
 )
-from config_snapshot import SnapshotError, checked_stat, local_path
+from config_snapshot import SnapshotError, read_named_file
 
 
 FORBIDDEN_TYPO_DOMAINS = frozenset({"domain:claudemcpclient.com", "claudemcpclient.com"})
@@ -186,25 +184,8 @@ def validate_v2rayng_rules(rules):
 
 
 def read_safe_json(path: Path):
-    raw_local = local_path(path)
-    checked_stat(raw_local)
-    resolved_parent = local_path(raw_local.parent.resolve())
-    safe_path = resolved_parent / raw_local.name
-    info = checked_stat(safe_path)
-    if not stat.S_ISREG(info.st_mode) or info.st_size > 1024 * 1024:
-        raise ValueError("Rule file must be a regular local file under 1 MiB.")
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(safe_path, flags)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError("Rule file is not a regular file.")
-        with os.fdopen(fd, "rb") as stream:
-            fd = -1
-            text = stream.read(1024 * 1024 + 1).decode("utf-8-sig")
-            return json.loads(text, object_pairs_hook=unique_json_object)
-    finally:
-        if fd >= 0:
-            os.close(fd)
+    data = read_named_file(path, 1024 * 1024, "Rule file must be a regular local file under 1 MiB.")
+    return json.loads(data.decode("utf-8-sig"), object_pairs_hook=unique_json_object)
 
 
 def main(argv=None) -> int:

@@ -2,14 +2,16 @@
 """Generate or check v2rayN routing rules, or audit domain-list coverage offline."""
 
 import argparse
+import io
 import json
 import os
 from pathlib import Path
 import re
-import stat
 import sys
 
-from config_snapshot import SnapshotError, check_ancestors, checked_stat, local_path
+from config_snapshot import (
+    SnapshotError, check_ancestors, checked_stat, local_path, read_checked_file, read_named_file,
+)
 
 
 # List the intended ranges explicitly. Broad reserved-range datasets can
@@ -97,15 +99,8 @@ def _read_domain_entries(path):
     try:
         path = local_path(path)
         check_ancestors(path.parent)
-        info = checked_stat(path)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_DOMAIN_FILE_BYTES:
-            raise ValueError
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-        with os.fdopen(os.open(path, flags), "rb") as stream:
-            if not os.path.samestat(info, os.fstat(stream.fileno())):
-                raise ValueError
-            data = stream.read(MAX_DOMAIN_FILE_BYTES + 1)
-        if len(data) > MAX_DOMAIN_FILE_BYTES:
+        info, limit = checked_stat(path), MAX_DOMAIN_FILE_BYTES
+        if info.st_size > limit or (data := read_checked_file(path, info, limit)) is None or len(data) > limit:
             raise ValueError
         return data.decode("utf-8-sig").splitlines()
     except (OSError, RuntimeError, SnapshotError, ValueError):
@@ -428,14 +423,9 @@ def main(argv=None):
             _write_new_file(args.output, json.dumps(rules, ensure_ascii=False, indent=2) + "\n")
             print("Created a new routing template. No client settings were applied.")
         else:
-            raw_in = local_path(args.input)
-            checked_stat(raw_in)
-            resolved_parent = local_path(raw_in.parent.resolve(strict=True))
-            in_path = resolved_parent / raw_in.name
-            info = checked_stat(in_path)
-            if not stat.S_ISREG(info.st_mode) or info.st_size > 16 * 1024 * 1024:
-                raise ValueError("Input must be a regular local file.")
-            with in_path.open(encoding="utf-8-sig") as source:
+            data = read_named_file(args.input, 16 * 1024 * 1024, "Input must be a regular local file.", strict=True)
+            # Text mode counts a Windows line end as one character in error messages.
+            with io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig") as source:
                 rules = json.load(source, object_pairs_hook=unique_json_object)
             validate_rules(rules, args.external_first_xray, args.global_proxy, claude_ecosystem=args.claude_ecosystem)
             print("Rule array matches the package template. Live routing was not tested.")

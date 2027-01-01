@@ -627,10 +627,8 @@ class CheckedReaders(Case):
                          ("parent", "above")),
     }
     # Any of these ends the command with a short message.
-    HANDLED = (OSError, ValueError, snap.SnapshotError)
+    HANDLED = (OSError, ValueError, snap.SnapshotError, Refused)
     SILENT = ("domain list", "risk model")  # these never show a path
-    # validate opens by name without a second check today, so it is not in the race tests.
-    RACED = SILENT + ("allow lists", "Android", "Shadowrocket")
 
     def each(self, check, names=tuple(READERS)):
         """Call check(name, path, *row) for each reader with a fresh good file."""
@@ -750,7 +748,7 @@ class CheckedReaders(Case):
         # Hold the other end, so an open that waits for it cannot stop the test run.
         return os.open(path, os.O_RDWR | os.O_NONBLOCK)
 
-    def race(self, name, path, change, *, leaks=False):
+    def race(self, name, path, change):
         """Run change(path) after the check and just before the open. Return the error, or None."""
         opened, flags, taken, real_open, real_fdopen = [], [], [], os.open, os.fdopen
 
@@ -785,66 +783,68 @@ class CheckedReaders(Case):
             except self.HANDLED as exc:
                 error = exc
         self.assertEqual(len(flags), 1, "the file was not opened through os.open")
-        wanted = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-        self.assertEqual(flags[0] & wanted, wanted)
+        for flag in ("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"):  # without O_NONBLOCK a pipe waits for ever
+            wanted = getattr(os, flag, 0)
+            self.assertEqual(flags[0] & wanted, wanted, flag)
         self.assertLessEqual(sum(taken), self.READERS[name][1] + 1)
-        if opened[0] is not None and not leaks:
+        if opened[0] is not None:
             with self.assertRaises(OSError, msg="the descriptor was left open"):
                 os.fstat(opened[0])
         if error is not None and name in self.SILENT:
             self.assertIs(type(error), self.READERS[name][4][2])
             self.assertNotIn(str(path), str(error))
-        return error, flags[0]
+        return error
 
-    def refused(self, change, names, **options):
+    def refused(self, change):
         def check(name, path, *_):
-            self.assertIsNotNone(self.race(name, path, change, **options)[0])
+            self.assertIsNotNone(self.race(name, path, change))
 
-        self.each(check, names)
+        self.each(check)
+
+    def refused_by_the_check_after_the_open(self, change):
+        """Each reader gives its own text. The system opened the file, so it has no error to report."""
+        def check(name, path, read, limit, good, value, kinds, texts, _):
+            error = self.race(name, path, change)
+            text = "Input file changed or is not a regular local file." if name == "risk model" else texts[0]
+            self.assertEqual((type(error), str(error)), (kinds[0], text))
+
+        self.each(check)
 
     def test_a_file_swapped_for_another_of_the_same_size_is_refused(self):
-        # Not refused today by the allow list reader and the two mobile readers.
-        self.refused(self.to_same_size, self.SILENT)
+        self.refused_by_the_check_after_the_open(self.to_same_size)
         if self.symlink(self.base / "probe", self.base):
-            self.refused(self.to_other_link, self.SILENT)
+            self.refused(self.to_other_link)
+            with patch.object(os, "O_NOFOLLOW", 0, create=True):  # as on Windows, where the link is followed
+                self.refused_by_the_check_after_the_open(self.to_other_link)
 
     @unittest.skipUnless(getattr(os, "O_NOFOLLOW", 0), "the system cannot open without following links")
     def test_a_file_swapped_for_a_link_is_refused(self):
-        self.refused(self.to_other_link, self.RACED)
-        self.refused(self.to_link, self.RACED)  # still the same file, so only the open can notice
+        self.refused(self.to_link)  # still the same file, so only the open can notice
 
     def test_a_file_swapped_for_a_folder_or_removed_is_refused(self):
-        def check(name, path, *_):
-            # The domain list reader leaves the opened folder open today.
-            error, _ = self.race(name, path, self.to_folder, leaks=name == "domain list")
-            self.assertIsNotNone(error)
-            if os.name == "posix":  # refused by the reader's own check, with its own text
-                self.assertNotIsInstance(error, OSError)
-
-        self.each(check, self.RACED)
-        self.refused(lambda path: path.unlink(), self.RACED)
+        if os.name == "posix":
+            self.refused_by_the_check_after_the_open(self.to_folder)
+        self.refused(self.to_folder)  # Windows does not open a folder
+        self.refused(lambda path: path.unlink())
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes need POSIX")
     def test_a_file_swapped_for_a_named_pipe_is_refused(self):
-        def check(name, path, *_):
-            error, flags = self.race(name, path, self.to_pipe)
-            self.assertIsNotNone(error)
-            if name == "domain list":  # without a holder the others wait here for ever today
-                self.assertTrue(flags & os.O_NONBLOCK)
+        self.refused_by_the_check_after_the_open(self.to_pipe)
+        # A new pipe can get the number of a file that was just deleted, so the number alone is not enough.
+        with patch.object(os.path, "samestat", lambda *_: True):
+            self.refused_by_the_check_after_the_open(self.to_pipe)
 
-        self.each(check, self.RACED)
-
-    def test_a_file_that_grows_after_the_check_is_not_read_whole(self):
-        def check(name, path, read, limit, *_):
+    def test_a_file_that_grows_after_the_check_is_refused_and_not_read_whole(self):
+        def check(name, path, read, limit, good, value, kinds, texts, _):
             def grow(path):
                 with path.open("ab") as stream:
                     stream.write(b" " * (limit + 5000))
 
-            error, _ = self.race(name, path, grow)  # also checks how much was read
-            if name not in ("Android", "Shadowrocket"):  # these two cut the file and say nothing today
-                self.assertIsNotNone(error)
+            error = self.race(name, path, grow)  # also checks how much was read
+            text = "Input file exceeds the offline size limit." if name == "risk model" else texts[1]
+            self.assertEqual((type(error), str(error)), (kinds[1], text))
 
-        self.each(check, self.RACED)
+        self.each(check)
 
     def test_validate_counts_windows_line_ends_as_one_character(self):
         path = self.room() / "f"

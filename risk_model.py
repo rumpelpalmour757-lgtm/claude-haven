@@ -39,6 +39,7 @@ from config_snapshot import (
     check_ancestors,
     checked_stat,
     local_path,
+    read_checked_file,
     restrict_private_permissions,
     tolerate_unencodable_output,
 )
@@ -134,18 +135,9 @@ def _read_safe_bytes(path: Path, max_bytes: int) -> bytes:
         info = checked_stat(checked)
         if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > max_bytes:
             raise RiskModelError("Input file must be a non-empty regular local file within size limits.")
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(checked, flags)
-        try:
-            opened = os.fstat(fd)
-            if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(info, opened):
-                raise RiskModelError("Input file changed or is not a regular local file.")
-            with os.fdopen(fd, "rb") as stream:
-                fd = -1
-                data = stream.read(max_bytes + 1)
-        finally:
-            if fd >= 0:
-                os.close(fd)
+        data = read_checked_file(checked, info, max_bytes)
+        if data is None:
+            raise RiskModelError("Input file changed or is not a regular local file.")
     except RiskModelError:
         raise
     except (OSError, RuntimeError, SnapshotError, ValueError):

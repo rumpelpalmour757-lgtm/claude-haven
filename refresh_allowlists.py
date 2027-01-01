@@ -20,7 +20,9 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 from uuid import uuid4
 
 from build_routing import DOMAIN_LABEL, LOCAL_NETWORKS, ecosystem_prefix
-from config_snapshot import SnapshotError, checked_stat, hash_regular_file, local_path, tolerate_unencodable_output
+from config_snapshot import (
+    SnapshotError, checked_stat, hash_regular_file, local_path, read_checked_file, tolerate_unencodable_output,
+)
 
 
 UPSTREAM_HOST = "raw.githubusercontent.com"
@@ -93,20 +95,9 @@ def read_payload(name, source_dir, commit=None):
         checked_stat(raw_dir)
         safe_dir = local_path(raw_dir.resolve(strict=True))
         candidate = safe_dir / name
-        info = checked_stat(candidate)
-        if not stat.S_ISREG(info.st_mode):
+        data = read_checked_file(candidate, checked_stat(candidate), MAX_BYTES)
+        if data is None:
             raise ValueError(f"{name}: source must be a regular local file")
-        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(candidate, flags)
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise ValueError(f"{name}: source changed type")
-            with os.fdopen(fd, "rb") as stream:
-                fd = -1
-                data = stream.read(MAX_BYTES + 1)
-        finally:
-            if fd >= 0:
-                os.close(fd)
     if len(data) > MAX_BYTES:
         raise ValueError(f"{name}: list exceeds {MAX_BYTES} bytes")
     return data
