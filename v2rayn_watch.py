@@ -173,7 +173,7 @@ while ([Console]::In.ReadLine() -eq 'tick') {
 
 APPS = set("v2rayn sing-box sing_box singbox xray v2ray mihomo verge-mihomo clash clash-verge tailscaled hysteria hysteria2 tuic-client naive naiveproxy juicity".split())
 KINDS = {'physical':'物理','tun':'隧道候选','other':'其他'}
-STATES = {'Up':'已连','Disabled':'禁用','Disconnected':'断开','Down':'断开','Not Present':'不在场','Dormant':'休眠','LowerLayerDown':'下层断开'}
+STATES = {'Up':'已连','Disabled':'禁用','Disconnected':'断开','Down':'断开','Not Present':'不在场','Dormant':'休眠','LowerLayerDown':'下层断开','Lower Layer Down':'下层断开'}
 ROUTES = {'v4':'IPv4默认','lo4':'IPv4前半','hi4':'IPv4后半','v6':'IPv6默认','lo6':'IPv6前半','hi6':'IPv6后半','g6':'IPv6公网段'}
 PROXY = {'off':'未开手动代理','pac':'自动配置脚本','other':'其他配置，未验证端口','listening':'本机端口有监听','missing':'本机端口未见监听','uncertain':'双栈待核实'}
 UNKNOWN = '未读到'
@@ -289,16 +289,18 @@ def _sample_stream(exe, system, code, name, outbox, stopped, interval):
             child.stdin.flush()
             deadline = t + SAMPLE_TIMEOUT[name]
             line = b''
-            while not stopped.is_set() and time.monotonic() < deadline:
+            while not stopped.is_set() and (remaining := deadline - time.monotonic()) > 0:
                 try:
-                    line = lines.get(timeout=.25)
+                    line = lines.get(timeout=min(.25, remaining))
                     break
                 except queue.Empty:
                     continue
             if not line:
                 break
             record = json.loads(line)
-            if not isinstance(record, dict):
+            # The machine may have slept during the read. A late response
+            # must trigger the existing gap/rebuild path, not a fresh tick.
+            if not isinstance(record, dict) or stopped.is_set() or time.monotonic() >= deadline:
                 break
             outbox.put((name, record))
             sampled = True
@@ -319,6 +321,9 @@ def _sample_stream(exe, system, code, name, outbox, stopped, interval):
         if reader_thread:
             reader_thread.join(timeout=.3)
     return sampled
+
+_STREAMS = {'fast': (6, '网卡与进程'), 'slow': (28, '规则与事件')}
+
 
 def capture(out, inbox, mark, stop, duration=7200):
     fmt = Redactor()
@@ -346,7 +351,7 @@ def capture(out, inbox, mark, stop, duration=7200):
             # Waiting can cross either threshold. Check the previous sample's
             # age before replacing its timestamp, even if this wait timed out.
             now = time.monotonic()
-            for k,limit,title in [('fast',6,'网卡与进程'),('slow',28,'规则与事件')]:
+            for k, (limit, title) in _STREAMS.items():
                 if min(now,until) - seen.get(k,begin) > limit and previous.get(k) != 'gap':
                     log(title+'采样间隔过长，这段时间无法判断。')
                     previous[k] = 'gap'
@@ -357,11 +362,11 @@ def capture(out, inbox, mark, stop, duration=7200):
             k,value = item
             seen[k] = now
             if value == {'samplingGap':True}:
-                log(('网卡与进程' if k == 'fast' else '规则与事件')+'采样中断，正在重新读取。缺失期间无法判断。')
+                log(_STREAMS[k][1]+'采样中断，正在重新读取。缺失期间无法判断。')
                 previous[k] = 'gap'
                 continue
             if value is None:
-                log(('网卡与进程' if k == 'fast' else '规则与事件')+'读取中断。')
+                log(_STREAMS[k][1]+'读取中断。')
                 if k == 'fast':
                     break
                 continue

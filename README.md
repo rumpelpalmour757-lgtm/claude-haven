@@ -3,6 +3,12 @@
 </p>
 
 <h1 align="center">Claude Haven</h1>
+<h3>试用分支 · 断流排查</h3>
+
+如果虚拟网卡仍显示已连接，想先查断流又不打断当前工作，双击 [Start-TUN-Check.cmd](Start-TUN-Check.cmd)。默认离线观察两小时，只在窗口显示台北时间和状态变化，不重启代理、不改防火墙。连续三个采样间隔有发送却没有接收才提示，空闲不算异常。[怎么看结果和复现实测](docs/PHASE2-BASELINE.md)
+
+试用分支在「恢复与验收」中新增[台北时区与断线保护、统一出口核对和账号风险评估](docs/PROTECTION.md)。时区始终以 `Asia/Taipei` 为准，出口变化不会改变时区。代理保护只覆盖明确接入的客户端，默认不开启。请使用本分支的完整源码，正式版下载链接可能还没有这些改动。
+<hr>
 
 <p align="center">
   <b>只读体检、统一路由、Windows 防泄漏护盾、配置安全快照、干净原创实测报告与离线交互工作台——按需取用，不做黑箱。</b>
@@ -51,8 +57,6 @@
 
 ## 快速开始
 
-试用分支在「恢复与验收」中新增[台北时区与断线保护、统一出口核对和账号风险评估](docs/PROTECTION.md)。时区始终以 `Asia/Taipei` 为准，出口变化不会改变时区。代理保护只覆盖明确接入的客户端，默认不开启。请使用本分支的完整源码，正式版下载链接可能还没有这些改动。
-
 **v0.8.5 · 修复 sing-box 和 Clash 路由导出，新增四端导出和 35 条域名规则**　[查看本版变化](CHANGELOG.md) · [下载主分支源码](https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/archive/refs/heads/main.zip)
 
 [正式发布记录](https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/releases)与主分支可能不同步。核对 v0.8.5 发布包时，确认页面路径以 `/releases/tag/v0.8.5` 结尾，并查看程序窗口中的版本。若当前只有试用分支，请核对下载包内的版本和对应提交。
@@ -61,9 +65,7 @@
 
 ### 网页打不开时（Windows 11 · v2rayN）
 
-如果虚拟网卡仍显示已连接，想先查断流又不打断当前工作，双击 [Start-TUN-Check.cmd](Start-TUN-Check.cmd)。默认离线观察两小时，只在窗口显示台北时间和状态变化，不重启代理、不改防火墙。连续三个采样间隔有发送却没有接收才提示，空闲不算异常。[怎么看结果和复现实测](docs/PHASE2-BASELINE.md)
-
-如果准备手动恢复，先把工具包完整解压到新目录，暂停敏感业务，再按顺序做：
+先把工具包完整解压到新目录，暂停敏感业务，再按顺序做：
 
 1. 双击 [Start-Record.cmd](Start-Record.cmd) 记录故障。网页卡住时回到窗口按一次回车。
 2. 打开 v2rayN 主窗口，不要只留在托盘。

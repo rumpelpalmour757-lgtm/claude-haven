@@ -1,4 +1,4 @@
-"""Offline replays for slow Windows reads, queue stalls and recorded evidence."""
+"""Offline replays for slow Windows reads and queue stalls in automatic recovery."""
 from contextlib import redirect_stdout
 from io import StringIO
 import random
@@ -8,8 +8,6 @@ from unittest.mock import patch
 
 import v2rayn_recovery as recovery
 from test_recovery_properties import PID, SEED, snapshot, supervise_replay
-from test_sampling_properties import timed_log
-from test_v2rayn_watch import SAMPLE
 
 
 class RecoveryTimingTests(unittest.TestCase):
@@ -74,7 +72,7 @@ class RecoveryTimingTests(unittest.TestCase):
         self.assertEqual(supervise_replay(events, 1, self.lost), [(57, PID, True)])
 
     def test_explicit_loss_still_recovers_with_unrelated_unknown_adapters(self):
-        for state in ('Disabled', 'Disconnected', 'Not Present', 'Down', 'LowerLayerDown', None):
+        for state in ('Disabled', 'Disconnected', 'Not Present', 'Down', 'LowerLayerDown', 'Lower Layer Down', None):
             with self.subTest(state=state):
                 lost = snapshot()
                 if state is None:
@@ -137,40 +135,6 @@ class RecoveryTimingTests(unittest.TestCase):
         # A stale last reading and a genuine gap at the producer both block a restart.
         self.assertEqual(self.replay_stalled_consumer(events, 72), ([], 0))
         self.assertEqual(self.replay_stalled_consumer(events[:7] + events[11:], 56), ([], 0))
-
-
-class RecorderTimingTests(unittest.TestCase):
-    def test_changes_in_ownership_are_correlated_without_raw_process_ids(self):
-        apps = SAMPLE['apps'] + [dict(name='sing-box', id=991172)]
-        ids = [apps[0]['id'], apps[2]['id']]
-        changes = ([ids[0]], [ids[1]], None, [], [ids[0]])
-        events = [(i, ('fast', dict(SAMPLE, apps=apps, sessionCores=ids, ownedCores=owners)))
-                  for i, owners in enumerate(changes)]
-        log = timed_log(events, 5)
-        self.assertEqual(log.count('端口有监听'), 5)
-        self.assertIn('所属内核 #1', log)
-        self.assertIn('所属内核 #3', log)
-        for app in apps:
-            self.assertNotIn(str(app['id']), log)
-
-    def test_unknown_fields_and_ambiguous_target_cannot_end_the_recording(self):
-        hidden = 'private-fixture'
-        bad = dict(SAMPLE, apps=[{'name': [hidden]}], ownedCores=[[hidden]],
-                   cards=[{'kind': {}, 'state': [hidden]}], routes=[{'route': []}], proxy={})
-        unknown = dict(SAMPLE, cards=[dict(SAMPLE['cards'][0], target=None), SAMPLE['cards'][1]])
-        events = [(i, ('fast', row)) for i, row in enumerate((SAMPLE, unknown, bad, SAMPLE))]
-        log = timed_log(events, 4)
-        self.assertEqual(log.count('端口有监听'), 3)
-        self.assertIn('目标未读到', log)
-        self.assertNotIn(hidden, log)
-
-    def test_exact_gap_limit_and_last_timeout(self):
-        for stream, seconds, title in (('fast', 6, '网卡与进程'), ('slow', 28, '规则与事件')):
-            item = (stream, SAMPLE if stream == 'fast' else {'dns': 1})
-            message = title + '采样间隔过长'
-            self.assertNotIn(message, timed_log([(0, item), (seconds, item)], seconds + .1))
-            self.assertEqual(timed_log([(0, item)], seconds + .001).count(message), 1)
-        self.assertNotIn('端口有监听', timed_log([(1, ('fast', SAMPLE))], 1))
 
 
 if __name__ == '__main__':

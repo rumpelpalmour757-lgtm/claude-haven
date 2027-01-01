@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only Windows TUN observations. No file reports or automatic recovery."""
 import argparse
+import ctypes
 from datetime import datetime, timedelta, timezone
 import queue
 import re
@@ -27,58 +28,55 @@ TARGET = re.compile(r'(?i)(?:^|[\s_.-])(?:sing[-_]?box|xray|v2rayn)[0-9]*(?:$|[\
 
 def _counters(index):
     """Read a single MIB_IF_ROW2 with statistics. Do not retain adapter names."""
-    if type(index) is not int or not 0 < index <= 0xffffffff:
-        return None
     try:
-        row = interfaces._InterfaceRow(index=index)
-        # MibIfEntryNormal, unlike the inventory's no-statistics mode.
-        if interfaces._entry_reader()(0, row) or row.index != index or row.oper_status != 1:
+        row = interfaces.interface_row(interfaces._entry_reader(), index, statistics=True)
+        if row.oper_status != 1 or row.flags & 1 or not row.luid or not any(row.guid):
             return None
-        if row.flags & 1 or not row.luid or not any(row.guid):
-            return None
-        if not any(TARGET.search(bytes(field).decode('utf-16-le').partition('\0')[0])
-                   for field in (row.alias, row.description)):
+        if not interfaces.interface_matches(row, TARGET):
             return None
         # The fixed-width array starts with TransmitLinkSpeed, ReceiveLinkSpeed,
         # InOctets ... OutOctets. Keep the interface identity in memory only.
         return (index, row.luid, bytes(row.guid)), row.speeds_and_counters[11], row.speeds_and_counters[2]
-    except (AttributeError, OSError, ValueError):
+    except (AttributeError, OSError, ValueError, ctypes.ArgumentError):
         return None
+
+
+def _links(cards):
+    _, by_id = recovery._cards(cards)
+    if by_id is None:
+        return None, watch.UNKNOWN, watch.UNKNOWN
+    physical = [c['state'] for c in cards if c['kind'] == 'physical']
+    uplink = watch.UNKNOWN
+    if 'Up' in physical:
+        uplink = '有连接'
+    elif physical and set(physical) <= recovery._TUN_DOWN:
+        uplink = '未见连接'
+    targets = {i: c['state'] for i, c in by_id.items() if c['kind'] == 'tun' and c.get('target') is True}
+    up = [i for i, state in targets.items() if state == 'Up']
+    if len(up) == 1:
+        return up[0], 'Up', uplink
+    if up:
+        return None, '多个目标 Up', uplink
+    if not targets:
+        return None, '未见目标', uplink
+    return None, '未连接' if set(targets.values()) <= recovery._TUN_DOWN else watch.UNKNOWN, uplink
 
 
 def _sample(data):
     """Keep independent evidence even if one Windows inventory was unreadable."""
-    cards = data.get('cards')
-    index, link, routes, physical = None, '未读到', '无法归属', watch.UNKNOWN
-    if isinstance(cards, list) and all(isinstance(c, dict) for c in cards):
-        uplinks = [c.get('state') for c in cards if c.get('kind') == 'physical']
-        if 'Up' in uplinks:
-            physical = '有连接'
-        elif uplinks and all(isinstance(s, str) and s in recovery._TUN_DOWN for s in uplinks):
-            physical = '未见连接'
-        targets = [c for c in cards if c.get('kind') == 'tun' and c.get('target') is True]
-        up = [c for c in targets if c.get('state') == 'Up']
-        if len(up) == 1 and sum(c.get('id') == up[0].get('id') for c in cards) == 1:
-            index = up[0].get('id')
-            link = 'Up'
-            rows = data.get('routes')
-            if (type(index) is int and index > 0 and isinstance(rows, list)
-                    and all(isinstance(r, dict) and type(r.get('id')) is int and r['id'] > 0
-                            and isinstance(r.get('route'), str) and r['route'] in watch.ROUTES for r in rows)):
-                families = recovery.routed_families({'cards': up, 'routes': rows})
-                routes = '+'.join(f.replace('ipv', 'IPv') for f in sorted(families)) or '未见完整路由'
-            else:
-                routes = '未读到'
-        elif len(up) > 1:
-            link = '多个目标 Up'
-        elif not targets:
-            link = '未见目标'
-        elif all(isinstance(c.get('state'), str) and c['state'] in recovery._TUN_DOWN for c in targets):
-            link = '未连接'
-    session, owned = data.get('sessionCores'), data.get('ownedCores')
+    index, link, physical = _links(data.get('cards'))
+    routes = '无法归属'
+    if index is not None:
+        _, paths = recovery._paths(data.get('routes'))
+        routes = watch.UNKNOWN
+        if paths is not None:
+            families = recovery._families(paths.get(index, set()))
+            routes = '+'.join(f.replace('ipv', 'IPv') for f in sorted(families)) or '未见完整路由'
     core = '归属不明'
-    if (recovery.single_client(data) and isinstance(session, list) and isinstance(owned, list)
-            and all(type(pid) is int and pid > 0 for pid in session + owned) and set(owned) <= set(session)):
+    if (recovery.single_client(data) and isinstance(data.get('sessionCores'), list)
+            and 'ownedCores' in data and recovery._valid_apps(data.get('apps'))
+            and not recovery._owner_error(data)):
+        owned = data['ownedCores']
         core = f'本客户端 {len(owned)} 个' if owned else '未见本客户端内核'
     counters = _counters(index) if index is not None else None
     proxy = data.get('proxy')

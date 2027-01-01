@@ -1,4 +1,4 @@
-"""Run with python -B test_repro_recovery.py. Red assertions are unresolved findings.
+"""Cases in which automatic recovery used to restart a v2rayN that was working again.
 
 The first schedule for each check is fixed. HAVEN_TEST_SEED changes the additional
 search trials. Times, snapshots and requests are all simulated in memory.

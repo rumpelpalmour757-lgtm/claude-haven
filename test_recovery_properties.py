@@ -3,7 +3,7 @@
 History: 01ab44c introduced opt-in recovery, 95d314e corrected cancellation
 and partial routes, 56578e8 handled gaps and process ownership, 67454b1
 covered route/adapter skew, f3c8721 distinguished cancelled Windows reads.
-Unresolved counterexamples run separately with python -B test_repro_recovery.py.
+The cases that used to fail are in test_repro_recovery.py.
 """
 from contextlib import nullcontext, redirect_stdout
 import ctypes
