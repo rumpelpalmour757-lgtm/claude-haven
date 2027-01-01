@@ -1,11 +1,15 @@
 <p align="center">
-  <img src="docs/images/logo.svg" alt="" width="76" height="76">
+  <img src="docs/images/logo.png" alt="Claude Haven 图标" width="76" height="76">
 </p>
 
-<h1 align="center">跨平台网络隐私与本机环境工具包</h1>
+<h1 align="center">Claude Haven</h1>
 
 <p align="center">
   <b>只读体检、统一路由、Windows 防泄漏护盾、配置安全快照、干净原创实测报告与离线交互工作台——按需取用，不做黑箱。</b>
+</p>
+
+<p align="center">
+  <sub>个人开源项目，非 Anthropic 官方产品，与 Anthropic 无隶属或合作关系。Claude 是 Anthropic 的商标。</sub>
 </p>
 
 <p align="center">
@@ -39,7 +43,7 @@
   <a href="docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md"><img alt="干净版综合报告" src="docs/images/home/cta-report.svg" width="151" height="38"></a>
 </p>
 
-![跨平台网络隐私与本机环境工具包四层架构图：从只读边界与链路体检，到跨端 35 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
+![Claude Haven 四层架构图：从只读边界与链路体检，到跨端 35 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
 
 ![开箱即用预览：桌面一键体检窗口三态汇总卡片、状态筛选条、单行排查建议，以及 35 项生态规则一键导出 v2rayN / v2rayNG / Clash·Mihomo / Sing-box 四端格式与账号导出复盘](docs/images/desktop-preview.svg)
 
@@ -187,6 +191,7 @@ py -3 .\build_routing.py export-client --format singbox --output .\singbox-claud
 py -3 .\build_routing.py export-client --format v2rayng --output .\v2rayng-claude-split.json
 ```
 
+- **sing-box 分流导出需要规则集文件**：启动前把 [geosite-cn.srs](https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs) 和 [geoip-cn.srs](https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs) 放进 sing-box 的工作目录（可用 `-D <目录>` 指定），「外网优先」预设另需 [geosite-geolocation-!cn.srs](https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-geolocation-!cn.srs)。缺文件时 sing-box 会启动失败，不会自动下载。全局预设不需要这些文件。导出内容只有 `route` 部分，要并入你自己的配置，并备好名为 `proxy` 和 `direct` 的出站。
 - 启用严格断网开关或要求最高出口一致性时，建议使用 [routing-claude-global.json](routing-claude-global.json)，将 `domainStrategy` 设为 `AsIs` 并把 [claude-doh-domains.txt](claude-doh-domains.txt) 绑定到远端加密 DNS。其他域名策略没有测过：选了遇到 IP 规则就先解析域名的策略（如 `IPOnDemand`）时，解析到两个 Anthropic IPv6 前缀的主机名可能在 IPv6 阻断那一条就被拦下，表现为打不开。
 - 保留国内直连分流时，建议使用 [routing-claude-ecosystem.json](routing-claude-ecosystem.json)（35 项生态条目、IPv4 网段与 IPv6/QUIC 兜底均排在 `geosite:cn` 之前）。
 - **路由预设的共享副作用**：35 项生态条目里包含 `cdnjs.cloudflare.com`、`cdn.jsdelivr.net`、`recaptcha.net`、`stripe.com`、`sentry.io`、`segment.com`、`hcaptcha.com` 等大量网站共用的公共资源，分流模式下其他网站访问它们时也会走代理；此外**分流预设（`routing-claude-ecosystem.json`）与全局预设（`routing-claude-global.json`）均在顶部屏蔽经过客户端的所有应用 `udp/443`（HTTP/3）**，强制回退 TCP/443。
@@ -349,7 +354,7 @@ py -3 .\claude_local_data.py recover "<快照目录>" --destination "<已存在�
 | :--- | :--- |
 | [docs/index.html](docs/index.html) · `docs/styles.css` · `docs/app.js` | 零外部依赖的离线交互式展示与配置工作台 UI（GitHub Pages 入口） |
 | [docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md](docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md) | 五端隐私检查、历史记录复核及网络体检说明 |
-| [架构总览图](docs/images/architecture-cover.svg) | 项目徽标 `logo.svg`、架构总览图 `architecture-cover.svg` 与哈基米徽章 `hajimi-mascot.svg` |
+| [架构总览图](docs/images/architecture-cover.svg) | 项目徽标 `logo.png`、架构总览图 `architecture-cover.svg` 与哈基米徽章 `hajimi-mascot.svg` |
 | [CLAUDE-PROXY-OPTIMIZATION-GUIDE.md](CLAUDE-PROXY-OPTIMIZATION-GUIDE.md) · [PRIVACY-CHECKLIST.md](PRIVACY-CHECKLIST.md) | 代理与分流落地优化指南、全平台日常/排错核对清单 |
 | [build_routing.py](build_routing.py) · [claude-doh-domains.txt](claude-doh-domains.txt) · `routing-*.json` | 35 项生态条目置顶的路由生成器、DoH 域名清单与 3 套开箱即用路由模板 |
 | [Manage-WindowsLanDnsGuard.ps1](Manage-WindowsLanDnsGuard.ps1) · [build_lan_dns_guard.py](build_lan_dns_guard.py) | Windows 物理网卡防路由器 53 端口旁路脚本（支持 `Suspend`/`Resume`、`-StartSuspended`、`-RequireActiveTunnel`，安装前导出 `.wfw` 备份并记录 SHA-256）与对照规划器 |

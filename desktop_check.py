@@ -224,7 +224,8 @@ class RoutingExportDialog:
 
         bar = ttk.Frame(area)
         bar.pack(fill="x")
-        ttk.Label(bar, text="纯本地生成，不修改任何代理客户端配置。", foreground="#465971").pack(side="left")
+        self.note_label = ttk.Label(bar, text="", foreground="#465971")
+        self.note_label.pack(side="left")
         ttk.Button(bar, text="关闭", command=self.close).pack(side="right")
         self.save_btn = ttk.Button(bar, text="另存为新文件…", style="Export.TButton", command=self.save_file)
         self.save_btn.pack(side="right", padx=(0, 8))
@@ -249,6 +250,9 @@ class RoutingExportDialog:
         self.current_content = content
         self.current_ext = ext
         self.meta_label.configure(text=f"{fmt}-{mode_id}{ext}  ·  {len(content.encode('utf-8'))} 字节")
+        needs_files = fmt == "singbox" and not opts.get("global_proxy")
+        self.note_label.configure(text="启动前需备好 .srs 规则集文件，见 README。" if needs_files
+                                  else "纯本地生成，不修改任何代理客户端配置。")
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
         self.preview.insert("1.0", content)
