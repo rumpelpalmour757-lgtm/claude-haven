@@ -1619,7 +1619,7 @@ def render_html_report(report):
     </section>
 
     <footer>
-      Cross-Platform Privacy Environment Kit v{kit_ver} · MIT License · 100% 离线单文件报告（无外部 CDN）
+      Claude Haven v{kit_ver} · MIT License · 100% 离线单文件报告（无外部 CDN）
     </footer>
   </div>
 </body>
