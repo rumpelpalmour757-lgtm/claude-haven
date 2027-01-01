@@ -17,7 +17,7 @@
 1. **开工前检查。** 工作区必须干净（`git status --porcelain --untracked-files=normal` 为空，未跟踪的文件不受 `status.showUntrackedFiles` 配置影响，照样列出），已跟踪的文件也不能标记成 assume-unchanged 或 skip-worktree（`git status` 看不到这类文件的本地改动），否则列出这些文件后退出，什么都不动。加了 `--push` 时，当前分支还必须是 `main`（或本机记录的 origin 默认分支），否则同样直接退出。
 2. **同步**（`--no-sync` 跳过这一步）。先把要做的事全部算好，有需要人决定的就在动手之前停下：
    - 仓库已跟踪、源目录内容和仓库 HEAD 不同的文件：用源目录的版本覆盖。只差在换行符这类 git 会统一的地方的，不算不同。
-   - 仓库已跟踪、源目录里已经没有的文件：从仓库删除。
+   - 仓库已跟踪、源目录里已经没有的文件：从仓库删除。源目录里有文件夹或文件读不了时（没有权限、被占用），分不清是删了还是没读到，脚本在动手之前停下（退出码 2）。
    - 源目录里有、仓库没跟踪过的新文件：停下，见上面第 2 条。
    - 要覆盖或删除的文件被人工改过：停下，见下文“仓库里人工改过的文件”。
    - 要写入或删除的文件是符号链接或 Windows 的目录联接（junction，`mklink /J` 建的那种），或者在这样的目录里；要新增的文件在工作区里已经有同名文件；要覆盖或删除的文件在工作区里和最后一次提交不一样：停下并列出，什么都不动。这几种情况正常不会出现，出现了说明 `git status` 漏看了东西，或者照写会写到链接指向的地方。
@@ -125,7 +125,7 @@ git push origin main
 
 **查：**
 
-- 代理分享链接：vless、vmess、trojan、hysteria、hysteria2、hy2、tuic、ss、ssr，协议名不分大小写，链接里带 `@`、`:`、`%` 的也算。
+- 代理分享链接：vless、vmess、trojan、hysteria、hysteria2、hy2、tuic、ss、ssr，协议名不分大小写，链接里带 `@`、`:`、`%` 的也算，前面紧贴汉字、数字或下划线的也查得出来。
 - 带账号口令的 socks、http、https 代理地址；`user:password` 这类明显的占位写法放行。
 - 用户目录路径：`X:\Users\<名字>`、`/home/<名字>`、`/Users/<名字>`、`/mnt/c/Users/<名字>`。名字是 `<USER>`、`%USERNAME%`、`$USER`、`user`、`runner`、`Public`、`Shared` 这类占位符或系统账户的放行，`alice`、`john`、`demo` 这类文档示例名也放行。当前账户的名字（`USERNAME` 环境变量和家目录名两样都查）另查一遍，不设长度下限，哪怕它正好是示例名；只有当前账户是 `runner`、`root`、`ubuntu`、`vscode` 这类 CI、容器或系统账户时不查。
 - 邮箱：git 配置的邮箱和它的前缀；git 配的是 GitHub noreply 地址时，查其中的登录名加 `@`；以及不在允许清单里的任何邮箱（`example.com`、`example.org`、`example.net`、`.example`、`.invalid`、`.test`、`.localhost`、`users.noreply.github.com` 和 `git@`、`noreply@` 放行）。
