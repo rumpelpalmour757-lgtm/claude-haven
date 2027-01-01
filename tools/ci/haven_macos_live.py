@@ -24,11 +24,14 @@ def require(condition, stage):
     print('PASS ' + stage, flush=True)
 
 
-def child(uid, code, python="/usr/bin/python3"):
+def child(uid, code):
     # Never grant access to runner home. The probe source is provided over stdin.
     account = pwd.getpwuid(uid)
     script = (ROOT / 'macos_haven.py').read_text().partition("if __name__ == '__main__':")[0]
-    result = subprocess.run([str(python), '-I', '-S', '-B', '-'], cwd='/', timeout=30,
+    # Use the same installed Python as the broker. Apple's developer-tools
+    # selector can wait for a GUI under a newly created account.
+    script = 'import faulthandler\nfaulthandler.dump_traceback_later(25)\n' + script
+    result = subprocess.run([sys.executable, '-I', '-S', '-B', '-'], cwd='/', timeout=30,
                             user=uid, group=account.pw_gid, extra_groups=[],
                             input=(script + '\n' + code).encode(), check=False,
                             env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LC_ALL': 'C'})
@@ -99,7 +102,7 @@ def exercise_service(owner):
                 time.sleep(1)
             uids = [int(s[1:]) & 0xffffffff for s in info.stdout.splitlines() if s.startswith(b'u')]
             require(uids == [nobody & 0xffffffff] and nobody != 0, 'broker is listening as nobody')
-            require(child(UID, BROKER, python), 'protected account verified signed denial and ACLs')
+            require(child(UID, BROKER), 'protected account verified signed denial and ACLs')
             require(child(owner, OPEN), 'ordinary runner still reachable while broker active')
         finally:
             service._run('/bin/launchctl', 'bootout', 'system/' + service.LABEL)
@@ -130,6 +133,9 @@ def exercise(owner):
         token = re.search(rb'Token\s*:?\s*(\d+)', enable.stdout)
         require(token is not None, 'isolated PF reference')
         if not mac.verify():
+            print('PF enabled:', b'Status: Enabled' in mac._run(mac.PF, '-s', 'info'))
+            print('Haven root filter:', [rule for rule in mac._run(mac.PF, '-s', 'rules').splitlines()
+                                         if b'haven_protected' in rule])
             # Only the synthetic anchor and its expected numeric rules are safe for CI logs.
             for sample in (mac._run(mac.PF, '-a', mac.ANCHOR, '-s', 'rules'),
                            mac._run(mac.PF, '-nv', '-f', '-', data=mac._rules(UID))):
