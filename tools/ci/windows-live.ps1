@@ -741,10 +741,16 @@ try {
         Start-Sleep -Seconds 12
         $lan = Get-GroupState $LanDnsGroup
         Add-Check 'LAN DNS guard: a Suspend by hand while the tunnel is down still holds after the tunnel is back' ($lanWhileDown.State -eq 'suspended' -and $lan.State -eq 'suspended') "tunnel down: $($lanWhileDown.State); after it returned: $($lan.Enabled)/$($lan.Total) enabled"
-        $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Resume', '-LogDirectory', $LogDir) -Quiet
+        # Resume does not wait while the watcher holds the rule lock for a check; it says so and can be
+        # run again. Repeat only for that message.
+        for ($try = 1; $try -le 5; $try++) {
+            $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Resume', '-LogDirectory', $LogDir) -Quiet
+            if ($r.ExitCode -eq 0 -or $r.StdErr -notmatch 'Another operation is already managing these rules') { break }
+            Start-Sleep -Milliseconds 700
+        }
         Start-Sleep -Seconds 6
         $lan = Get-GroupState $LanDnsGroup
-        Add-Check 'LAN DNS guard: Resume ends that, and the watcher keeps the rules on' ($lan.State -eq 'armed') "Resume exit $($r.ExitCode); $($lan.Enabled)/$($lan.Total) enabled"
+        Add-Check 'LAN DNS guard: Resume ends that, and the watcher keeps the rules on' ($lan.State -eq 'armed') "Resume exit $($r.ExitCode), try $([Math]::Min($try, 5)); $($lan.Enabled)/$($lan.Total) enabled"
         Stop-KitWatcher $watchProcess
         Remove-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $standIn.ifIndex -Confirm:$false
         Rename-NetAdapter -Name 'xray_tun' -NewName $standInName
