@@ -81,7 +81,7 @@ NON_SECRET_KEYS = {
 SECRET_VALUE_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_-])(?:sk-ant-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})"
     r"|(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})"
-    r"|\bBearer\s+(?=[^\s'\"]*[0-9])[^\s'\"]{8,}"
+    r"|(?<![A-Za-z])Bearer\s+(?=[^\s'\"]*[0-9])[^\s'\"]{8,}"
     r"|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----",
     re.IGNORECASE,
 )
@@ -97,9 +97,10 @@ AUTH_SCHEME_PATTERN = re.compile(r"^(?:bearer|basic|token)\b\s*", re.IGNORECASE)
 NON_SECRET_WORDS = {"true", "false", "yes", "no", "on", "off", "0", "1"}
 # A file path after --key or --cert names where the secret is kept, not the secret itself.
 PATH_LIKE_PATTERN = re.compile(r"^(?:/|\.{1,2}[\\/]|~[\\/]|[A-Za-z]:[\\/])|\.(?:pem|key|crt|p12|pfx)$", re.IGNORECASE)
-URL_PASSWORD_PATTERN = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#@:]*:[^\s/?#@]+@")
-ASSIGNMENT_PATTERN = re.compile(r"(?:^|[\s?&#;'\"(])-{0,2}([A-Za-z_][A-Za-z0-9_.-]*)=([^\s&#'\"]*)")
-HEADER_PATTERN = re.compile(r"(?:^|[\s'\"])([A-Za-z][A-Za-z0-9_-]*)\s*:\s*([^'\"\r\n]*)")
+# No \b in these patterns: Chinese text has no spaces, and \b sees no boundary between it and a letter.
+URL_PASSWORD_PATTERN = re.compile(r"[A-Za-z0-9+.-]://[^\s/?#@:]*:[^\s/?#@]+@")
+ASSIGNMENT_PATTERN = re.compile(r"(?:^|[\s?&#;'\"(]|[^\x00-\x7f])-{0,2}([A-Za-z_][A-Za-z0-9_.-]*)=([^\s&#'\"]*)")
+HEADER_PATTERN = re.compile(r"(?:^|[\s'\"]|[^\x00-\x7f])([A-Za-z][A-Za-z0-9_-]*)\s*:\s*([^'\"\r\n]*)")
 # Headers that carry credentials whatever their value looks like (Cookie: a=1; sid=...).
 AUTH_HEADER_NAMES = {
     "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-auth-token",

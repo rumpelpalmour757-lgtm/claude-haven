@@ -859,6 +859,24 @@ class LocalDataProperties(Properties):
             self.check(prop, (value, token, self.rng.choice(("settings.json", "settings.local.json", ".mcp.json")),
                               self.secret_place(CANARY), safe))
 
+    def test_secrets_right_after_other_text_are_found(self):
+        """Chinese text has no spaces, so a secret often follows a character that is part of a word."""
+        for _ in range(200):
+            token = self.token()
+            glue = self.rng.choice(("代理", "令牌", "，", "：", "（", "é", "１")) + self.rng.choice(("", "", "\u3000", "”"))
+            for secret in (f"http://user:{token}@host.example:8080", f"socks5://user:{token}@192.0.2.1:1080",
+                           f"Bearer {token}", f"token={token}", f"--api-key={token}", f"Authorization: {token}",
+                           f"Cookie: sid={token}", "sk-ant-" + token, "ghp_" + token):
+                with self.subTest(text=glue + secret):
+                    self.assertTrue(local._string_has_secret(glue + secret))
+            for prefix in ("1", "_", "x_"):
+                with self.subTest(text=prefix):
+                    self.assertTrue(local._string_has_secret(f"{prefix}http://user:{token}@host.example"))
+            for harmless in ("http://host.example:8080/a@b", "token=${MY_TOKEN}", "Bearer ${MY_TOKEN}", "monotoken",
+                             "http://user@host.example", "Authorization: $MY_TOKEN", "tokens=" + str(len(token))):
+                with self.subTest(text=glue + harmless):
+                    self.assertFalse(local._string_has_secret(glue + harmless))
+
     def tree(self):
         """Random work files: (kept, left out by name or not selected)."""
         kept, left = {}, {}
