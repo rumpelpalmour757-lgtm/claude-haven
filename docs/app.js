@@ -869,6 +869,20 @@
     }
   }
 
+  // 画一排单选按钮。items 是 [值, 按钮里的 HTML]；onSelect 要更新状态并重画，重画后焦点回到点过的按钮。
+  function renderChoices(container, attr, items, current, onSelect, className = "chip") {
+    container.innerHTML = items.map(([value, html]) => (
+      `<button type="button" class="${className} ${value === current ? "active" : ""}" ${attr}="${escapeHtml(value)}" aria-pressed="${value === current}">${html}</button>`
+    )).join("");
+    container.querySelectorAll("button").forEach((btn, index) => {
+      const value = items[index][0];
+      btn.addEventListener("click", () => {
+        onSelect(value);
+        restoreFocus(container, "[" + attr + '="' + value + '"]');
+      });
+    });
+  }
+
   // 导出文件名和标题用本地日期，不用 UTC 日期。
   function localDateStamp() {
     const now = new Date();
@@ -933,15 +947,9 @@
     const chips = document.getElementById("platformChips");
     const detail = document.getElementById("platformDetail");
     if (!chips || !detail) return;
-    chips.innerHTML = PLATFORMS.map((p) => (
-      `<button type="button" class="chip ${p.id === activePlatform ? "active" : ""}" data-platform="${p.id}" aria-pressed="${p.id === activePlatform}">${escapeHtml(p.label)}</button>`
-    )).join("");
-    chips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activePlatform = btn.dataset.platform;
-        renderPlatforms();
-        restoreFocus(chips, '[data-platform="' + activePlatform + '"]');
-      });
+    renderChoices(chips, "data-platform", PLATFORMS.map((p) => [p.id, escapeHtml(p.label)]), activePlatform, (id) => {
+      activePlatform = id;
+      renderPlatforms();
     });
 
     const cur = PLATFORMS.find((p) => p.id === activePlatform) || PLATFORMS[0];
@@ -980,19 +988,11 @@
     const list = document.getElementById("layerList");
     const detail = document.getElementById("layerDetail");
     if (!list || !detail) return;
-    list.innerHTML = LAYERS.map((l) => `
-      <button type="button" class="layer-card ${l.num === activeLayer ? "active" : ""}" data-layer="${l.num}" aria-pressed="${l.num === activeLayer}">
-        <span class="layer-num">${l.num}</span>
-        <strong>${escapeHtml(l.title)}</strong>
-      </button>
-    `).join("");
-    list.querySelectorAll(".layer-card").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeLayer = Number(btn.dataset.layer);
-        renderLayers();
-        restoreFocus(list, '[data-layer="' + activeLayer + '"]');
-      });
-    });
+    const choices = LAYERS.map((l) => [l.num, `<span class="layer-num">${l.num}</span> <strong>${escapeHtml(l.title)}</strong>`]);
+    renderChoices(list, "data-layer", choices, activeLayer, (num) => {
+      activeLayer = num;
+      renderLayers();
+    }, "layer-card");
     const cur = LAYERS.find((l) => l.num === activeLayer) || LAYERS[0];
     detail.innerHTML = `
       <div>
@@ -1021,27 +1021,15 @@
     if (!chips || !out) return;
 
     if (clientChips) {
-      clientChips.innerHTML = ROUTING_CLIENT_FORMATS.map((fmt) => (
-        `<button type="button" class="chip ${fmt.id === activeClientFormat ? "active" : ""}" data-client-fmt="${fmt.id}" aria-pressed="${fmt.id === activeClientFormat}">${escapeHtml(fmt.label)}</button>`
-      )).join("");
-      clientChips.querySelectorAll(".chip").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          activeClientFormat = btn.dataset.clientFmt;
-          renderRouting();
-          restoreFocus(clientChips, '[data-client-fmt="' + activeClientFormat + '"]');
-        });
+      renderChoices(clientChips, "data-client-fmt", ROUTING_CLIENT_FORMATS.map((fmt) => [fmt.id, escapeHtml(fmt.label)]), activeClientFormat, (id) => {
+        activeClientFormat = id;
+        renderRouting();
       });
     }
 
-    chips.innerHTML = ROUTING_PRESETS.map((p) => (
-      `<button type="button" class="chip ${p.id === activePreset ? "active" : ""}" data-preset="${p.id}" aria-pressed="${p.id === activePreset}">${escapeHtml(p.label)}</button>`
-    )).join("");
-    chips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activePreset = btn.dataset.preset;
-        renderRouting();
-        restoreFocus(chips, '[data-preset="' + activePreset + '"]');
-      });
+    renderChoices(chips, "data-preset", ROUTING_PRESETS.map((p) => [p.id, escapeHtml(p.label)]), activePreset, (id) => {
+      activePreset = id;
+      renderRouting();
     });
 
     const preset = ROUTING_PRESETS.find((p) => p.id === activePreset) || ROUTING_PRESETS[0];
@@ -1114,16 +1102,13 @@
     const grid = document.getElementById("domainGrid");
     if (!catChips || !grid) return;
     const cats = ["全部", "核心业务", "观测遥测", "风控验证", "支付客服", "身份核验", "Artifact CDN"];
-    catChips.innerHTML = cats.map((c) => {
+    const choices = cats.map((c) => {
       const count = c === "全部" ? ECOSYSTEM_ITEMS.length : ECOSYSTEM_ITEMS.filter((i) => i.cat === c).length;
-      return `<button type="button" class="chip ${c === activeDomainCat ? "active" : ""}" data-cat="${escapeHtml(c)}" aria-pressed="${c === activeDomainCat}">${escapeHtml(c)} (${count})</button>`;
-    }).join("");
-    catChips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeDomainCat = btn.dataset.cat;
-        renderDomainExplorer();
-        restoreFocus(catChips, '[data-cat="' + activeDomainCat + '"]');
-      });
+      return [c, `${escapeHtml(c)} (${count})`];
+    });
+    renderChoices(catChips, "data-cat", choices, activeDomainCat, (cat) => {
+      activeDomainCat = cat;
+      renderDomainExplorer();
     });
 
     const filtered = activeDomainCat === "全部"
@@ -1297,17 +1282,14 @@
     if (!catChips || !container) return;
 
     const cats = ["全部", "Windows 网络与防火墙", "浏览器与客户端边界", "移动端 Android & iOS", "备份与应急验证"];
-    catChips.innerHTML = cats.map((c) => {
+    const choices = cats.map((c) => {
       const list = c === "全部" ? CHECKLIST_ITEMS : CHECKLIST_ITEMS.filter((i) => i.cat === c);
       const done = list.filter((i) => checklistState[i.id]).length;
-      return `<button type="button" class="chip ${c === activeCheckCat ? "active" : ""}" data-cat="${escapeHtml(c)}" aria-pressed="${c === activeCheckCat}">${escapeHtml(c)} (${done}/${list.length})</button>`;
-    }).join("");
-    catChips.querySelectorAll(".chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        activeCheckCat = btn.dataset.cat;
-        renderChecklist();
-        restoreFocus(catChips, '[data-cat="' + activeCheckCat + '"]');
-      });
+      return [c, `${escapeHtml(c)} (${done}/${list.length})`];
+    });
+    renderChoices(catChips, "data-cat", choices, activeCheckCat, (cat) => {
+      activeCheckCat = cat;
+      renderChecklist();
     });
 
     const totalDone = CHECKLIST_ITEMS.filter((i) => checklistState[i.id]).length;
