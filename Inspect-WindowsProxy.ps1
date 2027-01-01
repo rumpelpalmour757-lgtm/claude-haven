@@ -371,57 +371,37 @@ $dns = @(Invoke-LocalProbe 'Interface DNS configuration' {
         }
 })
 
+function Read-ProxyEndpoints {
+    param([string]$Label, [scriptblock]$Query, [string[]]$NotFound)
+    Invoke-LocalProbe $Label {
+        try {
+            & $Query |
+                Where-Object { $processNameById.ContainsKey([int]$_.OwningProcess) } |
+                ForEach-Object {
+                    $parsedIp = $null
+                    [pscustomobject]@{
+                        Process   = $processNameById[[int]$_.OwningProcess]
+                        LocalPort = $_.LocalPort
+                        Loopback  = [System.Net.IPAddress]::TryParse([string]$_.LocalAddress, [ref]$parsedIp) -and
+                            [System.Net.IPAddress]::IsLoopback($parsedIp)
+                    }
+                } | Sort-Object -Property Process, LocalPort, Loopback -Unique
+        } catch {
+            if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound -or
+                $_.FullyQualifiedErrorId -notin $NotFound) {
+                throw
+            }
+        }
+    }
+}
+
 $tcpListeners = @()
 $udpEndpoints = @()
 if ($processes.Count -gt 0) {
-    $tcpListeners = @(Invoke-LocalProbe 'Proxy TCP listeners' {
-        try {
-            Get-NetTCPConnection -State Listen -ErrorAction Stop |
-                Where-Object { $processNameById.ContainsKey([int]$_.OwningProcess) } |
-                ForEach-Object {
-                    $parsedIp = $null
-                    $isLoopback = if ([System.Net.IPAddress]::TryParse([string]$_.LocalAddress, [ref]$parsedIp)) {
-                        [System.Net.IPAddress]::IsLoopback($parsedIp)
-                    } else {
-                        $false
-                    }
-                    [pscustomobject]@{
-                        Process   = $processNameById[[int]$_.OwningProcess]
-                        LocalPort = $_.LocalPort
-                        Loopback  = $isLoopback
-                    }
-                } | Sort-Object -Property Process, LocalPort, Loopback -Unique
-        } catch {
-            if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound -or
-                $_.FullyQualifiedErrorId -notin @('CmdletizationQuery_NotFound_State,Get-NetTCPConnection', 'CmdletizationQuery_NotFound,Get-NetTCPConnection')) {
-                throw
-            }
-        }
-    })
-    $udpEndpoints = @(Invoke-LocalProbe 'Proxy UDP endpoints' {
-        try {
-            Get-NetUDPEndpoint -ErrorAction Stop |
-                Where-Object { $processNameById.ContainsKey([int]$_.OwningProcess) } |
-                ForEach-Object {
-                    $parsedIp = $null
-                    $isLoopback = if ([System.Net.IPAddress]::TryParse([string]$_.LocalAddress, [ref]$parsedIp)) {
-                        [System.Net.IPAddress]::IsLoopback($parsedIp)
-                    } else {
-                        $false
-                    }
-                    [pscustomobject]@{
-                        Process   = $processNameById[[int]$_.OwningProcess]
-                        LocalPort = $_.LocalPort
-                        Loopback  = $isLoopback
-                    }
-                } | Sort-Object -Property Process, LocalPort, Loopback -Unique
-        } catch {
-            if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound -or
-                $_.FullyQualifiedErrorId -notin @('CmdletizationQuery_NotFound,Get-NetUDPEndpoint')) {
-                throw
-            }
-        }
-    })
+    $tcpListeners = @(Read-ProxyEndpoints 'Proxy TCP listeners' { Get-NetTCPConnection -State Listen -ErrorAction Stop } @(
+        'CmdletizationQuery_NotFound_State,Get-NetTCPConnection', 'CmdletizationQuery_NotFound,Get-NetTCPConnection'))
+    $udpEndpoints = @(Read-ProxyEndpoints 'Proxy UDP endpoints' { Get-NetUDPEndpoint -ErrorAction Stop } @(
+        'CmdletizationQuery_NotFound,Get-NetUDPEndpoint'))
 }
 
 [pscustomobject][ordered]@{
