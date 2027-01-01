@@ -161,9 +161,13 @@ def ecosystem_prefix():
     return [dict(rule, enabled=True) for rule in rules]
 
 
-def build_rules(external_first_xray=False, global_proxy=False, claude_ecosystem=False):
+def _refuse_both_modes(external_first_xray, global_proxy):
     if external_first_xray and global_proxy:
         raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
+
+
+def build_rules(external_first_xray=False, global_proxy=False, claude_ecosystem=False):
+    _refuse_both_modes(external_first_xray, global_proxy)
     rules = [
         {"remarks": "Local domains", "domain": ["geosite:private"], "outboundTag": "direct"},
         {"remarks": "Local address ranges", "ip": list(LOCAL_NETWORKS), "outboundTag": "direct"},
@@ -211,8 +215,7 @@ def _split_ecosystem_entries():
 
 def build_v2rayng_rules(external_first_xray=False, global_proxy=False, claude_ecosystem=True):
     """Build compact Android v2rayNG rule array (matches bundled mobile/8-rule layout in split+eco mode)."""
-    if external_first_xray and global_proxy:
-        raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
+    _refuse_both_modes(external_first_xray, global_proxy)
     rules = []
     if claude_ecosystem:
         # Domain proxy precedes Anthropic IPv6 IP block so IPOnDemand never blocks Claude domains.
@@ -241,8 +244,7 @@ def build_v2rayng_rules(external_first_xray=False, global_proxy=False, claude_ec
 
 def build_clash_yaml(external_first_xray=False, global_proxy=False, claude_ecosystem=True, proxy_group="PROXY"):
     """Render a deterministic Clash / Mihomo YAML `rules:` block without external YAML deps."""
-    if external_first_xray and global_proxy:
-        raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
+    _refuse_both_modes(external_first_xray, global_proxy)
     if not isinstance(proxy_group, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", proxy_group):
         raise ValueError("proxy_group must be 1-40 ASCII characters from [A-Za-z0-9._-].")
     domains, keywords = _split_ecosystem_entries()
@@ -283,8 +285,7 @@ def build_singbox_route(external_first_xray=False, global_proxy=False, claude_ec
     otherwise match the proxy rule first and bypass the IPv6 block. Domain rules need the sniff
     action because TUN connections carry only an IP address.
     """
-    if external_first_xray and global_proxy:
-        raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
+    _refuse_both_modes(external_first_xray, global_proxy)
     domains, keywords = _split_ecosystem_entries()
     rules = []
     if claude_ecosystem:
