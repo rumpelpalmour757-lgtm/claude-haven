@@ -2,6 +2,7 @@
 from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 from queue import Empty, Queue
 import re
@@ -117,6 +118,8 @@ def guard_notice(result=None):
         lines.append(f'环境包的断网开关正开着（{kill} 条规则）。代理一断，或者换了节点地址，全机都会断网。这是保护在拦，不是网络坏了。')
     if dns:
         lines.append(f'环境包的局域网 DNS 防护正开着（{dns} 条规则）。代理没连上，或者节点要靠路由器解析域名时，网页会全部打不开。')
+        if not kill:
+            lines.append('它只防 DNS，不是断线保护。代理断了，程序仍会直接走本机网络。')
     lines += ['要临时解除：右键点开始菜单，打开「终端管理员」，粘贴下面这一行再按回车。',
               '  ' + UNLOCK,
               '解除后，代理没开时流量会直接走本机网络，网站能看到真实 IP。敏感的程序请先关掉。']
@@ -182,6 +185,28 @@ def core_profile(data):
     return tuple(sorted(names.get(pid, '?') for pid in ids))
 
 
+def _valid_id(value):
+    return type(value) is int and value > 0
+
+
+# Windows 可能把这个状态写成 LowerLayerDown 或 Lower Layer Down，两种都认。
+_TUN_DOWN = {'Disabled', 'Disconnected', 'Down', 'Not Present', 'LowerLayerDown', 'Lower Layer Down'}
+
+
+def _valid_inventory(data):
+    if not all(isinstance(data.get(k),list) for k in ('cards','routes','apps','sessionCores')):
+        return False
+    for table, keys in (('cards', ('state','kind')), ('routes', ('route',))):
+        for row in data[table]:
+            if not isinstance(row,dict) or not _valid_id(row.get('id')):
+                return False
+            if not all(isinstance(row.get(key),str) for key in keys):
+                return False
+    # Older process tables carry only names.
+    return all(isinstance(app,dict) and isinstance(app.get('name'),str)
+               and ('id' not in app or _valid_id(app['id'])) for app in data['apps'])
+
+
 def classify(data, *, last_tun_id=None):
     """Read only local evidence. 'ready' never means a successful internet check."""
     if isinstance(data,dict) and (data.get('samplingGap') or
@@ -189,7 +214,7 @@ def classify(data, *, last_tun_id=None):
         return 'unknown'
     if not single_client(data):
         return 'client'
-    if not all(isinstance(data.get(k), list) for k in ('cards','routes','apps','sessionCores')):
+    if not _valid_inventory(data):
         return 'unknown'
     if any(p['name'] in ('clash','clash-verge','verge-mihomo','tailscaled') for p in data['apps']):
         return 'multiple'
@@ -222,15 +247,33 @@ def classify(data, *, last_tun_id=None):
             allowed = defaults if uplink(n) else set()
             if paths.get(n['id'],set()) - allowed:
                 return 'multiple'
-    if not data['sessionCores']:
-        return 'core'
+    # Both lists come from the same process inventory. An empty session
+    # only proves core loss when the ownership check agrees with it.
+    session = data['sessionCores']
+    if not all(map(_valid_id,session)):
+        return 'ownerUnknown'
     if 'ownedCores' in data:
         owned = data['ownedCores']
-        if not isinstance(owned,list) or not set(owned) <= set(data['sessionCores']):
+        if (not isinstance(owned,list) or not all(map(_valid_id,owned))
+                or not set(owned) <= set(session)):
             return 'ownerUnknown'
-        if not owned:
+        if any('id' in app for app in data['apps']):
+            # After excluding other clients, the worker reports only the GUI
+            # and the session's cores. Their IDs must agree across both views.
+            gui = [p.get('id') for p in data['apps'] if p['name'] == 'v2rayn']
+            cores = [p.get('id') for p in data['apps'] if p['name'] != 'v2rayn']
+            if gui != data['sessionApps'] or Counter(cores) != Counter(session):
+                return 'ownerUnknown'
+        if session and not owned:
             return 'multiple'
+    if not session:
+        return 'core'
     if not candidates:
+        # A listed target with no definite operational state is not proof
+        # of loss. Unrelated adapters can be dormant without affecting it.
+        if any(n['kind'] == 'tun' and n.get('target') is True and n['state'] not in _TUN_DOWN
+               for n in data['cards']):
+            return 'unknown'
         return 'tunnel'
     if not routed_families(data):
         return 'route'
@@ -254,6 +297,10 @@ STATUS = {
     'proxy':'系统代理指向本机，指定端口未见监听。请核对浏览器和 v2rayN 的代理端口。',
     'ready':'本机已看到内核、目标网卡和候选路由。网页是否可用还需复测。',
 }
+
+
+MAX_SAMPLE_GAP = 15
+RECOVERABLE = ('core', 'tunnel', 'route')
 
 
 @dataclass
@@ -287,7 +334,7 @@ class RecoveryPolicy:
                         ('sessionApps' in data and data['sessionApps'] is None))
         if not gap and single_client(data) != self.pid:
             return 'stop'
-        if self.last is not None and (now-self.last > 15 or now < self.last):
+        if self.last is not None and not 0 <= now-self.last <= MAX_SAMPLE_GAP:
             self.good = 0
             self.bad_since = None
         self.last = now
@@ -311,7 +358,7 @@ class RecoveryPolicy:
         # healthy baseline. The same client must pass a fresh 20 s check.
         if state == 'multiple':
             self.armed = False
-        if state not in ('core', 'tunnel', 'route') or not self.armed:
+        if state not in RECOVERABLE or not self.armed:
             self.bad_since = None
             return 'wait'
         if self.bad_since is None:
@@ -332,31 +379,66 @@ class RecoveryPolicy:
         self.bad_since = None
         return 'request'
 
+    def recheck(self, fresh, pending, deadline):
+        """Reconcile the independent read with the live stream before spending a retry."""
+        trigger = self.last
+        interrupted = None
+        for when, data in pending:
+            action = self.observe(when,data)
+            if action == 'stop':
+                return 'stop', None
+            if action != 'confirm' and interrupted is None:
+                interrupted = self.state(data)
+        now = time.monotonic()
+        if now >= deadline:
+            return 'expired', None
+        # New faults in the queue cannot extend the independent read's lifetime.
+        if not 0 <= now-trigger <= MAX_SAMPLE_GAP:
+            self.observe(now,{'samplingGap':True})
+            interrupted = 'unknown'
+        # An overlapping read might have started before the interruption.
+        # Its fault cannot start the next timer. A client change still stops us.
+        if interrupted and single_client(fresh) == self.pid and self.state(fresh) in RECOVERABLE:
+            return 'wait', interrupted
+        return self.observe(now,fresh,confirmed=interrupted is None), self.state(fresh)
+
+
+class _FastStream:
+    """Keep producer times and every interruption, even if the consumer stalls."""
+
+    def __init__(self):
+        self.queue = Queue()
+        self.stop = Event()
+        self.worker = Thread(target=watch.start_worker,args=(watch.FAST,'fast',self,self.stop,4))
+
+    def put(self, item):
+        self.queue.put((*item, time.monotonic()))
+
+    def __call__(self, block=True):
+        try:
+            _, data, *timestamp = self.queue.get(timeout=25) if block else self.queue.get_nowait()
+        except Empty:
+            if not block:
+                return None
+            self.received_at = time.monotonic()
+            return {'samplingGap': True} if self.worker.is_alive() else {}
+        self.received_at = timestamp[0] if timestamp else time.monotonic()
+        return data or {}
+
+    def pending(self):
+        while (data := self(block=False)) is not None:
+            yield self.received_at, data
+
 
 @contextmanager
 def fast_samples():
-    # Reuse a single read-only worker. Discard old samples after long pauses.
-    q, stop = Queue(), Event()
-    worker = Thread(target=watch.start_worker,args=(watch.FAST,'fast',q,stop,4))
-    worker.start()
-
-    def read():
-        try:
-            record = q.get(timeout=25)[1]
-        except Empty:
-            return {'samplingGap': True} if worker.is_alive() else {}
-        # Never bridge a missing interval with queued data from a new worker.
-        while record and not record.get('samplingGap'):
-            try:
-                record = q.get_nowait()[1]
-            except Empty:
-                break
-        return record or {}
+    stream = _FastStream()
+    stream.worker.start()
     try:
-        yield read
+        yield stream
     finally:
-        stop.set()
-        worker.join(timeout=3)
+        stream.stop.set()
+        stream.worker.join(timeout=3)
 
 
 def read_fast():
@@ -403,45 +485,58 @@ def verify_request(pid, automatic):
     return True
 
 
+def _show_status(policy, data, previous):
+    state = policy.state(data)
+    missing = policy.families - routed_families(data) if state == 'partial' else frozenset()
+    status = (state,policy.armed,missing)
+    if status == previous:
+        return status
+    if missing:
+        family = 'IPv4' if 'ipv4' in missing else 'IPv6'
+        print(f'原先可用的 {family} 隧道路由消失，暂不自动重启。请检查 v2rayN 的日志。')
+    elif state in ('unknown','ownerUnknown','routeOwner','corePartial','multiple','uplink','proxy'):
+        print(STATUS[state],'继续观察。')
+    else:
+        print(STATUS[state],'自动恢复已就绪。' if policy.armed else '等待稳定状态。')
+    return status
+
+
 def supervise(pid):
     policy = RecoveryPolicy(pid)
     print('请保留窗口。先观察三次正常状态，再监控异常。按 Ctrl+C 退出。')
     previous = None
     deadline = time.monotonic()+7200
     with fast_samples() as read:
+        pending = getattr(read,'pending',lambda: ())
         while time.monotonic() < deadline:
             data = read()
             now = time.monotonic()
             if now >= deadline:
                 break
-            action = policy.observe(now,data)
-            if action == 'stop':
-                print('客户端变化、读数丢失或达到重试上限，自动恢复已停止。')
-                return
-            state = policy.state(data)
-            missing = policy.families - routed_families(data) if state == 'partial' else frozenset()
-            status = (state,policy.armed,missing)
-            if status != previous:
-                if missing:
-                    family = 'IPv4' if 'ipv4' in missing else 'IPv6'
-                    print(f'原先可用的 {family} 隧道路由消失，暂不自动重启。请检查 v2rayN 的日志。')
-                elif state in ('unknown','ownerUnknown','routeOwner','corePartial','multiple','uplink','proxy'):
-                    print(STATUS[state],'继续观察。')
-                else:
-                    print(STATUS[state],'自动恢复已就绪。' if policy.armed else '等待稳定状态。')
-                previous = status
+            # Replay the full backlog in order, but only the most recent
+            # observation can start an independent confirmation.
+            first = (getattr(read,'received_at',now),data)
+            for when, data in chain((first,),pending()):
+                action = policy.observe(when,data)
+                if action == 'stop':
+                    print('客户端变化、读数丢失或达到重试上限，自动恢复已停止。')
+                    return
+                previous = _show_status(policy,data,previous)
             if action == 'confirm':
-                # Confirm immediately before requesting a reload, including after sleep.
-                fresh = read_fast()
                 now = time.monotonic()
                 if now >= deadline:
                     break
-                action = policy.observe(now,fresh,confirmed=True)
+                if not 0 <= now-policy.last <= MAX_SAMPLE_GAP:
+                    policy.observe(now,{'samplingGap':True})
+                    continue
+                action, state = policy.recheck(read_fast(),pending(),deadline)
+                if action == 'expired':
+                    break
                 if action == 'stop':
                     print('目标客户端已变化，结束自动恢复。')
                     return
                 if action != 'request':
-                    print('复核未确认持续异常，取消本次重启。', STATUS[policy.state(fresh)])
+                    print('复核未确认持续异常，取消本次重启。', STATUS[state])
                     previous = None
                     continue
                 if not verify_request(pid,True):

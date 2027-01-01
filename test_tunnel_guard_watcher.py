@@ -33,6 +33,11 @@ function Start-Sleep {
     param([int]$Seconds)
     $script:simNow = $script:simNow.AddSeconds($Seconds)
 }
+function Wait-WatcherStop {
+    param([int]$Seconds)
+    Start-Sleep -Seconds $Seconds
+    $null -ne $script:StopEvent -and $script:StopEvent.WaitOne(0)
+}
 
 if ($env:OS -ne 'Windows_NT') {
     # .NET has named events on Windows only. Elsewhere an unnamed one stands in for it.
@@ -127,7 +132,21 @@ if ($env:WATCH_LAN_FOREIGN -eq '1') {
     Add-MockRule "$LanDnsGroup-CustomForeign" $LanDnsGroup 'Edited foreign rule' 'True'
 }
 $initKs = if ($env:WATCH_KS_INIT -eq 'suspended') { 'False' } else { 'True' }
-Add-MockRule "$KillSwitchGroup-IPv6" $KillSwitchGroup $KillSwitchOwner $initKs
+# A complete kill switch installed without -DhcpServer: 12 rules, one exception address.
+foreach ($name in @($KillSwitchKnownNames | Where-Object { $_ -notlike '*-Dhcp*' })) {
+    Add-MockRule $name $KillSwitchGroup $KillSwitchOwner $initKs
+}
+foreach ($name in @($env:WATCH_MISSING_RULES -split ',' | Where-Object { $_ })) { $script:fwRules.Remove($name) }
+
+function Get-NetIPInterface {
+    foreach ($name in 'Wi-Fi', 'xray_tun') { [pscustomobject]@{ InterfaceAlias = $name } }
+}
+function Get-NetFirewallInterfaceFilter {
+    process { [pscustomobject]@{ InterfaceAlias = if ($env:WATCH_BOUND_TO) { $env:WATCH_BOUND_TO } else { 'Wi-Fi' } } }
+}
+function Get-NetFirewallAddressFilter {
+    process { [pscustomobject]@{ RemoteAddress = if ($env:WATCH_KS_DHCP -eq '1') { @('8.8.8.8', '192.168.1.1', '255.255.255.255') } else { '8.8.8.8' } } }
+}
 
 function Get-NetFirewallRule {
     param($PolicyStore)
@@ -588,7 +607,7 @@ function Get-NetRoute {
                 sync = data["LastKillSwitchSync"]
                 self.assertEqual(sync["DesiredState"], desired)
                 if desired == "Armed":
-                    self.assertEqual(sync["ToggledCount"], 1)
+                    self.assertEqual(sync["ToggledCount"], 12)  # every rule of the mocked kill switch
                     self.assertEqual(sync["Result"], "armed")
                     self.assertEqual(calls.count(self.KS_RULE_ENABLE), 1)
                     self.assertNotIn("Watch: re-armed", err)
@@ -731,6 +750,8 @@ function Start-Sleep {
     }
     if ($step -eq 'off-and-tunnel-down') { $env:WATCH_TUNNEL = 'down'; foreach ($r in $script:fwRules.Values) { $r.Enabled = 'False' } }
     if ($step -eq 'one-off') { $script:fwRules["$LanDnsGroup-IPv4-UDP53"].Enabled = 'False' }
+    if ($step -eq 'lose-one') { $script:fwRules.Remove("$LanDnsGroup-IPv4-UDP53") }
+    if ($step -eq 'delete-all') { $script:fwRules.Clear() }
     if ($step -eq 'tunnel-down') { $env:WATCH_TUNNEL = 'down' }
     if ($step -eq 'tunnel-up') { $env:WATCH_TUNNEL = 'up' }
 }
@@ -768,6 +789,116 @@ function Start-Sleep {
         lan, kill, err, _ = watch("wait,wait", WATCH_LAN_INIT="suspended", WATCH_KS_INIT="suspended")
         self.assertEqual((lan, kill), ("armed", "armed"))
         self.assertNotIn("by hand", err)
+
+    def test_gaps_are_reported_as_not_fully_protected_and_never_as_armed(self):
+        lan_rule, kill_rule = "CPPEK-LanDnsGuard-v1-IPv6-TCP53", "CPPEK-KillSwitch-v1-ExceptionProtoGRE"
+        cases = (
+            ({"WATCH_MISSING_RULES": lan_rule}, "LanDnsGuardState", [lan_rule], 0),
+            ({"WATCH_MISSING_RULES": kill_rule}, "KillSwitchState", [kill_rule], 0),
+            # Installed with -DhcpServer: 15 rules belong to it, not 12.
+            ({"WATCH_KS_DHCP": "1"}, "KillSwitchState", [
+                "CPPEK-KillSwitch-v1-DhcpTcp", "CPPEK-KillSwitch-v1-DhcpOtherRemotePorts",
+                "CPPEK-KillSwitch-v1-DhcpOtherLocalPorts"], 0),
+            # The network card was replaced: the rules are bound to the old name.
+            ({"WATCH_BOUND_TO": "Old Wi-Fi"}, "KillSwitchState", [], 1),
+        )
+        for env, field, missing, uncovered in cases:
+            with self.subTest(env=env):
+                code, out, err, calls, _ = self.run_watcher(["-Action", "Evaluate"], env_overrides=env)
+                self.assertEqual(code, 0, err)
+                data = json.loads(out)
+                self.assertEqual(data[field]["GuardState"], "partial")
+                self.assertEqual(data[field]["ProtectionText"], "未完全保护")
+                self.assertEqual(data[field]["MissingRules"], missing)
+                self.assertEqual(data[field]["UncoveredAdapterCount"], uncovered)
+                self.assertNotIn("Wi-Fi", out)  # Evaluate output is meant to be shared
+                self.assertEqual(calls, [])
+                code, out, err, calls, _ = self.run_watcher(
+                    ["-Action", "Watch", "-ManageKillSwitch", "-GraceSeconds", "0", "-MaxIterations", "3", "-KeepStateOnExit"],
+                    env_overrides=env)
+                self.assertEqual(code, 0, err)
+                self.assertEqual(json.loads(out)["LastDecision"]["State"], "PartiallyArmed")
+                self.assertIn("does not protect fully", err)
+                self.assertEqual(calls, [])
+                self.assertEqual(err.count("CPPEK-KillSwitch-v1 does not protect fully"), field == "KillSwitchState")
+        code, out, err, _, _ = self.run_watcher(["-Action", "Evaluate"])
+        self.assertEqual(json.loads(out)["KillSwitchState"]["GuardState"], "armed")
+
+        # An incomplete set that is switched off is not switched on as if it were whole.
+        code, out, err, calls, _ = self.run_watcher(
+            ["-Action", "SyncOnce"], env_overrides={"WATCH_MISSING_RULES": lan_rule, "WATCH_LAN_INIT": "suspended"})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out)["LanDnsGuardSync"]["Result"], "rules-missing")
+        self.assertEqual(calls, [])
+
+    def test_rules_that_were_not_switched_on_are_never_called_armed(self):
+        # The watcher had switched the group off itself, so the observed state is suspended, not partial.
+        foreign = "rules this kit did not create are in the group: CPPEK-LanDnsGuard-v1-CustomForeign"
+        cases = (
+            ("lose-one,tunnel-down,wait,tunnel-up,wait,wait", {}, "missing rules: CPPEK-LanDnsGuard-v1-IPv4-UDP53", 2),
+            ("tunnel-down,lose-one,wait,tunnel-up,wait,wait", {}, "missing rules: CPPEK-LanDnsGuard-v1-IPv4-UDP53", 1),
+            ("wait,wait", {"WATCH_LAN_FOREIGN": "1", "WATCH_LAN_INIT": "suspended"}, foreign, 1),
+        )
+        for plan, env, reason, warnings in cases:
+            with self.subTest(plan=plan, env=env):
+                code, out, err, _, _ = self.run_watcher(
+                    ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", str(plan.count(",") + 2), "-KeepStateOnExit"],
+                    extra_mock=self.BY_HAND, env_overrides=dict(env, WATCH_BY_HAND=plan, WATCH_KS_INIT="suspended"))
+                self.assertEqual(code, 0, err)
+                data = json.loads(out)
+                self.assertEqual(data["FinalLanDnsState"]["ArmedCount"], 0)
+                self.assertEqual(data["LastDecision"]["State"], "NotArmed")
+                self.assertIn(reason, err)
+                self.assertEqual(err.count("CPPEK-LanDnsGuard-v1 does not protect fully"), warnings, err)
+        code, out, err, _, _ = self.run_watcher(
+            ["-Action", "SyncOnce"], env_overrides={"WATCH_LAN_FOREIGN": "1", "WATCH_LAN_INIT": "suspended", "WATCH_KS_INIT": "suspended"})
+        self.assertEqual(json.loads(out)["Decision"]["State"], "NotArmed")
+        self.assertIn(foreign, err)
+
+    def test_nothing_installed_or_nothing_on_is_never_called_armed(self):
+        lan = ",".join(f"CPPEK-LanDnsGuard-v1-{x}" for x in ("IPv4-UDP53", "IPv4-TCP53", "IPv6-UDP53", "IPv6-TCP53"))
+        nothing = "foreach ($name in @($script:fwRules.Keys)) { $script:fwRules.Remove($name) }"
+        cases = (
+            ("neither group installed", "wait,wait", nothing, {}),
+            ("only a suspended kill switch", "wait,wait", "", {"WATCH_MISSING_RULES": lan, "WATCH_KS_INIT": "suspended"}),
+            ("both groups deleted while it runs", "wait,delete-all,wait,wait", "", {}),
+        )
+        for name, plan, mock, env in cases:
+            with self.subTest(name):
+                code, out, err, calls, _ = self.run_watcher(
+                    ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", str(plan.count(",") + 2), "-KeepStateOnExit"],
+                    extra_mock=self.BY_HAND + mock, env_overrides=dict(env, WATCH_BY_HAND=plan))
+                self.assertEqual(code, 0, err)
+                decision = json.loads(out)["LastDecision"]
+                self.assertEqual((decision["State"], decision["Reason"]), ("NotArmed", "no-rules-on"))
+                self.assertEqual(err.count("没有任何规则在起作用"), 1, err)
+        for mock, env in ((nothing, {}), ("", {"WATCH_MISSING_RULES": lan, "WATCH_KS_INIT": "suspended"})):
+            code, out, err, _, _ = self.run_watcher(["-Action", "SyncOnce"], extra_mock=mock, env_overrides=env)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out)["Decision"]["State"], "NotArmed")
+            self.assertIn("没有任何规则在起作用", err)
+
+    def test_protection_that_cannot_be_read_back_is_not_called_armed(self):
+        broken = "function Get-NetFirewallInterfaceFilter { process { throw 'Simulated CIM failure' } }"
+        code, out, err, _, _ = self.run_watcher(
+            ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", "2", "-KeepStateOnExit"], extra_mock=broken)
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["LastDecision"]["State"], "Unverified")
+        self.assertEqual(data["FinalLanDnsState"]["ProtectionText"], "待核实")
+
+    def test_uninstall_signal_ends_the_watch_loop_cleanly(self):
+        code, out, err, calls, _ = self.run_watcher(
+            ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", "50"],
+            extra_mock=self.BY_HAND + "\n" + r"""
+$script:realSleep = ${function:Start-Sleep}
+function Start-Sleep { param([int]$Seconds) & $script:realSleep $Seconds; if ($script:sleeps -eq 2) { [void]$script:StopEvent.Set() } }
+""", env_overrides={"WATCH_BY_HAND": "wait"})
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["Iterations"], 2)
+        self.assertEqual(data["FinalLanDnsState"]["GuardState"], "suspended")
+        self.assertIn("are being removed", err)
 
     def test_suspend_by_hand_counts_while_the_watcher_has_the_rules_off_itself(self):
         def watch(plan, *extra, pause_setup=None, **env):
@@ -839,7 +970,7 @@ function Get-NetFirewallRule {
         code, out, err, _, _ = self.run_watcher(
             ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", "10", "-KeepStateOnExit"],
             extra_mock=late,
-            env_overrides={"WATCH_FW_FAILS": "8"},
+            env_overrides={"WATCH_FW_FAILS": "10"},  # two of them hit the protection report of check 1
         )
         self.assertEqual(code, 0, err)
         self.assertIn("Check 9 failed (8 in a row)", err)
@@ -1088,6 +1219,18 @@ function Get-NetIPAddress { param($InterfaceIndex, $AddressFamily) Set-BlipUpstr
                 self.assertEqual(code, 0, err)
                 self.assertEqual(json.loads(out)["PauseMarkerActive"], paused)
 
+    def test_the_three_scripts_share_one_definition_of_protected(self):
+        def part(name, start, end):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            return text[text.index(start):text.index(end)]
+        state = [part(name, "# Protection state.", "# End of the shared protection state.")
+                 for name in (WATCHER, "Manage-WindowsKillSwitch.ps1", "Manage-WindowsLanDnsGuard.ps1")]
+        self.assertEqual(len(set(state)), 1)
+        uninstall = [part(name, "# Uninstall helpers.", "# End of the shared uninstall helpers.")
+                     for name in ("Manage-WindowsKillSwitch.ps1", "Manage-WindowsLanDnsGuard.ps1")]
+        self.assertEqual(len(set(uninstall)), 1)
+        self.assertNotIn("Stop-Process", uninstall[0])
+
     def test_rejects_unsafe_portal_probe_urls(self):
         bad_urls = (
             "https://cp.cloudflare.com/generate_204",
@@ -1165,7 +1308,7 @@ class TunnelGuardWatcherSourceTests(unittest.TestCase):
 
     def test_manual_suspend_and_resume_clear_the_watcher_record(self):
         text = (ROOT / "Manage-WindowsKillSwitch.ps1").read_text(encoding="utf-8-sig")
-        self.assertEqual(text.count("Clear-WatcherSuspensionRecord"), 3)
+        self.assertEqual(text.count("Clear-WatcherSuspensionRecord"), 4)
         self.assertIn("'CPPEK-TunnelGuard-KillSwitchSuspended.json'", text)
 
     def test_docs_do_not_overstate_verification(self):

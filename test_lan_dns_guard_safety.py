@@ -367,6 +367,7 @@ if (-not $ready.Wait(10000)) { throw 'Test mutex holder did not start.' }
         code, out, err, mutations, _ = self.invoke("Resume", "suspended", extra_args=("-RequireActiveTunnel",), env_overrides={"GUARD_TUNNEL": "up"})
         self.assertEqual(code, 0, err)
         res = json.loads(out)
+        self.assertEqual(res["Scope"], "只防 DNS，不是断线保护")
         self.assertEqual(res["Status"], "resumed")
         self.assertEqual(res["GuardState"], "armed")
         self.assertTrue(res["Armed"])

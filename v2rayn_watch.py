@@ -173,7 +173,7 @@ while ([Console]::In.ReadLine() -eq 'tick') {
 
 APPS = set("v2rayn sing-box sing_box singbox xray v2ray mihomo verge-mihomo clash clash-verge tailscaled hysteria hysteria2 tuic-client naive naiveproxy juicity".split())
 KINDS = {'physical':'物理','tun':'隧道候选','other':'其他'}
-STATES = {'Up':'已连','Disabled':'禁用','Disconnected':'断开','Down':'断开','Not Present':'不在场','Dormant':'休眠','LowerLayerDown':'下层断开'}
+STATES = {'Up':'已连','Disabled':'禁用','Disconnected':'断开','Down':'断开','Not Present':'不在场','Dormant':'休眠','LowerLayerDown':'下层断开','Lower Layer Down':'下层断开'}
 ROUTES = {'v4':'IPv4默认','lo4':'IPv4前半','hi4':'IPv4后半','v6':'IPv6默认','lo6':'IPv6前半','hi6':'IPv6后半','g6':'IPv6公网段'}
 PROXY = {'off':'未开手动代理','pac':'自动配置脚本','other':'其他配置，未验证端口','listening':'本机端口有监听','missing':'本机端口未见监听','uncertain':'双栈待核实'}
 UNKNOWN = '未读到'
