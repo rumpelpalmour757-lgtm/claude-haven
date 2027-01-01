@@ -155,6 +155,10 @@ class Guard:
         self._change(reason)
 
     def _allowed(self):
+        return self._validated()
+
+    def _validated(self):
+        """An up-to-date exit check alone may not authorize client traffic."""
         if self._closing or self._checked is None:
             return False
         mono, wall = self._checked
@@ -193,9 +197,10 @@ class Guard:
             if self._closing:
                 return False
             self._checked = start
-            if not self._allowed():
+            if not self._validated():
                 return False
-            self._change("台北时区和代理测试出口已核对，允许指定域名的 HTTPS 连接。")
+            self._change("台北时区和代理测试出口已核对，允许指定域名的 HTTPS 连接。"
+                         if self._allowed() else "后台核对通过，等待专用客户端。")
             return True
 
     async def _wait_for_check(self, delay):
@@ -205,7 +210,7 @@ class Guard:
         while not self._closing:
             # Freshness is measured from the START of each check. Scheduling
             # from its end spends the same slow check's time twice.
-            delay = max(0, self._checked[0] + INTERVAL - time.monotonic()) if self._allowed() else 5
+            delay = max(0, self._checked[0] + INTERVAL - time.monotonic()) if self._validated() else 5
             await self._wait_for_check(delay)
             await self.refresh()
 

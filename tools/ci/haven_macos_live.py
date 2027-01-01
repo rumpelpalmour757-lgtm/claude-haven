@@ -31,6 +31,8 @@ def exercise_tunnel():
     our own outbound datagrams at the tunnel endpoint, not just an UP flag.
     """
     from wifi_observation import _mac_tunnel
+    uplink = mac.network_token()
+    require(isinstance(uplink, bytes) and len(uplink) == 16, 'active non-tunnel uplink')
     local, peer = '192.0.2.21', '192.0.2.22'
     protocol = socket.SYSPROTO_CONTROL
     with socket.socket(socket.PF_SYSTEM, socket.SOCK_DGRAM, protocol) as device, \
@@ -51,14 +53,18 @@ def exercise_tunnel():
 
         token = identity()
         require(token and sender.getsockopt(socket.IPPROTO_IP, 25) == index, 'probe bound to active test utun')
+        require(mac.network_token() == uplink, 'creating the utun did not change upstream identity')
         started = time.monotonic()
         for tick in range(181):
             due = started + tick * 5
             time.sleep(max(0, due - time.monotonic()))
             if socket.if_nametoindex(name) != index or identity() != token:
                 raise RuntimeError('utun changed or stopped')
-            if tick % 12 == 0 and not mac.verify():
-                raise RuntimeError('PF changed while utun active')
+            if tick % 12 == 0:
+                if not mac.verify():
+                    raise RuntimeError('PF changed while utun active')
+                if mac.network_token() != uplink:
+                    raise RuntimeError('uplink identity changed during utun soak')
             data = marker + tick.to_bytes(4, 'big')
             if sender.send(data) != len(data):
                 raise RuntimeError('incomplete test datagram')

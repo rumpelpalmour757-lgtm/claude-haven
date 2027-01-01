@@ -60,7 +60,8 @@ try {
     & icacls.exe $directory /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX' ("*" + $user.SID.Value + ':(OI)(CI)RX') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not protect the test directory.' }
     foreach ($file in @('windows_haven.py', 'haven_start.py', 'haven_service.py', 'haven_session.py',
-                          'haven_guard.py', 'config_snapshot.py', 'build_routing.py', 'taipei_time.py')) {
+                          'haven_guard.py', 'config_snapshot.py', 'build_routing.py', 'taipei_time.py',
+                          'wifi_observation.py', 'inspect_unix_network.py')) {
         Copy-Item (Join-Path $source $file) $directory
     }
     @'
@@ -132,7 +133,32 @@ print("Dedicated account loopback and readback OK", sys.argv[1])
     }
     if ($udp.Available -ne 0) { throw 'UDP from the dedicated account reached the listener.' }
     Write-Host '[PASS] Dedicated account blocked, guard reachable, original account unaffected.'
-    $action = New-ScheduledTaskAction -Execute $python -Argument ('-I -B "' + (Join-Path $directory 'windows_haven.py') + '" --verify')
+    # The hosted guest may have only a synthetic NIC. Compute a separate
+    # expectation using the runner's cmdlets; neither side prints identifiers.
+    $defaults = @(Get-NetRoute -PolicyStore ActiveStore | Where-Object {
+        $_.DestinationPrefix -in @('0.0.0.0/0','::/0') -and $_.NextHop -notin @('0.0.0.0','::') -and $_.State -ne 'Dead'
+    } | ForEach-Object { $_.InterfaceIndex })
+    $up = @(Get-NetAdapter -IncludeHidden | Where-Object {
+        $_.Status -eq 'Up' -and $_.ifIndex -in $defaults -and ($_.HardwareInterface -or
+        ($_.Name -match '^vEthernet(?:\s+\(.+\))?(?:\s+#?\d+)?$' -and
+         $_.InterfaceDescription -match '^Hyper-V Virtual Ethernet Adapter(?: #\d+)?$'))
+    }).Count -gt 0
+    @'
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+import windows_haven as policy
+if policy.current_sid() != "S-1-5-19" or not policy.verify():
+    sys.exit(2)
+token = policy.network_token()
+if bool(token) != (sys.argv[1] == "True"):
+    sys.exit(3)
+if token is not None and (type(token) is not bytes or len(token) != 16):
+    sys.exit(4)
+if token != policy.network_token():
+    sys.exit(5)
+'@ | Set-Content -LiteralPath (Join-Path $directory 'service_check.py') -Encoding Ascii
+    $action = New-ScheduledTaskAction -Execute $python -Argument ('-I -B "' + (Join-Path $directory 'service_check.py') + '" ' + $up.ToString())
     $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount
     Register-ScheduledTask -TaskName $testId -Action $action -Principal $principal | Out-Null
     $task = $true
@@ -144,6 +170,7 @@ print("Dedicated account loopback and readback OK", sys.argv[1])
     }
     if ($i -ge 60 -or $result.LastTaskResult -ne 0) { throw "Local Service check failed: $($result.LastTaskResult)" }
     Write-Host '[PASS] Local Service verified live account policy without elevation.'
+    Write-Host "[PASS] Native Local Service uplink check agrees with Windows network inventory, online candidate = $up."
     Invoke-Policy '--remove'
     $installed = $false
     Test-Dedicated 'after' $other

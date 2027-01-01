@@ -6,6 +6,10 @@ requires no elevation and never depends on a marker file or a cached result.
 """
 import argparse
 import ctypes as C
+import hashlib
+import ipaddress
+import re
+import secrets
 import sys
 import uuid
 from contextlib import contextmanager
@@ -102,6 +106,88 @@ def _require(result):
 def _status(code):
     if code:
         raise OSError(f"Windows API status 0x{code & 0xffffffff:08x}")
+
+
+# MIB_IPFORWARD_ROW2, with SOCKADDR_INET unions stored inline. Addresses
+# are consulted only for equality during one process, never sent or saved.
+class _Route(C.Structure):
+    _fields_ = [("luid", C.c_uint64), ("index", U32), ("destination", U8 * 28),
+                ("prefix", U8), ("padding", U8 * 3), ("gateway", U8 * 28), ("site", U8),
+                ("valid", U32), ("preferred", U32), ("metric", U32), ("protocol", U32),
+                ("loopback", U8), ("auto", U8), ("publish", U8), ("immortal", U8),
+                ("age", U32), ("origin", U32)]
+
+
+class _Table(C.Structure):
+    _fields_ = [("count", U32), ("rows", _Route * 1)]
+
+
+_LINK_KEY = secrets.token_bytes(32)
+
+
+def _uplink(row):
+    kind, tunnel = row.media_properties[1:3]
+    if (row.oper_status != 1 or list(row.admin_and_media) != [1, 1] or row.flags & ~5
+            or not any(row.guid) or tunnel or kind not in (6, 62, 69, 71, 117, 160, 243, 244)):
+        return False
+    if row.flags & 1:  # HardwareInterface, including USB tethering and mobile broadband.
+        return True
+    # Same narrowly identified external switch exception as v2rayn_watch.
+    alias, description = (bytes(text).decode("utf-16-le").partition("\0")[0]
+                          for text in (row.alias, row.description))
+    return (kind == 6 and re.fullmatch(r"vEthernet(?:\s+\(.+\))?(?:\s+#?\d+)?", alias, re.I)
+            and re.fullmatch(r"Hyper-V Virtual Ethernet Adapter(?: #\d+)?", description, re.I))
+
+
+def _network_token(routes, lookup):
+    links, evidence = {}, set()
+    for route in routes:
+        if route.prefix or route.loopback or not route.valid or not route.luid:
+            continue
+        family = bytes(route.destination[:2])
+        if family != bytes(route.gateway[:2]) or family not in (b"\x02\x00", b"\x17\x00"):
+            continue
+        field = slice(4, 8) if family == b"\x02\x00" else slice(8, 24)
+        if any(route.destination[field]):
+            continue
+        if route.index not in links:
+            links[route.index] = lookup(route.index)
+        row = links[route.index]
+        if row.luid != route.luid or row.index != route.index:
+            return None  # Interface was replaced during this read.
+        if not _uplink(row):
+            continue
+        hop = ipaddress.ip_address(bytes(route.gateway[field]))
+        if hop.is_loopback or hop.is_multicast or (hop.version == 4 and hop.is_reserved):
+            continue
+        # Cellular point-to-point interfaces can have an on-link default.
+        if hop.is_unspecified and not (row.media_properties[1] in (243, 244) and row.media_properties[5] == 3):
+            continue
+        evidence.add(bytes(row.guid) + bytes(row.network_guid) + family + hop.packed)
+    if not evidence:
+        return None
+    return hashlib.blake2s(b"".join(sorted(evidence)), key=_LINK_KEY, digest_size=16).digest()
+
+
+def network_token():
+    """Read live local IPv4/IPv6 defaults. Internet reachability still needs the exit check."""
+    try:
+        import wifi_observation as interfaces
+        if C.sizeof(_Route) != 104 or _Table.rows.offset != 8:
+            return None
+        api, table = _dll("iphlpapi"), C.POINTER(_Table)()
+        _status(api.GetIpForwardTable2(0, C.byref(table)))  # AF_UNSPEC
+        try:
+            read = interfaces._entry_reader()
+            count = table.contents.count
+            if not 0 < count <= 262144:
+                return None
+            routes = (_Route * count).from_address(C.addressof(table.contents.rows))
+            return _network_token(routes, lambda i: interfaces.interface_row(read, i, statistics=False))
+        finally:
+            api.FreeMibTable(table)
+    except (ImportError, AttributeError, OSError, ValueError, C.ArgumentError):
+        return None
 
 
 def _sid_text(sid):

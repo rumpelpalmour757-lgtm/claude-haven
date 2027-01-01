@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: 启动与保护回归
-        run: python -B -m unittest -v test_haven_service test_haven_session test_protected_apps test_macos_haven test_windows_haven test_haven_guard_transport test_haven_guard_stability
+        run: python -B -m unittest -v test_haven_service test_haven_session test_haven_autostart test_protected_apps test_macos_haven test_windows_haven test_haven_guard_transport test_haven_guard_stability
       - name: Windows 专用账户与后台服务
         if: always() && !cancelled() && runner.os == 'Windows'
         shell: pwsh

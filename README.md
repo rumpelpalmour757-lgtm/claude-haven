@@ -5,7 +5,9 @@
 <h1 align="center">Claude Haven</h1>
 <h3>试用分支 · 专用账户保护和断流排查</h3>
 
-**专用环境。** 先按[双端安装与卸载说明](docs/ACCOUNT-GUARD.md)配置独立标准账户及后台服务。Windows 双击 [Start-Haven.cmd](Start-Haven.cmd)，macOS 双击 [Start-Haven.command](Start-Haven.command)。启动即核对账户隔离、固定台北和代理出口，检查通过后再启动客户端。日常账户仍能单独使用只读体检。系统服务代发的 DNS 等流量不在按账户过滤的保证范围内。
+**开机自动保护。** 按[双端安装与卸载说明](docs/ACCOUNT-GUARD.md)配置一次，Windows 和 macOS 的后台守护就会随电脑启动。连上 Wi-Fi、手机热点、移动数据或网线后自动核对隔离规则、固定台北和代理出口。无需先登录 Claude 专用账户，不弹窗，不自动打开 Claude。网络断开或核对失败时暂停专用连接，恢复后自动复查。
+
+需要用 Claude 时，在专用账户双击 [Start-Haven.cmd](Start-Haven.cmd)（Windows）或 [Start-Haven.command](Start-Haven.command)（macOS）。日常账户继续使用原来的网络和只读体检。专用账户只用于 Claude，账户里其他程序的直连也会受限。系统服务代发的 DNS 等流量不在按账户过滤的保证范围内。
 
 如果虚拟网卡仍显示已连接，想先查断流又不打断当前工作，双击 [Start-TUN-Check.cmd](Start-TUN-Check.cmd)。默认离线观察两小时，只在窗口显示台北时间和状态变化，不重启代理、不改防火墙。连续三个采样间隔有发送却没有接收才提示，空闲不算异常。[怎么看结果和复现实测](docs/PHASE2-BASELINE.md)
 

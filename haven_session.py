@@ -1,4 +1,4 @@
-"""Account guard. No external probes until an authorized launcher starts renewing."""
+"""Boot checks can precede login. Forwarding always requires a dedicated client."""
 import asyncio
 import hmac
 import platform
@@ -61,11 +61,12 @@ class SessionGuard(relay.Guard):
     # Full application capacity must not starve the local heartbeat.
     control_slots = 2
 
-    def __init__(self, key, **options):
+    def __init__(self, key, *, automatic=False, **options):
         super().__init__(**options)
         if len(key) != 32:
             raise ValueError("missing installation key")
         self.key = key
+        self.automatic = automatic is True
         self.policy_at = self.client_at = None
         self.generation = 0
         self._wake = asyncio.Event()
@@ -81,29 +82,39 @@ class SessionGuard(relay.Guard):
             self._wake.clear()
 
     def _withdraw(self):
-        if self._checked is not None or self.client_at is not None:
+        # An unattended check may still be in flight without a client or
+        # previous result. Never accept that result on a different network.
+        if self.policy_at is not None or self._checked is not None or self.client_at is not None:
             self.generation += 1
             self.client_at = None
             self._block("专用账户、时区或启动窗口状态失效，已暂停。")
 
     def _live(self):
         now = time.monotonic()
-        valid = (self.policy_at is not None and self.client_at is not None and
-                 0 <= now - self.policy_at < POLICY_SECONDS and
-                 0 <= now - self.client_at < CLIENT_SECONDS)
-        if not valid:
+        if self.policy_at is None or not 0 <= now - self.policy_at < POLICY_SECONDS:
             self._withdraw()
-        return valid
+            self.policy_at = None
+            return False
+        if self.client_at is not None and not 0 <= now - self.client_at < CLIENT_SECONDS:
+            self._withdraw()
+        return self.automatic or self.client_at is not None
 
     def attest(self, ok):
         # Never allow a late success to bridge an unobserved gap.
-        self._live()
-        self.policy_at = time.monotonic() if ok is True else None
-        if self.policy_at is None:
+        live = self._live()
+        if ok is not True:
             self._withdraw()
+            self.policy_at = None
+            return
+        self.policy_at = time.monotonic()
+        if self.automatic and not live:
+            self._wake.set()
+
+    def _validated(self):
+        return self._live() and super()._validated()
 
     def _allowed(self):
-        return self._live() and super()._allowed()
+        return self._validated() and self.client_at is not None
 
     async def refresh(self):
         if not self._live():
@@ -124,7 +135,7 @@ class SessionGuard(relay.Guard):
         self._live()
         now = time.monotonic()
         if signed and self.policy_at is not None and 0 <= now - self.policy_at < POLICY_SECONDS:
-            if self.client_at is None:
+            if self.client_at is None and not self._validated():
                 self._wake.set()
             self.client_at = now
         client.write(reply(self.key, nonce, signed and self._allowed()))

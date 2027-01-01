@@ -53,6 +53,23 @@ def approved():
         return False
 
 
+class NetworkApproval:
+    """One reader per boot. Never store network identifiers or change routes."""
+    def __init__(self):
+        self.previous = None
+
+    def __call__(self):
+        try:
+            token = platform_filter().network_token()
+        except Exception:
+            token = None
+        previous = self.previous
+        self.previous = token if isinstance(token, bytes) and token else None
+        # A handover without an offline interval must revoke the old result.
+        # The next matching observation wakes the new check automatically.
+        return self.previous is not None and previous in (None, self.previous) and approved()
+
+
 def read_approval(pipe):
     fields = pipe.readline(64).split()
     try:
@@ -75,9 +92,10 @@ def _mac_parent():
     with process.stdin as pipe:
         pipe.write((SOURCE / "launch.key").read_bytes() + (SOURCE / "broker.json").read_bytes() + b"\n")
         pipe.flush()
+        check = NetworkApproval()
         while process.poll() is None:
             started = time.monotonic()
-            pipe.write(f"{int(approved())} {started}\n".encode("ascii"))
+            pipe.write(f"{int(check())} {started}\n".encode("ascii"))
             pipe.flush()
             time.sleep(4)
     raise OSError("listener exited")
@@ -100,10 +118,10 @@ def _listen():
             raise PermissionError
         key = (SOURCE / "launch.key").read_bytes()
         config = (SOURCE / "broker.json").read_bytes()
-        check = approved
+        check = NetworkApproval()
     port, ip = json.loads(config)
     # macOS waits on the pipe. A second timer would accumulate stale readings.
-    guard = SessionGuard(key, proxy_port=port, expected_ip=ip)
+    guard = SessionGuard(key, proxy_port=port, expected_ip=ip, automatic=True)
     asyncio.run(supervise(guard, check, delay=0 if sys.platform == "darwin" else 4))
 
 
@@ -241,7 +259,9 @@ def _task(python, folder, create):
 
 
 def _names():
-    return (*FILES, "windows_haven.py" if sys.platform == "win32" else "macos_haven.py")
+    if sys.platform == "win32":
+        return (*FILES, "windows_haven.py", "wifi_observation.py", "inspect_unix_network.py")
+    return (*FILES, "macos_haven.py")
 
 
 def _stage(port, ip, python):
@@ -314,7 +334,12 @@ def install(port, ip):
 
 def remove():
     python, folder = _python(), home()
-    if folder.resolve(strict=True) != folder or set(p.name for p in folder.iterdir()) != set((*_names(), "launch.key", "broker.json")):
+    expected = {*_names(), "launch.key", "broker.json"}
+    layouts = [expected]
+    if sys.platform == "win32":
+        # Earlier installations predate network detection. Keep removal safe.
+        layouts.append(expected - {"wifi_observation.py", "inspect_unix_network.py"})
+    if folder.resolve(strict=True) != folder or set(p.name for p in folder.iterdir()) not in layouts:
         raise PermissionError
     if sys.platform == "win32":
         _task(python, folder, False)
@@ -334,11 +359,12 @@ def main():
     args = parser.parse_args()
     try:
         if args.install:
-            print("Install the dedicated guard at startup. No system timezone or proxy changes.")
+            print("Start the guard at boot and check the exit through the local proxy when online.")
+            print("Checks run even before login. No system timezone or proxy changes.")
             port = int(input("Local HTTP upstream port: "))
             ip = getpass.getpass("Expected public IPv4 (not displayed): ").strip()
             install(port, ip)
-            print("Guard installed. Use Start-Haven in the protected account.")
+            print("Guard installed. No login required for network checks. Start-Haven opens clients.")
         elif args.remove:
             remove()
             print("Guard removed. Account socket rules were not removed.")

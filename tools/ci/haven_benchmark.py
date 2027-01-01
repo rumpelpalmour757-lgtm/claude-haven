@@ -145,7 +145,7 @@ async def account_guard(errors, **options):
     from haven_session import SessionGuard, supervise
     from haven_start import contact
     key = os.urandom(32)
-    service = SessionGuard(key, **options)
+    service = SessionGuard(key, automatic=True, **options)
     # Only the OS policy and external observations are synthetic.
     task = asyncio.create_task(supervise(service, lambda: True))
 
