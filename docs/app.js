@@ -59,13 +59,21 @@
 
   const CLAUDE_ECOSYSTEM_DOMAINS = ECOSYSTEM_ITEMS.map((item) => item.rule);
 
-  function buildRoutingRules(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = Boolean(opts.claudeEcosystem);
+  // claudeEcosystem 没填时的默认值：v2rayN 规则是 false，其他格式是 true，与 build_routing.py 一致。
+  function routingMode(opts, ecosystemDefault) {
+    const { externalFirstXray, globalProxy, claudeEcosystem = ecosystemDefault } = opts;
     if (externalFirstXray && globalProxy) {
       throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
     }
+    return {
+      externalFirstXray: Boolean(externalFirstXray),
+      globalProxy: Boolean(globalProxy),
+      claudeEcosystem: Boolean(claudeEcosystem)
+    };
+  }
+
+  function buildRoutingRules(opts) {
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, false);
     const rules = [];
     if (claudeEcosystem) {
       rules.push(
@@ -114,12 +122,7 @@
   }
 
   function buildV2rayngRules(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = opts.claudeEcosystem === undefined ? true : Boolean(opts.claudeEcosystem);
-    if (externalFirstXray && globalProxy) {
-      throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
-    }
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, true);
     const rules = [];
     if (claudeEcosystem) {
       rules.push(
@@ -149,13 +152,8 @@
   }
 
   function buildClashYaml(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = opts.claudeEcosystem === undefined ? true : Boolean(opts.claudeEcosystem);
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, true);
     const proxyGroup = opts.proxyGroup || "PROXY";
-    if (externalFirstXray && globalProxy) {
-      throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
-    }
     const { domains, keywords } = splitEcosystemEntries();
     const mode = globalProxy ? "global" : (externalFirstXray ? "external-first" : "split-cn");
     const lines = [
@@ -188,12 +186,7 @@
   }
 
   function buildSingboxRoute(opts) {
-    const externalFirstXray = Boolean(opts.externalFirstXray);
-    const globalProxy = Boolean(opts.globalProxy);
-    const claudeEcosystem = opts.claudeEcosystem === undefined ? true : Boolean(opts.claudeEcosystem);
-    if (externalFirstXray && globalProxy) {
-      throw new Error("externalFirstXray 与 globalProxy 不能同时启用");
-    }
+    const { externalFirstXray, globalProxy, claudeEcosystem } = routingMode(opts, true);
     const { domains, keywords } = splitEcosystemEntries();
     const rules = [];
     if (claudeEcosystem) {
