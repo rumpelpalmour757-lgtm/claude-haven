@@ -204,32 +204,23 @@ $activeTunnelCount = Invoke-LocalFirewallProbe 'Active tunnel adapters' {
 }
 
 $managedGuardRules = Invoke-LocalFirewallProbe 'PersistentStore managed guard rules' {
-    $lanEnabled = 0
-    $lanDisabled = 0
-    $ksEnabled = 0
-    $ksDisabled = 0
-    try {
-        Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop |
-            Where-Object { $_.Group -in @('CPPEK-LanDnsGuard-v1', 'CPPEK-KillSwitch-v1') } |
-            ForEach-Object {
-                $isOn = ([string]$_.Enabled -eq 'True')
-                if ($_.Group -eq 'CPPEK-LanDnsGuard-v1') {
-                    if ($isOn) { $lanEnabled += 1 } else { $lanDisabled += 1 }
-                } else {
-                    if ($isOn) { $ksEnabled += 1 } else { $ksDisabled += 1 }
-                }
+    $states = @(
+        try {
+            Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop |
+                Where-Object { $_.Group -in @('CPPEK-LanDnsGuard-v1', 'CPPEK-KillSwitch-v1') } |
+                ForEach-Object { "$($_.Group) $([string]$_.Enabled -eq 'True')" }
+        } catch {
+            if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound -or
+                $_.FullyQualifiedErrorId -notin @('CmdletizationQuery_NotFound,Get-NetFirewallRule')) {
+                throw
             }
-    } catch {
-        if ($_.CategoryInfo.Category -ne [System.Management.Automation.ErrorCategory]::ObjectNotFound -or
-            $_.FullyQualifiedErrorId -notin @('CmdletizationQuery_NotFound,Get-NetFirewallRule')) {
-            throw
         }
-    }
+    )
     [pscustomobject]@{
-        LanDnsGuardEnabled  = $lanEnabled
-        LanDnsGuardDisabled = $lanDisabled
-        KillSwitchEnabled   = $ksEnabled
-        KillSwitchDisabled  = $ksDisabled
+        LanDnsGuardEnabled  = @($states -eq 'CPPEK-LanDnsGuard-v1 True').Count
+        LanDnsGuardDisabled = @($states -eq 'CPPEK-LanDnsGuard-v1 False').Count
+        KillSwitchEnabled   = @($states -eq 'CPPEK-KillSwitch-v1 True').Count
+        KillSwitchDisabled  = @($states -eq 'CPPEK-KillSwitch-v1 False').Count
     }
 }
 
