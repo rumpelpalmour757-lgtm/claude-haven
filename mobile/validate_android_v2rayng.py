@@ -112,17 +112,24 @@ def bypass_message(number):
             "that has a port, network, protocol or similar condition does not count as one.")
 
 
+def claude_rule_roles(rule, domains, ips):
+    """Yield the Claude protections this one rule provides: "quic", "ipv6", "domains" or "ipv4"."""
+    outbound = rule.get("outboundTag")
+    if outbound == "block" and rule.get("network") == "udp" and str(rule.get("port", "")) == "443":
+        yield "quic"
+    if outbound == "block" and set(ANTHROPIC_IPV6_BLOCK).issubset(set(ips)):
+        yield "ipv6"
+    if outbound == "proxy" and set(CLAUDE_ECOSYSTEM_DOMAINS).issubset(set(domains)):
+        yield "domains"
+    if outbound == "proxy" and set(ANTHROPIC_IPV4_CIDRS).issubset(set(ips)):
+        yield "ipv4"
+
+
 def validate_v2rayng_rules(rules):
     if not isinstance(rules, list) or len(rules) < 8:
         raise ValueError("Expected a JSON array of at least 8 Android v2rayNG routing rules.")
 
-    udp443_idx = None
-    v6_guard_idx = None
-    claude_dom_idx = None
-    claude_v4_idx = None
-    lan_ip_idx = None
-    cn_idx = None
-
+    found = {}  # what a rule provides -> position of the last such rule; for "cn" the first
     index = 0
     try:
         for index, rule in enumerate(rules):
@@ -146,37 +153,27 @@ def validate_v2rayng_rules(rules):
                 if "0.0.0.0/0" in ips or "::/0" in ips or str(rule.get("port", "")) == "0-65535":
                     raise ValueError(f"Rule {index + 1} contains an unsafe direct catch-all.")
 
-            if outbound == "block" and rule.get("network") == "udp" and str(rule.get("port", "")) == "443":
-                udp443_idx = index
-            if outbound == "block" and set(ANTHROPIC_IPV6_BLOCK).issubset(set(ips)):
-                v6_guard_idx = index
-            if outbound == "proxy" and set(CLAUDE_ECOSYSTEM_DOMAINS).issubset(set(domains)):
-                claude_dom_idx = index
-            if outbound == "proxy" and set(ANTHROPIC_IPV4_CIDRS).issubset(set(ips)):
-                claude_v4_idx = index
+            found.update(dict.fromkeys(claude_rule_roles(rule, domains, ips), index))
             if outbound == "direct" and REQUIRED_LAN_IPS.issubset(set(ips)):
-                lan_ip_idx = index
+                found["lan"] = index
             if outbound == "direct" and ("geosite:cn" in domains or "geoip:cn" in ips):
-                if cn_idx is None:
-                    cn_idx = index
+                found.setdefault("cn", index)
     except TypeError:
         # Only input that used to stop with a traceback ends up here: what passed before still passes.
         raise ValueError(f"Rule {index + 1} has a field of the wrong type, such as a number "
                          "where a list of strings belongs.") from None
 
-    if udp443_idx is None:
-        raise ValueError("Missing UDP/443 QUIC block rule.")
-    if v6_guard_idx is None:
-        raise ValueError("Missing Anthropic IPv6 502 guard block rule.")
-    if claude_dom_idx is None:
-        raise ValueError(f"Missing complete {len(CLAUDE_ECOSYSTEM_DOMAINS)}-item Claude ecosystem proxy rule.")
-    if claude_v4_idx is None:
-        raise ValueError("Missing Anthropic IPv4 CIDR (160.79.104.0/21) proxy rule.")
-    if lan_ip_idx is None:
-        raise ValueError("Missing local LAN + 100.64.0.0/10 direct IP rule.")
-    if cn_idx is not None:
-        if not (v6_guard_idx < cn_idx and claude_dom_idx < cn_idx and claude_v4_idx < cn_idx):
-            raise ValueError("Claude ecosystem, IPv4 CIDR, and IPv6 guard rules must precede domestic direct rules.")
+    for role, message in (
+        ("quic", "Missing UDP/443 QUIC block rule."),
+        ("ipv6", "Missing Anthropic IPv6 502 guard block rule."),
+        ("domains", f"Missing complete {len(CLAUDE_ECOSYSTEM_DOMAINS)}-item Claude ecosystem proxy rule."),
+        ("ipv4", "Missing Anthropic IPv4 CIDR (160.79.104.0/21) proxy rule."),
+        ("lan", "Missing local LAN + 100.64.0.0/10 direct IP rule."),
+    ):
+        if role not in found:
+            raise ValueError(message)
+    if max(found["ipv6"], found["domains"], found["ipv4"]) >= found.get("cn", len(rules)):
+        raise ValueError("Claude ecosystem, IPv4 CIDR, and IPv6 guard rules must precede domestic direct rules.")
 
     bypass = claude_bypass(rules)
     if bypass:

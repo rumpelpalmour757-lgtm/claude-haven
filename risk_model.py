@@ -31,7 +31,6 @@ from build_routing import (
     ANTHROPIC_IPV4_CIDRS,
     ANTHROPIC_IPV6_BLOCK,
     CLAUDE_DOMAIN_NAMES,
-    CLAUDE_ECOSYSTEM_DOMAINS,
     CLAUDE_KEYWORDS,
     unique_json_object,
 )
@@ -44,7 +43,12 @@ from config_snapshot import (
     tolerate_unencodable_output,
 )
 import environment_report
-from mobile.validate_android_v2rayng import bypass_message, claude_bypass, validate_v2rayng_rules
+from mobile.validate_android_v2rayng import (
+    bypass_message,
+    claude_bypass,
+    claude_rule_roles,
+    validate_v2rayng_rules,
+)
 
 
 MODEL_VERSION = "heuristic-v1"
@@ -268,10 +272,7 @@ def inspect_routing_file(path: Path) -> dict:
 
 
 def _check_desktop_routing_invariants(rules) -> bool:
-    has_udp443 = False
-    has_claude = False
-    has_v4 = False
-    has_v6 = False
+    roles = set()
     for rule in rules:
         if not isinstance(rule, dict) or rule.get("enabled") is not True:
             return False
@@ -284,15 +285,8 @@ def _check_desktop_routing_invariants(rules) -> bool:
             return False
         if tag == "direct" and ("0.0.0.0/0" in ips or "::/0" in ips or str(rule.get("port", "")) == "0-65535"):
             return False
-        if tag == "block" and rule.get("network") == "udp" and str(rule.get("port", "")) == "443":
-            has_udp443 = True
-        if tag == "block" and set(ANTHROPIC_IPV6_BLOCK).issubset(set(ips)):
-            has_v6 = True
-        if tag == "proxy" and set(CLAUDE_ECOSYSTEM_DOMAINS).issubset(set(doms)):
-            has_claude = True
-        if tag == "proxy" and set(ANTHROPIC_IPV4_CIDRS).issubset(set(ips)):
-            has_v4 = True
-    return has_udp443 and has_claude and has_v4 and has_v6
+        roles.update(claude_rule_roles(rule, doms, ips))
+    return len(roles) == 4
 
 
 def _add_signal(signals, rule_id, layer, severity, points, title, detail):
