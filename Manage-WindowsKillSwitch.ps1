@@ -983,28 +983,21 @@ try {
                 LogPath               = $logPath
             } | ConvertTo-Json -Depth 5
             $exitCode = 2
-        } elseif ($ownedAfter.Count -eq 0) {
-            Write-GuardLog 'suspend-not-installed' @{}
-            [pscustomobject][ordered]@{
-                Status         = 'not-installed'
-                GuardState     = 'not-installed'
-                SuspendedRules = @()
-                OwnedRuleCount = 0
-                LogPath        = $logPath
-            } | ConvertTo-Json -Depth 5
-        } elseif ($suspended.Count -eq 0) {
-            Write-GuardLog 'already-suspended' @{ OwnedRuleCount = $ownedAfter.Count }
-            [pscustomobject][ordered]@{
-                Status         = 'already-suspended'
-                GuardState     = $guardState
-                SuspendedRules = @()
-                OwnedRuleCount = $ownedAfter.Count
-                LogPath        = $logPath
-            } | ConvertTo-Json -Depth 5
         } else {
-            Write-GuardLog 'suspended' @{ SuspendedCount = $suspended.Count; Rules = $suspended }
+            if ($ownedAfter.Count -eq 0) {
+                $statusName = 'not-installed'
+                # Another program may have deleted the rules after they were switched off.
+                $suspended = @()
+                Write-GuardLog 'suspend-not-installed' @{}
+            } elseif ($suspended.Count -eq 0) {
+                $statusName = 'already-suspended'
+                Write-GuardLog $statusName @{ OwnedRuleCount = $ownedAfter.Count }
+            } else {
+                $statusName = 'suspended'
+                Write-GuardLog $statusName @{ SuspendedCount = $suspended.Count; Rules = $suspended }
+            }
             [pscustomobject][ordered]@{
-                Status         = 'suspended'
+                Status         = $statusName
                 GuardState     = $guardState
                 SuspendedRules = $suspended
                 OwnedRuleCount = $ownedAfter.Count
