@@ -62,10 +62,13 @@ def probes(flags):
     return rows
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def free_ports(count):
+    """Distinct free ports. Hold all of them before releasing any, or one can be given out twice."""
+    with contextlib.ExitStack() as sockets:
+        held = [sockets.enter_context(socket.socket()) for _ in range(count)]
+        for sock in held:
+            sock.bind(("127.0.0.1", 0))
+        return [sock.getsockname()[1] for sock in held]
 
 
 def client_hello(name):
@@ -181,9 +184,9 @@ def check_probes(client, rows, ports, verdict):
 
 def run_sing_box(binary, flags):
     rows = probes(flags)
-    ports = [free_port() for _ in rows]
+    *ports, closed_port = free_ports(len(rows) + 1)
     config = json.loads(build_routing.export_client_rules("singbox", **flags)[0])
-    sink = {"type": "socks", "server": "127.0.0.1", "server_port": free_port()}
+    sink = {"type": "socks", "server": "127.0.0.1", "server_port": closed_port}
     config.update({
         "log": {"level": "debug"},
         "inbounds": [{"type": "direct", "tag": name, "listen": "127.0.0.1", "listen_port": port,
@@ -239,7 +242,7 @@ def run_mihomo(binary, flags):
     # override-destination is off: by default mihomo replaces a sniffed IP with the domain, and
     # the exported IP rules (no-resolve) then have no address to match.
     rows = probes(flags)
-    ports = [free_port() for _ in rows]
+    *ports, closed_port = free_ports(len(rows) + 1)
     tunnels = [{"network": [network], "address": f"127.0.0.1:{port}",
                 "target": f"[{address}]:443" if ":" in address else f"{address}:443"}
                for (_name, network, address, _sni, _expected), port in zip(rows, ports)]
@@ -247,7 +250,7 @@ def run_mihomo(binary, flags):
     settings = {
         "mode": "rule", "log-level": "debug", "ipv6": True, "geodata-mode": True, "geo-auto-update": False,
         "sniffer": {"enable": True, "parse-pure-ip": True, "override-destination": False, "sniff": {"TLS": {"ports": [443]}}},
-        "proxies": [{"name": "PROXY", "type": "socks5", "server": "127.0.0.1", "port": free_port(), "udp": True}],
+        "proxies": [{"name": "PROXY", "type": "socks5", "server": "127.0.0.1", "port": closed_port, "udp": True}],
         "tunnels": tunnels,
     }
     text = "".join(f"{key}: {json.dumps(value)}\n" for key, value in settings.items())
@@ -272,11 +275,11 @@ def run_xray(binary, flags, client_format):
         # The Android rules match domains first on purpose: with IPOnDemand, an IPv6 block placed
         # earlier would also reject Claude domains after resolving them. Check the bare address.
         rows = [row[:3] + ("unlisted.test",) + row[4:] if row[0] == "anthropic-ipv6" else row for row in rows]
-    ports = [free_port() for _ in rows]
+    *ports, closed_port = free_ports(len(rows) + 1)
     rules = json.loads(build_routing.export_client_rules(client_format, **flags)[0])
     # v2rayN and v2rayNG drop these two display fields when they write the Xray configuration.
     rules = [dict({k: v for k, v in rule.items() if k not in ("remarks", "enabled")}, type="field") for rule in rules]
-    sink = {"protocol": "socks", "settings": {"address": "127.0.0.1", "port": free_port()}}
+    sink = {"protocol": "socks", "settings": {"address": "127.0.0.1", "port": closed_port}}
     config = {
         "log": {"loglevel": "info"},
         "inbounds": [{"tag": name, "listen": "127.0.0.1", "port": port, "protocol": "dokodemo-door",
