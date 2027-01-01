@@ -1111,49 +1111,66 @@ function Set-HeldDecision {
 }
 
 $script:LastUncovered = @()
+# Per rule group: the gap last reported, and whether its state could not be read.
 $script:ProtectionGap = @{}
+$script:ProtectionUnread = @{}
+$script:AnyRuleOn = $false
 
 function Write-ProtectionGap {
-    # Say so, once per change, when rules are switched on but do not protect fully.
-    param([string]$Group, [object]$Seen, [object]$Writer)
-    if ($Seen.GuardState -in @('unknown', 'unverified')) { return }
+    # Say so, once per change, when rules should protect but do not do so fully: some are missing or
+    # off, an adapter in use is not covered, or this watcher could not switch them on (-Sync).
+    param([string]$Group, [object]$Seen, [object]$Sync, [object]$Writer)
+    $script:ProtectionUnread[$Group] = $Seen.GuardState -in @('unknown', 'unverified')
+    if ($script:ProtectionUnread[$Group]) { return }
+    $known = [string]$script:ProtectionGap[$Group]
+    $refused = $Seen.GuardState -eq 'suspended' -and $Sync.Result -in @('rules-missing', 'foreign-rules-skipped')
     $gap = ''
-    if ($Seen.GuardState -eq 'partial') {
+    if ($Seen.GuardState -eq 'partial' -or $refused) {
         $parts = @(
+            if ($refused) { 'none of its rules is on' }
             if (@($Seen.MissingRules).Count) { "missing rules: $(@($Seen.MissingRules) -join ', ')" }
             if ($script:LastUncovered.Count) { "network adapters without these rules: $($script:LastUncovered -join ', ')" }
-            if ($Seen.SuspendedCount) { "rules switched off: $($Seen.SuspendedCount)" }
+            if ($Seen.SuspendedCount -and -not $refused) { "rules switched off: $($Seen.SuspendedCount)" }
+            if ($refused -and $Seen.ForeignCount) { "rules this kit did not create are in the group: $(@($Sync.ForeignRules) -join ', '). Check those first" }
         )
         $gap = $parts -join '; '
+    } elseif ($Seen.GuardState -eq 'suspended' -and $Sync.DesiredState -ne 'Unchanged') {
+        # Off for now because the tunnel is down or a pause is active: the gap has not been mended.
+        return
     }
-    if ($gap -eq [string]$script:ProtectionGap[$Group]) { return }
+    if ($gap -eq $known) { return }
     $script:ProtectionGap[$Group] = $gap
     if ($gap) {
         Write-WatcherWarning "$Group does not protect fully ($($ProtectionWords['partial'])). $gap. Run its Manage script with -Action Remove, then -Action Install."
-    } else {
-        [Console]::Error.WriteLine("$Group no longer has a gap (state: $($Seen.GuardState)).")
+    } elseif ($Seen.GuardState -eq 'armed') {
+        [Console]::Error.WriteLine("$Group protects fully again.")
     }
     Write-WatcherLog $Writer 'protection' @{
-        Group = $Group; GuardState = $Seen.GuardState
+        Group = $Group; GuardState = $Seen.GuardState; SyncResult = $Sync.Result
         MissingRuleCount = @($Seen.MissingRules).Count; UncoveredAdapterCount = $Seen.UncoveredAdapterCount
     }
 }
 
 function Get-ReportedGroupStates {
-    param([object]$Writer)
+    param([object]$LanSync, [object]$KillSync, [object]$Writer)
     $lan = Get-GroupObservedState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames
-    Write-ProtectionGap $LanDnsGroup $lan $Writer
+    Write-ProtectionGap $LanDnsGroup $lan $LanSync $Writer
     $kill = Get-GroupObservedState $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames
-    Write-ProtectionGap $KillSwitchGroup $kill $Writer
+    Write-ProtectionGap $KillSwitchGroup $kill $KillSync $Writer
+    $script:AnyRuleOn = [bool]($lan.ArmedCount -or $kill.ArmedCount)
     [pscustomobject]@{ LanDns = $lan; KillSwitch = $kill }
 }
 
 function Set-GapDecision {
-    # Never call it Armed when rules are missing or an adapter in use is not covered.
+    # Armed is only said when the rules were read back and nothing is missing.
     param($Decision)
-    if ($Decision.State -eq 'Armed' -and @($script:ProtectionGap.Values | Where-Object { $_ }).Count) {
-        $Decision.State = 'PartiallyArmed'
+    if ($Decision.State -ne 'Armed') { return }
+    if (@($script:ProtectionGap.Values | Where-Object { $_ }).Count) {
+        $Decision.State = if ($script:AnyRuleOn) { 'PartiallyArmed' } else { 'NotArmed' }
         $Decision.Reason = 'protection-has-gaps'
+    } elseif (@($script:ProtectionUnread.Values | Where-Object { $_ }).Count) {
+        $Decision.State = 'Unverified'
+        $Decision.Reason = 'protection-could-not-be-read'
     }
 }
 
@@ -1553,7 +1570,7 @@ try {
         $ksSync = Sync-WatcherKillSwitch $ksDesired $decision.Reason $killSwitchState
         $lanSync = Sync-OwnedGroupState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
 
-        $observed = Get-ReportedGroupStates $logWriter
+        $observed = Get-ReportedGroupStates $lanSync $ksSync $logWriter
         Set-GapDecision $decision
         Write-WatcherLog $logWriter 'synced' @{
             State            = $decision.State
@@ -1654,7 +1671,7 @@ try {
     $iterations = 0
     $consecutiveFailures = 0
     $maxConsecutiveFailures = 5
-    $protectionSignature = $null
+    $lastProtectionKey = $null
     $nextProtectionCheck = [DateTimeOffset]::MinValue
 
     try {
@@ -1833,10 +1850,11 @@ try {
 
                 # Reading every rule and its adapters takes a moment, so this runs when something
                 # changed and otherwise once a minute.
-                if ($sigForLog -ne $protectionSignature -or $lanSync.ToggledCount -gt 0 -or $ksSync.ToggledCount -gt 0 -or
-                    (Get-WatcherUtcNow) -ge $nextProtectionCheck) {
-                    [void](Get-ReportedGroupStates $logWriter)
-                    $protectionSignature = $sigForLog
+                $protectionKey = "$sigForLog|$($lanSync.Result)|$($ksSync.Result)"
+                if ($protectionKey -ne $lastProtectionKey -or (Get-WatcherUtcNow) -ge $nextProtectionCheck -or
+                    @($script:ProtectionUnread.Values | Where-Object { $_ }).Count) {
+                    [void](Get-ReportedGroupStates $lanSync $ksSync $logWriter)
+                    $lastProtectionKey = $protectionKey
                     $nextProtectionCheck = (Get-WatcherUtcNow).AddSeconds(60)
                 }
                 Set-HeldDecision $decision $lanSync $ksSync

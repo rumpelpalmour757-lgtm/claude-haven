@@ -750,6 +750,7 @@ function Start-Sleep {
     }
     if ($step -eq 'off-and-tunnel-down') { $env:WATCH_TUNNEL = 'down'; foreach ($r in $script:fwRules.Values) { $r.Enabled = 'False' } }
     if ($step -eq 'one-off') { $script:fwRules["$LanDnsGroup-IPv4-UDP53"].Enabled = 'False' }
+    if ($step -eq 'lose-one') { $script:fwRules.Remove("$LanDnsGroup-IPv4-UDP53") }
     if ($step -eq 'tunnel-down') { $env:WATCH_TUNNEL = 'down' }
     if ($step -eq 'tunnel-up') { $env:WATCH_TUNNEL = 'up' }
 }
@@ -828,6 +829,39 @@ function Start-Sleep {
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(out)["LanDnsGuardSync"]["Result"], "rules-missing")
         self.assertEqual(calls, [])
+
+    def test_rules_that_were_not_switched_on_are_never_called_armed(self):
+        # The watcher had switched the group off itself, so the observed state is suspended, not partial.
+        foreign = "rules this kit did not create are in the group: CPPEK-LanDnsGuard-v1-CustomForeign"
+        cases = (
+            ("lose-one,tunnel-down,wait,tunnel-up,wait,wait", {}, "missing rules: CPPEK-LanDnsGuard-v1-IPv4-UDP53", 2),
+            ("tunnel-down,lose-one,wait,tunnel-up,wait,wait", {}, "missing rules: CPPEK-LanDnsGuard-v1-IPv4-UDP53", 1),
+            ("wait,wait", {"WATCH_LAN_FOREIGN": "1", "WATCH_LAN_INIT": "suspended"}, foreign, 1),
+        )
+        for plan, env, reason, warnings in cases:
+            with self.subTest(plan=plan, env=env):
+                code, out, err, _, _ = self.run_watcher(
+                    ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", str(plan.count(",") + 2), "-KeepStateOnExit"],
+                    extra_mock=self.BY_HAND, env_overrides=dict(env, WATCH_BY_HAND=plan, WATCH_KS_INIT="suspended"))
+                self.assertEqual(code, 0, err)
+                data = json.loads(out)
+                self.assertEqual(data["FinalLanDnsState"]["ArmedCount"], 0)
+                self.assertEqual(data["LastDecision"]["State"], "NotArmed")
+                self.assertIn(reason, err)
+                self.assertEqual(err.count("CPPEK-LanDnsGuard-v1 does not protect fully"), warnings, err)
+        code, out, err, _, _ = self.run_watcher(
+            ["-Action", "SyncOnce"], env_overrides={"WATCH_LAN_FOREIGN": "1", "WATCH_LAN_INIT": "suspended", "WATCH_KS_INIT": "suspended"})
+        self.assertEqual(json.loads(out)["Decision"]["State"], "NotArmed")
+        self.assertIn(foreign, err)
+
+    def test_protection_that_cannot_be_read_back_is_not_called_armed(self):
+        broken = "function Get-NetFirewallInterfaceFilter { process { throw 'Simulated CIM failure' } }"
+        code, out, err, _, _ = self.run_watcher(
+            ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", "2", "-KeepStateOnExit"], extra_mock=broken)
+        self.assertEqual(code, 0, err)
+        data = json.loads(out)
+        self.assertEqual(data["LastDecision"]["State"], "Unverified")
+        self.assertEqual(data["FinalLanDnsState"]["ProtectionText"], "待核实")
 
     def test_uninstall_signal_ends_the_watch_loop_cleanly(self):
         code, out, err, calls, _ = self.run_watcher(
