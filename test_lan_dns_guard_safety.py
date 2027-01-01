@@ -381,6 +381,10 @@ if (-not $ready.Wait(10000)) { throw 'Test mutex holder did not start.' }
         self.assertEqual(sum(x.startswith("disable ") for x in mutations), 4)
 
     def test_suspend_succeeds_when_log_directory_is_unwritable_and_reports_foreign_rules(self):
+        # A running watcher holds the lock for a moment on every check. Getting out must wait for it.
+        code, _, err, _, _ = self.invoke("Suspend", "already", lock=True)
+        self.assertEqual(code, 0, err)
+
         code, out, err, mutations, logs = self.invoke("Suspend", "already", env_overrides={"GUARD_BROKEN_LOG": "1"})
         self.assertEqual(code, 0, err)
         self.assertIn("WARNING: No log is written for this Suspend", err.decode("utf-8", "replace"))

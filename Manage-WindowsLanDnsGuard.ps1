@@ -509,6 +509,22 @@ function Write-GuardLog {
     }
 }
 
+function Set-ReleaseMark {
+    # Tell a running Watch-WindowsTunnelGuard.ps1 that these rules were switched off by hand, or that
+    # this is over. The event exists only while a watcher runs; without one there is nothing to tell.
+    param([bool]$Released)
+    $mark = $null
+    try {
+        if ([Threading.EventWaitHandle]::TryOpenExisting("Global\$Group-Released", [ref]$mark)) {
+            if ($Released) { [void]$mark.Set() } else { [void]$mark.Reset() }
+        }
+    } catch {
+        [Console]::Error.WriteLine("WARNING: Could not tell the running watcher about this $Action ($($_.Exception.Message)). Close the watcher window if the rules do not stay as you set them.")
+    } finally {
+        if ($null -ne $mark) { $mark.Dispose() }
+    }
+}
+
 function Close-GuardLog {
     param($Stream)
     if ($null -eq $Stream) { return }
@@ -624,11 +640,15 @@ $exitCode = 0
 try {
     $mutex = [Threading.Mutex]::new($false, "Global\$Group")
     try {
-        $ownsMutex = $mutex.WaitOne(0)
+        # A running Watch-WindowsTunnelGuard.ps1 takes this lock for a second or so on every check.
+        # Suspend and Remove wait for it; otherwise they fail at random just when the network is
+        # blocked. Install and Resume can simply be run again.
+        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove')) { 15000 } else { 0 }))
     } catch [Threading.AbandonedMutexException] {
         $ownsMutex = $true
     }
     if (-not $ownsMutex) { throw 'Another operation is already managing these rules.' }
+    Set-ReleaseMark ($Action -eq 'Suspend')
 
     $alreadyInstalled = $false
     $alreadyInstalledSuspended = $false

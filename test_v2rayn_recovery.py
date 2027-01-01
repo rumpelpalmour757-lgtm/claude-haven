@@ -171,6 +171,7 @@ class RecoveryTests(TestCase):
         with patch.object(rec.sys,'platform','win32'), patch.object(rec,'read_fast',return_value=sample()), \
                 patch.object(rec,'recovery_lock',return_value=nullcontext(False)), \
                 patch.object(rec,'verify_request') as reload, patch.object(rec,'supervise') as monitor, \
+                patch.object(rec,'guard_notice',return_value='notice'), \
                 patch('builtins.input',side_effect=['1','2','q']),redirect_stdout(io.StringIO()):
             self.assertEqual(rec.main(),0)
             reload.assert_not_called()
@@ -199,6 +200,7 @@ class RecoveryTests(TestCase):
     def test_decline_or_exit_does_not_change_state(self):
         with patch.object(rec.sys,'platform','win32'),patch.object(rec,'_powershell') as cmd, \
                 patch.object(rec,'read_fast',return_value=sample()),patch.object(rec,'supervise') as monitor, patch.object(rec,'recovery_lock',return_value=nullcontext(True)), \
+                patch.object(rec,'guard_notice',return_value='notice'), \
                 patch('builtins.input',side_effect=['3','n','2','n','4','q']),redirect_stdout(io.StringIO()):
             self.assertEqual(rec.main(),0)
             cmd.assert_not_called()
@@ -228,6 +230,24 @@ class RecoveryTests(TestCase):
                 self.assertEqual('没有发出' in text, result != 'unavailable')
                 self.assertIn('重启服务', text)
 
+    def test_guard_notice_tells_protection_from_a_broken_network(self):
+        self.assertIn('不是它拦的', rec.guard_notice('guard 0 0'))
+        self.assertIn('无法判断', rec.guard_notice('unavailable'))
+        for result, shown, absent in (('guard 0 15','断网开关','局域网 DNS'), ('guard 4 0','局域网 DNS','断网开关')):
+            text = rec.guard_notice(result)
+            self.assertIn(shown, text)
+            self.assertNotIn(absent, text)
+            self.assertIn(rec.UNLOCK, text.splitlines()[-2])
+            self.assertIn('真实 IP', text)
+        self.assertEqual(rec.guard_notice('guard 4 15').count(rec.UNLOCK), 1)
+        # Reading never changes a rule, and the manual prints the same line.
+        self.assertNotIn('Disable-', rec._GUARD)
+        self.assertIn(rec.UNLOCK, Path(__file__).with_name('RECOVERY.md').read_text(encoding='utf8'))
+
+    @skipUnless(sys.platform=='win32','Windows PowerShell required')
+    def test_windows_guard_query_reads_the_real_firewall(self):
+        self.assertRegex(rec._powershell(rec._GUARD), r'^guard [0-9]+ [0-9]+$')
+
     def test_controller_scope(self):
         for marker in ('GetOwnerSid','OperationTimeoutSec','SessionId','menuReload','togEnableTun','ToggleState]::On','HasExited'):
             self.assertIn(marker,rec._RELOAD)
@@ -239,7 +259,7 @@ class RecoveryTests(TestCase):
     @skipUnless(sys.platform=='win32' or shutil.which('pwsh'),'PowerShell parser needed')
     def test_parse_real_control_and_cache_commands_without_invoking(self):
         shell = 'powershell.exe' if sys.platform=='win32' else 'pwsh'
-        for code in (rec._RELOAD,rec._FLUSH):
+        for code in (rec._RELOAD,rec._FLUSH,rec._GUARD,rec.UNLOCK):
             parsed = subprocess.run([shell,'-NoProfile','-NonInteractive','-Command',
                                      '[void][scriptblock]::Create([Console]::In.ReadToEnd())'],
                                     input=code.encode('ascii'),capture_output=True,timeout=20)
