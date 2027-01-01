@@ -536,7 +536,8 @@ def apply_sync(plan, source, touched):
                             if REPO in folder.parents and not folder.exists() and folder not in touched.folders]
         (touched.new if rel in plan.add else touched.restore).append(rel)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source / rel, dst)
+        # Not copy2: git overlooks a change when size and modification time stay the same.
+        shutil.copy(source / rel, dst)
     for rel in plan.remove:
         touched.restore.append(rel)
         (REPO / rel).unlink()

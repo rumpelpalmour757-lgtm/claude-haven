@@ -16,7 +16,7 @@ from build_routing import (
     unique_json_object,
 )
 from config_snapshot import SnapshotError, checked_stat, local_path
-from routing_validation import validate_ecosystem_priority
+from routing_validation import bypass_message, claude_bypass, validate_ecosystem_priority
 
 
 FORBIDDEN_TYPO_DOMAINS = frozenset({"domain:claudemcpclient.com", "claudemcpclient.com"})
@@ -88,6 +88,10 @@ def validate_v2rayng_rules(rules):
     if cn_idx is not None:
         if not (v6_guard_idx < cn_idx and claude_dom_idx < cn_idx and claude_v4_idx < cn_idx):
             raise ValueError("Claude ecosystem, IPv4 CIDR, and IPv6 guard rules must precede domestic direct rules.")
+
+    bypass = claude_bypass(rules)
+    if bypass:
+        raise ValueError(bypass_message(bypass))
 
     last = rules[-1]
     if str(last.get("port", "")) == "0-65535" and last.get("outboundTag") != "proxy":

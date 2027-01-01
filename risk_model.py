@@ -43,7 +43,7 @@ from config_snapshot import (
     tolerate_unencodable_output,
 )
 import environment_report
-from routing_validation import has_explicit_proxy_fallback, validate_ecosystem_priority
+from routing_validation import has_explicit_proxy_fallback, validate_audit_rules
 
 
 MODEL_VERSION = "heuristic-v1"
@@ -229,7 +229,7 @@ def inspect_routing_file(path: Path) -> dict:
         return {"valid": False, "ruleCount": 0, "hasExplicitProxyFallback": False, "error": "Not a non-empty rule array."}
 
     try:
-        validate_ecosystem_priority(rules)
+        validate_audit_rules(rules)
     except ValueError as exc:
         error = str(exc)
     else:
