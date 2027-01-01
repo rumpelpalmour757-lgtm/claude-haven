@@ -853,57 +853,48 @@ def collect_boundary_audit(
 
     desktop_mcp_count = 0
     desktop_mcp_unreadable = desktop_unreadable_roots
-    ant_did_states = []
-    sentry_states = []
-    fcache_states = []
-    crashpad_states = []
-    sift_states = []
-    datadog_states = []
-    stripe_states = []
-    bundled_cli_states = []
+    desktop_signals = []
     desktop_locale = None
     for profile_dir in desktop_profile_dirs:
         data, state = _load_json_file(profile_dir / "claude_desktop_config.json")
         desktop_mcp_count += _mcp_entry_count(data)
         desktop_mcp_unreadable += int(_mcp_incomplete(data, state))
-        crashpad_states.append(_extract_crashpad_latched(data, state))
-        ant_did_states.append(_safe_exists(profile_dir / "ant-did"))
-        sentry_states.append(_any_switch(
-            _safe_exists(profile_dir / "sentry" / "session.json"),
-            _safe_exists(profile_dir / "sentry" / "scope_v3.json"),
-            _safe_exists(profile_dir / "sentry"),
-        ))
-        fcache_states.append(_safe_exists(profile_dir / "fcache"))
         sift_hit, datadog_hit, stripe_hit = _inspect_desktop_network_state(profile_dir)
-        sift_states.append(sift_hit)
-        datadog_states.append(datadog_hit)
-        stripe_states.append(stripe_hit)
-        bundled_cli_states.append(_has_bundled_cli(profile_dir))
+        desktop_signals.append({
+            "antDidPresent": _safe_exists(profile_dir / "ant-did"),
+            "sentryStatePresent": _any_switch(
+                _safe_exists(profile_dir / "sentry" / "session.json"),
+                _safe_exists(profile_dir / "sentry" / "scope_v3.json"),
+                _safe_exists(profile_dir / "sentry"),
+            ),
+            "fcachePresent": _safe_exists(profile_dir / "fcache"),
+            "crashpadUploadLatched": _extract_crashpad_latched(data, state),
+            "siftBeaconObserved": sift_hit,
+            "datadogRumObserved": datadog_hit,
+            "stripeTelemetryObserved": stripe_hit,
+            "bundledCliPresent": _has_bundled_cli(profile_dir),
+        })
         if desktop_locale is None:
             desktop_locale = _inspect_desktop_locale(profile_dir)
 
-    if desktop_unreadable_roots > 0 or desktop_appdata_present is None:
-        ant_did_states.append(None)
-        sentry_states.append(None)
-        fcache_states.append(None)
-        crashpad_states.append(None)
-        sift_states.append(None)
-        datadog_states.append(None)
-        stripe_states.append(None)
-        bundled_cli_states.append(None)
+    # A root that could not be read may hide any signal.
+    unseen = [None] if desktop_unreadable_roots > 0 or desktop_appdata_present is None else []
+
+    def desktop_signal(name):
+        return _any_switch(*unseen, *(signals[name] for signals in desktop_signals))
 
     inspect_service = _inspect_cowork_vm_service if service_inspector is None else service_inspector
     cowork_vm_service = inspect_service(sys_name)
     desktop_telemetry = {
-        "antDidPresent": _any_switch(*ant_did_states) if ant_did_states else False,
-        "sentryStatePresent": _any_switch(*sentry_states) if sentry_states else False,
-        "fcachePresent": _any_switch(*fcache_states) if fcache_states else False,
-        "crashpadUploadLatched": _any_switch(*crashpad_states) if crashpad_states else False,
-        "siftBeaconObserved": _any_switch(*sift_states) if sift_states else False,
-        "datadogRumObserved": _any_switch(*datadog_states) if datadog_states else False,
-        "stripeTelemetryObserved": _any_switch(*stripe_states) if stripe_states else False,
+        "antDidPresent": desktop_signal("antDidPresent"),
+        "sentryStatePresent": desktop_signal("sentryStatePresent"),
+        "fcachePresent": desktop_signal("fcachePresent"),
+        "crashpadUploadLatched": desktop_signal("crashpadUploadLatched"),
+        "siftBeaconObserved": desktop_signal("siftBeaconObserved"),
+        "datadogRumObserved": desktop_signal("datadogRumObserved"),
+        "stripeTelemetryObserved": desktop_signal("stripeTelemetryObserved"),
         "desktopLocale": desktop_locale,
-        "bundledCliPresent": _any_switch(*bundled_cli_states) if bundled_cli_states else False,
+        "bundledCliPresent": desktop_signal("bundledCliPresent"),
         "coworkVmService": cowork_vm_service,
     }
     cli_telemetry_backlog = _count_cli_telemetry_backlog(cli_dir)
