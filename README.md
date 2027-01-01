@@ -2,7 +2,7 @@
   <img src="docs/images/logo.png" alt="Claude Haven 图标" width="76" height="76">
 </p>
 
-<h1 align="center">Claude Haven · 跨平台网络隐私与本机环境工具包</h1>
+<h1 align="center">Claude Haven</h1>
 
 <p align="center">
   <b>只读体检、统一路由、Windows 防泄漏护盾、配置安全快照、干净原创实测报告与离线交互工作台——按需取用，不做黑箱。</b>
@@ -43,7 +43,7 @@
   <a href="docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md"><img alt="干净版综合报告" src="docs/images/home/cta-report.svg" width="151" height="38"></a>
 </p>
 
-![Claude Haven · 跨平台网络隐私与本机环境工具包四层架构图：从只读边界与链路体检，到跨端 35 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
+![Claude Haven 四层架构图：从只读边界与链路体检，到跨端 35 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
 
 ![开箱即用预览：桌面一键体检窗口三态汇总卡片、状态筛选条、单行排查建议，以及 35 项生态规则一键导出 v2rayN / v2rayNG / Clash·Mihomo / Sing-box 四端格式与账号导出复盘](docs/images/desktop-preview.svg)
 
