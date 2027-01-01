@@ -339,6 +339,19 @@ def unique_json_object(pairs):
     return result
 
 
+def _write_new_file(path, content):
+    """Create a local file. An existing file or link is never replaced."""
+    raw_out = local_path(path)
+    if os.path.lexists(raw_out):
+        raise FileExistsError("Output already exists.")
+    resolved_parent = local_path(raw_out.parent.resolve(strict=True))
+    out_path = resolved_parent / raw_out.name
+    if os.path.lexists(out_path):
+        raise FileExistsError("Output already exists.")
+    with out_path.open("x", encoding="utf-8", newline="\n") as destination:
+        destination.write(content)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
@@ -409,28 +422,11 @@ def main(argv=None):
                 if not content.endswith("\n"):
                     sys.stdout.write("\n")
             else:
-                raw_out = local_path(args.output)
-                if os.path.lexists(raw_out):
-                    raise FileExistsError("Output already exists.")
-                resolved_parent = local_path(raw_out.parent.resolve(strict=True))
-                out_path = resolved_parent / raw_out.name
-                if os.path.lexists(out_path):
-                    raise FileExistsError("Output already exists.")
-                with out_path.open("x", encoding="utf-8", newline="\n") as destination:
-                    destination.write(content)
+                _write_new_file(args.output, content)
                 print(f"Exported {args.client_format} routing rules. No client settings were applied.")
         elif args.action == "generate":
-            raw_out = local_path(args.output)
-            if os.path.lexists(raw_out):
-                raise FileExistsError("Output already exists.")
-            resolved_parent = local_path(raw_out.parent.resolve(strict=True))
-            out_path = resolved_parent / raw_out.name
-            if os.path.lexists(out_path):
-                raise FileExistsError("Output already exists.")
             rules = build_rules(args.external_first_xray, args.global_proxy, claude_ecosystem=args.claude_ecosystem)
-            with out_path.open("x", encoding="utf-8", newline="\n") as destination:
-                json.dump(rules, destination, ensure_ascii=False, indent=2)
-                destination.write("\n")
+            _write_new_file(args.output, json.dumps(rules, ensure_ascii=False, indent=2) + "\n")
             print("Created a new routing template. No client settings were applied.")
         else:
             raw_in = local_path(args.input)
