@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/logo.svg" alt="claude heven 图标" width="76" height="76">
+  <img src="docs/images/logo.png" alt="Claude Haven 图标" width="76" height="76">
 </p>
 
-<h1 align="center">claude heven · 跨平台网络隐私与本机环境工具包</h1>
+<h1 align="center">Claude Haven · 跨平台网络隐私与本机环境工具包</h1>
 
 <p align="center">
   <b>只读体检、统一路由、Windows 防泄漏护盾、配置安全快照、干净原创实测报告与离线交互工作台——按需取用，不做黑箱。</b>
@@ -43,7 +43,7 @@
   <a href="docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md"><img alt="干净版综合报告" src="docs/images/home/cta-report.svg" width="151" height="38"></a>
 </p>
 
-![claude heven · 跨平台网络隐私与本机环境工具包四层架构图：从只读边界与链路体检，到跨端 35 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
+![Claude Haven · 跨平台网络隐私与本机环境工具包四层架构图：从只读边界与链路体检，到跨端 35 项生态条目置顶路由与加密 DNS，再到 Windows 物理网卡防 DNS 旁路与含 DHCP 保护的断网开关，以及本地私有权限配置快照与离线交互展示台](docs/images/architecture-cover.svg)
 
 ![开箱即用预览：桌面一键体检窗口三态汇总卡片、状态筛选条、单行排查建议，以及 35 项生态规则一键导出 v2rayN / v2rayNG / Clash·Mihomo / Sing-box 四端格式与账号导出复盘](docs/images/desktop-preview.svg)
 
@@ -351,7 +351,7 @@ py -3 .\claude_local_data.py recover "<快照目录>" --destination "<已存在�
 | :--- | :--- |
 | [docs/index.html](docs/index.html) · `docs/styles.css` · `docs/app.js` | 零外部依赖的离线交互式展示与配置工作台 UI（GitHub Pages 入口） |
 | [docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md](docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md) | 五端隐私检查、历史记录复核及网络体检说明 |
-| [架构总览图](docs/images/architecture-cover.svg) | 项目徽标 `logo.svg`、架构总览图 `architecture-cover.svg` 与哈基米徽章 `hajimi-mascot.svg` |
+| [架构总览图](docs/images/architecture-cover.svg) | 项目徽标 `logo.png`、架构总览图 `architecture-cover.svg` 与哈基米徽章 `hajimi-mascot.svg` |
 | [CLAUDE-PROXY-OPTIMIZATION-GUIDE.md](CLAUDE-PROXY-OPTIMIZATION-GUIDE.md) · [PRIVACY-CHECKLIST.md](PRIVACY-CHECKLIST.md) | 代理与分流落地优化指南、全平台日常/排错核对清单 |
 | [build_routing.py](build_routing.py) · [claude-doh-domains.txt](claude-doh-domains.txt) · `routing-*.json` | 35 项生态条目置顶的路由生成器、DoH 域名清单与 3 套开箱即用路由模板 |
 | [Manage-WindowsLanDnsGuard.ps1](Manage-WindowsLanDnsGuard.ps1) · [build_lan_dns_guard.py](build_lan_dns_guard.py) | Windows 物理网卡防路由器 53 端口旁路脚本（支持 `Suspend`/`Resume`、`-StartSuspended`、`-RequireActiveTunnel`，安装前导出 `.wfw` 备份并记录 SHA-256）与对照规划器 |

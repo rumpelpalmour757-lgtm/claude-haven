@@ -1,6 +1,6 @@
 # 仓库与自动更新说明
 
-这个仓库是「claude heven · 跨平台网络隐私与本机环境工具包」的 **MIT 公开开源版本库**；项目主页见 [README.md](README.md)，许可与外部参考说明见 [LICENSE](LICENSE) 与 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+这个仓库是「Claude Haven · 跨平台网络隐私与本机环境工具包」的 **MIT 公开开源版本库**；项目主页见 [README.md](README.md)，许可与外部参考说明见 [LICENSE](LICENSE) 与 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 `tools/auto_update.py` 是作者本机用的同步脚本：把本机私有源目录里的工具包同步进这个仓库，过隐私与版权闸门和全部单元测试，在本机提交并打包。**默认不推送**，要推必须显式加 `--push`。发布包里不含 `tools/`，这份说明只对克隆下来的仓库有用。
 

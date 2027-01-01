@@ -382,7 +382,7 @@ class PublicReleaseTests(unittest.TestCase):
             "docs/styles.css",
             "docs/app.js",
             "docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md",
-            "docs/images/logo.svg",
+            "docs/images/logo.png",
             "docs/images/architecture-cover.svg",
             "docs/images/desktop-preview.svg",
             "docs/images/hajimi-mascot.svg",

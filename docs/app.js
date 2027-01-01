@@ -1382,7 +1382,7 @@
     const lines = [
       `# 跨平台网络隐私环境自检记录（${stamp}）`,
       "",
-      `> 由 claude heven · 跨平台网络隐私与本机环境工具包 v${KIT_VERSION} 离线工作台本地导出，不含账号凭据或节点信息。`,
+      `> 由 Claude Haven · 跨平台网络隐私与本机环境工具包 v${KIT_VERSION} 离线工作台本地导出，不含账号凭据或节点信息。`,
       ""
     ];
     CHECKLIST_ITEMS.forEach((item) => {
