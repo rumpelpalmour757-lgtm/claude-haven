@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,25 @@ def kill_switch(*arguments):
     return done.returncode == 0
 
 
+def raw(step, address):
+    """What Windows itself says: UDP connect (sends nothing), UDP send and TCP connect to an address nobody answers on."""
+    family = socket.AF_INET6 if ":" in address else socket.AF_INET
+    said = []
+    for name, kind in (("udp", socket.SOCK_DGRAM), ("tcp", socket.SOCK_STREAM)):
+        for port in (53, 443, exit_check.PROBE_PORT):
+            with socket.socket(family, kind) as sock:
+                sock.settimeout(2)
+                try:
+                    sock.connect((address, port))
+                    said.append(f"{name}{port} connect ok")
+                    if name == "udp":
+                        sock.send(b"x")
+                        said.append("send ok")
+                except OSError as error:
+                    said.append(f"{name}{port} {type(error).__name__} {getattr(error, 'winerror', None) or error.errno}")
+    print(f"RAW {step}: {', '.join(said)}", flush=True)
+
+
 def native_ipv6():
     """Give the runner, which has IPv4 only, an IPv6 address and default route. Documentation prefix: nothing gets out."""
     card = str(exit_check._windows_interface("1.1.1.1"))
@@ -95,6 +115,7 @@ def ipv6_beside_ipv4_tunnel(program, strict):
         process = subprocess.Popen([program, "run", "-c", str(settings)], cwd=folder)
         try:
             wait_for("tunnel")
+            raw(f"native IPv6, strict={strict}", "2001:db8:99::1")
             if strict:
                 look("native IPv6, strict route", "连接从代理网卡出去，代理程序有回应", lambda text: "IPv6 被本机防火墙拦着" in text)
             else:
@@ -140,11 +161,12 @@ def main():
     subprocess.run(["netsh", "advfirewall", "set", "allprofiles", "state", "on"], check=True)
     try:
         # Placeholder upstream and DHCP addresses: the script asks for them, nothing here uses them.
-        installed = kill_switch("-Action", "Install", "-IncludeAllPhysicalAdapters", "-UpstreamAddress", "203.0.113.9",
+        installed = kill_switch("-Action", "Install", "-IncludeAllPhysicalAdapters", "-UpstreamAddress", "9.9.9.9",
                                 "-UpstreamPort", "443", "-DhcpServer", "10.255.255.254")
         if not installed:
             failed += 1
         else:
+            raw("kill switch on, IPv4", "203.0.113.50")
             look("kill switch on, no proxy", "直连被本机防火墙拦住了")
             session(program, fake=True, two_families=False, armed=True)
     finally:
@@ -153,6 +175,7 @@ def main():
     wait_for("direct")
     look("kill switch removed, no proxy", "没有走代理网卡")
     native_ipv6()
+    raw("native IPv6, no proxy", "2001:db8:99::1")
     look("native IPv6, no proxy", "没有走代理网卡")
     ipv6_beside_ipv4_tunnel(program, strict=True)
     ipv6_beside_ipv4_tunnel(program, strict=False)
