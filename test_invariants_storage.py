@@ -914,8 +914,13 @@ class AutoUpdateProperties(Case):
                 self.assertEqual((box.repo / os.fsdecode(raw)).read_text("utf-8"), text)
 
     def test_a_source_that_cannot_be_read_is_not_taken_for_deleted(self):
-        """A folder that cannot be listed, and one whose files cannot be looked at."""
-        real_scandir, real_stat = os.scandir, os.stat
+        """A folder that cannot be listed, one whose files cannot be looked at, and a locked file."""
+        real_scandir, real_stat, real_open = os.scandir, os.stat, open
+
+        def locked(path, *args, **kwargs):
+            if not isinstance(path, int) and Path(os.fspath(path)).parts[-3:-1] == ("source", "private"):
+                raise PermissionError(13, "Access is denied", str(path))
+            return real_open(path, *args, **kwargs)
 
         def scandir(path="."):
             if Path(os.fspath(path)).parts[-2:] == ("source", "private"):
@@ -931,7 +936,8 @@ class AutoUpdateProperties(Case):
                   getattr(sys.modules["pathlib"], "_NormalAccessor", None)]  # and so does 3.10
         unlisted = [patch.object(owner, "scandir", scandir if owner is os else staticmethod(scandir))
                     for owner in owners if hasattr(owner, "scandir")]
-        for patches, want in ((unlisted, 2), ([patch.object(os, "stat", status)], 2), ([], 0)):
+        for patches, want in ((unlisted, 2), ([patch.object(os, "stat", status)], 2),
+                              ([patch("builtins.open", locked)], 2), ([], 0)):
             box = self.sandbox()
             for root in (box.repo, box.source):
                 kit.write(root / "private" / "rules.md", "keep\n")
@@ -940,7 +946,22 @@ class AutoUpdateProperties(Case):
             before = tree(box.repo)
             code, log = self.run_main(box, patches=patches)
             self.assertEqual((code, tree(box.repo)), (want, before), log)
-            self.assertEqual("cannot read part of the source directory" in log, want == 2, log)
+            self.assertEqual("REFUSED: cannot read " in log, want == 2, log)
+
+    def test_folders_and_dead_links_do_not_hide_or_stop_anything(self):
+        """A folder may be named like local output; a dead link is no file, and no reason to stop."""
+        box = self.sandbox()
+        names = ("samples.jsonl", "cap.wfw", "env-health-1.json", ".cppek-review-1.json")
+        for name in names:
+            for root in (box.repo, box.source):
+                kit.write(root / name / "notes.md", "keep\n")
+        box.git("add", "-f", *names)  # .gitignore has some of these names
+        box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
+        for link, target in (("loop", "loop"), ("gone", "nowhere"), ("through", "README.md/x")):
+            self.symlink(box.source / link, Path(target))
+        before = tree(box.repo)
+        code, log = self.run_main(box)
+        self.assertEqual((code, tree(box.repo)), (0, before), log)
 
     def test_gate_reports_private_text_with_its_line_and_passes_placeholders(self):
         mod = kit.load_script(kit.SCRIPT, "auto_update_gate")
@@ -949,7 +970,7 @@ class AutoUpdateProperties(Case):
         self.start(patch.dict(os.environ, kit.isolated_env(home), clear=True))
         schemes = "vless vmess trojan hysteria hysteria2 hy2 tuic ss ssr".split()
         before = ("", " ", "：", "，", "(", '"', "=", "`", "\t", "节点: ")
-        glued = ("节点", "一", "が", "é", "1", "_", "\\n", "\\t")  # \b sees no boundary here; "\\n" as in a JSON file
+        glued = ("节点", "一", "が", "é", "1", "_", "\\n", "\\t", "\\uff1a", "%0A")  # \b sees no boundary here; "\\n" as in a JSON file
         encodings = ("utf-8", "utf-8", "utf-8-sig", "utf-16", "utf-32")
 
         def token(rng, kind):
@@ -966,7 +987,7 @@ class AutoUpdateProperties(Case):
                 "e-mail address": "zhang.san+x" + "@" + rng.choice(("mail-host.cn", "a.b.com")),
                 None: rng.choice(("http" + LINK + "user:password@proxy:1", "/home/user/x", "C:\\Users\\<USER>\\x",
                                   "git@" + "github.com", "a@" + "example.com", "see ss" + LINK + "...", "logo@2x.png",
-                                  "wss" + LINK + "echo.example.com/abcdefgh", "class" + LINK + "abcdefgh12345678")),
+                                  "wss" + LINK + "echo.example.com/abcdefgh", "\\nwss" + LINK + "echo.example.com/a", "class" + LINK + "abcdefgh12345678")),
             }[kind]
 
         def make(rng):

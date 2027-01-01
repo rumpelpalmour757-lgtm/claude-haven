@@ -642,9 +642,11 @@ class RiskProperties(Properties):
                  "mobile/android-v2rayng-claude-routing.json")
         leaks = [("domain", d) for d in (
             "domain:claude.ai", "DOMAIN:Claude.AI", "full:api.anthropic.com", "domain:ai", "claude", "keyword:anthropic",
+            "api.claude", "www.", "keyword:console", "domain:eu", "ext:x.dat:y",
             "regexp:.*", "geosite:cn", "geosite:geolocation-!cn", "domain:browser-intake-datadoghq.com")]
         leaks += [("ip", i) for i in ("160.79.104.0/21", "160.79.105.7", "160.0.0.0/8", "2607:6bc0::1", "geoip:us", "geoip:cn")]
         harmless = [{"domain": ["domain:example.org", "geosite:private"]}, {"ip": ["192.0.2.0/24", "fd00::/8", "geoip:private"]},
+                    {"domain": ["dotless:", "domain:lan", "domain:in", "full:intake"]},
                     {"domain": ["domain:notclaude.ai"]}, {"domain": ["domain:claude.ai"], "ip": ["10.0.0.0/8"]},
                     {"domain": "full:nas.example.org,domain:example.net"}]
         for name in names:
@@ -671,7 +673,21 @@ class RiskProperties(Properties):
                         self.assertTrue(valid(at, rule))
             for junk in (5, None, {}, ["a"]):  # no traceback, and not taken for a harmless rule
                 with self.subTest(file=name, junk=junk):
-                    self.assertFalse(valid(0, {"domain": [junk, "claude"]}))
+                    self.assertFalse(valid(0, {"domain": [junk]}))
+            with self.subTest(file=name, junk="not a list"):  # a number in "ip" is a known defect of its own
+                self.assertFalse(valid(0, {"domain": 5}))
+            with self.subTest(file=name, place="damaged rule that is not direct"):
+                valid(0, {"outboundTag": "block", "domain": 5})
+            # A Claude rule with a further condition lets Claude through to the rules below it.
+            for field, extra in product(("domain", "ip"), (
+                    {"port": "80"}, {"network": "udp"}, {"protocol": ["bittorrent"]}, {"inboundTag": ["x"]}, None)):
+                rules = json.loads(json.dumps(good))
+                other = {"ip": ["160.79.104.0/21"]} if field == "domain" else {"domain": ["domain:claude.ai"]}
+                rules[done[field]].update(other if extra is None else extra)
+                leak = {"domain": ["domain:claude.ai"]} if field == "domain" else {"ip": ["160.79.104.1", "2607:6bc0::1"]}
+                rules.insert(-1, {"enabled": True, "outboundTag": "direct", **leak})
+                with self.subTest(file=name, narrowed=field, extra=extra):
+                    self.assertFalse(risk.inspect_routing_file(self.folder([("r.json", rules)]) / "r.json")["valid"])
 
     def test_only_a_rule_for_all_traffic_counts_as_the_proxy_fallback(self):
         rules = json.loads((ROOT / "routing-claude-ecosystem.json").read_text(encoding="utf-8-sig"))[:-1]

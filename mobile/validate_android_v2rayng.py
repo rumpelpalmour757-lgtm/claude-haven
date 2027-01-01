@@ -20,6 +20,11 @@ from config_snapshot import SnapshotError, checked_stat, local_path
 
 
 FORBIDDEN_TYPO_DOMAINS = frozenset({"domain:claudemcpclient.com", "claudemcpclient.com"})
+# Fields that make a rule apply to part of the traffic only.
+NARROWING_FIELDS = ("protocol", "source", "sourceIP", "sourcePort", "localIP", "localPort", "user", "inboundTag",
+                    "attrs", "process", "vlessRoute")
+# Hosts behind "keyword:browser-intake", for conditions as short as "domain:eu".
+KEYWORD_HOSTS = ("browser-intake-datadoghq.com", "browser-intake-datadoghq.eu")
 REQUIRED_LAN_IPS = frozenset({"geoip:private", "100.64.0.0/10"})
 
 
@@ -27,25 +32,24 @@ def _conditions(value):
     """Entries of a "domain" or "ip" field. Xray also takes one string with commas in it."""
     if isinstance(value, str):
         value = value.split(",")
+    elif not isinstance(value, (list, tuple, type(None))):
+        value = [value]  # damaged: counts as "may be Claude" below
     return [str(entry).strip() for entry in value or ()]
 
 
 def _domain_may_be_claude(entry):
     """Could a host of the Claude ecosystem match this Xray domain condition?"""
     kind, colon, value = entry.casefold().partition(":")
-    if not colon:
-        kind, value = "keyword", kind
-    if kind not in {"domain", "full", "keyword"}:
-        # Lists and regular expressions cannot be looked into here; only the private list is known.
-        return entry.casefold() != "geosite:private"
-    for protected in CLAUDE_ECOSYSTEM_DOMAINS:
-        protected_kind, _, name = protected.partition(":")
-        if "keyword" in (kind, protected_kind):
-            if value in name or name in value:
-                return True
-        elif value == name or value.endswith("." + name) or (kind == "domain" and name.endswith("." + value)):
-            return True
-    return False
+    if kind not in {"domain", "full"} or not colon:
+        # Lists and regular expressions cannot be looked into here, and a keyword such as "api" or
+        # "console" matches hosts that no list of names is complete for. Names without a dot and the
+        # private list are never Claude.
+        return kind != "dotless" and entry.casefold() != "geosite:private"
+    names = [name.partition(":")[2] for name in CLAUDE_ECOSYSTEM_DOMAINS if name.startswith("domain:")]
+    keywords = [name.partition(":")[2] for name in CLAUDE_ECOSYSTEM_DOMAINS if name.startswith("keyword:")]
+    return (any(word in value for word in keywords)
+            or any(value == name or value.endswith("." + name) for name in names)
+            or (kind == "domain" and any(name.endswith("." + value) for name in (*names, *KEYWORD_HOSTS))))
 
 
 def _ip_may_be_claude(entry):
@@ -56,6 +60,13 @@ def _ip_may_be_claude(entry):
         return entry.casefold() != "geoip:private"
     return any(network.version == own.version and network.overlaps(own)
                for own in map(ipaddress.ip_network, ANTHROPIC_IPV4_CIDRS + ANTHROPIC_IPV6_BLOCK))
+
+
+def _covers_all_traffic(rule):
+    """False when the rule has a further condition, so that some Claude traffic passes it by."""
+    network = {part.strip() for part in str(rule.get("network") or "tcp,udp").split(",")}
+    return (str(rule.get("port") or "0-65535") == "0-65535" and network >= {"tcp", "udp"}
+            and not any(rule.get(field) for field in NARROWING_FIELDS))
 
 
 def claude_bypass(rules):
@@ -72,6 +83,9 @@ def claude_bypass(rules):
             if not done and (not domains or any(map(_domain_may_be_claude, domains))) \
                     and (not ips or any(map(_ip_may_be_claude, ips))):
                 return number
+        # Xray wants every condition of a rule to match, so a narrowed Claude rule protects nothing below it.
+        if (domains and ips) or not _covers_all_traffic(rule):
+            continue
         if outbound == "proxy" and set(CLAUDE_ECOSYSTEM_DOMAINS).issubset(domains):
             domains_done = True
         if outbound == "proxy" and set(ANTHROPIC_IPV4_CIDRS).issubset(ips):

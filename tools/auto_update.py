@@ -27,6 +27,7 @@ local commits kept; 130 interrupted before the commit, this run's file changes w
 import argparse
 import codecs
 import datetime
+import errno
 import hashlib
 import locale
 import os
@@ -61,10 +62,10 @@ LOCAL_OUTPUT_NAMES = {"env-health.html", "evidence"}
 LOCAL_OUTPUT_SUFFIXES = {".wfw", ".jsonl"}
 BINARY_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".zip", ".pdf", ".webp", ".ico"}
 # No \b in front: it sees no boundary after a Chinese character, a digit or "_", so a link glued to
-# one of those was missed. Only "ss" needs a check, because "wss://" is an ordinary address; "\n" in
-# the text of a JSON file is not part of a word.
+# one of those was missed. Only "ss" needs a check, because "wss://" is an ordinary address; an escape
+# such as "\n", "\uff1a" (JSON) or "%0A" in front of it is not part of a word.
 PROXY_LINK = re.compile(
-    r"(?:vless|vmess|trojan|hysteria2?|hy2|tuic|ssr|(?:(?<![A-Za-z])|(?<=\\[nrt]))ss)://[A-Za-z0-9+/=_%@:.-]{8,}", re.IGNORECASE)
+    r"(?:vless|vmess|trojan|hysteria2?|hy2|tuic|ssr|(?:(?<![A-Za-z])|(?<=\\[nrt])|(?<=\\u[0-9A-F]{4})|(?<=%[0-9A-F]{2}))ss)://[A-Za-z0-9+/=_%@:.-]{8,}", re.IGNORECASE)
 CREDENTIAL_URL = re.compile(
     r"(?:socks(?:4a?|5h?)?|https?)://[^\s/@:'\"<>`]+:(?P<secret>[^\s/@'\"<>`]+)@[A-Za-z0-9\[]",
     re.IGNORECASE)
@@ -313,14 +314,17 @@ def kit_files(root, skip_repo_only):
     found = []
     for folder, folders, names in os.walk(root, onerror=stop):
         here = Path(folder).relative_to(root)
-        folders[:] = [name for name in folders if not skipped(here / name)]
+        # As a folder of some file "x": the rules for file names and suffixes do not apply to folders.
+        folders[:] = [name for name in folders if not skipped(here / name / "x")]
         for name in names:
             if skipped(here / name):
                 continue
             try:
                 mode = os.stat(os.path.join(folder, name)).st_mode
-            except FileNotFoundError:
-                continue  # a link that points nowhere
+            except OSError as error:
+                if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                    continue  # a link that points nowhere, or to itself
+                raise
             if stat.S_ISREG(mode):
                 found.append(here / name)
     return sorted(found)
@@ -338,6 +342,9 @@ def head_blobs():
 
 def ignored_by_git(names):
     """Return the paths that .gitignore keeps out of commits."""
+    # A lone surrogate (possible in Windows file names) cannot be sent to git: not ignored, so it is
+    # listed as a new file for a person to look at.
+    names = [name for name in names if not re.search("[\ud800-\udc7f\udd00-\udfff]", name)]
     if not names:
         return set()
     # check-ignore reads plain paths and refuses the --literal-pathspecs option.
@@ -407,6 +414,12 @@ def plan_sync(source, allow_new=(), source_wins=False):
 
     for rel in wanted:
         name = rel.as_posix()
+        if name in tracked or rel in plan.add:
+            try:
+                with open(source / rel, "rb"):
+                    pass
+            except OSError as error:
+                raise Refused(f"cannot read a file in the source directory: {error}")
         if name not in tracked:
             continue
         src, dst = source / rel, REPO / rel
