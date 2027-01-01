@@ -13,9 +13,11 @@ real geosite/geoip files: this checks rule order, sniffing and startup, not the 
 """
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
+import random
 import re
 import socket
 import ssl
@@ -38,6 +40,8 @@ PRESETS = {
 }
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WAIT_SECONDS = 15
+RESEND_SECONDS = 1
+PORT_POOL = random.sample(range(20000, 30000), 10000)
 
 
 def probes(flags):
@@ -60,10 +64,23 @@ def probes(flags):
     return rows
 
 
-def free_port():
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def free_ports(count):
+    """Ports free for TCP and UDP, each given out once per run.
+
+    They lie below the ephemeral range, so no outgoing connection can take one before the client
+    listens on it. Never repeating a number also keeps the log lines of two probes apart.
+    """
+    found = []
+    while len(found) < count:
+        port = PORT_POOL.pop()
+        try:
+            for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+                with socket.socket(socket.AF_INET, kind) as sock:
+                    sock.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        found.append(port)
+    return found
 
 
 def client_hello(name):
@@ -120,12 +137,13 @@ def send(network, port, name):
     kind = socket.SOCK_DGRAM if network == "udp" else socket.SOCK_STREAM
     sock = socket.socket(socket.AF_INET, kind)
     sock.settimeout(5)
-    sock.connect(("127.0.0.1", port))
-    source = sock.getsockname()[1]
+    source, = free_ports(1)  # Known even if the connection is reset at once.
+    sock.bind(("127.0.0.1", source))
     try:
+        sock.connect(("127.0.0.1", port))
         sock.sendall(b"\0" * 64 if name is None else client_hello(name))
     except ConnectionError:
-        pass  # A rejected connection can be reset before the first write. The log has the verdict.
+        pass  # A rejected connection can be reset during connect or the first write. The log has the verdict.
     return sock, source
 
 
@@ -158,9 +176,18 @@ def mihomo_verdict(log, source):
 def check_probes(client, rows, ports, verdict):
     failures = []
     for (name, network, address, sni, expected), port in zip(rows, ports):
-        sock, source = send(network, port, sni)
-        with sock:
-            actual = client.wait_for(lambda log, source=source: verdict(log, source), f"route for {name}")
+        # mihomo opens its listeners shortly before it starts routing and silently drops what
+        # arrives in between, so send again until one connection is routed. A wrong route is
+        # never retried: the first verdict counts.
+        attempts = []
+        with contextlib.ExitStack() as sockets:
+            def routed(log):
+                if not attempts or time.monotonic() - attempts[-1][1] >= RESEND_SECONDS:
+                    sock, source = send(network, port, sni)
+                    sockets.callback(sock.close)
+                    attempts.append((source, time.monotonic()))
+                return next(filter(None, (verdict(log, source) for source, _sent in attempts)), None)
+            actual = client.wait_for(routed, f"route for {name}")
         ok = actual == expected
         print(f"    {'ok  ' if ok else 'FAIL'} {name}: {network} {address} {sni or '-'} -> {actual}", flush=True)
         if not ok:
@@ -170,9 +197,9 @@ def check_probes(client, rows, ports, verdict):
 
 def run_sing_box(binary, flags):
     rows = probes(flags)
-    ports = [free_port() for _ in rows]
+    *ports, closed_port = free_ports(len(rows) + 1)
     config = json.loads(build_routing.export_client_rules("singbox", **flags)[0])
-    sink = {"type": "socks", "server": "127.0.0.1", "server_port": free_port()}
+    sink = {"type": "socks", "server": "127.0.0.1", "server_port": closed_port}
     config.update({
         "log": {"level": "debug"},
         "inbounds": [{"type": "direct", "tag": name, "listen": "127.0.0.1", "listen_port": port,
@@ -228,7 +255,7 @@ def run_mihomo(binary, flags):
     # override-destination is off: by default mihomo replaces a sniffed IP with the domain, and
     # the exported IP rules (no-resolve) then have no address to match.
     rows = probes(flags)
-    ports = [free_port() for _ in rows]
+    *ports, closed_port = free_ports(len(rows) + 1)
     tunnels = [{"network": [network], "address": f"127.0.0.1:{port}",
                 "target": f"[{address}]:443" if ":" in address else f"{address}:443"}
                for (_name, network, address, _sni, _expected), port in zip(rows, ports)]
@@ -236,7 +263,7 @@ def run_mihomo(binary, flags):
     settings = {
         "mode": "rule", "log-level": "debug", "ipv6": True, "geodata-mode": True, "geo-auto-update": False,
         "sniffer": {"enable": True, "parse-pure-ip": True, "override-destination": False, "sniff": {"TLS": {"ports": [443]}}},
-        "proxies": [{"name": "PROXY", "type": "socks5", "server": "127.0.0.1", "port": free_port(), "udp": True}],
+        "proxies": [{"name": "PROXY", "type": "socks5", "server": "127.0.0.1", "port": closed_port, "udp": True}],
         "tunnels": tunnels,
     }
     text = "".join(f"{key}: {json.dumps(value)}\n" for key, value in settings.items())
@@ -261,11 +288,11 @@ def run_xray(binary, flags, client_format):
         # The Android rules match domains first on purpose: with IPOnDemand, an IPv6 block placed
         # earlier would also reject Claude domains after resolving them. Check the bare address.
         rows = [row[:3] + ("unlisted.test",) + row[4:] if row[0] == "anthropic-ipv6" else row for row in rows]
-    ports = [free_port() for _ in rows]
+    *ports, closed_port = free_ports(len(rows) + 1)
     rules = json.loads(build_routing.export_client_rules(client_format, **flags)[0])
     # v2rayN and v2rayNG drop these two display fields when they write the Xray configuration.
     rules = [dict({k: v for k, v in rule.items() if k not in ("remarks", "enabled")}, type="field") for rule in rules]
-    sink = {"protocol": "socks", "settings": {"address": "127.0.0.1", "port": free_port()}}
+    sink = {"protocol": "socks", "settings": {"address": "127.0.0.1", "port": closed_port}}
     config = {
         "log": {"loglevel": "info"},
         "inbounds": [{"tag": name, "listen": "127.0.0.1", "port": port, "protocol": "dokodemo-door",
