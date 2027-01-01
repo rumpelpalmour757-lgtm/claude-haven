@@ -48,29 +48,22 @@ try {
 
 function ConvertTo-ValidatedInterfaceAliases {
     param([string[]]$Names)
-    if (-not $Names -or $Names.Count -eq 0) {
+    if (-not $Names) {
         throw 'Supply at least one physical interface alias.'
     }
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-    $clean = New-Object 'System.Collections.Generic.List[string]'
     foreach ($name in $Names) {
         if ($null -eq $name -or $name.Length -lt 1 -or $name.Length -gt 128 -or
             $name -cne $name.Trim() -or $name.StartsWith('-') -or
             $name.Equals('any', [StringComparison]::OrdinalIgnoreCase) -or
-            $name -match '[\*\?\[\]`"\\]') {
+            $name -match '[\p{Cc}\*\?\[\]`"\\]') {
             throw 'Use literal interface aliases without wildcards or control characters.'
-        }
-        foreach ($ch in $name.ToCharArray()) {
-            if ([char]::IsControl($ch)) {
-                throw 'Use literal interface aliases without wildcards or control characters.'
-            }
         }
         if (-not $seen.Add($name)) {
             throw 'Interface aliases must be unique.'
         }
-        $clean.Add($name)
     }
-    $sorted = @($clean.ToArray() | Sort-Object { $_.ToLowerInvariant() })
+    $sorted = @($Names | Sort-Object { $_.ToLowerInvariant() })
     ,$sorted
 }
 
@@ -646,7 +639,7 @@ function Export-GuardBackup {
 
 function Resolve-TargetAliases {
     if ($IncludeAllPhysicalAdapters) {
-        if ($InterfaceAlias -and $InterfaceAlias.Count -gt 0) {
+        if ($InterfaceAlias) {
             throw 'Use either -InterfaceAlias or -IncludeAllPhysicalAdapters, not both.'
         }
         $physicalAdapters = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop |
@@ -668,7 +661,7 @@ function Resolve-TargetAliases {
 }
 
 $plan = $null
-if ($Action -in @('Preview', 'Install') -or ($Action -eq 'Status' -and ($IncludeAllPhysicalAdapters -or ($InterfaceAlias -and $InterfaceAlias.Count -gt 0)))) {
+if ($Action -in @('Preview', 'Install') -or ($Action -eq 'Status' -and ($IncludeAllPhysicalAdapters -or $InterfaceAlias))) {
     $resolvedAliases = Resolve-TargetAliases
     $plan = New-LanDnsGuardPlan -Aliases $resolvedAliases
 }
