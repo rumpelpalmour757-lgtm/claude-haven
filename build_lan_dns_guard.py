@@ -3,6 +3,8 @@
 import argparse
 import json
 
+from build_kill_switch import literal_interfaces
+
 
 RULE_PREFIX = "CPPEK-LanDnsGuard-v1-"
 LAN_IPV4_PREFIXES = (
@@ -17,25 +19,6 @@ LAN_IPV6_PREFIXES = (
 )
 
 
-def _literal_interfaces(names):
-    if not names:
-        raise ValueError("Supply at least one physical interface alias.")
-    seen = set()
-    for name in names:
-        if (
-            not 1 <= len(name) <= 128
-            or name != name.strip()
-            or name.startswith("-")
-            or name.casefold() == "any"
-            or any(not char.isprintable() or char in '*?[]`"\\' for char in name)
-        ):
-            raise ValueError("Use literal interface aliases without wildcards or control characters.")
-        if name.casefold() in seen:
-            raise ValueError("Interface aliases must be unique.")
-        seen.add(name.casefold())
-    return sorted(names, key=str.casefold)
-
-
 def _rule(suffix, addresses, protocol):
     return {
         "Name": RULE_PREFIX + suffix,
@@ -47,7 +30,7 @@ def _rule(suffix, addresses, protocol):
 
 
 def build_plan(interface_aliases):
-    aliases = _literal_interfaces(interface_aliases)
+    aliases = literal_interfaces(interface_aliases)
     rules = [
         _rule("IPv4-UDP53", LAN_IPV4_PREFIXES, "UDP"),
         _rule("IPv4-TCP53", LAN_IPV4_PREFIXES, "TCP"),

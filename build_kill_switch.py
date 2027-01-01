@@ -22,7 +22,7 @@ NON_TCP_UDP_PROTOCOLS = (
 )
 
 
-def _literal_interfaces(names):
+def literal_interfaces(names):
     if not names:
         raise ValueError("Supply at least one physical interface alias.")
     seen = set()
@@ -105,7 +105,7 @@ def _rule(name, addresses, protocol="Any", remote_ports=None, local_ports=None):
 
 
 def build_plan(interface_aliases, upstream_address, upstream_port, upstream_protocol, dhcp_servers=()):
-    aliases = _literal_interfaces(interface_aliases)
+    aliases = literal_interfaces(interface_aliases)
     upstream = _upstream(upstream_address)
     if not 1 <= upstream_port <= 65535:
         raise ValueError("The upstream port must be in 1–65535.")
