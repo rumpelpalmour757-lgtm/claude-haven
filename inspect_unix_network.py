@@ -301,26 +301,20 @@ def ipv6_unsupported_by_kernel():
 
 def _parse_resolver_ip(value):
     candidate = value.split("#", 1)[0].strip()
+    port = None
     if candidate.startswith("["):
-        host, separator, rest = candidate[1:].partition("]")
-        if not separator:
-            return None
+        candidate, separator, rest = candidate[1:].partition("]")
         rest = rest.split("%", 1)[0]
+        if not separator or (rest and not rest.startswith(":")):
+            return None
         if rest:
             port = rest[1:]
-            if not rest.startswith(":") or not port.isascii() or not port.isdecimal():
-                return None
-            if not (1 <= int(port) <= 65535):
-                return None
-        candidate = host.split("%", 1)[0]
     elif candidate.count(":") == 1:
-        host, port_and_zone = candidate.split(":", 1)
-        port = port_and_zone.split("%", 1)[0]
-        if not port.isascii() or not port.isdecimal() or not (1 <= int(port) <= 65535):
-            return None
-        candidate = host.split("%", 1)[0]
-    else:
-        candidate = candidate.split("%", 1)[0]
+        candidate, port = candidate.split(":", 1)
+        port = port.split("%", 1)[0]
+    if port is not None and not (port.isascii() and port.isdecimal() and 1 <= int(port) <= 65535):
+        return None
+    candidate = candidate.split("%", 1)[0]
     try:
         return ipaddress.ip_address(candidate)
     except ValueError:
