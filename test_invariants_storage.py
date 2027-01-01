@@ -596,6 +596,8 @@ class ExportProperties(Case):
                         target.mkdir()
                 elif state == "link":  # also a dangling one: writing would go through it
                     plain = not self.symlink(target, room / "nowhere")
+                    if os.name == "nt" and not plain:
+                        continue  # known defect: test_export_to_a_dangling_link_writes_nothing
                 elif state == "linked parent":
                     linked = self.symlink(room / "short", room / "sub")
                     target, plain = Path(f"{room / ('short' if linked else 'sub')}{os.sep}{name}"), not linked
@@ -1062,6 +1064,17 @@ class KnownDefects(Case):
             patch.object(owner, "scandir", scandir if owner is os else staticmethod(scandir))
             for owner in owners if hasattr(owner, "scandir")])
         self.assertTrue((box.repo / "private" / "rules.md").is_file(), log)
+
+    # Windows follows a dangling link when it creates a new file, in spite of O_EXCL, so the export
+    # lands at the place the link names. Linux refuses; so would a look at the target itself.
+    @(unittest.expectedFailure if os.name == "nt" else lambda test: test)
+    def test_export_to_a_dangling_link_writes_nothing(self):
+        room = self.room()
+        if not self.symlink(room / "new.json", room / "nowhere"):
+            self.skipTest("this account may not create links")
+        with contextlib.suppress(OSError, ValueError):
+            desktop_check.save_exported_routing(room / "new.json", "[]", ".json")
+        self.assertFalse((room / "nowhere").exists())
 
     # The plan does not see that a tracked file is in the way of a new folder: it starts
     # writing, stops with FileExistsError and rolls back. Every later run does the same.

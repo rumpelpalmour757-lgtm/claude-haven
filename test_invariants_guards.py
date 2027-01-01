@@ -522,7 +522,7 @@ foreach ($case in $In.cases) {
                 PortalProbeUrl = 'http://probe.example.com/generate_204' }
         $problem = $null
         try { $said = & (Join-Path $PSScriptRoot 'watcher.ps1') @p | Out-String | ConvertFrom-Json } catch { $problem = "$_"; $said = $null }
-        [ordered]@{ step = $global:Trace[0]; state = if ($said) { $said.Decision.State }; problem = $problem }
+        [ordered]@{ step = $global:Trace[0]; state = $(if ($said) { $said.Decision.State } else { $null }); problem = $problem }
     })
     $Out.Add($runs)
 }
@@ -716,9 +716,10 @@ foreach ($case in $In.cases) {
         $global:fault = $null
         $s = $r.said
         [ordered]@{ before = $before; after = @(& $shot); error = $r.error; nic = $global:nic
-            status = $(if ($s -and $s.PSObject.Properties['Status']) { $s.Status })
-            armed = $(if ($s -and $s.PSObject.Properties['Armed']) { $s.Armed })
-            guard = $(if ($s -and $s.PSObject.Properties['GuardState']) { $s.GuardState } elseif ($s -and $s.PSObject.Properties['Policy']) { $s.Policy.GuardState }) }
+            # Windows PowerShell 5.1 turns "no value" into {} in JSON, so say $null.
+            status = $(if ($s -and $s.PSObject.Properties['Status']) { $s.Status } else { $null })
+            armed = $(if ($s -and $s.PSObject.Properties['Armed']) { $s.Armed } else { $null })
+            guard = $(if ($s -and $s.PSObject.Properties['GuardState']) { $s.GuardState } elseif ($s -and $s.PSObject.Properties['Policy']) { $s.Policy.GuardState } else { $null }) }
     }))
 }
 """
