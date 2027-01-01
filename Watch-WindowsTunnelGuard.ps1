@@ -1696,49 +1696,39 @@ try {
                                 }
                             }
                         } elseif ($inCaptivePortal) {
-                            if ($probeUrls.Count -gt 0) {
-                                $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
-                                $lastPortalRecheckAt = Get-WatcherUtcNow
-                                if ($portalStatus -eq 'Open') {
-                                    $inCaptivePortal = $false
-                                    $networkSettledAt = Get-WatcherUtcNow
-                                    $portalHijackStreak = 0
-                                } elseif ($portalStatus -ne 'Portal') {
-                                    # The portal evidence is gone (every probe failed or answered
-                                    # oddly): stop suspending and fall back to the tunnel checks.
-                                    $inCaptivePortal = $false
-                                    $portalHijackStreak = 0
-                                } elseif (((Get-WatcherUtcNow) - $portalEnteredAt).TotalSeconds -ge $PortalSuspendMaxSeconds) {
-                                    # A portal suspension never lasts longer than -PortalSuspendMaxSeconds.
-                                    # Networks that answer every probe with 200 or a redirect would
-                                    # otherwise keep the guards open; this network is not treated
-                                    # as a portal again until the watcher sees another network.
-                                    # The decision then follows the tunnel checks: with
-                                    # -ManageKillSwitch the kill switch is re-armed; the LAN DNS
-                                    # guard stays suspended until the tunnel is up and settled.
-                                    $inCaptivePortal = $false
-                                    $portalHijackStreak = 0
-                                    $portalSuppressedSignature = $upstream.NetworkSignature
-                                    Write-WatcherLog $logWriter 'portal-suspension-expired' @{
-                                        Iteration = $iterations
-                                        PortalSuspendMaxSeconds = $PortalSuspendMaxSeconds
-                                    }
-                                    Write-WatcherWarning "The captive-portal suspension reached -PortalSuspendMaxSeconds ($PortalSuspendMaxSeconds s); it is no longer treated as a portal, and this network is not treated as one again until the watcher sees another network. The kill switch is re-armed if -ManageKillSwitch is set; CPPEK-LanDnsGuard-v1 stays suspended until the tunnel is up. To log in to a portal that takes longer, use -PauseFilePath with an expiresAt time."
-                                } else {
-                                    $portalForDecision = 'Portal'
-                                }
-                            } else {
+                            # Only entered with probe URLs, and with $portalHijackStreak already 0. Whatever
+                            # ends it, the grace period starts again below: $lastRouteKey is $null here.
+                            $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
+                            $lastPortalRecheckAt = Get-WatcherUtcNow
+                            if ($portalStatus -ne 'Portal') {
+                                # The portal is open, or its evidence is gone (every probe failed or
+                                # answered oddly): stop suspending and go by the tunnel checks.
                                 $inCaptivePortal = $false
+                            } elseif (((Get-WatcherUtcNow) - $portalEnteredAt).TotalSeconds -ge $PortalSuspendMaxSeconds) {
+                                # A portal suspension never lasts longer than -PortalSuspendMaxSeconds.
+                                # Networks that answer every probe with 200 or a redirect would
+                                # otherwise keep the guards open; this network is not treated
+                                # as a portal again until the watcher sees another network.
+                                # The decision then follows the tunnel checks: with
+                                # -ManageKillSwitch the kill switch is re-armed; the LAN DNS
+                                # guard stays suspended until the tunnel is up and settled.
+                                $inCaptivePortal = $false
+                                $portalSuppressedSignature = $upstream.NetworkSignature
+                                Write-WatcherLog $logWriter 'portal-suspension-expired' @{
+                                    Iteration = $iterations
+                                    PortalSuspendMaxSeconds = $PortalSuspendMaxSeconds
+                                }
+                                Write-WatcherWarning "The captive-portal suspension reached -PortalSuspendMaxSeconds ($PortalSuspendMaxSeconds s); it is no longer treated as a portal, and this network is not treated as one again until the watcher sees another network. The kill switch is re-armed if -ManageKillSwitch is set; CPPEK-LanDnsGuard-v1 stays suspended until the tunnel is up. To log in to a portal that takes longer, use -PauseFilePath with an expiresAt time."
+                            } else {
+                                $portalForDecision = 'Portal'
                             }
                         } else {
-                            $tunnelNow = $upstream.TunnelActive
-                            if ($probeUrls.Count -gt 0 -and $tunnelNow -and
+                            if ($probeUrls.Count -gt 0 -and $upstream.TunnelActive -and
                                 $portalSuppressedSignature -ne $upstream.NetworkSignature -and
                                 (((Get-WatcherUtcNow) - $lastPortalRecheckAt).TotalSeconds -ge $PortalRecheckSeconds)) {
                                 $lastPortalRecheckAt = Get-WatcherUtcNow
-                                $midProbe = Test-CaptivePortal204 -ProbeUrls $probeUrls
-                                $portalStatus = $midProbe
-                                if ($midProbe -eq 'Portal') {
+                                $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
+                                if ($portalStatus -eq 'Portal') {
                                     $portalHijackStreak += 1
                                     if ($portalHijackStreak -ge 2) {
                                         $inCaptivePortal = $true
