@@ -2,8 +2,8 @@
 
 Seeded random search, stdlib only. Set HAVEN_TEST_SEED to replay another search and
 HAVEN_TEST_SCALE to multiply the number of trials. Failures print the seed and a
-greedily shrunk input. Known defects are minimal @unittest.expectedFailure cases at the
-end: a fix flips them. Everything runs in temporary folders, nothing uses the network.
+greedily shrunk input. Minimal counterexamples are retained as regression tests.
+Everything runs in temporary folders and does not use the network.
 """
 import ast
 import contextlib
@@ -566,7 +566,7 @@ class PathProperties(Case):
 
         def make(rng):
             def place(low):
-                return tuple(rng.choices(("mnt", "mnt2", "a b", "盘", "t\tb", "b\\040", "n#\n"), k=rng.randint(low, 3)))
+                return tuple(rng.choices(("mnt", "mnt2", "a b", "盘", "t\tb", "b\\040", "n#\n", "共享\u3000盘", "a\u2028b", "a\x85b"), k=rng.randint(low, 3)))
             return [(place(0), rng.choice(local + remote)) for _ in range(rng.randint(0, 5))] + [
                 (0, 0, place(1)) for _ in range(6)]
 
@@ -596,8 +596,6 @@ class ExportProperties(Case):
                         target.mkdir()
                 elif state == "link":  # also a dangling one: writing would go through it
                     plain = not self.symlink(target, room / "nowhere")
-                    if os.name == "nt" and not plain:
-                        continue  # known defect: test_export_to_a_dangling_link_writes_nothing
                 elif state == "linked parent":
                     linked = self.symlink(room / "short", room / "sub")
                     target, plain = Path(f"{room / ('short' if linked else 'sub')}{os.sep}{name}"), not linked
@@ -883,6 +881,86 @@ class AutoUpdateProperties(Case):
             self.assertEqual(box.status(), "")
             self.assertNotRegex(log, r"(?m)git: pushed|\] done$")
 
+    def test_files_with_names_that_are_not_utf8_are_scanned_and_synced(self):
+        """GBK names come out of ZIPs made on Chinese Windows; the gate must not skip them in silence."""
+        raw, link = "节点.md".encode("gbk"), "vless" + LINK + "abcdefgh12345678\n"
+
+        def write(root, text):
+            try:
+                with open(os.path.join(os.fsencode(root), raw), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            except (OSError, UnicodeError):
+                self.skipTest("this system only has Unicode file names")
+
+        for text, want in ((link, 1), ("clean\n", 0)):
+            box = self.sandbox()
+            write(box.repo, text)
+            box.git("add", "-A")
+            box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
+            code, log = self.run_main(box, "--no-sync")
+            self.assertEqual((code, "\\udcbd\u06b5\\udce3.md:1: proxy share link" in log), (want, want == 1), log)
+            log.encode("utf-8")  # the name can be written to the log
+        for text, allowed, want in (("clean\n", False, 2), ("clean\n", True, 0), (link, True, 1)):
+            box = self.sandbox()
+            write(box.source, text)
+            before = tree(box.repo)
+            code, log = self.run_main(box, *(["--allow-new", os.fsdecode(raw)] if allowed else []))
+            self.assertEqual(code, want, log)
+            if want:
+                self.assertEqual(tree(box.repo), before, log)
+            else:
+                self.assertEqual((box.repo / os.fsdecode(raw)).read_text("utf-8"), text)
+
+    def test_a_source_that_cannot_be_read_is_not_taken_for_deleted(self):
+        """A folder that cannot be listed, one whose files cannot be looked at, and a locked file."""
+        real_scandir, real_stat, real_open = os.scandir, os.stat, open
+
+        def locked(path, *args, **kwargs):
+            if not isinstance(path, int) and Path(os.fspath(path)).parts[-3:-1] == ("source", "private"):
+                raise PermissionError(13, "Access is denied", str(path))
+            return real_open(path, *args, **kwargs)
+
+        def scandir(path="."):
+            if Path(os.fspath(path)).parts[-2:] == ("source", "private"):
+                raise PermissionError(13, "Access is denied", str(path))
+            return real_scandir(path)
+
+        def status(path, *args, **kwargs):
+            if not isinstance(path, int) and Path(os.fspath(path)).parts[-3:-1] == ("source", "private"):
+                raise PermissionError(13, "Access is denied", str(path))
+            return real_stat(path, *args, **kwargs)
+
+        owners = [os, getattr(glob, "_StringGlobber", None),  # Python 3.13 keeps its own reference
+                  getattr(sys.modules["pathlib"], "_NormalAccessor", None)]  # and so does 3.10
+        unlisted = [patch.object(owner, "scandir", scandir if owner is os else staticmethod(scandir))
+                    for owner in owners if hasattr(owner, "scandir")]
+        for patches, want in ((unlisted, 2), ([patch.object(os, "stat", status)], 2),
+                              ([patch("builtins.open", locked)], 2), ([], 0)):
+            box = self.sandbox()
+            for root in (box.repo, box.source):
+                kit.write(root / "private" / "rules.md", "keep\n")
+            box.git("add", "-A")
+            box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
+            before = tree(box.repo)
+            code, log = self.run_main(box, patches=patches)
+            self.assertEqual((code, tree(box.repo)), (want, before), log)
+            self.assertEqual("REFUSED: cannot read " in log, want == 2, log)
+
+    def test_folders_and_dead_links_do_not_hide_or_stop_anything(self):
+        """A folder may be named like local output; a dead link is no file, and no reason to stop."""
+        box = self.sandbox()
+        names = ("samples.jsonl", "cap.wfw", "env-health-1.json", ".cppek-review-1.json")
+        for name in names:
+            for root in (box.repo, box.source):
+                kit.write(root / name / "notes.md", "keep\n")
+        box.git("add", "-f", *names)  # .gitignore has some of these names
+        box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
+        for link, target in (("loop", "loop"), ("gone", "nowhere"), ("through", "README.md/x")):
+            self.symlink(box.source / link, Path(target))
+        before = tree(box.repo)
+        code, log = self.run_main(box)
+        self.assertEqual((code, tree(box.repo)), (0, before), log)
+
     def test_gate_reports_private_text_with_its_line_and_passes_placeholders(self):
         mod = kit.load_script(kit.SCRIPT, "auto_update_gate")
         home = self.room() / kit.FAKE_USER
@@ -890,6 +968,7 @@ class AutoUpdateProperties(Case):
         self.start(patch.dict(os.environ, kit.isolated_env(home), clear=True))
         schemes = "vless vmess trojan hysteria hysteria2 hy2 tuic ss ssr".split()
         before = ("", " ", "：", "，", "(", '"', "=", "`", "\t", "节点: ")
+        glued = ("节点", "一", "が", "é", "1", "_", "\\n", "\\t", "\\uff1a", "%0A")  # \b sees no boundary here; "\\n" as in a JSON file
         encodings = ("utf-8", "utf-8", "utf-8-sig", "utf-16", "utf-32")
 
         def token(rng, kind):
@@ -905,12 +984,15 @@ class AutoUpdateProperties(Case):
                                               "/Users/{}", "/mnt/c/Users/{}/x")).format(user),
                 "e-mail address": "zhang.san+x" + "@" + rng.choice(("mail-host.cn", "a.b.com")),
                 None: rng.choice(("http" + LINK + "user:password@proxy:1", "/home/user/x", "C:\\Users\\<USER>\\x",
-                                  "git@" + "github.com", "a@" + "example.com", "see ss" + LINK + "...", "logo@2x.png")),
+                                  "git@" + "github.com", "a@" + "example.com", "see ss" + LINK + "...", "logo@2x.png",
+                                  "wss" + LINK + "echo.example.com/abcdefgh", "\\nwss" + LINK + "echo.example.com/a", "class" + LINK + "abcdefgh12345678")),
             }[kind]
 
         def make(rng):
             labels = ("proxy share link", "URL with embedded credentials", "user home path", "e-mail address", None)
-            return [(kind, rng.choice(before) + token(rng, kind), rng.randint(0, 5), rng.choice(encodings))
+            links = ("proxy share link", "URL with embedded credentials")
+            return [(kind, rng.choice(before + glued if kind in links else before) + token(rng, kind),
+                     rng.randint(0, 5), rng.choice(encodings))
                     for kind in rng.choices(labels, k=12)]
 
         def check(case):
@@ -952,7 +1034,7 @@ class AutoUpdateProperties(Case):
 
 
 class KnownDefects(Case):
-    """Minimal counterexamples. Each one fails today; remove the marker with the fix."""
+    """Minimal counterexamples retained with their matching control cases."""
 
     def mount_problem(self, device, point):
         # The kernel escapes only space, tab, newline, backslash and '#'.
@@ -961,7 +1043,7 @@ class KnownDefects(Case):
             return snap._unix_storage_problem(PurePosixPath(point) / "backup")
 
     def test_the_same_fixtures_without_the_trigger_behave(self):
-        """expectedFailure also hides a broken fixture, so each one is run here in its working form."""
+        """Each test fixture also runs without the condition that triggered its original failure."""
         self.assertIsNotNone(self.mount_problem("nas:/共享盘", "/mnt/共享盘"))
         mod = self.gate()
         for text, label in (("节点 vless" + LINK + "abcdefgh12345678", "proxy share link"),
@@ -979,12 +1061,10 @@ class KnownDefects(Case):
 
     # str.split() also splits at a full-width space, so the type column is read from the wrong
     # place and plain-text passwords are written to the network share without a warning.
-    @unittest.expectedFailure
     def test_network_mount_with_a_full_width_space_in_its_folder_name(self):
         self.assertIsNotNone(self.mount_problem("nas:/x", "/mnt/共享\u3000盘"))
 
     # Same cause, in the device column: the mount point itself is ordinary.
-    @unittest.expectedFailure
     def test_network_mount_with_a_full_width_space_in_its_share_name(self):
         self.assertIsNotNone(self.mount_problem("nas:/共享\u3000盘", "/mnt/nas"))
 
@@ -994,13 +1074,11 @@ class KnownDefects(Case):
         return kit.load_script(kit.SCRIPT, "auto_update_defects")
 
     # \b sees no boundary between a Chinese character and a letter: both are word characters.
-    @unittest.expectedFailure
     def test_share_link_right_after_a_chinese_character(self):
         mod = self.gate()
         text = "节点vless" + LINK + "abcdefgh12345678"
         self.assertTrue(mod.scan_text(text, [("proxy share link", mod.PROXY_LINK)]))
 
-    @unittest.expectedFailure
     def test_proxy_password_right_after_a_chinese_character(self):
         self.assertTrue(self.gate().scan_text("代理socks5" + LINK + "kim:hunter2@10.0.0.1:1080", []))
 
@@ -1019,10 +1097,10 @@ class KnownDefects(Case):
 
     # git's output is decoded with errors="replace", so the gate looks for a name that does not
     # exist and drops the file without a word. GBK names come out of ZIPs made on Chinese Windows.
-    @unittest.expectedFailure
     def test_file_with_a_gbk_name_is_scanned_too(self):
         code, log = self.tracked_link("节点.md".encode("gbk"))
-        self.assertNotEqual(code, 0, log)
+        self.assertEqual(code, 1, log)
+        self.assertIn("proxy share link", log)
 
     def planned(self, *args, prepare=lambda box: None, patches=()):
         self.gate()
@@ -1043,13 +1121,11 @@ class KnownDefects(Case):
         box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
 
     # Path(".").parts is empty, so the check crashes with IndexError and exit code 1.
-    @unittest.expectedFailure
     def test_allow_new_with_the_current_folder_is_a_refusal(self):
         box, before, code, log = self.planned("--allow-new", ".")
         self.assertEqual((code, tree(box.repo)), (2, before), log)
 
     # rglob() skips a folder it cannot list, and its tracked files then count as deleted.
-    @unittest.expectedFailure
     def test_unreadable_source_folder_does_not_delete_tracked_files(self):
         real = os.scandir
 
@@ -1060,25 +1136,36 @@ class KnownDefects(Case):
 
         owners = [os, getattr(glob, "_StringGlobber", None),  # Python 3.13 keeps its own reference
                   getattr(sys.modules["pathlib"], "_NormalAccessor", None)]  # and so does 3.10
-        box, _, code, log = self.planned(prepare=self.private_folder, patches=[
+        box, before, code, log = self.planned(prepare=self.private_folder, patches=[
             patch.object(owner, "scandir", scandir if owner is os else staticmethod(scandir))
             for owner in owners if hasattr(owner, "scandir")])
         self.assertTrue((box.repo / "private" / "rules.md").is_file(), log)
+        self.assertEqual((code, tree(box.repo)), (2, before), log)
 
     # Windows follows a dangling link when it creates a new file, in spite of O_EXCL, so the export
     # lands at the place the link names. Linux refuses; so would a look at the target itself.
-    @(unittest.expectedFailure if os.name == "nt" else lambda test: test)
     def test_export_to_a_dangling_link_writes_nothing(self):
         room = self.room()
         if not self.symlink(room / "new.json", room / "nowhere"):
             self.skipTest("this account may not create links")
-        with contextlib.suppress(OSError, ValueError):
+        with self.assertRaises((OSError, ValueError)):
             desktop_check.save_exported_routing(room / "new.json", "[]", ".json")
         self.assertFalse((room / "nowhere").exists())
+        self.assertTrue((room / "new.json").is_symlink())
+
+    def test_route_file_is_never_opened_at_the_destination(self):
+        room = self.room()
+        target = room / "new.json"
+        original = os.open
+        def forbid_direct_open(path, flags, *args, **kwargs):
+            self.assertNotEqual(Path(path), target)
+            return original(path, flags, *args, **kwargs)
+        with patch.object(os, "open", forbid_direct_open):
+            desktop_check.save_exported_routing(target, "[]", ".json")
+        self.assertEqual(tree(room), {"new.json": b"[]"})
 
     # The plan does not see that a tracked file is in the way of a new folder: it starts
     # writing, stops with FileExistsError and rolls back. Every later run does the same.
-    @unittest.expectedFailure
     def test_a_tracked_file_that_became_a_folder_is_settled_before_writing(self):
         def prepare(box):
             kit.write(box.repo / "rules", "one file\n")
@@ -1086,8 +1173,9 @@ class KnownDefects(Case):
             box.git("commit", "-q", "-m", kit.AUTO_SUBJECT)
             kit.write(box.source / "rules" / "first.md", "now a folder\n")
 
-        _, _, code, log = self.planned("--allow-new", "rules/first.md", prepare=prepare)
-        self.assertIn(code, (0, 2), log)
+        box, before, code, log = self.planned("--allow-new", "rules/first.md", prepare=prepare)
+        self.assertEqual((code, tree(box.repo)), (2, before), log)
+        self.assertNotIn("rollback:", log)
 
 
 if __name__ == "__main__":

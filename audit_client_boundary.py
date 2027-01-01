@@ -2,6 +2,7 @@
 """Read-only, redacted audit of host OS locale/timezone and local Claude client footprints."""
 
 import argparse
+from collections import deque
 from datetime import datetime
 import json
 import locale
@@ -73,6 +74,7 @@ STRIPE_TELEMETRY_DOMAINS = (
 DESKTOP_LOCALE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$")
 MAX_TELEMETRY_BACKLOG_SCAN = 10000
 MAX_BUNDLED_CLI_DIRS = 128
+MAX_BUNDLED_CLI_DEPTH = 4  # version/Claude.app/Contents/MacOS
 MISSING = object()
 UNKNOWN = object()
 
@@ -332,8 +334,11 @@ def _extract_hostname(raw_server):
     text = raw_server.strip().lower()
     if not text:
         return ""
-    parsed = urlsplit(text if "://" in text else f"https://{text}")
-    return (parsed.hostname or "").rstrip(".")
+    try:
+        parsed = urlsplit(text if "://" in text else f"https://{text}")
+        return (parsed.hostname or "").rstrip(".")
+    except ValueError:
+        return ""
 
 
 def _host_matches_domain(host, domains):
@@ -409,39 +414,35 @@ def _has_bundled_cli(profile_dir):
         return False
     if exists is None or _is_regular_dir(root) is not True:
         return None
-    queue = [(root, 0)]
+    queue = deque([(root, 0)])
     visited = 0
-    saw_unreadable = False
-    while queue and visited < MAX_BUNDLED_CLI_DIRS:
-        current, depth = queue.pop(0)
+    incomplete = False
+    while queue:
+        current, depth = queue.popleft()
         visited += 1
         try:
             entries = sorted(current.iterdir(), key=lambda p: p.name.lower())
         except (OSError, ValueError):
-            saw_unreadable = True
+            incomplete = True
             continue
         for child in entries:
-            low = child.name.lower()
-            if low in ("claude.exe", "claude"):
-                file_state = _is_regular_file(child)
-                if file_state is True:
+            try:
+                info = child.lstat()
+            except (OSError, ValueError):
+                incomplete = True
+                continue
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                incomplete = True
+            elif child.name.lower() in ("claude.exe", "claude"):
+                if stat.S_ISREG(info.st_mode):
                     return True
-                if file_state is None:
-                    saw_unreadable = True
-            elif depth < 3:
-                dir_state = _is_regular_dir(child)
-                if dir_state is True:
+                incomplete = True
+            elif stat.S_ISDIR(info.st_mode):
+                if depth >= MAX_BUNDLED_CLI_DEPTH or visited + len(queue) >= MAX_BUNDLED_CLI_DIRS:
+                    incomplete = True
+                else:
                     queue.append((child, depth + 1))
-                elif dir_state is None:
-                    try:
-                        cinfo = os.lstat(child)
-                    except (OSError, ValueError):
-                        saw_unreadable = True
-                    else:
-                        if (stat.S_ISDIR(cinfo.st_mode)
-                                or getattr(cinfo, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
-                            saw_unreadable = True
-    return None if saw_unreadable else False
+    return None if incomplete else False
 
 
 def _count_cli_telemetry_backlog(cli_dir):
@@ -802,9 +803,16 @@ def collect_boundary_audit(
     else:
         cli_dir = home_dir / ".claude"
     cli_state_files = [home_dir / ".claude.json"]
-    if cli_dir != home_dir / ".claude" and cli_dir / ".claude.json" not in cli_state_files:
-        # With a relocated configuration directory the state file may live inside it.
-        cli_state_files.append(cli_dir / ".claude.json")
+    candidate = cli_dir / ".claude.json"
+    if cli_dir != home_dir / ".claude" and candidate != cli_state_files[0]:
+        # An override may reach the same file via '..' or a hard link.
+        try:
+            original = cli_state_files[0].lstat()
+            duplicate = original.st_ino and os.path.samestat(original, candidate.lstat())
+        except (OSError, ValueError):
+            duplicate = False
+        if not duplicate:
+            cli_state_files.append(candidate)
     cli_state_present = _any_switch(*(_safe_exists(path) for path in cli_state_files))
     cli_dir_present = _safe_exists(cli_dir)
     settings_data, settings_state = _load_json_file(cli_dir / "settings.json")

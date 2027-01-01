@@ -222,6 +222,10 @@ def check_probes(client, rows, ports, verdict):
 
 def run_sing_box(binary, flags):
     rows = probes(flags)
+    rows += [
+        ("local-domain", "tcp", OTHER_IP, "nas.lan", "direct"),
+        ("local-lookalike", "tcp", OTHER_IP, "nas.lan.example", "proxy"),
+    ]
     *ports, closed_port = free_ports(len(rows) + 1)
     config = json.loads(build_routing.export_client_rules("singbox", **flags)[0])
     sink = {"type": "socks", "server": "127.0.0.1", "server_port": closed_port}

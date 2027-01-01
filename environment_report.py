@@ -715,6 +715,8 @@ def _privacy_check(boundary, has_cli):
                 if isinstance(undetermined, list) and key in undetermined]
         detail = ("Switch state could not be determined for: " + ", ".join(keys) + "."
                   if keys else "配置来源不完整、值相互矛盾或项目是否受信任尚未确认。请在实际启动环境中核实。")
+    elif has_cli is False and not project_present and "read" in boundary["cliSettingsSources"].values():
+        status, detail = "unknown", "已读取配置文件，但缺少对应的本地文件记录，请重新检查。"
     elif (has_cli is False and not project_present and flags and all(v is False for v in flags.values())
           and isinstance(controls, dict) and all(controls[k] is False for k in audit_client_boundary.CORE_CONTROLS)):
         status, detail = "pass", "已检查位置未发现命令行工具文件或启用的开关。"

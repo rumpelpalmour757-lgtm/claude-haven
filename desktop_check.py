@@ -153,8 +153,20 @@ def save_share(path, result):
     target = Path(path).absolute()
     if target.suffix.casefold() != ".html" or ":" in target.name or ".." in target.parts:
         raise ValueError("Choose a new HTML file")
+    _publish_export(target, result.share_html.encode("utf-8"))
+
+
+def save_exported_routing(path, content, expected_ext):
+    """Create a fresh routing rule file (.json or .yaml). Never overwrite existing files."""
+    target = Path(path).absolute()
+    if target.suffix.casefold() != expected_ext.casefold() or ":" in target.name or ".." in target.parts:
+        raise ValueError(f"Choose a new {expected_ext} file")
+    _publish_export(target, content.encode("utf-8"))
+
+
+def _publish_export(target, data):
+    """Publish a complete file without opening or replacing an existing name or link."""
     check_ancestors(target.parent)
-    data = result.share_html.encode("utf-8")
     # Readers, including the CLI's private-output check, must never see a
     # zero-length page while its public marker is still being written.
     fd, pending = tempfile.mkstemp(prefix=".share-", suffix=".part", dir=target.parent)
@@ -164,26 +176,6 @@ def save_share(path, result):
         er._publish_new(pending, target)
     finally:
         Path(pending).unlink(missing_ok=True)
-
-
-def save_exported_routing(path, content, expected_ext):
-    """Create a fresh routing rule file (.json or .yaml). Never overwrite existing files."""
-    target = Path(path).absolute()
-    if target.suffix.casefold() != expected_ext.casefold() or ":" in target.name or ".." in target.parts:
-        raise ValueError(f"Choose a new {expected_ext} file")
-    check_ancestors(target.parent)
-    data = content.encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    fd = os.open(target, flags, 0o600)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
-    except OSError:
-        try:
-            target.unlink()
-        except OSError:
-            pass
-        raise
 
 
 class RoutingExportDialog:

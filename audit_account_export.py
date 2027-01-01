@@ -11,6 +11,7 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import ipaddress
 from itertools import islice, takewhile
 import json
@@ -72,11 +73,11 @@ COUNTRY_OFFSET_BOUNDS = {
     "MX": (-8.0, -5.0),
     "GB": (0.0, 1.0),
     "IE": (0.0, 1.0),
-    "PT": (0.0, 1.0),
+    "PT": (-1.0, 1.0),  # Includes the Azores.
     "DE": (1.0, 2.0),
     "FR": (1.0, 2.0),
     "NL": (1.0, 2.0),
-    "ES": (1.0, 2.0),
+    "ES": (0.0, 2.0),  # Includes the Canary Islands.
     "IT": (1.0, 2.0),
     "CH": (1.0, 2.0),
     "SE": (1.0, 2.0),
@@ -318,6 +319,8 @@ def _ip_address(raw_ip):
         addr = ipaddress.ip_address(raw_ip.strip())
     except ValueError:
         return None
+    if addr.version == 6 and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
     return None if addr.is_unspecified else addr
 
 
@@ -550,6 +553,7 @@ class _Bundle:
         self.login_events = []
         self.time_spent = []
         self._seen = {"login_history": Counter(), "time_spent": Counter()}
+        self._counted_documents = set()
         self.artifacts_count = 0
         self.artifact_types = set()
         self.conversations_count = None
@@ -640,7 +644,6 @@ class _Bundle:
             raw = read(min(MAX_MEMBER_BYTES, budget))
             self._charge(kind, len(raw) - declared_size)
             payload = _parse_json_bytes(raw)
-            del raw
             found = kind
             if kind is None or (kind != "manifest" and _rows_of(kind, payload) is None):
                 # The name says nothing or something else: go by the structure.
@@ -649,8 +652,18 @@ class _Bundle:
                 if payload:
                     raise _Skipped(UNRECOGNIZED)
                 return
+            # For count-only files, skip exact copies without retaining their private contents.
+            # Distinct files may contain legitimate repeated rows. Both reads still cost budget.
+            key = None
+            if found in ("conversations", "users", "artifacts"):
+                key = (found, hashlib.sha256(raw).digest())
+                if key in self._counted_documents:
+                    return
+            del raw
             try:
                 self.ingest(found, payload)
+                if key is not None:
+                    self._counted_documents.add(key)
             except _Skipped as exc:
                 self.not_checked.add(KIND_LABELS[found], exc.reason, (found,))
         except _Skipped as exc:
@@ -903,7 +916,7 @@ def _analyze_time_spent(rows, ref_utc: datetime | None, countries: list[str]):
         numbers = (seconds, 0 if unfocused is None else unfocused)
         if day is None or not all(
             type(number) in (int, float) and 0 <= number <= MAX_DAY_SECONDS for number in numbers
-        ):
+        ) or numbers[1] > numbers[0]:
             continue
         valid.append((day, int(numbers[0]), int(numbers[1])))
 

@@ -301,7 +301,7 @@ def _windows_long_path_if_exists(path_str):
 
 def _read_proc_mounts():
     try:
-        return Path("/proc/mounts").read_text(encoding="utf-8", errors="replace")
+        return os.fsdecode(Path("/proc/mounts").read_bytes())
     except OSError:
         return None
 
@@ -326,8 +326,10 @@ def _unix_storage_problem(path):
         best_mount = ""
         best_fstype = ""
         target_str = os.fspath(path)
-        for line in mounts_text.splitlines():
-            parts = line.split()
+        # Only LF and ASCII separator bytes delimit fields. Other whitespace
+        # (including full-width spaces) can be part of the path or device.
+        for line in mounts_text.split("\n"):
+            parts = re.split(r"[ \t]+", line.strip(" \t"), maxsplit=3)
             if len(parts) < 3:
                 continue
             mount_point = _unescape_mount_field(parts[1])

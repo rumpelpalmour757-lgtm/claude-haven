@@ -3,7 +3,7 @@
 Set HAVEN_TEST_SEED to replay another search and HAVEN_TEST_SCALE to multiply
 the number of generated cases. A failure prints the seed and a shrunk input.
 History: db8187e, 334f955, 59419e0 and 4806981 are generalised below.
-Known bugs found by this search are the expectedFailure cases at the end.
+Minimal counterexamples found by this search are regression cases at the end.
 """
 from base64 import b64decode
 from collections import Counter
@@ -1142,7 +1142,7 @@ class ShareProperties(Properties):
         self.assertEqual(got, {"status": "collected", "data": {"got": ""}})
 
 
-# -------------------------------------------------------------- known bugs, open
+# -------------------------------------------------------------- regression cases
 
 class KnownCounterexamples(unittest.TestCase):
     def test_mac_card_without_flags_does_not_hide_the_tunnel(self):
@@ -1156,16 +1156,14 @@ class KnownCounterexamples(unittest.TestCase):
             broken = cards.replace(b"0<>", invalid)
             self.assertIsNone(observe("Darwin", {("ifconfig", "-a"): broken}, wifi.observe_tunnel))
 
-    @unittest.expectedFailure
     def test_project_settings_that_were_read_are_not_reported_as_absent(self):
-        # BUG (damaged or hand-edited JSON only, the collector always writes both fields): the
-        # sources say a project settings file was read, its presence flag is missing, and the
-        # report passes with "no command line tool files found" instead of staying unknown.
-        report = good_report()
-        boundary = report["clientBoundary"]["data"]
-        boundary["cliSettingsSources"]["project"] = "read"
-        del boundary["localClientFootprints"]["claudeProjectSettingsPresent"]
-        self.assertNotEqual(checks_of(report)["cli_anti_telemetry_switches"]["status"], "pass")
+        # A damaged record may omit the footprint even though one of the settings files was read.
+        for source in ("project", "projectLocal"):
+            report = good_report()
+            boundary = report["clientBoundary"]["data"]
+            boundary["cliSettingsSources"][source] = "read"
+            del boundary["localClientFootprints"]["claudeProjectSettingsPresent"]
+            self.assertEqual(checks_of(report)["cli_anti_telemetry_switches"]["status"], "unknown")
 
 
 if __name__ == "__main__":

@@ -107,7 +107,7 @@ def collect(system):
     else:
         dns = unix.read_local_file("/etc/resolv.conf")
         pattern = r"^\s*nameserver\s+([^\s#]+)"
-    resolvers = re.findall(pattern, dns or "", re.MULTILINE)
+    resolvers = [hit[1] for line in (dns or "").splitlines() if (hit := re.match(pattern, line))]
     return _observation(names.splitlines() if names else None,
                         QUAD100 in resolvers if resolvers else None)
 

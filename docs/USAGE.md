@@ -169,6 +169,7 @@ py -3 .\build_routing.py export-client --format singbox --output .\singbox-claud
 py -3 .\build_routing.py export-client --format v2rayng --output .\v2rayng-claude-split.json
 ```
 
+- sing-box 在各预设中内置 `lan`、`local`、`localhost`、`home.arpa` 及其子域的直连规则，不依赖额外的私有域名库。阻断规则和 Claude 专用代理规则仍优先。
 - **sing-box 分流导出需要规则集文件**：启动前把 [geosite-cn.srs](https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs) 和 [geoip-cn.srs](https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs) 放进 sing-box 的工作目录（可用 `-D <目录>` 指定），「外网优先」预设另需 [geosite-geolocation-!cn.srs](https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-geolocation-!cn.srs)。缺文件时 sing-box 会启动失败，不会自动下载。全局预设不需要这些文件。导出内容只有 `route` 部分，要并入你自己的配置，并备好名为 `proxy` 和 `direct` 的出站。
 - 启用严格断网开关或要求最高出口一致性时，建议使用 [routing-claude-global.json](../routing-claude-global.json)，将 `domainStrategy` 设为 `AsIs` 并把 [claude-doh-domains.txt](../claude-doh-domains.txt) 绑定到远端加密 DNS。其他域名策略没有测过：选了遇到 IP 规则就先解析域名的策略（如 `IPOnDemand`）时，解析到两个 Anthropic IPv6 前缀的主机名可能在 IPv6 阻断那一条就被拦下，表现为打不开。
 - 保留国内直连分流时，建议使用 [routing-claude-ecosystem.json](../routing-claude-ecosystem.json)（35 项生态条目、IPv4 网段与 IPv6/QUIC 兜底均排在 `geosite:cn` 之前）。

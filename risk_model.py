@@ -53,7 +53,7 @@ MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_LOG_BYTES = 64 * 1024 * 1024
 CASE_TAG_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 VACCESS_LINE_RE = re.compile(
-    r"accepted\s+(?:tcp|udp):(?P<target>[^\s]+)\s+\[(?P<route>[^\]]+)\]",
+    r"\baccepted\s+(?:(?:tcp|udp):|//)(?P<target>[^\s/?#@]+)\s+\[(?P<route>[^\]]+)\]",
     re.IGNORECASE,
 )
 
@@ -780,13 +780,18 @@ def append_feature_row_jsonl(target: Path, feature_row: dict) -> Path:
             if not stat.S_ISREG(info.st_mode):
                 raise RiskModelError("JSONL target must be a regular local file.")
         line = (json.dumps(feature_row, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n").encode("utf-8")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(checked, flags, 0o600)
         try:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode):
                 raise RiskModelError("JSONL target is not a regular file.")
-            os.write(fd, line)
+            if opened.st_size:
+                os.lseek(fd, -1, os.SEEK_END)
+                if os.read(fd, 1) != b"\n":
+                    line = b"\n" + line
+            if os.write(fd, line) != len(line):
+                raise RiskModelError("Incomplete write of redacted feature row.")
         finally:
             os.close(fd)
         if not existed:
