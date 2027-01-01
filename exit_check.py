@@ -239,7 +239,8 @@ def judge(seen):
     if not used:
         return "warn", "电脑现在没有联网", "没有任何网卡能连到外面。请先确认网线或 Wi-Fi 已连接。"
     if direct and len(direct) == len(open_):
-        unguarded = "装过本工具的断网规则却看到这个结果，说明规则现在没拦住，请检查它的状态。"
+        unguarded = ("装过本工具的断网规则却看到这个结果，说明规则现在没拦住，请检查它的状态。" if os.name == "nt"
+                     else "这台电脑另外装的防火墙有没有在拦，这里看不出来。")
         if seen.get("tunnelUp") is True:
             return "bad", "代理网卡开着，但连接没走它", ("新连接会直接从网线或 Wi-Fi 出去，网站能看到你的真实 IP。"
                     "请在代理软件里把虚拟网卡（TUN）关掉再打开。" + unguarded)
@@ -261,7 +262,7 @@ def judge(seen):
     if len(open_) == 2:
         both = "IPv4 和 IPv6 都走代理网卡。"
     elif len(used) == 2:
-        both = "IPv4 走代理网卡。IPv6 被本机防火墙拦着，没有看到直连泄漏。"
+        both = "IPv4 走代理网卡。IPv6 被本机防火墙拦着，没有看到直连泄漏。这只试了检查程序，浏览器请再用 leak-check.html 查一次。"
     else:
         both = f"{label[used[0]]} 走代理网卡。这台电脑没有 {'IPv6' if used[0] == 'ipv4' else 'IPv4'} 出口。"
     if seen.get("reply") == "answered":

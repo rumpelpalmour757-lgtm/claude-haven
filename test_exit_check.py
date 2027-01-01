@@ -40,6 +40,8 @@ class VerdictTests(unittest.TestCase):
         level, title, text = check.judge(seen(v6="blocked"))
         self.assertEqual((level, title), ("good", "连接从代理网卡出去，代理程序有回应"))
         self.assertIn("IPv6 被本机防火墙拦着", text)
+        # Only this program was refused; a browser may have its own permission.
+        self.assertIn("leak-check.html", text)
         self.assertEqual(self.title(v6="blocked", reply="silent")[1], "代理网卡还在，但没有回应")
         # A block on one family never hides a direct path on the other.
         for v4, v6 in (("direct", "blocked"), ("blocked", "direct")):
