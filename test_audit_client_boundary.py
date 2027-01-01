@@ -4,7 +4,10 @@ import io
 import json
 import os
 from pathlib import Path
+import stat
+import subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -570,6 +573,106 @@ class ClientBoundaryAuditTests(unittest.TestCase):
             self.assertEqual(result["localMcpBridges"]["claudeCliMcpServerCount"], 0)
             self.assertEqual(result["localMcpBridges"]["claudeCliMcpUnreadableConfigCount"], 1)
             self.assertIsNone(result["cliPrivacyControls"]["skipWebFetchPreflight"])
+
+    # What the report says about one folder or file: as it is, when it is a link or another reparse point,
+    # and when it is the wrong kind of entry. Nothing behind it may be seen in the last two.
+    PLACES = (
+        ("Windows", "Roaming/Claude", "profile", (1, 0, True), (0, 1, None), (0, 1, None)),
+        ("Windows", "Local/Claude-3p", "profile", (1, 0, True), (0, 1, None), (0, 1, None)),
+        ("Windows", "Local/Claude-Data", "profile", (1, 0, True), (0, 1, None), (0, 1, None)),
+        ("Windows", "Local/Claude-Data/store", "profile", (1, 0, True), (0, 1, None), (0, 0, False)),
+        ("Darwin", "Library/Application Support/Claude", "profile", (1, 0, True), (0, 1, None), (0, 1, None)),
+        ("Linux", ".config/Claude", "profile", (1, 0, True), (0, 1, None), (0, 1, None)),
+        ("Linux", ".config/Claude/claude-code", "cli", True, None, None),
+        ("Linux", ".config/Claude/claude-code/1", "cli", True, None, False),
+        ("Linux", ".config/Claude/claude-code/1/claude", "cli", True, None, None),
+        ("Linux", ".claude/telemetry", "backlog", 1, None, None),
+        ("Linux", ".claude/telemetry/1p_failed_events.1.json", "backlog", 1, 0, 0),
+        ("Linux", "project", "project", "read", "not_regular_file", "not_regular_file"),
+        ("Linux", "project/.claude", "project", "read", "not_regular_file", "not_regular_file"),
+    )
+
+    def _place(self, system, name, subject):
+        """A fresh home with the place in it, and a function that says what the report shows."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name).resolve()
+        files = {"profile": (f"{name}/claude_desktop_config.json", f"{name}/ant-did"),
+                 "cli": (".config/Claude/claude-code/1/claude",),
+                 "backlog": (".claude/telemetry/1p_failed_events.1.json",),
+                 "project": ("project/.claude/settings.json",)}[subject]
+        for file in files:
+            (root / file).parent.mkdir(parents=True, exist_ok=True)
+            (root / file).write_text(json.dumps({"mcpServers": {"hidden": SERVER}} if subject == "profile" else {}))
+
+        def look():
+            report = boundary.collect_boundary_audit(
+                system=system, home=root, project_dir=root / "project" if subject == "project" else None,
+                env={"APPDATA": str(root / "Roaming"), "LOCALAPPDATA": str(root / "Local")},
+                service_inspector=lambda _system: {"installed": False})
+            bridges, desktop = report["localMcpBridges"], report["claudeDesktopTelemetry"]
+            return {"profile": (bridges["claudeDesktopMcpServerCount"],
+                                bridges["claudeDesktopMcpUnreadableConfigCount"], desktop["antDidPresent"]),
+                    "cli": desktop["bundledCliPresent"],
+                    "backlog": report["cliTelemetryBacklogCount"],
+                    "project": report["cliSettingsSources"].get("project")}[subject]
+        return root, root / name, look
+
+    def test_linked_folders_and_files_are_never_followed(self):
+        for system, name, subject, seen, hidden, wrong in self.PLACES:
+            with self.subTest(place=name):
+                root, path, look = self._place(system, name, subject)
+                self.assertEqual(look(), seen)
+                is_dir = path.is_dir()
+                path.rename(root / "moved")
+                try:
+                    path.symlink_to(root / "moved", target_is_directory=is_dir)
+                except OSError:
+                    self.skipTest("Symlink creation requires privilege on this host")
+                if os.name != "nt" and name.endswith(("/store", "claude-code/1")):
+                    # A POSIX link has no reparse attribute, so below these two folders it is passed over.
+                    self.assertEqual(look(), wrong)
+                else:
+                    self.assertEqual(look(), hidden)
+                path.unlink()
+                if is_dir:
+                    path.write_bytes(b"{}")
+                else:
+                    path.mkdir()
+                self.assertEqual(look(), wrong)
+
+    def test_reparse_points_are_never_followed(self):
+        # The attribute Windows reports for junctions and app links, added to ordinary entries here.
+        real_lstat, real_path_lstat = os.lstat, Path.lstat
+
+        def marked(info, entry):
+            if Path(entry) != path:
+                return info
+            fields = {key: getattr(info, key) for key in dir(info) if key.startswith("st_")}
+            return SimpleNamespace(**{**fields, "st_file_attributes": stat.FILE_ATTRIBUTE_REPARSE_POINT})
+
+        for system, name, subject, seen, hidden, _ in self.PLACES:
+            with self.subTest(place=name):
+                _, path, look = self._place(system, name, subject)
+                self.assertEqual(look(), seen)
+                with patch.object(os, "lstat", lambda entry, **options: marked(real_lstat(entry, **options), entry)), \
+                        patch.object(Path, "lstat", lambda entry: marked(real_path_lstat(entry), entry)):
+                    self.assertEqual(look(), hidden)
+
+    @unittest.skipUnless(os.name == "nt", "directory junctions need Windows")
+    def test_directory_junctions_are_never_followed(self):
+        for system, name, subject, seen, hidden, _ in self.PLACES:
+            root, path, look = self._place(system, name, subject)
+            if not path.is_dir():
+                continue  # a junction can only stand for a folder
+            with self.subTest(place=name):
+                self.assertEqual(look(), seen)
+                path.rename(root / "moved")
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(path), str(root / "moved")],
+                               check=True, capture_output=True, timeout=30)
+                self.addCleanup(os.rmdir, path)  # removes the junction, not the folder behind it
+                self.assertTrue(path.is_dir())  # the junction works, so following it would show the content
+                self.assertEqual(look(), hidden)
 
     def test_json_reader_checks_the_size_again_after_open(self):
         with tempfile.TemporaryDirectory() as tmp:

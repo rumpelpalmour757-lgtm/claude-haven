@@ -1,5 +1,6 @@
 """Exercise the desktop controls with synthetic observations, no network or real settings."""
 
+import os
 from pathlib import Path
 from queue import SimpleQueue
 import tempfile
@@ -180,6 +181,58 @@ class DesktopTests(unittest.TestCase):
         with self.assertRaises(app.SnapshotError):
             app.save_share(link / "summary.html", self.offline())
         self.assertEqual(list(real.iterdir()), [])
+
+    def test_both_exports_follow_the_same_safety_rules(self):
+        class Share:
+            share_html = "分享\n" * 50
+
+        def share(path):
+            app.save_share(path, Share)
+
+        def rules(path):
+            app.save_exported_routing(path, Share.share_html, ".json")
+
+        def half_written(fd, mode):
+            stream = real_fdopen(fd, mode)
+            real_write = stream.write
+
+            def write(data):
+                real_write(data[:20])
+                stream.flush()
+                raise OSError(28, "No space left on device")
+            stream.write = write
+            return stream
+
+        real_fdopen = os.fdopen
+        self.addCleanup(os.umask, os.umask(0))  # the mode must not depend on the caller
+        for save, suffix in ((share, ".html"), (rules, ".json")):
+            with self.subTest(save=save.__name__):
+                room = self.folder / save.__name__
+                (room / "sub").mkdir(parents=True)
+                target = room / f"new{suffix.upper()}"
+                save(target)
+                self.assertEqual(target.read_bytes(), Share.share_html.encode("utf-8"))
+                if os.name == "posix":
+                    self.assertEqual(target.stat().st_mode & 0o7777, 0o600)
+                target.write_bytes(b"mine")
+                with self.assertRaises(FileExistsError):
+                    save(target)
+                self.assertEqual(target.read_bytes(), b"mine")
+                before = sorted(room.rglob("*"))
+                for name in ("a.txt", "a", f"a{suffix}.exe", f"other:a{suffix}", f"sub/../a{suffix}"):
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        save(f"{room}/{name}")
+                with patch.object(app.os, "fdopen", half_written), self.assertRaises(OSError) as caught:
+                    save(room / f"full{suffix}")
+                self.assertEqual(caught.exception.errno, 28)
+                self.assertEqual(sorted(room.rglob("*")), before)
+                try:
+                    (room / "link").symlink_to(room / "sub", target_is_directory=True)
+                except OSError:
+                    continue  # this account may not create links
+                with self.assertRaises(app.SnapshotError):
+                    save(room / "link" / f"a{suffix}")
+                self.assertEqual(list((room / "sub").iterdir()), [])
 
     def test_launcher_quotes_path_and_never_enables_network(self):
         cmd = Path(app.__file__).with_name("Start-Check.cmd").read_text(encoding="utf-8")

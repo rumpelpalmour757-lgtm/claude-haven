@@ -1,4 +1,4 @@
-"""Storage invariants: snapshots, restore, exports, source sync and packaging.
+"""Storage invariants: snapshots, restore, checked reads, exports, source sync and packaging.
 
 Seeded random search, stdlib only. Set HAVEN_TEST_SEED to replay another search and
 HAVEN_TEST_SCALE to multiply the number of trials. Failures print the seed and a
@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import random
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 from threading import Barrier, Thread
@@ -25,9 +26,14 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
+import build_routing
 import config_snapshot as snap
 import desktop_check
 import environment_report as er
+from mobile.validate_android_v2rayng import read_safe_json
+from mobile.validate_shadowrocket import read_safe_profile
+import refresh_allowlists
+import risk_model
 import test_auto_update as kit
 
 SEED = int(os.environ.get("HAVEN_TEST_SEED", "1729"), 0)
@@ -571,6 +577,313 @@ class PathProperties(Case):
                 (0, 0, place(1)) for _ in range(6)]
 
         self.search(250, make, check)
+
+
+class Refused(Exception):
+    """The validate command ended with exit code 1."""
+
+
+def validate_rule_file(path):
+    errors = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(io.StringIO()):
+            return build_routing.main(["validate", str(path)])
+    except SystemExit as stop:
+        if stop.code != 1:
+            raise
+        raise Refused(errors.getvalue()) from None
+
+
+class CheckedReaders(Case):
+    """Files a person names on the command line: a link, a special file or a swapped file is refused.
+
+    Each row: read(path), size limit, good content, value read, exception type and the texts for a wrong
+    kind of file, a file over the limit, a link and a hard link. Then: which linked parent folders are accepted.
+    """
+    LINKED = "The path contains a symbolic link or reparse point."
+    HARD = "The path contains a hard-linked file."
+    LIST = ("Use a regular local UTF-8 domain list up to 1 MiB without links.",) * 4
+    RISK = ("Input file must be a non-empty regular local file within size limits.",) * 2 + (
+        "Could not safely open a local input file (links and network paths are refused).",) * 2
+    READERS = {
+        "domain list": (build_routing._read_domain_entries, 1 << 20, b"domain:a", ["domain:a"],
+                        (ValueError,) * 4, LIST, ()),
+        "validate": (validate_rule_file, 1 << 24, Path(build_routing.__file__).with_name(
+            "routing-template.json").read_bytes(), 0, (Refused,) * 4,
+            tuple(f"Error: {text}\n" for text in ("Input must be a regular local file.",) * 2 + (LINKED, HARD)),
+            ("parent", "above")),
+        "risk model": (lambda path: risk_model._read_safe_bytes(path, 5000), 5000, b"a\r\n\x1ab", b"a\r\n\x1ab",
+                       (risk_model.RiskModelError,) * 4, RISK, ()),
+        "allow lists": (lambda path: refresh_allowlists.read_payload(path.name, path.parent), 1 << 23,
+                        b"a\r\n\x1ab", b"a\r\n\x1ab", (ValueError,) * 2 + (snap.SnapshotError,) * 2,
+                        ("f: source must be a regular local file", f"f: list exceeds {1 << 23} bytes", LINKED, HARD),
+                        ("above",)),
+        "Android": (read_safe_json, 1 << 20, b'{"a": 1}', {"a": 1}, (ValueError,) * 2 + (snap.SnapshotError,) * 2,
+                    ("Rule file must be a regular local file under 1 MiB.",) * 2 + (LINKED, HARD),
+                    ("parent", "above")),
+        "Shadowrocket": (read_safe_profile, 1 << 20, b"a = 1", "a = 1",
+                         (ValueError,) * 2 + (snap.SnapshotError,) * 2,
+                         ("profile must be a regular local file under 1 MiB",) * 2 + (LINKED, HARD),
+                         ("parent", "above")),
+    }
+    # Any of these ends the command with a short message.
+    HANDLED = (OSError, ValueError, snap.SnapshotError)
+    SILENT = ("domain list", "risk model")  # these never show a path
+    # validate opens by name without a second check today, so it is not in the race tests.
+    RACED = SILENT + ("allow lists", "Android", "Shadowrocket")
+
+    def each(self, check, names=tuple(READERS)):
+        """Call check(name, path, *row) for each reader with a fresh good file."""
+        for name in names:
+            path = self.room() / "f"
+            path.write_bytes(self.READERS[name][2])
+            with self.subTest(reader=name):
+                check(name, path, *self.READERS[name])
+
+    @contextlib.contextmanager
+    def never_opened(self, path):
+        def guard(real):
+            def call(target, *args, **kwargs):
+                if target == path or target == str(path):
+                    raise AssertionError("the refused file was opened")
+                return real(target, *args, **kwargs)
+            return call
+
+        with patch.object(os, "open", guard(os.open)), patch.object(io, "open", guard(io.open)):
+            yield
+
+    def test_only_a_plain_file_within_the_limit_is_read(self):
+        def folder(path):
+            path.unlink()
+            path.mkdir()
+
+        def fifo(path):
+            path.unlink()
+            os.mkfifo(path)
+
+        def check(name, path, read, limit, good, value, kinds, texts, _):
+            self.assertEqual(read(path), value)
+            path.write_bytes(good.ljust(limit))
+            read(path)  # exactly the limit is still fine
+            cases = [(0, folder), (1, lambda path: os.truncate(path, limit + 1)),
+                     (2, lambda path: self.to_link(path)), (3, lambda path: os.link(path, path.with_name("other")))]
+            if hasattr(os, "mkfifo"):
+                cases.append((0, fifo))
+            for number, (row, change) in enumerate(cases):
+                target = path.with_name(str(number)) / "f"
+                target.parent.mkdir()
+                target.write_bytes(good)
+                if change(target) is False:
+                    continue  # links are not available
+                # Refused before it is opened. Only the allow list reader looks at the size afterwards.
+                never = contextlib.nullcontext() if (name, row) == ("allow lists", 1) else self.never_opened(target)
+                with self.subTest(case=number):
+                    with never, self.assertRaises(kinds[row]) as caught:
+                        read(target)
+                    self.assertEqual((type(caught.exception), str(caught.exception)), (kinds[row], texts[row]))
+            path.unlink()
+            with self.assertRaises((FileNotFoundError, kinds[2])) as caught:
+                read(path)
+            if name in self.SILENT:
+                self.assertEqual(str(caught.exception), texts[2])
+            elif name == "validate":
+                self.assertRegex(str(caught.exception), r"^Error: \[(Errno|WinError) 2\]")
+            else:
+                self.assertIs(type(caught.exception), FileNotFoundError)
+
+        self.each(check)
+
+    def test_each_reader_keeps_its_own_rule_for_linked_folders(self):
+        def check(name, path, read, limit, good, value, kinds, texts, accepted):
+            room = path.parent
+            (room / "real/sub").mkdir(parents=True)
+            (room / "real/sub/f").write_bytes(good)
+            if not (self.symlink(room / "parent", room / "real/sub") and self.symlink(room / "above", room / "real")):
+                self.skipTest("links are not available")
+            for place, target in (("parent", "parent/f"), ("above", "above/sub/f")):
+                with self.subTest(place=place):
+                    if place in accepted:
+                        self.assertEqual(read(room / target), value)
+                        continue
+                    with self.assertRaises(kinds[2]) as caught:
+                        read(room / target)
+                    self.assertEqual(str(caught.exception), texts[2])
+
+        self.each(check)
+
+    def test_the_file_is_checked_again_after_its_folder_is_resolved(self):
+        def check(name, path, read, limit, good, value, kinds, texts, _):
+            real = Path.resolve
+
+            def resolve(folder, strict=False):
+                if not path.with_name("other").exists():
+                    os.link(path, path.with_name("other"))
+                return real(folder, strict=strict)
+
+            with patch.object(Path, "resolve", resolve), self.assertRaises(kinds[3]) as caught:
+                read(path)
+            self.assertEqual(str(caught.exception), texts[3])
+
+        self.each(check, ("validate", "allow lists", "Android", "Shadowrocket"))
+
+    # Changes to the named file. The old file stays under another name: its number could be used again at once.
+    def to_link(self, path):
+        path.rename(path.with_name("old"))
+        return self.symlink(path, path.with_name("old"))
+
+    def to_other_link(self, path):
+        path.with_name("other").write_bytes(path.read_bytes())
+        path.rename(path.with_name("old"))
+        self.assertTrue(self.symlink(path, path.with_name("other")))
+
+    def to_same_size(self, path):
+        path.rename(path.with_name("old"))
+        path.write_bytes(path.with_name("old").read_bytes())
+
+    def to_folder(self, path):
+        path.rename(path.with_name("old"))
+        path.mkdir()
+
+    def to_pipe(self, path):
+        path.rename(path.with_name("old"))
+        os.mkfifo(path)
+        # Hold the other end, so an open that waits for it cannot stop the test run.
+        return os.open(path, os.O_RDWR | os.O_NONBLOCK)
+
+    def race(self, name, path, change, *, leaks=False):
+        """Run change(path) after the check and just before the open. Return the error, or None."""
+        opened, flags, taken, real_open, real_fdopen = [], [], [], os.open, os.fdopen
+
+        def open_late(target, mode, *args, **kwargs):
+            if os.fspath(target) != str(path) or opened:
+                return real_open(target, mode, *args, **kwargs)
+            flags.append(mode)
+            opened.append(None)
+            holder = change(path)
+            try:
+                opened[0] = real_open(target, mode, *args, **kwargs)
+            finally:
+                if type(holder) is int:
+                    os.close(holder)
+            return opened[0]
+
+        def count_bytes(fd, *args, **kwargs):
+            stream = real_fdopen(fd, *args, **kwargs)
+            real_read = stream.read
+
+            def read(*size):
+                data = real_read(*size)
+                taken.append(len(data))
+                return data
+            stream.read = read
+            return stream
+
+        error = None
+        with patch.object(os, "open", open_late), patch.object(os, "fdopen", count_bytes):
+            try:
+                self.READERS[name][0](path)
+            except self.HANDLED as exc:
+                error = exc
+        self.assertEqual(len(flags), 1, "the file was not opened through os.open")
+        wanted = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        self.assertEqual(flags[0] & wanted, wanted)
+        self.assertLessEqual(sum(taken), self.READERS[name][1] + 1)
+        if opened[0] is not None and not leaks:
+            with self.assertRaises(OSError, msg="the descriptor was left open"):
+                os.fstat(opened[0])
+        if error is not None and name in self.SILENT:
+            self.assertIs(type(error), self.READERS[name][4][2])
+            self.assertNotIn(str(path), str(error))
+        return error, flags[0]
+
+    def refused(self, change, names, **options):
+        def check(name, path, *_):
+            self.assertIsNotNone(self.race(name, path, change, **options)[0])
+
+        self.each(check, names)
+
+    def test_a_file_swapped_for_another_of_the_same_size_is_refused(self):
+        # Not refused today by the allow list reader and the two mobile readers.
+        self.refused(self.to_same_size, self.SILENT)
+        if self.symlink(self.base / "probe", self.base):
+            self.refused(self.to_other_link, self.SILENT)
+
+    @unittest.skipUnless(getattr(os, "O_NOFOLLOW", 0), "the system cannot open without following links")
+    def test_a_file_swapped_for_a_link_is_refused(self):
+        self.refused(self.to_other_link, self.RACED)
+        self.refused(self.to_link, self.RACED)  # still the same file, so only the open can notice
+
+    def test_a_file_swapped_for_a_folder_or_removed_is_refused(self):
+        def check(name, path, *_):
+            # The domain list reader leaves the opened folder open today.
+            error, _ = self.race(name, path, self.to_folder, leaks=name == "domain list")
+            self.assertIsNotNone(error)
+            if os.name == "posix":  # refused by the reader's own check, with its own text
+                self.assertNotIsInstance(error, OSError)
+
+        self.each(check, self.RACED)
+        self.refused(lambda path: path.unlink(), self.RACED)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "named pipes need POSIX")
+    def test_a_file_swapped_for_a_named_pipe_is_refused(self):
+        def check(name, path, *_):
+            error, flags = self.race(name, path, self.to_pipe)
+            self.assertIsNotNone(error)
+            if name == "domain list":  # without a holder the others wait here for ever today
+                self.assertTrue(flags & os.O_NONBLOCK)
+
+        self.each(check, self.RACED)
+
+    def test_a_file_that_grows_after_the_check_is_not_read_whole(self):
+        def check(name, path, read, limit, *_):
+            def grow(path):
+                with path.open("ab") as stream:
+                    stream.write(b" " * (limit + 5000))
+
+            error, _ = self.race(name, path, grow)  # also checks how much was read
+            if name not in ("Android", "Shadowrocket"):  # these two cut the file and say nothing today
+                self.assertIsNotNone(error)
+
+        self.each(check, self.RACED)
+
+    def test_validate_counts_windows_line_ends_as_one_character(self):
+        path = self.room() / "f"
+        for raw, text in ((b"[\r\n}", "Expecting value: line 2 column 1 (char 2)"),
+                          (b"\xef\xbb\xbf[\r\n}", "Expecting value: line 2 column 1 (char 2)"),
+                          (b"[\r}", "Expecting value: line 2 column 1 (char 2)"),
+                          (b"[\r\n\xff", "'utf-8' codec can't decode byte 0xff in position 3: invalid start byte")):
+            path.write_bytes(raw)
+            with self.subTest(raw=raw), self.assertRaises(Refused) as caught:
+                validate_rule_file(path)
+            self.assertEqual(str(caught.exception), f"Error: {text}\n")
+        path.write_bytes(b"[\r\n}")
+        with self.assertRaisesRegex(ValueError, r"line 2 column 1 \(char 3\)"):  # this one reads bytes
+            read_safe_json(path)
+
+    def test_mobile_readers_accept_a_folder_whose_final_name_windows_cannot_tell(self):
+        # Path.resolve() allows for that on some RAM disks and virtual drives, resolve(strict=True) does not.
+        real = Path.resolve
+
+        def resolve(path, strict=False):
+            if strict:
+                raise OSError(1, "Incorrect function")
+            return real(path)
+
+        def check(name, path, read, limit, good, value, *_):
+            with patch.object(Path, "resolve", resolve):
+                self.assertEqual(read(path), value)
+
+        self.each(check, ("Android", "Shadowrocket"))
+
+    def test_mobile_scripts_start_from_any_folder_with_a_relative_name(self):
+        mobile = Path(build_routing.__file__).resolve().parent / "mobile"
+        for script, source in (("validate_android_v2rayng.py", "android-v2rayng-claude-routing.json"),
+                               ("validate_shadowrocket.py", "shadowrocket-local-proxy.conf")):
+            room = self.room()
+            shutil.copyfile(mobile / source, room / "f")
+            result = subprocess.run([sys.executable, "-B", str(mobile / script), "f"], cwd=room,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
 
 
 class ExportProperties(Case):
