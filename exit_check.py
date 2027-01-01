@@ -216,12 +216,11 @@ def judge(seen):
     if not used:
         return "warn", "电脑现在没有联网", "没有任何网卡能连到外面。请先确认网线或 Wi-Fi 已连接。"
     if direct and len(direct) == len(open_):
-        guarded = "装过本工具的断网规则时，这些连接会被拦住，不会漏出去。"
         if seen.get("tunnelUp") is True:
             return "bad", "代理网卡开着，但连接没走它", ("新连接会直接从网线或 Wi-Fi 出去，网站能看到你的真实 IP。"
-                    "请在代理软件里把虚拟网卡（TUN）关掉再打开。" + guarded)
+                    "请在代理软件里把虚拟网卡（TUN）关掉再打开。")
         return "bad", "没有走代理网卡", ("新连接会直接从网线或 Wi-Fi 出去。要让所有程序都走代理，请打开虚拟网卡（TUN），"
-                "v2rayN 主窗口下方有「启用 Tun」。你只用“系统代理”时，这个结果是正常的，但不认系统代理的程序会直连。" + guarded)
+                "v2rayN 主窗口下方有「启用 Tun」。你只用“系统代理”时，这个结果是正常的，但不认系统代理的程序会直连。")
     if direct:
         name = label[direct[0]]
         fix = "请在代理软件的虚拟网卡设置里打开 IPv6，或在网卡属性里关掉 IPv6。" if name == "IPv6" else "请重启代理软件的虚拟网卡。"
@@ -232,12 +231,12 @@ def judge(seen):
         return "warn", "连接走的是一张认不出的虚拟网卡", "可能是别的 VPN，也可能是拨号连接。无法判断它是不是你的代理。"
     if families["ipv4"] == "blocked" or not open_:
         # Without IPv4 most sites are out of reach, whatever IPv6 does.
-        return "warn", "直连被本机防火墙拦住了", ("代理网卡没在用，试探的连接也出不去。装过本工具的断网规则时，多半是它在拦，真实 IP 没有从这些连接漏出去。"
+        return "warn", "直连被本机防火墙拦住了", ("代理网卡没在用，试探的连接也出不去。装过本工具的断网规则时，多半是它在拦。这次没有看到直连泄漏。"
                 "请打开代理软件的虚拟网卡（TUN），再检查一次。没装过断网规则，就看看防火墙或安全软件。")
     if len(open_) == 2:
         both = "IPv4 和 IPv6 都走代理网卡。"
     elif len(used) == 2:
-        both = "IPv4 走代理网卡。IPv6 被本机防火墙拦着，没有直连出去。"
+        both = "IPv4 走代理网卡。IPv6 被本机防火墙拦着，没有看到直连泄漏。"
     else:
         both = f"{label[used[0]]} 走代理网卡。这台电脑没有 {'IPv6' if used[0] == 'ipv4' else 'IPv4'} 出口。"
     if seen.get("reply") == "answered":

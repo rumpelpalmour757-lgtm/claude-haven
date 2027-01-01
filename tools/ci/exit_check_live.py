@@ -23,7 +23,7 @@ import exit_check  # noqa: E402
 failed = 0
 
 
-def config(fake, two_families):
+def config(fake, two_families, strict):
     servers = [{"type": "udp", "tag": "real", "server": "8.8.8.8"}]
     rules = []
     if fake:
@@ -32,7 +32,7 @@ def config(fake, two_families):
     return {
         "log": {"level": "warn"},
         "dns": {"servers": servers, "rules": rules, "final": "real"},
-        "inbounds": [{"type": "tun", "tag": "in", "interface_name": "singbox_tun", "auto_route": True, "strict_route": True,
+        "inbounds": [{"type": "tun", "tag": "in", "interface_name": "singbox_tun", "auto_route": True, "strict_route": strict,
                       "address": ["172.18.0.1/30"] + (["fdfe:dcba:9876::1/126"] if two_families else [])}],
         "outbounds": [{"type": "direct", "tag": "direct"}],
         "route": {"auto_detect_interface": True, "default_domain_resolver": "real",
@@ -72,16 +72,44 @@ def kill_switch(*arguments):
     folder.mkdir(exist_ok=True)
     script = Path(shutil.copy(ROOT / "Manage-WindowsKillSwitch.ps1", folder))
     done = subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *arguments],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=150)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=150,
+                          # The module path of PowerShell 7, which starts this script in CI, breaks Windows PowerShell.
+                          env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"})
     print(f"kill switch {arguments[1]}: exit {done.returncode} {done.stderr.strip()[-600:]}", flush=True)
     return done.returncode == 0
+
+
+def native_ipv6():
+    """Give the runner, which has IPv4 only, an IPv6 address and default route. Documentation prefix: nothing gets out."""
+    card = str(exit_check._windows_interface("1.1.1.1"))
+    for command in (["address", card, "2001:db8:77::2/64"], ["route", "::/0", card, "2001:db8:77::1"]):
+        subprocess.run(["netsh", "interface", "ipv6", "add", *command, "store=active"], check=True)
+    time.sleep(4)  # duplicate address detection
+
+
+def ipv6_beside_ipv4_tunnel(program, strict):
+    """An IPv4-only tunnel on a computer that has IPv6: strict routing keeps IPv6 in, otherwise it leaks."""
+    with tempfile.TemporaryDirectory() as folder:
+        settings = Path(folder) / "config.json"
+        settings.write_text(json.dumps(config(True, False, strict)), encoding="utf-8")
+        process = subprocess.Popen([program, "run", "-c", str(settings)], cwd=folder)
+        try:
+            wait_for("tunnel")
+            if strict:
+                look("native IPv6, strict route", "连接从代理网卡出去，代理程序有回应", lambda text: "IPv6 被本机防火墙拦着" in text)
+            else:
+                look("native IPv6, no strict route", "IPv6 没走代理网卡")
+        finally:
+            process.kill()
+            process.wait(20)
+        wait_for("direct")
 
 
 def session(program, fake, two_families, armed=False):
     name = ("kill switch on, " if armed else "") + f"{'fake-ip' if fake else 'real DNS'}, {'IPv4 and IPv6' if two_families else 'IPv4 only'}"
     with tempfile.TemporaryDirectory() as folder:
         settings = Path(folder) / "config.json"
-        settings.write_text(json.dumps(config(fake, two_families)), encoding="utf-8")
+        settings.write_text(json.dumps(config(fake, two_families, True)), encoding="utf-8")
         subprocess.run([program, "check", "-c", str(settings)], check=True)
         process = subprocess.Popen([program, "run", "-c", str(settings)], cwd=folder)
         try:
@@ -124,6 +152,10 @@ def main():
         failed += not removed
     wait_for("direct")
     look("kill switch removed, no proxy", "没有走代理网卡")
+    native_ipv6()
+    look("native IPv6, no proxy", "没有走代理网卡")
+    ipv6_beside_ipv4_tunnel(program, strict=True)
+    ipv6_beside_ipv4_tunnel(program, strict=False)
     return 1 if failed else 0
 
 
