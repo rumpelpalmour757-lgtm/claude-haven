@@ -78,33 +78,14 @@ function New-LanDnsGuardPlan {
     param([string[]]$Aliases)
     $validatedAliases = ConvertTo-ValidatedInterfaceAliases -Names $Aliases
     $rules = @(
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv4-UDP53"
-            RemoteAddresses = @($LanIPv4Prefixes)
-            Protocol        = 'UDP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
-        }
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv4-TCP53"
-            RemoteAddresses = @($LanIPv4Prefixes)
-            Protocol        = 'TCP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
-        }
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv6-UDP53"
-            RemoteAddresses = @($LanIPv6Prefixes)
-            Protocol        = 'UDP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
-        }
-        [pscustomobject][ordered]@{
-            Name            = "$Group-IPv6-TCP53"
-            RemoteAddresses = @($LanIPv6Prefixes)
-            Protocol        = 'TCP'
-            RemotePorts     = @('53')
-            LocalPorts      = @()
+        foreach ($name in $KnownNames) {
+            [pscustomobject][ordered]@{
+                Name            = $name
+                RemoteAddresses = @(if ($name -like '*-IPv4-*') { $LanIPv4Prefixes } else { $LanIPv6Prefixes })
+                Protocol        = if ($name -like '*-UDP53') { 'UDP' } else { 'TCP' }
+                RemotePorts     = @('53')
+                LocalPorts      = @()
+            }
         }
     )
     [pscustomobject][ordered]@{
