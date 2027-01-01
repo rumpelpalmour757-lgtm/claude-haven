@@ -197,6 +197,11 @@
     const rules = [];
     if (claudeEcosystem) {
       rules.push({ network: "udp", port: [443], action: "reject" });
+      rules.push({ ip_cidr: [...ANTHROPIC_IPV6_BLOCK], action: "reject" });
+    }
+    // 阻断规则要排在 sniff 之前，否则识别出的 Claude 域名会先命中代理，绕过 IPv6 阻断。
+    rules.push({ action: "sniff" });
+    if (claudeEcosystem) {
       const ecoRule = { domain_suffix: domains };
       if (keywords.length) {
         ecoRule.domain_keyword = keywords;
@@ -204,16 +209,19 @@
       ecoRule.outbound = "proxy";
       rules.push(ecoRule);
       rules.push({ ip_cidr: [...ANTHROPIC_IPV4_CIDRS], outbound: "proxy" });
-      rules.push({ ip_cidr: [...ANTHROPIC_IPV6_BLOCK], action: "reject" });
     }
     rules.push({ ip_cidr: [...LOCAL_NETWORKS], outbound: "direct" });
+    const route = { rules, final: "proxy" };
     if (!globalProxy) {
+      const tags = ["geosite-cn", "geoip-cn"];
       if (externalFirstXray) {
         rules.push({ rule_set: ["geosite-geolocation-!cn"], outbound: "proxy" });
+        tags.unshift("geosite-geolocation-!cn");
       }
       rules.push({ rule_set: ["geosite-cn", "geoip-cn"], outbound: "direct" });
+      route.rule_set = tags.map((tag) => ({ type: "local", tag, format: "binary", path: tag + ".srs" }));
     }
-    return { route: { rules, final: "proxy" } };
+    return { route };
   }
 
   function exportClientRules(clientFormat, opts) {
@@ -1078,6 +1086,7 @@
       : (activeClientFormat + "-" + preset.id + fmtMeta.ext);
 
     let badgeHtml = "";
+    let extraHint = "";
     let cliHint = preset.validateCmd;
     if (activeClientFormat === "v2rayn") {
       const rules = buildRoutingRules(preset.opts);
@@ -1101,6 +1110,10 @@
       cliHint = "python3 build_routing.py export-client --format clash" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     } else {
       const sb = buildSingboxRoute(preset.opts);
+      const ruleFiles = (sb.route.rule_set || []).map((item) => item.path);
+      if (ruleFiles.length) {
+        extraHint = "启动前先把 " + ruleFiles.join("、") + " 放进 sing-box 的工作目录，缺文件会启动失败。下载地址见 README。";
+      }
       badgeHtml = `<span class="badge badge-accent">Sing-box 1.11+ · ${sb.route.rules.length} 条规则 + final: proxy</span>`;
       cliHint = "python3 build_routing.py export-client --format singbox" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     }
@@ -1114,7 +1127,7 @@
     `;
     title.textContent = dlName + "（实时预览）";
     out.textContent = outText.trimEnd();
-    hint.innerHTML = `命令行同源导出/校验：<code>${escapeHtml(cliHint)}</code>`;
+    hint.innerHTML = `命令行同源导出/校验：<code>${escapeHtml(cliHint)}</code>${extraHint ? "<br>" + escapeHtml(extraHint) : ""}`;
 
     const copyBtn = document.getElementById("copyRoutingJsonBtn");
     const dlBtn = document.getElementById("downloadRoutingJsonBtn");

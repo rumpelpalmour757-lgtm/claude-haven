@@ -276,26 +276,40 @@ def build_clash_yaml(external_first_xray=False, global_proxy=False, claude_ecosy
 
 
 def build_singbox_route(external_first_xray=False, global_proxy=False, claude_ecosystem=True):
-    """Build a Sing-box 1.11+ route configuration object using modern rule actions & rule_set tags."""
+    """Build a Sing-box 1.11+ route object using rule actions and local .srs rule sets.
+
+    The QUIC and Anthropic IPv6 blocks precede the sniff action: a sniffed Claude domain would
+    otherwise match the proxy rule first and bypass the IPv6 block. Domain rules need the sniff
+    action because TUN connections carry only an IP address.
+    """
     if external_first_xray and global_proxy:
         raise ValueError("Choose either --external-first-xray or --global-proxy, not both.")
     domains, keywords = _split_ecosystem_entries()
     rules = []
     if claude_ecosystem:
         rules.append({"network": "udp", "port": [443], "action": "reject"})
+        rules.append({"ip_cidr": list(ANTHROPIC_IPV6_BLOCK), "action": "reject"})
+    rules.append({"action": "sniff"})
+    if claude_ecosystem:
         eco_rule = {"domain_suffix": domains}
         if keywords:
             eco_rule["domain_keyword"] = keywords
         eco_rule["outbound"] = "proxy"
         rules.append(eco_rule)
         rules.append({"ip_cidr": list(ANTHROPIC_IPV4_CIDRS), "outbound": "proxy"})
-        rules.append({"ip_cidr": list(ANTHROPIC_IPV6_BLOCK), "action": "reject"})
     rules.append({"ip_cidr": list(LOCAL_NETWORKS), "outbound": "direct"})
+    route = {"rules": rules, "final": "proxy"}
     if not global_proxy:
+        tags = ["geosite-cn", "geoip-cn"]
         if external_first_xray:
             rules.append({"rule_set": ["geosite-geolocation-!cn"], "outbound": "proxy"})
+            tags.insert(0, "geosite-geolocation-!cn")
         rules.append({"rule_set": ["geosite-cn", "geoip-cn"], "outbound": "direct"})
-    return {"route": {"rules": rules, "final": "proxy"}}
+        # Local files only: a remote rule set would make the client download at startup.
+        route["rule_set"] = [
+            {"type": "local", "tag": tag, "format": "binary", "path": f"{tag}.srs"} for tag in tags
+        ]
+    return {"route": route}
 
 
 def export_client_rules(client_format, *, external_first_xray=False, global_proxy=False, claude_ecosystem=True):
