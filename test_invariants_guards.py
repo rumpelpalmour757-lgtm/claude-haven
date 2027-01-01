@@ -60,14 +60,14 @@ $env:LOCALAPPDATA = $PSScriptRoot
 
 # Another operation (a second console, an uninstall) holds the lock of a rule group.
 HOLD_LOCK = r"""
-function Lock-Elsewhere([string[]]$Names) {
+function Lock-Elsewhere([string[]]$Names, [int]$HoldMs = -1) {
     $ready = [Threading.ManualResetEvent]::new($false); $free = [Threading.ManualResetEvent]::new($false)
     $shell = [PowerShell]::Create().AddScript({
-        param($Names, $Ready, $Free)
+        param($Names, $Ready, $Free, $HoldMs)
         $held = @(foreach ($n in $Names) { $m = [Threading.Mutex]::new($false, $n); [void]$m.WaitOne(); $m })
-        [void]$Ready.Set(); [void]$Free.WaitOne()
+        [void]$Ready.Set(); [void]$Free.WaitOne($HoldMs)
         foreach ($m in $held) { $m.ReleaseMutex(); $m.Dispose() }
-    }).AddArgument($Names).AddArgument($ready).AddArgument($free)
+    }).AddArgument($Names).AddArgument($ready).AddArgument($free).AddArgument($HoldMs)
     $run = $shell.BeginInvoke()
     if (-not $ready.WaitOne(10000)) { throw 'the lock could not be taken' }
     @{ Shell = $shell; Run = $run; Free = $free }
@@ -735,7 +735,10 @@ foreach ($case in $In.cases) {
         $shot = { @(foreach ($r in $global:store.Values) { "$($r.Name)|$($r.Enabled)|$($r.Description)" }) | Sort-Object }
         $before = @(& $shot)
         $global:fault = $step.fault; $global:seen = 0
-        $lock = if ($step.event -eq 'busy') { Lock-Elsewhere "Global\$env:WATCH_FIXTURE_ROOT" }
+        $lock = if ($step.event -in 'busy', 'watch-poll') {
+            $hold = if ($step.event -eq 'watch-poll') { 1000 } else { -1 }
+            Lock-Elsewhere "Global\$env:WATCH_FIXTURE_ROOT" -HoldMs $hold
+        }
         $global:where = $step.where
         $r = Invoke-Guard $case.script $step.action $(if ($step.action -in 'Install', 'Status') { $case.params } elseif ($step.action -eq 'Resume' -and $step.where) { [pscustomobject]@{ RequireActiveTunnel = $true } })
         $global:where = ''
@@ -767,13 +770,14 @@ OWNERS = {KILL: ("CPPEK-KillSwitch-v1", "Cross-platform privacy environment kit:
           LAN: ("CPPEK-LanDnsGuard-v1", "Cross-platform privacy environment kit: physical-NIC LAN DNS port 53 guard v1")}
 
 
-def run_manage(driver, cases):
+def run_manage(driver, cases, *, shorten_timeout=True):
     files = []
     for name in (KILL, LAN):
         text = (ROOT / name).read_text(encoding="utf-8-sig")
         seam = "Import-Module NetSecurity -ErrorAction Stop" if "Import-Module NetSecurity -ErrorAction Stop" in text else "\n$plan = $null\n"
         mutex = '"Global\\$Group"'
-        files.append((name, product(name, (seam, MANAGE_MOCKS + "\n$plan = $null\n"), (mutex, '"Global\\$env:WATCH_FIXTURE_ROOT"'), ("{ 15000 }", "{ 50 }"))))
+        timeout = [("{ 15000 }", "{ 50 }")] if shorten_timeout else []
+        files.append((name, product(name, (seam, MANAGE_MOCKS + "\n$plan = $null\n"), (mutex, '"Global\\$env:WATCH_FIXTURE_ROOT"'), *timeout)))
     return run_powershell(driver, {"cases": cases}, files)
 
 
@@ -1240,6 +1244,25 @@ class RuleScriptInvariants(unittest.TestCase):
         assert_holds(self, run, judge_lifecycle, cases, smaller_lifecycle)
         # The batch is only worth something if it reached the real outcomes.
         self.assertLessEqual({"installed", "suspended", "resumed", "removed", "not-installed"}, seen)
+
+    def test_resume_waits_for_one_watch_poll_then_checks_the_tunnel(self):
+        # Keep the real Resume deadline. The separate holder releases after one second.
+        # The existing busy cases hold until completion and must time out unchanged.
+        cases = list(corner_lifecycles())
+        for case in cases:
+            case["steps"] = [dict(action=action, event=event, where=where, fault=None)
+                             for action, event, where in (("Install", "", ""), ("Suspend", "", ""),
+                                                          ("Resume", "watch-poll", "half-tunnel"),
+                                                          ("Resume", "watch-poll", "tunnel"))]
+        results = run_manage(LIFECYCLE_DRIVER, cases, shorten_timeout=False)
+        self.assertEqual(len(results), len(cases))
+        for case, result in zip(cases, results):
+            with self.subTest(script=case["script"]):
+                self.assertIsNone(judge_lifecycle(case, result))
+                self.assertEqual([step["status"] for step in result],
+                                 ["installed", "suspended", "deferred-no-tunnel", "resumed"])
+                self.assertEqual(result[2]["before"], result[2]["after"])
+                self.assertTrue(result[3]["armed"])
 
     def test_status_notices_every_changed_field_and_no_other_spelling(self):
         """Generalises b4cf951: what Windows reads back is compared by meaning."""
