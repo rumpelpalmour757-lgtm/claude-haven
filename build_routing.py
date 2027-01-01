@@ -292,6 +292,8 @@ def build_singbox_route(external_first_xray=False, global_proxy=False, claude_ec
             "outbound": "proxy",
         })
         rules.append({"ip_cidr": list(ANTHROPIC_IPV4_CIDRS), "outbound": "proxy"})
+    # Named LAN destinations can arrive without an IP. Keep this independent of external rule sets.
+    rules.append({"domain_suffix": ["lan", "local", "localhost", "home.arpa"], "outbound": "direct"})
     rules.append({"ip_cidr": list(LOCAL_NETWORKS), "outbound": "direct"})
     route = {"rules": rules, "final": "proxy"}
     if not global_proxy:

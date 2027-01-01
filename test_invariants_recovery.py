@@ -1,13 +1,12 @@
 """Implicit invariants of recovery, recorder, monitor, live probe and exit check.
 
 All clocks, queues, sockets and child processes are simulated. HAVEN_TEST_SEED replays
-another search. A failing case is shrunk, then printed with its seed. Tests marked
-expectedFailure are minimal reproductions of existing bugs: a fix must flip them.
+another search. A failing case is shrunk, then printed with its seed. The minimal
+regressions also run with the ordinary assertions on every seed.
 """
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from copy import deepcopy
 import errno
-from functools import wraps
 import io
 from itertools import product
 import json
@@ -28,21 +27,6 @@ import network_monitor as monitor
 from test_recovery_properties import PID, SEED, snapshot
 import v2rayn_recovery as rec
 import v2rayn_watch as watch
-
-
-def known_bug(wrong):
-    """expectedFailure for the recorded wrong result only. Any other error is printed and ends as unexpected success."""
-    def mark(test):
-        @wraps(test)
-        def run(self):
-            try:
-                test(self)
-            except Exception as error:
-                if isinstance(error, AssertionError) and wrong in str(error):
-                    raise
-                print(f"{self.id()} no longer shows the recorded bug: {type(error).__name__}: {error}")
-        return unittest.expectedFailure(run)
-    return mark
 
 
 class Clock:
@@ -234,7 +218,6 @@ class PolicyInvariants(Property):
         self.falsify(350, generate, violates)
         self.assertGreater(len(sent), 20)
 
-    @known_bug("'ready' != 'partial'")
     def test_bug_a_restart_forgets_the_lost_address_family(self):
         # BUG: after a request (or a passing foreign adapter) the baseline is relearned from scratch, so an
         # IPv6 route that never came back is accepted as normal. RECOVERY.md promises a hint in that case.
@@ -462,9 +445,9 @@ def record(events, *, stall=None, mark_at=10**9, duration=300):
             return super().write(text)
 
     def value(event):
-        _, kind, what = event
+        when, kind, what = event
         data = {"dns": 1, "kill": len(what or ""), "events": 0} if kind == "slow" else dict(OK, proxy=what)
-        return kind, None if what is None else {"samplingGap": True} if what == "gap" else data
+        return kind, (None if what is None else {"samplingGap": True} if what == "gap" else data), when
 
     report = Report()
     with patch.object(watch, "time", clock), redirect_stdout(io.StringIO()):
@@ -520,7 +503,6 @@ class RecorderInvariants(Property):
 
         self.falsify(350, generate, violates)
 
-    @known_bug("采样间隔过长")
     def test_bug_a_stalled_console_is_reported_as_missing_samples(self):
         # BUG: readings are stamped and checked for silence when consumed, not when produced. Selecting text
         # in the console blocks print(). Samples kept arriving every second, yet the report says that this
@@ -528,6 +510,7 @@ class RecorderInvariants(Property):
         events = [(t, "fast", "off" if t < 5 else "missing") for t in range(1, 60)]
         lines, _ = record(events, stall=("未开手动代理", 39), duration=60)
         self.assertEqual([line for line in lines if "间隔过长，这段时间无法判断" in line[1] and "网卡" in line[1]], [])
+        self.assertEqual([t for t, line in lines if PROXY_TEXT["missing"] in line], [5.0])
 
     def test_aliases_are_stable_and_nothing_private_is_printed(self):
         """One adapter keeps one alias across tables and time, two never share one, unknown text never shows."""
@@ -672,7 +655,6 @@ class MonitorInvariants(Property):
         self.assertGreater(interim[0], 0)  # a change seen between two rounds must occur
         self.assertEqual(set(ends), {"complete", "incomplete", "cancelled"})
 
-    @known_bug("'complete' != 'incomplete'")
     def test_bug_a_clock_set_back_hides_a_later_suspend(self):
         # BUG: drift is measured only against the first reading. A clock correction of -60 s in round one
         # leaves 60 s of suspend undetected for the rest of the run, which then ends as complete and passes.
@@ -680,6 +662,13 @@ class MonitorInvariants(Property):
         raw = world.collect(30)
         self.assertEqual(world.drift, 0)
         self.assertEqual(raw["end"], "incomplete")
+        # Backward corrections alone must not turn a clean run into a failure.
+        for correction in (5, 60, 600):
+            for jump in (0, 1, 2, 4, correction):
+                with self.subTest(correction=correction, jump=jump):
+                    steps = [(.05, -correction, 0), (.05, 0, 0), (.05, jump, 0)]
+                    raw = MonitorWorld(steps).collect(30)
+                    self.assertEqual(raw["end"], "incomplete" if jump >= 3 else "complete")
 
     def test_altered_records_never_pass_or_echo_their_content(self):
         """A saved record is untrusted: one foreign value anywhere means no result at all."""
@@ -762,9 +751,9 @@ class LiveInvariants(Property):
             for stage, code, alert in case:
                 error = code("x") if isinstance(code, type) else OSError(code, "x")
                 refused = not isinstance(code, type) and code in (errno.EACCES, errno.EPERM)
-                want = ("denied" if stage == "tcp" and refused else "timeout" if isinstance(error, TimeoutError)
-                        else "unverified" if isinstance(error, ssl.SSLCertVerificationError)
-                        or isinstance(error, ssl.SSLError) and alert else "unavailable")
+                want = ("denied" if stage == "tcp" and refused
+                        else "unverified" if (stage == "tls" and alert) or isinstance(error, ssl.SSLCertVerificationError)
+                        else "timeout" if isinstance(error, TimeoutError) else "unavailable")
                 got = connect(stage, error, alert)
                 if got != want:
                     return f"{got}, expected {want}"
@@ -777,7 +766,6 @@ class LiveInvariants(Property):
         self.falsify(1500, generate, violates)
         self.assertEqual(connect(None, None), "tls")
 
-    @known_bug("['unavailable', 'timeout']")
     def test_bug_restricted_probe_loses_the_tcp_warning_on_reset_or_timeout(self):
         # BUG: the alert covers only ssl.SSLError. A reset or a timeout during the handshake also follows a
         # successful TCP connect, but is reported as 'unavailable' or 'timeout'. account_review then says
@@ -919,7 +907,8 @@ class ExitInvariants(Property):
                 asked.append(server)
                 return servers[int(server[-1])][1]
 
-            with patch.object(check, "path", routes.get), patch.object(check, "_ask", ask), \
+            with patch.object(check, "path", routes.get), patch.object(check, "_refused", lambda _: False), \
+                    patch.object(check, "_ask", ask), \
                     patch.object(check, "_servers", lambda: [f"10.0.0.{i}" for i in range(len(servers))]), \
                     patch.object(check.link, "observe_tunnel", lambda: "tunnel" in case[0]):
                 level, title, _ = check.judge(check.collect())
@@ -1049,15 +1038,26 @@ class ExitInvariants(Property):
 
         self.falsify(500, generate, violates)
 
-    @known_bug("'代理网卡开着，但连接没走它'")
     def test_bug_a_tunnel_that_comes_up_during_the_check_is_called_broken(self):
         # BUG: the second look at the paths is skipped when the first one saw no tunnel. If the proxy connects in
         # between, the user is told to switch TUN off and on again, instead of "the network changed, try again".
         up = []
         with patch.object(check, "path", lambda a: "none" if ":" in a else "tunnel" if up else "direct"), \
-                patch.object(check, "_servers", lambda: []), \
+                patch.object(check, "_refused", lambda _: False), patch.object(check, "_servers", lambda: []), \
                 patch.object(check.link, "observe_tunnel", lambda: up.append(1) or True):
             self.assertEqual(check.judge(check.collect())[1], "检查途中网络变了")
+
+    def test_rechecking_local_routes_does_not_repeat_network_probes(self):
+        for up in (True, False, None):
+            for blocked in (True, False):
+                with self.subTest(up=up, blocked=blocked), patch.object(check, "path", return_value="direct"), \
+                        patch.object(check, "_refused", return_value=blocked) as probe, \
+                        patch.object(check.link, "observe_tunnel", return_value=up), \
+                        patch.object(check, "_ask", side_effect=AssertionError):
+                    seen = check.collect()
+                    self.assertFalse(seen["changed"])
+                    self.assertEqual(seen["ipv4"], "blocked" if blocked else "direct")
+                    self.assertEqual(probe.call_count, len(check.DESTINATIONS))
 
 
 if __name__ == "__main__":

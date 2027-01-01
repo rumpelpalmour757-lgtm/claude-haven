@@ -479,6 +479,15 @@ function Test-RulesMatch {
         $types = $rule | Get-NetFirewallInterfaceTypeFilter -ErrorAction Stop
         $application = $rule | Get-NetFirewallApplicationFilter -ErrorAction Stop
         $service = $rule | Get-NetFirewallServiceFilter -ErrorAction Stop
+        $security = @($rule | Get-NetFirewallSecurityFilter -ErrorAction Stop)
+        if ($security.Count -ne 1) { return $false }
+        $security = $security[0]
+        if (-not (Test-Any $rule.Owner) -or
+            -not (Test-Any $security.LocalUser) -or -not (Test-Any $security.RemoteUser) -or
+            -not (Test-Any $security.RemoteMachine) -or [string]$security.Authentication -ne 'NotRequired' -or
+            [string]$security.Encryption -ne 'NotRequired' -or [string]$security.OverrideBlockRules -ne 'False') {
+            return $false
+        }
         $protocol = Normalize-Protocol ([string]$ports.Protocol)
         $local = if (@($entry.LocalPorts).Count) { $entry.LocalPorts } else { 'Any' }
         $remote = if (@($entry.RemotePorts).Count) { $entry.RemotePorts } else { 'Any' }
@@ -884,9 +893,9 @@ try {
     $mutex = [Threading.Mutex]::new($false, "Global\$Group")
     try {
         # A running Watch-WindowsTunnelGuard.ps1 takes this lock for a second or so on every check.
-        # Suspend and Remove wait for it; otherwise they fail at random just when the network is
-        # blocked. Install and Resume can simply be run again.
-        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove')) { 15000 } else { 0 }))
+        # Resume must wait too. Otherwise a routine poll can leave the group suspended.
+        # Install still fails immediately on contention. Recheck the rules only after acquisition.
+        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove', 'Resume')) { 15000 } else { 0 }))
     } catch [Threading.AbandonedMutexException] {
         $ownsMutex = $true
     }

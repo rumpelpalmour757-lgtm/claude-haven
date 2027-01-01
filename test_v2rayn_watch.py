@@ -190,6 +190,22 @@ for line in sys.stdin:
             self.assertEqual(inbox.get_nowait(), ("fast", None))
             start.assert_not_called()
 
+    def test_broken_frame_never_supplies_the_last_reading_before_rebuild(self):
+        from types import SimpleNamespace
+        for kind in ('fast', 'slow'):
+            for frame in (b'{"routes":[]}', b'{}' + b' ' * 65534 + b'\n', b'{}\n'):
+                with self.subTest(kind=kind, length=len(frame)):
+                    child = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(frame), wait=lambda timeout: None)
+                    stop, inbox = threading.Event(), queue.Queue()
+                    # The JSON decoder's nesting limit varies with Python and the platform.
+                    decode = RecursionError if frame == b'{}\n' else json.loads
+                    with patch.object(watch.subprocess, 'Popen', return_value=child), \
+                            patch.object(watch.json, 'loads', side_effect=decode), \
+                            patch.object(stop, 'wait', return_value=False):
+                        self.assertFalse(watch._sample_stream('mock', '.', 'mock', kind, inbox, stop, 1))
+                    self.assertTrue(inbox.empty())
+                    self.assertTrue(child.stdin.closed and child.stdout.closed)
+
     def test_broken_channel_rebuilt_and_all_children_reaped(self):
         popen = subprocess.Popen
         for kind in ("fast", "slow"):

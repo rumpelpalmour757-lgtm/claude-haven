@@ -199,6 +199,7 @@
       rules.push({ domain_suffix: domains, domain_keyword: keywords, outbound: "proxy" });
       rules.push({ ip_cidr: [...ANTHROPIC_IPV4_CIDRS], outbound: "proxy" });
     }
+    rules.push({ domain_suffix: ["lan", "local", "localhost", "home.arpa"], outbound: "direct" });
     rules.push({ ip_cidr: [...LOCAL_NETWORKS], outbound: "direct" });
     const route = { rules, final: "proxy" };
     if (!globalProxy) {

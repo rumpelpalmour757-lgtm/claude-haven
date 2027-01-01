@@ -6,12 +6,14 @@ from pathlib import Path
 import platform
 from queue import Empty, SimpleQueue
 import sys
+import tempfile
 from threading import Event, Thread
 import webbrowser
 
 import build_routing
 import environment_report as er
 import exit_check
+import machine_watch
 import network_monitor
 import share_report
 from config_snapshot import SnapshotError, check_ancestors
@@ -157,19 +159,21 @@ def save_exported_routing(path, content, expected_ext):
     target = Path(path).absolute()
     if target.suffix.casefold() != expected_ext.casefold() or ":" in target.name or ".." in target.parts:
         raise ValueError(f"Choose a new {expected_ext} file")
+    _publish_export(target, content.encode("utf-8"))
+
+
+def _publish_export(target, data):
+    """Publish a complete file without opening or replacing an existing name or link."""
     check_ancestors(target.parent)
-    data = content.encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    fd = os.open(target, flags, 0o600)
+    # Readers, including the CLI's private-output check, must never see a
+    # zero-length page while its public marker is still being written.
+    fd, pending = tempfile.mkstemp(prefix=".share-", suffix=".part", dir=target.parent)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-    except OSError:
-        try:
-            target.unlink()
-        except OSError:
-            pass
-        raise
+        er._publish_new(pending, target)
+    finally:
+        Path(pending).unlink(missing_ok=True)
 
 
 class RoutingExportDialog:
@@ -305,7 +309,7 @@ class DesktopCheck:
         self.busy = False
         self.poll_id = None
         self.active_filter = "all"
-        root.title(f"网络隐私体检  ·  v{er.KIT_VERSION}")
+        root.title(f"Claude Haven  ·  网络隐私体检  ·  v{er.KIT_VERSION}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.configure(background="#f6f4ee")
         root.minsize(740, 520)
@@ -339,9 +343,10 @@ class DesktopCheck:
 
         top = tk.Frame(root, bg="#1f2a44", padx=20, pady=14)
         top.grid(row=0, column=0, sticky="ew")
-        tk.Label(top, text="网络隐私体检", bg="#1f2a44", fg="white",
+        tk.Label(top, text="Claude Haven", bg="#1f2a44", fg="white",
                  font=(normal.actual("family"), 16, "bold")).pack(side="left")
-        tk.Label(top, text=f"100% 明文开源 MIT  ·  默认离线只读  ·  v{er.KIT_VERSION}", bg="#1f2a44",
+        ttk.Button(top, text="开机守护…", command=self.open_machine).pack(side="right", padx=(14, 0))
+        tk.Label(top, text=f"本机网络体检  ·  默认离线只读  ·  v{er.KIT_VERSION}", bg="#1f2a44",
                  fg="#c5e4f7").pack(side="right")
 
         body = ttk.Frame(root, padding=(18, 12))
@@ -502,6 +507,37 @@ class DesktopCheck:
         if not self.busy:
             RoutingExportDialog(self.root)
 
+    def open_machine(self):
+        import tkinter as tk
+        from tkinter import ttk
+        window = tk.Toplevel(self.root)
+        window.title("Claude Haven · 开机守护")
+        window.transient(self.root)
+        body = ttk.Frame(window, padding=20)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="本机网络", font=("TkDefaultFont", 15, "bold")).pack(anchor="w")
+        state = ttk.Label(body, wraplength=440, justify="left")
+        state.pack(anchor="w", pady=12)
+        ttk.Label(body, text="联网后自动检查，切换网络后重新读取。继续使用原来的网络代理和国内分流。"
+                  "路由抽查无法证明外网连通或应用已受保护。", wraplength=440).pack(anchor="w")
+        ttk.Separator(body).pack(fill="x", pady=15)
+        ttk.Label(body, text="Claude 专用保护", font=("TkDefaultFont", 12, "bold")).pack(anchor="w")
+        ttk.Label(body, text="可在安装时单独开启。启用后，守护会在后台核对账户隔离、台北时区和代理出口。"
+                  "使用 Claude 时请从专用账户打开本软件，查看实时放行状态。",
+                  wraplength=440).pack(anchor="w", pady=10)
+        ttk.Button(body, text="关闭", command=window.destroy).pack(anchor="e")
+
+        def update():
+            status = machine_watch.latest()
+            if status is None:
+                state.configure(text="没有近期后台记录。请确认已完成安装并启用开机守护。")
+            else:
+                network, zone = status
+                state.configure(text=f"后台运行中  ·  {machine_watch.NETWORK[network]}  ·  {machine_watch.ZONE[zone]}")
+            window.after(4000, update)
+
+        update()
+
     def open_workbench(self):
         from tkinter import messagebox
         docs_page = Path(__file__).resolve().with_name("docs") / "index.html"
@@ -612,6 +648,15 @@ class DesktopCheck:
 
 
 def main():
+    import haven_start
+    if haven_start.dedicated_login():
+        result = haven_start.main()
+        if result == 1 and getattr(sys, "frozen", False):
+            from tkinter import messagebox
+            messagebox.showerror("Claude Haven · 专用保护尚未就绪",
+                                 "尚未确认专用保护，已取消启动。请注销专用账户，回到管理员账户确认已完成"
+                                 "专用保护设置。Mac 首次配置后需要重启。")
+        return result
     try:
         import tkinter as tk
         from tkinter import ttk

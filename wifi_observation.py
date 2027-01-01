@@ -79,6 +79,22 @@ def _entry_reader():
     return read
 
 
+def interface_row(read, index, *, statistics):
+    """Validate the Windows interface identity before using status or counters."""
+    if type(index) is not int or not 0 < index <= 0xffffffff:
+        raise OSError
+    row = _InterfaceRow(index=index)
+    # MibIfEntryNormal versus MibIfEntryNormalWithoutStatistics.
+    if read(0 if statistics else 2, row) or row.index != index or row.oper_status not in range(1, 8):
+        raise OSError
+    return row
+
+
+def interface_matches(row, pattern):
+    return any(pattern.search(bytes(field).decode("utf-16-le").partition("\0")[0])
+               for field in (row.alias, row.description))
+
+
 def _windows_native_token():
     """One local read per interface, no new processes or controller connections."""
     read = _entry_reader()
@@ -87,17 +103,11 @@ def _windows_native_token():
     if not adapters:
         raise OSError
     for index, _ in adapters:
-        if not 0 < index <= 0xFFFFFFFF:
-            raise OSError
-        row = _InterfaceRow(index=index)
-        # MibIfEntryNormalWithoutStatistics (Windows 10 1703+).
-        if read(2, row) or row.index != index or row.oper_status not in range(1, 8):
-            raise OSError
+        row = interface_row(read, index, statistics=False)
         if row.flags & 1:  # HardwareInterface
             physical |= row.oper_status == 1
             continue
-        if not any(_TUNNEL_NAME.search(bytes(field).decode("utf-16-le").partition("\0")[0])
-                   for field in (row.alias, row.description)):
+        if not interface_matches(row, _TUNNEL_NAME):
             continue
         if row.oper_status == 1:
             active.append(index.to_bytes(4, "little") + bytes(row.guid))
@@ -231,7 +241,10 @@ def _mac_tunnel(data):
     for block in re.split(rb"(?m)(?=^[a-zA-Z0-9_.-]+: flags=)", data):
         if not block.strip():
             continue
-        match = re.match(rb"([a-zA-Z0-9_.-]+): flags=[0-9a-fA-F]+<([^>]+)>", block)
+        # A disabled interface may have a zero mask and no flag names.
+        if re.match(rb"[a-zA-Z0-9_.-]+: flags=0+<>(?:\s|$)", block):
+            continue
+        match = re.match(rb"([a-zA-Z0-9_.-]+): flags=[0-9a-fA-F]+<([^>\r\n]+)>", block)
         if not match:
             return None
         role = interface_kind(match[1].decode("ascii"), {})

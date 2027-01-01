@@ -1,0 +1,552 @@
+// Built as three fixed actions using the inbox .NET Framework 4.x C# compiler.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Management;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32.SafeHandles;
+
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+[assembly: AssemblyProduct("Claude Haven")]
+
+internal static class Setup
+{
+    const string App = "Claude Haven", Exe = App + ".exe", TaskName = "ClaudeHavenMachineWatch";
+    const string Owner = "Claude Haven machine monitor v1 ", Service = "S-1-5-19";
+    const string Account = "HavenProtected", Comment = "Claude Haven dedicated account";
+    static readonly string Programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+    static readonly string Menu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
+    static readonly string Install = Path.Combine(Programs, App), Binary = Path.Combine(Install, Exe);
+    static readonly string Receipt = Path.Combine(Install, ".haven-install"), State = Path.Combine(Install, "state");
+    static readonly string Shortcut = Path.Combine(Menu, App + ".lnk");
+    static readonly Assembly Self = Assembly.GetExecutingAssembly();
+    static readonly List<string> Entries = new List<string>();
+    static readonly Dictionary<string, string> Digests = new Dictionary<string, string>(StringComparer.Ordinal);
+    static dynamic engine, scheduler, shell;
+    static int stage = 10;
+    static bool quiet;
+
+    // Only our own messages can reach the UI/log. Framework exceptions can contain personal paths.
+    class Failure : Exception { public Failure(string message) : base(message) {} }
+    static void Require(bool ok, string why) { if (!ok) throw new Failure(why); }
+    static bool Confirm(string text)
+    {
+        return !quiet && MessageBox.Show(text, App, MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                                         MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+    }
+
+    static bool Exists(string path)
+    {
+        try { File.GetAttributes(path); return true; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
+    static void Local(string path)
+    {
+        Require(Regex.IsMatch(path, @"^[A-Za-z]:\\") && new DriveInfo(Path.GetPathRoot(path)).DriveType == DriveType.Fixed,
+                "请解压到本机固定磁盘。");
+        for (DirectoryInfo dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
+            Require(dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) == 0, "文件夹不可用或经过链接。");
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 52)]
+    struct FileInfoNative { [FieldOffset(40)] public uint NumberOfLinks; }
+    [DllImport("kernel32.dll")]
+    static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileInfoNative info);
+
+    static FileStream Open(string path)
+    {
+        const string why = "需要独立的常规文件，不能用链接。";
+        Require((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0, why);
+        var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        FileInfoNative info;
+        if (GetFileInformationByHandle(file.SafeFileHandle, out info) && info.NumberOfLinks == 1) return file;
+        file.Dispose();
+        throw new Failure(why);
+    }
+
+    static void Regular(string path) { using (Open(path)) {} }
+
+    static string ReadSmall(string path)
+    {
+        using (var file = Open(path))
+        using (var reader = new StreamReader(file))
+        {
+            Require(file.Length <= 512, "记录长度异常。");
+            return reader.ReadToEnd();
+        }
+    }
+
+    static void LoadInventory()
+    {
+        using (var input = new StreamReader(Self.GetManifestResourceStream("HavenPayload")))
+        {
+            string line;
+            while ((line = input.ReadLine()) != null)
+            {
+                var parts = line.Split('\t');
+                var name = parts[1];
+                Require(!Path.IsPathRooted(name) && !name.Split('\\').Contains(".."), "安装清单无效。");
+                Entries.Add(name);
+                Digests.Add(name, parts[0]);
+            }
+        }
+        Require(Digests[Exe] != "-" && Digests["_internal"] == "-", "安装清单不完整。");
+    }
+
+    static void Verify(string root, bool installed)
+    {
+        Local(root);
+        var pending = new Stack<string>();
+        pending.Push(root);
+        int count = 0;
+        const string why = "程序文件和原安装包不一致。请核对版本，保留原文件。";
+        using (var hash = SHA256.Create())
+        while (pending.Count > 0)
+        {
+            foreach (string path in Directory.EnumerateFileSystemEntries(pending.Pop()))
+            {
+                Require((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0, why);
+                if (installed && (path == State || path == Receipt)) continue;
+                string digest;
+                Require(Digests.TryGetValue(path.Substring(root.Length + 1), out digest), why);
+                if (digest == "-")
+                {
+                    Require(Directory.Exists(path), why);
+                    pending.Push(path);
+                }
+                else
+                    using (var file = Open(path))
+                        Require(BitConverter.ToString(hash.ComputeHash(file)).Replace("-", "")
+                                .Equals(digest, StringComparison.OrdinalIgnoreCase), why);
+                count++;
+            }
+        }
+        Require(count == Entries.Count, why);
+    }
+
+    static DirectorySecurity Permissions(bool state)
+    {
+        var acl = new DirectorySecurity();
+        acl.SetAccessRuleProtection(true, false);
+        foreach (string sid in new[] { "S-1-5-18", "S-1-5-32-544", "S-1-5-32-545", Service })
+        {
+            var rights = (sid == "S-1-5-32-545" || sid == Service)
+                         ? FileSystemRights.ReadAndExecute : FileSystemRights.FullControl;
+            if (state && sid == Service) rights = FileSystemRights.Modify;
+            acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), rights,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+                PropagationFlags.None, AccessControlType.Allow));
+        }
+        return acl;
+    }
+
+    static List<string> StateFiles()
+    {
+        Local(State);
+        var names = new List<string>();
+        foreach (string path in Directory.GetFileSystemEntries(State))
+        {
+            var name = Path.GetFileName(path);
+            Require(name == "status.json" || Regex.IsMatch(name, @"^\.status-[a-z0-9_]{8}\z"), "状态目录中有未知文件。");
+            try { Regular(path); names.Add(path); }
+            catch (FileNotFoundException) { if (name == "status.json") throw; } // Atomic publish.
+        }
+        return names;
+    }
+
+    static void Clean(int copied, bool state, bool marked)
+    {
+        Local(Install);
+        if (state)
+        {
+            foreach (string path in StateFiles()) File.Delete(path);
+            Directory.Delete(State);
+        }
+        // Children precede parents. No recursive deletion, even on rollback.
+        while (copied > 0)
+        {
+            string name = Entries[--copied], dest = Path.Combine(Install, name);
+            if (Digests[name] == "-") { Local(dest); Directory.Delete(dest); }
+            else { Regular(dest); File.Delete(dest); }
+        }
+        if (marked) { Regular(Receipt); File.Delete(Receipt); }
+        Directory.Delete(Install);
+    }
+
+    static dynamic Task()
+    {
+        try { return scheduler.GetTask(TaskName); }
+        catch (Exception e)
+        {
+            if (e.GetBaseException().HResult == unchecked((int)0x80070002)) return null;
+            throw;
+        }
+    }
+
+    static dynamic Watch(string id)
+    {
+        dynamic item = Task();
+        Require(item != null, "未找到安装时创建的任务。");
+        dynamic d = item.Definition, p = d.Principal;
+        Require(d.RegistrationInfo.Description == Owner + id, "任务安装标记不匹配。");
+        Require(IsService((string)p.UserId), "任务账户 SID 不属于 Local Service。");
+        Require(p.LogonType == 5, "任务登录类型不符合服务账户要求。");
+        Require(p.RunLevel == 0, "任务权限级别不是最低权限。");
+        Require(d.Triggers.Count == 1 && d.Triggers[1].Type == 8, "任务的开机触发器不匹配。");
+        Require(d.Actions.Count == 1 && d.Actions[1].Type == 0, "任务操作数量或类型不匹配。");
+        dynamic action = d.Actions[1];
+        Require(Binary.Equals((string)action.Path, StringComparison.OrdinalIgnoreCase), "任务程序不匹配。");
+        Require(action.Arguments == "--monitor", "任务参数不匹配。");
+        Require(Install.Equals((string)action.WorkingDirectory, StringComparison.OrdinalIgnoreCase), "任务工作目录不匹配。");
+        return item;
+    }
+
+    static bool IsService(string name)
+    {
+        if (name == Service) return true;
+        if (String.IsNullOrEmpty(name)) return false;
+        // The scheduler can return a localized name, with or without its authority.
+        var sid = new SecurityIdentifier(Service);
+        var authority = sid.Translate(typeof(NTAccount)).Value.Split('\\')[0];
+        var account = name.Contains("\\") ? new NTAccount(name) : new NTAccount(authority, name);
+        try { return sid.Equals(account.Translate(typeof(SecurityIdentifier))); }
+        catch (IdentityNotMappedException) { return false; }
+    }
+
+    static void Register(string id)
+    {
+        dynamic d = engine.NewTask(0), s = d.Settings;
+        d.RegistrationInfo.Description = Owner + id;
+        d.Principal.UserId = Service;
+        d.Principal.LogonType = 5;
+        d.Principal.RunLevel = 0;
+        s.MultipleInstances = 2;
+        s.StartWhenAvailable = true;
+        s.DisallowStartIfOnBatteries = false;
+        s.StopIfGoingOnBatteries = false;
+        s.ExecutionTimeLimit = "PT0S";
+        s.RestartInterval = "PT1M";
+        s.RestartCount = 999;
+        d.Triggers.Create(8).Enabled = true;
+        dynamic action = d.Actions.Create(0);
+        action.Path = Binary;
+        action.Arguments = "--monitor";
+        action.WorkingDirectory = Install;
+        scheduler.RegisterTaskDefinition(TaskName, d, 2, Service, null, 5, null); // TASK_CREATE only.
+    }
+
+    [Flags] enum Running { None = 0, Monitor = 1, Guard = 2, Other = 4 }
+
+    static Running Processes()
+    {
+        Running found = Running.None;
+        var scope = new ManagementScope(@"\\.\root\cimv2", new ConnectionOptions { EnablePrivileges = true });
+        using (var query = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT * FROM Win32_Process WHERE Name = 'Claude Haven.exe'")))
+        using (var results = query.Get())
+        foreach (ManagementObject process in results)
+        using (process)
+        {
+            if (!Binary.Equals(process["ExecutablePath"] as string, StringComparison.OrdinalIgnoreCase)) continue;
+            var mode = Regex.Match(process["CommandLine"] as string ?? "", @"\s--(monitor|guard-listen)\s*$");
+            if (mode.Success && (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"] == Service)
+                found |= mode.Groups[1].Value == "monitor" ? Running.Monitor : Running.Guard;
+            else found |= Running.Other;
+        }
+        return found;
+    }
+
+    static void Start(string id)
+    {
+        Watch(id).Run(null);
+        var timer = Stopwatch.StartNew();
+        var status = Path.Combine(State, "status.json");
+        while (timer.Elapsed.TotalSeconds < 45)
+        {
+            Thread.Sleep(500);
+            if (!Exists(status)) continue;
+            var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(ReadSmall(status));
+            long age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Convert.ToInt64(data["time"]);
+            if (age < 0 || age > 45 ||
+                !new[] { "waiting", "tun", "mixed", "direct", "unknown" }.Contains(data["network"] as string) ||
+                !new[] { "taipei", "check", "unknown" }.Contains(data["timezone"] as string)) continue;
+            if ((Processes() & Running.Monitor) != 0 && Watch(id).State == 4) return;
+        }
+        throw new Failure("等待 45 秒后仍未确认后台监测正常。");
+    }
+
+    static void Stop(string id)
+    {
+        dynamic job = Watch(id);
+        if (job.State == 2 || job.State == 4) job.Stop(0);
+        for (int i = 0; i < 40; i++)
+        {
+            int state = Watch(id).State;
+            if (state != 2 && state != 4 && Processes() == Running.None)
+            {
+                scheduler.DeleteTask(TaskName, 0);
+                return;
+            }
+            Thread.Sleep(500);
+        }
+        throw new Failure("程序仍在运行，未删除文件。请关闭程序再试。");
+    }
+
+    static void CheckShortcut(string id)
+    {
+        Regular(Shortcut);
+        dynamic link = shell.CreateShortcut(Shortcut);
+        Require(link.Description == Owner + id && link.TargetPath == Binary &&
+                String.IsNullOrEmpty((string)link.Arguments) && link.WorkingDirectory == Install,
+                "同名快捷方式不属于本次安装。");
+    }
+
+    static string Installed()
+    {
+        Verify(Install, true);
+        string id = ReadSmall(Receipt);
+        Require(Regex.IsMatch(id, @"^[a-f0-9]{32}\z"), "安装记录无效。");
+        Watch(id);
+        CheckShortcut(id);
+        StateFiles();
+        return id;
+    }
+
+    static void InstallApp()
+    {
+        stage = 20;
+        string source = Path.Combine(Path.GetDirectoryName(Self.Location), App);
+        Verify(source, false);
+        stage = 21;
+        Require(!Exists(Install) && !Exists(Shortcut) && Task() == null, "已有同名目录、快捷方式或任务，未覆盖。");
+        string id = Guid.NewGuid().ToString("N");
+        string staging = Path.Combine(Programs, "Haven-" + id), temp = Path.Combine(Menu, "Haven-" + id + ".lnk");
+        int copied = 0;
+        bool state = false, marked = false, registered = false, linked = false;
+        stage = 22;
+        Require(!Exists(staging) && !Exists(temp), "临时文件已存在。");
+        Directory.CreateDirectory(staging, Permissions(false));
+        try { Directory.Move(staging, Install); }
+        catch { Directory.Delete(staging); throw; }
+        try
+        {
+            foreach (string name in Entries)
+            {
+                string dest = Path.Combine(Install, name);
+                if (Digests[name] == "-") { Directory.CreateDirectory(dest); copied++; }
+                else
+                    using (var input = Open(Path.Combine(source, name)))
+                    using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
+                    {
+                        copied++;
+                        input.CopyTo(output);
+                    }
+            }
+            stage = 23;
+            Verify(Install, false);
+            Directory.CreateDirectory(State, Permissions(true));
+            state = true;
+            using (var record = new FileStream(Receipt, FileMode.CreateNew, FileAccess.Write))
+            {
+                marked = true;
+                record.Write(Encoding.ASCII.GetBytes(id), 0, id.Length);
+            }
+            stage = 24;
+            Register(id);
+            registered = true;
+            stage = 25;
+            Start(id);
+            stage = 26;
+            dynamic link = shell.CreateShortcut(temp);
+            link.TargetPath = Binary;
+            link.WorkingDirectory = Install;
+            link.Description = Owner + id;
+            link.Save();
+            try { File.Move(temp, Shortcut); linked = true; }
+            finally { if (Exists(temp)) { Regular(temp); File.Delete(temp); } }
+            stage = 27;
+            Installed();
+        }
+        catch
+        {
+            int failed = stage;
+            stage = 28;
+            if (linked) { CheckShortcut(id); File.Delete(Shortcut); }
+            if (registered) Stop(id);
+            Clean(copied, state, marked);
+            stage = failed;
+            throw;
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct UserInfo
+    {
+        public string Name, FullName, Description;
+        public uint Flags;
+        public IntPtr Sid;
+    }
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern uint NetUserGetInfo(string server, string account, uint level, out IntPtr buffer);
+    [DllImport("netapi32.dll")]
+    static extern uint NetApiBufferFree(IntPtr buffer);
+
+    static bool AccountExists()
+    {
+        IntPtr buffer;
+        uint result = NetUserGetInfo(null, Account, 23, out buffer);
+        if (result == 2221) return false; // NERR_UserNotFound
+        Require(result == 0, "无法读取本机专用账户。");
+        try
+        {
+            var user = (UserInfo)Marshal.PtrToStructure(buffer, typeof(UserInfo));
+            Require(user.Name == Account && user.Description == Comment && (user.Flags & 2) == 0,
+                    "已有同名账户不符合条件，未更改该账户。");
+            return true;
+        }
+        finally { NetApiBufferFree(buffer); }
+    }
+
+    static int Run(string path, string args, bool console)
+    {
+        var info = new ProcessStartInfo(path, args) {
+            WorkingDirectory = Path.GetDirectoryName(path), UseShellExecute = console
+        };
+        using (var child = Process.Start(info))
+        {
+            child.WaitForExit();
+            return child.ExitCode;
+        }
+    }
+
+    static void Guard()
+    {
+        stage = 30;
+        Require(!quiet, "专用保护需要本人确认。");
+        if (!Confirm("要启用 Claude 专用保护吗？只限制专用账户联网，需要配置本机代理。请先注销专用账户。\n\n"
+                     + "选「否」保留基础监测，稍后可运行「专用保护.exe」。")) return;
+        Installed();
+        stage = 31;
+        if (!AccountExists())
+        {
+            if (!Confirm("新建标准账户 HavenProtected？请在 Windows 控制台输入两次新账户密码。"
+                         + "卸载后会保留这个账户。选「否」只保留基础监测。")) return;
+            // net.exe prompts in its own console. No password enters this process.
+            Require(Run(Path.Combine(Environment.SystemDirectory, "net.exe"),
+                        "user " + Account + " * /add \"/comment:" + Comment + "\"", true) == 0 && AccountExists(),
+                    "未能创建专用账户。基础监测仍可用。");
+        }
+        stage = 32;
+        Installed();
+        int result = Run(Binary, "--guard-install", false);
+        Require(result == 0 || result == 2, "专用保护未完成。请先核对配置，基础监测仍可用。");
+    }
+
+    static void RemoveApp()
+    {
+        stage = 40;
+        string id = Installed();
+        bool removedGuard = false;
+        string guard = Path.Combine(Programs, "ClaudeHavenAccountGuard");
+        if (Exists(guard))
+        {
+            Local(guard);
+            string marker = Path.Combine(guard, "desktop.install");
+            if (Exists(marker))
+            {
+                stage = 41;
+                Regular(marker);
+                Require(!quiet, "移除专用保护需要本人确认。");
+                Require(Run(Binary, "--guard-remove", false) == 0 && !Exists(marker),
+                        "专用保护尚未移除，已保留程序和基础监测。");
+                removedGuard = true;
+            }
+        }
+        stage = 42;
+        var timer = Stopwatch.StartNew();
+        for (;;)
+        {
+            var running = Processes();
+            Require((running & Running.Other) == 0, "请关闭全部 Claude Haven 窗口再试。");
+            if ((running & Running.Guard) == 0) break;
+            Require(removedGuard && timer.Elapsed.TotalSeconds < 15, "专用保护进程仍在运行，未删除程序文件。");
+            Thread.Sleep(250);
+        }
+        Require(Installed() == id, "安装记录发生变化。");
+        stage = 43;
+        Stop(id);
+        stage = 44;
+        CheckShortcut(id);
+        File.Delete(Shortcut);
+        Clean(Entries.Count, true, true);
+        Require(!Exists(Install) && !Exists(Shortcut) && Task() == null, "卸载结果尚未确认。");
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        quiet = args.Length != 0;
+        try
+        {
+            Require(!quiet || (args.Length == 1 && args[0] == "--non-interactive"), "参数无效。");
+            Require(Environment.Is64BitProcess && new WindowsPrincipal(WindowsIdentity.GetCurrent())
+                    .IsInRole(WindowsBuiltInRole.Administrator), "需要 64 位 Windows 和管理员权限。");
+            Directory.SetCurrentDirectory(Environment.SystemDirectory);
+            Environment.SetEnvironmentVariable("PATH", Environment.SystemDirectory);
+            Local(Path.GetDirectoryName(Self.Location));
+            Regular(Self.Location);
+            Local(Programs);
+            Local(Menu);
+            LoadInventory();
+            stage = 11;
+            engine = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
+            engine.Connect();
+            scheduler = engine.GetFolder("\\");
+            shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+#if INSTALL
+            if (!quiet && !Confirm("安装 Claude Haven 到开始菜单并启用开机后台监测？\n\n"
+                             + "默认只读取本机状态，不改变代理、路由、时区或防火墙。")) return 0;
+            InstallApp();
+            if (!quiet)
+            {
+                MessageBox.Show("安装完成，后台监测已启动。可从开始菜单打开。", App);
+                Guard();
+            }
+#elif REMOVE
+            if (!quiet && !Confirm("卸载 Claude Haven 和本软件安装的专用保护？专用账户和用户数据将保留。"
+                                 + "请先关闭程序窗口并注销专用账户。")) return 0;
+            RemoveApp();
+            if (!quiet) MessageBox.Show("已卸载 Claude Haven。", App);
+#elif GUARD
+            Guard();
+#else
+#error A fixed action is required.
+#endif
+            return 0;
+        }
+        catch (Exception error)
+        {
+            string code = stage + "/0x" + error.GetBaseException().HResult.ToString("X8");
+            string detail = error is Failure ? error.Message : "请核对原安装包、文件权限和系统策略。";
+            if (quiet)
+            {
+                using (var log = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)))
+                    log.WriteLine("Claude Haven " + code + " " + error.GetType().Name + " " + detail);
+            }
+            else MessageBox.Show("操作未完成（" + code + "）。" + detail, App, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return stage;
+        }
+    }
+}

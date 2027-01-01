@@ -746,9 +746,9 @@ try {
     $mutex = [Threading.Mutex]::new($false, "Global\$Group")
     try {
         # A running Watch-WindowsTunnelGuard.ps1 takes this lock for a second or so on every check.
-        # Suspend and Remove wait for it; otherwise they fail at random just when the network is
-        # blocked. Install and Resume can simply be run again.
-        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove')) { 15000 } else { 0 }))
+        # Resume must wait too. Otherwise a routine poll can leave the group suspended.
+        # Install still fails immediately on contention. Recheck the rules only after acquisition.
+        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove', 'Resume')) { 15000 } else { 0 }))
     } catch [Threading.AbandonedMutexException] {
         $ownsMutex = $true
     }

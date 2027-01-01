@@ -162,18 +162,25 @@ def recovery_lock(pid):
             close(handle)
 
 
-def routed_families(data):
-    ids = [n['id'] for n in data.get('cards') or () if n['state']=='Up'
-           and n['kind']=='tun' and n.get('target') is True]
-    if len(ids) != 1:
-        return set()
-    routes = {r['route'] for r in data.get('routes') or () if r['id']==ids[0]}
+_DEFAULTS = {'v4', 'v6'}
+_OTHER_CLIENTS = {'clash', 'clash-verge', 'verge-mihomo', 'tailscaled'}
+
+
+def _families(routes):
     families = set()
     if 'v4' in routes or {'lo4','hi4'} <= routes:
         families.add('ipv4')
     if routes & {'v6','g6'} or {'lo6','hi6'} <= routes:
         families.add('ipv6')
     return families
+
+
+def routed_families(data):
+    ids = [n['id'] for n in data.get('cards') or () if n['state']=='Up'
+           and n['kind']=='tun' and n.get('target') is True]
+    if len(ids) != 1:
+        return set()
+    return _families({r['route'] for r in data.get('routes') or () if r['id']==ids[0]})
 
 
 def core_profile(data):
@@ -193,93 +200,135 @@ def _valid_id(value):
 _TUN_DOWN = {'Disabled', 'Disconnected', 'Down', 'Not Present', 'LowerLayerDown', 'Lower Layer Down'}
 
 
-def _valid_inventory(data):
-    if not all(isinstance(data.get(k),list) for k in ('cards','routes','apps','sessionCores')):
-        return False
-    for table, keys in (('cards', ('state','kind')), ('routes', ('route',))):
-        for row in data[table]:
-            if not isinstance(row,dict) or not _valid_id(row.get('id')):
-                return False
-            if not all(isinstance(row.get(key),str) for key in keys):
-                return False
-    # Older process tables carry only names.
-    return all(isinstance(app,dict) and isinstance(app.get('name'),str)
-               and ('id' not in app or _valid_id(app['id'])) for app in data['apps'])
+def _paths(rows):
+    """Unreadable tables pause timing. Contradictory routes invalidate the baseline."""
+    if not isinstance(rows, list):
+        return 'unknown', None
+    paths = {}
+    for row in rows:
+        if (not isinstance(row, dict) or not _valid_id(row.get('id'))
+                or not isinstance(row.get('route'), str)):
+            return 'unknown', None
+        if row['id'] > 0xffffffff or row['route'] not in watch.ROUTES:
+            return 'multiple', None
+        paths.setdefault(row['id'], set()).add(row['route'])
+    return None, paths
+
+
+def _valid_apps(apps):
+    # Older snapshots contain names only.
+    return isinstance(apps, list) and all(
+        isinstance(app, dict) and isinstance(app.get('name'), str)
+        and ('id' not in app or _valid_id(app['id'])) for app in apps)
+
+
+def _owner_error(data):
+    """Cross-check two views of the same session, including duplicate core names."""
+    session, owned = data['sessionCores'], data.get('ownedCores', data['sessionCores'])
+    if not isinstance(owned, list) or not all(map(_valid_id, session + owned)) or not set(owned) <= set(session):
+        return 'ownerUnknown'
+    apps = data['apps']
+    if 'ownedCores' in data and any('id' in app for app in apps):
+        gui = [p.get('id') for p in apps if p['name'] == 'v2rayn']
+        cores = [p.get('id') for p in apps if p['name'] != 'v2rayn']
+        if gui != data['sessionApps'] or Counter(cores) != Counter(session):
+            return 'ownerUnknown'
+    if session and not owned:
+        return 'multiple'
+    return None
+
+
+def _cards(cards):
+    if not isinstance(cards, list):
+        return 'unknown', None
+    by_id = {}
+    for card in cards:
+        if (not isinstance(card, dict) or not _valid_id(card.get('id'))
+                or not isinstance(card.get('kind'), str) or not isinstance(card.get('state'), str)):
+            return 'unknown', None
+        if card['id'] > 0xffffffff or card['id'] in by_id:
+            return 'multiple', None
+        by_id[card['id']] = card
+    return None, by_id
+
+
+def _link(cards, paths, last_tun_id):
+    """Identify a unique active tunnel without learning from a skewed adapter table."""
+    error, by_id = _cards(cards)
+    if error:
+        return error, None
+    active = {i: n for i, n in by_id.items() if n['state'] == 'Up'}
+    tunnels = [i for i, n in active.items() if n['kind'] == 'tun']
+    if len(tunnels) > 1 or any(active[i].get('target') is not True for i in tunnels):
+        return 'multiple', None
+    if paths is None:
+        return 'unknown', None
+    # A positively identified external Hyper-V switch may own the host default.
+    uplinks = {i for i, n in active.items() if n['kind'] == 'physical'
+               or (n['kind'] == 'other' and n.get('virtualUplink') is True)}
+    if not any(paths.get(i, set()) & _DEFAULTS for i in uplinks):
+        return 'uplink', None
+    for i, card in active.items():
+        if card['kind'] == 'other' and paths.get(i, set()) - (_DEFAULTS if i in uplinks else set()):
+            return 'multiple', None
+    unmatched = paths.keys() - active.keys()
+    # A vanished target may leave routes behind, but a reused ID cannot be trusted.
+    if not tunnels and last_tun_id is not None:
+        if last_tun_id not in by_id or by_id[last_tun_id].get('target') is True:
+            unmatched.discard(last_tun_id)
+    if unmatched and (tunnels or last_tun_id is not None):
+        return 'routeOwner', None
+    return None, tunnels[0] if tunnels else None
+
+
+def _inspect(data, last_tun_id=None, expected_pid=None):
+    """Return state and, only for a complete reading, its immutable baseline."""
+    # A missing inventory interrupts timing. An empty worker sentinel stops the session.
+    if not isinstance(data, dict):
+        return 'client', None
+    if data.get('samplingGap'):
+        return 'unknown', None
+    pid = single_client(data)
+    client_unknown = data.get('sessionApps', ()) is None
+    if not client_unknown and (not pid or (expected_pid is not None and pid != expected_pid)):
+        return 'client', None
+    # The inventories come from independent Windows queries. A failed read in
+    # one must not hide a confirmed conflict in another and leave recovery armed.
+    route_error, paths = _paths(data.get('routes'))
+    link_error, index = _link(data.get('cards'), paths, last_tun_id)
+    apps = data.get('apps')
+    valid_apps = _valid_apps(apps)
+    if valid_apps and any(p['name'] in _OTHER_CLIENTS for p in apps):
+        return 'multiple', None
+    if client_unknown or not valid_apps or not isinstance(data.get('sessionCores'), list):
+        owner_error = 'unknown'
+    else:
+        owner_error = _owner_error(data)
+    if 'multiple' in (route_error, link_error, owner_error):
+        return 'multiple', None
+    if owner_error == 'unknown':
+        return 'unknown', None
+    error = route_error or link_error or owner_error
+    if error:
+        return error, None
+    if not data['sessionCores']:
+        return 'core', None
+    if index is None:
+        if any(n['kind'] == 'tun' and n.get('target') is True and n['state'] not in _TUN_DOWN
+               for n in data['cards']):
+            return 'unknown', None
+        return 'tunnel', None
+    families = _families(paths.get(index, set()))
+    if not families:
+        return 'route', None
+    if data.get('proxy') == 'missing':
+        return 'proxy', None
+    return 'ready', (frozenset(families), core_profile(data), index)
 
 
 def classify(data, *, last_tun_id=None):
     """Read only local evidence. 'ready' never means a successful internet check."""
-    if isinstance(data,dict) and (data.get('samplingGap') or
-                                  ('sessionApps' in data and data['sessionApps'] is None)):
-        return 'unknown'
-    if not single_client(data):
-        return 'client'
-    if not _valid_inventory(data):
-        return 'unknown'
-    if any(p['name'] in ('clash','clash-verge','verge-mihomo','tailscaled') for p in data['apps']):
-        return 'multiple'
-    paths = {}
-    for route in data['routes']:
-        paths.setdefault(route['id'],set()).add(route['route'])
-    active = [n for n in data['cards'] if n['state'] == 'Up']
-    # An external Hyper-V switch can own the host default instead of the NIC.
-    # Only the positively identified host adapter may substitute for it.
-    defaults = {'v4','v6'}
-    def uplink(n):
-        return n['kind']=='physical' or (n['kind']=='other' and n.get('virtualUplink') is True)
-    if not any(uplink(n) and paths.get(n['id'],set()) & defaults for n in active):
-        return 'uplink'
-    candidates = [n for n in active if n['kind']=='tun']
-    if len(candidates)>1 or any(n.get('target') is not True for n in candidates):
-        return 'multiple'
-    # The route and adapter tables are sampled separately. During a switch,
-    # a route may already point to an interface not yet listed as connected.
-    # A vanished target can itself leave stale routes at its last stable index.
-    unmatched = paths.keys() - {n['id'] for n in active}
-    if not candidates and last_tun_id is not None:
-        if not any(n['id'] == last_tun_id and n.get('target') is not True
-                   for n in data['cards']):
-            unmatched.discard(last_tun_id)
-    if unmatched and (candidates or last_tun_id is not None):
-        return 'routeOwner'
-    for n in active:
-        if n['kind'] == 'other':
-            allowed = defaults if uplink(n) else set()
-            if paths.get(n['id'],set()) - allowed:
-                return 'multiple'
-    # Both lists come from the same process inventory. An empty session
-    # only proves core loss when the ownership check agrees with it.
-    session = data['sessionCores']
-    if not all(map(_valid_id,session)):
-        return 'ownerUnknown'
-    if 'ownedCores' in data:
-        owned = data['ownedCores']
-        if (not isinstance(owned,list) or not all(map(_valid_id,owned))
-                or not set(owned) <= set(session)):
-            return 'ownerUnknown'
-        if any('id' in app for app in data['apps']):
-            # After excluding other clients, the worker reports only the GUI
-            # and the session's cores. Their IDs must agree across both views.
-            gui = [p.get('id') for p in data['apps'] if p['name'] == 'v2rayn']
-            cores = [p.get('id') for p in data['apps'] if p['name'] != 'v2rayn']
-            if gui != data['sessionApps'] or Counter(cores) != Counter(session):
-                return 'ownerUnknown'
-        if session and not owned:
-            return 'multiple'
-    if not session:
-        return 'core'
-    if not candidates:
-        # A listed target with no definite operational state is not proof
-        # of loss. Unrelated adapters can be dormant without affecting it.
-        if any(n['kind'] == 'tun' and n.get('target') is True and n['state'] not in _TUN_DOWN
-               for n in data['cards']):
-            return 'unknown'
-        return 'tunnel'
-    if not routed_families(data):
-        return 'route'
-    if data.get('proxy') == 'missing':
-        return 'proxy'
-    return 'ready'
+    return _inspect(data, last_tun_id)[0]
 
 
 STATUS = {
@@ -318,30 +367,44 @@ class RecoveryPolicy:
     last_tun_id: int | None = None
     candidate: tuple | None = None
 
+    def _reading(self, data, expected_pid=None):
+        state, current = _inspect(data, self.last_tun_id if self.armed else None, expected_pid)
+        # Disarming revokes permission to restart, not the last known good
+        # profile. A partial return must not become the new normal.
+        if self.families and (current or state in ('tunnel', 'route')):
+            # Losing one of several cores can also remove its adapter and routes.
+            # Treat that outage as partial only when a baseline core survives.
+            cores = current[1] if current else core_profile(data)
+            if Counter(self.cores) - Counter(cores) and (current or not set(self.cores).isdisjoint(cores)):
+                return 'corePartial', current
+            if current and not self.families <= current[0]:
+                return 'partial', current
+        return state, current
+
     def state(self, data):
-        state = classify(data,last_tun_id=self.last_tun_id if self.armed else None)
-        if state == 'ready' and self.armed:
-            if Counter(self.cores) - Counter(core_profile(data)):
-                return 'corePartial'
-            if not self.families <= routed_families(data):
-                return 'partial'
-        return state
+        return self._reading(data)[0]
 
     def observe(self, now, data, *, confirmed=False):
-        # {} is the worker's terminal signal. A missing process inventory
-        # is distinct from a successful enumeration returning no client.
-        gap = data and (data.get('samplingGap') or
-                        ('sessionApps' in data and data['sessionApps'] is None))
-        if not gap and single_client(data) != self.pid:
-            return 'stop'
+        return self._step(now, data, confirmed)[0]
+
+    def _step(self, now, data, confirmed=False, interrupted=None):
+        state, current = self._reading(data, self.pid)
+        if state == 'client':
+            return 'stop', state, None
+        # This read may predate the interruption. It cannot start the next
+        # fault timer or count toward a new sequence of healthy readings.
+        if interrupted and (state in RECOVERABLE or state == 'ready'):
+            if state == 'ready':
+                self.bad_since = None
+            return 'wait', interrupted, None
         if self.last is not None and not 0 <= now-self.last <= MAX_SAMPLE_GAP:
             self.good = 0
             self.bad_since = None
         self.last = now
-        state = self.state(data)
+        return self._transition(now, state, current, confirmed), state, current
+
+    def _transition(self, now, state, current, confirmed):
         if state == 'ready':
-            index = next(n['id'] for n in data['cards'] if n['state']=='Up' and n['kind']=='tun')
-            current = (frozenset(routed_families(data)), core_profile(data), index)
             if current != self.candidate:
                 self.good = 0
                 self.candidate = current
@@ -384,11 +447,11 @@ class RecoveryPolicy:
         trigger = self.last
         interrupted = None
         for when, data in pending:
-            action = self.observe(when,data)
+            action, state, _ = self._step(when, data)
             if action == 'stop':
                 return 'stop', None
             if action != 'confirm' and interrupted is None:
-                interrupted = self.state(data)
+                interrupted = state
         now = time.monotonic()
         if now >= deadline:
             return 'expired', None
@@ -396,11 +459,8 @@ class RecoveryPolicy:
         if not 0 <= now-trigger <= MAX_SAMPLE_GAP:
             self.observe(now,{'samplingGap':True})
             interrupted = 'unknown'
-        # An overlapping read might have started before the interruption.
-        # Its fault cannot start the next timer. A client change still stops us.
-        if interrupted and single_client(fresh) == self.pid and self.state(fresh) in RECOVERABLE:
-            return 'wait', interrupted
-        return self.observe(now,fresh,confirmed=interrupted is None), self.state(fresh)
+        action, state, _ = self._step(now, fresh, confirmed=interrupted is None, interrupted=interrupted)
+        return action, state
 
 
 class _FastStream:
@@ -472,22 +532,24 @@ def verify_request(pid, automatic):
     print('已请求 v2rayN 重启服务，等待 15 秒再检查。')
     time.sleep(15)
     after = read_fast()
-    if automatic and classify(after) == 'unknown' and single_client(after) in (None,pid):
+    state = classify(after)
+    if automatic and state == 'unknown' and single_client(after) in (None,pid):
         print('复查读数暂时中断，尚未确认恢复。将继续观察，不重复请求。')
         return True
     if single_client(after) != pid:
         print('客户端已变化或无法核实，请手动检查。')
         return False
-    state = classify(after)
     print(STATUS[state])
     if state != 'ready':
         print('尚未确认本机恢复。请查看 v2rayN 日志。')
     return True
 
 
-def _show_status(policy, data, previous):
-    state = policy.state(data)
-    missing = policy.families - routed_families(data) if state == 'partial' else frozenset()
+def _show_status(policy, data, previous, *, reading=None):
+    # Replay tools supply a raw sample. The live loop already classified it
+    # before updating the baseline, so reuse that exact decision.
+    state, current = policy._reading(data, policy.pid) if reading is None else reading
+    missing = policy.families - current[0] if state == 'partial' else frozenset()
     status = (state,policy.armed,missing)
     if status == previous:
         return status
@@ -516,12 +578,18 @@ def supervise(pid):
             # Replay the full backlog in order, but only the most recent
             # observation can start an independent confirmation.
             first = (getattr(read,'received_at',now),data)
+            action = 'wait'
             for when, data in chain((first,),pending()):
-                action = policy.observe(when,data)
+                # The producer keeps running through reload and verification.
+                # Only a client change or stream termination still applies.
+                if policy.last_attempt is not None and when <= policy.last_attempt:
+                    if policy._reading(data, pid)[0] != 'client':
+                        continue
+                action, state, current = policy._step(when, data)
                 if action == 'stop':
                     print('客户端变化、读数丢失或达到重试上限，自动恢复已停止。')
                     return
-                previous = _show_status(policy,data,previous)
+                previous = _show_status(policy, data, previous, reading=(state, current))
             if action == 'confirm':
                 now = time.monotonic()
                 if now >= deadline:
@@ -541,6 +609,9 @@ def supervise(pid):
                     continue
                 if not verify_request(pid,True):
                     return
+                # Delivery can itself take seconds. Start the full cooldown
+                # and accept new baseline samples only after the postcheck.
+                policy.last_attempt = time.monotonic()
     print('两小时已到，自动恢复结束。')
 
 

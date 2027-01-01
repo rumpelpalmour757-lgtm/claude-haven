@@ -26,6 +26,21 @@ def prime():
 
 
 class RecoveryTests(TestCase):
+    def test_status_from_raw_sample_and_live_reading_agree_without_resampling(self):
+        policy = prime()
+        for data in (sample(), sample(routes=None), sample(routes=[]), sample(sessionCores=[])):
+            reading = policy._reading(data, policy.pid)
+            with redirect_stdout(io.StringIO()) as expected:
+                prior = rec._show_status(policy, data, None)
+            with patch.object(policy, '_reading', side_effect=AssertionError('duplicate observation')), \
+                    redirect_stdout(io.StringIO()) as actual:
+                current = rec._show_status(policy, data, None, reading=reading)
+                self.assertEqual(rec._show_status(policy, data, current, reading=reading), current)
+            self.assertEqual(prior, (reading[0], True, frozenset()))
+            self.assertEqual(prior, current)
+            self.assertIn(rec.STATUS[reading[0]], expected.getvalue())
+            self.assertEqual(actual.getvalue(), expected.getvalue())
+
     def test_not_all_stalls_are_tunnel_loss(self):
         self.assertEqual(rec.classify(sample()),'ready')
         self.assertEqual(rec.classify(sample(proxy='missing')),'proxy')

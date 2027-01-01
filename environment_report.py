@@ -11,7 +11,6 @@ import platform
 import stat
 import subprocess
 import sys
-import tempfile
 
 import audit_client_boundary
 import live_network
@@ -88,8 +87,8 @@ def capture_json(command):
     if result.returncode != 0:
         return {"status": "unavailable", "reason": "collector-exit", "exitCode": result.returncode}
     try:
-        data = json.loads(_decode_json_bytes(result.stdout))
-    except (UnicodeError, ValueError):
+        data = json.loads(_decode_json_bytes(result.stdout), object_pairs_hook=_unique_fields)
+    except (UnicodeError, ValueError, RecursionError):
         return {"status": "unavailable", "reason": "invalid-collector-output"}
     if not isinstance(data, dict):
         return {"status": "unavailable", "reason": "unexpected-collector-shape"}
@@ -448,29 +447,32 @@ def _evaluate_firewall_check(platform_name, network_data):
     profiles = firewall.get("Profiles")
     if not isinstance(profiles, list) or not profiles:
         return "unknown", "Windows 防火墙没有返回任何配置。"
-    disabled, allow_profiles, seen = [], [], set()
+    disabled, allow_profiles, seen = set(), set(), set()
     incomplete = False
     for row in profiles:
         name = _dict(row).get("Profile")
-        if name not in ("Domain", "Private", "Public") or name in seen:
+        if name not in ("Domain", "Private", "Public"):
             incomplete = True
             continue
+        # A conflicting duplicate cannot erase an explicit disabled/allow observation.
+        if name in seen:
+            incomplete = True
         seen.add(name)
         enabled = row.get("Enabled")
         action = row.get("DefaultOutboundAction")
         if enabled is False or enabled == "False":
-            disabled.append(name)
+            disabled.add(name)
         elif enabled is not True and enabled != "True":
             incomplete = True
         elif action == "Allow":
-            allow_profiles.append(name)
+            allow_profiles.add(name)
         elif action != "Block":
             incomplete = True
     if disabled:
-        return "gap", f"这些网络类型的 Windows 防火墙已关闭：{'、'.join(disabled)}。"
+        return "gap", f"这些网络类型的 Windows 防火墙已关闭：{'、'.join(sorted(disabled))}。"
     if allow_profiles:
         return "gap", (
-            f"{'、'.join(allow_profiles)} 默认允许程序联网。这是 Windows 的常见设置，"
+            f"{'、'.join(sorted(allow_profiles))} 默认允许程序联网。这是 Windows 的常见设置，"
             "只表示隧道断开后系统不会自动拦截。需要断网保护时，先看 WINDOWS-KILL-SWITCH.md。"
         )
     # A saved FailClosedVerified flag alone is not evidence of a disconnect drill.
@@ -538,6 +540,8 @@ def _privacy_check(boundary, has_cli):
                 if isinstance(undetermined, list) and key in undetermined]
         detail = ("Switch state could not be determined for: " + ", ".join(keys) + "."
                   if keys else "配置来源不完整、值相互矛盾或项目是否受信任尚未确认。请在实际启动环境中核实。")
+    elif has_cli is False and not project_present and "read" in boundary["cliSettingsSources"].values():
+        status, detail = "unknown", "已读取配置文件，但缺少对应的本地文件记录，请重新检查。"
     elif (has_cli is False and not project_present and flags and all(v is False for v in flags.values())
           and isinstance(controls, dict) and all(controls[k] is False for k in audit_client_boundary.CORE_CONTROLS)):
         status, detail = "pass", "已检查位置未发现命令行工具文件或启用的开关。"
@@ -1358,25 +1362,43 @@ def _check_output_target(target_path, *, private=False):
     return destination
 
 
+def _publish_new(complete, destination):
+    """Publish only a complete file. Never overwrite a name claimed during the write."""
+    if os.name == "nt":
+        os.rename(complete, destination)  # Windows rename refuses an existing name.
+    else:
+        os.link(complete, destination)  # POSIX rename can replace a concurrent winner.
+
+
 def _write_text_safely(target_path, content, *, private=False):
     destination = _check_output_target(target_path, private=private)
     parent = destination.parent
     parent.mkdir(parents=True, exist_ok=True)
-    # mkstemp creates an unpredictable file. On macOS and Linux it is owner-only (0600) and the
-    # report keeps that mode; on Windows the mode only sets the read-only flag, so the file gets
-    # the permissions of the folder it is written to.
-    descriptor, temp_name = tempfile.mkstemp(prefix=f".{destination.name}.", suffix=".part", dir=parent)
+    original = destination.stat() if destination.exists() else None
+
+    # Serialize CLI refreshes per report, including a public and private export
+    # racing to update the same existing filename. Desktop creates never replace.
+    staging = parent / f".{destination.name}.part"
+    staging.mkdir(mode=0o700)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(content)
-        _check_output_target(destination, private=private)
-        os.replace(temp_name, destination)
-    except BaseException:
+        pending, ready = staging / "writing", staging / "complete"
         try:
-            os.unlink(temp_name)
-        except OSError:
-            pass
-        raise
+            with os.fdopen(os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+                           "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(content)
+            os.replace(pending, ready)
+            _check_output_target(destination, private=private)
+            if original is None:
+                _publish_new(ready, destination)
+            elif os.path.samestat(original, destination.stat()):
+                os.replace(ready, destination)
+            else:
+                raise ValueError("Output changed during export. Choose a new filename.")
+        finally:
+            pending.unlink(missing_ok=True)
+            ready.unlink(missing_ok=True)
+    finally:
+        staging.rmdir()
 
 
 def main(argv=None):

@@ -166,7 +166,7 @@ $script:activeExtras = @()
 function New-MockKsRule {
     param($Name, $Group, $Description, $Enabled, $InterfaceAlias, $Protocol, $RemoteAddress, $RemotePort, $LocalPort)
     [pscustomobject]@{
-        Name = $Name; DisplayName = $Name; Group = $Group; Description = $Description
+        Name = $Name; DisplayName = $Name; Group = $Group; Description = $Description; Owner = ''
         Enabled = $Enabled; Direction = 'Outbound'; Action = 'Block'; Profile = 'Any'
         InterfaceAlias = @($InterfaceAlias); Protocol = if ($Protocol) { $Protocol } else { 'Any' }
         RemoteAddress = @($RemoteAddress)
@@ -223,6 +223,12 @@ function Get-NetFirewallInterfaceFilter { process { [pscustomobject]@{ Interface
 function Get-NetFirewallInterfaceTypeFilter { process { [pscustomobject]@{ InterfaceType = 'Any' } } }
 function Get-NetFirewallApplicationFilter { process { [pscustomobject]@{ Program = 'Any'; Package = 'Any' } } }
 function Get-NetFirewallServiceFilter { process { [pscustomobject]@{ Service = 'Any' } } }
+function Get-NetFirewallSecurityFilter {
+    process {
+        [pscustomobject]@{LocalUser='Any';RemoteUser='Any';RemoteMachine='Any';Authentication='NotRequired';
+                          Encryption='NotRequired';OverrideBlockRules='False'}
+    }
+}
 """ + "\n" + extra_setup
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -1,7 +1,7 @@
 """Seeded invariants for the account tools. Set HAVEN_TEST_SEED to replay another search.
 
 Covers audit_account_export, risk_model, claude_local_data and account_review.
-Known defects are minimal expectedFailure cases in KnownDefects: a fix flips them.
+KnownDefects retains minimal counterexamples as regression tests.
 """
 from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
@@ -401,6 +401,8 @@ class ExportProperties(Properties):
             spent = report["timeSpentSummary"]
             self.assertEqual((spent["daysRecorded"], spent["totalSeconds"], spent["unfocusedSeconds"]),
                              (len(rows), sum(int(s) for _, s, _ in rows), sum(int(u or 0) for _, _, u in rows)))
+            if spent["unfocusedRatio"] is not None:
+                self.assertLessEqual(spent["unfocusedRatio"], 1)
             invalid = any(not valid for part in parts for *_, valid in part)
             self.assertEqual(any(item["reason"] == "含无效条目" for item in report["notChecked"]), invalid)
             strict_json(json.dumps(report))
@@ -409,9 +411,11 @@ class ExportProperties(Properties):
             pool = []
             for _ in range(self.rng.randrange(1, 6)):
                 flaw = self.rng.choice((None, None, None, "day", "seconds", "unfocused"))
-                pool.append((self.rng.choice(bad_days if flaw == "day" else days),
-                             self.rng.choice(bad if flaw == "seconds" else good),
-                             self.rng.choice(bad[:-1] if flaw == "unfocused" else (*good, None)), flaw is None))
+                day = self.rng.choice(bad_days if flaw == "day" else days)
+                seconds = self.rng.choice(bad if flaw == "seconds" else good)
+                unfocused = self.rng.choice(bad[:-1] if flaw == "unfocused" else (*good, None))
+                valid = flaw is None and (unfocused is None or unfocused <= seconds)
+                pool.append((day, seconds, unfocused, valid))
             self.check(prop, [self.rng.choices(pool, k=self.rng.randrange(5)) for _ in range(3)])
 
     def test_size_limits_are_exact_for_files_and_members(self):
@@ -552,6 +556,9 @@ class RiskProperties(Properties):
             code2, body, _ = command(risk.main, [*argv, "--json", "--append-jsonl", rows])
             report, saved = strict_json(body), strict_json(rows.read_text(encoding="utf-8"))
             self.assertEqual((code, code2, saved), (0, 0, report["featureRow"]))
+            # No observed footprint was supplied. A stale summary cannot fill it in.
+            self.assertIsNone(saved["hostNativeFootprintGap"])
+            self.assertNotIn("env_host_native_footprint", saved["triggeredRuleIds"])
             for private in (CANARY, "203.0.113", str(folder)):
                 self.assertNotIn(private, text + body)
             shown = report["observableAssessment"]
@@ -580,8 +587,9 @@ class RiskProperties(Properties):
                   "[2607:6bc0::10]", "2607:6bc0::10", "browser-intake-us5-datadoghq.com")
         others = ("example.com", "notclaude.example", "claude.ai.example.com", "160.79.103.255", "160.79.112.0",
                   "[2607:6bc1::1]", "xanthropic.com", "127.0.0.1")
-        tags = {"proxyHits": ("proxy", "PROXY", "proxy-2"), "directHits": ("direct", "Direct"),
-                "blockHits": ("block",), "otherHits": ("warp", "dns-out")}
+        # A custom outbound name cannot establish which path was used.
+        tags = {"proxyHits": ("proxy", "PROXY"), "directHits": ("direct", "Direct"),
+                "blockHits": ("block",), "otherHits": ("warp", "dns-out", "proxy-2", "not-proxy", "out")}
 
         def prop(lines):
             want, text = Counter(), []
@@ -597,6 +605,10 @@ class RiskProperties(Properties):
             self.assertEqual(result["claudeMatchedConnections"], sum(want.values()))
             self.assertNotIn(CANARY, repr(result))
 
+        # Check tags separately so two misclassifications cannot cancel out.
+        for bucket, names in tags.items():
+            for tag in names:
+                self.check(prop, [(claude[7], 65535, "udp", "->", bucket, tag)])
         for _ in range(80):
             lines = []
             for _ in range(self.rng.randrange(12)):
@@ -733,11 +745,16 @@ class RiskProperties(Properties):
                 "login_history": {"login_events": logins}, "conversations": [{}] * case["chats"],
                 "time_spent": {"reflections": [{"date": "2026-12-02" if case["ahead"] else "2026-12-01", "seconds": 1000,
                                                 "unfocused_seconds": case["background"]}]}})
+            # Supply the observed state independently of the cached summary.
+            footprints = {"claudeCliStateFilePresent": case["gap"], "claudeCliConfigDirPresent": False,
+                          "claudeDesktopDataPresent": False, "claudeDesktopMsixPresent": False}
             result = risk.evaluate_risk(
                 env_report={"clientBoundary": {"data": {
+                    "localClientFootprints": footprints,
                     "hostEnvironment": {"utcOffsetHours": case["hours"], "detectedLocale": case["locale"]},
                     "localMcpBridges": {"claudeCliMcpServerCount": case["mcp"]}}},
-                    "summary": {"checks": [{"id": "host_client_boundary", "status": "gap" if case["gap"] else "pass"}]},
+                    "summary": {"checks": [{"id": "host_client_boundary",
+                                            "status": case.get("cached", "gap" if case["gap"] else "pass")}]},
                     "network": {"data": {"FailClosedVerified": case["closed"]}},
                     "claudeLocalData": {"data": {"telemetryDirectory": {"files": case["telemetry"]}}}},
                 vaccess_summary={"filesRead": 1, "claudeMatchedConnections": case["direct"], "directHits": case["direct"]},
@@ -768,7 +785,10 @@ class RiskProperties(Properties):
             want["compound_first_payment_window"] = 20 * (case["billing"] == "first_payment_24h" and (high > 0 or len(thin) >= 2))
             want["compound_renewal_window"] = 10 * (case["billing"] == "renewal_24h" and high > 0)
             self.assertEqual({s["id"]: s["points"] for s in result["signals"]}, {k: v for k, v in want.items() if v})
+            self.assertIs(result["featureRow"]["hostNativeFootprintGap"], case["gap"])
             total = min(100, sum(want.values()))
+            self.assertEqual(result["observableAssessment"]["rawScore"], sum(want.values()))
+            self.assertEqual(result["observableAssessment"]["score"], total)
             self.assertEqual(result["observableAssessment"]["tier"],
                              "high" if total >= 50 else "elevated" if total >= 20 else "low")
             self.assertEqual(result["targetCountry"], country)
@@ -778,6 +798,8 @@ class RiskProperties(Properties):
                 prop(case)
 
         one(quiet)
+        one({**quiet, "cached": "gap"})
+        one({**quiet, "gap": True, "cached": "pass"})
         one({**quiet, "mcp": 1, "closed": False, "locale": "zh_CN"})  # Exactly 20 points.
         one({**quiet, "direct": 1, "routing": "bad"})  # Exactly 50 points.
         for _ in range(110):
@@ -1100,107 +1122,121 @@ class ReviewProperties(Properties):
 
 
 class KnownDefects(Properties):
-    """Minimal inputs that break a documented promise today. Remove the decorator with the fix."""
+    """Minimal counterexamples found by the property tests."""
 
     def log(self, line):
         return risk.inspect_vaccess_logs([self.folder([("a.txt", line.encode() + b"\n")]) / "a.txt"])
 
-    @unittest.expectedFailure
     def test_log_line_of_an_http_proxy_connection_is_counted(self):
-        # Xray is believed to log an HTTP CONNECT as "accepted //host:443" (no "tcp:"), which is what
-        # browsers send through the system proxy. Then a direct leak is reported as 0 hits. No real log
-        # is in the repository: confirm with one before fixing.
+        # Synthetic HTTP CONNECT records use //host:port instead of tcp:host:port.
         self.assertEqual(self.log("from 127.0.0.1:5 accepted //claude.ai:443 [socks -> direct]")["directHits"], 1)
+        self.assertEqual(self.log("accepted //api.claude.ai:443 [http >> proxy]")["proxyHits"], 1)
+        for bad in ("unaccepted //claude.ai:443", "accepted //other.invalid/path/claude.ai:443"):
+            self.assertEqual(self.log(bad + " [http -> direct]")["claudeMatchedConnections"], 0)
 
-    @unittest.expectedFailure
+    def test_routing_order_that_sends_claude_direct_is_invalid(self):
+        # The first match wins even when all the original rules are still present.
+        rules = json.loads((ROOT / "routing-claude-ecosystem.json").read_text(encoding="utf-8-sig"))
+        rules.insert(0, {"enabled": True, "outboundTag": "direct", "domain": ["domain:claude.ai"]})
+        self.assertFalse(risk.inspect_routing_file(self.folder([("r.json", rules)]) / "r.json")["valid"])
+
     def test_risk_model_does_not_confirm_what_the_audit_left_open(self):
-        # The audit says "unknown" because part of the login history was skipped. The risk model ignores
-        # notChecked and adds a 35 point "confirmed" conflict.
+        # An incomplete login history cannot establish a confirmed conflict.
         report = self.export({"manifest": {"created_at": "2026-12-01T18:00:00Z"},
                               "time_spent": {"reflections": [{"date": "2026-12-02", "seconds": 1}]},
                               "login_history": {"login_events": [event(), "damaged"]}})
         ids = {s["id"] for s in risk.evaluate_risk(export_report=report)["signals"]}
-        self.assertNotEqual((statuses(report)[TZ], "export_timezone_date_split" in ids), ("unknown", True))
+        self.assertEqual(statuses(report)[TZ], "unknown")
+        self.assertNotIn("export_timezone_date_split", ids)
 
-    @unittest.expectedFailure
     def test_risk_model_sees_three_systems_when_two_have_no_fixed_label(self):
-        # The audit counts three systems and reports switching. The risk model counts printed labels,
-        # where both unlisted systems are the same word. (An unusable value also counts as one there.)
+        # Two distinct systems can share one redacted display label.
         report = self.export({"login_history": {"login_events": [
             event(f"2026-11-0{i + 1}T10:00:00Z", system=name) for i, name in enumerate(("Windows", "FreeBSD", "Tizen"))]}})
         ids = {s["id"] for s in risk.evaluate_risk(export_report=report)["signals"]}
-        self.assertNotEqual((statuses(report)[SWITCH], "export_multi_os_short_span" in ids), ("signal", False))
+        self.assertEqual(statuses(report)[SWITCH], "signal")
+        self.assertIn("export_multi_os_short_span", ids)
 
-    @unittest.expectedFailure
     def test_unusable_expected_country_is_refused(self):
-        # "USA" silently turns the time zone and locale checks off. Any other text is copied as typed
-        # into the report and the "redacted" JSONL row.
         folder = self.folder([("env.json", {"clientBoundary": {"data": {"hostEnvironment": {"utcOffsetHours": 8}}}})])
-        code, _, _ = command(risk.main, ["--env-json", folder / "env.json", "--expected-country", "USA"])
-        self.assertNotEqual(code, 0)
+        code, out, err = command(risk.main, ["--env-json", folder / "env.json", "--expected-country", "USA"])
+        self.assertEqual((code, out), (1, ""))
+        self.assertNotIn("USA", err)
 
     def offset_mismatch(self, country, hours):
         env = {"clientBoundary": {"data": {"hostEnvironment": {"utcOffsetHours": hours}}}}
         return risk.evaluate_risk(env_report=env, expected_country=country)["featureRow"]["hostTimezoneMismatch"]
 
-    @unittest.expectedFailure
     def test_canary_islands_time_is_spanish_time(self):
-        # Atlantic/Canary is UTC+0 in winter, but the "broad" range for ES starts at +1.
-        self.assertFalse(self.offset_mismatch("ES", 0))
+        self.assertIs(self.offset_mismatch("ES", 0), False)
+        self.assertIs(self.offset_mismatch("ES", -1), True)
 
-    @unittest.expectedFailure
     def test_azores_time_is_portuguese_time(self):
-        # Atlantic/Azores is UTC-1 in winter, but the "broad" range for PT starts at 0.
-        self.assertFalse(self.offset_mismatch("PT", -1))
+        self.assertIs(self.offset_mismatch("PT", -1), False)
+        self.assertIs(self.offset_mismatch("PT", -2), True)
 
-    def risk_error(self, flag, document):
+    def risk_row(self, flag, document):
         path = self.folder([("x.json", document)]) / "x.json"
-        code, out, _ = command(risk.main, [flag, path, "--expected-country", "US", "--json"])
-        if code == 0:
-            strict_json(out)
+        code, out, err = command(risk.main, [flag, path, "--expected-country", "US", "--json"])
+        self.assertEqual((code, err), (0, ""))
+        return strict_json(out)["featureRow"]
 
-    @unittest.expectedFailure
-    def test_environment_section_of_the_wrong_type_is_a_one_line_error(self):
-        # AttributeError traceback instead of "Error: ...".
-        self.risk_error("--env-json", {"clientBoundary": [1]})
+    def test_environment_section_of_the_wrong_type_stays_unknown(self):
+        row = self.risk_row("--env-json", {"clientBoundary": [1]})
+        self.assertIsNone(row["hostNativeFootprintGap"])
+        self.assertIsNone(row["hostTimezoneMismatch"])
+        self.assertEqual(row["observableRawScore"], 0)
 
-    @unittest.expectedFailure
     def test_environment_offset_that_is_not_a_number_is_not_scored(self):
-        # NaN passes as a number: +18 points, "UTC+nan" in the text, and --json prints invalid JSON.
-        self.risk_error("--env-json", {"clientBoundary": {"data": {"hostEnvironment": {"utcOffsetHours": float("nan")}}}})
+        row = self.risk_row("--env-json", {"clientBoundary": {"data": {"hostEnvironment": {"utcOffsetHours": float("nan")}}}})
+        self.assertIsNone(row["hostUtcOffsetHours"])
+        self.assertIsNone(row["hostTimezoneMismatch"])
+        self.assertEqual(row["observableRawScore"], 0)
 
-    @unittest.expectedFailure
     def test_routing_rule_with_a_number_for_a_list_is_invalid_not_a_crash(self):
-        # The Android check turns this TypeError into a message, then the desktop fallback raises it again.
-        self.risk_error("--routing-file", [{"enabled": True, "outboundTag": "direct", "ip": 5}])
+        row = self.risk_row("--routing-file", [{"enabled": True, "outboundTag": "direct", "ip": 5}])
+        self.assertIs(row["routingValid"], False)
+        self.assertIn("routing_validation_failed", row["triggeredRuleIds"])
 
-    @unittest.expectedFailure
     def test_saved_row_is_not_glued_to_an_unfinished_line(self):
         # An editor may drop the last newline. Then two samples share one line and neither can be read.
-        target = self.folder([("rows.jsonl", b'{"a":1}')]) / "rows.jsonl"
-        risk.append_feature_row_jsonl(target, {"b": 2})
-        self.assertEqual(len(target.read_text(encoding="utf-8").splitlines()), 2)
+        for ending in (b"", b"\n", b"\r", b"\r\n"):
+            target = self.folder([("rows.jsonl", b'{"a":1}' + ending)]) / "rows.jsonl"
+            risk.append_feature_row_jsonl(target, {"b": 2})
+            lines = target.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([strict_json(line) for line in lines], [{"a": 1}, {"b": 2}])
 
-    @unittest.expectedFailure
     def test_archive_and_extracted_copy_count_conversations_once(self):
-        # Logins and usage are counted once, but conversations, users and artifacts double.
         docs = [("conversations.json", [{"uuid": "c"}])]
         folder = self.folder([("conversations.zip", pack(docs)), *docs])
         self.assertEqual(audit.audit_export_paths([folder])["accountBaseline"]["conversationsCount"], 1)
 
-    @unittest.expectedFailure
+    def test_exact_document_copies_keep_distinct_kinds_shards_and_repeated_rows(self):
+        docs = [("conversations.json", [{"uuid": CANARY}] * 2),
+                ("users.json", [{"uuid": CANARY}] * 2),
+                ("artifacts.json", {"artifacts": [{"type": "code"}] * 2})]
+        folder = self.folder([*docs, ("copy.zip", pack(docs)), ("conversations (1).json", [{"uuid": "other"}])])
+        report = audit.audit_export_paths([folder])
+        baseline = report["accountBaseline"]
+        self.assertEqual((baseline["conversationsCount"], baseline["userRecords"], baseline["artifactsCount"]), (3, 2, 2))
+        self.assertNotIn(CANARY, repr(report))
+
     def test_background_share_never_exceeds_the_whole(self):
-        # More background than total seconds is impossible, yet it is accepted and shown as 1000.0%.
         report = self.export({"time_spent": {"reflections": [
             {"date": "2026-12-01", "seconds": 1, "unfocused_seconds": 10}]}})
         self.assertLessEqual(report["timeSpentSummary"]["unfocusedRatio"] or 0, 1)
+        self.assertIsNone(report["timeSpentSummary"]["unfocusedRatio"])
+        self.assertEqual(report["timeSpentSummary"]["daysRecorded"], 0)
+        self.assertTrue(any(item["reason"] == "含无效条目" for item in report["notChecked"]))
 
-    @unittest.expectedFailure
     def test_mapped_ipv4_is_the_same_address(self):
-        # Not seen in a real export. ::ffff:a.b.c.d is a.b.c.d. Two notations look like a second exit and trigger the switching signal.
+        # Two notations for the same address must not trigger a switching signal.
         report = self.export({"login_history": {"login_events": [
             event(ip=ip) for ip in ("8.8.4.4", "8.8.4.4", "::ffff:8.8.4.4")]}})
         self.assertEqual(report["loginSummary"]["distinctIpCount"], 1)
+        self.assertEqual(report["loginSummary"]["distinctSubnetCount"], 1)
+        self.assertEqual(statuses(report)[SWITCH], "no_signal")
+        self.assertIsNone(audit._ip_address("::ffff:0.0.0.0"))
 
 
 if __name__ == "__main__":

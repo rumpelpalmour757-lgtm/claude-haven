@@ -135,8 +135,12 @@ def _refused(name):
     return False
 
 
-def _family(name):
-    first, second = (path(address) for address in DESTINATIONS[name])
+def _route_pair(name):
+    return tuple(map(path, DESTINATIONS[name]))
+
+
+def _family(name, pair=None):
+    first, second = pair if pair is not None else _route_pair(name)
     for kind in ("direct", "other", "unknown", "blocked"):  # the weaker half decides
         if kind in (first, second):
             return "blocked" if kind == "direct" and _refused(name) else kind
@@ -211,7 +215,8 @@ def _ask(server, port=53):
 
 
 def collect():
-    paths = {name: _family(name) for name in DESTINATIONS}
+    before = {name: _route_pair(name) for name in DESTINATIONS}
+    paths = {name: _family(name, pair) for name, pair in before.items()}
     seen = {**paths, "tunnelUp": link.observe_tunnel(), "reply": None, "changed": False}
     if "tunnel" in paths.values():
         replies = []
@@ -224,6 +229,10 @@ def collect():
                 seen["reply"] = state
                 break
         seen["changed"] = paths != {name: _family(name) for name in DESTINATIONS}
+    elif seen["tunnelUp"] is True:
+        # The adapter may have connected while we were reading the routes.
+        # Re-read local routes only. Do not add DNS or TCP probes.
+        seen["changed"] = any(_route_pair(name) != pair for name, pair in before.items())
     return seen
 
 

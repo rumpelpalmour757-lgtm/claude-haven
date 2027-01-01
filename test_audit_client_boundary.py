@@ -629,11 +629,7 @@ class ClientBoundaryAuditTests(unittest.TestCase):
                     path.symlink_to(root / "moved", target_is_directory=is_dir)
                 except OSError:
                     self.skipTest("Symlink creation requires privilege on this host")
-                if os.name != "nt" and name.endswith(("/store", "claude-code/1")):
-                    # A POSIX link has no reparse attribute, so below these two folders it is passed over.
-                    self.assertEqual(look(), wrong)
-                else:
-                    self.assertEqual(look(), hidden)
+                self.assertEqual(look(), hidden)
                 path.unlink()
                 if is_dir:
                     path.write_bytes(b"{}")

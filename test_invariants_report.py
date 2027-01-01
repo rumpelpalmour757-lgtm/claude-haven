@@ -3,7 +3,7 @@
 Set HAVEN_TEST_SEED to replay another search and HAVEN_TEST_SCALE to multiply
 the number of generated cases. A failure prints the seed and a shrunk input.
 History: db8187e, 334f955, 59419e0 and 4806981 are generalised below.
-Known bugs found by this search are the expectedFailure cases at the end.
+Minimal counterexamples found by this search are regression cases at the end.
 """
 from base64 import b64decode
 from collections import Counter
@@ -835,17 +835,17 @@ class VerdictProperties(Properties):
                 self.assertFalse(any(None in card for card in cards))
             if claims[1] in dns["detail"]:
                 self.assertEqual(len(empty), len(data["Dns"]["Interfaces"]))
-            # Duplicate names contradict each other, so only the first row may support a claim.
-            first = {}
-            for row in data["Firewall"]["Profiles"]:
-                first.setdefault(row["Profile"], row)
-            first.pop("x", None)
-            open_ = [r for r in first.values() if r["Enabled"] in (False, "False")
-                     or r["Enabled"] in (True, "True") and r["DefaultOutboundAction"] == "Allow"]
+            # Any explicit gap survives conflicting rows, regardless of order.
+            profiles = data["Firewall"]["Profiles"]
+            names = {"Domain", "Private", "Public"}
+            open_ = [r for r in profiles if r["Profile"] in names and (r["Enabled"] in (False, "False")
+                     or r["Enabled"] in (True, "True") and r["DefaultOutboundAction"] == "Allow")]
             self.assertEqual(firewall["status"], "gap" if open_ else "unknown")
             if claims[2] in firewall["detail"]:
-                self.assertEqual(len(first), 3)
-                self.assertTrue(all(r["DefaultOutboundAction"] == "Block" for r in first.values()))
+                self.assertEqual(len(profiles), 3)
+                self.assertEqual({r["Profile"] for r in profiles}, names)
+                self.assertTrue(all(r["Enabled"] in (True, "True") and r["DefaultOutboundAction"] == "Block"
+                                    for r in profiles))
         self.forall(make, check, 3000)
         self.assertEqual(self.reached, set(claims))  # Otherwise the checks above never ran.
 
@@ -1142,10 +1142,9 @@ class ShareProperties(Properties):
         self.assertEqual(got, {"status": "collected", "data": {"got": ""}})
 
 
-# -------------------------------------------------------------- known bugs, open
+# -------------------------------------------------------------- regression cases
 
 class KnownCounterexamples(unittest.TestCase):
-    @unittest.expectedFailure
     def test_mac_card_without_flags_does_not_hide_the_tunnel(self):
         # BUG: Macs commonly list 'stf0: flags=0<> mtu 1280' (not checked on a real Mac). _mac_tunnel() demands at least one
         # flag name, so the whole list is rejected and the tunnel state is always unobserved.
@@ -1153,17 +1152,18 @@ class KnownCounterexamples(unittest.TestCase):
                  b"stf0: flags=0<> mtu 1280\n"
                  b"utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380\n")
         self.assertIs(observe("Darwin", {("ifconfig", "-a"): cards}, wifi.observe_tunnel), True)
+        for invalid in (b"1<>", b"8051<>", b"0<", b"0<UP\n>"):
+            broken = cards.replace(b"0<>", invalid)
+            self.assertIsNone(observe("Darwin", {("ifconfig", "-a"): broken}, wifi.observe_tunnel))
 
-    @unittest.expectedFailure
     def test_project_settings_that_were_read_are_not_reported_as_absent(self):
-        # BUG (damaged or hand-edited JSON only, the collector always writes both fields): the
-        # sources say a project settings file was read, its presence flag is missing, and the
-        # report passes with "no command line tool files found" instead of staying unknown.
-        report = good_report()
-        boundary = report["clientBoundary"]["data"]
-        boundary["cliSettingsSources"]["project"] = "read"
-        del boundary["localClientFootprints"]["claudeProjectSettingsPresent"]
-        self.assertNotEqual(checks_of(report)["cli_anti_telemetry_switches"]["status"], "pass")
+        # A damaged record may omit the footprint even though one of the settings files was read.
+        for source in ("project", "projectLocal"):
+            report = good_report()
+            boundary = report["clientBoundary"]["data"]
+            boundary["cliSettingsSources"][source] = "read"
+            del boundary["localClientFootprints"]["claudeProjectSettingsPresent"]
+            self.assertEqual(checks_of(report)["cli_anti_telemetry_switches"]["status"], "unknown")
 
 
 if __name__ == "__main__":

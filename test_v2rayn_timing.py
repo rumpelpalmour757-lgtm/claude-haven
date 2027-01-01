@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import v2rayn_recovery as recovery
+from test_invariants_recovery import Clock, Timeline
 from test_recovery_properties import PID, SEED, snapshot, supervise_replay
 
 
@@ -41,6 +42,92 @@ class RecoveryTimingTests(unittest.TestCase):
             expected = [] if end == 60 else [(72, PID, True)]
             self.assertEqual(supervise_replay(batches, 8, self.lost, updates), expected)
 
+    def test_old_confirmation_cannot_complete_a_new_baseline(self):
+        ambiguous = snapshot()
+        ambiguous['cards'].append(dict(ambiguous['cards'][1]))
+        pending = [(36, ambiguous), (40, self.ok), (44, self.ok)]
+        for end, fresh, action, good in (
+            (45, self.ok, 'wait', 2), (48, self.ok, 'wait', 0),
+            (45, {}, 'stop', 2), (45, dict(self.ok, sessionApps=[PID+1]), 'stop', 2),
+        ):
+            with self.subTest(end=end, action=action):
+                policy = recovery.RecoveryPolicy(PID)
+                for when, (sample,) in self.start:
+                    policy.observe(when, sample)
+                with patch.object(recovery, 'time', SimpleNamespace(monotonic=lambda: end)):
+                    self.assertEqual(policy.recheck(fresh, pending, 7200)[0], action)
+                self.assertEqual((policy.armed, policy.good), (False, good))
+                if action == 'wait':
+                    policy.observe(end+4, self.ok)
+                    self.assertEqual(policy.armed, good == 2)
+
+    def replay_reload(self, healthy, terminal=None):
+        # The independent check completes at 33, delivery at 47, postcheck at 64.
+        # Meanwhile the live sampler keeps producing timestamped readings.
+        clock, sent = Clock(), []
+        events = {t: self.ok if t <= 8 or t in healthy else self.lost for t in range(0, 401, 4)}
+        if terminal is not None:
+            events[40] = terminal
+        events[404] = None
+        queue = Timeline(clock, events.items(), lambda event: ('fast', event[1], event[0]))
+
+        def check():
+            clock.sleep(2 if sent else 1)
+            return self.lost
+
+        def request(pid, automatic):
+            if not sent:
+                clock.sleep(14)
+            sent.append(clock.now)
+            return 'requested'
+
+        with patch.object(recovery, 'Queue', return_value=queue), patch.object(recovery, 'Thread'), \
+                patch.object(recovery, 'time', clock), patch.object(recovery, 'read_fast', check), \
+                patch.object(recovery, 'request_reload', request), redirect_stdout(StringIO()):
+            recovery.supervise(PID)
+        return sent
+
+    def test_reload_backlog_cannot_rearm_or_hide_client_exit(self):
+        for healthy in ((36, 40, 44), (52, 56, 60), (64, 68, 72)):
+            with self.subTest(healthy=healthy):
+                self.assertEqual(self.replay_reload(healthy), [47])
+        for end in ({}, dict(self.ok, sessionApps=[]), dict(self.ok, sessionApps=[PID+1])):
+            with self.subTest(end=end):
+                self.assertEqual(self.replay_reload((68, 72, 76), end), [47])
+
+    def test_slow_delivery_does_not_shorten_the_cooldown(self):
+        # A second genuine fault still qualifies after the full five minutes.
+        self.assertEqual(self.replay_reload((68, 72, 76)), [47, 366])
+
+    def test_disarming_keeps_the_established_route_and_core_profile(self):
+        both = snapshot(cores=('xray', 'xray'), routes=('v4', 'v6'))
+        ambiguous = snapshot()
+        ambiguous['cards'].append(dict(ambiguous['cards'][1]))
+        for reset in ('request', 'ambiguous'):
+            for routes, cores, expected in (
+                (('v4',), ('xray', 'xray'), 'partial'),
+                (('v6',), ('xray', 'xray'), 'partial'),
+                (('v4', 'v6'), ('xray',), 'corePartial'),
+            ):
+                with self.subTest(reset=reset, routes=routes, cores=cores):
+                    policy = recovery.RecoveryPolicy(PID)
+                    for t in (0, 4, 8):
+                        policy.observe(t, both)
+                    if reset == 'request':
+                        for t in range(12, 32, 4):
+                            policy.observe(t, self.lost)
+                        self.assertEqual(policy.observe(32, self.lost, confirmed=True), 'request')
+                    else:
+                        policy.observe(12, ambiguous)
+                    partial = snapshot(routes=routes, cores=cores, nic=9)
+                    for t in (50, 54, 58):
+                        self.assertEqual(policy.observe(t, partial), 'wait')
+                        self.assertEqual(policy.state(partial), expected)
+                        self.assertFalse(policy.armed)
+                    for t in (62, 66, 70):
+                        policy.observe(t, both)
+                        self.assertEqual(policy.armed, t == 70)
+
     def test_inconsistent_or_unreadable_inventory_never_counts_as_loss(self):
         missing = snapshot(cores=())
         for data in (dict(missing, ownedCores=None), dict(missing, ownedCores=[False]),
@@ -70,6 +157,48 @@ class RecoveryTimingTests(unittest.TestCase):
         events = self.start[:-1] + [(32, [uncertain])]
         events += [(t, [self.lost]) for t in range(36, 57, 4)]
         self.assertEqual(supervise_replay(events, 1, self.lost), [(57, PID, True)])
+
+    def test_positive_conflict_during_an_inventory_gap_revokes_the_baseline(self):
+        # Independent Windows queries can fail on the same tick that a second
+        # tunnel or client appears. The next loss must not use the old baseline.
+        cards = self.ok['cards'] + [dict(id=9, kind='tun', state='Up', target=False)]
+        apps = self.ok['apps'] + [dict(name='tailscaled', id=92)]
+        moved = self.ok['cards'] + [dict(id=9, kind='other', state='Up')]
+        stale = self.ok['routes'] + [dict(id=n, route='lo4') for n in (9, 10)]
+        conflicts = [
+            dict(self.ok, cards=cards, routes=[]),
+            dict(self.ok, cards=cards, routes=None),
+            dict(self.ok, cards=cards, sessionApps=None, apps=None, sessionCores=None),
+            dict(self.ok, apps=apps, routes=None),
+            dict(self.ok, apps=apps, sessionCores=None),
+            dict(self.ok, apps=apps, sessionApps=None),
+            dict(self.ok, ownedCores=[], routes=None),
+            dict(self.ok, cards=moved, routes=stale),
+        ]
+        for i, reading in enumerate(conflicts):
+            for good in range(4):
+                with self.subTest(conflict=i, good=good):
+                    events = self.start[:3] + [(12, [reading])]
+                    events += [(16 + t*4, [self.ok]) for t in range(good)]
+                    first = 16 + good*4
+                    events += [(t, [self.lost]) for t in range(first, first + 21, 4)]
+                    expected = [(first + 21, PID, True)] if good == 3 else []
+                    self.assertEqual(supervise_replay(events, 1, self.lost), expected)
+
+    def test_partial_core_loss_cannot_restart_the_remaining_core(self):
+        # With two owned processes, the tunnel can disappear when one exits.
+        # Treat that as a partial loss even if the route also vanishes.
+        for cores in (('sing-box', 'xray'), ('sing-box', 'sing-box')):
+            both = snapshot(cores=cores)
+            complete_loss = snapshot(cores=(), routes=())
+            for partial in (self.lost, dict(self.lost, cards=self.ok['cards'][:1])):
+                with self.subTest(cores=cores, cards=len(partial['cards'])):
+                    base = [(t, [both]) for t in (0, 4, 8)]
+                    outage = [(t, [partial]) for t in range(12, 33, 4)]
+                    self.assertEqual(supervise_replay(base + outage, 1, partial), [])
+                    outage = [(t, [complete_loss]) for t in range(12, 33, 4)]
+                    self.assertEqual(supervise_replay(base + outage, 1, partial), [])
+                    self.assertEqual(supervise_replay(base + outage, 1, complete_loss), [(33, PID, True)])
 
     def test_explicit_loss_still_recovers_with_unrelated_unknown_adapters(self):
         for state in ('Disabled', 'Disconnected', 'Not Present', 'Down', 'LowerLayerDown', 'Lower Layer Down', None):
