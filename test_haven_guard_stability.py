@@ -140,6 +140,41 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.now, 11)
         client.write.assert_called_once_with(b"tail")
 
+    async def test_tail_arriving_just_before_idle_timeout_survives_a_slow_drain(self):
+        self.assertTrue(await self.guard.refresh())
+        local, remote = asyncio.StreamReader(), asyncio.StreamReader()
+        client, upstream = writer(), writer()
+        remote.feed_eof()
+        entered, release = asyncio.Event(), asyncio.Event()
+        original_wait = asyncio.wait
+        waits = []
+        tail = b"z" * 70000
+
+        async def slow_drain():
+            entered.set()
+            await release.wait()
+
+        async def controlled_wait(tasks, **kwargs):
+            if "timeout" not in kwargs:
+                return await original_wait(tasks, **kwargs)
+            waits.append(kwargs["timeout"])
+            if len(waits) == 1:
+                self.now = 9
+                local.feed_data(tail)
+                local.feed_eof()
+                await asyncio.wait_for(entered.wait(), 1)
+                self.now = 10
+                return set(), set(tasks)
+            self.now = 11
+            release.set()
+            return await original_wait(tasks, timeout=1)
+
+        upstream.drain.side_effect = slow_drain
+        with patch.object(guard, "HALF_CLOSE_IDLE", 10), patch.object(guard.asyncio, "wait", new=controlled_wait):
+            await asyncio.wait_for(self.guard._relay(local, upstream, remote, client), 3)
+        self.assertEqual(waits, [10, 9])
+        self.assertEqual(b"".join(call.args[0] for call in upstream.write.call_args_list), tail)
+
     async def test_closing_gate_cancels_a_half_closed_tunnel_without_waiting_for_its_timeout(self):
         self.assertTrue(await self.guard.refresh())
         client, upstream = writer(), writer()

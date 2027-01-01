@@ -237,6 +237,9 @@ class Guard:
             if not self._allowed():
                 return False
             writer.write(data)
+            # A fresh chunk counts even while the transport is waiting for space.
+            if on_progress is not None:
+                on_progress()
             await writer.drain()
             if on_progress is not None:
                 on_progress()

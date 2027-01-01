@@ -1780,6 +1780,10 @@ try {
                             $isInitial = ($null -eq $lastSignature)
                             # Invalidate the old route before a firewall read can throw.
                             $lastRouteKey = $null
+                            # Keep the prior portal deadline if the handoff fails and we return.
+                            if (-not $isInitial) {
+                                [void](Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames 'Suspended')
+                            }
                             $portalHijackStreak = 0
                             $inCaptivePortal = $false
                             # Coming back to the network whose portal suspension expired (after a
@@ -1787,9 +1791,6 @@ try {
                             # network clears it.
                             if ($portalSuppressedSignature -ne $upstream.NetworkSignature) {
                                 $portalSuppressedSignature = $null
-                            }
-                            if (-not $isInitial) {
-                                [void](Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames 'Suspended')
                             }
                             if ($probeUrls.Count -gt 0 -and $null -eq $portalSuppressedSignature) {
                                 $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls

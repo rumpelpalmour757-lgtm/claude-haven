@@ -118,6 +118,7 @@ $script:simElapsed = 0.0
 function Get-WatcherElapsedSeconds { $script:simElapsed }
 $script:calls = @()
 $script:extraNic = $false
+$script:probed = $false
 $script:lock = $null
 function Set-PrivateFileAcl {
     param($FilePath, $OperatorSid)
@@ -133,12 +134,14 @@ function Save-Step {
     $global:Trace.Add([ordered]@{
         now = ($script:simNow - $script:start).TotalSeconds
         elapsed = $script:simElapsed
+        probed = $script:probed
         on = @($script:fwRules.Values | Where-Object { $_.Enabled -eq 'True' } | ForEach-Object { Get-Label $_ } | Sort-Object)
         calls = $script:calls
         record = $null -ne $record
         recordLive = $null -ne $record -and -not $record.Stale
     })
     $script:calls = @()
+    $script:probed = $false
 }
 function Invoke-ByHand {
     param([string]$Event)
@@ -183,7 +186,7 @@ function Wait-WatcherStop {
     Start-Step
     $false
 }
-function Invoke-PortalHttpProbe { param([string]$Url) [string]$script:now.probe }
+function Invoke-PortalHttpProbe { param([string]$Url) $script:probed = $true; [string]$script:now.probe }
 function Invoke-WlanInterfaceQuery { '    State   : connected'; "    SSID    : $($script:now.net)" }
 function Get-NetAdapter {
     param([switch]$IncludeHidden)
@@ -432,7 +435,8 @@ def judge_watch(case, result):
             return where + "LAN DNS rules changed although the network could not be read"
         # Grace: how long has the same network and tunnel been seen without a break?
         last_unknown = unread and not paused
-        gap = before is not None and not 0 <= now - before <= max(15, 3*poll)
+        gap_limit = max(15, 3*poll)
+        gap = before is not None and (not 0 <= now - before[0] <= gap_limit or elapsed - before[1] > gap_limit)
         spot = (c["net"], c["tun"]) if c["net"] != "none" and c["tun"] in ("up", "second") else None
         ok = i not in failed
         was_state = state
@@ -446,13 +450,16 @@ def judge_watch(case, result):
             # An unconfirmed redirect is forgotten. An already confirmed portal on this
             # network still needs a fresh positive answer before it may reopen.
             portals = int(confirmed_portal)
-        else:
-            # Not every check asks, so a good answer in between may have gone unseen: count, do not reset.
-            portals, seen_net = 2 * looks_like_portal if c["net"] != seen_net else portals + looks_like_portal, c["net"]
-            if ok and state == "CaptivePortal" != was_state and portals < 2:
-                return where + "one odd probe answer was taken for a portal"
-        in_portal = ok and state == "CaptivePortal"  # a failed check may have seen it end
-        if not last_unknown:
+        elif step["probed"]:
+            # A failed handoff can stop before the probe. Only count actual answers.
+            portals = (2 if c["net"] != seen_net else portals + 1) if looks_like_portal else 0
+            seen_net = c["net"]
+        in_portal = ok and state == "CaptivePortal"
+        if in_portal and (not step["probed"] or not looks_like_portal):
+            return where + "portal suspension without a current positive probe"
+        if in_portal and was_state != state and portals < 2:
+            return where + "one odd probe answer was taken for a portal"
+        if ok and not last_unknown:
             confirmed_portal = in_portal
         settled = stable_from is not None and previous_elapsed - stable_from >= grace
         previous_elapsed = elapsed
@@ -506,7 +513,9 @@ def judge_watch(case, result):
             return where + "Armed is reported although the rules do not protect"
         if not real and i == 0 and ok and state == "Armed":
             return where + "Armed is reported although the rules never protected"
-        on, before = shown, now if not unread and not paused and c["net"] != "none" else before
+        on = shown
+        if not unread and not paused and c["net"] != "none":
+            before = now, elapsed
         ever_on = ever_on or bool(on["K"])
         offline, blind = c["net"] == "none", unread or not ok
     # Exit: take back what this watcher did to the kill switch, open LAN DNS unless told otherwise.
@@ -1335,10 +1344,13 @@ class KnownCounterexamples(unittest.TestCase):
         cls.cases = dict(
             clock=watch_case(login + [check(probe="302", extra=-3600)] + [portal] * 8),
             clock_control=watch_case(login + [portal] * 9),
+            skewed_sleep=watch_case(calm + [check(extra=300, wall=-300)] + [check()] * 2, portal=False),
+            bounce=watch_case([check(tun="none", probe="302"), check(net="B", tun="none", fail="rules"),
+                               check(tun="none", probe="302"), check(tun="none", probe="302")], grace=0),
             forward=watch_case([check(), check(wall=10), check(), check()], grace=15),
             write_retry=watch_case([check(hand=["pause:60"], fail="record"), check(), check()]),
             unknown_exit=watch_case([check(), check(tun="both", fail="rules")], grace=0, portal=False),
-            switch_retry=watch_case([check(), check(net="B", tun="none", probe="302", fail="rules"),
+            switch_retry=watch_case([check(), check(net="B", tun="none", fail="rules"),
                                      check(net="B", tun="none", probe="302"), check(net="B")], grace=0),
             login_retry=watch_case([check(tun="none", probe="302"), check(tun="none", fail="route")]
                                    + [check(tun="none", probe="302")] * 6, grace=0),
@@ -1378,6 +1390,22 @@ class KnownCounterexamples(unittest.TestCase):
 
     def assert_fine(self, name):
         self.assertIsNone(judge_watch(self.cases[name], self.results[name]))
+
+    def test_elapsed_gap_restarts_grace_even_when_the_wall_clock_masks_sleep(self):
+        self.assert_fine("skewed_sleep")
+        self.assertLessEqual(LAN_SET, self.on("skewed_sleep", 2))
+        for index in (3, 4):
+            self.assertTrue(LAN_SET.isdisjoint(self.on("skewed_sleep", index)))
+        self.assertLessEqual(LAN_SET, self.on("skewed_sleep", 5))
+
+    def test_failed_handoff_then_return_rechecks_the_confirmed_portal(self):
+        self.assert_fine("bounce")
+        checks = self.results["bounce"]["checks"]
+        self.assertFalse(checks[1]["probed"])
+        for index in (2, 3):
+            self.assertTrue(checks[index]["probed"])
+            self.assertTrue(checks[index]["recordLive"])
+            self.assertTrue(KILL_SET.isdisjoint(self.on("bounce", index)))
 
     def test_forward_clock_correction_cannot_shorten_grace(self):
         self.assert_fine("forward")
