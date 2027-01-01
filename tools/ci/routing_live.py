@@ -17,6 +17,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import random
 import re
 import socket
 import ssl
@@ -40,6 +41,7 @@ PRESETS = {
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WAIT_SECONDS = 15
 RESEND_SECONDS = 1
+PORT_POOL = random.sample(range(20000, 30000), 10000)
 
 
 def probes(flags):
@@ -63,12 +65,22 @@ def probes(flags):
 
 
 def free_ports(count):
-    """Distinct free ports. Hold all of them before releasing any, or one can be given out twice."""
-    with contextlib.ExitStack() as sockets:
-        held = [sockets.enter_context(socket.socket()) for _ in range(count)]
-        for sock in held:
-            sock.bind(("127.0.0.1", 0))
-        return [sock.getsockname()[1] for sock in held]
+    """Ports free for TCP and UDP, each given out once per run.
+
+    They lie below the ephemeral range, so no outgoing connection can take one before the client
+    listens on it. Never repeating a number also keeps the log lines of two probes apart.
+    """
+    found = []
+    while len(found) < count:
+        port = PORT_POOL.pop()
+        try:
+            for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+                with socket.socket(socket.AF_INET, kind) as sock:
+                    sock.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        found.append(port)
+    return found
 
 
 def client_hello(name):
@@ -125,12 +137,13 @@ def send(network, port, name):
     kind = socket.SOCK_DGRAM if network == "udp" else socket.SOCK_STREAM
     sock = socket.socket(socket.AF_INET, kind)
     sock.settimeout(5)
-    sock.connect(("127.0.0.1", port))
-    source = sock.getsockname()[1]
+    source, = free_ports(1)  # Known even if the connection is reset at once.
+    sock.bind(("127.0.0.1", source))
     try:
+        sock.connect(("127.0.0.1", port))
         sock.sendall(b"\0" * 64 if name is None else client_hello(name))
     except ConnectionError:
-        pass  # A rejected connection can be reset before the first write. The log has the verdict.
+        pass  # A rejected connection can be reset during connect or the first write. The log has the verdict.
     return sock, source
 
 
