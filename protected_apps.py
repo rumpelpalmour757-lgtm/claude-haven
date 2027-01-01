@@ -8,6 +8,7 @@ an existing GUI process with unknown switches.
 import os
 from pathlib import Path
 import platform
+import re
 import subprocess
 
 import config_snapshot
@@ -126,32 +127,56 @@ def _fresh_windows(kind, home):
         raise LaunchError(_BUSY)
 
 
-# Only Desktop requires package lookup. Use the current account's two
-# supported package identities, not a machine-wide inventory.
-_PACKAGE = r"""
-$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$found = @(foreach ($name in 'Claude','AnthropicPBC.Claude') { Get-AppxPackage -Name $name })
-if ($found.Count -gt 1) { exit 32 }
-if ($found.Count) { [Console]::WriteLine($found[0].InstallLocation) }
-else { [Console]::WriteLine('-') }
-"""
+def _registered_packages(family):
+    """Query the current user via AppModel. Never run an executable found by directory scan."""
+    import ctypes as c
 
-
-def _appx(root, env):
-    system = root / "System32"
-    result = subprocess.run(
-        [config_snapshot.windows_powershell(root), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _PACKAGE],
-        env={**env, "PATH": str(system), "PSModulePath": str(system / "WindowsPowerShell/v1.0/Modules")},
-        shell=False, cwd=system, timeout=12, check=True, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
-    lines = result.stdout.decode("utf-8-sig").splitlines()
-    if lines == ["-"]:
+    api = c.WinDLL("kernel32")
+    count, length = c.c_uint32(), c.c_uint32()
+    result = api.GetPackagesByPackageFamily(family, c.byref(count), None, c.byref(length), None)
+    if result == 0 and count.value == 0:
         return []
-    if len(lines) != 1 or not Path(lines[0]).is_absolute() or not Path(lines[0]).drive.endswith(":"):
-        raise LaunchError("无法核实桌面端安装目录。")
-    return [Path(lines[0])]
+    # ERROR_INSUFFICIENT_BUFFER is the expected sizing reply. If the
+    # inventory changes before the second call, fail instead of guessing.
+    if result != 122 or not 1 <= count.value <= 512 or not 1 <= length.value <= 131072:
+        raise OSError("package query failed")
+    names = (c.c_wchar_p * count.value)()
+    buffer = c.create_unicode_buffer(length.value)
+    if api.GetPackagesByPackageFamily(family, c.byref(count), names, c.byref(length), buffer):
+        raise OSError("package inventory changed")
+    paths = []
+    for full in names[:count.value]:
+        # A bundle or resource pack is not a runnable app.
+        parts = full.split("_")
+        if len(parts) != 5 or (parts[0] + "_" + parts[4]).casefold() != family.casefold():
+            raise LaunchError("无法确认已注册应用的归属。")
+        if parts[3]:
+            continue
+        length.value = 32768
+        path = c.create_unicode_buffer(length.value)
+        if api.GetPackagePathByFullName(full, c.byref(length), path) or not Path(path.value).drive.endswith(":"):
+            raise LaunchError("无法核实桌面端安装目录。")
+        paths.append(Path(path.value))
+    return paths
+
+
+def _appx(local):
+    # Include both known identities before first launch and recognize other
+    # registered publishers of the same two products in the dedicated profile.
+    families = {"Claude_pzs8sxrjxfjjc", "AnthropicPBC.Claude_fnn82j28hfe8t"}
+    try:
+        for entry in (local / "Packages").iterdir():
+            if re.fullmatch(r"(?:AnthropicPBC\.)?Claude_[a-z0-9]{13}", entry.name, re.ASCII | re.I):
+                families.add(entry.name)
+    except FileNotFoundError:
+        pass
+    paths = []
+    for family in {name.casefold(): name for name in sorted(families)}.values():
+        for path in _registered_packages(family):
+            if paths or not path.is_absolute():
+                raise LaunchError("无法唯一确认桌面端安装目录。")
+            paths.append(path)
+    return paths
 
 
 def _windows(kind):
@@ -171,7 +196,7 @@ def _windows(kind):
     roots = []
     if kind != "cli":
         _fresh_windows(kind, home)
-        roots = [programs, _folder(0x2a), local] if kind == "browser" else _appx(root, env)
+        roots = [programs, _folder(0x2a), local] if kind == "browser" else _appx(local)
     return home, _program("Windows", home, kind, roots), env
 
 

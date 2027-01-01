@@ -33,7 +33,8 @@ class Discovery(unittest.TestCase):
     def test_real_windows_gui_discovery_no_launch(self):
         for kind in ("browser", "desktop"):
             with self.subTest(kind=kind), patch.object(apps, "_program", return_value=None) as resolve:
-                home, _, env = apps._windows(kind)
+                with patch.object(apps.subprocess, "run", side_effect=AssertionError("shell discovery")):
+                    home, _, env = apps._windows(kind)
                 self.assertEqual(str(home), env["USERPROFILE"])
                 self.assertTrue(Path(env["LOCALAPPDATA"]).is_dir())
                 self.assertTrue(Path(env["ProgramFiles"]).is_dir())
@@ -191,18 +192,27 @@ class ProtectedApps(unittest.TestCase):
                 apps._fresh_windows("browser", self.home)
         self.spawn.assert_not_called()
 
-    def test_appx_query_has_system_modules_and_no_profile_or_inherited_proxy(self):
-        with patch.object(apps.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"-\r\n")) as run:
-            self.assertEqual(apps._appx(self.home, {"USERPROFILE": str(self.home)}), [])
-            self.assertFalse(run.call_args.kwargs["shell"])
-            self.assertIn("-NoProfile", run.call_args.args[0])
-            self.assertIn("PSModulePath", run.call_args.kwargs["env"])
-            self.assertNotIn("HTTPS_PROXY", run.call_args.kwargs["env"])
-            self.assertTrue(Path(run.call_args.args[0][0]).is_absolute())
-            for bad in (b"", b"not absolute", b"first\nsecond"):
-                run.return_value.stdout = bad
+    def test_appx_query_never_invokes_a_shell_or_uses_unregistered_directories(self):
+        root = self.home / "Packages"
+        root.mkdir()
+        for folder in ("Claude_abc1234567890", "NotClaude_abc1234567890", "Claude_malformed", "Claude"):
+            (root / folder).mkdir()
+        with patch.object(apps.subprocess, "run", side_effect=AssertionError("unexpected shell")), \
+                patch.object(apps, "_registered_packages", return_value=[]) as query:
+            self.assertEqual(apps._appx(self.home), [])
+            families = {entry.args[0] for entry in query.call_args_list}
+            self.assertEqual(families, {"Claude_abc1234567890", "Claude_pzs8sxrjxfjjc",
+                                        "AnthropicPBC.Claude_fnn82j28hfe8t"})
+            query.side_effect = lambda family: [self.home] if family == "Claude_abc1234567890" else []
+            self.assertEqual(apps._appx(self.home), [self.home])
+            for bad in ([Path("relative")], [self.home, self.home]):
+                query.side_effect = lambda family: bad
                 with self.assertRaises(apps.LaunchError):
-                    apps._appx(self.home, {})
+                    apps._appx(self.home)
+            query.side_effect = OSError
+            with self.assertRaises(OSError):
+                apps._appx(self.home)
+        self.spawn.assert_not_called()
 
     def test_previous_gui_or_unknown_inventory_blocks_launch(self):
         for status in (0, 2):
