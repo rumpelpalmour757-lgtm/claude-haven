@@ -89,11 +89,21 @@ def _sample(data):
 class _Events(queue.Queue):
     def put(self, item):
         tag, value = item
+        started = time.monotonic()
         if tag == 'fast' and value is not None:
             # Pair counters with the producer's reading, never with an old
             # adapter index after the console or another consumer has stalled.
             value = 'gap' if value.get('samplingGap') else _sample(value)
-        super().put((time.monotonic(), tag, value))
+        super().put((started, tag, value))
+
+    def _put(self, item):
+        # Queue holds the lock only for publication, never for native I/O.
+        # A sleep during the counter read invalidates the older inventory.
+        started, tag, value = item
+        when = time.monotonic()
+        if tag == 'fast' and value is not None and when - started > GAP_SECONDS:
+            value = 'gap'
+        super()._put((when, tag, value))
 
 
 def _local(events, stop):
@@ -213,11 +223,17 @@ def run(seconds, proxy_port=None):
     status = 0
     worker.start()
     try:
-        while time.monotonic() < until:
+        # Drain samples published before the deadline even if printing stalled.
+        while True:
+            current = time.monotonic()
+            timeout = min(.25, max(0, until-current))
+            if current >= until:
+                stop.set()
             try:
-                when, tag, data = events.get(timeout=min(.25, max(0, until-time.monotonic())))
+                when, tag, data = events.get(timeout=timeout)
             except queue.Empty:
-                when, tag, data = time.monotonic(), None, None
+                # A stalled consumer knows only that this poll was empty.
+                when, tag, data = current + timeout, None, None
             now = min(when, until)
             if now - report.last > GAP_SECONDS:
                 report.sample(report.last + GAP_SECONDS, 'gap')

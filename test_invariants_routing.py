@@ -714,7 +714,9 @@ class Properties(unittest.TestCase):
             loose = first(lambda r, d, i: r["outboundTag"] == "direct" and (
                 not d | i or i & {"0.0.0.0/0", "::/0"} or r.get("port") == "0-65535"))
             return (len(rules) >= 8 and all(r["enabled"] is True and r["outboundTag"] in ("proxy", "direct", "block") for r in rules)
-                    and None not in need + [quic, lan] and loose is None and (cn is None or max(need) < cn)
+                    and quic == 0 and need in ([3, 1, 2], [1, 2, 3])
+                    and lan is not None and loose is None and (cn is None or max(need) < cn)
+                    and all(r.get("port") != "0-65535" for r in rules[:-1])
                     and not any("claudemcpclient.com" in d for r in rules for d in r.get("domain", []))
                     and not (rules[-1].get("port") == "0-65535" and rules[-1]["outboundTag"] != "proxy"))
 
@@ -728,10 +730,14 @@ class Properties(unittest.TestCase):
                 accepted = False
             if sane:
                 self.assertEqual(accepted, documented(rules))
-            elif accepted:  # README leaves strings in place of lists open, but not these two fields
+            elif accepted:
                 for rule in rules:
                     self.assertIs(rule["enabled"], True)
                     self.assertIn(rule["outboundTag"], ("proxy", "direct", "block"))
+                    for key in ("domain", "ip"):
+                        if key in rule:
+                            self.assertIsInstance(rule[key], list)
+                            self.assertTrue(rule[key] and all(isinstance(x, str) and x.strip() for x in rule[key]))
         self.search(700, make, check)
 
     def test_shadowrocket_check_accepts_only_reordering_within_a_section(self):

@@ -241,7 +241,10 @@ def _mac_tunnel(data):
     for block in re.split(rb"(?m)(?=^[a-zA-Z0-9_.-]+: flags=)", data):
         if not block.strip():
             continue
-        match = re.match(rb"([a-zA-Z0-9_.-]+): flags=[0-9a-fA-F]+<([^>]+)>", block)
+        # A disabled interface may have a zero mask and no flag names.
+        if re.match(rb"[a-zA-Z0-9_.-]+: flags=0+<>(?:\s|$)", block):
+            continue
+        match = re.match(rb"([a-zA-Z0-9_.-]+): flags=[0-9a-fA-F]+<([^>\r\n]+)>", block)
         if not match:
             return None
         role = interface_kind(match[1].decode("ascii"), {})

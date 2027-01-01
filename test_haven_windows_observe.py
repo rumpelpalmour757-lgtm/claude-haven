@@ -211,6 +211,67 @@ class ObserveTests(unittest.TestCase):
         _, log, _ = self.replay([(0, 'fast', snapshot()), (4, 'fast', snapshot(cores=()))], 4)
         self.assertNotIn('内核 未见', log)
 
+    def test_blocked_console_keeps_pre_cutoff_evidence_without_starting_a_late_probe(self):
+        for resume, terminal in [(16, True), (600, False)]:
+            clock = SimpleNamespace(now=0)
+            clock.monotonic = lambda: clock.now
+            out = io.StringIO()
+
+            def worker(*, target, args, **options):
+                self.assertIs(target, observer._local)
+                events, _ = args
+
+                def publish():
+                    for clock.now in (1, 5, 9, 13):
+                        events.put(('fast', snapshot()))
+                    if terminal:
+                        clock.now = 16
+                        events.put(('fast', None))
+                    clock.now = resume
+
+                def start():
+                    if terminal:
+                        publish()
+                        return
+                    # The first empty poll finished, but the console stalled
+                    # before the consumer could handle the timeout.
+                    def stalled_poll(timeout):
+                        events.get = receive
+                        publish()
+                        raise queue.Empty
+                    receive, events.get = events.get, stalled_poll
+
+                return SimpleNamespace(start=start, join=lambda timeout: None)
+
+            with self.subTest(resume=resume), patch.object(observer, 'time', clock), \
+                    patch.object(observer, 'Thread', side_effect=worker), redirect_stdout(out), \
+                    patch.object(observer, '_counters', side_effect=lambda i: (i, clock.now, 0)):
+                self.assertEqual(observer.run(16, 7890), 0)
+                self.assertIn('本机 4 次', out.getvalue())
+                self.assertIn('连续 12.0 秒有发送未见接收', out.getvalue())
+                self.assertNotIn('本机采样已中止', out.getvalue())
+
+    def test_suspension_during_native_counter_read_invalidates_the_entire_pair(self):
+        for elapsed in (observer.GAP_SECONDS, observer.GAP_SECONDS + .001, 600):
+            clock = SimpleNamespace(now=0)
+            clock.monotonic = lambda: clock.now
+            events = observer._Events()
+
+            def counters(index):
+                clock.now += elapsed
+                return index, 1, 1
+
+            with self.subTest(elapsed=elapsed), patch.object(observer, 'time', clock), \
+                    patch.object(observer, '_counters', side_effect=counters):
+                events.put(('fast', snapshot()))
+                when, kind, reading = events.get_nowait()
+                self.assertEqual((when, kind), (elapsed, 'fast'))
+                if elapsed > observer.GAP_SECONDS:
+                    self.assertEqual(reading, 'gap')
+                else:
+                    self.assertIn('目标网卡 Up', reading[0])
+                    self.assertEqual(reading[1], (7, 1, 1))
+
     def test_only_an_explicit_pair_of_arguments_enables_https(self):
         with patch.object(observer, 'sys', SimpleNamespace(platform='win32')), patch.object(observer, 'run', return_value=0) as run, \
                 redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):

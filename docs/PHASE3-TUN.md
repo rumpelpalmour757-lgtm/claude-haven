@@ -1,6 +1,6 @@
 # 第三阶段 · 虚拟网卡长期运行
 
-本次的对照点为 `5923a69`，已经包含 #18。保留手动暂停规则的优先级、并发锁、外部调用超时、采样重建次数、客户端身份与归属校验、恢复前的独立复核和旧格式兼容。台北时区和保护入口的有效期未改。未合并到主分支。
+以下首轮数据对应提交 `1664ea8`，对照点为 `5923a69`，已经包含 #18。保留手动暂停规则的优先级、并发锁、外部调用超时、采样重建次数、客户端身份与归属校验、恢复前的独立复核和旧格式兼容。台北时区和保护入口的有效期未改。未合并到主分支。
 
 ## 断流相关改动
 
@@ -52,7 +52,7 @@
 
 ```sh
 python3 -B tools/ci/haven_structure.py 5923a69
-python3 -B tools/ci/haven_structure.py HEAD
+python3 -B tools/ci/haven_structure.py 1664ea8
 python3 -B tools/ci/haven_benchmark.py lines
 python3 -B -m unittest test_tun_lifecycle test_v2rayn_timing test_recovery_properties
 python3 -B tools/ci/haven_replay.py --days 30 --seed 20270101
@@ -82,3 +82,12 @@ print(counts)
 ```
 
 [Windows 只读观察](../Start-TUN-Check.cmd)默认离线运行两小时。真实线路的停流原因需要结合现场读数判断。回环测试使用本机 TCP 连接和模拟核验，虚拟时间回放仅验证策略。
+
+## 第二轮回归
+
+- 自动恢复会等重启后的复查结束再重新计时。模拟第 33 秒决定重启，第 47 秒才送达，第 64 秒复查结束。仅有第 36、40、44 秒三条正常读数时，旧版在第 337 秒再次请求，新版只请求一次。若第 68、72、76 秒真正恢复，随后再断，第二次请求在第 366 秒发出。
+- 虚拟网卡恢复后只剩一种路由或部分内核时，保留原先完整的状态作对照。复核期间发生中断，先前开始的复核不能补足三条健康读数。
+- 控制台暂停时按采集时间记录，恢复后仍处理截止前的记录。读网卡计数期间若跨过采样间隔上限，标记为缺口。时钟往回调后又休眠，持续体检不能误报完整。
+- 出口检查遇到网卡刚启用的情况，会重新查看本机路由，不额外发送探测请求。macOS 允许停用的接口显示 `flags=0<>`。受限账户的检查会区分 TCP 连接前的超时和连上后握手阶段的超时或重置。
+
+上述恢复用例见 [test_v2rayn_timing.py](../test_v2rayn_timing.py)，所有重启请求都由测试模拟。观察用例见 [test_haven_windows_observe.py](../test_haven_windows_observe.py) 和 [test_tun_lifecycle.py](../test_tun_lifecycle.py)。

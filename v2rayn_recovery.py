@@ -359,7 +359,9 @@ class RecoveryPolicy:
 
     def _reading(self, data, expected_pid=None):
         state, current = _inspect(data, self.last_tun_id if self.armed else None, expected_pid)
-        if self.armed and current:
+        # Disarming revokes permission to restart, not the last known good
+        # profile. A partial return must not become the new normal.
+        if self.families and current:
             families, cores, _ = current
             if Counter(self.cores) - Counter(cores):
                 return 'corePartial', current
@@ -377,8 +379,11 @@ class RecoveryPolicy:
         state, current = self._reading(data, self.pid)
         if state == 'client':
             return 'stop', state, None
-        # An overlapping fault cannot start a new timer after an interruption.
-        if interrupted and state in RECOVERABLE:
+        # This read may predate the interruption. It cannot start the next
+        # fault timer or count toward a new sequence of healthy readings.
+        if interrupted and (state in RECOVERABLE or state == 'ready'):
+            if state == 'ready':
+                self.bad_since = None
             return 'wait', interrupted, None
         if self.last is not None and not 0 <= now-self.last <= MAX_SAMPLE_GAP:
             self.good = 0
@@ -558,7 +563,13 @@ def supervise(pid):
             # Replay the full backlog in order, but only the most recent
             # observation can start an independent confirmation.
             first = (getattr(read,'received_at',now),data)
+            action = 'wait'
             for when, data in chain((first,),pending()):
+                # The producer keeps running through reload and verification.
+                # Only a client change or stream termination still applies.
+                if policy.last_attempt is not None and when <= policy.last_attempt:
+                    if policy._reading(data, pid)[0] != 'client':
+                        continue
                 action, state, current = policy._step(when, data)
                 if action == 'stop':
                     print('客户端变化、读数丢失或达到重试上限，自动恢复已停止。')
@@ -583,6 +594,9 @@ def supervise(pid):
                     continue
                 if not verify_request(pid,True):
                     return
+                # Delivery can itself take seconds. Start the full cooldown
+                # and accept new baseline samples only after the postcheck.
+                policy.last_attempt = time.monotonic()
     print('两小时已到，自动恢复结束。')
 
 

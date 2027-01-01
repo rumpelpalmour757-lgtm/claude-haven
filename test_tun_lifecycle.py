@@ -1,5 +1,6 @@
 """Fault injection at the sampler/observer boundary. No network or child process."""
 
+from contextlib import redirect_stdout
 import io
 import json
 import queue
@@ -155,6 +156,60 @@ class TunnelLifecycleTests(unittest.TestCase):
 
 
 class RecorderTimingTests(unittest.TestCase):
+    def test_drain_both_sources_and_marker_by_producer_time_after_a_stall(self):
+        clock = SimpleNamespace(now=0)
+        clock.monotonic = lambda: clock.now
+        rows = [('fast', SAMPLE, 1), ('slow', {'kill': 1}, 2), ('mark', None, 3)]
+        rows += [('fast', dict(SAMPLE, proxy='missing'), t) for t in range(5, 23, 4)]
+        rows += [('slow', {'kill': 0}, 22), ('fast', dict(SAMPLE, proxy='off'), 23)]
+        backlog = iter(rows)
+
+        def get(timeout):
+            clock.now = 90
+            return next(backlog)
+
+        out, stop = io.StringIO(), threading.Event()
+        with patch.object(watch, 'time', clock), redirect_stdout(io.StringIO()):
+            watch.capture(out, SimpleNamespace(get=get), threading.Event(), stop, duration=60)
+        self.assertTrue(stop.is_set())
+        lines = out.getvalue().splitlines()
+        times = [float(line.split('秒')[0]) for line in lines]
+        self.assertEqual(times, sorted(times))
+        self.assertEqual(times[-1], 23)
+        self.assertNotIn('采样间隔过长', out.getvalue())
+        self.assertNotIn('未开手动代理', out.getvalue())
+        for word, expected in [('端口有监听', 1), ('严格断网 1', 2), ('用户标记', 3),
+                               ('端口未见监听', 5), ('严格断网 0', 22)]:
+            self.assertEqual([t for t, line in zip(times, lines) if word in line], [expected])
+
+    def test_recorder_does_not_refresh_old_evidence_when_the_console_unblocks(self):
+        clock = SimpleNamespace(now=0)
+        clock.monotonic = lambda: clock.now
+        out, stop = io.StringIO(), threading.Event()
+        with patch.object(watch, 'time', clock), redirect_stdout(io.StringIO()):
+            inbox = watch._RecorderQueue()
+            receive = inbox.get
+
+            def get(timeout):
+                if not clock.now:
+                    clock.now = 1
+                    inbox.put(('fast', SAMPLE))
+                    clock.now = 2
+                    inbox.put(('fast', dict(SAMPLE, proxy='missing')))
+                    clock.now = 32
+                    # Stalled just after the initial empty poll.
+                    raise queue.Empty
+                return receive(timeout=0)
+
+            with patch.object(inbox, 'get', side_effect=get):
+                watch.capture(out, inbox, threading.Event(), stop, duration=30)
+        self.assertTrue(stop.is_set())
+        self.assertRegex(out.getvalue(), r'\+00001\.0秒 .+端口有监听')
+        self.assertRegex(out.getvalue(), r'\+00002\.0秒 .+端口未见监听')
+        self.assertEqual(out.getvalue().count('网卡与进程采样间隔过长'), 1)
+        self.assertLess(out.getvalue().index('端口未见监听'), out.getvalue().index('采样间隔过长'))
+        self.assertIn('+00030.0秒  记录结束', out.getvalue())
+
     def test_changes_in_ownership_are_correlated_without_raw_process_ids(self):
         apps = SAMPLE['apps'] + [dict(name='sing-box', id=991172)]
         ids = [apps[0]['id'], apps[2]['id']]

@@ -76,6 +76,7 @@ def _connect(address, *, alert_on_tls_error=False):
     if ip is None:
         return "no_address"
     family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
+    connected = False
     try:
         # Construct the context explicitly: do not enable SSLKEYLOGFILE logging.
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -88,18 +89,15 @@ def _connect(address, *, alert_on_tls_error=False):
                 if exc.errno in (errno.EACCES, errno.EPERM) or getattr(exc, "winerror", 0) == 10013:
                     return "denied"
                 raise
+            connected = True
             with context.wrap_socket(sock, server_hostname=HOST):
                 return "tls"
-    except TimeoutError:
-        return "timeout"
-    except ssl.SSLCertVerificationError:
-        return "unverified"
-    except ssl.SSLError:
-        # Other TLS failures, including abrupt EOF, do not prove a bad certificate.
-        # A restricted account must still warn that TCP may have succeeded.
-        return "unverified" if alert_on_tls_error else "unavailable"
-    except OSError:
-        return "unavailable"
+    except OSError as exc:
+        # A reset or timeout in the handshake does not undo a successful TCP
+        # connection. The restricted-account check must preserve that warning.
+        if isinstance(exc, ssl.SSLCertVerificationError) or (connected and alert_on_tls_error):
+            return "unverified"
+        return "timeout" if isinstance(exc, TimeoutError) else "unavailable"
 
 
 def _sample(addresses, *, alert_on_tls_error=False):

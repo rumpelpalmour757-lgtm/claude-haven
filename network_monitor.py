@@ -64,6 +64,7 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
     initial_tunnel = None
     row = {}
     start_mono, start_wall = monotonic(), wall_now()
+    lowest_drift = 0.0
     next_start = finished_at = start_mono
     deadline = next_start + seconds
     next_link_check = next_start + 0.4
@@ -71,7 +72,7 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
 
     def poll(*, between_rounds=False):
         """Return the current time while sampling can continue."""
-        nonlocal missed
+        nonlocal missed, lowest_drift
         if cancelled is not None and cancelled():
             raw["end"] = "cancelled"
             return None
@@ -79,7 +80,10 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
         # A suspend can pause the interval clock. A forward clock adjustment
         # is indistinguishable, so stop conservatively, never claim a cause.
         # Wall time cannot extend the deadline and never enters the report.
-        if (wall_now() - start_wall) - (now - start_mono) >= INTERVAL:
+        # A backward correction must not mask the next suspend.
+        drift = (wall_now() - start_wall) - (now - start_mono)
+        lowest_drift = min(lowest_drift, drift)
+        if drift - lowest_drift >= INTERVAL:
             if not between_rounds or next_start < deadline:
                 raw["end"] = "incomplete"
             return None

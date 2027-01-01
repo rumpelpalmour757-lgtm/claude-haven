@@ -325,41 +325,52 @@ def _sample_stream(exe, system, code, name, outbox, stopped, interval):
 _STREAMS = {'fast': (6, '网卡与进程'), 'slow': (28, '规则与事件')}
 
 
+class _RecorderQueue(queue.Queue):
+    def _put(self, item):
+        # Timestamp under the queue lock, in publication order across workers.
+        super()._put((*item, time.monotonic()))
+
+
 def capture(out, inbox, mark, stop, duration=7200):
     fmt = Redactor()
-    begin = time.monotonic()
+    now = begin = time.monotonic()
     until = begin + duration
     previous, last, seen = {}, {}, {}
     marked = False
     def log(msg):
-        line = f"+{time.monotonic()-begin:07.1f}秒  {msg}"
+        line = f"+{now-begin:07.1f}秒  {msg}"
         print(line, file=out, flush=True)
         print(line, flush=True)
     log('Windows 11 · v2rayN 掉线记录，时间从启动算起。# 为本次临时代号。')
     log('只记录变化和每分钟摘要。网卡和路由仅表示系统状态，不能证明网页可用。')
     try:
-        while (now := time.monotonic()) < until:
-            if not marked and mark.is_set():
+        while True:
+            current = time.monotonic()
+            timeout = min(.25, max(0, until-current))
+            if current >= until:
+                stop.set()  # Still drain records published before the cutoff.
+            try:
+                k, value, *stamp = inbox.get(timeout=timeout)
+            except queue.Empty:
+                # The consumer can stall even after an empty poll returns.
+                k, value, stamp = None, None, [current + timeout]
+            # Older callers supply only (kind, value). A blocked console must
+            # not change the age of a timestamped reading or invent a gap.
+            when = stamp[0] if stamp else time.monotonic()
+            now = max(now, min(when, until))
+            for source, (limit, title) in _STREAMS.items():
+                if now - seen.get(source, begin) > limit and previous.get(source) != 'gap':
+                    log(title+'采样间隔过长，这段时间无法判断。')
+                    previous[source] = 'gap'
+            if now >= until:
+                break
+            if not marked and (k == 'mark' or (mark is not None and mark.is_set())):
                 marked = True
                 until = min(until, now+20)
                 log('用户标记网页加载异常，最多再记录 20 秒。')
                 previous.clear()
-            try:
-                item = inbox.get(timeout=min(.25, until-now))
-            except queue.Empty:
-                item = None
-            # Waiting can cross either threshold. Check the previous sample's
-            # age before replacing its timestamp, even if this wait timed out.
-            now = time.monotonic()
-            for k, (limit, title) in _STREAMS.items():
-                if min(now,until) - seen.get(k,begin) > limit and previous.get(k) != 'gap':
-                    log(title+'采样间隔过长，这段时间无法判断。')
-                    previous[k] = 'gap'
-            if now >= until:
-                break
-            if item is None:
+            if k is None or k == 'mark':
                 continue
-            k,value = item
             seen[k] = now
             if value == {'samplingGap':True}:
                 log(_STREAMS[k][1]+'采样中断，正在重新读取。缺失期间无法判断。')
@@ -376,6 +387,7 @@ def capture(out, inbox, mark, stop, duration=7200):
                 previous[k] = msg
                 last[k] = seen[k]
     except KeyboardInterrupt:
+        now = min(until, time.monotonic())
         log('手动停止。')
     finally:
         stop.set()
@@ -387,7 +399,7 @@ def main():
         return
     import secrets
     out = Path(__file__).resolve().with_name('TUN-report-'+secrets.token_hex(3)+'.txt')
-    inbox,stop,mark = queue.Queue(), threading.Event(),threading.Event()
+    inbox, stop = _RecorderQueue(), threading.Event()
     print('请保留窗口，正常用电脑。网页卡住时回到这里按一次回车。')
     print('20 秒后自动结束。最长记录 2 小时，按 Ctrl+C 可提前结束。')
     print('结果保存在解压目录的 '+out.name)
@@ -399,11 +411,11 @@ def main():
             import msvcrt
             while not stop.wait(.12):
                 if msvcrt.kbhit() and msvcrt.getwch() == '\r':
-                    mark.set()
+                    inbox.put(('mark', None))
                     return
         threading.Thread(target=keyboard,daemon=True).start()
         try:
-            capture(f,inbox,mark,stop)
+            capture(f, inbox, None, stop)
         finally:
             stop.set()
     print('请只分享 '+out.name+'，不要发送订阅、节点或原始日志。')
