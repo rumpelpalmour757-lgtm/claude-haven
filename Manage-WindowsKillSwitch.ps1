@@ -489,6 +489,15 @@ function Test-RulesMatch {
         $types = $rule | Get-NetFirewallInterfaceTypeFilter -ErrorAction Stop
         $application = $rule | Get-NetFirewallApplicationFilter -ErrorAction Stop
         $service = $rule | Get-NetFirewallServiceFilter -ErrorAction Stop
+        $security = @($rule | Get-NetFirewallSecurityFilter -ErrorAction Stop)
+        if ($security.Count -ne 1) { return $false }
+        $security = $security[0]
+        if (-not (Test-Any $rule.Owner) -or
+            -not (Test-Any $security.LocalUser) -or -not (Test-Any $security.RemoteUser) -or
+            -not (Test-Any $security.RemoteMachine) -or [string]$security.Authentication -ne 'NotRequired' -or
+            [string]$security.Encryption -ne 'NotRequired' -or [string]$security.OverrideBlockRules -ne 'False') {
+            return $false
+        }
         $protocol = Normalize-Protocol ([string]$ports.Protocol)
         $local = if (@($entry.LocalPorts).Count) { $entry.LocalPorts } else { 'Any' }
         $remote = if (@($entry.RemotePorts).Count) { $entry.RemotePorts } else { 'Any' }

@@ -29,6 +29,8 @@ function Get-GroupMutexName {
 
 $script:simNow = [DateTimeOffset]::Parse('2026-12-02T12:00:00Z')
 function Get-WatcherUtcNow { $script:simNow }
+$script:simStart = $script:simNow
+function Get-WatcherElapsedSeconds { ($script:simNow - $script:simStart).TotalSeconds }
 function Start-Sleep {
     param([int]$Seconds)
     $script:simNow = $script:simNow.AddSeconds($Seconds)

@@ -107,6 +107,7 @@ function Test-NonPublicIpHost {
     if (-not [Net.IPAddress]::TryParse($clean, [ref]$ip)) {
         return $false
     }
+    if ($ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }
     if ([Net.IPAddress]::IsLoopback($ip)) { return $true }
     if ($ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
         $b = $ip.GetAddressBytes()
@@ -287,6 +288,12 @@ function Set-PrivateFileAcl {
 
 function Get-WatcherUtcNow {
     [DateTimeOffset]::UtcNow
+}
+
+# Wall time is for timestamps and shared expiry files. Relative deadlines must
+# keep advancing when Windows corrects the clock.
+function Get-WatcherElapsedSeconds {
+    [Diagnostics.Stopwatch]::GetTimestamp() / [double][Diagnostics.Stopwatch]::Frequency
 }
 
 function Get-GroupMutexName {
@@ -1092,7 +1099,9 @@ function Sync-WatchedGroup {
         }
         $memory.Held = $true
         $memory.Armed = $false
-    } elseif ($Desired -ne 'Unchanged') {
+    } elseif ($Desired -eq 'Suspended' -or
+              ($Desired -eq 'Armed' -and $sync.Result -notin @('foreign-rules-skipped', 'rules-missing'))) {
+        if ($sync.Result -eq 'armed') { $memory.Off = '' }
         $memory.Armed = $Desired -eq 'Armed' -and $sync.Result -in @('armed', 'unchanged', 'being-switched-off')
         $memory.Held = $false
     }
@@ -1121,6 +1130,12 @@ function Write-ProtectionGap {
     # off, an adapter in use is not covered, or this watcher could not switch them on (-Sync).
     param([string]$Group, [object]$Seen, [object]$Sync, [object]$Writer)
     $script:ProtectionUnread[$Group] = $Seen.GuardState -in @('unknown', 'unverified')
+    # Even while offline or unable to read routes, this snapshot can establish
+    # that a subsequent switch-off was manual. Reuse it without another CIM read.
+    if ($Seen.ArmedCount -gt 0 -and $Seen.SuspendedCount -eq 0 -and $script:GroupMemory.ContainsKey($Group)) {
+        $script:GroupMemory[$Group].Armed = $true
+        $script:GroupMemory[$Group].Off = ''
+    }
     if ($script:ProtectionUnread[$Group]) { return }
     $known = [string]$script:ProtectionGap[$Group]
     $refused = $Seen.GuardState -eq 'suspended' -and $Sync.Result -in @('rules-missing', 'foreign-rules-skipped')
@@ -1369,7 +1384,8 @@ function Sync-WatcherKillSwitch {
         return $sync
     }
     if ($Desired -eq 'Suspended') {
-        if ($sync.ToggledCount -gt 0 -and -not $State.Suspended) {
+        # A manual Resume can remove the record even during the same pause.
+        if ($sync.ToggledCount -gt 0) {
             $State.Suspended = $true
             $State.RecordWritten = $false
         }
@@ -1668,14 +1684,15 @@ try {
     }
 
     $lastSignature = $null
+    $settling = $false
     $networkSettledAt = Get-WatcherUtcNow
     $lastRouteKey = $null
     $lastObservationAt = $null
     $maxObservationGap = [Math]::Max(15, 3 * $PollIntervalSeconds)
     $portalHijackStreak = 0
-    $lastPortalRecheckAt = [DateTimeOffset]::MinValue
+    $lastPortalRecheckAt = [double]::NegativeInfinity
     $inCaptivePortal = $false
-    $portalEnteredAt = [DateTimeOffset]::MinValue
+    $portalEnteredAt = 0.0
     $portalSuppressedSignature = $null
     $lastLoggedKey = ''
     $lastDecision = $null
@@ -1685,7 +1702,7 @@ try {
     $consecutiveFailures = 0
     $maxConsecutiveFailures = 5
     $lastProtectionKey = $null
-    $nextProtectionCheck = [DateTimeOffset]::MinValue
+    $nextProtectionCheck = 0.0
 
     try {
         while ($MaxIterations -eq 0 -or $iterations -lt $MaxIterations) {
@@ -1724,7 +1741,7 @@ try {
                         if (-not $upstream.Issue) {
                             $lastRouteKey = $null
                             $lastSignature = $null
-                        } elseif ($null -ne $lastDecision -and $lastDecision.State -eq 'Settling') {
+                        } elseif ($settling) {
                             # An unreadable sample cannot count as part of a stable grace period.
                             $lastRouteKey = $null
                         }
@@ -1756,7 +1773,8 @@ try {
                         if ($lastSignature -ne $upstream.NetworkSignature) {
                             $isInitial = ($null -eq $lastSignature)
                             $lastSignature = $upstream.NetworkSignature
-                            $networkSettledAt = Get-WatcherUtcNow
+                            # Invalidate the old route before a firewall read can throw.
+                            $lastRouteKey = $null
                             $portalHijackStreak = 0
                             $inCaptivePortal = $false
                             # Coming back to the network whose portal suspension expired (after a
@@ -1770,17 +1788,17 @@ try {
                             }
                             if ($probeUrls.Count -gt 0 -and $null -eq $portalSuppressedSignature) {
                                 $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
-                                $lastPortalRecheckAt = Get-WatcherUtcNow
+                                $lastPortalRecheckAt = Get-WatcherElapsedSeconds
                                 if ($portalStatus -eq 'Portal') {
                                     $inCaptivePortal = $true
-                                    $portalEnteredAt = Get-WatcherUtcNow
+                                    $portalEnteredAt = Get-WatcherElapsedSeconds
                                     $portalForDecision = 'Portal'
                                 }
                             }
                         } elseif ($inCaptivePortal) {
                             if ($probeUrls.Count -gt 0) {
                                 $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
-                                $lastPortalRecheckAt = Get-WatcherUtcNow
+                                $lastPortalRecheckAt = Get-WatcherElapsedSeconds
                                 if ($portalStatus -eq 'Open') {
                                     $inCaptivePortal = $false
                                     $networkSettledAt = Get-WatcherUtcNow
@@ -1790,7 +1808,7 @@ try {
                                     # oddly): stop suspending and fall back to the tunnel checks.
                                     $inCaptivePortal = $false
                                     $portalHijackStreak = 0
-                                } elseif (((Get-WatcherUtcNow) - $portalEnteredAt).TotalSeconds -ge $PortalSuspendMaxSeconds) {
+                                } elseif (((Get-WatcherElapsedSeconds) - $portalEnteredAt) -ge $PortalSuspendMaxSeconds) {
                                     # A portal suspension never lasts longer than -PortalSuspendMaxSeconds.
                                     # Networks that answer every probe with 200 or a redirect would
                                     # otherwise keep the guards open; this network is not treated
@@ -1816,15 +1834,15 @@ try {
                             $tunnelNow = $upstream.TunnelActive
                             if ($probeUrls.Count -gt 0 -and $tunnelNow -and
                                 $portalSuppressedSignature -ne $upstream.NetworkSignature -and
-                                (((Get-WatcherUtcNow) - $lastPortalRecheckAt).TotalSeconds -ge $PortalRecheckSeconds)) {
-                                $lastPortalRecheckAt = Get-WatcherUtcNow
+                                (((Get-WatcherElapsedSeconds) - $lastPortalRecheckAt) -ge $PortalRecheckSeconds)) {
+                                $lastPortalRecheckAt = Get-WatcherElapsedSeconds
                                 $midProbe = Test-CaptivePortal204 -ProbeUrls $probeUrls
                                 $portalStatus = $midProbe
                                 if ($midProbe -eq 'Portal') {
                                     $portalHijackStreak += 1
                                     if ($portalHijackStreak -ge 2) {
                                         $inCaptivePortal = $true
-                                        $portalEnteredAt = Get-WatcherUtcNow
+                                        $portalEnteredAt = Get-WatcherElapsedSeconds
                                         $portalForDecision = 'Portal'
                                         $portalHijackStreak = 0
                                     }
@@ -1856,6 +1874,8 @@ try {
                             -SecondsSinceSettle $sinceSettle `
                             -GraceSeconds $GraceSeconds `
                             -ManageKillSwitch $ManageKillSwitch.IsPresent
+                        # Track grace independently of the last successfully reported state.
+                        $settling = $decision.State -eq 'Settling'
                         $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
                         $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     }
@@ -1864,11 +1884,11 @@ try {
                 # Reading every rule and its adapters takes a moment, so this runs when something
                 # changed and otherwise once a minute.
                 $protectionKey = "$sigForLog|$($lanSync.Result)|$($ksSync.Result)"
-                if ($protectionKey -ne $lastProtectionKey -or (Get-WatcherUtcNow) -ge $nextProtectionCheck -or
+                if ($protectionKey -ne $lastProtectionKey -or (Get-WatcherElapsedSeconds) -ge $nextProtectionCheck -or
                     @($script:ProtectionUnread.Values | Where-Object { $_ }).Count) {
                     [void](Get-ReportedGroupStates $lanSync $ksSync $logWriter)
                     $lastProtectionKey = $protectionKey
-                    $nextProtectionCheck = (Get-WatcherUtcNow).AddSeconds(60)
+                    $nextProtectionCheck = (Get-WatcherElapsedSeconds) + 60
                 }
                 Set-HeldDecision $decision $lanSync $ksSync
                 Set-GapDecision $decision
