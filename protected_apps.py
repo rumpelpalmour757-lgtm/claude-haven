@@ -5,7 +5,6 @@ are hints to route requests to it; the OS account filter enforces isolation.
 Never launch on behalf of a user, modify their system settings or attach to
 an existing GUI process with unknown switches.
 """
-import json
 import os
 from pathlib import Path
 import platform
@@ -71,60 +70,108 @@ def _fresh_mac(kind, uid):
         raise LaunchError("无法核实客户端是否已经运行。")
 
 
-# Discover the current profile and same-session GUI from Windows, not PATH,
-# the caller's HOME, a shortcut, or a system-wide list of package versions.
-_WINDOWS_INFO = r"""
+# Use the current user's known folders. Even an offline CLI should not have
+# to initialize PowerShell, load a profile or enumerate installed packages.
+def _folder(number):
+    import ctypes as c
+
+    path = c.create_unicode_buffer(260)
+    if c.WinDLL("shell32").SHGetFolderPathW(None, number, None, 0, path):
+        raise LaunchError("无法核实专用账户的本机目录。")
+    folder = Path(path.value)
+    if not folder.is_absolute() or not folder.drive.endswith(":"):
+        raise LaunchError("客户端和用户目录必须位于本机。")
+    return folder
+
+
+def _windows_images(exe):
+    """Return matching images in this interactive session; unknown paths count as busy."""
+    import ctypes as c
+
+    class Process(c.Structure):  # WTS_PROCESS_INFOW
+        _fields_ = [("session", c.c_uint32), ("pid", c.c_uint32),
+                    ("name", c.c_wchar_p), ("sid", c.c_void_p)]
+
+    kernel, wts = c.WinDLL("kernel32"), c.WinDLL("wtsapi32")
+    session, count, rows = c.c_uint32(), c.c_uint32(), c.POINTER(Process)()
+    if not kernel.ProcessIdToSessionId(os.getpid(), c.byref(session)) or not wts.WTSEnumerateProcessesW(
+            None, 0, 1, c.byref(rows), c.byref(count)):
+        raise LaunchError("无法核实当前会话的客户端。")
+    images = []
+    try:
+        kernel.OpenProcess.restype = c.c_void_p
+        for index in range(count.value):
+            item = rows[index]
+            if item.session != session.value or (item.name or "").casefold() != exe:
+                continue
+            handle = c.c_void_p(kernel.OpenProcess(0x1000, False, item.pid))  # QUERY_LIMITED_INFORMATION
+            if not handle:
+                images.append(None)
+                continue
+            try:
+                path = c.create_unicode_buffer(32768)
+                ok = kernel.QueryFullProcessImageNameW(handle, 0, path, c.byref(c.c_uint32(len(path))))
+                images.append(Path(path.value) if ok else None)
+            finally:
+                kernel.CloseHandle(handle)
+    finally:
+        wts.WTSFreeMemory(rows)
+    return images
+
+
+def _fresh_windows(kind, home):
+    # Both the GUI and the native CLI can be named Claude.exe.
+    exe = "chrome.exe" if kind == "browser" else "claude.exe"
+    if any(kind == "browser" or image != home / ".local/bin/claude.exe" for image in _windows_images(exe)):
+        raise LaunchError(_BUSY)
+
+
+# Only Desktop requires package lookup. Use the current account's two
+# supported package identities, not a machine-wide inventory.
+_PACKAGE = r"""
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
-$homePath = [Environment]::GetFolderPath('UserProfile')
-$pf = [Environment]::GetFolderPath('ProgramFiles')
-$roots = @()
-if ($env:HAVEN_KIND -ne 'cli') {
-    $session = (Get-Process -Id $PID).SessionId
-    $exe = if ($env:HAVEN_KIND -eq 'browser') { 'chrome' } else { 'Claude' }
-    $cli = Join-Path $homePath '.local\bin\claude.exe'
-    $running = @(Get-Process | Where-Object {
-        $_.ProcessName -eq $exe -and $_.SessionId -eq $session -and $_.Path -ne $cli
-    })
-    if ($running.Count) { exit 31 }
-    if ($env:HAVEN_KIND -eq 'browser') {
-        $roots = @($pf, [Environment]::GetFolderPath('ProgramFilesX86'), [Environment]::GetFolderPath('LocalApplicationData'))
-    } else {
-        $packages = @(Get-AppxPackage | Where-Object { $_.Name -in 'Claude','AnthropicPBC.Claude' })
-        if ($packages.Count -gt 1) { exit 32 }
-        if ($packages.Count) { $roots = @($packages[0].InstallLocation) }
-    }
-}
-@{home=$homePath; roots=$roots; programs=$pf; user=[Environment]::UserName} | ConvertTo-Json -Compress
+$found = @(foreach ($name in 'Claude','AnthropicPBC.Claude') { Get-AppxPackage -Name $name })
+if ($found.Count -gt 1) { exit 32 }
+if ($found.Count) { [Console]::WriteLine($found[0].InstallLocation) }
+else { [Console]::WriteLine('-') }
 """
 
 
-def _windows(kind):
-    root = Path(config_snapshot._trusted_windows_system_root())
-    if not root.is_absolute():
-        raise LaunchError("无法确认系统工具目录。")
+def _appx(root, env):
     system = root / "System32"
-    env = {"SystemRoot": str(root), "WINDIR": str(root), "PATH": str(system)}
     result = subprocess.run(
-        [config_snapshot.windows_powershell(root), "-NoLogo", "-NoProfile", "-NonInteractive",
-         "-Command", _WINDOWS_INFO],
-        env={**env, "HAVEN_KIND": kind}, shell=False, cwd=system, timeout=12, stdin=subprocess.DEVNULL,
+        [config_snapshot.windows_powershell(root), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _PACKAGE],
+        env={**env, "PATH": str(system), "PSModulePath": str(system / "WindowsPowerShell/v1.0/Modules")},
+        shell=False, cwd=system, timeout=12, check=True, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if result.returncode == 31:
-        raise LaunchError(_BUSY)
-    result.check_returncode()
-    data = json.loads(result.stdout)
-    home, programs = Path(data["home"]), Path(data["programs"])
-    roots = [Path(p) for p in data["roots"]]
-    if any(not p.is_absolute() or not p.drive.endswith(":") for p in [home, programs, *roots]):
-        raise LaunchError("客户端和用户目录必须位于本机。")
-    local = home / "AppData/Local"
-    env.update(USERPROFILE=str(home), USERNAME=data["user"], APPDATA=str(home / "AppData/Roaming"),
-               LOCALAPPDATA=str(local), TEMP=str(local / "Temp"), TMP=str(local / "Temp"),
-               COMSPEC=str(system / "cmd.exe"), ProgramFiles=str(programs),
+    lines = result.stdout.decode("utf-8-sig").splitlines()
+    if lines == ["-"]:
+        return []
+    if len(lines) != 1 or not Path(lines[0]).is_absolute() or not Path(lines[0]).drive.endswith(":"):
+        raise LaunchError("无法核实桌面端安装目录。")
+    return [Path(lines[0])]
+
+
+def _windows(kind):
+    import ctypes as c
+
+    root = Path(config_snapshot._trusted_windows_system_root())
+    name = c.create_unicode_buffer(512)
+    if not root.is_absolute() or not c.WinDLL("advapi32").GetUserNameW(name, c.byref(c.c_uint32(len(name)))):
+        raise LaunchError("无法确认系统工具目录或当前用户。")
+    system = root / "System32"
+    home, programs, local = _folder(0x28), _folder(0x26), _folder(0x1c)
+    env = dict(SystemRoot=str(root), WINDIR=str(root), USERPROFILE=str(home), USERNAME=name.value,
+               APPDATA=str(_folder(0x1a)), LOCALAPPDATA=str(local), TEMP=str(local / "Temp"), TMP=str(local / "Temp"),
+               COMSPEC=str(system / "cmd.exe"), ProgramFiles=str(programs), ProgramData=str(_folder(0x23)),
                PATH=";".join(map(str, (system, root, system / "WindowsPowerShell/v1.0",
                                       programs / "Git/cmd", home / ".local/bin"))))
+    roots = []
+    if kind != "cli":
+        _fresh_windows(kind, home)
+        roots = [programs, _folder(0x2a), local] if kind == "browser" else _appx(root, env)
     return home, _program("Windows", home, kind, roots), env
 
 

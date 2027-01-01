@@ -117,9 +117,14 @@ def _matches(status, root, loaded, parsed):
     def lines(text):
         return [b' '.join(line.split()) for line in text.splitlines() if line.strip()]
     # Use the running OS's own pretty-printer on both expected and actual rules.
+    # macOS pfctl -sr also lists the stock fragmentation hook. It has no
+    # filter action. Continue to reject any earlier pass, block or filter anchor.
+    filters = lines(root)
+    if filters[:1] == [b'scrub-anchor "com.apple/*" all fragment reassemble']:
+        filters.pop(0)
     expected = lines(parsed)
     return bool(re.search(rb'^Status:\s+Enabled\b', status, re.M)
-                and lines(root)[:1] == [b'anchor "haven_protected" all']
+                and filters[:1] == [b'anchor "haven_protected" all']
                 and len(expected) == 3 and expected == lines(loaded))
 
 

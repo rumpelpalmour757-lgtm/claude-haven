@@ -19,14 +19,31 @@ class Discovery(unittest.TestCase):
         win.check.assert_called_once_with()
         mac.check.assert_called_once_with()
 
-    @unittest.skipUnless(os.name == "nt", "Native Windows PowerShell check")
+    @unittest.skipUnless(os.name == "nt", "Native Windows folder lookup")
     def test_real_windows_discovery_no_launch(self):
-        with patch.object(apps, "_program", return_value=None):
+        with patch.object(apps, "_program", return_value=None), patch.object(apps.subprocess, "run") as shell:
             home, _, env = apps._windows("cli")
+            shell.assert_not_called()
         self.assertTrue(home.is_dir())
         self.assertEqual(env["USERPROFILE"], str(home))
         self.assertNotIn("HAVEN_KIND", env)
         self.assertNotIn("NO_PROXY", env)
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows GUI inventory")
+    def test_real_windows_gui_discovery_no_launch(self):
+        for kind in ("browser", "desktop"):
+            with self.subTest(kind=kind), patch.object(apps, "_program", return_value=None) as resolve:
+                home, _, env = apps._windows(kind)
+                self.assertEqual(str(home), env["USERPROFILE"])
+                self.assertTrue(Path(env["LOCALAPPDATA"]).is_dir())
+                self.assertTrue(Path(env["ProgramFiles"]).is_dir())
+                self.assertEqual(resolve.call_args.args[:3], ("Windows", home, kind))
+                paths = resolve.call_args.args[3]
+                self.assertTrue(all(p.is_absolute() for p in paths))
+                if kind == "browser":
+                    self.assertIn(Path(env["LOCALAPPDATA"]), paths)
+                else:
+                    self.assertLessEqual(len(paths), 1)
 
     @unittest.skipUnless(os.name == "posix", "POSIX account lookup")
     def test_mac_uses_profile_from_account_not_inherited_variables(self):
@@ -163,14 +180,29 @@ class ProtectedApps(unittest.TestCase):
                 self.assertEqual(apps._program("Windows", self.home, kind, paths), executable)
 
     def test_windows_discovery_rejects_busy_session_before_launch(self):
-        with patch.object(apps.config_snapshot, "_trusted_windows_system_root", return_value=str(self.home)), \
-                patch.object(apps.subprocess, "run", return_value=subprocess.CompletedProcess([], 31)) as run:
+        cli = self.home / ".local/bin/claude.exe"
+        for running in (None, self.program):
+            with self.subTest(running=running), patch.object(apps, "_windows_images", return_value=[running]):
+                with self.assertRaisesRegex(apps.LaunchError, "请先完全退出"):
+                    apps._fresh_windows("desktop", self.home)
+        with patch.object(apps, "_windows_images", return_value=[cli]):
+            apps._fresh_windows("desktop", self.home)
             with self.assertRaisesRegex(apps.LaunchError, "请先完全退出"):
-                apps._windows("desktop")
-            self.assertFalse(run.call_args.kwargs["shell"])
-            self.assertEqual(run.call_args.kwargs["env"]["HAVEN_KIND"], "desktop")
-            self.assertTrue(Path(run.call_args.args[0][0]).is_absolute())
+                apps._fresh_windows("browser", self.home)
         self.spawn.assert_not_called()
+
+    def test_appx_query_has_system_modules_and_no_profile_or_inherited_proxy(self):
+        with patch.object(apps.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"-\r\n")) as run:
+            self.assertEqual(apps._appx(self.home, {"USERPROFILE": str(self.home)}), [])
+            self.assertFalse(run.call_args.kwargs["shell"])
+            self.assertIn("-NoProfile", run.call_args.args[0])
+            self.assertIn("PSModulePath", run.call_args.kwargs["env"])
+            self.assertNotIn("HTTPS_PROXY", run.call_args.kwargs["env"])
+            self.assertTrue(Path(run.call_args.args[0][0]).is_absolute())
+            for bad in (b"", b"not absolute", b"first\nsecond"):
+                run.return_value.stdout = bad
+                with self.assertRaises(apps.LaunchError):
+                    apps._appx(self.home, {})
 
     def test_previous_gui_or_unknown_inventory_blocks_launch(self):
         for status in (0, 2):

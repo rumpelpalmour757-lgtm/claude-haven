@@ -48,3 +48,17 @@ class Service(unittest.TestCase):
             for raw in (b"", b"1\n", b"yes\n", b"1 12\n", b"1 200\n", b"0 42\n", b"1 nan\n"):
                 self.assertFalse(service.read_approval(io.BytesIO(raw)))
             self.assertTrue(service.read_approval(io.BytesIO(b"1 41\n")))
+
+    def test_windows_installer_uses_system_tools_and_native_profile_directories(self):
+        with patch.object(service, "_run") as run, patch.object(service, "_system", return_value=Path("/system")), \
+                patch.object(service, "_known", side_effect=lambda code: Path("/known") / str(code)):
+            service._task(Path("/python"), Path("/install"), True)
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["USERPROFILE"], str(Path("/known/40")))
+        self.assertEqual(env["TEMP"], str(Path("/known/28/Temp")))
+        self.assertEqual(env["ProgramData"], str(Path("/known/35")))
+        self.assertEqual(env["PSModulePath"], str(Path("/system/WindowsPowerShell/v1.0/Modules")))
+        self.assertNotIn("PYTHONPATH", env)
+        self.assertNotIn("HTTP_PROXY", env)
+        self.assertNotIn("SYSTEM ", run.call_args.args[-1])
+        self.assertIn("S-1-5-19", run.call_args.args[-1])

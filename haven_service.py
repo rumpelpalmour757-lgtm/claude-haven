@@ -30,10 +30,10 @@ FILES = ("haven_service.py", "haven_session.py", "haven_guard.py", "taipei_time.
 OPTIONS = ("-I", "-S", "-B")
 
 
-def programs():
+def _known(code):
     import ctypes
     path = ctypes.create_unicode_buffer(260)
-    if ctypes.WinDLL("shell32").SHGetFolderPathW(None, 0x26, None, 0, path) or not Path(path.value).is_absolute():
+    if ctypes.WinDLL("shell32").SHGetFolderPathW(None, code, None, 0, path) or not Path(path.value).is_absolute():
         raise PermissionError
     return Path(path.value)
 
@@ -42,7 +42,7 @@ def home():
     if sys.platform == "darwin":
         return Path("/Library") / NAME
     if sys.platform == "win32":
-        return programs() / NAME
+        return _known(0x26) / NAME
     raise OSError("unsupported system")
 
 
@@ -115,7 +115,7 @@ def mac_job(python, folder):
 
 def _run(*args, env=None):
     subprocess.run(args, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, timeout=30, env=env)
+                   stderr=subprocess.DEVNULL, timeout=30, env=env, cwd=Path(args[0]).parent)
 
 
 def _mac_start(folder, python):
@@ -139,13 +139,18 @@ def _system():
 
 def _task(python, folder, create):
     system = _system()
-    env = {"SystemRoot": str(system.parent), "WINDIR": str(system.parent),
-           "PATH": str(system), "PSModulePath": str(system / "WindowsPowerShell/v1.0/Modules"),
+    # PowerShell and Task Scheduler need real local profile and temp
+    # directories, even when no profile script or user module is loaded.
+    local = _known(0x1c)
+    env = {"SystemRoot": str(system.parent), "WINDIR": str(system.parent), "SystemDrive": system.drive,
+           "USERPROFILE": str(_known(0x28)), "ProgramFiles": str(_known(0x26)), "ProgramData": str(_known(0x23)),
+           "APPDATA": str(_known(0x1a)), "LOCALAPPDATA": str(local), "TEMP": str(local / "Temp"),
+           "TMP": str(local / "Temp"), "COMSPEC": str(system / "cmd.exe"), "PATH": str(system), "PSModulePath": str(system / "WindowsPowerShell/v1.0/Modules"),
            "HAVEN_EXE": str(python), "HAVEN_HOME": str(folder), "HAVEN_TASK": NAME}
     script = r"""
 $ErrorActionPreference = 'Stop'
 $name = $env:HAVEN_TASK
-$arguments = '-I -S -B "' + (Join-Path $env:HAVEN_HOME 'haven_service.py') + '" --listen'
+$arguments = '-I -S -B ' + [char]34 + (Join-Path $env:HAVEN_HOME 'haven_service.py') + [char]34 + ' --listen'
 """
     if create:
         script += r"""
@@ -223,7 +228,7 @@ def _python():
     python = Path(sys.executable).resolve(strict=True)
     if sys.platform == "win32":
         import ctypes
-        if not ctypes.WinDLL("shell32").IsUserAnAdmin() or not python.is_relative_to(programs()):
+        if not ctypes.WinDLL("shell32").IsUserAnAdmin() or not python.is_relative_to(_known(0x26)):
             raise PermissionError
     elif sys.platform == "darwin":
         if os.geteuid() != 0 or not python.is_relative_to("/Library/Frameworks/Python.framework"):

@@ -136,7 +136,10 @@ class FilterTests(unittest.TestCase):
     def test_damaged_or_inactive_readback_fails(self):
         rules = mac._rules(503)
         first = b'anchor "haven_protected" all\nanchor "com.apple/*" all\n'
+        scrub = b'scrub-anchor "com.apple/*" all fragment reassemble\n'
         for enabled, order, loaded, expected in (
+                (b'Status: Enabled', scrub + first, rules, True),
+                (b'Status: Enabled', scrub + b'pass quick all\n' + first, rules, False),
                 (b'Status: Enabled for 1 day', first, rules, True),
                 (b'Status: Disabled', first, rules, False),
                 (b'Status: Enabled', b'pass quick all\n'+first, rules, False),

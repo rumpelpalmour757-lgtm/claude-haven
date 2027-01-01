@@ -45,10 +45,16 @@ for family in (socket.AF_INET, socket.AF_INET6):
             raise SystemExit(1)
 """
 PROTECTED = """
-if not check():
-    raise SystemExit(1)
+ok = check()
+if not ok:
+    print('Fixture loaded:', _installed(_client_identity()), flush=True)
+    for family in (socket.AF_INET, socket.AF_INET6):
+        for proto in (socket.SOCK_STREAM, socket.SOCK_DGRAM):
+            print(family.name, proto.name, 'blocked:', _blocked(family, proto), flush=True)
 with socket.create_connection(('127.0.0.1', 17991), timeout=2) as client:
     client.sendall(b'ok')
+if not ok:
+    raise SystemExit(1)
 """
 
 
@@ -113,6 +119,15 @@ def exercise_service(owner):
 
 
 def exercise(owner):
+    failures = []
+
+    def observe(ok, step):
+        if ok:
+            require(ok, step)
+        else:
+            print('FAILED ' + step, flush=True)
+            failures.append(step)
+
     original = mac._read(mac.CONF)
     installed = False
     token = None
@@ -132,31 +147,41 @@ def exercise(owner):
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         token = re.search(rb'Token\s*:?\s*(\d+)', enable.stdout)
         require(token is not None, 'isolated PF reference')
-        if not mac.verify():
+        matches = mac.verify()
+        if not matches:
             print('PF enabled:', b'Status: Enabled' in mac._run(mac.PF, '-s', 'info'))
-            print('Haven root filter:', [rule for rule in mac._run(mac.PF, '-s', 'rules').splitlines()
-                                         if b'haven_protected' in rule])
+            print('Kernel rule order:', [rule.split()[0] for rule in mac._run(mac.PF, '-s', 'rules').splitlines()
+                                         if rule.strip()])
             # Only the synthetic anchor and its expected numeric rules are safe for CI logs.
             for sample in (mac._run(mac.PF, '-a', mac.ANCHOR, '-s', 'rules'),
                            mac._run(mac.PF, '-nv', '-f', '-', data=mac._rules(UID))):
                 print(repr(sample[:500]))
-            raise RuntimeError('PF readback failed')
-        require(True, 'live rules match verified account and boot configuration')
+        observe(matches, 'live rules match verified account and boot configuration')
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 17991))
             listener.listen(1)
             listener.settimeout(3)
-            require(child(UID, PROTECTED), 'IPv4/IPv6 TCP/UDP blocked except guard')
-            with listener.accept()[0] as peer:
-                peer.settimeout(2)
-                require(peer.recv(2) == b'ok', 'guard reachable')
-        require(child(owner, OPEN), 'ordinary runner account unaffected')
-        exercise_service(owner)
+            observe(child(UID, PROTECTED), 'IPv4/IPv6 TCP/UDP blocked except guard')
+            try:
+                with listener.accept()[0] as peer:
+                    peer.settimeout(2)
+                    observe(peer.recv(2) == b'ok', 'guard reachable')
+            except OSError:
+                observe(False, 'guard reachable')
+        observe(child(owner, OPEN), 'ordinary runner account unaffected')
+        try:
+            exercise_service(owner)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            observe(False, 'broker service')
         mac._stage(False)
         installed = False
         require(mac._read(mac.CONF) == original and not mac.JOB.exists(), 'exact setup rollback')
         mac._run(mac.PF, '-f', str(mac.CONF))
-        require(child(UID, OPEN) and not mac.verify(), 'uninstalled controls')
+        observe(child(UID, OPEN) and not mac.verify(), 'uninstalled controls')
+        if failures:
+            raise RuntimeError('Failed checks: ' + ', '.join(failures))
     finally:
         try:
             if installed:
