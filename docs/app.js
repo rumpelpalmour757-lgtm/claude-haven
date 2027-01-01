@@ -1199,10 +1199,6 @@
     const badge = document.getElementById("ksRuleCountBadge");
     const planOut = document.getElementById("ksPlanOutput");
     const cmdOut = document.getElementById("ksCmdOutput");
-    const lanOut = document.getElementById("lanDnsCmdOutput");
-    const ksRemoveOut = document.getElementById("ksRemoveCmdOutput");
-    const lanRemoveOut = document.getElementById("lanDnsRemoveCmdOutput");
-    const watchOut = document.getElementById("watchCmdOutput");
 
     const res = computeKillSwitchPlan({
       interfaces: ifaces,
@@ -1214,29 +1210,20 @@
     });
 
     const cmds = buildPlannerCommands(res);
-    lanOut.textContent = cmds.lanCmd;
-    document.getElementById("copyLanDnsCmdBtn").onclick = () => copyText(cmds.lanCmd, "已复制 LAN DNS Guard 预览与安装命令");
-    if (lanRemoveOut) {
-      lanRemoveOut.textContent = cmds.lanRemoveCmd;
-    }
-    const copyLanRemove = document.getElementById("copyLanDnsRemoveBtn");
-    if (copyLanRemove) {
-      copyLanRemove.onclick = () => copyText(cmds.lanRemoveCmd, "已复制 LAN DNS Guard 卸载命令");
-    }
-    if (ksRemoveOut) {
-      ksRemoveOut.textContent = cmds.ksRemoveCmd;
-    }
-    const copyKsRemove = document.getElementById("copyKsRemoveBtn");
-    if (copyKsRemove) {
-      copyKsRemove.onclick = () => copyText(cmds.ksRemoveCmd, "已复制断网开关卸载命令");
-    }
-    if (watchOut) {
-      watchOut.textContent = cmds.watchCmd;
-    }
-    const copyWatch = document.getElementById("copyWatchCmdBtn");
-    if (copyWatch) {
-      copyWatch.onclick = () => copyText(cmds.watchCmd, "已复制任意 Wi-Fi 自适应联动与挂起恢复命令");
-    }
+    // 浏览器可能缓存了较旧的 index.html，缺少的元素直接跳过，不让页面报错。
+    [
+      [document.getElementById("lanDnsCmdOutput"), document.getElementById("copyLanDnsCmdBtn"),
+        cmds.lanCmd, "已复制 LAN DNS Guard 预览与安装命令"],
+      [document.getElementById("lanDnsRemoveCmdOutput"), document.getElementById("copyLanDnsRemoveBtn"),
+        cmds.lanRemoveCmd, "已复制 LAN DNS Guard 卸载命令"],
+      [document.getElementById("ksRemoveCmdOutput"), document.getElementById("copyKsRemoveBtn"),
+        cmds.ksRemoveCmd, "已复制断网开关卸载命令"],
+      [document.getElementById("watchCmdOutput"), document.getElementById("copyWatchCmdBtn"),
+        cmds.watchCmd, "已复制任意 Wi-Fi 自适应联动与挂起恢复命令"]
+    ].forEach(([output, button, text, message]) => {
+      if (output) output.textContent = text;
+      if (button) button.onclick = () => copyText(text, message);
+    });
 
     if (res.error) {
       alertBox.innerHTML = `<div class="callout callout-danger"><strong>输入校验未通过：</strong>${escapeHtml(res.error)}</div>`;
