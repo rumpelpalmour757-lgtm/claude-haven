@@ -34,6 +34,14 @@ function Start-Sleep {
     $script:simNow = $script:simNow.AddSeconds($Seconds)
 }
 
+if ($env:OS -ne 'Windows_NT') {
+    # .NET has named events on Windows only. Elsewhere an unnamed one stands in for it.
+    function New-WatcherEvent {
+        param([string]$Name)
+        [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset)
+    }
+}
+
 function Invoke-WlanInterfaceQuery {
     if ($env:WATCH_WLAN_CONNECTED -eq '1') {
         @(
