@@ -1,4 +1,4 @@
-# 用真实的 sing-box 和 mihomo 启动 build_routing.py 导出的配置，核对每条测试连接走了哪个出站。
+# 用真实的 sing-box、mihomo 和 Xray 启动 build_routing.py 导出的配置，核对每条测试连接走了哪个出站。
 # tests.yml 只核对导出的文字；客户端能不能启动、规则顺序对不对，由这里检查（做法见 tools/ci/routing_live.py）。
 # sing-box 测两个版本：导出声明支持的最低系列 1.11，和加入这个工作流时的最新版。升级时版本和 SHA-256 一起改。
 # 测试连接的“代理”是本机一个没人监听的端口，不需要节点，也不会连到真实网站。
@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   live:
-    name: 实跑，sing-box 和 mihomo
+    name: 实跑，sing-box、mihomo 和 Xray
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -37,6 +37,8 @@ jobs:
           fetch "$sb/v1.11.15/sing-box-1.11.15-linux-amd64.tar.gz" sing-box-old.tar.gz 950af37eb2d7e55dddae34a18411cd617303fd99d2dc75bc76b6dd9fcd97d9c5
           fetch "$sb/v1.14.13/sing-box-1.14.13-linux-amd64.tar.gz" sing-box-new.tar.gz 330664c1c5e10594ca2800a92365459afff3edaf1fae23d8231704f9c136bdb6
           fetch https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-compatible-v1.19.36.gz mihomo.gz fd5dffb1d8b3a9428fc63b42dc31c7620165cb46a76e0fe313eb1d41ef4d0f69
+          fetch https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip xray.zip 0bbcb82064445b3bac014f36769a5edb0450572648663980b37348c4ecd2b6dd
+          unzip -q xray.zip xray
           tar -xzf sing-box-old.tar.gz
           tar -xzf sing-box-new.tar.gz
           gunzip mihomo.gz
@@ -48,4 +50,5 @@ jobs:
           python -B tools/ci/routing_live.py \
             --sing-box "$clients/sing-box-1.11.15-linux-amd64/sing-box" \
             --sing-box "$clients/sing-box-1.14.13-linux-amd64/sing-box" \
-            --mihomo "$clients/mihomo"
+            --mihomo "$clients/mihomo" \
+            --xray "$clients/xray"

@@ -4,7 +4,8 @@
 
 - 修复 sing-box 导出：分流预设引用了规则集却没有定义，启动时报 `rule-set not found`。现在引用本地 `.srs` 文件，启动前需自行下载，见 [README.md](README.md)。
 - sing-box 导出加上 `sniff`，只有 IP 的连接（如 TUN）也能按域名分流。Anthropic IPv6 阻断移到 `sniff` 之前，避免被域名规则绕过。
-- 新增 CI 实跑：用固定版本的 sing-box 和 mihomo 启动导出的配置，核对每条连接走的出站。
+- Clash 导出的 Anthropic IPv6 阻断移到域名规则之前。以前开启域名嗅探时，Claude 域名会先命中代理，绕过阻断。
+- 新增 CI 实跑：用固定版本的 sing-box、mihomo 和 Xray 启动四种导出的规则，核对每条连接走的出站。
 
 ## v0.8.4 — 账号导出包自查修正（2026-12-22）
 

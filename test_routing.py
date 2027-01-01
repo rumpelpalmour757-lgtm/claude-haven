@@ -247,7 +247,7 @@ class RoutingTests(unittest.TestCase):
         self.assertIn("  - IP-CIDR,160.79.104.0/21,PROXY,no-resolve", clash_yaml)
         self.assertIn("  - IP-CIDR6,2607:6bc0::/48,REJECT,no-resolve", clash_yaml)
         self.assertIn("  - MATCH,PROXY", clash_yaml)
-        self.assertLess(clash_yaml.index("DOMAIN-SUFFIX,claude.ai"), clash_yaml.index("IP-CIDR6,2607:6bc0::/48"))
+        self.assertLess(clash_yaml.index("IP-CIDR6,2607:6bc0::/48"), clash_yaml.index("DOMAIN-SUFFIX,claude.ai"))
 
         sb_text, sb_ext = export_client_rules("singbox", claude_ecosystem=True)
         self.assertEqual(sb_ext, ".json")

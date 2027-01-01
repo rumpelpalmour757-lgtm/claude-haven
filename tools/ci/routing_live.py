@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Start real proxy clients on the exported routes and check which outbound each connection takes.
 
-Usage: routing_live.py --sing-box PATH [--sing-box PATH ...] --mihomo PATH
+Usage: routing_live.py --sing-box PATH [--sing-box PATH ...] --mihomo PATH --xray PATH
+
+Xray runs both the v2rayN and the v2rayNG exports.
 
 Each probe enters through a loopback listener that forwards to a fixed address, like a TUN
-connection that carries only an IP. "proxy" and sing-box's "direct" lead to a closed local port.
+connection that carries only an IP. "proxy" and, except in mihomo, "direct" lead to a closed local port.
 mihomo's built-in DIRECT dials the address itself, so every target is a documentation range or
 an Anthropic IPv6 address that must never be dialed. Small hand-made rule sets stand in for the
 real geosite/geoip files: this checks rule order, sniffing and startup, not the upstream lists.
@@ -78,10 +80,10 @@ def client_hello(name):
 class Client:
     """Run a client, log to a file, and always stop it."""
 
-    def __init__(self, command, directory):
+    def __init__(self, command, directory, environment=None):
         self.log_path = directory / "client.log"
         self.stream = self.log_path.open("wb")
-        self.process = subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL,
+        self.process = subprocess.Popen(command, cwd=directory, env=environment, stdin=subprocess.DEVNULL,
                                         stdout=self.stream, stderr=subprocess.STDOUT)
 
     def __enter__(self):
@@ -209,23 +211,23 @@ def field(number, value):
     return varint(number << 3 | 2) + varint(len(value)) + value
 
 
-def write_geodata(directory):
-    """Minimal V2Ray GeoSiteList and GeoIPList files, so mihomo does not download any."""
-    sites = {"CN": CN_SITE, "PRIVATE": "private-site.test", "GEOLOCATION-!CN": FOREIGN_SITE}
-    (directory / "GeoSite.dat").write_bytes(b"".join(
+def write_geodata(directory, site_file, ip_file):
+    """Minimal V2Ray GeoSiteList and GeoIPList files, so no client needs a download."""
+    sites = {"CN": CN_SITE, "PRIVATE": "private-site.test", "GEOLOCATION-!CN": FOREIGN_SITE,
+             "GOOGLE": "google-site.test"}
+    (directory / site_file).write_bytes(b"".join(
         field(1, field(1, code.encode()) + field(2, field(1, 2) + field(2, site.encode())))
         for code, site in sites.items()))
-    cidr = field(1, socket.inet_aton(CN_IP)) + field(2, 32)
-    (directory / "GeoIP.dat").write_bytes(field(1, field(1, b"CN") + field(2, cidr)))
+    networks = {"CN": (CN_IP, 32), "PRIVATE": ("10.0.0.0", 8)}
+    (directory / ip_file).write_bytes(b"".join(
+        field(1, field(1, code.encode()) + field(2, field(1, socket.inet_aton(ip)) + field(2, bits)))
+        for code, (ip, bits) in networks.items()))
 
 
 def run_mihomo(binary, flags):
-    # The Clash export matches domains before the IPv6 block. With sniffing on, a Claude domain
-    # therefore goes to the proxy even on an Anthropic IPv6 address. Only the bare address is
-    # checked here, so the block itself is covered without fixing that order as intended.
     # override-destination is off: by default mihomo replaces a sniffed IP with the domain, and
     # the exported IP rules (no-resolve) then have no address to match.
-    rows = [row[:3] + ("unlisted.test",) + row[4:] if row[0] == "anthropic-ipv6" else row for row in probes(flags)]
+    rows = probes(flags)
     ports = [free_port() for _ in rows]
     tunnels = [{"network": [network], "address": f"127.0.0.1:{port}",
                 "target": f"[{address}]:443" if ":" in address else f"{address}:443"}
@@ -241,31 +243,76 @@ def run_mihomo(binary, flags):
     text += build_routing.export_client_rules("clash", **flags)[0]
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
         directory = Path(name)
-        write_geodata(directory)
+        write_geodata(directory, "GeoSite.dat", "GeoIP.dat")
         (directory / "config.yaml").write_text(text, encoding="utf-8")
         with Client([binary, "-d", str(directory), "-f", str(directory / "config.yaml")], directory) as client:
             client.wait_for(lambda log: all(f"127.0.0.1:{port}" in log for port in ports), "startup")
             return check_probes(client, rows, ports, mihomo_verdict)
 
 
+def xray_verdict(log, source):
+    out = re.search(rf"from (?:tcp:|udp:)?127\.0\.0\.1:{source} accepted [^\n]*\[\S+ (?:->|>>) (\w+)\]", log)
+    return {"block": "reject"}.get(out.group(1), out.group(1)) if out else None
+
+
+def run_xray(binary, flags, client_format):
+    rows = probes(flags)
+    if client_format == "v2rayng":
+        # The Android rules match domains first on purpose: with IPOnDemand, an IPv6 block placed
+        # earlier would also reject Claude domains after resolving them. Check the bare address.
+        rows = [row[:3] + ("unlisted.test",) + row[4:] if row[0] == "anthropic-ipv6" else row for row in rows]
+    ports = [free_port() for _ in rows]
+    rules = json.loads(build_routing.export_client_rules(client_format, **flags)[0])
+    # v2rayN and v2rayNG drop these two display fields when they write the Xray configuration.
+    rules = [dict({k: v for k, v in rule.items() if k not in ("remarks", "enabled")}, type="field") for rule in rules]
+    sink = {"protocol": "socks", "settings": {"address": "127.0.0.1", "port": free_port()}}
+    config = {
+        "log": {"loglevel": "info"},
+        "inbounds": [{"tag": name, "listen": "127.0.0.1", "port": port, "protocol": "dokodemo-door",
+                      "settings": {"address": address, "port": 443, "network": network},
+                      "sniffing": {"enabled": True, "destOverride": ["tls"], "routeOnly": True}}
+                     for (name, network, address, _sni, _expected), port in zip(rows, ports)],
+        "outbounds": [dict(sink, tag="proxy"), dict(sink, tag="direct"), {"protocol": "blackhole", "tag": "block"}],
+        "routing": {"domainStrategy": "AsIs", "rules": rules},
+    }
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as name:
+        directory = Path(name)
+        write_geodata(directory, "geosite.dat", "geoip.dat")
+        (directory / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        environment = dict(os.environ, XRAY_LOCATION_ASSET=str(directory))
+        with Client([binary, "run", "-c", "config.json"], directory, environment) as client:
+            client.wait_for(lambda log: re.search(r"Xray \S+ started", log), "startup")
+            return check_probes(client, rows, ports, xray_verdict)
+
+
+def run_v2rayn(binary, flags):
+    return run_xray(binary, flags, "v2rayn")
+
+
+def run_v2rayng(binary, flags):
+    return run_xray(binary, flags, "v2rayng")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sing-box", action="append", default=[], metavar="PATH")
     parser.add_argument("--mihomo", action="append", default=[], metavar="PATH")
+    parser.add_argument("--xray", action="append", default=[], metavar="PATH")
     args = parser.parse_args(argv)
     runs = [(run_sing_box, path) for path in args.sing_box] + [(run_mihomo, path) for path in args.mihomo]
+    runs += [(run, path) for path in args.xray for run in (run_v2rayn, run_v2rayng)]
     if not runs:
         parser.error("give at least one client binary")
     failures = []
     for run, path in runs:
         for preset, flags in PRESETS.items():
-            print(f"{path} {preset}", flush=True)
+            print(f"{path} {run.__name__} {preset}", flush=True)
             try:
                 problems = run(os.path.abspath(path), flags)
             except (AssertionError, OSError, subprocess.SubprocessError) as error:
                 print(f"    FAIL {error}", flush=True)
                 problems = [str(error).splitlines()[0]]
-            failures += [f"{path} {preset}: {problem}" for problem in problems]
+            failures += [f"{path} {run.__name__} {preset}: {problem}" for problem in problems]
     print("\n".join(["", "FAILED:"] + failures if failures else ["", "All routes matched."]))
     return 1 if failures else 0
 

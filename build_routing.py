@@ -254,14 +254,15 @@ def build_clash_yaml(external_first_xray=False, global_proxy=False, claude_ecosy
     ]
     if claude_ecosystem:
         lines.append("  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT")
+        # Before the domain rules: a sniffed Claude domain would otherwise bypass this block.
+        for cidr6 in ANTHROPIC_IPV6_BLOCK:
+            lines.append(f"  - IP-CIDR6,{cidr6},REJECT,no-resolve")
         for dom in domains:
             lines.append(f"  - DOMAIN-SUFFIX,{dom},{proxy_group}")
         for kw in keywords:
             lines.append(f"  - DOMAIN-KEYWORD,{kw},{proxy_group}")
         for cidr in ANTHROPIC_IPV4_CIDRS:
             lines.append(f"  - IP-CIDR,{cidr},{proxy_group},no-resolve")
-        for cidr6 in ANTHROPIC_IPV6_BLOCK:
-            lines.append(f"  - IP-CIDR6,{cidr6},REJECT,no-resolve")
     lines.append("  - GEOSITE,private,DIRECT")
     for cidr in LOCAL_NETWORKS:
         rule_type = "IP-CIDR6" if ":" in cidr else "IP-CIDR"

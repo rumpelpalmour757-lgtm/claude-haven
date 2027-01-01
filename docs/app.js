@@ -165,10 +165,11 @@
     ];
     if (claudeEcosystem) {
       lines.push("  - AND,((NETWORK,UDP),(DST-PORT,443)),REJECT");
+      // 排在域名规则之前，否则识别出的 Claude 域名会先命中代理，绕过 IPv6 阻断。
+      ANTHROPIC_IPV6_BLOCK.forEach((cidr6) => lines.push("  - IP-CIDR6," + cidr6 + ",REJECT,no-resolve"));
       domains.forEach((dom) => lines.push("  - DOMAIN-SUFFIX," + dom + "," + proxyGroup));
       keywords.forEach((kw) => lines.push("  - DOMAIN-KEYWORD," + kw + "," + proxyGroup));
       ANTHROPIC_IPV4_CIDRS.forEach((cidr) => lines.push("  - IP-CIDR," + cidr + "," + proxyGroup + ",no-resolve"));
-      ANTHROPIC_IPV6_BLOCK.forEach((cidr6) => lines.push("  - IP-CIDR6," + cidr6 + ",REJECT,no-resolve"));
     }
     lines.push("  - GEOSITE,private,DIRECT");
     LOCAL_NETWORKS.forEach((cidr) => {
