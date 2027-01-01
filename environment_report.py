@@ -153,6 +153,17 @@ def _make_check(check_id, status, detail, tier=None, title=None):
     }
 
 
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _collected(report, key):
+    """The data of one report section, or None when it was not collected."""
+    section = _dict(report.get(key))
+    data = section.get("data")
+    return data if section.get("status") == "collected" and isinstance(data, dict) else None
+
+
 def _as_count(value):
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
@@ -222,28 +233,12 @@ def _reason_text(reason):
 
 
 def _has_observed_network_subsystem(network_data):
-    if not isinstance(network_data, dict):
-        return False
-    if "Routing" in network_data or "Dns" in network_data or "Firewall" in network_data:
-        routing = network_data.get("Routing") if isinstance(network_data.get("Routing"), dict) else {}
-        dns = network_data.get("Dns") if isinstance(network_data.get("Dns"), dict) else {}
-        firewall = network_data.get("Firewall") if isinstance(network_data.get("Firewall"), dict) else {}
-        return (
-            routing.get("ActiveStore") == "observed"
-            or dns.get("AdapterResolvers") == "observed"
-            or firewall.get("ActiveStore") == "observed"
-        )
-    if "default_routes" in network_data or "dns_configuration" in network_data:
-        routes = network_data.get("default_routes") if isinstance(network_data.get("default_routes"), dict) else {}
-        ipv4 = routes.get("ipv4") if isinstance(routes.get("ipv4"), dict) else {}
-        ipv6 = routes.get("ipv6") if isinstance(routes.get("ipv6"), dict) else {}
-        dns = network_data.get("dns_configuration") if isinstance(network_data.get("dns_configuration"), dict) else {}
-        return (
-            ipv4.get("status") == "observed"
-            or ipv6.get("status") == "observed"
-            or dns.get("status") == "observed"
-        )
-    return False
+    windows = (("Routing", "ActiveStore"), ("Dns", "AdapterResolvers"), ("Firewall", "ActiveStore"))
+    if any(section in network_data for section, _ in windows):
+        return any(_dict(network_data.get(section)).get(field) == "observed" for section, field in windows)
+    routes = _dict(network_data.get("default_routes"))
+    parts = (routes.get("ipv4"), routes.get("ipv6"), network_data.get("dns_configuration"))
+    return any(_dict(part).get("status") == "observed" for part in parts)
 
 
 def _unix_route_interface_types(route_obj, *, split_family=None):
@@ -327,7 +322,7 @@ def _evaluate_routing_check(network_data):
         active = {"IPv4": 0, "IPv6": 0}
         uncertain = set()
         for row in candidates:
-            family = row.get("AddressFamily") if isinstance(row, dict) else None
+            family = _dict(row).get("AddressFamily")
             if family not in ("IPv4", "IPv6") or row.get("DestinationPrefix") not in DEFAULT_PREFIXES[family]:
                 uncertain.update(active)
                 continue
@@ -356,19 +351,17 @@ def _evaluate_routing_check(network_data):
     if "default_routes" in network_data:
         if network_data.get("platform") not in ("linux", "macos"):
             return "unknown", "保存的路由记录没有注明系统，无法判断。"
-        default_routes = network_data.get("default_routes") or {}
-        split_routes = network_data.get("split_tunnel_routes") or {}
-        ipv4 = default_routes.get("ipv4") if isinstance(default_routes, dict) else None
-        ipv6 = default_routes.get("ipv6") if isinstance(default_routes, dict) else None
-        split_v4 = split_routes.get("ipv4") if isinstance(split_routes, dict) else None
+        default_routes = _dict(network_data.get("default_routes"))
+        split_routes = _dict(network_data.get("split_tunnel_routes"))
+        ipv4, ipv6 = default_routes.get("ipv4"), default_routes.get("ipv6")
+        split_v4, split_v6 = split_routes.get("ipv4"), split_routes.get("ipv6")
         v4_defaults = _unix_route_interface_types(ipv4)
         v4_splits = _unix_route_interface_types(split_v4, split_family="ipv4")
         if v4_defaults is None or v4_splits is None:
             return "unknown", "IPv4 路由记录不完整或前后矛盾，无法判断。"
         v4_types = v4_defaults | v4_splits
-        split_v6 = split_routes.get("ipv6") if isinstance(split_routes, dict) else None
         v6_state, v6_detail = _unix_ipv6_surface(network_data.get("platform"), ipv6, split_v6)
-        scoped = _as_count(ipv6.get("interface_scoped_route_count")) if isinstance(ipv6, dict) else 0
+        scoped = _as_count(_dict(ipv6).get("interface_scoped_route_count"))
         scoped_note = (
             f"另有 {scoped} 条只供指定网卡使用的 IPv6 默认路由，没有计入。"
             if scoped else ""
@@ -404,7 +397,7 @@ def _evaluate_dns_check(network_data):
         interfaces = dns.get("Interfaces")
         rows, failing, seen = [], [], set()
         for entry in interfaces if isinstance(interfaces, list) else ():
-            row = entry if isinstance(entry, dict) else {}
+            row = _dict(entry)
             index, family = row.get("InterfaceIndex"), row.get("AddressFamily")
             identified = type(index) is int and index > 0 and family in ("IPv4", "IPv6")
             unique = identified and (index, family) not in seen
@@ -458,7 +451,7 @@ def _evaluate_firewall_check(platform_name, network_data):
     disabled, allow_profiles, seen = [], [], set()
     incomplete = False
     for row in profiles:
-        name = row.get("Profile") if isinstance(row, dict) else None
+        name = _dict(row).get("Profile")
         if name not in ("Domain", "Private", "Public") or name in seen:
             incomplete = True
             continue
@@ -577,12 +570,13 @@ def _mcp_complete(mcp):
 
 def build_tri_state_summary(report):
     platform_name = report.get("platform") or "unknown"
-    network = report.get("network") if isinstance(report.get("network"), dict) else {}
-    network_data = network.get("data") if network.get("status") == "collected" and isinstance(network.get("data"), dict) else None
-    boundary = report.get("clientBoundary") if isinstance(report.get("clientBoundary"), dict) else {}
-    boundary_data = boundary.get("data") if boundary.get("status") == "collected" and isinstance(boundary.get("data"), dict) else None
-    local_data = report.get("claudeLocalData") if isinstance(report.get("claudeLocalData"), dict) else {}
-    local_payload = local_data.get("data") if local_data.get("status") == "collected" and isinstance(local_data.get("data"), dict) else None
+    network_data = _collected(report, "network")
+    boundary_data = _collected(report, "clientBoundary")
+    local_payload = _collected(report, "claudeLocalData")
+
+    def why_missing(key):
+        section = _dict(report.get(key))
+        return section.get("reason") or section.get("status") or "missing"
 
     checks = []
     if network_data is not None and _has_observed_network_subsystem(network_data):
@@ -590,7 +584,7 @@ def build_tri_state_summary(report):
     elif network_data is not None:
         checks.append(_make_check("network_collector", "unknown", f"{platform_name} 的路由、DNS 和防火墙都没有读到。"))
     else:
-        reason = network.get("reason") or network.get("status") or "missing"
+        reason = why_missing("network")
         checks.append(_make_check("network_collector", "unknown", f"网络采集没有完成（{_reason_text(reason)}），网络状态未核实。"))
 
     checks.append(_make_check("routing_and_ipv6_surface", *_evaluate_routing_check(network_data)))
@@ -612,19 +606,9 @@ def build_tri_state_summary(report):
     ))
 
     if boundary_data is None:
-        reason = boundary.get("reason") or boundary.get("status") or "missing"
-        checks.append(_make_check(
-            "host_client_boundary", "unknown",
-            f"Client boundary audit unavailable ({reason}).",
-        ))
-        checks.append(_make_check(
-            "cli_anti_telemetry_switches", "unknown",
-            f"Client boundary audit unavailable ({reason}).",
-        ))
-        checks.append(_make_check(
-            "local_mcp_host_bridges", "unknown",
-            f"Client boundary audit unavailable ({reason}).",
-        ))
+        detail = f"Client boundary audit unavailable ({why_missing('clientBoundary')})."
+        for key in ("host_client_boundary", "cli_anti_telemetry_switches", "local_mcp_host_bridges"):
+            checks.append(_make_check(key, "unknown", detail))
     else:
         footprints = boundary_data.get("localClientFootprints") or {}
         has_desktop = _footprint_state(footprints, DESKTOP_FOOTPRINTS)
@@ -742,7 +726,7 @@ def build_tri_state_summary(report):
                 f"已盘点 {file_count} 个工作文件，共 {byte_count} 字节。未读取正文。单独统计的遥测目录不计入工作文件。",
             ))
     else:
-        reason = local_data.get("reason") or local_data.get("status") or "missing"
+        reason = why_missing("claudeLocalData")
         checks.append(_make_check("claude_local_data_audit", "unknown", f"本地数据盘点没有完成（{_reason_text(reason)}）。"))
 
     checks.append(_make_check(
@@ -905,9 +889,7 @@ def _content_logging_html(boundary):
 
 def _telemetry_note(report):
     """Only display validated, first-level totals in the personal report."""
-    local = report.get("claudeLocalData")
-    payload = local.get("data") if isinstance(local, dict) and local.get("status") == "collected" else None
-    item = payload.get("telemetryDirectory") if isinstance(payload, dict) else None
+    item = _dict(_collected(report, "claudeLocalData")).get("telemetryDirectory")
     if not isinstance(item, dict):
         return "待核实，未提供目录记录。"
     state = item.get("status")
@@ -975,12 +957,12 @@ def render_html_report(report):
     report = dict(report, summary=summary)
     counts = summary.get("counts") or {"pass": 0, "gap": 0, "unknown": 0}
     checks = summary.get("checks") or []
-    boundary_wrap = report.get("clientBoundary") if isinstance(report.get("clientBoundary"), dict) else {}
-    boundary = boundary_wrap.get("data") if isinstance(boundary_wrap.get("data"), dict) else {}
-    host_env = boundary.get("hostEnvironment") if isinstance(boundary.get("hostEnvironment"), dict) else {}
-    footprints = boundary.get("localClientFootprints") if isinstance(boundary.get("localClientFootprints"), dict) else {}
-    anti_flags = boundary.get("cliAntiTelemetryFlags") if isinstance(boundary.get("cliAntiTelemetryFlags"), dict) else {}
-    mcp = boundary.get("localMcpBridges") if isinstance(boundary.get("localMcpBridges"), dict) else {}
+    # Shown even when the section status is not "collected".
+    boundary = _dict(_dict(report.get("clientBoundary")).get("data"))
+    host_env = _dict(boundary.get("hostEnvironment"))
+    footprints = _dict(boundary.get("localClientFootprints"))
+    anti_flags = _dict(boundary.get("cliAntiTelemetryFlags"))
+    mcp = _dict(boundary.get("localMcpBridges"))
     notes = boundary.get("boundaryNotes") if isinstance(boundary.get("boundaryNotes"), list) else []
 
     rows_html = []
