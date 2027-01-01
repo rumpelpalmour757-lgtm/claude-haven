@@ -875,33 +875,18 @@ def _analyze_time_spent(rows, ref_utc: datetime | None, countries: list[str]):
         valid.append((day, int(numbers[0]), int(numbers[1])))
 
     reference = ref_utc.strftime("%Y-%m-%dT%H:%M:%SZ") if ref_utc else None
-    if not valid:
-        return {
-            "daysRecorded": 0,
-            "totalSeconds": 0,
-            "unfocusedSeconds": 0,
-            "unfocusedRatio": None,
-            "minLocalDate": None,
-            "maxLocalDate": None,
-            "referenceUtc": reference,
-            "referenceStatus": "usable" if ref_utc else "missing",
-            "aheadOfUtcDetected": False,
-            "minImpliedUtcOffsetHours": None,
-            "conflictsWithLoginCountries": False,
-        }
-
     valid.sort(key=lambda item: item[0])
     total_sec = sum(x[1] for x in valid)
     unfocused_sec = sum(x[2] for x in valid)
     ratio = round(unfocused_sec / total_sec, 3) if total_sec > 0 else None
-    max_date = valid[-1][0]
+    min_date, max_date = (valid[0][0], valid[-1][0]) if valid else (None, None)
 
     ahead_of_utc = False
     min_implied_offset = None
     conflicts_country = False
     reference_status = "missing" if ref_utc is None else "usable"
 
-    if ref_utc is not None and max_date > ref_utc.date():
+    if valid and ref_utc is not None and max_date > ref_utc.date():
         # For local date to already be max_date at ref_utc, offset must push
         # ref_utc past midnight into max_date: (max_date 00:00Z - ref_utc).
         midnight_target = datetime(max_date.year, max_date.month, max_date.day, tzinfo=timezone.utc)
@@ -925,8 +910,8 @@ def _analyze_time_spent(rows, ref_utc: datetime | None, countries: list[str]):
         "totalSeconds": total_sec,
         "unfocusedSeconds": unfocused_sec,
         "unfocusedRatio": ratio,
-        "minLocalDate": valid[0][0].isoformat(),
-        "maxLocalDate": max_date.isoformat(),
+        "minLocalDate": min_date.isoformat() if valid else None,
+        "maxLocalDate": max_date.isoformat() if valid else None,
         "referenceUtc": reference,
         "referenceStatus": reference_status,
         "aheadOfUtcDetected": ahead_of_utc,
