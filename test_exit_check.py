@@ -20,10 +20,30 @@ class VerdictTests(unittest.TestCase):
         return check.judge(seen(**values))[:2]
 
     def test_normal_disconnected_and_hung(self):
-        self.assertEqual(self.title(), ("good", "连接从代理网卡出去，代理有回应"))
+        self.assertEqual(self.title(), ("good", "连接从代理网卡出去，代理程序有回应"))
         self.assertEqual(self.title(v4="direct", up=False, reply=None), ("bad", "没有走代理网卡"))
         self.assertEqual(self.title(reply="silent"), ("bad", "代理网卡还在，但没有回应"))
         self.assertEqual(self.title(v4="direct", reply=None), ("bad", "代理网卡开着，但连接没走它"))
+
+    def test_an_answer_is_not_called_a_working_node(self):
+        # With fake-ip the proxy program answers by itself, also when the node is dead.
+        self.assertTrue(check.judge(seen())[2].startswith("没有测节点通不通"))
+        self.assertIn("节点", check.CONSENT)
+
+    def test_blocked_by_the_local_firewall(self):
+        blocked = ("warn", "直连被本机防火墙拦住了")
+        for up in (True, False, None):
+            self.assertEqual(self.title(v4="blocked", up=up, reply=None), blocked)
+            self.assertEqual(self.title(v4="blocked", v6="blocked", up=up, reply=None), blocked)
+        self.assertEqual(self.title(v4="blocked", v6="tunnel"), blocked)
+        # IPv6 kept in by the proxy's own strict routing is neither a leak nor unclear.
+        level, title, text = check.judge(seen(v6="blocked"))
+        self.assertEqual((level, title), ("good", "连接从代理网卡出去，代理程序有回应"))
+        self.assertIn("IPv6 被本机防火墙拦着", text)
+        self.assertEqual(self.title(v6="blocked", reply="silent")[1], "代理网卡还在，但没有回应")
+        # A block on one family never hides a direct path on the other.
+        for v4, v6 in (("direct", "blocked"), ("blocked", "direct")):
+            self.assertEqual(self.title(v4=v4, v6=v6, up=False, reply=None), ("bad", "没有走代理网卡"))
 
     def test_ipv4_only_is_fine_and_is_said(self):
         self.assertIn("没有 IPv6 出口", check.judge(seen())[2])
@@ -37,7 +57,7 @@ class VerdictTests(unittest.TestCase):
 
     def test_missing_evidence_is_never_good(self):
         for values in ({"reply": None}, {"reply": "blocked"}, {"v4": "unknown"}, {"v6": "unknown"}, {"v4": "other"},
-                       {"v6": "other"}, {"changed": True}, {"v4": "none"}, {"v4": "direct", "up": None, "changed": True}):
+                       {"v6": "other"}, {"changed": True}, {"v4": "none"}, {"v4": "blocked"}, {"v4": "unknown", "v6": "blocked"}, {"v4": "other", "v6": "blocked"}, {"v4": "direct", "up": None, "changed": True}):
             with self.subTest(values):
                 self.assertEqual(self.title(**values)[0], "warn")
 
@@ -81,6 +101,15 @@ class CollectTests(unittest.TestCase):
         half = lambda a: "none" if ":" in a else "tunnel" if a == check.DESTINATIONS["ipv4"][0] else "direct"
         self.assertEqual(self.collect(half)[0]["ipv4"], "direct")
 
+    def test_half_blocked_address_space_is_not_hidden(self):
+        first = check.DESTINATIONS["ipv4"][0]
+        for a, b, kind in (("blocked", "direct", "direct"), ("blocked", "tunnel", "blocked"), ("blocked", "none", "blocked"),
+                           ("blocked", "unknown", "unknown"), ("blocked", "blocked", "blocked")):
+            for one, two in ((a, b), (b, a)):
+                with self.subTest((one, two)):
+                    self.assertEqual(self.collect(lambda x: "none" if ":" in x else one if x == first else two, ("198.18.0.2",),
+                                                  ("answered",))[0]["ipv4"], kind)
+
     def test_a_change_during_the_check_is_noticed(self):
         calls = []
 
@@ -93,9 +122,17 @@ class CollectTests(unittest.TestCase):
 
 class PathTests(unittest.TestCase):
     def test_no_route_and_other_errors_are_told_apart(self):
-        for code, kind in ((errno.ENETUNREACH, "none"), (10051, "none"), (10065, "none"), (errno.EPERM, "unknown"), (errno.ENOBUFS, "unknown")):
+        for code, kind in ((errno.ENETUNREACH, "none"), (10051, "none"), (10065, "none"), (errno.EACCES, "blocked"), (errno.EPERM, "blocked"),
+                           (10013, "blocked"), (errno.ENOBUFS, "unknown")):
             with self.subTest(code), patch.object(check.socket.socket, "connect", side_effect=OSError(code, "x")):
                 self.assertEqual(check.path("1.1.1.1"), kind)
+
+    def test_rules_that_block_only_dns_or_quic_are_not_met(self):
+        asked = []
+        with patch.object(check.socket.socket, "connect", side_effect=lambda target: asked.append(target[1]) or (_ for _ in ()).throw(OSError(errno.EACCES, "x"))):
+            check.path("1.1.1.1")
+        self.assertEqual(len(asked), 1)
+        self.assertNotIn(asked[0], (53, 80, 443, 853))
 
     @unittest.skipIf(os.name == "nt", "reads the Linux and macOS commands")
     def test_unix_adapter_kinds(self):

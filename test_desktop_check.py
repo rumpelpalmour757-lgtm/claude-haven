@@ -243,10 +243,19 @@ class DesktopTests(unittest.TestCase):
             self.assertEqual(confirm.call_args.kwargs["default"], "no")
             self.assertIn("DNS", confirm.call_args.args[1])
         hung = {"ipv4": "tunnel", "ipv6": "none", "tunnelUp": True, "reply": "silent", "changed": False}
-        with patch.object(app.exit_check, "collect", return_value=hung), patch.object(messagebox, "askyesno", return_value=True), \
+        release = Event()
+        self.addCleanup(release.set)
+
+        def slow_look():
+            # Held back until the buttons were looked at: an instant answer is handled before that.
+            release.wait(10)
+            return hung
+
+        with patch.object(app.exit_check, "collect", side_effect=slow_look), patch.object(messagebox, "askyesno", return_value=True), \
                 patch.object(messagebox, "showwarning") as shown:
             window.exit.invoke()
             self.assertTrue(window.offline.instate(["disabled"]))
+            release.set()
             settle()
         self.assertIn("没有回应", shown.call_args.args[0])
         self.assertIs(window.result, kept)

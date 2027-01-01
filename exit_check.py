@@ -25,13 +25,16 @@ from inspect_unix_network import interface_kind
 # Two destinations per family. For IPv4 one in each half of the address space: proxies often install
 # two half-size routes instead of one default route. They are only looked up in the routing table.
 DESTINATIONS = {"ipv4": ("1.1.1.1", "208.67.222.222"), "ipv6": ("2606:4700:4700::1111", "2a00:1450::1")}
+# Not 53 or 443: rules that block only DNS or only QUIC must not look like a cut connection.
+PROBE_PORT = 40404
 WAIT = 2
 TRIES = 2
+BLOCKED = {errno.EACCES, errno.EPERM, 10013}
 NO_ROUTE = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, 10047, 10049, 10051, 10065}
 CONSENT = ("只看这台电脑，不联系任何网站，也不改设置。\n\n"
-           "会向你电脑里已经设好的 DNS 服务器问一个随机的、不存在的域名，看代理有没有回应。"
+           "会向你电脑里已经设好的 DNS 服务器问一个随机的、不存在的域名，看代理程序有没有回应。这不能说明节点通不通。"
            "那台服务器会像平时上网一样看到这次查询。\n\n大约 5 秒。现在开始吗？")
-LIMITS = "只代表检查的这一刻。代理软件里设成直连的网站仍会直连。节点通不通，要看网页能不能打开。"
+LIMITS = "只代表检查的这一刻。代理软件里设成直连的网站仍会直连。"
 
 
 def _windows_interface(address):
@@ -89,14 +92,18 @@ def _unix_kind(address):
 
 
 def path(address):
-    """tunnel, direct, other (an adapter we do not know), none (no route) or unknown."""
+    """tunnel, direct, other (an adapter we do not know), blocked (by a local firewall), none (no route) or unknown."""
     family = socket.AF_INET6 if ":" in address else socket.AF_INET
     try:
         # Connecting a UDP socket sends nothing. The system only picks a route, or says there is none.
         with socket.socket(family, socket.SOCK_DGRAM) as sock:
-            sock.connect((address, 53))
+            sock.connect((address, PROBE_PORT))
     except OSError as error:
-        return "none" if error.errno in NO_ROUTE or getattr(error, "winerror", None) in NO_ROUTE else "unknown"
+        codes = {error.errno, getattr(error, "winerror", None)}
+        # Windows maps several of its codes to EACCES, so its own code is read first.
+        if codes & NO_ROUTE:
+            return "none"
+        return "blocked" if codes & BLOCKED else "unknown"
     try:
         if os.name == "nt":
             return _windows_kind(_windows_row(_windows_interface(address)))
@@ -107,7 +114,7 @@ def path(address):
 
 def _family(name):
     first, second = (path(address) for address in DESTINATIONS[name])
-    for kind in ("direct", "other", "unknown"):  # the weaker half decides
+    for kind in ("direct", "other", "unknown", "blocked"):  # the weaker half decides
         if kind in (first, second):
             return kind
     return first if first == second else "unknown"
@@ -175,7 +182,7 @@ def _ask(server, port=53):
                 if len(reply) >= 12 and reply[:2] == number and reply[2] & 0x80:
                     return "answered"
         except OSError as error:
-            if error.errno in (errno.EACCES, errno.EPERM) or getattr(error, "winerror", None) == 10013:
+            if {error.errno, getattr(error, "winerror", None)} & BLOCKED:
                 return "blocked"
     return "silent"
 
@@ -203,11 +210,12 @@ def judge(seen):
     families = {name: seen[name] for name in label}
     used = [name for name in label if families[name] != "none"]
     direct = [name for name in used if families[name] == "direct"]
+    open_ = [name for name in used if families[name] != "blocked"]
     if seen.get("changed"):
         return "warn", "检查途中网络变了", "代理可能刚断开或刚连上。请等几秒再检查一次。"
     if not used:
         return "warn", "电脑现在没有联网", "没有任何网卡能连到外面。请先确认网线或 Wi-Fi 已连接。"
-    if direct and len(direct) == len(used):
+    if direct and len(direct) == len(open_):
         guarded = "装过本工具的断网规则时，这些连接会被拦住，不会漏出去。"
         if seen.get("tunnelUp") is True:
             return "bad", "代理网卡开着，但连接没走它", ("新连接会直接从网线或 Wi-Fi 出去，网站能看到你的真实 IP。"
@@ -222,9 +230,18 @@ def judge(seen):
         return "warn", "读不到连接从哪张网卡出去", "这次无法判断。请再试一次。"
     if any(families[name] == "other" for name in used):
         return "warn", "连接走的是一张认不出的虚拟网卡", "可能是别的 VPN，也可能是拨号连接。无法判断它是不是你的代理。"
-    both = "IPv4 和 IPv6 都走代理网卡。" if len(used) == 2 else f"{label[used[0]]} 走代理网卡。这台电脑没有 {'IPv6' if used[0] == 'ipv4' else 'IPv4'} 出口。"
+    if families["ipv4"] == "blocked" or not open_:
+        # Without IPv4 most sites are out of reach, whatever IPv6 does.
+        return "warn", "直连被本机防火墙拦住了", ("代理网卡没在用，试探的连接也出不去。装过本工具的断网规则时，多半是它在拦，真实 IP 没有从这些连接漏出去。"
+                "请打开代理软件的虚拟网卡（TUN），再检查一次。没装过断网规则，就看看防火墙或安全软件。")
+    if len(open_) == 2:
+        both = "IPv4 和 IPv6 都走代理网卡。"
+    elif len(used) == 2:
+        both = "IPv4 走代理网卡。IPv6 被本机防火墙拦着，没有直连出去。"
+    else:
+        both = f"{label[used[0]]} 走代理网卡。这台电脑没有 {'IPv6' if used[0] == 'ipv4' else 'IPv4'} 出口。"
     if seen.get("reply") == "answered":
-        return "good", "连接从代理网卡出去，代理有回应", both + LIMITS
+        return "good", "连接从代理网卡出去，代理程序有回应", "没有测节点通不通，网页打不开就换个节点。" + both + LIMITS
     if seen.get("reply") == "silent":
         return "bad", "代理网卡还在，但没有回应", ("多半是代理程序卡住了，也可能是节点连不上。网页也打不开的话，"
                 "先打开「断网急救」选 1 重启 v2rayN；还不行就换一个节点。")
@@ -238,7 +255,7 @@ def main():
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
     level, title, text = judge(collect())
-    print({"good": "[正常] ", "warn": "[待核实] ", "bad": "[有问题] "}[level] + title)
+    print({"good": "[通过] ", "warn": "[待核实] ", "bad": "[有问题] "}[level] + title)
     print(text)
     return {"good": 0, "bad": 1, "warn": 2}[level]
 
