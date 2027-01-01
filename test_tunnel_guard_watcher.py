@@ -34,6 +34,14 @@ function Start-Sleep {
     $script:simNow = $script:simNow.AddSeconds($Seconds)
 }
 
+if ($env:OS -ne 'Windows_NT') {
+    # .NET has named events on Windows only. Elsewhere an unnamed one stands in for it.
+    function New-WatcherEvent {
+        param([string]$Name)
+        [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::ManualReset)
+    }
+}
+
 function Invoke-WlanInterfaceQuery {
     if ($env:WATCH_WLAN_CONNECTED -eq '1') {
         @(
@@ -696,7 +704,100 @@ function Get-NetRoute {
                 self.assertIn("left in place", err)
                 self.assertTrue(exists_after)
 
-    def test_watch_survives_transient_failures_and_stops_after_five_in_a_row(self):
+    # Someone runs Suspend (or Disable-NetFirewallRule) between two checks of the running watcher.
+    BY_HAND = r"""
+$script:sleeps = 0
+function Start-Sleep {
+    param([int]$Seconds)
+    $script:simNow = $script:simNow.AddSeconds($Seconds)
+    $script:sleeps += 1
+    $plan = $env:WATCH_BY_HAND -split ','
+    if ($script:sleeps -gt $plan.Count) { return }
+    $step = $plan[$script:sleeps - 1]
+    if ($step -eq 'off') { foreach ($r in $script:fwRules.Values) { $r.Enabled = 'False' } }
+    if ($step -eq 'on') { foreach ($r in $script:fwRules.Values) { $r.Enabled = 'True' } }
+    # Disable-NetFirewallRule on a whole group, caught halfway: the rules go off one after another.
+    if ($step -match '^first-([0-9])$') {
+        foreach ($n in @($script:fwRules.Keys | Where-Object { $_ -like "$LanDnsGroup-*" } | Sort-Object | Select-Object -First ([int]$Matches[1]))) { $script:fwRules[$n].Enabled = 'False' }
+    }
+    # Manage-*.ps1 -Action Suspend: it sets the mark and switches off whatever is still on.
+    if ($step -eq 'suspend') {
+        foreach ($m in @($script:ReleaseMarks.Values)) { [void]$m.Set() }
+        foreach ($r in $script:fwRules.Values) { $r.Enabled = 'False' }
+    }
+    if ($step -eq 'resume') {
+        foreach ($m in @($script:ReleaseMarks.Values)) { [void]$m.Reset() }
+        foreach ($r in $script:fwRules.Values) { $r.Enabled = 'True' }
+    }
+    if ($step -eq 'off-and-tunnel-down') { $env:WATCH_TUNNEL = 'down'; foreach ($r in $script:fwRules.Values) { $r.Enabled = 'False' } }
+    if ($step -eq 'one-off') { $script:fwRules["$LanDnsGroup-IPv4-UDP53"].Enabled = 'False' }
+    if ($step -eq 'tunnel-down') { $env:WATCH_TUNNEL = 'down' }
+    if ($step -eq 'tunnel-up') { $env:WATCH_TUNNEL = 'up' }
+}
+"""
+
+    def test_rules_switched_off_by_hand_stay_off_while_the_watcher_runs(self):
+        def watch(plan, **env):
+            steps = plan.split(",")
+            code, out, err, calls, _ = self.run_watcher(
+                ["-Action", "Watch", "-ManageKillSwitch", "-GraceSeconds", "0",
+                 "-MaxIterations", str(len(steps) + 1), "-KeepStateOnExit"],
+                extra_mock=self.BY_HAND, env_overrides=dict(env, WATCH_BY_HAND=plan))
+            self.assertEqual(code, 0, err)
+            data = json.loads(out)
+            return data["FinalLanDnsState"]["GuardState"], data["FinalKillSwitchState"]["GuardState"], err, calls
+
+        lan, kill, err, calls = watch("off,wait,wait,wait")
+        self.assertEqual((lan, kill, calls), ("suspended", "suspended", []))
+        self.assertEqual(err.count("was switched off by hand"), 2)
+        # It stays off when the tunnel drops and comes back, and ends with a Resume by hand.
+        lan, kill, _, _ = watch("off,wait,tunnel-down,wait,tunnel-up,wait")
+        self.assertEqual((lan, kill), ("suspended", "suspended"))
+        lan, kill, _, _ = watch("off,wait,on,wait,tunnel-down,wait,tunnel-up,wait")
+        self.assertEqual((lan, kill), ("armed", "armed"))
+        # A single rule going off is damage, not a decision: it is repaired at the second check.
+        lan, _, err, _ = watch("one-off,wait")
+        self.assertEqual(lan, "armed")
+        self.assertNotIn("by hand", err)
+        # Switched off one by one, without the lock, while the watcher checks in between.
+        lan, _, err, calls = watch("first-1,first-3,first-4,wait,wait")
+        self.assertEqual(lan, "suspended")
+        self.assertFalse([c for c in calls if c.startswith("enable CPPEK-LanDnsGuard")])
+        self.assertIn("by hand", err)
+        # Rules suspended before the watcher starts are armed by its first check, as documented.
+        lan, kill, err, _ = watch("wait,wait", WATCH_LAN_INIT="suspended", WATCH_KS_INIT="suspended")
+        self.assertEqual((lan, kill), ("armed", "armed"))
+        self.assertNotIn("by hand", err)
+
+    def test_suspend_by_hand_counts_while_the_watcher_has_the_rules_off_itself(self):
+        def watch(plan, *extra, pause_setup=None, **env):
+            steps = plan.split(",")
+            code, out, err, _, _ = self.run_watcher(
+                ["-Action", "Watch", "-ManageKillSwitch", "-GraceSeconds", "0",
+                 "-MaxIterations", str(len(steps) + 1), "-KeepStateOnExit", *extra],
+                extra_mock=self.BY_HAND, env_overrides=dict(env, WATCH_BY_HAND=plan), pause_setup=pause_setup)
+            self.assertEqual(code, 0, err)
+            data = json.loads(out)
+            return (data["FinalLanDnsState"]["GuardState"], data["FinalKillSwitchState"]["GuardState"],
+                    data["LastDecision"]["State"])
+
+        # The tunnel drops, the watcher opens DNS, then the user suspends too; the tunnel returns.
+        self.assertEqual(watch("tunnel-down,suspend,wait,tunnel-up,wait,wait"),
+                         ("suspended", "suspended", "HeldByUser"))
+        self.assertEqual(watch("tunnel-down,suspend,wait,tunnel-up,wait,resume,wait"), ("armed", "armed", "Armed"))
+        # Without a Suspend the watcher arms its own suspension again, as before.
+        self.assertEqual(watch("tunnel-down,wait,tunnel-up,wait")[0], "armed")
+        # Switched off by hand in the same interval in which the tunnel drops.
+        self.assertEqual(watch("off-and-tunnel-down,wait,tunnel-up,wait")[0], "suspended")
+        # During a pause marker that then expires, and on exit while the marker is still valid.
+        for plan, minutes in (("suspend,wait,wait", 0.1), ("suspend", 60)):
+            with self.subTest(pause_minutes=minutes):
+                expires = datetime(2026, 12, 2, 12, 0, tzinfo=timezone.utc) + timedelta(minutes=minutes)
+                result = watch(plan, pause_setup=lambda p: p.write_text(
+                    json.dumps({"expiresAt": expires.strftime("%Y-%m-%dT%H:%M:%SZ")}), encoding="utf-8"))
+                self.assertEqual(result[:2], ("suspended", "suspended"))
+
+    def test_watch_survives_transient_failures_and_only_stops_if_it_never_worked(self):
         flaky = r"""
 $script:fwFailuresLeft = [int]$env:WATCH_FW_FAILS
 $script:realGetNetFirewallRule = ${function:Get-NetFirewallRule}
@@ -715,8 +816,8 @@ function Get-NetFirewallRule {
             env_overrides={"WATCH_FW_FAILS": "2", "WATCH_LAN_INIT": "suspended"},
         )
         self.assertEqual(code, 0, err)
-        self.assertIn("Check 1 failed (1 of 5 in a row)", err)
-        self.assertIn("Check 2 failed (2 of 5 in a row)", err)
+        self.assertIn("Check 1 failed (1 in a row)", err)
+        self.assertIn("Check 2 failed (2 in a row)", err)
         data = json.loads(out)
         self.assertEqual(data["Iterations"], 3)
         self.assertEqual(data["LastDecision"]["State"], "Armed")
@@ -728,6 +829,23 @@ function Get-NetFirewallRule {
         )
         self.assertNotEqual(code, 0)
         self.assertIn("Stopping: 5 failed checks in a row", err)
+
+        # After one good check it keeps going: leaving would strand the armed rules. Here the
+        # firewall does not answer for 8 checks, and the tunnel is gone when it answers again.
+        late = "$script:fwCalls = 0\n" + flaky.replace(
+            "if ($script:fwFailuresLeft -gt 0) {",
+            "$script:fwCalls += 1\n    if ($script:fwCalls -gt 1 -and $script:fwFailuresLeft -gt 0) {\n"
+            "        $env:WATCH_TUNNEL = 'down'")
+        code, out, err, _, _ = self.run_watcher(
+            ["-Action", "Watch", "-GraceSeconds", "0", "-MaxIterations", "10", "-KeepStateOnExit"],
+            extra_mock=late,
+            env_overrides={"WATCH_FW_FAILS": "8"},
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("Check 9 failed (8 in a row)", err)
+        data = json.loads(out)
+        self.assertEqual(data["LastDecision"]["State"], "TunnelInactive")
+        self.assertEqual(data["FinalLanDnsState"]["GuardState"], "suspended")
 
     def test_wmi_ip_error_preserves_guard_while_object_not_found_is_empty(self):
         # Transient WMI/CIM errors (e.g. WBEM_E_CALL_CANCELLED on wake) during Get-NetIPAddress
