@@ -538,7 +538,7 @@ class PathProperties(Case):
                     return
                 self.assertRegex(path, r"\A[A-Za-z]:\\")
                 self.assertNotIn("..", path.split("\\"))
-                if value[1:3] in (":\\", ":/"):
+                if value[:1].isascii() and value[:1].isalpha() and value[1:3] in (":\\", ":/"):  # "/:\\" has no drive letter
                     self.assertEqual(windows_parts(path), windows_parts(value))
                 self.assertNotRegex(value.replace("/", "\\").casefold(), r"\A(\\\\|\\\?\?\\|\\device\\)")
                 self.assertEqual(str(snap.recorded_path(path)), path)  # stable when a manifest is read again
@@ -584,23 +584,25 @@ class ExportProperties(Case):
                 suffix, save = self.SAVERS[index]
                 room = self.room()
                 (room / "sub").mkdir()
-                target = room / name
+                # Joined as text: Path(room) / "a:b.yaml" would drop the room and mean drive A on Windows.
+                target = Path(f"{room}{os.sep}{name}")
                 outside = room / "outside"
                 outside.write_bytes(b"mine")
                 plain = state == "free"
                 if state == "file":
                     target.write_bytes(b"mine")
                 elif state == "folder":
-                    target.mkdir()
+                    if os.name != "nt" or ":" not in name:  # a hidden stream cannot be a folder
+                        target.mkdir()
                 elif state == "link":  # also a dangling one: writing would go through it
                     plain = not self.symlink(target, room / "nowhere")
                 elif state == "linked parent":
                     linked = self.symlink(room / "short", room / "sub")
-                    target, plain = (room / "short" if linked else room / "sub") / name, not linked
+                    target, plain = Path(f"{room / ('short' if linked else 'sub')}{os.sep}{name}"), not linked
                 elif state == "dots":
-                    target = room / "sub" / ".." / name
+                    target = Path(f"{room / 'sub' / '..'}{os.sep}{name}")
                 elif state == "missing parent":
-                    target = room / "none" / name
+                    target = Path(f"{room / 'none'}{os.sep}{name}")
                 before = tree(room)
                 fine = plain and not fault and Path(name).suffix.casefold() == suffix and ":" not in name
 

@@ -716,9 +716,9 @@ foreach ($case in $In.cases) {
         $global:fault = $null
         $s = $r.said
         [ordered]@{ before = $before; after = @(& $shot); error = $r.error; nic = $global:nic
-            status = if ($s -and $s.PSObject.Properties['Status']) { $s.Status }
-            armed = if ($s -and $s.PSObject.Properties['Armed']) { $s.Armed }
-            guard = if ($s -and $s.PSObject.Properties['GuardState']) { $s.GuardState } elseif ($s -and $s.PSObject.Properties['Policy']) { $s.Policy.GuardState } }
+            status = $(if ($s -and $s.PSObject.Properties['Status']) { $s.Status })
+            armed = $(if ($s -and $s.PSObject.Properties['Armed']) { $s.Armed })
+            guard = $(if ($s -and $s.PSObject.Properties['GuardState']) { $s.GuardState } elseif ($s -and $s.PSObject.Properties['Policy']) { $s.Policy.GuardState }) }
     }))
 }
 """
