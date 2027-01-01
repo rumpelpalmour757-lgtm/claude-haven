@@ -6,7 +6,7 @@
 
 [最新正式版](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/latest) · [版本变化](../CHANGELOG.md) · [下载主分支源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/archive/refs/heads/main.zip)
 
-[正式发布记录](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases)与主分支可能不同步。核对发布包时，确认页面路径以 `/releases/tag/` 加版本号结尾，并查看程序窗口中的版本。若当前只有试用分支，请核对下载包内的版本和对应提交。
+[正式发布记录](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases)与主分支可能不同步。核对发布包时，确认页面路径以 `/releases/tag/` 加版本号结尾，并查看程序窗口中的版本。桌面版请选择对应系统和芯片的安装包，保留原包以便卸载。
 
 升级时请解压到新目录，保留旧目录里的个人配置和历史报告。不要把旧版脚本和新文件混在一起。Windows 自动化若调用 `Test-ProxyState.ps1`，请先看[断线结果与退出码变化](../WINDOWS-KILL-SWITCH.md#断线结果与退出码变化)。在预期断开的阶段，未观察到连接的失败或超时现在返回 2，表示需要复核。
 
@@ -42,7 +42,7 @@
 | 断网、重启、唤醒或换网后复测 | 两个账户分别运行 [account_review.py](../account_review.py)。每次确认后才联网，需在同一账户保留本轮复测码 |
 | 恢复配置 | 新的 v2rayN 快照自带「断网急救.txt」。仅 Windows 可在明确授权后替换原配置，替换或复核失败时尝试撤回 |
 
-[查看离线急救、恢复范围与双账户操作指南](../RECOVERY.md)。普通模式只检查状态。桌面试用包可在安装时另选 Claude 专用保护，详见[安装与卸载](../README.md)及[账户保护说明](ACCOUNT-GUARD.md)。
+[查看离线急救、恢复范围与双账户操作指南](../RECOVERY.md)。普通模式只检查状态。桌面安装包可在安装时另选 Claude 专用保护，详见[安装与卸载](../README.md)及[账户保护说明](ACCOUNT-GUARD.md)。
 
 ### 生成体检单和分享版
 
