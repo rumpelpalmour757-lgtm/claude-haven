@@ -955,8 +955,7 @@ def render_html_report(report):
     saved = report.get("evidenceOrigin") == "saved_report"
     summary = build_tri_state_summary(report)
     report = dict(report, summary=summary)
-    counts = summary.get("counts") or {"pass": 0, "gap": 0, "unknown": 0}
-    checks = summary.get("checks") or []
+    counts = summary["counts"]
     # Shown even when the section status is not "collected".
     boundary = _dict(_dict(report.get("clientBoundary")).get("data"))
     host_env = _dict(boundary.get("hostEnvironment"))
@@ -966,13 +965,11 @@ def render_html_report(report):
     notes = boundary.get("boundaryNotes") if isinstance(boundary.get("boundaryNotes"), list) else []
 
     rows_html = []
-    for item in checks:
-        check_id = str(item.get("id") or "")
-        status = str(item.get("status") or "unknown")
-        tier = str(item.get("evidenceTier") or "observed_local")
-        status_zh, status_cls = STATUS_META.get(status, STATUS_META["unknown"])
-        tier_zh = TIER_META.get(tier, tier)
-        label_zh = CHECK_LABELS_ZH.get(check_id, str(item.get("title") or check_id))
+    for item in summary["checks"]:
+        check_id, status = item["id"], item["status"]
+        status_zh, status_cls = STATUS_META[status]
+        tier_zh = TIER_META[item["evidenceTier"]]
+        label_zh = CHECK_LABELS_ZH[check_id]
         hint = _network_hint(report.get("platform"), check_id, status)
         hint_html = f'<div class="next-step"><strong>建议排查</strong>　{_escape(hint)}</div>' if hint else ""
         rows_html.append(
@@ -991,12 +988,11 @@ def render_html_report(report):
     for key, enabled in anti_flags.items():
         short_key = key[:-8] if key.endswith("_enabled") else key
         if short_key in undetermined_flags or type(enabled) is not bool or uncertain:
-            cls, state_txt = "pill-unknown", "待核实"
+            state_txt = "待核实"
         else:
-            cls = "pill-unknown"
             state_txt = "已配置，生效待核实" if enabled else "未见开启"
         flag_chips.append(
-            f"<span class=\"pill {cls}\">{_escape(short_key)}: {state_txt}</span>"
+            f"<span class=\"pill pill-unknown\">{_escape(short_key)}: {state_txt}</span>"
         )
     flags_html = " ".join(flag_chips) if flag_chips else "<span class=\"muted\">未采集</span>"
     if _is_unread_state(boundary.get("cliSettingsReadState")):
@@ -1266,15 +1262,15 @@ def render_html_report(report):
 
     <section class="kpis">
       <div class="kpi kpi-pass">
-        <div class="kpi-num">{int(counts.get('pass', 0))}</div>
+        <div class="kpi-num">{counts['pass']}</div>
         <div class="kpi-label">已通过（pass）· 记录符合该项要求</div>
       </div>
       <div class="kpi kpi-gap">
-        <div class="kpi-num">{int(counts.get('gap', 0))}</div>
+        <div class="kpi-num">{counts['gap']}</div>
         <div class="kpi-label">存在缺口（gap）· 建议按需排查或加固</div>
       </div>
       <div class="kpi kpi-unk">
-        <div class="kpi-num">{int(counts.get('unknown', 0))}</div>
+        <div class="kpi-num">{counts['unknown']}</div>
         <div class="kpi-label">待核实（unknown）· 未测试或证据不足</div>
       </div>
     </section>
