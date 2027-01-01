@@ -391,7 +391,6 @@ function Set-PrivateFileAcl {
 
 function Get-RedactedPlanSummary {
     param($Plan)
-    if ($null -eq $Plan) { return $null }
     [pscustomobject][ordered]@{
         SchemaVersion    = $Plan.SchemaVersion
         InterfaceCount   = @($Plan.InterfaceAliases).Count
@@ -1140,12 +1139,10 @@ try {
             $rollback = 'incomplete-run-Remove-locally'
         }
     }
-    if ($null -ne $logWriter) {
-        try {
-            Write-GuardLog 'failed' @{ Rollback = $rollback; ErrorType = $original.Exception.GetType().Name }
-        } catch {
-            # Report the log path and rollback finding even if the log disk failed.
-        }
+    try {
+        Write-GuardLog 'failed' @{ Rollback = $rollback; ErrorType = $original.Exception.GetType().Name }
+    } catch {
+        # Report the log path and rollback finding even if the log disk failed.
     }
     $logText = if ($logPath) { $logPath } else { 'none' }
     throw "$($original.Exception.Message) Rollback: $rollback. Log: $logText"
