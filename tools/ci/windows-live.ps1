@@ -235,6 +235,24 @@ function Remove-EverythingDirectly {
     }
 }
 
+function Start-KitWatcher {
+    # Start the watcher in the background and wait until it has finished its first checks.
+    param([string[]]$Arguments, [string]$Label)
+    $script:WatchErrFile = Join-Path $LogDir "watch-$Label.err.txt"
+    $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $script:KitDir 'Watch-WindowsTunnelGuard.ps1')`"", '-Action', 'Watch', '-GraceSeconds', '0', '-PollIntervalSeconds', '2', '-LogDirectory', "`"$LogDir`"") + $Arguments
+    $process = Start-Process -FilePath $script:HostExe -ArgumentList $all -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $LogDir "watch-$Label.out.txt") -RedirectStandardError $script:WatchErrFile
+    Start-Sleep -Seconds 15
+    Write-Host "Watcher '$Label' is running: $(-not $process.HasExited)"
+    $process
+}
+
+function Stop-KitWatcher {
+    param($Process)
+    if ($null -eq $Process) { return }
+    try { if (-not $Process.HasExited) { Stop-Process -Id $Process.Id -Force -ErrorAction Stop; [void]$Process.WaitForExit(10000) } } catch {}
+    if (Test-Path -LiteralPath $script:WatchErrFile) { Get-Content -LiteralPath $script:WatchErrFile | ForEach-Object { Write-Host "    watcher: $_" } }
+}
+
 function Write-Summary {
     $lines = New-Object 'System.Collections.Generic.List[string]'
     $failed = @($script:Results | Where-Object { $_.Outcome -eq 'fail' }).Count
@@ -678,10 +696,83 @@ try {
     Add-Check 'Kill switch: Status after Remove reports not-installed with no leftover rules' ($r.ExitCode -eq 0 -and (Get-JsonValue $r.Json @('GuardState')) -eq 'not-installed' -and @(Get-JsonValue $r.Json @('ForeignOrUnexpectedRules')).Count -eq 0) "GuardState $(Get-JsonValue $r.Json @('GuardState'))"
 
     # ---------------------------------------------------------------------------------------------
+    Write-Section 'Getting out of an outage while the watcher is running'
+    # A stand-in for the proxy's TUN adapter: the host's own virtual adapter under a TUN name, with a
+    # default route of very high metric. The watcher sees "tunnel present"; no traffic uses it.
+    $standIn = @(Get-NetAdapter -IncludeHidden | Where-Object { $_.Name -like 'vEthernet*' -and $_.Status -eq 'Up' -and $_.HardwareInterface -eq $false }) | Select-Object -First 1
+    $routerDns = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Where-Object { $_.NextHop -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' } | ForEach-Object { [string]$_.NextHop }) | Select-Object -First 1
+    if ($null -eq $standIn -or -not $routerDns) {
+        Add-Check 'A tunnel stand-in and a private gateway are available' $false "adapter: $($null -ne $standIn); gateway: $routerDns" -EnvironmentLimit
+    } else {
+        $standInName = [string]$standIn.Name
+        Rename-NetAdapter -Name $standInName -NewName 'xray_tun'
+        New-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $standIn.ifIndex -NextHop '0.0.0.0' -RouteMetric 9000 | Out-Null
+        $openProbe = Test-Tcp $routerDns 53
+        $r = Invoke-Kit 'Watch-WindowsTunnelGuard.ps1' @('-Action', 'Evaluate', '-LogDirectory', $LogDir) -Quiet
+        Add-Check 'Tunnel stand-in: the watcher sees an active tunnel' ((Get-JsonValue $r.Json @('TunnelActive')) -eq $true -and (Get-JsonValue $r.Json @('RecommendedDecision', 'State')) -eq 'Armed') "TunnelActive $(Get-JsonValue $r.Json @('TunnelActive')), state $(Get-JsonValue $r.Json @('RecommendedDecision', 'State'))"
+
+        $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Install', '-IncludeAllPhysicalAdapters', '-LogDirectory', $LogDir) -Quiet
+        $blockedProbe = Test-Tcp $routerDns 53
+        Add-Check 'LAN DNS guard armed with the tunnel up: any program asking the router for DNS through the physical adapter is refused' ($openProbe -ne 'socket-error:AccessDenied' -and $blockedProbe -eq 'socket-error:AccessDenied') "router port 53 before: $openProbe; armed: $blockedProbe"
+
+        $watchProcess = Start-KitWatcher @() 'lan'
+        $unlockFailures = 0
+        $rounds = 5
+        for ($round = 1; $round -le $rounds; $round++) {
+            $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Suspend', '-LogDirectory', $LogDir) -Quiet
+            if ($r.ExitCode -ne 0) { $unlockFailures += 1 }
+            if ($round -lt $rounds) { Get-GroupRules $LanDnsGroup | Enable-NetFirewallRule; Start-Sleep -Seconds 5 }
+        }
+        Add-Check 'Suspend works on the first try while the watcher is running (LAN DNS guard, 5 rounds)' ($unlockFailures -eq 0) "$unlockFailures of $rounds refused"
+        $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Suspend', '-LogDirectory', $LogDir) -Quiet
+        Start-Sleep -Seconds 15
+        $lan = Get-GroupState $LanDnsGroup
+        Add-Check 'LAN DNS guard: a Suspend by hand is still in effect 15 s later although the watcher is running' ($lan.State -eq 'suspended') "read back $($lan.Enabled)/$($lan.Total) enabled"
+
+        Get-GroupRules $LanDnsGroup | Enable-NetFirewallRule
+        Start-Sleep -Seconds 6
+        Stop-KitWatcher $watchProcess
+        Remove-NetRoute -PolicyStore ActiveStore -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $standIn.ifIndex -Confirm:$false
+        Rename-NetAdapter -Name 'xray_tun' -NewName $standInName
+        $lan = Get-GroupState $LanDnsGroup
+        $orphanProbe = Test-Tcp $routerDns 53
+        Add-Check 'Known limit: killing the watcher leaves the LAN DNS guard armed, so router DNS stays blocked after the tunnel is gone' ($lan.State -eq 'armed' -and $orphanProbe -eq 'socket-error:AccessDenied') "read back $($lan.Enabled)/$($lan.Total) enabled; router port 53: $orphanProbe"
+        $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+        $freeProbe = Test-Tcp $routerDns 53
+        Add-Check 'LAN DNS guard: Remove opens router DNS again' ($r.ExitCode -eq 0 -and $freeProbe -ne 'socket-error:AccessDenied') "router port 53: $freeProbe"
+    }
+
+    Start-Watchdog
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' (@('-Action', 'Install') + $planWithDhcp + @('-LogDirectory', $LogDir)) -Quiet
+    Enter-Armed
+    $watchProcess = Start-KitWatcher @('-ManageKillSwitch') 'kill-switch'
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Suspend', '-LogDirectory', $LogDir) -Quiet
+    Start-Sleep -Seconds 15
+    $state = Get-GroupState $KillSwitchGroup
+    $toOther = Test-Tcp $blocked 443
+    Add-Check 'Kill switch: a Suspend by hand is still in effect 15 s later although the watcher manages the kill switch' ($r.ExitCode -eq 0 -and $state.State -eq 'suspended' -and $toOther -eq 'connected') "Suspend exit $($r.ExitCode); read back $($state.Enabled)/$($state.Total) enabled; ${blocked}:443 -> $toOther"
+
+    # The one-line way out that RECOVERY.md and v2rayn_recovery.py print. It needs no kit files.
+    Get-GroupRules $KillSwitchGroup | Enable-NetFirewallRule
+    Start-Sleep -Seconds 6
+    $stillBlocked = Test-Tcp $blocked 443
+    Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Group -like 'CPPEK-*' | Disable-NetFirewallRule
+    $toOther = Test-TcpUntil $blocked 443
+    Start-Sleep -Seconds 10
+    $state = Get-GroupState $KillSwitchGroup
+    Add-Check 'The one-line way out ends the block and it stays ended' ($stillBlocked -ne 'connected' -and $toOther -eq 'connected' -and $state.State -eq 'suspended') "before: $stillBlocked; after: $toOther; 10 s later $($state.Enabled)/$($state.Total) enabled"
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+    $state = Get-GroupState $KillSwitchGroup
+    Add-Check 'Kill switch: Remove works on the first try while the watcher is running' ($r.ExitCode -eq 0 -and $state.Total -eq 0) "exit $($r.ExitCode); $($state.Total) rules left"
+    Stop-KitWatcher $watchProcess
+    Exit-Armed
+    Stop-Watchdog
+
+    # ---------------------------------------------------------------------------------------------
     Write-Section 'Things this runner cannot show'
     $r = Invoke-Kit 'Test-ProxyState.ps1' @('-Stage', 'tun-down', '-AsJson') -Quiet
     Add-Note "Test-ProxyState.ps1 drill (stages normal, upstream-unreachable, tun-down, client-down): the script must run as an ordinary user and the runner account is an elevated administrator (it exited with code $($r.ExitCode) here). The blocked-traffic checks above used direct TCP connections and curl.exe instead."
-    Add-Note 'Tunnel present: the runner has no TUN adapter, so Resume -RequireActiveTunnel arming, the watcher states Settling and Armed, and traffic leaving through a tunnel while the kill switch is armed were not seen.'
+    Add-Note 'A real tunnel: the watcher was shown a renamed virtual adapter with an unused default route. Traffic leaving through a tunnel, Resume -RequireActiveTunnel arming, and a proxy core that hangs were not seen.'
     Add-Note "Wi-Fi: the runner has $($wifi.Count) Wi-Fi adapters. Switching networks, the grace period, WLAN AutoConfig 4003 resets and a real captive portal (PortalStatus Portal, -PortalSuspendMaxSeconds) were not seen."
     Add-Note 'Sleep and wake, restart with the rules installed, closing the console window, and Ctrl+C of a running watcher were not exercised (the exit paths seen: normal end of -MaxIterations, and a killed process followed by the next run).'
     Add-Note 'IPv6 traffic: the two-range IPv6 rule was read back from the firewall, but the runner has no IPv6 route, so no IPv6 packet was seen being blocked.'
