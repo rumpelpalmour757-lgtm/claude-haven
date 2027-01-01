@@ -326,7 +326,7 @@ v0.8.0 的连续 `Watch` 模式会在同一 Wi-Fi 下丢失又重新出现隧道
 
 ### 在 Windows 云主机上实跑过什么
 
-`.github/workflows/windows-live.yml` 在改动 `.ps1` 的 pull request 上运行，用 Windows PowerShell 5.1.26100 和 PowerShell 7.6.10 各跑一遍（各一台新的云主机），照本文的用法 `-NoProfile -ExecutionPolicy Bypass -File` 调用脚本。云主机是 Windows Server 2025 云主机（build 26100.33828），有线网卡、没有隧道、没有 Wi-Fi。上游用一个公网测试地址代替。两遍各 60 项检查全部通过，包括：
+`.github/workflows/windows-live.yml` 在改动 `.ps1` 的 pull request 上运行，用 Windows PowerShell 5.1.26100 和 PowerShell 7.6.10 各跑一遍（各一台新的云主机），照本文的用法 `-NoProfile -ExecutionPolicy Bypass -File` 调用脚本。云主机是 Windows Server 2025 云主机（build 26100.33828），有线网卡、没有隧道、没有 Wi-Fi。上游用一个公网测试地址代替。两遍各 79 项检查全部通过，包括：
 
 - **断网开关**：`Preview`；不给 `-DhcpServer` 时 `Install` 被拒；`Install` 建成并启用 15 条规则，`Status` 为 `armed`、`ConfigurationMatched = true`；从防火墙读回 IPv6 规则，持久规则和有效规则里都是 `::/1` 与 `8000::/1`；武装后到另一个公网地址的 TCP 443 被拦、到上游地址的 443 仍能连、上游地址的 80 端口被拦、DNS 解析失败；`curl.exe` 固定源端口的探测失败，`Get-WindowsKillSwitchEvidence.ps1` 得到 `attributed-block-observed`（事件 5157 归到 `IPv4OtherAddresses` 规则）；`Suspend` 后连通恢复、`Status` 退出码 2；`Resume -RequireActiveTunnel` 在没有隧道时返回 `deferred-no-tunnel`；`Resume` 后重新拦截；`Remove` 删掉全部 15 条，持久规则和有效规则里都没有残留，连通和 DNS 恢复。
 - **目录检查**：从 `Authenticated Users` 可改的文件夹运行时，`Install`、`Resume` 被拒，`Suspend`、`Remove` 只打印警告并完成；放在 `C:\Program Files` 的子目录里运行正常。
