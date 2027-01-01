@@ -1618,26 +1618,22 @@ try {
                     }
                 }
                 $pauseActive = Test-PauseMarkerActive -Path $PauseFilePath
+                $issue = ''
+                $hasUpstream = $false
+                $portalForDecision = 'Skipped'
+                $sinceSettle = 0
+                $sigForLog = 'none'
+                $portalForLog = 'Skipped'
+                $tunnelForLog = $false
                 if ($pauseActive) {
                     $lastRouteKey = $null
                     $lastSignature = $null
                     $portalHijackStreak = 0
                     $inCaptivePortal = $false
-                    $decision = Resolve-GuardDecision `
-                        -PauseActive $true `
-                        -HasUpstream $false `
-                        -PortalStatus 'Skipped' `
-                        -TunnelActive $false `
-                        -SecondsSinceSettle 0 `
-                        -GraceSeconds $GraceSeconds `
-                        -ManageKillSwitch $ManageKillSwitch.IsPresent
-                    $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                    $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
-                    $sigForLog = 'none'
-                    $portalForLog = 'Skipped'
-                    $tunnelForLog = $false
                 } else {
                     $upstream = Get-GuardObservation
+                    $issue = $upstream.Issue
+                    $tunnelForLog = $upstream.TunnelActive
                     if ($upstream.Issue -or -not $upstream.HasUpstream) {
                         if (-not $upstream.Issue) {
                             $lastRouteKey = $null
@@ -1648,29 +1644,10 @@ try {
                         }
                         $portalHijackStreak = 0
                         $inCaptivePortal = $false
-                        $portalForLog = 'Skipped'
-                        $tunnelForLog = $upstream.TunnelActive
-                        $sigForLog = 'none'
-                        $decision = Resolve-GuardDecision `
-                            -ObservationIssue $upstream.Issue `
-                            -PauseActive $false `
-                            -HasUpstream $false `
-                            -PortalStatus 'Skipped' `
-                            -TunnelActive $false `
-                            -SecondsSinceSettle 0 `
-                            -GraceSeconds $GraceSeconds `
-                            -ManageKillSwitch $ManageKillSwitch.IsPresent
-                        # The pause is over. Restore only a suspension held by this
-                        # watcher before connectivity returns between polls.
-                        if ($ManageKillSwitch -and $killSwitchState.Suspended -and $decision.DesiredKillSwitch -eq 'Unchanged') {
-                            $decision.DesiredKillSwitch = 'Armed'
-                        }
-                        $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                        $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     } else {
+                        $hasUpstream = $true
                         $sigForLog = $upstream.NetworkSignature
                         $portalStatus = 'Skipped'
-                        $portalForDecision = 'Skipped'
                         if ($lastSignature -ne $upstream.NetworkSignature) {
                             $isInitial = ($null -eq $lastSignature)
                             $lastSignature = $upstream.NetworkSignature
@@ -1742,7 +1719,6 @@ try {
                             }
                         }
 
-                        $tunnelForLog = $upstream.TunnelActive
                         $portalForLog = $portalStatus
                         # A stable Wi-Fi route does not imply the TUN stayed up. Start
                         # the clock on its first complete sample, including after a
@@ -1756,18 +1732,26 @@ try {
                         $lastRouteKey = $routeKey
                         $lastObservationAt = $observedAt
                         $sinceSettle = ($observedAt - $networkSettledAt).TotalSeconds
-                        $decision = Resolve-GuardDecision `
-                            -PauseActive $false `
-                            -HasUpstream $true `
-                            -PortalStatus $portalForDecision `
-                            -TunnelActive $tunnelForLog `
-                            -SecondsSinceSettle $sinceSettle `
-                            -GraceSeconds $GraceSeconds `
-                            -ManageKillSwitch $ManageKillSwitch.IsPresent
-                        $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                        $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     }
                 }
+
+                $decision = Resolve-GuardDecision `
+                    -PauseActive $pauseActive `
+                    -ObservationIssue $issue `
+                    -HasUpstream $hasUpstream `
+                    -PortalStatus $portalForDecision `
+                    -TunnelActive ([bool]$tunnelForLog) `
+                    -SecondsSinceSettle $sinceSettle `
+                    -GraceSeconds $GraceSeconds `
+                    -ManageKillSwitch $ManageKillSwitch.IsPresent
+                # For the no-network case only (no other decision leaves a managed kill switch
+                # 'Unchanged'). The pause or portal is over: restore a suspension held by this
+                # watcher before connectivity returns between polls.
+                if ($ManageKillSwitch -and $killSwitchState.Suspended -and $decision.DesiredKillSwitch -eq 'Unchanged') {
+                    $decision.DesiredKillSwitch = 'Armed'
+                }
+                $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
+                $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
 
                 # Reading every rule and its adapters takes a moment, so this runs when something
                 # changed and otherwise once a minute.
