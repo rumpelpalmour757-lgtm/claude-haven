@@ -897,16 +897,15 @@ function Sync-OwnedGroupState {
         [Threading.EventWaitHandle]$ReleaseMark,
         [switch]$AllowIncomplete
     )
-    if ($DesiredState -eq 'Unchanged') {
-        return [pscustomobject][ordered]@{
-            Group         = $TargetGroup
-            DesiredState  = $DesiredState
-            Result        = 'unchanged'
-            ToggledCount  = 0
-            OwnedCount    = $null
-            ForeignRules  = @()
-        }
+    $sync = [pscustomobject][ordered]@{
+        Group         = $TargetGroup
+        DesiredState  = $DesiredState
+        Result        = 'unchanged'
+        ToggledCount  = 0
+        OwnedCount    = $null
+        ForeignRules  = @()
     }
+    if ($DesiredState -eq 'Unchanged') { return $sync }
 
     $mutexName = Get-GroupMutexName $TargetGroup
     $mutex = [Threading.Mutex]::new($false, $mutexName)
@@ -926,6 +925,8 @@ function Sync-OwnedGroupState {
         $owned = @($all | Where-Object { Test-OwnedGroupRule $_ $TargetGroup $ExpectedOwner $KnownNames })
         $foreignNames = @($all | Where-Object { -not (Test-OwnedGroupRule $_ $TargetGroup $ExpectedOwner $KnownNames) } |
             ForEach-Object { [string]$_.Name } | Sort-Object -Unique)
+        $sync.OwnedCount = $owned.Count
+        $sync.ForeignRules = $foreignNames
 
         # Only the Watch loop passes -Memory. Has someone switched the rules off by hand?
         $byHand = ''
@@ -949,103 +950,48 @@ function Sync-OwnedGroupState {
             $Memory.Off = $offKey
         }
         if ($byHand) {
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = $byHand
-                ToggledCount  = 0
-                OwnedCount    = $owned.Count
-                ForeignRules  = $foreignNames
-            }
+            $sync.Result = $byHand
+            return $sync
         }
 
         if ($DesiredState -eq 'Armed') {
             if ($foreignNames.Count -gt 0) {
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'foreign-rules-skipped'
-                    ToggledCount  = 0
-                    OwnedCount    = $owned.Count
-                    ForeignRules  = $foreignNames
-                }
+                $sync.Result = 'foreign-rules-skipped'
+                return $sync
             }
             if ($owned.Count -eq 0) {
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'not-installed'
-                    ToggledCount  = 0
-                    OwnedCount    = 0
-                    ForeignRules  = @()
-                }
+                $sync.Result = 'not-installed'
+                return $sync
             }
             $toEnable = @($owned | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { $_.Name })
             # Like Resume: a set with missing rules is not switched on as if it were whole. Rules
             # that are already on stay on. -AllowIncomplete is for ending a suspension that this
             # script made itself, where staying off would be worse.
             if (-not $AllowIncomplete -and @(Get-MissingRuleNames $owned $KnownNames).Count) {
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'rules-missing'
-                    ToggledCount  = 0
-                    OwnedCount    = $owned.Count
-                    ForeignRules  = @()
-                }
+                $sync.Result = 'rules-missing'
+                return $sync
             }
             if ($toEnable.Count -gt 0) {
                 Enable-NetFirewallRule -PolicyStore PersistentStore -Name $toEnable -ErrorAction Stop | Out-Null
-                return [pscustomobject][ordered]@{
-                    Group         = $TargetGroup
-                    DesiredState  = $DesiredState
-                    Result        = 'armed'
-                    ToggledCount  = $toEnable.Count
-                    OwnedCount    = $owned.Count
-                    ForeignRules  = @()
-                }
+                $sync.Result = 'armed'
+                $sync.ToggledCount = $toEnable.Count
             }
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = 'unchanged'
-                ToggledCount  = 0
-                OwnedCount    = $owned.Count
-                ForeignRules  = @()
-            }
+            return $sync
         }
 
         # DesiredState -eq 'Suspended': always suspend owned rules even if foreign rules exist.
         if ($owned.Count -eq 0) {
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = 'not-installed'
-                ToggledCount  = 0
-                OwnedCount    = 0
-                ForeignRules  = $foreignNames
-            }
+            $sync.Result = 'not-installed'
+            return $sync
         }
         $toDisable = @($owned | Where-Object { [string]$_.Enabled -eq 'True' } | ForEach-Object { $_.Name })
         if ($toDisable.Count -gt 0) {
             Disable-NetFirewallRule -PolicyStore PersistentStore -Name $toDisable -ErrorAction Stop | Out-Null
-            return [pscustomobject][ordered]@{
-                Group         = $TargetGroup
-                DesiredState  = $DesiredState
-                Result        = if ($foreignNames.Count -gt 0) { 'foreign-rules-skipped' } else { 'suspended' }
-                ToggledCount  = $toDisable.Count
-                OwnedCount    = $owned.Count
-                ForeignRules  = $foreignNames
-            }
+            $sync.Result = 'suspended'
+            $sync.ToggledCount = $toDisable.Count
         }
-        return [pscustomobject][ordered]@{
-            Group         = $TargetGroup
-            DesiredState  = $DesiredState
-            Result        = if ($foreignNames.Count -gt 0) { 'foreign-rules-skipped' } else { 'unchanged' }
-            ToggledCount  = 0
-            OwnedCount    = $owned.Count
-            ForeignRules  = $foreignNames
-        }
+        if ($foreignNames.Count -gt 0) { $sync.Result = 'foreign-rules-skipped' }
+        $sync
     } finally {
         if ($owns) { $mutex.ReleaseMutex() }
         $mutex.Dispose()
