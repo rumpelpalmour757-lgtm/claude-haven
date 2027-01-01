@@ -1,10 +1,12 @@
 """Repeatable benchmark of the kit's hot paths: throughput, P50/P99 latency, peak memory, code size.
 
-    python tools/ci/benchmark.py --save before.json          # measure this checkout (2 to 3 minutes)
-    python tools/ci/benchmark.py --repo ../other --save after.json
+    python tools/ci/benchmark.py --save now.json             # measure this checkout (about 5 minutes)
+    python tools/ci/benchmark.py --against ../old            # old and new in turns, then compare
     python tools/ci/benchmark.py --compare before.json after.json
 
-Keep the machine idle and use the same machine and Python for both sides. --only NAME runs some
+Keep the machine idle. To claim a speed-up use --against: on a shared or cloud machine the same code
+can differ by a factor of two between two separate runs, and measuring in turns cancels most of that.
+"--against ." compares the code with itself and shows what is left. --only NAME runs some
 cases, --smoke checks that every case still works without producing usable numbers, and --pwsh names
 the PowerShell to use (its cases are left out, and listed as such, when there is none).
 
@@ -12,8 +14,9 @@ Rules that keep the numbers honest:
 - Input is generated from fixed seeds. Every result is checked against facts counted by the
   generator, outside the timer. A case that gives a wrong answer has no numbers.
 - Every case also feeds broken input that the code must refuse or notice ("reject").
-- Latency rotates over three inputs. Throughput runs a large input once in a new process, several
-  times, so a cached answer does not help.
+- Latency rotates over three inputs and P99 counts every sample. Throughput runs a large input once
+  per new process, so a cached answer does not help, and takes the fastest run: other load on the
+  machine only ever makes a run slower.
 - A digest of each result is saved. --compare reports results that changed, and refuses files that
   were made by different versions of this script or on different machines.
 - Windows cmdlets are mocked and waiting is skipped: the PowerShell cases measure the kit's own
@@ -50,6 +53,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve()
 SEEDS = (11, 12, 13)
 LARGE_SEED = 99
+ROUNDS = 3
 MIB = 1024 * 1024
 
 
@@ -99,7 +103,6 @@ class Case:
 
     unit = "次"
     small = large = 1
-    cold_runs = 3
 
     def __init__(self, root):
         self.root = root
@@ -922,49 +925,73 @@ def worker(job):
     return {"seconds": took, "traced": traced, "before": before, "resident": after, "digest": value}
 
 
-def step(**job):
-    result = subprocess.run([sys.executable, "-B", str(HERE), "--repo", str(REPO), "--worker"], input=json.dumps(job, default=str),
-                            capture_output=True, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONHASHSEED": "0"})
+def step(repo, **job):
+    result = subprocess.run([sys.executable, "-B", str(HERE), "--repo", str(repo), "--worker"],
+                            input=json.dumps(job, default=str), capture_output=True, text=True, encoding="utf-8",
+                            env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONHASHSEED": "0"})
     if result.returncode:
         raise Wrong(f"{job['case']} {job['step']}: {result.stderr.strip()[-900:]}")
     return json.loads(result.stdout)
 
 
-def measure(cls, root, smoke):
-    inputs = []
-    for i, seed in enumerate(SEEDS):
-        made = step(step="make", case=cls.name, folder=root / f"s{i}", n=cls.small, seed=seed)
-        inputs.append((str(root / f"s{i}"), made["facts"]))
-    low = step(step="latency", case=cls.name, folder=root, inputs=inputs, samples=3 if smoke else 100, seconds=0 if smoke else 4)
-    size = cls.small if smoke else cls.large
-    folder = root / "large"
-    made = step(step="make", case=cls.name, folder=folder, n=size, seed=LARGE_SEED)
-    runs = [step(step="cold", case=cls.name, folder=folder, facts=made["facts"]) for _ in range(1 if smoke else cls.cold_runs)]
-    traced = step(step="traced", case=cls.name, folder=folder, facts=made["facts"])
-    seconds = statistics.median(r["seconds"] for r in runs)
-    return {"title": cls.title, "unit": cls.unit, "units": round(made["units"], 3), "seconds": round(seconds, 4),
-            "secondsAll": [round(r["seconds"], 4) for r in runs], "throughput": made["units"] / seconds,
-            "samples": len(low["times"]), "p50": statistics.median(low["times"]), "p99": percentile(low["times"], 99),
-            "peakMiB": traced["traced"] / MIB,
-            "residentMiB": max(r["resident"] for r in runs) / MIB if runs[0]["resident"] else None,
-            "digest": digest([low["digests"], runs[0]["digest"]])}
+def measure(cls, repos, root, smoke):
+    """Results for each checkout. They take turns, so a slow spell of the machine hits all of them."""
+    sides = []
+    for number_, repo in enumerate(repos):
+        top, inputs = root / str(number_), []
+        for i, seed in enumerate(SEEDS):
+            made = step(repo, step="make", case=cls.name, folder=top / f"s{i}", n=cls.small, seed=seed)
+            inputs.append((str(top / f"s{i}"), made["facts"]))
+        made = step(repo, step="make", case=cls.name, folder=top / "large", n=cls.small if smoke else cls.large, seed=LARGE_SEED)
+        sides.append({"repo": repo, "inputs": inputs, "large": dict(case=cls.name, folder=top / "large", facts=made["facts"]),
+                      "units": made["units"], "times": [], "runs": [], "digests": set()})
+    for _ in range(1 if smoke else ROUNDS):
+        for side in sides:
+            low = step(side["repo"], step="latency", case=cls.name, folder=root, inputs=side["inputs"],
+                       samples=3 if smoke else 40, seconds=0 if smoke else 1.5)
+            side["times"] += low["times"]
+            for _ in range(1 if smoke else 2):
+                side["runs"].append(step(side["repo"], step="cold", **side["large"]))
+            side["digests"].add(digest([low["digests"], side["runs"][-1]["digest"]]))
+    results = []
+    for side in sides:
+        same(len(side["digests"]), 1, "different answers for the same input")
+        runs, traced = side["runs"], step(side["repo"], step="traced", **side["large"])
+        results.append({**summary(cls.title, cls.unit, side["units"], [r["seconds"] for r in runs], side["times"]),
+                        "peakMiB": traced["traced"] / MIB,
+                        "residentMiB": max(r["resident"] for r in runs) / MIB if runs[0]["resident"] else None,
+                        "digest": side["digests"].pop()})
+    return results
 
 
-def measure_shell(entry, shell, root, smoke):
+def summary(title, unit, units, seconds, times):
+    return {"title": title, "unit": unit, "units": round(units, 3), "seconds": min(seconds),
+            "secondsAll": [round(s, 4) for s in seconds], "throughput": units / min(seconds), "samples": len(times),
+            "p50": statistics.median(times), "p99": percentile(times, 99)}
+
+
+def measure_shell(entry, repos, shell, root, smoke):
+    global REPO
     name, title, call, small, large = entry
     root.mkdir()
-    runs = 30 if smoke else 200
-    if call is watch_loop:
-        _, noticed = watch_loop(shell, root, small, 30, off=True)
-        same(noticed, True, "rules that were switched off half-way")
-    data, _ = call(shell, root, small, runs)
-    times = data["times"]
-    big = data if smoke else call(shell, root, large, 30)[0]
+    sides = [{"times": [], "big": [], "peak": 0, "facts": set()} for _ in repos]
     rules = small if smoke else large
-    seconds = statistics.median(big["times"]) / 1000
-    return {"title": title, "unit": "条系统规则", "units": rules, "seconds": round(seconds, 4), "throughput": rules / seconds,
-            "samples": len(times), "p50": statistics.median(times), "p99": percentile(times, 99), "peakMiB": None,
-            "residentMiB": max(data["peak"], big["peak"]) / MIB, "digest": digest(data["facts"])}
+    for round_ in range(1 if smoke else ROUNDS):
+        for repo, side in zip(repos, sides):
+            REPO = repo
+            sys.path[0] = str(repo)
+            if call is watch_loop and round_ == 0:
+                same(watch_loop(shell, root, small, 30, off=True)[1], True, "rules that were switched off half-way")
+            data = call(shell, root, small, 20 if smoke else 70)[0]
+            big = data if smoke else call(shell, root, large, 20)[0]
+            side["times"] += data["times"]
+            side["big"] += big["times"]
+            side["peak"] = max(side["peak"], data["peak"], big["peak"])
+            side["facts"].add(digest(data["facts"]))
+    for side in sides:
+        same(len(side["facts"]), 1, "different answers for the same input")
+    return [{**summary(title, "条系统规则", rules, [t / 1000 for t in side["big"]], side["times"]),
+             "peakMiB": None, "residentMiB": side["peak"] / MIB, "digest": side["facts"].pop()} for side in sides]
 
 
 # ---- code size ----------------------------------------------------------------------------------
@@ -1076,8 +1103,9 @@ def main(argv=None):
     names = [c.name for c in PYTHON_CASES] + [c[0] for c in SHELL_CASES]
     parser = argparse.ArgumentParser(description="Benchmark the kit's hot paths.")
     parser.add_argument("--repo", type=Path, default=HERE.parents[2], help="Checkout to measure (default: this one).")
+    parser.add_argument("--against", type=Path, metavar="OLD", help="Older checkout to measure in turns with --repo.")
     parser.add_argument("--only", nargs="+", choices=names, metavar="NAME", help=" ".join(names))
-    parser.add_argument("--save", type=Path, help="Write the results as JSON.")
+    parser.add_argument("--save", type=Path, help="Write the results as JSON (of the new side).")
     parser.add_argument("--smoke", action="store_true", help="Only check that every case works.")
     parser.add_argument("--pwsh", help="PowerShell to use for the Windows scripts.")
     parser.add_argument("--compare", nargs=2, type=Path, metavar=("BEFORE", "AFTER"))
@@ -1094,8 +1122,11 @@ def main(argv=None):
         print(json.dumps(result))
         return 0
     shell = args.pwsh or shutil.which("pwsh") or shutil.which("powershell")
-    data = {"script": sha(HERE.read_bytes().replace(b"\r\n", b"\n"))[:16], "machine": machine(), "smoke": args.smoke,
-            "cases": {}, "skipped": [], "code": code_size()}
+    repos = [args.against.resolve(), REPO] if args.against else [REPO]
+    sides = []
+    for REPO in repos:
+        sides.append({"script": sha(HERE.read_bytes().replace(b"\r\n", b"\n"))[:16], "machine": machine(),
+                      "smoke": args.smoke, "cases": {}, "skipped": [], "code": code_size()})
     failed = False
     with tempfile.TemporaryDirectory(prefix="hb") as folder:
         root = Path(folder).resolve()
@@ -1104,19 +1135,22 @@ def main(argv=None):
             if args.only and name not in args.only:
                 continue
             if not isinstance(entry, type) and not shell:
-                data["skipped"].append(name)
+                for side in sides:
+                    side["skipped"].append(name)
                 continue
             try:
-                data["cases"][name] = (measure(entry, root / name, args.smoke) if isinstance(entry, type)
-                                       else measure_shell(entry, shell, root / name, args.smoke))
+                results = (measure(entry, repos, root / name, args.smoke) if isinstance(entry, type)
+                           else measure_shell(entry, repos, shell, root / name, args.smoke))
+                for side, result in zip(sides, results):
+                    side["cases"][name] = result
                 print(f"{name}: ok", file=sys.stderr, flush=True)
             except Wrong as error:
                 failed = True
                 print(f"{name}: WRONG RESULT - {error}", file=sys.stderr, flush=True)
             shutil.rmtree(root / name, ignore_errors=True)
-    print(f"{data['machine']}\n\n{table(data)}")
+    print(f"{sides[-1]['machine']}\n\n{compare(*sides) if args.against else table(sides[-1])}")
     if args.save:
-        args.save.write_text(json.dumps(data, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        args.save.write_text(json.dumps(sides[-1], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return int(failed)
 
 
