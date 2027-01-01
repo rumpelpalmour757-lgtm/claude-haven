@@ -196,12 +196,7 @@
     // 阻断规则要排在 sniff 之前，否则识别出的 Claude 域名会先命中代理，绕过 IPv6 阻断。
     rules.push({ action: "sniff" });
     if (claudeEcosystem) {
-      const ecoRule = { domain_suffix: domains };
-      if (keywords.length) {
-        ecoRule.domain_keyword = keywords;
-      }
-      ecoRule.outbound = "proxy";
-      rules.push(ecoRule);
+      rules.push({ domain_suffix: domains, domain_keyword: keywords, outbound: "proxy" });
       rules.push({ ip_cidr: [...ANTHROPIC_IPV4_CIDRS], outbound: "proxy" });
     }
     rules.push({ ip_cidr: [...LOCAL_NETWORKS], outbound: "direct" });
@@ -697,14 +692,13 @@
   const MATCH_LABELS = { exact: "直接匹配", parent: "上级域覆盖", keyword: "关键词匹配", unlisted: "未单列" };
 
   function auditBundledDomains() {
-    const domains = new Set(CLAUDE_ECOSYSTEM_DOMAINS.filter(r => r.startsWith("domain:")).map(r => r.slice(7)));
-    const keywords = CLAUDE_ECOSYSTEM_DOMAINS.filter(r => r.startsWith("keyword:")).map(r => r.slice(8));
+    const { domains, keywords } = splitEcosystemEntries();
     const hosts = [];
     for (const [group, names] of Object.entries(AUDIT_DOMAIN_GROUPS)) {
       for (const host of names) {
         let match = "unlisted";
-        if (domains.has(host)) match = "exact";
-        else if ([...domains].some(domain => host.endsWith("." + domain))) match = "parent";
+        if (domains.includes(host)) match = "exact";
+        else if (domains.some(domain => host.endsWith("." + domain))) match = "parent";
         else if (keywords.some(word => host.includes(word))) match = "keyword";
         hosts.push({host, group, match});
       }
