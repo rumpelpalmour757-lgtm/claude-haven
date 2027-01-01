@@ -202,7 +202,7 @@ class Guard:
         await asyncio.sleep(delay)
 
     async def _monitor(self):
-        while True:
+        while not self._closing:
             # Freshness is measured from the START of each check. Scheduling
             # from its end spends the same slow check's time twice.
             delay = max(0, self._checked[0] + INTERVAL - time.monotonic()) if self._allowed() else 5

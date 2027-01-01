@@ -195,3 +195,17 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(g.client_at)
             self.assertFalse(g._allowed())
             self.probe.assert_not_called()
+
+
+    async def test_shutdown_during_wakeup_does_not_lose_cancellation(self):
+        # In Python 3.10, if the inner wait is ready but the outer wait
+        # has not resumed, wait_for can accidentally swallow cancellation.
+        g = self.guard
+        async with g:
+            monitor = g._background[0]
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            g._wake.set()
+            asyncio.get_running_loop().call_soon(monitor.cancel)
+            done, _ = await asyncio.wait({monitor}, timeout=.5)
+            self.assertIn(monitor, done)

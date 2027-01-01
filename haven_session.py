@@ -71,11 +71,14 @@ class SessionGuard(relay.Guard):
         self._wake = asyncio.Event()
 
     async def _wait_for_check(self, delay):
+        # One waiter owns both timeout and wake-up. In 3.10, wait_for
+        # could consume a simultaneous shutdown and keep the monitor alive.
+        timer = asyncio.get_running_loop().call_later(delay, self._wake.set)
         try:
-            await asyncio.wait_for(self._wake.wait(), delay)
-        except asyncio.TimeoutError:
-            pass
-        self._wake.clear()
+            await self._wake.wait()
+        finally:
+            timer.cancel()
+            self._wake.clear()
 
     def _withdraw(self):
         if self._checked is not None or self.client_at is not None:
