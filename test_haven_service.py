@@ -49,16 +49,41 @@ class Service(unittest.TestCase):
                 self.assertFalse(service.read_approval(io.BytesIO(raw)))
             self.assertTrue(service.read_approval(io.BytesIO(b"1 41\n")))
 
-    def test_windows_installer_uses_system_tools_and_native_profile_directories(self):
-        with patch.object(service, "_run") as run, patch.object(service, "_system", return_value=Path("/system")), \
-                patch.object(service, "_known", side_effect=lambda code: Path("/known") / str(code)):
-            service._task(Path("/python"), Path("/install"), True)
-        env = run.call_args.kwargs["env"]
-        self.assertEqual(env["USERPROFILE"], str(Path("/known/40")))
-        self.assertEqual(env["TEMP"], str(Path("/known/28/Temp")))
-        self.assertEqual(env["ProgramData"], str(Path("/known/35")))
-        self.assertEqual(env["PSModulePath"], str(Path("/system/WindowsPowerShell/v1.0/Modules")))
-        self.assertNotIn("PYTHONPATH", env)
-        self.assertNotIn("HTTP_PROXY", env)
-        self.assertNotIn("SYSTEM ", run.call_args.args[-1])
-        self.assertIn("S-1-5-19", run.call_args.args[-1])
+    def test_windows_installer_uses_native_scheduler_not_powershell(self):
+        from xml.etree import ElementTree as ET
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "Protected & Trusted"
+            folder.mkdir()
+            python = folder / "python.exe"
+            xml = service.task_xml(python, folder)
+            root = ET.fromstring(xml)
+            self.assertEqual(root.findtext(".//{*}UserId"), "S-1-5-19")
+            self.assertEqual(root.findtext(".//{*}RunLevel"), "LeastPrivilege")
+            self.assertEqual(root.findtext(".//{*}ExecutionTimeLimit"), "PT0S")
+            self.assertIsNotNone(root.find(".//{*}BootTrigger"))
+            self.assertTrue(service.task_matches(xml, python, folder))
+            self.assertFalse(service.task_matches(xml, folder / "other.exe", folder))
+            self.assertFalse(service.task_matches(xml, python, folder / "other"))
+            with patch.object(service, "_scheduler", side_effect=[b"", xml, b""]) as scheduler, \
+                    patch.object(service, "_wait_listener"):
+                service._task(python, folder, True)
+                calls = [item.args for item in scheduler.call_args_list]
+                self.assertEqual([item[0] for item in calls], ["/Create", "/Query", "/Run"])
+                self.assertNotIn("/F", calls[0])
+                self.assertFalse(list(folder.iterdir()))
+            with patch.object(service, "_scheduler", side_effect=FileExistsError) as scheduler:
+                with self.assertRaises(FileExistsError):
+                    service._task(python, folder, True)
+                self.assertEqual(scheduler.call_count, 1)
+            with patch.object(service, "_scheduler", return_value=xml) as scheduler:
+                with self.assertRaises(PermissionError):
+                    service._task(python, folder / "other", False)
+                self.assertEqual(scheduler.call_count, 1)
+            with patch.object(service, "_system", return_value=folder), \
+                    patch.object(service.subprocess, "run") as call:
+                service._scheduler("/Query", "/XML")
+                self.assertEqual(call.call_args.args[0][0], folder / "schtasks.exe")
+                self.assertEqual(call.call_args.kwargs["timeout"], 30)
+                self.assertEqual(call.call_args.kwargs["cwd"], folder)
+                self.assertNotIn("PYTHONPATH", call.call_args.kwargs["env"])
+                self.assertNotIn("HTTP_PROXY", call.call_args.kwargs["env"])

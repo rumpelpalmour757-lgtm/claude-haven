@@ -181,3 +181,17 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(await self.request())
                 g.attest(False)
             self.assertEqual(self.probe.await_count, 2)
+
+    async def test_installer_checks_real_broker_without_starting_an_exit_probe(self):
+        from pathlib import Path
+        import tempfile
+        import haven_service
+        async with self.guard as g:
+            g.attest(True)
+            with tempfile.TemporaryDirectory() as d, patch.object(relay, "DEFAULT_PORT", g.port):
+                folder = Path(d)
+                (folder / "launch.key").write_bytes(self.key)
+                await asyncio.wait_for(asyncio.to_thread(haven_service._wait_listener, folder), 4)
+            self.assertIsNone(g.client_at)
+            self.assertFalse(g._allowed())
+            self.probe.assert_not_called()

@@ -137,45 +137,107 @@ def _system():
     return Path(path.value)
 
 
-def _task(python, folder, create):
+def _task_action(python, folder):
+    return {"Command": str(python), "Arguments": f'-I -S -B "{folder / "haven_service.py"}" --listen',
+            "WorkingDirectory": str(folder)}
+
+
+def task_xml(python, folder):
+    from xml.etree import ElementTree as ET
+    root = ET.Element("Task", version="1.2", xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task")
+    trigger = ET.SubElement(ET.SubElement(root, "Triggers"), "BootTrigger")
+    ET.SubElement(trigger, "Enabled").text = "true"
+    principal = ET.SubElement(ET.SubElement(root, "Principals"), "Principal", id="Guard")
+    ET.SubElement(principal, "UserId").text = "S-1-5-19"
+    ET.SubElement(principal, "RunLevel").text = "LeastPrivilege"
+    settings = ET.SubElement(root, "Settings")
+    for tag, value in (("MultipleInstancesPolicy", "IgnoreNew"), ("DisallowStartIfOnBatteries", "false"),
+                       ("StopIfGoingOnBatteries", "false"), ("StartWhenAvailable", "true"),
+                       ("ExecutionTimeLimit", "PT0S")):
+        ET.SubElement(settings, tag).text = value
+    restart = ET.SubElement(settings, "RestartOnFailure")
+    ET.SubElement(restart, "Interval").text = "PT1M"
+    ET.SubElement(restart, "Count").text = "999"
+    action = ET.SubElement(ET.SubElement(root, "Actions", Context="Guard"), "Exec")
+    for tag, value in _task_action(python, folder).items():
+        ET.SubElement(action, tag).text = value
+    return ET.tostring(root, encoding="utf-16", xml_declaration=True)
+
+
+def task_matches(xml, python, folder):
+    from xml.etree import ElementTree as ET
+    # Redirected schtasks output can be in the console code page even if
+    # its XML prolog says UTF-16. Never accept an ambiguous command path.
+    if b"\x00" not in xml:
+        xml = xml.decode("oem", errors="strict")
+    root = ET.fromstring(xml)
+    actions = root.find("{*}Actions")
+    return (actions is not None and len(actions) == 1 and actions.find("{*}Exec") is not None
+            and all(actions[0].findtext("{*}" + k) == v for k, v in _task_action(python, folder).items()))
+
+
+def _scheduler(operation, *args):
     system = _system()
-    # PowerShell and Task Scheduler need real local profile and temp
-    # directories, even when no profile script or user module is loaded.
-    local = _known(0x1c)
-    env = {"SystemRoot": str(system.parent), "WINDIR": str(system.parent), "SystemDrive": system.drive,
-           "USERPROFILE": str(_known(0x28)), "ProgramFiles": str(_known(0x26)), "ProgramData": str(_known(0x23)),
-           "APPDATA": str(_known(0x1a)), "LOCALAPPDATA": str(local), "TEMP": str(local / "Temp"),
-           "TMP": str(local / "Temp"), "COMSPEC": str(system / "cmd.exe"), "PATH": str(system), "PSModulePath": str(system / "WindowsPowerShell/v1.0/Modules"),
-           "HAVEN_EXE": str(python), "HAVEN_HOME": str(folder), "HAVEN_TASK": NAME}
-    script = r"""
-$ErrorActionPreference = 'Stop'
-$name = $env:HAVEN_TASK
-$arguments = '-I -S -B ' + [char]34 + (Join-Path $env:HAVEN_HOME 'haven_service.py') + [char]34 + ' --listen'
-"""
+    env = {"SystemRoot": str(system.parent), "WINDIR": str(system.parent), "PATH": str(system)}
+    return subprocess.run([system / "schtasks.exe", operation, "/TN", NAME, *args], cwd=system,
+                          env=env, check=True, timeout=30, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+
+
+def _wait_listener(folder):
+    import socket
+    import hmac
+    import haven_session
+    from haven_guard import LOOPBACK, DEFAULT_PORT
+    # Prove this is our listener without renewing a client lease or
+    # triggering an external check. An unsigned request can only get closed.
+    key = (folder / "launch.key").read_bytes()
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        nonce = secrets.token_hex(32).encode("ascii")
+        try:
+            with socket.create_connection((LOOPBACK, DEFAULT_PORT), timeout=1) as peer:
+                peer.sendall(haven_session.request(bytes(32), nonce))
+                expected = haven_session.reply(key, nonce, False)
+                data = bytearray()
+                while len(data) <= len(expected) and time.monotonic() < deadline:
+                    chunk = peer.recv(128)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                if hmac.compare_digest(data, expected):
+                    return
+        except OSError:
+            pass
+        time.sleep(.3)
+    raise OSError("listener not confirmed")
+
+
+def _task(python, folder, create):
     if create:
-        script += r"""
-$action = New-ScheduledTaskAction -Execute $env:HAVEN_EXE -Argument $arguments -WorkingDirectory $env:HAVEN_HOME
-$principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartInterval (New-TimeSpan -Minutes 1) -RestartCount 999 -MultipleInstances IgnoreNew
-Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $settings | Out-Null
-try {
-    Start-ScheduledTask -TaskName $name -TaskPath '\'
-    Start-Sleep -Seconds 3
-    if ((Get-ScheduledTask -TaskName $name -TaskPath '\').State -ne 'Running') { throw 'Listener did not start' }
-} catch {
-    Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false
-    throw
-}
-"""
-    else:
-        script += r"""
-$task = Get-ScheduledTask -TaskName $name -TaskPath '\'
-if ($task.Actions.Count -ne 1 -or $task.Actions[0].Execute -ne $env:HAVEN_EXE -or $task.Actions[0].Arguments -ne $arguments) { throw 'Different task' }
-Stop-ScheduledTask -InputObject $task
-Unregister-ScheduledTask -InputObject $task -Confirm:$false
-"""
-    _run(system / "WindowsPowerShell/v1.0/powershell.exe", "-NoProfile", "-NonInteractive",
-         "-Command", script, env=env)
+        # No /F. An existing task must never be replaced, even during rollback.
+        path = folder / "install.xml"
+        with path.open("xb") as f:
+            f.write(task_xml(python, folder))
+        try:
+            _scheduler("/Create", "/XML", str(path))
+        finally:
+            path.unlink()
+    if not task_matches(_scheduler("/Query", "/XML"), python, folder):
+        raise PermissionError
+    if create:
+        try:
+            _scheduler("/Run")
+            _wait_listener(folder)
+            return
+        except BaseException:
+            try:
+                _scheduler("/End")
+            finally:
+                _scheduler("/Delete", "/F")
+            raise
+    _scheduler("/End")
+    _scheduler("/Delete", "/F")
 
 
 def _names():
