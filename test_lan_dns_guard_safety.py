@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+import build_lan_dns_guard
+
 ROOT = Path(__file__).resolve().parent
 LAN = "Manage-WindowsLanDnsGuard.ps1"
 SHELL = shutil.which("powershell.exe") or shutil.which("pwsh")
@@ -211,6 +213,47 @@ if (-not $ready.Wait(10000)) { throw 'Test mutex holder did not start.' }
                 code, _, err, changes, logs = self.invoke(action, case, excluded, lock)
                 self.assertEqual(code, expected, err)
                 self.assertEqual((changes, logs), ([], []))
+
+    def test_preview_matches_the_python_planner_and_refuses_control_characters(self):
+        code, out, err, _, _ = self.invoke("Preview", aliases=("-InterfaceAlias", "Wi-Fi"))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(json.loads(out), build_lan_dns_guard.build_plan(["Wi-Fi"]))
+        for name in ("Wi\tFi", "Wi\x85Fi", "Wi*"):
+            with self.subTest(name=name):
+                code, out, err, _, _ = self.invoke("Preview", aliases=("-InterfaceAlias", name))
+                self.assertEqual((code, out.strip()), (1, b""))
+                self.assertIn("Use literal interface aliases", err.decode("utf-8", "replace"))
+
+    def test_results_keep_field_order_and_documented_action_for_any_letter_case(self):
+        # The log keeps what was typed; the printed result always uses the documented spelling.
+        def up(state):
+            return dict(extra_args=("-RequireActiveTunnel",), env_overrides={"GUARD_TUNNEL": state})
+        counts, checks = ["InterfaceCount", "RuleCount"], ["LogPath", "Verified", "EffectiveBlockVerified"]
+        protection = ["GuardState", "ProtectionText", "Scope", "UncoveredAdapters"]
+        suspended = ["GuardState", "SuspendedCount", "SuspendedNames"]
+        for action, case, options, status, fields in [
+            ("Install", "fresh", {}, "installed", [*protection, *counts, "BackupPath", "BackupSha256", *checks]),
+            ("Install", "fresh", up("down"), "installed-suspended",
+             ["GuardState", "DeferredReason", *counts, "BackupPath", "BackupSha256", *checks]),
+            ("Install", "already", {}, "already-installed", [*protection, *counts, *checks]),
+            ("Install", "suspended", up("down"), "already-installed-suspended", ["GuardState", *counts, *checks]),
+            ("Suspend", "foreign-enabled", {}, "suspended-other-rules-remain",
+             [*suspended, "RemainingEnabledRules", "NextStep", "LogPath"]),
+            ("Suspend", "fresh", {}, "not-installed", [*suspended, "LogPath"]),
+            ("Suspend", "already", {}, "suspended", [*suspended, "OwnedCount", "LogPath"]),
+            ("Suspend", "suspended", {}, "already-suspended", [*suspended, "OwnedCount", "LogPath"]),
+            ("Resume", "fresh", {}, "not-installed", ["GuardState", "Armed", "LogPath"]),
+            ("Resume", "suspended", up("down"), "deferred-no-tunnel", ["GuardState", "Armed", "LogPath"]),
+            ("Resume", "suspended", {}, "resumed",
+             [*protection, "ResumedNames", "Armed", "Verified", "EffectiveBlockVerified", "LogPath"]),
+        ]:
+            with self.subTest(action=action, status=status):
+                _, out, err, _, logs = self.invoke(action.lower(), case, **options)
+                self.assertTrue(out.strip(), err)
+                result = json.loads(out)
+                self.assertEqual((result["Status"], result["Action"]), (status, action))
+                self.assertEqual(list(result), ["Status", "Action", "Group", *fields])
+                self.assertEqual({entry["Action"] for entry in logs[0]}, {action.lower()})
 
     def test_status_exposes_exclusion_and_external_rule(self):
         for case, excluded in [("", "Wi-*"), ("foreign", "")]:
