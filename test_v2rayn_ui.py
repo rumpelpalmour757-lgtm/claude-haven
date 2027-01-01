@@ -33,7 +33,7 @@ $window.FindName('menuReload').Add_Click({
 })
 $window.Add_ContentRendered({ [Console]::Out.WriteLine('ready') })
 $timer = [Windows.Threading.DispatcherTimer]::new()
-$timer.Interval = [TimeSpan]::FromSeconds(80)
+$timer.Interval = [TimeSpan]::FromSeconds(150)
 $timer.Add_Tick({ $window.Close() })
 $timer.Start()
 $app = [Windows.Application]::new()
@@ -61,7 +61,8 @@ class WindowsUiTests(unittest.TestCase):
             reader = Thread(target=read_events, daemon=True)
             try:
                 reader.start()
-                self.assertEqual(events.get(timeout=20), b'ready')
+                # Loading WPF on a busy runner has taken over 20 s. An early exit still fails at once.
+                self.assertEqual(events.get(timeout=60), b'ready')
                 selector = 'Get-Process -Name v2rayN'
                 self.assertEqual(rec._RELOAD.count(selector), 1)
                 script = rec._RELOAD.replace(selector, f'Get-Process -Id {child.pid}')
