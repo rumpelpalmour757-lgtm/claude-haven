@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from uuid import uuid4
 
-from build_routing import LOCAL_NETWORKS, ecosystem_prefix
+from build_routing import DOMAIN_LABEL, LOCAL_NETWORKS, ecosystem_prefix
 from config_snapshot import SnapshotError, checked_stat, hash_regular_file, local_path, tolerate_unencodable_output
 
 
@@ -31,7 +31,6 @@ SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 MAX_BYTES = 8 * 1024 * 1024
 # Upstream has used both quote styles. A backslash in double quotes would be a YAML escape.
 ITEM = re.compile(r""" +-[ \t]+(?:'([^']+)'|"([^"\\]+)")[ \t]*""")
-LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 VERSIONED_PREVIEW = re.compile(r"routing-(?P<ecosystem>ecosystem-)?\d{8}T\d{12}Z-[0-9a-f]{8}\.json")
 DIRECT = "direct"
 PROXY = "proxy"
@@ -135,7 +134,7 @@ def domain_entries(data):
     for index, value in parse_items(data, "direct.txt"):
         suffix = value.startswith("+.")
         hostname = (value[2:] if suffix else value).lower()
-        if len(hostname) > 253 or not all(LABEL.fullmatch(label) for label in hostname.split(".")):
+        if len(hostname) > 253 or not all(DOMAIN_LABEL.fullmatch(label) for label in hostname.split(".")):
             raise ValueError(f"direct.txt: invalid domain at line {index}")
         try:
             ipaddress.ip_address(hostname)
@@ -278,12 +277,8 @@ def main(argv=None):
         ):
             print("A recent preview already exists. No files were changed.")
             return 0
-        if args.from_directory is None:
-            raw_domains = read_payload("direct.txt", None, commit=args.commit)
-            raw_networks = read_payload("cncidr.txt", None, commit=args.commit)
-        else:
-            raw_domains = read_payload("direct.txt", args.from_directory)
-            raw_networks = read_payload("cncidr.txt", args.from_directory)
+        raw_domains = read_payload("direct.txt", args.from_directory, commit=args.commit)
+        raw_networks = read_payload("cncidr.txt", args.from_directory, commit=args.commit)
         direct_sha = hashlib.sha256(raw_domains).hexdigest()
         cidr_sha = hashlib.sha256(raw_networks).hexdigest()
         if args.expected_direct_sha256 and direct_sha != args.expected_direct_sha256:
