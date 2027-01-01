@@ -206,7 +206,11 @@ foreach ($row in $rows) {
             rules.extend([{"Name": "OtherMember", "Group": group}, {"Name": "Unrelated", "Group": "other"}])
             rng.shuffle(rules)
             cases.append((rules, {"state": "not-installed", "remaining": sorted(names) + ["OtherMember"]}))
-        helpers = read_helpers(KILL, "Get-PolicySet", "Test-OwnedRule", "Get-GuardStateFromRules", "Get-GuardStatus")
+        # Load the actual status dependency in both #18 and the newer manager.
+        # Require one recognized implementation. A missing getter must fail the test.
+        status = read_helpers(KILL, "Get-GuardStatus")
+        (getter,) = re.findall(r"\b(Get-GuardStateFromRules|Get-GuardProtection)\b", status)
+        helpers = read_helpers(KILL, "Get-PolicySet", "Test-OwnedRule", getter) + status
         self.check_batch(cases, helpers + r"""
 $Group = $KillSwitchGroup
 $KnownNames = $KillSwitchKnownNames
