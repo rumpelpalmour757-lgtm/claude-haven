@@ -53,7 +53,7 @@ def look(step, title, accept=None):
 
 def wait_for(kind):
     for _ in range(40):
-        if exit_check.path("1.1.1.1") == kind:
+        if exit_check._family("ipv4") == kind:
             time.sleep(3)  # let the tunnel finish its DNS setup
             return
         time.sleep(0.5)

@@ -45,6 +45,17 @@ class VerdictTests(unittest.TestCase):
         for v4, v6 in (("direct", "blocked"), ("blocked", "direct")):
             self.assertEqual(self.title(v4=v4, v6=v6, up=False, reply=None), ("bad", "没有走代理网卡"))
 
+    def test_a_direct_path_is_never_called_protected(self):
+        for v4 in ("direct", "tunnel", "blocked", "none"):
+            for v6 in ("direct", "tunnel", "blocked", "none"):
+                for up in (True, False, None):
+                    level, _, text = check.judge(seen(v4=v4, v6=v6, up=up, reply="answered" if "tunnel" in (v4, v6) else None))
+                    if "direct" in (v4, v6):
+                        self.assertEqual(level, "bad")
+                        self.assertNotRegex(text, "会被拦住|没有看到直连泄漏|不会漏")
+                    if "代理网卡没在用" in text:
+                        self.assertFalse(up is True or "tunnel" in (v4, v6))
+
     def test_ipv4_only_is_fine_and_is_said(self):
         self.assertIn("没有 IPv6 出口", check.judge(seen())[2])
         self.assertIn("IPv4 和 IPv6 都走代理网卡", check.judge(seen(v6="tunnel"))[2])
@@ -68,7 +79,7 @@ class VerdictTests(unittest.TestCase):
 
 
 class CollectTests(unittest.TestCase):
-    def collect(self, paths, servers=(), replies=(), up=True):
+    def collect(self, paths, servers=(), replies=(), up=True, refused=False):
         """paths: function from address to kind. replies: what each asked server does."""
         asked = []
 
@@ -77,7 +88,7 @@ class CollectTests(unittest.TestCase):
             return replies[len(asked) - 1]
 
         with patch.object(check, "path", paths), patch.object(check, "_servers", lambda: list(servers)), \
-                patch.object(check, "_ask", ask), patch.object(check.link, "observe_tunnel", lambda: up):
+                patch.object(check, "_refused", lambda family: refused), patch.object(check, "_ask", ask), patch.object(check.link, "observe_tunnel", lambda: up):
             return check.collect(), asked
 
     def test_only_servers_behind_the_tunnel_are_asked(self):
@@ -100,6 +111,28 @@ class CollectTests(unittest.TestCase):
     def test_half_covered_address_space_counts_as_direct(self):
         half = lambda a: "none" if ":" in a else "tunnel" if a == check.DESTINATIONS["ipv4"][0] else "direct"
         self.assertEqual(self.collect(half)[0]["ipv4"], "direct")
+
+    def test_a_direct_way_out_that_the_firewall_refuses_is_blocked(self):
+        # Windows accepts the UDP connect although every packet is dropped, so the adapter alone says "direct".
+        def paths(address):
+            return "direct" if ":" not in address or address in check.DESTINATIONS["ipv6"] else "none"
+        result, _ = self.collect(paths, up=False, refused=True)
+        self.assertEqual((result["ipv4"], result["ipv6"]), ("blocked", "blocked"))
+        result, _ = self.collect(lambda a: "direct" if ":" in a else "tunnel", ("198.18.0.2",), ("answered",), refused=True)
+        self.assertEqual((result["ipv6"], check.judge(result)[0]), ("blocked", "good"))
+
+    def test_refused_reads_the_tcp_error_only(self):
+        for code, blocked in ((errno.EACCES, True), (10013, True), (errno.ECONNREFUSED, False), (errno.ENETUNREACH, False)):
+            for family in check.RESERVED:
+                # A computer without IPv6 cannot even make that socket, so the whole socket is a stand-in.
+                with self.subTest((code, family)), patch.object(check.socket, "socket") as made:
+                    sock = made.return_value.__enter__.return_value
+                    sock.connect.side_effect = OSError(code, "x")
+                    self.assertEqual(check._refused(family), blocked)
+                    self.assertEqual(made.call_args.args[1], socket.SOCK_STREAM)
+                    self.assertEqual(sock.connect.call_args.args[0], (check.RESERVED[family], check.PROBE_PORT))
+        with patch.object(check.socket.socket, "connect", side_effect=TimeoutError):
+            self.assertFalse(check._refused("ipv4"))
 
     def test_half_blocked_address_space_is_not_hidden(self):
         first = check.DESTINATIONS["ipv4"][0]
@@ -136,7 +169,7 @@ class PathTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "reads the Linux and macOS commands")
     def test_unix_adapter_kinds(self):
-        for name, kind in (("tun0", "tunnel"), ("utun4", "tunnel"), ("wlan0", "direct"), ("eth0", "direct"), ("docker0", "other")):
+        for name, kind in (("tun0", "tunnel"), ("utun4", "tunnel"), ("wlan0", "direct"), ("eth0", "direct"), ("docker0", "other"), ("ppp0", "other")):
             for system, replies in (
                     ("Linux", [b'[{"dst":"1.1.1.1","dev":"%s"}]' % name.encode(), b'[{"ifname":"%s"}]' % name.encode()]),
                     ("Darwin", [b"   route to: 1.1.1.1\n  interface: %s\n" % name.encode()])):
@@ -156,7 +189,8 @@ class PathTests(unittest.TestCase):
         for args, kind in ((("WLAN", "Intel Wi-Fi", 1), "direct"), (("singbox_tun", "sing-tun Tunnel"), "tunnel"),
                            (("xray_tun", "Xray Tunnel"), "tunnel"), (("以太网 3", "Wintun Userspace Tunnel"), "tunnel"),
                            (("vEthernet (外部)", "Hyper-V Virtual Ethernet Adapter #2"), "direct"),
-                           (("NordLynx", "NordLynx Tunnel"), "other")):
+                           (("NordLynx", "NordLynx Tunnel"), "other"), (("PPPoE", "WAN Miniport (PPPOE)"), "other"),
+                           (("ppp0", "dial-up"), "other")):
             with self.subTest(args):
                 self.assertEqual(check._windows_kind(row(*args)), kind)
 

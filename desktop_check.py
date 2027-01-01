@@ -539,7 +539,7 @@ class DesktopCheck:
         from tkinter import messagebox
         if not self.busy and messagebox.askyesno("开始出口检查？", exit_check.CONSENT, default="no", parent=self.root):
             # The table keeps the last check-up: this answers one separate question.
-            self._run(exit_worker, (self.messages,), "正在看连接从哪张网卡出去，大约 5 秒…")
+            self._run(exit_worker, (self.messages,), "正在看连接从哪张网卡出去，最多约 10 秒…")
 
     def start(self, monitor=False):
         if self.busy:

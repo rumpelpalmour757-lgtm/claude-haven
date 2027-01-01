@@ -2,8 +2,9 @@
 
 Looks at this computer only and contacts no website. It asks the system which adapter it would use
 (nothing is sent for that) and sends one DNS question for a random, nonexistent name to a DNS server
-that is already configured here, only when that server is reached through the tunnel. It changes
-nothing, and never prints or stores an address or an adapter name.
+that is already configured here, only when that server is reached through the tunnel. When the way
+out is direct it tries a TCP connection to a reserved address that nobody uses, to see if the local
+firewall refuses it. It changes nothing, and never prints or stores an address or an adapter name.
 """
 
 import ctypes
@@ -25,7 +26,10 @@ from inspect_unix_network import interface_kind
 # Two destinations per family. For IPv4 one in each half of the address space: proxies often install
 # two half-size routes instead of one default route. They are only looked up in the routing table.
 DESTINATIONS = {"ipv4": ("1.1.1.1", "208.67.222.222"), "ipv6": ("2606:4700:4700::1111", "2a00:1450::1")}
-# Not 53 or 443: rules that block only DNS or only QUIC must not look like a cut connection.
+# Windows refuses a blocked TCP connect with its own error, but lets a UDP connect through (measured).
+# Documentation addresses: no website is contacted when nothing blocks. Not port 53 or 443, so that
+# rules against DNS or QUIC alone do not look like a cut connection.
+RESERVED = {"ipv4": "203.0.113.50", "ipv6": "2001:db8:99::1"}
 PROBE_PORT = 40404
 WAIT = 2
 TRIES = 2
@@ -33,7 +37,7 @@ BLOCKED = {errno.EACCES, errno.EPERM, 10013}
 NO_ROUTE = {errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, 10047, 10049, 10051, 10065}
 CONSENT = ("只看这台电脑，不联系任何网站，也不改设置。\n\n"
            "会向你电脑里已经设好的 DNS 服务器问一个随机的、不存在的域名，看代理程序有没有回应。这不能说明节点通不通。"
-           "那台服务器会像平时上网一样看到这次查询。\n\n大约 5 秒。现在开始吗？")
+           "那台服务器会像平时上网一样看到这次查询。\n\n没走代理网卡时，还会试着连一个没人使用的保留地址，看本机防火墙拦不拦。\n\n最多约 10 秒。现在开始吗？")
 LIMITS = "只代表检查的这一刻。代理软件里设成直连的网站仍会直连。"
 
 
@@ -59,6 +63,10 @@ def _windows_row(index):
     return row
 
 
+# A PPPoE line to the provider has the same kind of name as some VPNs.
+_DIAL_UP = re.compile(r"(?i)(?:^|[\s_.-])ppp(?:oe)?[0-9]*(?:$|[\s_.-])")
+
+
 def _text(field):
     return bytes(field).decode("utf-16-le").partition("\0")[0]
 
@@ -68,7 +76,7 @@ def _windows_kind(row):
     if row.flags & 1:
         return "direct"
     if link._TUNNEL_NAME.search(alias) or link._TUNNEL_NAME.search(description):
-        return "tunnel"
+        return "other" if _DIAL_UP.search(alias) else "tunnel"
     # With a Hyper-V external switch the computer's own traffic leaves through this adapter.
     if alias.startswith("vEthernet") and description.startswith("Hyper-V Virtual Ethernet Adapter"):
         return "direct"
@@ -87,7 +95,10 @@ def _unix_kind(address):
         names, kinds = {name.decode("ascii") for name in re.findall(rb"(?m)^\s*interface: (\S+)\s*$", reply)}, {}
     if len(names) != 1:
         raise OSError("no single adapter")
-    role = interface_kind(names.pop(), kinds)
+    name = names.pop()
+    if _DIAL_UP.search(name) or kinds.get(name.lower()) == "ppp":
+        return "other"
+    role = interface_kind(name, kinds)
     return {"tunnel_candidate": "tunnel", "wifi_candidate": "direct", "wired_or_wifi_candidate": "direct"}.get(role, "other")
 
 
@@ -112,11 +123,23 @@ def path(address):
         return "unknown"
 
 
+def _refused(name):
+    """True when the local firewall refuses a direct TCP connection."""
+    family = socket.AF_INET6 if name == "ipv6" else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.5)
+            sock.connect((RESERVED[name], PROBE_PORT))
+    except OSError as error:
+        return bool({error.errno, getattr(error, "winerror", None)} & BLOCKED)
+    return False
+
+
 def _family(name):
     first, second = (path(address) for address in DESTINATIONS[name])
     for kind in ("direct", "other", "unknown", "blocked"):  # the weaker half decides
         if kind in (first, second):
-            return kind
+            return "blocked" if kind == "direct" and _refused(name) else kind
     return first if first == second else "unknown"
 
 
@@ -216,11 +239,12 @@ def judge(seen):
     if not used:
         return "warn", "电脑现在没有联网", "没有任何网卡能连到外面。请先确认网线或 Wi-Fi 已连接。"
     if direct and len(direct) == len(open_):
+        unguarded = "装过本工具的断网规则却看到这个结果，说明规则现在没拦住，请检查它的状态。"
         if seen.get("tunnelUp") is True:
             return "bad", "代理网卡开着，但连接没走它", ("新连接会直接从网线或 Wi-Fi 出去，网站能看到你的真实 IP。"
-                    "请在代理软件里把虚拟网卡（TUN）关掉再打开。")
+                    "请在代理软件里把虚拟网卡（TUN）关掉再打开。" + unguarded)
         return "bad", "没有走代理网卡", ("新连接会直接从网线或 Wi-Fi 出去。要让所有程序都走代理，请打开虚拟网卡（TUN），"
-                "v2rayN 主窗口下方有「启用 Tun」。你只用“系统代理”时，这个结果是正常的，但不认系统代理的程序会直连。")
+                "v2rayN 主窗口下方有「启用 Tun」。你只用“系统代理”时，这个结果是正常的，但不认系统代理的程序会直连。" + unguarded)
     if direct:
         name = label[direct[0]]
         fix = "请在代理软件的虚拟网卡设置里打开 IPv6，或在网卡属性里关掉 IPv6。" if name == "IPv6" else "请重启代理软件的虚拟网卡。"
@@ -231,8 +255,9 @@ def judge(seen):
         return "warn", "连接走的是一张认不出的虚拟网卡", "可能是别的 VPN，也可能是拨号连接。无法判断它是不是你的代理。"
     if families["ipv4"] == "blocked" or not open_:
         # Without IPv4 most sites are out of reach, whatever IPv6 does.
-        return "warn", "直连被本机防火墙拦住了", ("代理网卡没在用，试探的连接也出不去。装过本工具的断网规则时，多半是它在拦。这次没有看到直连泄漏。"
-                "请打开代理软件的虚拟网卡（TUN），再检查一次。没装过断网规则，就看看防火墙或安全软件。")
+        lead = "代理网卡开着，但连接没有都走它，" if seen.get("tunnelUp") is True or "tunnel" in families.values() else "代理网卡没在用，"
+        return "warn", "直连被本机防火墙拦住了", (lead + "试探的直连也出不去。装过本工具的断网规则时，多半是它在拦。这次没有看到直连泄漏。"
+                "请把代理软件的虚拟网卡（TUN）关掉再打开，再检查一次。没装过断网规则的话，可能只拦了这个检查程序，别的程序仍会直连。")
     if len(open_) == 2:
         both = "IPv4 和 IPv6 都走代理网卡。"
     elif len(used) == 2:
@@ -246,7 +271,7 @@ def judge(seen):
                 "先打开「断网急救」选 1 重启 v2rayN；还不行就换一个节点。")
     if seen.get("reply") == "blocked":
         return "warn", "问代理的查询被本机拦下了", both + "防火墙或安全软件拦住了这次查询，无法判断代理有没有回应。"
-    return "warn", "连接从代理网卡出去，没测到代理有没有回应", both + "电脑设的 DNS 服务器不经过代理网卡，没法用它来问。网页能打开就说明代理在工作。"
+    return "warn", "连接从代理网卡出去，没测到代理有没有回应", both + "没找到经过代理网卡的 DNS 服务器，没法用它来问。网页能打开就说明代理在工作。"
 
 
 def main():
