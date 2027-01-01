@@ -202,17 +202,35 @@ class Redactor:
             rows = data.get(k)
             if not isinstance(rows, list):
                 return UNKNOWN
-            return '、'.join(sorted(set(f(r) for r in rows if isinstance(r,dict)))) or '未见'
+            return '、'.join(sorted({f(r) if isinstance(r,dict) else UNKNOWN for r in rows})) or '未见'
+        def token(r, k):
+            value = r.get(k)
+            return value if isinstance(value,str) else None
         def nic(r):
             return '#' + self.label(self.nics, r.get('id'))
         def app(r):
-            name = r.get('name')
+            name = token(r,'name')
             return (name if name in APPS else '其他') + '#' + self.label(self.apps, r.get('id'))
+        def owned():
+            ids = data.get('ownedCores')
+            if not isinstance(ids,list):
+                return UNKNOWN
+            return '、'.join(sorted({'#' + self.label(self.apps, pid) for pid in ids})) or '未见'
+        def card(r):
+            kind = token(r,'kind')
+            description = KINDS.get(kind,UNKNOWN) + nic(r) + ' ' + STATES.get(token(r,'state'),UNKNOWN)
+            if kind == 'tun':
+                target = r.get('target')
+                description += '（目标）' if target is True else '（非目标）' if target is False else '（目标未读到）'
+            elif kind == 'other' and r.get('virtualUplink') is True:
+                description += '（主机上行）'
+            return description
         return '  |  '.join((
             '进程 ' + render('apps', app),
-            '网卡 ' + render('cards', lambda r: KINDS.get(r.get('kind'),'?') + nic(r) + ' ' + STATES.get(r.get('state'),'?')),
-            '路由 ' + render('routes', lambda r: nic(r) + ' ' + ROUTES.get(r.get('route'),'?')),
-            '系统代理 ' + PROXY.get(data.get('proxy'),UNKNOWN)
+            '客户端所属内核 ' + owned(),
+            '网卡 ' + render('cards', card),
+            '路由 ' + render('routes', lambda r: nic(r) + ' ' + ROUTES.get(token(r,'route'),UNKNOWN)),
+            '系统代理 ' + PROXY.get(token(data,'proxy'),UNKNOWN)
         ))
 
 SAMPLE_TIMEOUT = {'fast':20, 'slow':35}
@@ -271,21 +289,28 @@ def _sample_stream(exe, system, code, name, outbox, stopped, interval):
             child.stdin.flush()
             deadline = t + SAMPLE_TIMEOUT[name]
             line = b''
-            while not stopped.is_set() and time.monotonic() < deadline:
+            while not stopped.is_set() and (remaining := deadline - time.monotonic()) > 0:
                 try:
-                    line = lines.get(timeout=.25)
+                    line = lines.get(timeout=min(.25, remaining))
                     break
                 except queue.Empty:
                     continue
-            if not line:
+            # WriteLine always terminates a complete frame. EOF or the size
+            # cap can otherwise leave a parseable prefix as the last reading.
+            if not line.endswith(b'\n'):
                 break
-            record = json.loads(line)
-            if not isinstance(record, dict):
+            try:
+                record = json.loads(line)
+            except (ValueError, RecursionError):
+                break
+            # The machine may have slept during the read. A late response
+            # must trigger the existing gap/rebuild path, not a fresh tick.
+            if not isinstance(record, dict) or stopped.is_set() or time.monotonic() >= deadline:
                 break
             outbox.put((name, record))
             sampled = True
             stopped.wait(max(0.15,interval-(time.monotonic()-t)))
-    except (OSError,ValueError):
+    except (OSError, ValueError):
         pass
     finally:
         if child:
@@ -302,41 +327,62 @@ def _sample_stream(exe, system, code, name, outbox, stopped, interval):
             reader_thread.join(timeout=.3)
     return sampled
 
+_STREAMS = {'fast': (6, '网卡与进程'), 'slow': (28, '规则与事件')}
+
+
+class _RecorderQueue(queue.Queue):
+    def _put(self, item):
+        # Timestamp under the queue lock, in publication order across workers.
+        super()._put((*item, time.monotonic()))
+
+
 def capture(out, inbox, mark, stop, duration=7200):
     fmt = Redactor()
-    begin = time.monotonic()
+    now = begin = time.monotonic()
     until = begin + duration
     previous, last, seen = {}, {}, {}
     marked = False
     def log(msg):
-        line = f"+{time.monotonic()-begin:07.1f}秒  {msg}"
+        line = f"+{now-begin:07.1f}秒  {msg}"
         print(line, file=out, flush=True)
         print(line, flush=True)
     log('Windows 11 · v2rayN 掉线记录，时间从启动算起。# 为本次临时代号。')
     log('只记录变化和每分钟摘要。网卡和路由仅表示系统状态，不能证明网页可用。')
     try:
-        while time.monotonic() < until:
-            now = time.monotonic()
-            if not marked and mark.is_set():
+        while True:
+            current = time.monotonic()
+            timeout = min(.25, max(0, until-current))
+            if current >= until:
+                stop.set()  # Still drain records published before the cutoff.
+            try:
+                k, value, *stamp = inbox.get(timeout=timeout)
+            except queue.Empty:
+                # The consumer can stall even after an empty poll returns.
+                k, value, stamp = None, None, [current + timeout]
+            # Older callers supply only (kind, value). A blocked console must
+            # not change the age of a timestamped reading or invent a gap.
+            when = stamp[0] if stamp else time.monotonic()
+            now = max(now, min(when, until))
+            for source, (limit, title) in _STREAMS.items():
+                if now - seen.get(source, begin) > limit and previous.get(source) != 'gap':
+                    log(title+'采样间隔过长，这段时间无法判断。')
+                    previous[source] = 'gap'
+            if now >= until:
+                break
+            if not marked and (k == 'mark' or (mark is not None and mark.is_set())):
                 marked = True
                 until = min(until, now+20)
-                log('用户标记网页加载异常，再记录 20 秒后结束。')
+                log('用户标记网页加载异常，最多再记录 20 秒。')
                 previous.clear()
-            for k,limit,title in [('fast',6,'网卡与进程'),('slow',28,'规则与事件')]:
-                if now - seen.get(k,begin) > limit and previous.get(k) != 'gap':
-                    log(title+'采样间隔过长，这段时间无法判断。')
-                    previous[k] = 'gap'
-            try:
-                k,value = inbox.get(timeout=.25)
-            except queue.Empty:
+            if k is None or k == 'mark':
                 continue
-            seen[k] = time.monotonic()
+            seen[k] = now
             if value == {'samplingGap':True}:
-                log(('网卡与进程' if k == 'fast' else '规则与事件')+'采样中断，正在重新读取。缺失期间无法判断。')
+                log(_STREAMS[k][1]+'采样中断，正在重新读取。缺失期间无法判断。')
                 previous[k] = 'gap'
                 continue
             if value is None:
-                log(('网卡与进程' if k == 'fast' else '规则与事件')+'读取中断。')
+                log(_STREAMS[k][1]+'读取中断。')
                 if k == 'fast':
                     break
                 continue
@@ -346,6 +392,7 @@ def capture(out, inbox, mark, stop, duration=7200):
                 previous[k] = msg
                 last[k] = seen[k]
     except KeyboardInterrupt:
+        now = min(until, time.monotonic())
         log('手动停止。')
     finally:
         stop.set()
@@ -357,7 +404,7 @@ def main():
         return
     import secrets
     out = Path(__file__).resolve().with_name('TUN-report-'+secrets.token_hex(3)+'.txt')
-    inbox,stop,mark = queue.Queue(), threading.Event(),threading.Event()
+    inbox, stop = _RecorderQueue(), threading.Event()
     print('请保留窗口，正常用电脑。网页卡住时回到这里按一次回车。')
     print('20 秒后自动结束。最长记录 2 小时，按 Ctrl+C 可提前结束。')
     print('结果保存在解压目录的 '+out.name)
@@ -369,11 +416,11 @@ def main():
             import msvcrt
             while not stop.wait(.12):
                 if msvcrt.kbhit() and msvcrt.getwch() == '\r':
-                    mark.set()
+                    inbox.put(('mark', None))
                     return
         threading.Thread(target=keyboard,daemon=True).start()
         try:
-            capture(f,inbox,mark,stop)
+            capture(f, inbox, None, stop)
         finally:
             stop.set()
     print('请只分享 '+out.name+'，不要发送订阅、节点或原始日志。')

@@ -71,6 +71,7 @@ function Test-NonPublicIpHost {
     if (-not [Net.IPAddress]::TryParse($clean, [ref] $ip)) {
         return $false
     }
+    if ($ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }
     if ([Net.IPAddress]::IsLoopback($ip)) { return $true }
     if ($ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork) {
         $b = $ip.GetAddressBytes()

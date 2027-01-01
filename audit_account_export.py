@@ -11,6 +11,7 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+import hashlib
 import ipaddress
 from itertools import islice, takewhile
 import json
@@ -56,7 +57,8 @@ READ_CHUNK_BYTES = 1024 * 1024
 BURST_WINDOW_MINUTES = 60
 BURST_MIN_LOGINS = 3
 
-# No civil time zone is further ahead of UTC than this.
+# Supported civil UTC offsets, independent of the account or host.
+MIN_UTC_OFFSET_HOURS = -12.0
 MAX_UTC_OFFSET_HOURS = 14.0
 
 # Broad standard/DST UTC offset bounds (hours) for common countries where an
@@ -64,31 +66,39 @@ MAX_UTC_OFFSET_HOURS = 14.0
 WESTERN_HEMISPHERE_COUNTRIES = frozenset({
     "US", "CA", "MX", "BR", "AR", "CL", "CO", "PE", "EC", "UY", "VE", "CR", "PA",
 })
+# Broad standard/DST UTC offset ranges (hours) for host-vs-target timezone checks.
+COUNTRY_OFFSET_BOUNDS = {
+    "US": (-10.0, -4.0),
+    "CA": (-8.0, -2.5),
+    "MX": (-8.0, -5.0),
+    "GB": (0.0, 1.0),
+    "IE": (0.0, 1.0),
+    "PT": (-1.0, 1.0),  # Includes the Azores.
+    "DE": (1.0, 2.0),
+    "FR": (1.0, 2.0),
+    "NL": (1.0, 2.0),
+    "ES": (0.0, 2.0),  # Includes the Canary Islands.
+    "IT": (1.0, 2.0),
+    "CH": (1.0, 2.0),
+    "SE": (1.0, 2.0),
+    "NO": (1.0, 2.0),
+    "SG": (8.0, 8.0),
+    "HK": (8.0, 8.0),
+    "TW": (8.0, 8.0),
+    "CN": (8.0, 8.0),
+    "JP": (9.0, 9.0),
+    "KR": (9.0, 9.0),
+    "AU": (8.0, 11.0),
+    "NZ": (12.0, 13.0),
+}
 COUNTRY_MAX_UTC_OFFSET_HOURS = {
-    "US": -4.0,
-    "CA": -2.5,
-    "MX": -5.0,
+    **{code: high for code, (_, high) in COUNTRY_OFFSET_BOUNDS.items()},
+    # The export audit also knows upper bounds where no host range is defined.
     "BR": -2.0,
     "AR": -3.0,
     "CL": -3.0,
     "CO": -5.0,
     "PE": -5.0,
-    "GB": 1.0,
-    "IE": 1.0,
-    "PT": 1.0,
-    "DE": 2.0,
-    "FR": 2.0,
-    "NL": 2.0,
-    "ES": 2.0,
-    "IT": 2.0,
-    "CH": 2.0,
-    "SE": 2.0,
-    "NO": 2.0,
-    "SG": 8.0,
-    "JP": 9.0,
-    "KR": 9.0,
-    "AU": 11.0,
-    "NZ": 13.0,
 }
 
 MOBILE_OS_LABELS = frozenset({"iOS", "Android"})
@@ -234,12 +244,17 @@ def _os_label(value):
     return _label(value, OS_LABELS)
 
 
+def country_code(value):
+    """Limit output to two ASCII letters, checking before case conversion."""
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z]{2}", value.strip()):
+        return value.strip().upper()
+    return None
+
+
 def _country_label(value):
     if value is None or (isinstance(value, str) and value.strip().lower() in UNKNOWN_VALUES):
         return "UNKNOWN"
-    if isinstance(value, str) and re.fullmatch(r"[A-Za-z]{2}", value.strip()):
-        return value.strip().upper()
-    return OTHER_LABEL
+    return country_code(value) or OTHER_LABEL
 
 
 # Stands for a value that is present but not a short text or an ordinary number.
@@ -304,6 +319,8 @@ def _ip_address(raw_ip):
         addr = ipaddress.ip_address(raw_ip.strip())
     except ValueError:
         return None
+    if addr.version == 6 and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
     return None if addr.is_unspecified else addr
 
 
@@ -536,6 +553,7 @@ class _Bundle:
         self.login_events = []
         self.time_spent = []
         self._seen = {"login_history": Counter(), "time_spent": Counter()}
+        self._counted_documents = set()
         self.artifacts_count = 0
         self.artifact_types = set()
         self.conversations_count = None
@@ -626,7 +644,6 @@ class _Bundle:
             raw = read(min(MAX_MEMBER_BYTES, budget))
             self._charge(kind, len(raw) - declared_size)
             payload = _parse_json_bytes(raw)
-            del raw
             found = kind
             if kind is None or (kind != "manifest" and _rows_of(kind, payload) is None):
                 # The name says nothing or something else: go by the structure.
@@ -635,8 +652,18 @@ class _Bundle:
                 if payload:
                     raise _Skipped(UNRECOGNIZED)
                 return
+            # For count-only files, skip exact copies without retaining their private contents.
+            # Distinct files may contain legitimate repeated rows. Both reads still cost budget.
+            key = None
+            if found in ("conversations", "users", "artifacts"):
+                key = (found, hashlib.sha256(raw).digest())
+                if key in self._counted_documents:
+                    return
+            del raw
             try:
                 self.ingest(found, payload)
+                if key is not None:
+                    self._counted_documents.add(key)
             except _Skipped as exc:
                 self.not_checked.add(KIND_LABELS[found], exc.reason, (found,))
         except _Skipped as exc:
@@ -889,7 +916,7 @@ def _analyze_time_spent(rows, ref_utc: datetime | None, countries: list[str]):
         numbers = (seconds, 0 if unfocused is None else unfocused)
         if day is None or not all(
             type(number) in (int, float) and 0 <= number <= MAX_DAY_SECONDS for number in numbers
-        ):
+        ) or numbers[1] > numbers[0]:
             continue
         valid.append((day, int(numbers[0]), int(numbers[1])))
 

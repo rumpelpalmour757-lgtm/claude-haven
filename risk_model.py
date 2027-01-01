@@ -43,7 +43,7 @@ from config_snapshot import (
     tolerate_unencodable_output,
 )
 import environment_report
-from mobile.validate_android_v2rayng import bypass_message, claude_bypass, validate_v2rayng_rules
+from routing_validation import has_explicit_proxy_fallback, validate_audit_rules
 
 
 MODEL_VERSION = "heuristic-v1"
@@ -53,35 +53,11 @@ MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_LOG_BYTES = 64 * 1024 * 1024
 CASE_TAG_RE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
 VACCESS_LINE_RE = re.compile(
-    r"accepted\s+(?:tcp|udp):(?P<target>[^\s]+)\s+\[(?P<route>[^\]]+)\]",
+    r"\baccepted\s+(?:(?:tcp|udp):|//)(?P<target>[^\s/?#@]+)\s+\[(?P<route>[^\]]+)\]",
     re.IGNORECASE,
 )
 
-# Broad standard/DST UTC offset ranges (hours) for host-vs-target timezone checks.
-COUNTRY_OFFSET_BOUNDS = {
-    "US": (-10.0, -4.0),
-    "CA": (-8.0, -2.5),
-    "MX": (-8.0, -5.0),
-    "GB": (0.0, 1.0),
-    "IE": (0.0, 1.0),
-    "PT": (0.0, 1.0),
-    "DE": (1.0, 2.0),
-    "FR": (1.0, 2.0),
-    "NL": (1.0, 2.0),
-    "ES": (1.0, 2.0),
-    "IT": (1.0, 2.0),
-    "CH": (1.0, 2.0),
-    "SE": (1.0, 2.0),
-    "NO": (1.0, 2.0),
-    "SG": (8.0, 8.0),
-    "HK": (8.0, 8.0),
-    "TW": (8.0, 8.0),
-    "CN": (8.0, 8.0),
-    "JP": (9.0, 9.0),
-    "KR": (9.0, 9.0),
-    "AU": (8.0, 11.0),
-    "NZ": (12.0, 13.0),
-}
+COUNTRY_OFFSET_BOUNDS = export_audit.COUNTRY_OFFSET_BOUNDS
 ENGLISH_TARGET_COUNTRIES = frozenset({"US", "GB", "CA", "AU", "NZ", "IE"})
 CJK_LOCALE_MARKERS = ("chinese", "china", "zh_", "zh-", "taiwan", "hong kong")
 
@@ -230,7 +206,7 @@ def inspect_vaccess_logs(paths) -> dict:
                 direct_hits += 1
             elif out_tag == "block":
                 block_hits += 1
-            elif "proxy" in out_tag or out_tag == "out":
+            elif out_tag == "proxy":
                 proxy_hits += 1
             else:
                 other_hits += 1
@@ -252,68 +228,18 @@ def inspect_routing_file(path: Path) -> dict:
     if not isinstance(rules, list) or not rules:
         return {"valid": False, "ruleCount": 0, "hasExplicitProxyFallback": False, "error": "Not a non-empty rule array."}
 
-    has_proxy_fallback = False
-    for rule in rules:
-        if (
-            isinstance(rule, dict)
-            and rule.get("enabled") is True
-            and rule.get("outboundTag") == "proxy"
-            and str(rule.get("port", "")) == "0-65535"
-            and not rule.get("domain")
-            and not rule.get("ip")
-            and not rule.get("network")
-        ):
-            has_proxy_fallback = True
-            break
-
-    # Check against the kit's structural rules (mobile/v2rayNG validator covers all key invariants).
     try:
-        validate_v2rayng_rules(rules)
-        structural_ok = True
-        err = None
+        validate_audit_rules(rules)
     except ValueError as exc:
-        # Desktop templates (routing-claude-ecosystem / routing-claude-global) may use explicit
-        # LOCAL_NETWORKS instead of geoip:private and have 7-9 rules. Check core safety invariants.
-        structural_ok = _check_desktop_routing_invariants(rules)
-        err = None if structural_ok else str(exc)
-        bypass = claude_bypass(rules) if structural_ok else None
-        if bypass:
-            structural_ok, err = False, bypass_message(bypass)
-
+        error = str(exc)
+    else:
+        error = None
     return {
-        "valid": structural_ok,
+        "valid": error is None,
         "ruleCount": len(rules),
-        "hasExplicitProxyFallback": has_proxy_fallback,
-        "error": err,
+        "hasExplicitProxyFallback": has_explicit_proxy_fallback(rules),
+        "error": error,
     }
-
-
-def _check_desktop_routing_invariants(rules) -> bool:
-    has_udp443 = False
-    has_claude = False
-    has_v4 = False
-    has_v6 = False
-    for rule in rules:
-        if not isinstance(rule, dict) or rule.get("enabled") is not True:
-            return False
-        tag = rule.get("outboundTag")
-        if tag not in {"proxy", "direct", "block"}:
-            return False
-        doms = rule.get("domain") or []
-        ips = rule.get("ip") or []
-        if tag == "direct" and (not doms and not ips):
-            return False
-        if tag == "direct" and ("0.0.0.0/0" in ips or "::/0" in ips or str(rule.get("port", "")) == "0-65535"):
-            return False
-        if tag == "block" and rule.get("network") == "udp" and str(rule.get("port", "")) == "443":
-            has_udp443 = True
-        if tag == "block" and set(ANTHROPIC_IPV6_BLOCK).issubset(set(ips)):
-            has_v6 = True
-        if tag == "proxy" and set(CLAUDE_ECOSYSTEM_DOMAINS).issubset(set(doms)):
-            has_claude = True
-        if tag == "proxy" and set(ANTHROPIC_IPV4_CIDRS).issubset(set(ips)):
-            has_v4 = True
-    return has_udp443 and has_claude and has_v4 and has_v6
 
 
 def _add_signal(signals, rule_id, layer, severity, points, title, detail):
@@ -325,6 +251,53 @@ def _add_signal(signals, rule_id, layer, severity, points, title, detail):
         "title": title,
         "detail": detail,
     })
+
+
+def _mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _collected(report, name):
+    section = _mapping(report.get(name))
+    # Older offline reports supplied data without an explicit collection status.
+    if section.get("status", "collected") != "collected":
+        return {}
+    return _mapping(section.get("data"))
+
+
+def _count(value):
+    return value if type(value) is int and 0 <= value <= sys.maxsize else None
+
+
+def _number(value, lower, upper):
+    # Range checks reject infinities and NaN without coercing bool or overflowing on huge integers.
+    return value if type(value) in (int, float) and lower <= value <= upper else None
+
+
+def _incomplete_sources(report):
+    """Keep missing evidence local to the affected sources, including v1 export reports."""
+    skipped = report.get("notChecked", [])
+    affected = set()
+    if not isinstance(skipped, list):
+        return set(export_audit.ALL_KINDS)
+    for item in skipped:
+        labels = _mapping(item).get("affects")
+        if not isinstance(labels, list):
+            return set(export_audit.ALL_KINDS)
+        affected.update(kind for kind, label in export_audit.KIND_LABELS.items() if label in labels)
+    return affected
+
+
+def _export_verdict(report, check):
+    # Older standalone summaries may not include checks. An explicit unknown or
+    # contradictory result, however, cannot be promoted by a partial raw count.
+    if "checks" not in report:
+        return None
+    checks = report["checks"]
+    if not isinstance(checks, list):
+        return "unknown"
+    states = [row.get("status") for row in checks if isinstance(row, dict) and row.get("id") == check]
+    return states[0] if len(states) == 1 and states[0] in ("signal", "no_signal") else "unknown"
 
 
 def evaluate_risk(
@@ -349,9 +322,12 @@ def evaluate_risk(
         raise RiskModelError(f"Unsupported outcome: {outcome}")
     if appeal_result not in APPEAL_RESULTS:
         raise RiskModelError(f"Unsupported appeal_result: {appeal_result}")
-    if case_tag is not None and not CASE_TAG_RE.fullmatch(case_tag):
+    if case_tag is not None and (not isinstance(case_tag, str) or not CASE_TAG_RE.fullmatch(case_tag)):
         raise RiskModelError("case_tag must be 1-40 ASCII characters from [A-Za-z0-9._-].")
 
+    if any(value is not None and not isinstance(value, dict)
+           for value in (env_report, vaccess_summary, routing_summary, export_report)):
+        raise RiskModelError("Each supplied evidence layer must be a JSON object.")
     layers_observed = []
     if env_report is not None:
         layers_observed.append("environment")
@@ -365,12 +341,18 @@ def evaluate_risk(
     all_layers = ("environment", "routing_log", "account_export")
     missing_layers = [layer for layer in all_layers if layer not in layers_observed]
 
-    # Resolve expected target country: explicit flag wins, else infer when export has one consistent country.
-    target_country = expected_country.strip().upper() if isinstance(expected_country, str) and expected_country.strip() else None
-    if target_country is None and export_report is not None:
-        countries = export_report.get("loginSummary", {}).get("countries") or []
-        if len(countries) == 1:
-            target_country = countries[0]
+    # Country comparisons describe the supplied evidence only. An offset does
+    # not identify an IANA time zone and never changes the host configuration.
+    login = _mapping((export_report or {}).get("loginSummary"))
+    incomplete = _incomplete_sources(export_report or {})
+    raw_countries = login.get("countries")
+    countries = ([export_audit.country_code(c) for c in raw_countries]
+                 if isinstance(raw_countries, list) else [])
+    target_country = export_audit.country_code(expected_country)
+    if expected_country is not None and target_country is None:
+        raise RiskModelError("Expected a two-letter ASCII country code.")
+    if target_country is None and "login_history" not in incomplete and len(countries) == 1:
+        target_country = countries[0]
 
     signals = []
     features = {
@@ -416,11 +398,12 @@ def evaluate_risk(
 
     # --- Layer 1: Local Host Environment ---
     if isinstance(env_report, dict):
-        cb = (env_report.get("clientBoundary") or {}).get("data") or {}
-        host_env = cb.get("hostEnvironment") or {}
-        utc_offset = host_env.get("utcOffsetHours")
-        locale_str = str(host_env.get("detectedLocale") or "")
-        if isinstance(utc_offset, (int, float)) and not isinstance(utc_offset, bool):
+        cb = _collected(env_report, "clientBoundary")
+        host_env = _mapping(cb.get("hostEnvironment"))
+        utc_offset = _number(host_env.get("utcOffsetHours"),
+                             export_audit.MIN_UTC_OFFSET_HOURS, export_audit.MAX_UTC_OFFSET_HOURS)
+        locale_str = host_env.get("detectedLocale")
+        if utc_offset is not None:
             features["hostUtcOffsetHours"] = float(utc_offset)
             if target_country in COUNTRY_OFFSET_BOUNDS:
                 lo, hi = COUNTRY_OFFSET_BOUNDS[target_country]
@@ -433,10 +416,11 @@ def evaluate_risk(
                         "environment",
                         "high",
                         18,
-                        "宿主机时区与目标出口国家冲突",
-                        f"本机时区偏移 UTC{utc_offset:+g} 超出目标国家 {target_country} 的常规范围（UTC{lo:+g}..UTC{hi:+g}）。",
+                        "本机时差超出参考地区的常见范围",
+                        f"本机偏移 UTC{utc_offset:+g}，参考地区 {target_country} 通常为 UTC{lo:+g} 到 UTC{hi:+g}。"
+                        "该对照不影响固定的台北时区。",
                     )
-        if locale_str and target_country in ENGLISH_TARGET_COUNTRIES:
+        if isinstance(locale_str, str) and locale_str.strip() and target_country in ENGLISH_TARGET_COUNTRIES:
             loc_mismatch = any(marker in locale_str.lower() for marker in CJK_LOCALE_MARKERS)
             features["hostLocaleMismatch"] = loc_mismatch
             if loc_mismatch:
@@ -446,14 +430,16 @@ def evaluate_risk(
                     "environment",
                     "medium",
                     8,
-                    "宿主机区域语言与目标英文出口不一致",
-                    "本机区域语言为中文环境，若直接在该宿主机运行原生端或未隔离浏览器，可能暴露区域特征。",
+                    "本机语言和参考地区的常用语言有差异",
+                    "语言偏好不能确定用户所在地或账号状态。",
                 )
 
-        summary_checks = {
-            c.get("id"): c for c in ((env_report.get("summary") or {}).get("checks") or []) if isinstance(c, dict)
-        }
-        footprint_gap = summary_checks.get("host_client_boundary", {}).get("status") == "gap"
+        # Reuse the same three-state observation as the live and saved reports.
+        # A cached summary can contain stale labels, including a previous gap.
+        footprint_gap = environment_report._footprint_state(
+            _mapping(cb.get("localClientFootprints")),
+            environment_report.CLI_FOOTPRINTS + environment_report.DESKTOP_FOOTPRINTS,
+        )
         features["hostNativeFootprintGap"] = footprint_gap
         if footprint_gap:
             _add_signal(
@@ -466,9 +452,11 @@ def evaluate_risk(
                 "本机检测到原生 CLI 或 Desktop 痕迹，需避免将其与隔离浏览器会话混用。",
             )
 
-        mcp = cb.get("localMcpBridges") or {}
-        mcp_count = int(mcp.get("claudeCliMcpServerCount") or 0) + int(mcp.get("claudeDesktopMcpServerCount") or 0)
-        features["localMcpBridgeCount"] = mcp_count
+        mcp = _mapping(cb.get("localMcpBridges"))
+        counts = [_count(mcp.get(key)) for key in ("claudeCliMcpServerCount", "claudeDesktopMcpServerCount")]
+        mcp_count = sum(n for n in counts if n is not None)
+        if None not in counts:
+            features["localMcpBridgeCount"] = mcp_count
         if mcp_count > 0:
             _add_signal(
                 signals,
@@ -477,10 +465,10 @@ def evaluate_risk(
                 "low",
                 6,
                 "本机配置了全局/本地 MCP 桥接",
-                f"检测到 {mcp_count} 个本地 MCP 服务配置，调用时可能把宿主机路径或时钟元数据带入会话。",
+                f"至少检测到 {mcp_count} 个本地 MCP 服务配置，调用时可能把宿主机路径或时钟元数据带入会话。",
             )
 
-        net_data = (env_report.get("network") or {}).get("data") or {}
+        net_data = _collected(env_report, "network")
         fail_closed = net_data.get("FailClosedVerified")
         if isinstance(fail_closed, bool):
             features["failClosedVerified"] = fail_closed
@@ -495,9 +483,9 @@ def evaluate_risk(
                     "FailClosedVerified 为 false，无法确认隧道断开瞬间是否完全阻断直连回落。",
                 )
 
-        telem = ((env_report.get("claudeLocalData") or {}).get("data") or {}).get("telemetryDirectory") or {}
-        telem_files = telem.get("files")
-        if isinstance(telem_files, int) and not isinstance(telem_files, bool):
+        telem = _mapping(_collected(env_report, "claudeLocalData").get("telemetryDirectory"))
+        telem_files = _count(telem.get("files"))
+        if telem_files is not None:
             features["telemetryFileCount"] = telem_files
             if telem_files > 0:
                 _add_signal(
@@ -512,9 +500,13 @@ def evaluate_risk(
 
     # --- Layer 2: Routing & Xray Vaccess Log ---
     if isinstance(vaccess_summary, dict):
-        features["vaccessClaudeConnections"] = vaccess_summary["claudeMatchedConnections"]
-        features["vaccessDirectHits"] = vaccess_summary["directHits"]
-        if vaccess_summary["directHits"] > 0:
+        matches = _count(vaccess_summary.get("claudeMatchedConnections"))
+        direct = _count(vaccess_summary.get("directHits"))
+        if matches is None or direct is None or direct > matches:
+            raise RiskModelError("Inconsistent connection counts in routing log summary.")
+        features["vaccessClaudeConnections"] = matches
+        features["vaccessDirectHits"] = direct
+        if direct > 0:
             _add_signal(
                 signals,
                 "vaccess_claude_direct_leak",
@@ -522,10 +514,12 @@ def evaluate_risk(
                 "high",
                 35,
                 "代理日志中发现 Claude 生态流量命中 direct 直连",
-                f"在扫描的 {vaccess_summary['filesRead']} 份日志中，有 {vaccess_summary['directHits']} 次 Claude/Anthropic 生态连接命中了 direct 出站。",
+                f"日志中有 {direct} 次 Claude/Anthropic 生态连接命中了 direct 出站。",
             )
 
     if isinstance(routing_summary, dict):
+        if not all(type(routing_summary.get(key)) is bool for key in ("valid", "hasExplicitProxyFallback")):
+            raise RiskModelError("Invalid routing validation summary.")
         features["routingValid"] = routing_summary["valid"]
         features["routingExplicitProxyFallback"] = routing_summary["hasExplicitProxyFallback"]
         if not routing_summary["valid"]:
@@ -552,12 +546,18 @@ def evaluate_risk(
     # --- Layer 3: Account Export Audit ---
     fragility_count = 0
     if isinstance(export_report, dict):
-        ts_sum = export_report.get("timeSpentSummary") or {}
-        login = export_report.get("loginSummary") or {}
-        base = export_report.get("accountBaseline") or {}
-
-        tz_conflict = bool(ts_sum.get("conflictsWithLoginCountries"))
-        ahead_utc = bool(ts_sum.get("aheadOfUtcDetected"))
+        ts_sum = _mapping(export_report.get("timeSpentSummary"))
+        base = _mapping(export_report.get("accountBaseline"))
+        tz_status = _export_verdict(export_report, "timezone_date_split")
+        tz_conflict = ahead_utc = None
+        if (tz_status != "unknown" and not incomplete.intersection({"time_spent", "manifest", "login_history"})
+                and ts_sum.get("referenceStatus", "usable") == "usable"):
+            ahead = ts_sum.get("aheadOfUtcDetected")
+            conflict = ts_sum.get("conflictsWithLoginCountries")
+            if type(ahead) is bool and (tz_status is None or ahead == (tz_status == "signal")):
+                ahead_utc = ahead
+                if type(conflict) is bool and countries and all(countries) and (not conflict or ahead):
+                    tz_conflict = conflict
         features["exportTimezoneConflict"] = tz_conflict
         features["exportAheadOfUtc"] = ahead_utc
         if tz_conflict:
@@ -567,11 +567,8 @@ def evaluate_risk(
                 "account_export",
                 "high",
                 35,
-                "导出包证实客户端本地日期与出口国家时区跨日冲突",
-                (
-                    f"参考 UTC {ts_sum.get('referenceUtc')} 时，time_spent.json 已记入 {ts_sum.get('maxLocalDate')} "
-                    f"（至少 UTC+{ts_sum.get('minImpliedUtcOffsetHours'):g}），与登录国家 {', '.join(login.get('countries') or [])} 当地日期冲突。"
-                ),
+                "导出包本地日期与已记录的登录地区存在跨日冲突",
+                f"使用记录的本地日期超出已记录登录地区（{', '.join(countries)}）的时差范围。请核对导出清单与记录是否来自同一次导出。",
             )
         elif ahead_utc:
             _add_signal(
@@ -581,26 +578,30 @@ def evaluate_risk(
                 "medium",
                 15,
                 "导出包本地日期超前于参考 UTC",
-                f"time_spent.json 出现超前于参考 UTC 的日期 {ts_sum.get('maxLocalDate')}，请核对是否与出口所在时区一致。",
+                "time_spent.json 中的本地日期早于 UTC 进入下一天。这也可能是正常时差。",
             )
 
-        burst = login.get("peakBurst") or {}
-        ev_count = int(login.get("eventCount") or 0)
-        span_days = login.get("spanDays")
-        os_families = login.get("osFamilies") or []
-        features["exportLoginCount"] = ev_count
+        burst = _mapping(login.get("peakBurst"))
+        span_days = _number(login.get("spanDays"), 0, 36600) if "login_history" not in incomplete else None
+        os_count = _count(login.get("distinctOsCount"))
+        if "distinctOsCount" not in login and isinstance(login.get("osFamilies"), list):
+            os_count = len({name for name in login["osFamilies"] if isinstance(name, str)
+                            and name.lower() not in export_audit.PLACEHOLDER_VALUES})
+        burst_events = _count(burst.get("eventCount"))
+        burst_clients = _count(burst.get("distinctClientCount"))
+        burst_ips = _count(burst.get("distinctIpCount"))
+        features["exportLoginCount"] = _count(login.get("eventCount"))
         features["exportSpanDays"] = span_days
-        features["exportPeakBurstEvents"] = burst.get("eventCount")
-        features["exportPeakBurstClients"] = burst.get("distinctClientCount")
-        features["exportPeakBurstIps"] = burst.get("distinctIpCount")
-        features["exportPeakBurstSubnets"] = burst.get("distinctSubnetCount")
-        features["exportLifetimeOsCount"] = len(os_families)
+        features["exportPeakBurstEvents"] = burst_events
+        features["exportPeakBurstClients"] = burst_clients
+        features["exportPeakBurstIps"] = burst_ips
+        features["exportPeakBurstSubnets"] = _count(burst.get("distinctSubnetCount"))
+        features["exportLifetimeOsCount"] = os_count
 
-        burst_high = (
-            burst.get("eventCount", 0) >= 3
-            and (burst.get("distinctClientCount", 0) >= 2 or burst.get("distinctIpCount", 0) >= 2)
-        )
-        lifetime_os_high = len(os_families) >= 3 and span_days is not None and span_days <= 14.0
+        switch_known = _export_verdict(export_report, "rapid_multi_client_switch") in (None, "signal")
+        burst_high = switch_known and export_audit._is_switching(
+            burst_events or 0, burst_clients or 0, burst_ips or 0)
+        lifetime_os_high = switch_known and (os_count or 0) >= 3 and span_days is not None and span_days <= 14.0
         if burst_high:
             _add_signal(
                 signals,
@@ -609,11 +610,7 @@ def evaluate_risk(
                 "high",
                 30,
                 "短时窗口内高频多端 / 多网段切换登录",
-                (
-                    f"在 {burst.get('durationMinutes')} 分钟内登录 {burst.get('eventCount')} 次，"
-                    f"跨越 {burst.get('distinctClientCount')} 种端侧组合、{burst.get('distinctIpCount')} 个 IP / "
-                    f"{burst.get('distinctSubnetCount')} 个网段（magic_link {burst.get('magicLinkCount')} 次）。"
-                ),
+                f"同一时间窗口内有 {burst_events} 次登录，出现多个客户端或 IP 地址。",
             )
         elif lifetime_os_high:
             _add_signal(
@@ -623,12 +620,14 @@ def evaluate_risk(
                 "high",
                 22,
                 "短期内跨越多类操作系统登录",
-                f"在 {span_days} 天内跨越了 {len(os_families)} 类操作系统（{', '.join(os_families)}）。",
+                f"在 {span_days} 天内跨越了 {os_count} 类操作系统。",
             )
 
-        mob_count = int(login.get("mobileNativeEventCount") or 0)
+        mob_count = _count(login.get("mobileNativeEventCount"))
+        if _export_verdict(export_report, "mobile_native_exposure") == "unknown":
+            mob_count = None
         features["exportMobileNativeCount"] = mob_count
-        if mob_count > 0:
+        if mob_count and _export_verdict(export_report, "mobile_native_exposure") in (None, "signal"):
             pts = 18 if mob_count >= 3 else 12
             _add_signal(
                 signals,
@@ -636,13 +635,17 @@ def evaluate_risk(
                 "account_export",
                 "medium",
                 pts,
-                "账号介入原生移动端 App（iOS / Android / Aibo）",
-                f"共观测到 {mob_count} 次原生移动端登录，端侧系统语言/时区/设备边界显著宽于隔离浏览器。",
+                "出现移动端登录记录",
+                f"共观测到 {mob_count} 次移动端登录。导出数据不能可靠区分原生应用与手机浏览器。",
             )
 
+        # Partial sources cannot establish absence, short spans or whole-period ratios.
+        # An observed burst or mobile login remains evidence even if another file was unreadable.
         phone_verified = base.get("phoneVerified")
-        conv_count = base.get("conversationsCount")
-        unfocused_ratio = ts_sum.get("unfocusedRatio")
+        if type(phone_verified) is not bool or ("users" in incomplete and not phone_verified):
+            phone_verified = None
+        conv_count = _count(base.get("conversationsCount")) if "conversations" not in incomplete else None
+        unfocused_ratio = _number(ts_sum.get("unfocusedRatio"), 0, 1) if "time_spent" not in incomplete else None
         features["exportPhoneVerified"] = phone_verified
         features["exportConversationsCount"] = conv_count
         features["exportUnfocusedRatio"] = unfocused_ratio
@@ -656,7 +659,7 @@ def evaluate_risk(
         if span_days is not None and span_days <= 14.0:
             frag_pts += 6
             fragility_count += 1
-            frag_notes.append(f"账龄跨度仅 {span_days} 天")
+            frag_notes.append(f"可观测登录跨度仅 {span_days} 天")
         if conv_count == 0:
             frag_pts += 4
             fragility_count += 1
@@ -665,6 +668,8 @@ def evaluate_risk(
             frag_pts += 4
             fragility_count += 1
             frag_notes.append(f"后台未聚焦占比 {unfocused_ratio:.1%}")
+        if _export_verdict(export_report, "account_baseline_profile") not in (None, "signal"):
+            frag_pts = fragility_count = 0
         if frag_pts > 0:
             _add_signal(
                 signals,
@@ -686,7 +691,7 @@ def evaluate_risk(
             "high",
             15,
             "多项高危信号同时叠加",
-            f"同时触发了 {len(high_signals)} 项高危信号（{', '.join(s['id'] for s in high_signals)}），显著放大异步风控聚合触发概率。",
+            f"本次同时观察到 {len(high_signals)} 项高分信号。加分来自本地规则，无法推断平台如何处理。",
         )
     if billing_window == "first_payment_24h" and (high_signals or fragility_count >= 2):
         _add_signal(
@@ -696,7 +701,7 @@ def evaluate_risk(
             "high",
             20,
             "首笔订阅付款窗口叠加风险放大",
-            "新号首次订阅扣款通常会触发全量异步风控复检，与上述异常信号叠加时风险显著抬升。",
+            "用户标注了首次付款窗口，且记录中存在其他信号。无法确认平台是否复核或付款是否与信号有关。",
         )
     elif billing_window == "renewal_24h" and high_signals:
         _add_signal(
@@ -706,7 +711,7 @@ def evaluate_risk(
             "medium",
             10,
             "续费窗口叠加高危信号",
-            "在订阅续费窗口同时存在高危异常信号，建议先收敛端侧与出口再操作。",
+            "续费时间与其他信号重叠。请对照原始账单时间核实，不能据此确定因果关系。",
         )
 
     raw_score = sum(s["points"] for s in signals)
@@ -774,14 +779,19 @@ def append_feature_row_jsonl(target: Path, feature_row: dict) -> Path:
             info = checked_stat(checked)
             if not stat.S_ISREG(info.st_mode):
                 raise RiskModelError("JSONL target must be a regular local file.")
-        line = (json.dumps(feature_row, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        line = (json.dumps(feature_row, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n").encode("utf-8")
+        flags = os.O_RDWR | os.O_CREAT | os.O_APPEND | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(checked, flags, 0o600)
         try:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode):
                 raise RiskModelError("JSONL target is not a regular file.")
-            os.write(fd, line)
+            if opened.st_size:
+                os.lseek(fd, -1, os.SEEK_END)
+                if os.read(fd, 1) != b"\n":
+                    line = b"\n" + line
+            if os.write(fd, line) != len(line):
+                raise RiskModelError("Incomplete write of redacted feature row.")
         finally:
             os.close(fd)
         if not existed:
@@ -803,6 +813,15 @@ def format_text_report(report: dict) -> str:
         f"轴 2 · 固定外部盲区：{len(report['blindSpots'])} 项未观测（不计入低风险）",
         "",
     ]
+    features = report["featureRow"]
+    pending = [label for field, label in (
+        ("hostTimezoneMismatch", "时差与地区"), ("failClosedVerified", "断线保护"),
+        ("routingValid", "路由结构"), ("exportTimezoneConflict", "导出日期与地区"),
+    ) if features[field] is None]
+    if not features["vaccessClaudeConnections"]:
+        pending.append("实际出站记录")
+    if pending:
+        lines.append("待核实（缺少有效证据）  ·  " + "、".join(pending))
     if report["signals"]:
         lines.append("触发规则明细：")
         for idx, sig in enumerate(report["signals"], 1):
@@ -872,7 +891,7 @@ def main(argv=None) -> int:
         parser.exit(1, f"Error: {exc}\n")
 
     if args.as_json:
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        print(json.dumps(report, ensure_ascii=False, allow_nan=False, indent=2))
     else:
         print(format_text_report(report))
     return 0

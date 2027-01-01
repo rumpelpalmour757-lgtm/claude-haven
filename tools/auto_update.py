@@ -368,7 +368,7 @@ def allow_new_names(values):
         name = value.strip().replace("\\", "/")
         while name.startswith("./"):
             name = name[2:]
-        if not name or name.startswith("/") or re.match(r"[A-Za-z]:", name) or ".." in name.split("/"):
+        if not Path(name).parts or name.startswith("/") or re.match(r"[A-Za-z]:", name) or ".." in name.split("/"):
             raise Refused(f"--allow-new takes a file path relative to the repository root, not {value!r}")
         names.append(name)
     return names
@@ -443,6 +443,8 @@ def plan_sync(source, allow_new=(), source_wins=False):
         elif rel in plan.add:
             if os.path.lexists(REPO / rel):
                 unsafe.append(f"{name}  (already in the working tree, although git does not track it)")
+            elif any(os.path.lexists(REPO / part) and not (REPO / part).is_dir() for part in rel.parents):
+                unsafe.append(f"{name}  (a file would have to become a directory)")
         elif worktree_blob(name) != tracked[name]:
             unsafe.append(f"{name}  (the working tree copy differs from the last commit)")
 

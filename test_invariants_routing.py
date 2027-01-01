@@ -1,8 +1,8 @@
 """Routing, boundary-audit and firewall-plan invariants, all offline.
 
 Each property compares product output with an oracle written from the documented
-policy. Set HAVEN_TEST_SEED to replay another search. Known defects are kept as
-minimal @expectedFailure cases at the end.
+policy. Set HAVEN_TEST_SEED to replay another search. Minimal counterexamples
+are kept as regression tests at the end.
 """
 import copy
 from contextlib import redirect_stderr, redirect_stdout
@@ -41,7 +41,8 @@ ANTHROPIC_V4, ANTHROPIC_V6 = ("160.79.104.0/21",), ("2607:6bc0::/48", "2607:6bc0
 CN_NETS = ("1.0.1.0/24", "2400:3200::/32")
 SYNTHETIC = ("198.18.0.0/15", "fc00::/18")
 # Tiny stand-ins for the geosite/geoip databases. both.test is in two categories.
-SITES = {"private": ("lan", "private.test"), "cn": ("cn.test", "both.test", "google.cn.test"),
+LOCAL_SUFFIXES = ("lan", "local", "localhost", "home.arpa")
+SITES = {"private": LOCAL_SUFFIXES + ("private.test",), "cn": ("cn.test", "both.test", "google.cn.test"),
          "geolocation-!cn": ("foreign.test", "both.test"), "google": ("google.test", "google.cn.test")}
 GEOIP = {"private": LOCAL + SYNTHETIC, "cn": CN_NETS}
 SPECIAL = LOCAL + SYNTHETIC + (
@@ -177,7 +178,9 @@ def policy(client, mode, host, ip, net, port, listed=None):
             return "block"
         if claude or in_nets(ip, ANTHROPIC_V4):
             return "proxy"
-    if under(host, SITES["private"]) or in_nets(ip, GEOIP["private"] if android else LOCAL):
+    # The standalone sing-box export has no GeoSite private database.
+    private = LOCAL_SUFFIXES if client == "singbox" else SITES["private"]
+    if under(host, private) or in_nets(ip, GEOIP["private"] if android else LOCAL):
         return "direct"
     if mode["global_proxy"] or mode["external_first_xray"] and under(host, SITES["geolocation-!cn"]):
         return "proxy"
@@ -248,8 +251,6 @@ class Properties(unittest.TestCase):
                 return
             for client, mode, route in routes:
                 want = policy(client, mode, *dest)
-                if client == "singbox" and under(host, SITES["private"]) and want == "direct" and not in_nets(ip, LOCAL):
-                    continue  # see test_singbox_keeps_private_domains_direct
                 self.assertEqual(route(*dest), want, (client, mode))
         self.search(600, self.destination, check)
 
@@ -717,7 +718,9 @@ class Properties(unittest.TestCase):
             loose = first(lambda r, d, i: r["outboundTag"] == "direct" and (
                 not d | i or i & {"0.0.0.0/0", "::/0"} or r.get("port") == "0-65535"))
             return (len(rules) >= 8 and all(r["enabled"] is True and r["outboundTag"] in ("proxy", "direct", "block") for r in rules)
-                    and None not in need + [quic, lan] and loose is None and (cn is None or max(need) < cn)
+                    and quic == 0 and need in ([3, 1, 2], [1, 2, 3])
+                    and lan is not None and loose is None and (cn is None or max(need) < cn)
+                    and all(r.get("port") != "0-65535" for r in rules[:-1])
                     and not any("claudemcpclient.com" in d for r in rules for d in r.get("domain", []))
                     and not (rules[-1].get("port") == "0-65535" and rules[-1]["outboundTag"] != "proxy"))
 
@@ -731,10 +734,14 @@ class Properties(unittest.TestCase):
                 accepted = False
             if sane:
                 self.assertEqual(accepted, documented(rules))
-            elif accepted:  # README leaves strings in place of lists open, but not these two fields
+            elif accepted:
                 for rule in rules:
                     self.assertIs(rule["enabled"], True)
                     self.assertIn(rule["outboundTag"], ("proxy", "direct", "block"))
+                    for key in ("domain", "ip"):
+                        if key in rule:
+                            self.assertIsInstance(rule[key], list)
+                            self.assertTrue(rule[key] and all(isinstance(x, str) and x.strip() for x in rule[key]))
         self.search(700, make, check)
 
     def test_shadowrocket_check_accepts_only_reordering_within_a_section(self):
@@ -814,11 +821,13 @@ class Properties(unittest.TestCase):
         def make(rng):
             good, near = client_review.QUAD100, ("100.100.100.10", "1100.100.100.100", "100.100.100.100.1", "127.0.0.53", "fd7a::1")
             return [rng.choice([f"nameserver {good}", f"nameserver\t{good} # x", f"  nameserver   {good}", f"nameserver {rng.choice(near)}",
+                                "nameserver ", "\tnameserver\t", "nameserver  # missing",
                                 f"# nameserver {good}", f"; nameserver {good}", f"search {good}", f"options nameserver {good}", "",
                                 f"nameserver {rng.choice(near)} {good}"]) for _ in range(rng.randint(0, 4))]
 
         def check(lines):
-            servers = [line.split()[1] for line in lines if line.split()[:1] == ["nameserver"]]
+            servers = [parts[1] for line in lines if len(parts := line.partition("#")[0].split()) >= 2
+                       and parts[0] == "nameserver"]
             with patch.object(client_review.unix, "read_command", return_value=None), \
                     patch.object(client_review.unix, "read_local_file", return_value="\n".join(lines)):
                 got = client_review.collect("Linux").quad
@@ -1022,64 +1031,69 @@ class Properties(unittest.TestCase):
             self.assertIs(boundary._has_bundled_cli(profile), found or None)
         self.search(70, make, check)
 
-    # Counterexamples. Each one fails today. Remove the decorator together with the fix.
+    # Minimal regression cases.
 
-    @unittest.expectedFailure
     def test_singbox_keeps_private_domains_direct(self):
-        # The other three exports send geosite:private names direct. The sing-box export has no
-        # such rule, so a LAN name asked through the local proxy port leaves via the proxy.
         for mode in MODES:
-            routes = {c: READERS[c](routing.export_client_rules(c, **mode)[0])("nas.lan", None, "tcp", 80)
-                      for c in routing.CLIENT_FORMATS}
-            self.assertEqual(set(routes.values()), {"direct"}, routes)
+            readers = {c: READERS[c](routing.export_client_rules(c, **mode)[0]) for c in routing.CLIENT_FORMATS}
+            for host in ("nas.lan", "localhost", "printer.local", "router.home.arpa"):
+                routes = {c: read(host, None, "tcp", 80) for c, read in readers.items()}
+                self.assertEqual(set(routes.values()), {"direct"}, (mode, host, routes))
+            for host in ("notlan", "printer.local.example", "nas.lan.example", "home.arpa.example"):
+                self.assertEqual(readers["singbox"](host, None, "tcp", 80), "proxy")
+            for client, read in readers.items():
+                self.assertEqual(read("private.test", None, "tcp", 80), "proxy" if client == "singbox" else "direct")
 
-    @unittest.expectedFailure
     def test_bundled_cli_scan_does_not_deny_what_it_did_not_open(self):
-        # A macOS app bundle puts the binary four folders deep. The scan stops at three and
-        # answers False (absent) instead of True or None (unknown).
+        # macOS application bundles can put the binary four directories deep.
         profile = self.folder()
         folder = profile / "claude-code/2.1.0/claude.app/Contents/MacOS"
         folder.mkdir(parents=True)
         (folder / "claude").write_bytes(b"x")
-        self.assertIsNot(boundary._has_bundled_cli(profile), False)
+        self.assertIs(boundary._has_bundled_cli(profile), True)
+        (folder / "extra").mkdir()
+        (folder / "claude").rename(folder / "extra/claude")
+        self.assertIsNone(boundary._has_bundled_cli(profile))
 
-    @unittest.expectedFailure
     def test_bundled_cli_scan_reports_its_folder_limit(self):
-        # After MAX_BUNDLED_CLI_DIRS folders the queue is dropped and the answer is still False.
         profile = self.folder()
         for i in range(boundary.MAX_BUNDLED_CLI_DIRS):
             (profile / f"claude-code/{i:04}").mkdir(parents=True)
         (profile / f"claude-code/{i:04}/claude").write_bytes(b"x")
-        self.assertIsNot(boundary._has_bundled_cli(profile), False)
+        self.assertIsNone(boundary._has_bundled_cli(profile))
+        (profile / "claude-code/0000/claude").write_bytes(b"x")
+        self.assertIs(boundary._has_bundled_cli(profile), True)
 
-    @unittest.expectedFailure
     def test_malformed_server_entry_does_not_stop_the_audit(self):
-        # urlsplit raises ValueError for an unclosed bracket and nothing catches it, so one
-        # damaged entry ends the whole audit. Other malformed entries are skipped.
         profile = self.folder()
         (profile / "Network").mkdir()
         (profile / "Network/Network Persistent State").write_text(
             '{"net": {"http_server_properties": {"servers": [{"server": "https://["}]}}}', encoding="utf-8")
-        boundary._inspect_desktop_network_state(profile)
+        self.assertEqual(boundary._inspect_desktop_network_state(profile), (False, False, False))
+        servers = [{"server": text} for text in ("https://[", "https://[bad]", "https://m.stripe.com")]
+        (profile / "Network/Network Persistent State").write_text(
+            json.dumps({"net": {"http_server_properties": {"servers": servers}}}), encoding="utf-8")
+        self.assertEqual(boundary._inspect_desktop_network_state(profile), (False, False, True))
 
-    @unittest.expectedFailure
     def test_state_file_reached_by_two_spellings_is_counted_once(self):
-        # Duplicates are removed by comparing path text, so CLAUDE_CONFIG_DIR pointing at the home
-        # folder under another spelling (also 8.3 names, links, macOS case) doubles the MCP count.
+        # A different spelling of the same file is different from two identical copies.
         root = self.folder()
         (root / "x").mkdir()
         (root / ".claude.json").write_text('{"mcpServers": {"one": {}}}', encoding="utf-8")
         report = self.audit(root, env={"CLAUDE_CONFIG_DIR": str(root / "x" / "..")})
         self.assertEqual(report["localMcpBridges"]["claudeCliMcpServerCount"], 1)
+        (root / "x/.claude.json").write_bytes((root / ".claude.json").read_bytes())
+        report = self.audit(root, env={"CLAUDE_CONFIG_DIR": str(root / "x")})
+        self.assertEqual(report["localMcpBridges"]["claudeCliMcpServerCount"], 2)
 
-    @unittest.expectedFailure
     def test_empty_nameserver_line_does_not_hide_the_next_one(self):
-        # \s+ in the pattern crosses the line end and eats the next keyword, so the marker
-        # address is reported as "not seen" although it is configured.
         text = f"nameserver \nnameserver {client_review.QUAD100}\n"
         with patch.object(client_review.unix, "read_command", return_value=None), \
                 patch.object(client_review.unix, "read_local_file", return_value=text):
             self.assertIs(client_review.collect("Linux").quad, True)
+        text = f"nameserver[0] : \r\nnameserver[1] : {client_review.QUAD100}\r\n"
+        with patch.object(client_review.unix, "read_command", side_effect=[None, text]):
+            self.assertIs(client_review.collect("Darwin").quad, True)
 
 
 if __name__ == "__main__":
