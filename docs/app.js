@@ -1054,8 +1054,12 @@
 
     let badgeHtml = "";
     let extraHint = "";
-    let cliHint = preset.validateCmd;
+    let cliHint = "python3 build_routing.py export-client --format " + activeClientFormat
+      + (preset.opts.globalProxy ? " --global-proxy" : "")
+      + (preset.opts.externalFirstXray ? " --external-first-xray" : "")
+      + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     if (activeClientFormat === "v2rayn") {
+      cliHint = preset.validateCmd;
       const rules = buildRoutingRules(preset.opts);
       const counts = { block: 0, proxy: 0, direct: 0 };
       rules.forEach((r) => { counts[r.outboundTag] = (counts[r.outboundTag] || 0) + 1; });
@@ -1070,11 +1074,9 @@
         <span class="badge badge-accent">Android 精简 ${ngRules.length} 条</span>
         <span class="badge badge-ok">${outText.length} 字节单行 JSON</span>
       `;
-      cliHint = "python3 build_routing.py export-client --format v2rayng" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     } else if (activeClientFormat === "clash") {
       const ruleLines = outText.split("\n").filter((l) => l.startsWith("  - ")).length;
       badgeHtml = `<span class="badge badge-ok">Clash / Mihomo YAML · ${ruleLines} 条规则</span>`;
-      cliHint = "python3 build_routing.py export-client --format clash" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     } else {
       const sb = buildSingboxRoute(preset.opts);
       const ruleFiles = (sb.route.rule_set || []).map((item) => item.path);
@@ -1082,7 +1084,6 @@
         extraHint = "启动前先把 " + ruleFiles.join("、") + " 放进 sing-box 的工作目录，缺文件会启动失败。下载地址见 README。";
       }
       badgeHtml = `<span class="badge badge-accent">Sing-box 1.11+ · ${sb.route.rules.length} 条规则 + final: proxy</span>`;
-      cliHint = "python3 build_routing.py export-client --format singbox" + (preset.opts.globalProxy ? " --global-proxy" : "") + (preset.opts.externalFirstXray ? " --external-first-xray" : "") + (preset.opts.claudeEcosystem ? "" : " --no-claude-ecosystem");
     }
 
     summary.innerHTML = `
