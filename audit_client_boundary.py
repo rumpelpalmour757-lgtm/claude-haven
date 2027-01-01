@@ -349,31 +349,17 @@ def _inspect_desktop_network_state(profile_dir):
         return False, False, False
     if state != "read" or not isinstance(data, dict):
         return None, None, None
-    net = data.get("net")
-    if not isinstance(net, dict):
-        return False, False, False
-    props = net.get("http_server_properties")
-    if not isinstance(props, dict):
-        return False, False, False
-    servers = props.get("servers")
+    servers = data
+    for key in ("net", "http_server_properties", "servers"):
+        servers = servers.get(key) if isinstance(servers, dict) else None
     if not isinstance(servers, list):
         return False, False, False
-    sift_hit = False
-    datadog_hit = False
-    stripe_hit = False
-    for entry in servers:
-        if not isinstance(entry, dict):
-            continue
-        host = _extract_hostname(entry.get("server"))
-        if not host:
-            continue
-        if _host_matches_domain(host, SIFT_BEACON_DOMAINS):
-            sift_hit = True
-        if "browser-intake" in host or _host_matches_domain(host, DATADOG_RUM_DOMAINS):
-            datadog_hit = True
-        if _host_matches_domain(host, STRIPE_TELEMETRY_DOMAINS):
-            stripe_hit = True
-    return sift_hit, datadog_hit, stripe_hit
+    hosts = [_extract_hostname(entry.get("server")) for entry in servers if isinstance(entry, dict)]
+    return (
+        any(_host_matches_domain(host, SIFT_BEACON_DOMAINS) for host in hosts),
+        any("browser-intake" in host or _host_matches_domain(host, DATADOG_RUM_DOMAINS) for host in hosts),
+        any(_host_matches_domain(host, STRIPE_TELEMETRY_DOMAINS) for host in hosts),
+    )
 
 
 def _inspect_desktop_locale(profile_dir):
