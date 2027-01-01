@@ -64,6 +64,12 @@ CLAUDE_ECOSYSTEM_DOMAINS = [
     "domain:goodstack.io",
     "domain:goodstack.org",
 ]
+CLAUDE_DOMAIN_NAMES = tuple(
+    item.removeprefix("domain:") for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:")
+)
+CLAUDE_KEYWORDS = tuple(
+    item.removeprefix("keyword:") for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("keyword:")
+)
 
 # Anthropic official IPv4 allocation (AS399358).
 ANTHROPIC_IPV4_CIDRS = [
@@ -207,12 +213,6 @@ def validate_rules(rules, external_first_xray=False, global_proxy=False, claude_
 CLIENT_FORMATS = ("v2rayn", "v2rayng", "clash", "singbox")
 
 
-def _split_ecosystem_entries():
-    domains = [item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:")]
-    keywords = [item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("keyword:")]
-    return domains, keywords
-
-
 def build_v2rayng_rules(external_first_xray=False, global_proxy=False, claude_ecosystem=True):
     """Build compact Android v2rayNG rule array (matches bundled mobile/8-rule layout in split+eco mode)."""
     _refuse_both_modes(external_first_xray, global_proxy)
@@ -247,7 +247,6 @@ def build_clash_yaml(external_first_xray=False, global_proxy=False, claude_ecosy
     _refuse_both_modes(external_first_xray, global_proxy)
     if not isinstance(proxy_group, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", proxy_group):
         raise ValueError("proxy_group must be 1-40 ASCII characters from [A-Za-z0-9._-].")
-    domains, keywords = _split_ecosystem_entries()
     mode = "global" if global_proxy else ("external-first" if external_first_xray else "split-cn")
     lines = [
         f"# Clash / Mihomo routing snippet (mode: {mode}, claude_ecosystem: {str(bool(claude_ecosystem)).lower()})",
@@ -259,9 +258,9 @@ def build_clash_yaml(external_first_xray=False, global_proxy=False, claude_ecosy
         # Before the domain rules: a sniffed Claude domain would otherwise bypass this block.
         for cidr6 in ANTHROPIC_IPV6_BLOCK:
             lines.append(f"  - IP-CIDR6,{cidr6},REJECT,no-resolve")
-        for dom in domains:
+        for dom in CLAUDE_DOMAIN_NAMES:
             lines.append(f"  - DOMAIN-SUFFIX,{dom},{proxy_group}")
-        for kw in keywords:
+        for kw in CLAUDE_KEYWORDS:
             lines.append(f"  - DOMAIN-KEYWORD,{kw},{proxy_group}")
         for cidr in ANTHROPIC_IPV4_CIDRS:
             lines.append(f"  - IP-CIDR,{cidr},{proxy_group},no-resolve")
@@ -286,18 +285,17 @@ def build_singbox_route(external_first_xray=False, global_proxy=False, claude_ec
     action because TUN connections carry only an IP address.
     """
     _refuse_both_modes(external_first_xray, global_proxy)
-    domains, keywords = _split_ecosystem_entries()
     rules = []
     if claude_ecosystem:
         rules.append({"network": "udp", "port": [443], "action": "reject"})
         rules.append({"ip_cidr": list(ANTHROPIC_IPV6_BLOCK), "action": "reject"})
     rules.append({"action": "sniff"})
     if claude_ecosystem:
-        eco_rule = {"domain_suffix": domains}
-        if keywords:
-            eco_rule["domain_keyword"] = keywords
-        eco_rule["outbound"] = "proxy"
-        rules.append(eco_rule)
+        rules.append({
+            "domain_suffix": list(CLAUDE_DOMAIN_NAMES),
+            "domain_keyword": list(CLAUDE_KEYWORDS),
+            "outbound": "proxy",
+        })
         rules.append({"ip_cidr": list(ANTHROPIC_IPV4_CIDRS), "outbound": "proxy"})
     rules.append({"ip_cidr": list(LOCAL_NETWORKS), "outbound": "direct"})
     route = {"rules": rules, "final": "proxy"}

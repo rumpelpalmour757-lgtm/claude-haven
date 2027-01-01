@@ -13,7 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from build_routing import (
     ANTHROPIC_IPV4_CIDRS,
     ANTHROPIC_IPV6_BLOCK,
+    CLAUDE_DOMAIN_NAMES,
     CLAUDE_ECOSYSTEM_DOMAINS,
+    CLAUDE_KEYWORDS,
     unique_json_object,
 )
 from config_snapshot import SnapshotError, checked_stat, local_path
@@ -45,11 +47,9 @@ def _domain_may_be_claude(entry):
         # "console" matches hosts that no list of names is complete for. Names without a dot and the
         # private list are never Claude.
         return kind != "dotless" and entry.casefold() != "geosite:private"
-    names = [name.partition(":")[2] for name in CLAUDE_ECOSYSTEM_DOMAINS if name.startswith("domain:")]
-    keywords = [name.partition(":")[2] for name in CLAUDE_ECOSYSTEM_DOMAINS if name.startswith("keyword:")]
-    return (any(word in value for word in keywords)
-            or any(value == name or value.endswith("." + name) for name in names)
-            or (kind == "domain" and any(name.endswith("." + value) for name in (*names, *KEYWORD_HOSTS))))
+    return (any(word in value for word in CLAUDE_KEYWORDS)
+            or any(value == name or value.endswith("." + name) for name in CLAUDE_DOMAIN_NAMES)
+            or (kind == "domain" and any(name.endswith("." + value) for name in (*CLAUDE_DOMAIN_NAMES, *KEYWORD_HOSTS))))
 
 
 def _ip_kind(entry):

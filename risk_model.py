@@ -30,7 +30,9 @@ import audit_account_export as export_audit
 from build_routing import (
     ANTHROPIC_IPV4_CIDRS,
     ANTHROPIC_IPV6_BLOCK,
+    CLAUDE_DOMAIN_NAMES,
     CLAUDE_ECOSYSTEM_DOMAINS,
+    CLAUDE_KEYWORDS,
     unique_json_object,
 )
 from config_snapshot import (
@@ -112,16 +114,6 @@ FIXED_BLIND_SPOTS = [
     },
 ]
 
-_CLAUDE_DOMAINS = tuple(
-    item.split(":", 1)[1].lower()
-    for item in CLAUDE_ECOSYSTEM_DOMAINS
-    if item.startswith("domain:")
-)
-_CLAUDE_KEYWORDS = tuple(
-    item.split(":", 1)[1].lower()
-    for item in CLAUDE_ECOSYSTEM_DOMAINS
-    if item.startswith("keyword:")
-)
 _ANTHROPIC_NETS = tuple(
     ipaddress.ip_network(cidr) for cidr in (*ANTHROPIC_IPV4_CIDRS, *ANTHROPIC_IPV6_BLOCK)
 )
@@ -196,9 +188,9 @@ def _is_claude_target(host: str) -> bool:
         pass
     else:
         return any(addr in net for net in _ANTHROPIC_NETS if net.version == addr.version)
-    if any(low == dom or low.endswith("." + dom) for dom in _CLAUDE_DOMAINS):
+    if any(low == dom or low.endswith("." + dom) for dom in CLAUDE_DOMAIN_NAMES):
         return True
-    return any(key in low for key in _CLAUDE_KEYWORDS)
+    return any(key in low for key in CLAUDE_KEYWORDS)
 
 
 def inspect_vaccess_logs(paths) -> dict:
