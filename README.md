@@ -70,7 +70,7 @@
 | Android、iPhone 和 iPad | [移动端指南](mobile/README.md) |
 | 客户端隐私研究 | [五端检查报告](docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md) · [公开脱敏版](docs/CLAUDE-PRIVACY-REVIEW.md)（[PDF](docs/claude-privacy-review.pdf)） |
 | 设计、文件索引、测试到哪一步 | [设计与测试范围](docs/ABOUT.md) |
-| 版本变化 | 当前 [v0.8.5](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/tag/v0.8.5) · [全部记录](CHANGELOG.md) |
+| 版本变化 | 当前 [v0.8.6](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/tag/v0.8.6) · [全部记录](CHANGELOG.md) |
 
 ## 许可与署名
 
