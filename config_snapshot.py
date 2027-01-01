@@ -89,11 +89,10 @@ def tolerate_unencodable_output():
     Chinese Windows), which has no simplified Chinese characters. Printing such a path
     after a finished backup used to fail and report the backup as stopped.
     """
-    if hasattr(sys.stdout, "reconfigure"):
-        try:
-            sys.stdout.reconfigure(errors="backslashreplace")
-        except (AttributeError, ValueError, OSError):
-            pass
+    try:
+        sys.stdout.reconfigure(errors="backslashreplace")
+    except (AttributeError, ValueError, OSError):
+        pass
 
 
 def describe_names(names, limit=5):
