@@ -47,6 +47,7 @@ class VerdictTests(unittest.TestCase):
         self.assertNotIn("bad", dict(self.titles(["2001:db8:1:1::a"], ["2001:db8:1:1::b"])))
 
     def test_exit_is_compared_with_the_saved_real_address(self):
+        # No candidate at all, and the browser said it was done: this is what switching it off looks like.
         self.assertEqual(self.titles(["203.0.113.9"], [], ["198.51.100.7"]),
                          [("good", "网页流量没有露出真实 IP"), ("good", "WebRTC 没有露出公网 IP")])
         self.assertEqual(self.titles(["203.0.113.9", "2001:db8:1::5"], [], ["198.51.100.7", "2001:db8:1::9"])[0],
@@ -59,7 +60,34 @@ class VerdictTests(unittest.TestCase):
         self.assertEqual(self.titles(rtc=["198.51.100.7"])[1][0], "warn")
         self.assertEqual(self.titles(["203.0.113.9"])[0][0], "warn")
         self.assertEqual(self.titles(["203.0.113.9"], rtcFailed=True)[-1], ("warn", "WebRTC 检查没跑起来"))
+        # The test servers did not answer: the browser was ready to send directly, or it was still waiting.
+        unknown = ("warn", "WebRTC 没测到，无法判断")
+        for flags in ({"rtcHost": True}, {"rtcTimedOut": True}, {"rtcHost": True, "rtcTimedOut": True}):
+            with self.subTest(flags):
+                self.assertEqual(self.titles(["203.0.113.9"], [], ["198.51.100.7"], **flags)[0], unknown)
+        # A host candidate next to a real answer is normal and changes nothing.
+        self.assertIn(("good", "WebRTC 和网页走同一个出口"), self.titles(["203.0.113.9"], ["203.0.113.9"], rtcHost=True))
+        self.assertTrue(self.evaluate('isHostCandidate("candidate:1 1 udp 2122260223 abc.local 51000 typ host")'))
+        self.assertTrue(self.evaluate('isHostCandidate("candidate:1 1 udp 2122260223 192.168.1.9 51000 typ host generation 0")'))
+        self.assertFalse(self.evaluate('isHostCandidate("candidate:1 1 udp 1677729535 203.0.113.9 51000 typ srflx raddr 0.0.0.0 rport 0")'))
+        self.assertFalse(self.evaluate('isHostCandidate("")'))
         self.assertIn(("good", "这个浏览器关掉了 WebRTC"), self.titles(["203.0.113.9"], rtcOff=True))
+
+
+@unittest.skipUnless(NODE, "Node not installed")
+class LiveLogTests(unittest.TestCase):
+    def test_addresses_never_reach_the_public_log(self):
+        script = ROOT / "tools" / "ci" / "leak_check_live.mjs"
+        if not script.is_file():
+            self.skipTest("tools/ is not part of the release package")
+        line = re.search(r"^const mask = .*?;$", script.read_text(encoding="utf-8"), re.M | re.S).group(0)
+        secret = ["198.51.100.7", "2600::1", "2a00::1234", "2001:db8:1:2:3:4:5:6", "2001:DB8::A:B", "::1", "2600:1::", "::ffff:198.51.100.7"]
+        text = " ".join(f'"{ip}"、{ip}（x）' for ip in secret) + " 203.0.113.9 bad:WebRTC 11:00:22"
+        run = subprocess.run([NODE, "-e", line + "\nprocess.stdout.write(mask(process.argv[1]))", text], capture_output=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr.decode("utf-8", "replace"))
+        shown = run.stdout.decode("utf-8")
+        self.assertNotRegex(shown, r"(?i)198\.51|2600|2a00|1234|db8|ffff|::1")
+        self.assertTrue(shown.endswith(" 203.0.113.9 bad:WebRTC 11:00:22"), shown)
 
 
 class PageTests(unittest.TestCase):

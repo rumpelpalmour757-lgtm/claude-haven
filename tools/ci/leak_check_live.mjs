@@ -18,7 +18,9 @@ const places = {
 const exe = places[name].find(existsSync);
 const page = resolve("leak-check.html");
 const html = readFileSync(page, "utf8");
-const mask = (text) => text.replace(/\d+\.\d+\.\d+\.\d+/g, (ip) => (ip === "203.0.113.9" ? ip : "x.x.x.x")).replace(/[0-9a-f]{1,4}(:[0-9a-f]{0,4}){3,}/gi, "x::x");
+// Short forms such as 2600::1 count too; a clock time has two single colons and stays.
+const mask = (text) => text.replace(/\d+\.\d+\.\d+\.\d+/g, (ip) => (ip === "203.0.113.9" ? ip : "x.x.x.x"))
+  .replace(/[0-9a-f:]*(?:::|(?::[0-9a-f]{1,4}){3})[0-9a-f:]*/gi, "x~x");
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 let failed = 0;
 function check(title, ok, detail) {
@@ -26,11 +28,12 @@ function check(title, ok, detail) {
   console.log(`[${ok ? "PASS" : "FAIL"}] ${name}: ${title} -- ${mask(detail)}`);
 }
 
-async function withPage(work, { fakeExit } = {}) {
+async function withPage(work, { fakeExit, noStun } = {}) {
   const profile = mkdtempSync(join(tmpdir(), "leak-"));
   const port = 9300 + Math.floor(Math.random() * 500);
   const child = spawn(exe, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
-    "--no-first-run", "--no-default-browser-check", pathToFileURL(page).href], { stdio: "ignore" });
+    "--no-first-run", "--no-default-browser-check",
+    ...(noStun ? ["--host-resolver-rules=MAP stun.* ~NOTFOUND"] : []), pathToFileURL(page).href], { stdio: "ignore" });
   try {
     let target;
     for (let i = 0; i < 60 && !target; i++) {
@@ -54,11 +57,24 @@ async function withPage(work, { fakeExit } = {}) {
       }
     };
     if (fakeExit) await send("Fetch.enable", { patterns: [{ urlPattern: "https://api*.ipify.org/*" }, { urlPattern: "https://ipv*.icanhazip.com/*" }] });
-    const read = async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true })).result.value;
+    const read = async (expression) => {
+      const reply = await send("Runtime.evaluate", { expression, returnByValue: true });
+      if (!reply?.result || reply.exceptionDetails) throw new Error(`the page could not answer: ${mask(expression)} ${mask(JSON.stringify(reply?.exceptionDetails ?? null))}`);
+      return reply.result.value;
+    };
+    const until = async (expression, what) => {
+      let last = "";
+      for (let i = 0; i < 80; i++) {
+        try { if ((await read(expression)) === true) return; last = ""; } catch (error) { last = error.message; }
+        await sleep(500);
+      }
+      throw new Error(`waited too long: ${what}. ${last}`);
+    };
+    // The page is listed before its script has run; a click that early does nothing.
+    await until("location.href.endsWith('leak-check.html') && document.readyState === 'complete' && typeof document.getElementById('run')?.onclick === 'function'", "the page to load");
     const press = async (button) => {
       await read(`document.getElementById("${button}").click()`);
-      for (let i = 0; i < 60; i++) { await sleep(500); if (!(await read("document.getElementById('run').disabled"))) return; }
-      throw new Error("the page did not finish");
+      await until(`!document.getElementById("run").disabled && ${button === "run" ? 'document.querySelectorAll("#results .card strong").length > 1' : 'document.getElementById("saved").textContent !== ""'}`, `the result of "${button}"`);
     };
     const look = async () => JSON.parse(await read(`JSON.stringify({
       cards: [...document.querySelectorAll("#results .card strong")].map((x) => x.parentElement.className.replace("card ", "") + ":" + x.textContent),
@@ -91,6 +107,12 @@ await withPage(async ({ press, look }) => {
   const seen = await look();
   check("web traffic through another exit (simulated), WebRTC direct: reported as a leak", seen.cards[0] === "bad:WebRTC 走了另一条路", all(seen));
 }, { fakeExit: "203.0.113.9" });
+
+await withPage(async ({ press, look }) => {
+  await press("run");
+  const seen = await look();
+  check("no STUN server can be reached: said to be unknown, never safe", seen.cards.includes("warn:WebRTC 没测到，无法判断") && seen.rows["WebRTC IPv4"] === "没查到", all(seen));
+}, { fakeExit: "203.0.113.9", noStun: true });
 
 // Apply the page's own instructions, exactly as printed, and see whether the leak is gone.
 const commands = [...html.matchAll(/<pre>(reg [^<]+)<\/pre>/g)].map((m) => m[1]).filter((c) => c.includes(name === "chrome" ? "Google\\Chrome" : "Microsoft\\Edge"));

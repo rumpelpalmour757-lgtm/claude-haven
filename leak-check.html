@@ -112,9 +112,15 @@ function candidateIp(line) {
   const fields = String(line || "").split(" ");
   return fields.length > 7 && fields[6] === "typ" ? parseIp(fields[4]) : null;
 }
+function isHostCandidate(line) {
+  // An address of this computer itself, often written as a random .local name.
+  const fields = String(line || "").split(" ");
+  return fields.length > 7 && fields[6] === "typ" && fields[7] === "host";
+}
 
 function judge(seen) {
-  // seen: {web: [ip], rtc: [ip], rtcOff: bool, rtcFailed: bool, real: [ip]}. Returns cards, worst first.
+  // seen: {web: [ip], rtc: [ip], rtcOff, rtcFailed, rtcHost, rtcTimedOut: bool, real: [ip]}. Returns cards,
+  // worst first. rtcHost: WebRTC was ready to send directly. rtcTimedOut: it was still waiting when we stopped.
   const has = (list, ip) => list.some((x) => x.v === ip.v && x.key === ip.key);
   const show = (list) => [...new Set(list.map((x) => x.text))].join("、");
   const real = seen.real || [];
@@ -149,8 +155,10 @@ function judge(seen) {
     cards.push({ level: webReal.length ? "warn" : "good", title: "WebRTC 和网页走同一个出口", text: `它露出的也是 ${show(seen.rtc)}。` });
   } else if (seen.rtcFailed) {
     cards.push({ level: "warn", title: "WebRTC 检查没跑起来", text: "浏览器报错，这次无法判断。请重开浏览器再试。" });
+  } else if (seen.rtcHost || seen.rtcTimedOut) {
+    cards.push({ level: "warn", title: "WebRTC 没测到，无法判断", text: "几个测试服务器都没有回应，可能是被拦了，也可能是恰好连不上。这不代表没有泄漏，请换个时间再测一次。" });
   } else {
-    cards.push({ level: "good", title: "WebRTC 没有露出公网 IP", text: "几个测试服务器都没有看到你。服务器恰好连不上时也是这个结果，换个时间可以再测一次。" });
+    cards.push({ level: "good", title: "WebRTC 没有露出公网 IP", text: "浏览器没有给 WebRTC 任何可用的直连地址，网页没法用它查你的 IP。" });
   }
   const rank = { bad: 0, warn: 1, good: 2 };
   return cards.sort((a, b) => rank[a.level] - rank[b.level]);
@@ -183,7 +191,7 @@ async function webExit() {
 async function rtcExit() {
   if (typeof RTCPeerConnection !== "function") return { rtc: [], rtcOff: true };
   const rtc = [];
-  let peer;
+  let peer, rtcHost = false, rtcTimedOut = false;
   try {
     peer = new RTCPeerConnection({ iceServers: STUN.map((host) => ({ urls: "stun:" + host })) });
     const done = new Promise((resolve) => {
@@ -191,13 +199,14 @@ async function rtcExit() {
         if (!event.candidate) return resolve();
         const ip = candidateIp(event.candidate.candidate);
         if (ip && !rtc.some((x) => x.text === ip.text)) rtc.push(ip);
+        if (isHostCandidate(event.candidate.candidate)) rtcHost = true;
       };
-      setTimeout(resolve, 9000);
+      setTimeout(() => { rtcTimedOut = true; resolve(); }, 9000);
     });
     peer.createDataChannel("check");
     await peer.setLocalDescription(await peer.createOffer());
     await done;
-    return { rtc };
+    return { rtc, rtcHost, rtcTimedOut };
   } catch {
     return { rtc, rtcFailed: true };
   } finally {
