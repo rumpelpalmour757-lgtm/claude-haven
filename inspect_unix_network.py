@@ -238,44 +238,28 @@ def route_summary(routes, source, link_kinds, count_key="default_route_count"):
     }
 
 
-def linux_routes(family, reader, run, link_kinds):
+def linux_routes(family, reader, run, link_kinds, *, split=False):
     version = "-4" if family == "ipv4" else "-6"
-    result = run("ip", "-j", version, "route", "show", "table", "all", "default")
+    count_key = "split_route_count" if split else "default_route_count"
+    command = ["ip", "-j", version, "route", "show", "table", "all"]
+    if not split:
+        command.append("default")
+    result = run(*command)
     if result is not None:
         try:
-            return route_summary(iproute_defaults(result, family), "iproute2_all_tables", link_kinds)
+            routes = iproute_split_routes(result, family) if split else iproute_defaults(result, family)
+            return route_summary(routes, "iproute2_all_tables", link_kinds, count_key)
         except ValueError:
             pass
     path = "/proc/net/route" if family == "ipv4" else "/proc/net/ipv6_route"
     text = reader(path)
     if text is not None:
         try:
-            return route_summary(proc_defaults(text, family), "linux_proc_route", link_kinds)
+            routes = proc_defaults(text, family, split_only=split)
+            return route_summary(routes, "linux_proc_route", link_kinds, count_key)
         except ValueError:
             pass
-    return route_summary(None, None, link_kinds)
-
-
-def linux_split_routes(family, reader, run, link_kinds):
-    version = "-4" if family == "ipv4" else "-6"
-    result = run("ip", "-j", version, "route", "show", "table", "all")
-    if result is not None:
-        try:
-            return route_summary(
-                iproute_split_routes(result, family), "iproute2_all_tables", link_kinds, "split_route_count"
-            )
-        except ValueError:
-            pass
-    path = "/proc/net/route" if family == "ipv4" else "/proc/net/ipv6_route"
-    text = reader(path)
-    if text is not None:
-        try:
-            return route_summary(
-                proc_defaults(text, family, split_only=True), "linux_proc_route", link_kinds, "split_route_count"
-            )
-        except ValueError:
-            pass
-    return route_summary(None, None, link_kinds, "split_route_count")
+    return route_summary(None, None, link_kinds, count_key)
 
 
 def mac_routes(family, run):
@@ -389,7 +373,7 @@ def collect(system, reader=read_local_file, run=read_command, ipv6_unsupported=i
     if system == "Linux":
         link_kinds = linux_link_kinds(run("ip", "-j", "-details", "link", "show"))
         routes = {family: linux_routes(family, reader, run, link_kinds) for family in ("ipv4", "ipv6")}
-        split_routes = {family: linux_split_routes(family, reader, run, link_kinds) for family in ("ipv4", "ipv6")}
+        split_routes = {family: linux_routes(family, reader, run, link_kinds, split=True) for family in ("ipv4", "ipv6")}
         if routes["ipv6"]["status"] != "observed" and ipv6_unsupported():
             # A kernel without an IPv6 stack (for example booted with ipv6.disable=1) has
             # no IPv6 route table at all; keep that apart from a table that could not be read.
