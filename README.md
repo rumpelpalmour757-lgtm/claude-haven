@@ -3,9 +3,11 @@
 </p>
 
 <h1 align="center">Claude Haven</h1>
-<h3>试用分支 · 桌面安装包、专用账户保护和断流排查</h3>
+<h3>v0.9.0 · 桌面安装包、专用账户保护和断流排查</h3>
 
-**安装桌面版。** 在本分支 GitHub Actions 的「桌面应用构建与离线验收」中选择对应的 Windows x64、Mac Apple 芯片或 Mac Intel 压缩包，完整解压并保留。Windows 双击「安装.exe」，Mac 双击「Install.command」，按系统提示授权。桌面应用自带运行环境，日常使用从开始菜单或「应用程序」打开。试用包没有发布者签名或 Apple 公证，系统可能阻止安装，请勿关闭安全检查。
+**下载桌面版**　[Windows 11 x64](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/download/v0.9.0/Claude-Haven-v0.9.0-windows-x64.zip) · [Mac Apple 芯片](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/download/v0.9.0/Claude-Haven-v0.9.0-macos-arm64.zip) · [Mac Intel](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/download/v0.9.0/Claude-Haven-v0.9.0-macos-x64.zip)
+
+完整解压并保留原包。Windows 双击「安装.exe」，Mac 双击「Install.command」，按系统提示授权。桌面应用自带运行环境，日常使用从开始菜单或「应用程序」打开。Windows 版没有发布者签名，Mac 版使用临时签名且未经 Apple 公证，系统可能阻止安装。请勿关闭安全检查。
 
 **普通安装完成后**，后台会随电脑启动，等到有网络再检查路由和台北时区。无需登录，也不会自己弹窗。可在应用内查看「开机守护」。普通模式只读，不接管流量，不会替你购买线路、启动第三方代理或改变现有国内分流。
 
@@ -19,7 +21,7 @@
 
 如果虚拟网卡仍显示已连接，想先查断流又不打断当前工作，双击 [Start-TUN-Check.cmd](Start-TUN-Check.cmd)。默认离线观察两小时，只在窗口显示台北时间和状态变化，不重启代理、不改防火墙。连续三个采样间隔有发送却没有接收才提示，空闲不算异常。[怎么看结果和复现实测](docs/PHASE2-BASELINE.md)
 
-试用分支在「恢复与验收」中新增[台北时区与断线保护、统一出口核对和账号风险评估](docs/PROTECTION.md)。时区始终以 `Asia/Taipei` 为准，出口变化不会改变时区。日常账户中的手动保护入口只覆盖明确接入的客户端，默认不开启。请使用本分支的完整源码，正式版下载链接可能还没有这些改动。
+「恢复与验收」提供[台北时区与断线保护、统一出口核对和账号风险评估](docs/PROTECTION.md)。时区始终以 `Asia/Taipei` 为准，出口变化不会改变时区。日常账户中的手动保护入口只覆盖明确接入的客户端，默认不开启。
 <hr>
 
 <p align="center">看清电脑的网络状态，断网时能自救，配置有备份。</p>
@@ -58,7 +60,9 @@
 
 **装过本工具的断网规则？** 代理掉线或节点换了地址时，它会拦住网络，删掉工具文件夹也不会解除。按[手工撤销步骤](WINDOWS-KILL-SWITCH.md#脚本跑不起来时的手工撤销)解除。
 
-## 怎么用
+## 使用脚本版
+
+安装桌面版后可直接打开应用，无需以下步骤。
 
 1. [下载最新正式版](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/latest)，完整解压到一个新文件夹。
 2. 安装 Python 3.10 或更高版本。
@@ -71,7 +75,7 @@
 
 ## 用之前要知道
 
-- **断网规则会影响整台电脑。** 它按网卡生效，同一台电脑的其他账户也会受影响。安装前先读[安装影响与回退](WINDOWS-KILL-SWITCH.md)。
+- **脚本版的整机断网开关会影响整台电脑。** 它按网卡生效，同一台电脑的其他账户也会受影响。安装前先读[安装影响与回退](WINDOWS-KILL-SWITCH.md)。
 - **脚本没有代码签名。** 公司或学校管理的电脑上，不要安装防火墙规则。
 - **「待核实」不等于有问题。** 它表示证据不够。体检全部通过，也不能证明没有泄漏。
 - **备份没有加密。** 里面有节点口令，也可能有对话记录。请放在只有自己能访问的加密硬盘上。
@@ -88,7 +92,7 @@
 | Android、iPhone 和 iPad | [移动端指南](mobile/README.md) |
 | 客户端隐私研究 | [五端检查报告](docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md) · [公开脱敏版](docs/CLAUDE-PRIVACY-REVIEW.md)（[PDF](docs/claude-privacy-review.pdf)） |
 | 设计、文件索引、测试到哪一步 | [设计与测试范围](docs/ABOUT.md) |
-| 版本变化 | 当前 [v0.8.6](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/tag/v0.8.6) · [全部记录](CHANGELOG.md) |
+| 版本变化 | 当前 [v0.9.0](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/tag/v0.9.0) · [全部记录](CHANGELOG.md) |
 
 ## 许可与署名
 
