@@ -627,7 +627,7 @@ function Clear-WatcherSuspensionRecord {
         if ([IO.File]::Exists($recordPath)) {
             [IO.File]::Delete($recordPath)
             Write-GuardLog 'watcher-suspension-record-cleared' @{}
-            [Console]::Error.WriteLine("Removed the Watch-WindowsTunnelGuard suspension record; a later watcher run will not undo this $Action.")
+            [Console]::Error.WriteLine("Removed the Watch-WindowsTunnelGuard suspension record, so a later watcher run without -ManageKillSwitch will not undo this $Action.")
         }
     } catch {
         [Console]::Error.WriteLine("WARNING: Could not remove the Watch-WindowsTunnelGuard suspension record ($($_.Exception.Message)). A later SyncOnce or Watch run may re-arm or take over the kill switch.")
@@ -759,7 +759,10 @@ $exitCode = 0
 try {
     $mutex = [Threading.Mutex]::new($false, "Global\$Group")
     try {
-        $ownsMutex = $mutex.WaitOne(0)
+        # A running Watch-WindowsTunnelGuard.ps1 takes this lock for a second or so on every check.
+        # Suspend and Remove wait for it; otherwise they fail at random just when the network is
+        # blocked. Install and Resume can simply be run again.
+        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove')) { 15000 } else { 0 }))
     } catch [Threading.AbandonedMutexException] {
         $ownsMutex = $true
     }

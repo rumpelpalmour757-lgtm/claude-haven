@@ -8,6 +8,24 @@
 
 先完整解压到新目录，保留旧包。两个入口都需要 Python 3.10 或更高版本和系统自带的 Windows PowerShell。无需额外安装 Python 库。请在出问题的 Windows 账户下操作。重启服务会中断连接，也可能触发客户端自己的测速、更新路由和系统代理，请暂停敏感任务。不要隔着远程桌面重启。
 
+**先看是不是环境包自己在拦。** 只有用管理员身份装过断网开关（`Manage-WindowsKillSwitch.ps1`）或局域网 DNS 防护（`Manage-WindowsLanDnsGuard.ps1`），环境包才会拦网络。关掉窗口、删掉工具包文件夹、重启电脑都不会撤掉这些规则。`Start-Recovery.cmd` 一打开就会写明它们有没有在起作用。也可以在普通 PowerShell 里查：
+
+```powershell
+Get-NetFirewallRule | Where-Object Name -like 'CPPEK-*' | Select-Object Name, Enabled
+```
+
+没有输出，或 `Enabled` 全是 `False`，就不是环境包在拦。有 `True` 时，在「终端管理员」里粘贴下面一行可以临时解除，不需要工具包文件夹，也不用先退出守护：
+
+```powershell
+Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Group -like 'CPPEK-*' | Disable-NetFirewallRule
+```
+
+解除后，代理没开时流量会直接走本机网络，网站能看到真实 IP。想恢复保护，用对应脚本的 `-Action Resume`。节点测速正常但电脑断网时，常见的是这三种：
+
+- **断网开关开着，节点换了地址或换了节点。** 规则只放行安装时填的那个地址和端口，新地址会一直被拦。先 `Remove`，再用新地址 `Install`。
+- **局域网 DNS 防护开着，代理掉线而守护没在运行。** 系统问不到路由器的 DNS，网页全部打不开。节点写的是域名时，客户端也可能因此连不回去。直接关掉守护窗口或重启电脑后，规则会留在启用状态。
+- **局域网 DNS 防护开着，节点是域名，并由路由器解析。** 刚连上时正常，等记住的地址过期就可能断开。守护只看虚拟网卡和路由，看不出这种情况。请在客户端里把解析节点域名的 DNS 改成公网地址，例如 `223.5.5.5`。
+
 打开 v2rayN 的主窗口，双击 [Start-Recovery.cmd](Start-Recovery.cmd)。输入数字再按回车。直接按回车或输入 Q 退出。
 
 | 选项 | 适合什么情况 | 具体行为 |

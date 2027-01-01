@@ -20,7 +20,9 @@ probe fails because the kill switch blocks it. Only a 200 or a redirect instead 
 portal. In Watch a portal suspension ends after -PortalSuspendMaxSeconds. SyncOnce never suspends
 the kill switch for a portal, because a one-shot run cannot end that suspension later; to log in
 with SyncOnce, use a pause marker (-PauseFilePath) with an expiresAt time.
-When Watch exits through its finally block (end of -MaxIterations, Ctrl+C, too many failed checks)
+In Watch, rules that are switched off by hand after the watcher armed them stay off until they are
+resumed or the watcher is restarted. Failed checks end the watcher only if none ever succeeded.
+When Watch exits through its finally block (end of -MaxIterations, Ctrl+C, five failed first checks)
 it suspends CPPEK-LanDnsGuard-v1 unless -KeepStateOnExit is set or the last observation was
 unknown, and re-arms CPPEK-KillSwitch-v1
 if this watcher had suspended it (regardless of -KeepStateOnExit). If the process is killed or the
@@ -798,7 +800,8 @@ function Sync-OwnedGroupState {
         [string]$TargetGroup,
         [string]$ExpectedOwner,
         [string[]]$KnownNames,
-        [ValidateSet('Armed', 'Suspended', 'Unchanged')][string]$DesiredState
+        [ValidateSet('Armed', 'Suspended', 'Unchanged')][string]$DesiredState,
+        [switch]$RespectManualSuspend
     )
     if ($DesiredState -eq 'Unchanged') {
         return [pscustomobject][ordered]@{
@@ -852,6 +855,16 @@ function Sync-OwnedGroupState {
                 }
             }
             $toEnable = @($owned | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { $_.Name })
+            if ($RespectManualSuspend -and $toEnable.Count -eq $owned.Count) {
+                return [pscustomobject][ordered]@{
+                    Group         = $TargetGroup
+                    DesiredState  = $DesiredState
+                    Result        = 'held-by-user'
+                    ToggledCount  = 0
+                    OwnedCount    = $owned.Count
+                    ForeignRules  = @()
+                }
+            }
             if ($toEnable.Count -gt 0) {
                 Enable-NetFirewallRule -PolicyStore PersistentStore -Name $toEnable -ErrorAction Stop | Out-Null
                 return [pscustomobject][ordered]@{
@@ -908,6 +921,37 @@ function Sync-OwnedGroupState {
         if ($owns) { $mutex.ReleaseMutex() }
         $mutex.Dispose()
     }
+}
+
+# What the running Watch loop last did with each rule group. Armed: its previous check left the
+# group armed. Held: an administrator has switched the group off since then.
+$script:GroupMemory = @{}
+
+function Sync-WatchedGroup {
+    # Sync-OwnedGroupState for the Watch loop. Rules that this loop left armed and now finds all
+    # switched off were switched off by hand (Suspend, or Disable-NetFirewallRule), usually because
+    # the network was blocked. They stay off until someone switches them on again, or the watcher is
+    # restarted; switching them back on a few seconds later would leave no way out of an outage.
+    param([string]$Group, [string]$Owner, [string[]]$Names, [string]$Desired)
+    if (-not $script:GroupMemory.ContainsKey($Group)) {
+        $script:GroupMemory[$Group] = @{ Armed = $false; Held = $false }
+    }
+    $memory = $script:GroupMemory[$Group]
+    $sync = Sync-OwnedGroupState $Group $Owner $Names $Desired -RespectManualSuspend:($memory.Armed -or $memory.Held)
+    if ($sync.Result -eq 'held-by-user') {
+        if (-not $memory.Held) {
+            Write-WatcherWarning "$Group was switched off by hand while this watcher was running. It stays off until you run -Action Resume or restart this watcher."
+        }
+        $memory.Held = $true
+        $memory.Armed = $false
+    } elseif ($Desired -eq 'Armed') {
+        $memory.Armed = $sync.Result -in @('armed', 'unchanged')
+        $memory.Held = $false
+    } elseif ($Desired -eq 'Suspended') {
+        if ($sync.ToggledCount -gt 0) { $memory.Held = $false }
+        $memory.Armed = $false
+    }
+    $sync
 }
 
 function Write-WatcherLog {
@@ -1062,11 +1106,10 @@ function Sync-WatcherKillSwitch {
     # Sync-OwnedGroupState for the kill switch, plus bookkeeping of whether this watcher is the one
     # holding it suspended. A suspension this watcher did not make (for example Manage-WindowsKillSwitch
     # -Action Suspend before the watcher started) is never claimed, so it is never re-armed on exit.
-    # This only concerns the exit path: while it runs with -ManageKillSwitch, every check whose
-    # decision is Armed enables all owned rules, whoever disabled them. Only the pause marker keeps
-    # the kill switch suspended while such a watcher runs.
+    # With -ManageKillSwitch the first check arms the rules even if they were suspended before the
+    # watcher started. After that, a Suspend by hand is respected (see Sync-WatchedGroup).
     param([string]$Desired, [string]$Reason, [hashtable]$State)
-    $sync = Sync-OwnedGroupState $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames $Desired
+    $sync = Sync-WatchedGroup $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames $Desired
     if ($Desired -eq 'Suspended') {
         if ($sync.ToggledCount -gt 0 -and -not $State.Suspended) {
             $State.Suspended = $true
@@ -1116,6 +1159,8 @@ function Resolve-StaleKillSwitchSuspension {
         "An earlier watcher run suspended CPPEK-KillSwitch-v1 (reason: $($record.Reason)) and did not re-arm it: it was stopped before it could, or the computer restarted."
     }
     if ($Adopt) {
+        # The suspension came from another run of this script, not from someone's hand.
+        $script:GroupMemory.Remove($KillSwitchGroup)
         $State.Suspended = $true
         $State.RecordWritten = $false
         Write-WatcherWarning "$why This run takes the suspension over and re-arms the kill switch as soon as its checks allow, or when it exits."
@@ -1395,7 +1440,7 @@ try {
                         -GraceSeconds $GraceSeconds `
                         -ManageKillSwitch $ManageKillSwitch.IsPresent
                     $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                    $lanSync = Sync-OwnedGroupState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
+                    $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     $sigForLog = 'none'
                     $portalForLog = 'Skipped'
                     $tunnelForLog = $false
@@ -1429,7 +1474,7 @@ try {
                             $decision.DesiredKillSwitch = 'Armed'
                         }
                         $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                        $lanSync = Sync-OwnedGroupState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
+                        $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     } else {
                         $sigForLog = $upstream.NetworkSignature
                         $portalStatus = 'Skipped'
@@ -1447,7 +1492,7 @@ try {
                                 $portalSuppressedSignature = $null
                             }
                             if (-not $isInitial) {
-                                [void](Sync-OwnedGroupState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames 'Suspended')
+                                [void](Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames 'Suspended')
                             }
                             if ($probeUrls.Count -gt 0 -and $null -eq $portalSuppressedSignature) {
                                 $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
@@ -1538,7 +1583,7 @@ try {
                             -GraceSeconds $GraceSeconds `
                             -ManageKillSwitch $ManageKillSwitch.IsPresent
                         $ksSync = Sync-WatcherKillSwitch $decision.DesiredKillSwitch $decision.Reason $killSwitchState
-                        $lanSync = Sync-OwnedGroupState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
+                        $lanSync = Sync-WatchedGroup $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
                     }
                 }
 
@@ -1577,15 +1622,20 @@ try {
                 } catch {
                     # The warning below still reaches the console.
                 }
-                Write-WatcherWarning "Check $iterations failed ($consecutiveFailures of $maxConsecutiveFailures in a row): $failure"
-                if ($consecutiveFailures -ge $maxConsecutiveFailures) {
+                Write-WatcherWarning "Check $iterations failed ($consecutiveFailures in a row): $failure"
+                # Stop only if no check has ever succeeded (a wrong parameter, for example). Once the
+                # watcher has been working, leaving would strand armed rules with nobody to switch
+                # them off when the tunnel drops, so it keeps trying, more slowly.
+                if ($consecutiveFailures -ge $maxConsecutiveFailures -and $null -eq $lastDecision) {
                     Write-WatcherWarning "Stopping: $maxConsecutiveFailures failed checks in a row. Fix the error above and start the watcher again."
                     throw "Watch-WindowsTunnelGuard stopped after $maxConsecutiveFailures failed checks in a row. Last error: $failure"
                 }
             }
 
             if ($MaxIterations -eq 0 -or $iterations -lt $MaxIterations) {
-                Start-Sleep -Seconds $PollIntervalSeconds
+                $pause = $PollIntervalSeconds
+                if ($consecutiveFailures -ge $maxConsecutiveFailures) { $pause = [Math]::Max($pause, 30) }
+                Start-Sleep -Seconds $pause
             }
         }
     } finally {
@@ -1611,7 +1661,10 @@ try {
                 Write-WatcherLog $logWriter 'exit-suspended-lan-dns-guard' @{ Result = $exitLanSync.Result; ToggledCount = $exitLanSync.ToggledCount }
             } catch {
                 Write-WatcherLog $logWriter 'exit-suspend-warning' @{ ErrorType = $_.Exception.GetType().Name }
+                Write-WatcherWarning "Could not switch off CPPEK-LanDnsGuard-v1 on exit ($($_.Exception.Message)). If pages stop opening while the proxy is off, run Manage-WindowsLanDnsGuard.ps1 -Action Suspend."
             }
+        } elseif ((Get-GroupObservedState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames).ArmedCount) {
+            Write-WatcherWarning 'CPPEK-LanDnsGuard-v1 is still armed and nothing is watching it now. If pages stop opening while the proxy is off, run Manage-WindowsLanDnsGuard.ps1 -Action Suspend.'
         }
     }
 
