@@ -25,7 +25,6 @@ from pathlib import Path
 import platform
 import re
 import stat
-import sys
 
 import audit_account_export as export_audit
 from build_routing import (
