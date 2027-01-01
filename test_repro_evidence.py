@@ -1,5 +1,8 @@
 """Replay ambiguous report inputs without starting a collector."""
-import json
+from contextlib import redirect_stderr
+from io import StringIO
+from pathlib import Path
+import tempfile
 import os
 import random
 import subprocess
@@ -37,9 +40,15 @@ class EvidenceCounterexamples(unittest.TestCase):
             key = rng.choice(["Dns", "Routing", "Profiles", "count"])
             samples.append(('{"data":{"%s":null,"%s":%d}}' % (key, key, i)).encode())
         accepted = []
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        source = Path(tmp.name).resolve() / "saved.json"
         for raw in samples:
-            with self.assertRaises(ValueError):
-                json.loads(raw, object_pairs_hook=report._unique_fields)
+            source.write_bytes(raw)
+            with redirect_stderr(StringIO()) as errors, self.assertRaises(SystemExit) as stopped:
+                report.main(["--from-json", str(source), "--quiet"])
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertIn("duplicate field", errors.getvalue())
             result = subprocess.CompletedProcess([], 0, stdout=raw)
             with patch.object(report.subprocess, "run", return_value=result):
                 if report.capture_json(["fixture"])["status"] != "unavailable":

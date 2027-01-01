@@ -119,13 +119,24 @@ class AccountProperties(unittest.TestCase):
             self.assertEqual(bundle.not_checked.report()[0]["reason"], audit.UNREADABLE)
 
     def test_complete_input_and_score_are_internally_consistent_and_offline(self):
-        for _ in range(64):
+        totals = []
+        for trial in range(66):
             direct = self.rng.randrange(5)
             env = {"network": {"data": {"FailClosedVerified": self.rng.choice([False, True])}}}
             login = {"mobileNativeEventCount": self.rng.randrange(5), "spanDays": self.rng.choice([1, 14, 15])}
             layers = dict(env_report=env, vaccess_summary=dict(claudeMatchedConnections=5, directHits=direct, filesRead=1),
                           export_report=dict(loginSummary=login, accountBaseline={"phoneVerified": False}),
                           routing_summary=dict(valid=False, hasExplicitProxyFallback=False))
+            if trial == 64:
+                env["network"]["data"]["FailClosedVerified"] = True
+                layers["vaccess_summary"]["directHits"] = direct = 0
+                layers["export_report"] = dict(loginSummary={}, accountBaseline={"phoneVerified": True})
+                layers["routing_summary"] = dict(valid=True, hasExplicitProxyFallback=True)
+            elif trial == 65:
+                env["network"]["data"]["FailClosedVerified"] = False
+                layers["vaccess_summary"]["directHits"] = direct = 4
+                login.update(mobileNativeEventCount=4, spanDays=1, eventCount=4,
+                             peakBurst={"eventCount": 3, "distinctIpCount": 2})
             with patch("socket.socket", side_effect=AssertionError), patch("socket.getaddrinfo", side_effect=AssertionError):
                 result = risk.evaluate_risk(**layers)
                 changed = risk.evaluate_risk(**layers, outcome="hold", appeal_result="pending")
@@ -135,10 +146,14 @@ class AccountProperties(unittest.TestCase):
             self.assertFalse(result["missingLayers"])
             self.assertEqual(result["networkCallsMade"], 0)
             total = sum(s["points"] for s in result["signals"])
+            totals.append(total)
             self.assertEqual(assessment["rawScore"], total)
             self.assertEqual(assessment["score"], min(100, total))
             self.assertEqual(assessment["tier"], "high" if total >= 50 else "elevated" if total >= 20 else "low")
             self.assertEqual("vaccess_claude_direct_leak" in result["featureRow"]["triggeredRuleIds"], direct > 0)
+
+        self.assertEqual(totals[-2], 0)
+        self.assertGreater(totals[-1], 100)
 
     def test_expected_country_override_and_ambiguous_region(self):
         # These are the kit's rules, not a location or eligibility check.
@@ -201,4 +216,8 @@ class AccountProperties(unittest.TestCase):
                 self.assertEqual(actions[0], "proxy", (name, target))
                 self.assertTrue(any(target in r.get("domain", []) and r["outboundTag"] == "proxy"
                                     and r.get("enabled") is True for r in rules), (name, target))
-            self.assertEqual((rules[-1]["outboundTag"], rules[-1]["port"]), ("proxy", "0-65535"))
+            last = rules[-1]
+            self.assertIs(last.get("enabled"), True, name)
+            self.assertEqual((last["outboundTag"], last["port"]), ("proxy", "0-65535"))
+            for selector in ("ip", "domain", "network"):
+                self.assertFalse(last.get(selector), (name, selector))

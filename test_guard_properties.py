@@ -220,6 +220,38 @@ foreach ($row in $rows) {
 }
 """)
 
+    def test_path_or_log_failure_obeys_action_and_never_stops_watcher_logging_loop(self):
+        # d059ca0 / 334f955 / f3c8721. Only the helper bodies are loaded.
+        # No entry point, policy setter, file ACL or firewall change is invoked.
+        rng = random.Random(SEED)
+        cases = []
+        for action in ("Install", "Resume", "Remove", "Suspend"):
+            must_stop = action in ("Install", "Resume")
+            for _ in range(6):
+                cases.append(([action, f"fixture-{rng.getrandbits(48):x}"], [must_stop, must_stop, False]))
+        rng.shuffle(cases)
+        for source in (LAN, KILL):
+            entry = (watcher.ROOT / source).read_text(encoding="utf-8-sig")
+            call, = re.findall(r"^Assert-SafeElevatedScriptPath -WarnOnly:.*$", entry, re.M)
+            helpers = read_helpers(source, "Assert-SafeElevatedScriptPath", "Write-GuardLog")
+            with self.subTest(source=source):
+                self.check_batch(cases, helpers + r"""
+function Assert-UnlinkedLocalDirectory { param($Path, $Label) throw $row[1] }
+function Test-Failure {
+    param([string]$Action)
+    $Group = $Owner = 'fixture'
+    $pathFailed = $writeFailed = $watchFailed = $false
+    $script:logPath = 'unused'
+    $logWriter = [pscustomobject]@{}
+    $logWriter | Add-Member -MemberType ScriptMethod -Name WriteLine -Value { throw [IO.IOException]::new('busy') }
+    try { """ + call + r""" } catch { $pathFailed = $true }
+    try { Write-GuardLog 'fixture' @{} } catch { $writeFailed = $true }
+    try { Write-WatcherLog $logWriter 'fixture' @{} } catch { $watchFailed = $true }
+    ConvertTo-Json -Compress -InputObject @($pathFailed, $writeFailed, $watchFailed)
+}
+foreach ($row in $rows) { Test-Failure -Action $row[0] }
+""")
+
     def test_only_one_adapter_can_supply_both_route_halves(self):
         # 01ab44c: moving one half to another adapter must invalidate the pair.
         rng = random.Random(SEED)
@@ -266,7 +298,10 @@ foreach ($row in $rows) {
                 trace.append((steady, "Armed"))
 
         def read_states(root):
-            log = next(root.glob("CPPEK-TunnelGuard-*.jsonl")).read_text(encoding="utf-8")
+            path = next(root.glob("CPPEK-TunnelGuard-*.jsonl"), None)
+            if path is None:
+                return {}  # Check the exit status and stderr before looking for transitions.
+            log = path.read_text(encoding="utf-8")
             events = [json.loads(line) for line in log.splitlines()]
             self.assertNotIn("iteration-failed", [event["Event"] for event in events])
             return {event["Data"]["Iteration"]: event["Data"]["State"]
