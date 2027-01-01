@@ -1,0 +1,148 @@
+"""Build and exercise the native desktop archive on a fresh GitHub runner."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import platform
+import plistlib
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+APP = "Claude Haven"
+BUNDLE_ID = "org.claudehaven.desktop"
+TARGETS = {
+    "windows-x64": ("win32", "amd64"),
+    "macos-x64": ("darwin", "x86_64"),
+    "macos-arm64": ("darwin", "arm64"),
+}
+COLLECTORS = ("audit_client_boundary.py", "claude_local_data.py", "Collect-WindowsEvidence.ps1",
+              "inspect_unix_network.py")
+
+
+def run(command, *, cwd=ROOT, **options):
+    return subprocess.run(command, cwd=cwd, check=True, **options)
+
+
+def stage_sources(bundle, mac):
+    """Only tracked, regular toolkit files and platform-specific installers."""
+    toolkit = bundle / "Toolkit"
+    listing = run(["git", "ls-files", "--stage", "-z"], stdout=subprocess.PIPE).stdout
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        info, name = entry.split(b"\t", 1)
+        rel = Path(name.decode("utf-8"))
+        if rel.anchor or ".." in rel.parts or any(part.startswith(".") for part in rel.parts):
+            continue
+        if len(rel.parts) == 1 and (rel.name == "LICENSE" or rel.suffix in {
+                ".py", ".json", ".md", ".txt", ".ps1", ".command", ".cmd", ".html"}):
+            dest = toolkit / rel
+        elif rel.parts[0] in ("docs", "mobile") and rel.suffix in {
+                ".md", ".html", ".js", ".css", ".svg", ".png", ".pdf", ".json", ".conf", ".py"}:
+            dest = toolkit / rel
+        elif not mac and rel.parent == Path("tools/desktop/windows") and rel.suffix in {
+                ".ps1", ".cmd", ".bat", ".md", ".txt"}:
+            dest = bundle / rel.name
+        else:
+            continue
+        src = ROOT / rel
+        mode = info.split()[0]
+        if (mode not in (b"100755", b"100644") or not src.is_file()
+                or src.resolve(strict=True) != src or dest.exists()):
+            raise ValueError(f"Invalid source entry: {rel}")
+        dest.parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(src, dest)
+        if mode == b"100755":
+            dest.chmod(0o755)
+    return toolkit
+
+
+def freeze(toolkit, work, mac):
+    # Keep tools/ci (including sitecustomize.py) off the app import path.
+    work.mkdir()
+    entry = work / "desktop_app_entry.py"
+    shutil.copyfile(Path(__file__).with_name(entry.name), entry)
+    dist = work / "dist"
+    command = [
+        sys.executable, "-I", "-B", "-m", "PyInstaller", "--clean", "--noconfirm",
+        "--onedir", "--windowed", "--noupx", "--name", APP,
+        "--paths", toolkit, "--distpath", dist, "--workpath", work / "build", "--specpath", work,
+        "--icon", toolkit / "docs/images/logo.png", "--add-data", f"{toolkit / 'docs'}:docs",
+    ]
+    for name in COLLECTORS:
+        command.extend(["--add-data", f"{toolkit / name}:collectors"])
+    if mac:
+        command.extend(["--osx-bundle-identifier", BUNDLE_ID, "--target-arch", platform.machine()])
+    env = dict(os.environ, PYINSTALLER_CONFIG_DIR=str(work / "cache"),
+               PYINSTALLER_STRICT_BUNDLE_CODESIGN_ERROR="1",
+               PYINSTALLER_VERIFY_BUNDLE_SIGNATURE="1")
+    run([*command, entry], cwd=toolkit, env=env, timeout=600)
+    app = APP + ".app" if mac else APP
+    shutil.move(dist / app, toolkit.parent / app)
+
+
+def verify_mac(bundle):
+    app = bundle / f"{APP}.app"
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    if info["CFBundleIdentifier"] != BUNDLE_ID or info["CFBundleExecutable"] != APP:
+        raise ValueError("Wrong application metadata")
+    exe = app / "Contents/MacOS" / APP
+    run(["/usr/bin/lipo", exe, "-verify_arch", platform.machine()])
+    run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--all-architectures", app])
+    return exe
+
+
+def archive_and_verify(bundle, archive, verified, mac):
+    if mac:
+        verify_mac(bundle)
+        run([sys.executable, "-I", "-B", "tools/desktop/macos/seal.py", bundle])
+        # ditto preserves the app's relative framework links and executable bits.
+        run(["/usr/bin/ditto", "-c", "-k", "--norsrc", bundle, archive])
+        run(["/usr/bin/ditto", "-x", "-k", archive, verified])
+        return verify_mac(verified)
+    run(["pwsh", "-NoProfile", "-NonInteractive", "-File", "Haven-Setup.ps1",
+         "-Action", "Seal", "-Unattended"], cwd=bundle, timeout=120)
+    shutil.make_archive(str(archive.with_suffix("")), "zip", bundle)
+    shutil.unpack_archive(archive, verified)
+    return verified / APP / f"{APP}.exe"
+
+
+def smoke(exe, cwd):
+    # Run outside the checkout using the extracted files. No source imports,
+    # account data, online checks or privileged operations are needed.
+    for arguments, expected in ((["--self-test"], 0), (["--monitor", "unexpected"], 2),
+                                (["--guard-install", "unexpected"], 2)):
+        result = subprocess.run([exe, *arguments], cwd=cwd, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=100)
+        if result.returncode != expected or (expected == 0 and result.stdout.strip() != b"HAVEN_DESKTOP_OK"):
+            raise RuntimeError(f"Desktop test {arguments[0]} failed (exit {result.returncode})")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("target", choices=TARGETS)
+    target = parser.parse_args().target
+    if TARGETS[target] != (sys.platform, platform.machine().lower()):
+        parser.error("Use a native runner matching the selected target")
+    run(["git", "diff", "--quiet", "HEAD", "--"])
+    output = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True) / "haven-desktop"
+    output.mkdir()
+    bundle = output / "bundle"
+    verified = output / "verified"
+    archive = output / f"Claude-Haven-{target}.zip"
+    mac = sys.platform == "darwin"
+    toolkit = stage_sources(bundle, mac)
+    freeze(toolkit, output / "work", mac)
+    exe = archive_and_verify(bundle, archive, verified, mac)
+    if not (verified / "Toolkit/desktop_check.py").is_file():
+        raise ValueError("Missing toolkit")
+    smoke(exe, output)
+    with archive.open("rb") as f:
+        digest = hashlib.file_digest(f, "sha256").hexdigest()
+    print(f"Desktop smoke passed. SHA-256 {digest}  {archive.name}")
+
+
+if __name__ == "__main__":
+    main()

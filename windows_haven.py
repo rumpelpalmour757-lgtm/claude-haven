@@ -386,7 +386,7 @@ def check():
     return _verify(True)
 
 
-def _update(install):
+def _update(install, *, exclusive=False):
     sid = account_sid()
     if sid == current_sid() or not _dll("shell32").IsUserAnAdmin():
         raise OSError("Use a different, elevated account")
@@ -394,6 +394,8 @@ def _update(install):
     with _engine(write=True) as engine:
         # A conflicting object or a changed SID aborts the entire transaction.
         present = [engine.present(item) for item in plan]
+        if install and exclusive and any(present):
+            raise FileExistsError("Existing account policy")
         for i in (range(len(plan)) if install else reversed(range(len(plan)))):
             if install and not present[i]:
                 engine.add(plan[i])

@@ -13,6 +13,7 @@ import webbrowser
 import build_routing
 import environment_report as er
 import exit_check
+import machine_watch
 import network_monitor
 import share_report
 from config_snapshot import SnapshotError, check_ancestors
@@ -311,7 +312,7 @@ class DesktopCheck:
         self.busy = False
         self.poll_id = None
         self.active_filter = "all"
-        root.title(f"网络隐私体检  ·  v{er.KIT_VERSION}")
+        root.title(f"Claude Haven  ·  网络隐私体检  ·  v{er.KIT_VERSION}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.configure(background="#f6f4ee")
         root.minsize(740, 520)
@@ -345,9 +346,10 @@ class DesktopCheck:
 
         top = tk.Frame(root, bg="#1f2a44", padx=20, pady=14)
         top.grid(row=0, column=0, sticky="ew")
-        tk.Label(top, text="网络隐私体检", bg="#1f2a44", fg="white",
+        tk.Label(top, text="Claude Haven", bg="#1f2a44", fg="white",
                  font=(normal.actual("family"), 16, "bold")).pack(side="left")
-        tk.Label(top, text=f"100% 明文开源 MIT  ·  默认离线只读  ·  v{er.KIT_VERSION}", bg="#1f2a44",
+        ttk.Button(top, text="开机守护…", command=self.open_machine).pack(side="right", padx=(14, 0))
+        tk.Label(top, text=f"本机网络体检  ·  默认离线只读  ·  v{er.KIT_VERSION}", bg="#1f2a44",
                  fg="#c5e4f7").pack(side="right")
 
         body = ttk.Frame(root, padding=(18, 12))
@@ -507,6 +509,37 @@ class DesktopCheck:
     def open_routing_export(self):
         if not self.busy:
             RoutingExportDialog(self.root)
+
+    def open_machine(self):
+        import tkinter as tk
+        from tkinter import ttk
+        window = tk.Toplevel(self.root)
+        window.title("Claude Haven · 开机守护")
+        window.transient(self.root)
+        body = ttk.Frame(window, padding=20)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text="本机网络", font=("TkDefaultFont", 15, "bold")).pack(anchor="w")
+        state = ttk.Label(body, wraplength=440, justify="left")
+        state.pack(anchor="w", pady=12)
+        ttk.Label(body, text="联网后自动检查，切换网络后重新读取。继续使用原来的网络代理和国内分流。"
+                  "路由抽查无法证明外网连通或应用已受保护。", wraplength=440).pack(anchor="w")
+        ttk.Separator(body).pack(fill="x", pady=15)
+        ttk.Label(body, text="Claude 专用保护", font=("TkDefaultFont", 12, "bold")).pack(anchor="w")
+        ttk.Label(body, text="可在安装时单独开启。启用后，守护会在后台核对账户隔离、台北时区和代理出口。"
+                  "使用 Claude 时请从专用账户打开本软件，查看实时放行状态。",
+                  wraplength=440).pack(anchor="w", pady=10)
+        ttk.Button(body, text="关闭", command=window.destroy).pack(anchor="e")
+
+        def update():
+            status = machine_watch.latest()
+            if status is None:
+                state.configure(text="没有近期后台记录。请确认已完成安装并启用开机守护。")
+            else:
+                network, zone = status
+                state.configure(text=f"后台运行中  ·  {machine_watch.NETWORK[network]}  ·  {machine_watch.ZONE[zone]}")
+            window.after(4000, update)
+
+        update()
 
     def open_workbench(self):
         from tkinter import messagebox

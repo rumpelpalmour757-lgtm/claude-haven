@@ -1,6 +1,6 @@
 """Install an opt-in local account guard, separately from its OS socket rules.
 
-No GUI runs as an administrator. On macOS the root supervisor only reads
+No client runs as an administrator. On macOS the root supervisor only reads
 policy and writes a private pipe. The network process has no root privileges.
 """
 import argparse
@@ -28,6 +28,11 @@ PLIST = Path("/Library/LaunchDaemons") / (LABEL + ".plist")
 FILES = ("haven_service.py", "haven_session.py", "haven_guard.py", "taipei_time.py",
          "build_routing.py", "config_snapshot.py")
 OPTIONS = ("-I", "-S", "-B")
+MARKER = b"desktop-v1"
+
+
+def _frozen():
+    return getattr(sys, "frozen", False) is True
 
 
 def _known(code):
@@ -85,12 +90,14 @@ def _mac_parent():
     user = pwd.getpwnam("nobody")
     if not user.pw_uid or not user.pw_gid:
         raise PermissionError
-    cmd = [sys.executable, *OPTIONS, str(SOURCE / "haven_service.py"), "--listen"]
+    cmd = ([sys.executable, "--guard-listen"] if _frozen() else
+           [sys.executable, *OPTIONS, str(SOURCE / "haven_service.py"), "--listen"])
     process = subprocess.Popen(cmd, user=user.pw_uid, group=user.pw_gid, extra_groups=[],
                                cwd="/", env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": "/var/empty"},
                                stdin=subprocess.PIPE, close_fds=True)
     with process.stdin as pipe:
-        pipe.write((SOURCE / "launch.key").read_bytes() + (SOURCE / "broker.json").read_bytes() + b"\n")
+        folder = home() if _frozen() else SOURCE
+        pipe.write((folder / "launch.key").read_bytes() + (folder / "broker.json").read_bytes() + b"\n")
         pipe.flush()
         check = NetworkApproval()
         while process.poll() is None:
@@ -106,7 +113,7 @@ def _listen():
         import pwd
         if os.geteuid() != pwd.getpwnam("nobody").pw_uid or os.geteuid() == 0:
             raise PermissionError
-        pipe = sys.stdin.buffer
+        pipe = os.fdopen(0, "rb", closefd=False) if _frozen() else sys.stdin.buffer
         key, config = pipe.read(32), pipe.readline(200)
         def check():
             if pipe.peek(1) == b"":
@@ -116,8 +123,9 @@ def _listen():
     else:
         if platform_filter().current_sid() != "S-1-5-19":
             raise PermissionError
-        key = (SOURCE / "launch.key").read_bytes()
-        config = (SOURCE / "broker.json").read_bytes()
+        folder = home() if _frozen() else SOURCE
+        key = (folder / "launch.key").read_bytes()
+        config = (folder / "broker.json").read_bytes()
         check = NetworkApproval()
     port, ip = json.loads(config)
     # macOS waits on the pipe. A second timer would accumulate stale readings.
@@ -126,8 +134,9 @@ def _listen():
 
 
 def mac_job(python, folder):
-    return plistlib.dumps({"Label": LABEL, "ProgramArguments": [str(python), *OPTIONS,
-                           str(folder / "haven_service.py"), "--supervise"],
+    command = ([str(python), "--guard-supervise"] if _frozen() else
+               [str(python), *OPTIONS, str(folder / "haven_service.py"), "--supervise"])
+    return plistlib.dumps({"Label": LABEL, "ProgramArguments": command,
                            "KeepAlive": True, "ThrottleInterval": 10, "WorkingDirectory": "/"})
 
 
@@ -156,7 +165,8 @@ def _system():
 
 
 def _task_action(python, folder):
-    return {"Command": str(python), "Arguments": f'-I -S -B "{folder / "haven_service.py"}" --listen',
+    args = "--guard-listen" if _frozen() else f'-I -S -B "{folder / "haven_service.py"}" --listen'
+    return {"Command": str(python), "Arguments": args,
             "WorkingDirectory": str(folder)}
 
 
@@ -259,6 +269,8 @@ def _task(python, folder, create):
 
 
 def _names():
+    if _frozen():
+        return ("desktop.install",)
     if sys.platform == "win32":
         return (*FILES, "windows_haven.py", "wifi_observation.py", "inspect_unix_network.py")
     return (*FILES, "macos_haven.py")
@@ -277,7 +289,7 @@ def _stage(port, ip, python):
         else:
             folder.chmod(0o755)
         for name in _names():
-            data = (SOURCE / name).read_bytes()
+            data = MARKER if name == "desktop.install" else (SOURCE / name).read_bytes()
             with (folder / name).open("xb") as target:
                 target.write(data)
                 if sys.platform == "darwin":
@@ -332,11 +344,10 @@ def install(port, ip):
     _stage(port, ip, python)
 
 
-def remove():
-    python, folder = _python(), home()
+def _stop(python, folder):
     expected = {*_names(), "launch.key", "broker.json"}
     layouts = [expected]
-    if sys.platform == "win32":
+    if sys.platform == "win32" and not _frozen():
         # Earlier installations predate network detection. Keep removal safe.
         layouts.append(expected - {"wifi_observation.py", "inspect_unix_network.py"})
     if folder.resolve(strict=True) != folder or set(p.name for p in folder.iterdir()) not in layouts:
@@ -348,6 +359,11 @@ def remove():
             raise PermissionError
         _run("/bin/launchctl", "bootout", "system/" + LABEL)
         PLIST.unlink()
+
+
+def remove():
+    python, folder = _python(), home()
+    _stop(python, folder)
     _clean(folder)
 
 

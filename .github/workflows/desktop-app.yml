@@ -1,0 +1,100 @@
+name: 桌面应用构建与离线验收
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: >-
+      github.repository == 'rumpelpalmour757-lgtm/claude-haven' &&
+      ((github.event_name == 'pull_request' && github.event.pull_request.number == 20 &&
+        github.head_ref == 'codex/haven-tun-taipei' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/haven-tun-taipei'))
+    name: 桌面应用，${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: macos-15
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: 安装打包工具
+        run: >-
+          python -I -B -m pip install --disable-pip-version-check --only-binary=:all:
+          pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 pillow==12.2.0
+      - name: 打包、解压、在离线模式启动真实应用
+        run: python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
+      - name: Windows 安装、检查后台刷新并卸载
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location (Join-Path $env:RUNNER_TEMP 'haven-desktop/verified')
+          $folder = Join-Path $env:ProgramFiles 'Claude Haven'
+          $status = Join-Path $folder 'state/status.json'
+          & powershell.exe -NoProfile -NonInteractive -File .\Haven-Setup.ps1 -Action Install -Unattended
+          if ($LASTEXITCODE) { throw 'Install failed' }
+          try {
+            $before = (Get-Content -Raw -LiteralPath $status | ConvertFrom-Json).tick
+            Start-Sleep -Seconds 28
+            $after = Get-Content -Raw -LiteralPath $status | ConvertFrom-Json
+            if ($null -eq $before -or $after.tick -le $before -or
+                ($after.psobject.Properties.Name | Sort-Object) -join ',' -ne 'network,tick,time,timezone') {
+              throw 'Invalid or stale background status'
+            }
+          } finally {
+            & powershell.exe -NoProfile -NonInteractive -File .\Haven-Setup.ps1 -Action Remove -Unattended
+            if ($LASTEXITCODE) { throw 'Uninstall failed' }
+          }
+          if ((Test-Path -LiteralPath $folder) -or
+              (Get-ScheduledTask -TaskName 'ClaudeHavenMachineWatch' -ErrorAction SilentlyContinue)) {
+            throw 'Incomplete removal'
+          }
+      - name: macOS 安装、检查后台刷新并卸载
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/haven-desktop/verified"
+          sudo -n /bin/bash ./Install.command --non-interactive
+          trap 'sudo -n /bin/bash ./Uninstall.command --non-interactive' EXIT
+          python -I -B - <<'PY'
+          import json, pathlib, time
+          status = pathlib.Path('/Library/Application Support/Claude Haven/state/status.json')
+          before = json.loads(status.read_bytes())['tick']
+          time.sleep(28)
+          after = json.loads(status.read_bytes())
+          assert after.keys() == {'network', 'tick', 'time', 'timezone'}
+          assert after['tick'] > before
+          PY
+          trap - EXIT
+          sudo -n /bin/bash ./Uninstall.command --non-interactive
+          test ! -e '/Applications/Claude Haven.app'
+          test ! -e '/Library/Application Support/Claude Haven'
+          test ! -e '/Library/LaunchDaemons/org.claudehaven.machine-watch.plist'
+      - name: 上传通过验收的桌面压缩包
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/haven-desktop/Claude-Haven-${{ matrix.target }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
