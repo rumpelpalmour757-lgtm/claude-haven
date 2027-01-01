@@ -201,10 +201,6 @@ def _mac_route_rows(text, split_only):
     return routes, scoped, destinations
 
 
-def mac_defaults(text, *, split_only=False):
-    return _mac_route_rows(text, split_only)[0]
-
-
 def linux_link_kinds(text):
     try:
         rows = json.loads(text) if text else []

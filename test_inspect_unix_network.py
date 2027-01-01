@@ -4,10 +4,10 @@ import unittest
 from unittest.mock import patch
 
 from inspect_unix_network import (
+    _mac_route_rows,
     collect,
     interface_kind,
     ipv6_unsupported_by_kernel,
-    mac_defaults,
     proc_defaults,
 )
 
@@ -222,8 +222,9 @@ class NetworkEvidenceTests(unittest.TestCase):
         self.assertEqual(split["candidate_interface_types"], {"wired_or_wifi_candidate": 1})
         self.assertEqual(split["interface_scoped_route_count"], 1)
 
-    def test_macos_scoped_flag_is_reported_by_mac_defaults(self):
-        routes = mac_defaults(MAC_HEADER + "default fe80::%utun0 UcIg utun0\ndefault fe80::1%en0 UGcg en0\n")
+    def test_macos_scoped_flag_is_reported_by_mac_route_rows(self):
+        table = MAC_HEADER + "default fe80::%utun0 UcIg utun0\ndefault fe80::1%en0 UGcg en0\n"
+        routes = _mac_route_rows(table, False)[0]
         self.assertEqual(routes, [(False, ("utun0",)), (True, ("en0",))])
 
     def test_ipsec_interface_names_are_tunnel_candidates(self):
@@ -234,11 +235,11 @@ class NetworkEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             proc_defaults("denied", "ipv4")
         with self.assertRaises(ValueError):
-            mac_defaults("not available")
+            _mac_route_rows("not available", False)
 
     def test_macos_route_table_reads_netif_after_legacy_columns(self):
         legacy_header = "Destination Gateway Flags Refs Use Netif Expire\n"
-        routes = mac_defaults(legacy_header + "default 192.168.1.1 UGSc 4 0 utun3\n")
+        routes = _mac_route_rows(legacy_header + "default 192.168.1.1 UGSc 4 0 utun3\n", False)[0]
         self.assertEqual(routes, [(True, ("utun3",))])
 
     def test_linux_proc_recognizes_tunnel_names_without_link_metadata(self):
