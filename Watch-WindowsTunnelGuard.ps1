@@ -684,69 +684,45 @@ function Resolve-GuardDecision {
         [bool]$ManageKillSwitch,
         [string]$ObservationIssue = ''
     )
+    $lanDns = 'Suspended'
+    $killSwitch = 'Armed'
+    $remaining = 0
     if ($PauseActive) {
-        return [pscustomobject][ordered]@{
-            State                 = 'Paused'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Suspended' } else { 'Unchanged' }
-            Reason                = 'pause-marker-active'
-            GraceSecondsRemaining = 0
-        }
-    }
-    if ($ObservationIssue) {
-        return [pscustomobject][ordered]@{
-            State                 = 'ObservationUnknown'
-            DesiredLanDnsGuard    = 'Unchanged'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-            Reason                = $ObservationIssue
-            GraceSecondsRemaining = 0
-        }
-    }
-    if (-not $HasUpstream) {
-        return [pscustomobject][ordered]@{
-            State                 = 'WaitingForNetwork'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = 'Unchanged'
-            Reason                = 'no-upstream-route'
-            GraceSecondsRemaining = 0
-        }
-    }
-    # Only positive portal evidence suspends. Unknown (every probe failed) falls through to the
-    # tunnel checks below, so an armed kill switch stays armed while the tunnel is down.
-    if ($PortalStatus -eq 'Portal') {
-        return [pscustomobject][ordered]@{
-            State                 = 'CaptivePortal'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Suspended' } else { 'Unchanged' }
-            Reason                = "captive-portal-$($PortalStatus.ToLowerInvariant())"
-            GraceSecondsRemaining = 0
-        }
-    }
-    if (-not $TunnelActive) {
-        return [pscustomobject][ordered]@{
-            State                 = 'TunnelInactive'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-            Reason                = 'tunnel-route-absent'
-            GraceSecondsRemaining = 0
-        }
-    }
-    if ($SecondsSinceSettle -lt $GraceSeconds) {
+        $state = 'Paused'
+        $killSwitch = 'Suspended'
+        $reason = 'pause-marker-active'
+    } elseif ($ObservationIssue) {
+        $state = 'ObservationUnknown'
+        $lanDns = 'Unchanged'
+        $reason = $ObservationIssue
+    } elseif (-not $HasUpstream) {
+        $state = 'WaitingForNetwork'
+        $killSwitch = 'Unchanged'
+        $reason = 'no-upstream-route'
+    } elseif ($PortalStatus -eq 'Portal') {
+        # Only positive portal evidence suspends. Unknown (every probe failed) falls through to the
+        # tunnel checks below, so an armed kill switch stays armed while the tunnel is down.
+        $state = 'CaptivePortal'
+        $killSwitch = 'Suspended'
+        $reason = 'captive-portal-portal'
+    } elseif (-not $TunnelActive) {
+        $state = 'TunnelInactive'
+        $reason = 'tunnel-route-absent'
+    } elseif ($SecondsSinceSettle -lt $GraceSeconds) {
+        $state = 'Settling'
+        $reason = 'network-settling-grace-period'
         $remaining = [Math]::Max(1, [int][Math]::Ceiling($GraceSeconds - $SecondsSinceSettle))
-        return [pscustomobject][ordered]@{
-            State                 = 'Settling'
-            DesiredLanDnsGuard    = 'Suspended'
-            DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-            Reason                = 'network-settling-grace-period'
-            GraceSecondsRemaining = $remaining
-        }
+    } else {
+        $state = 'Armed'
+        $lanDns = 'Armed'
+        $reason = 'tunnel-and-network-ready'
     }
     [pscustomobject][ordered]@{
-        State                 = 'Armed'
-        DesiredLanDnsGuard    = 'Armed'
-        DesiredKillSwitch     = if ($ManageKillSwitch) { 'Armed' } else { 'Unchanged' }
-        Reason                = 'tunnel-and-network-ready'
-        GraceSecondsRemaining = 0
+        State                 = $state
+        DesiredLanDnsGuard    = $lanDns
+        DesiredKillSwitch     = if ($ManageKillSwitch) { $killSwitch } else { 'Unchanged' }
+        Reason                = $reason
+        GraceSecondsRemaining = $remaining
     }
 }
 
