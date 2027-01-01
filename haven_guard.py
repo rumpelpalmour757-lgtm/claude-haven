@@ -243,29 +243,33 @@ class Guard:
         return True
 
     async def _relay(self, local, upstream, remote, client):
-        last_reply = None
+        last_progress = None
 
         def progress():
-            nonlocal last_reply
-            if last_reply is not None:
-                last_reply = time.monotonic()
+            nonlocal last_progress
+            if last_progress is not None:
+                last_progress = time.monotonic()
 
-        sending = asyncio.create_task(self._pipe(local, upstream))
+        sending = asyncio.create_task(self._pipe(local, upstream, progress))
         receiving = asyncio.create_task(self._pipe(remote, client, progress))
         pumps = (sending, receiving)
         try:
-            await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
-            # A client can finish sending and still be waiting for a response.
-            # Propagate only a clean write EOF. Failures and guard revocations
-            # must still abort both directions immediately.
-            if not receiving.done() and sending.result() and self._allowed() and upstream.can_write_eof():
-                upstream.write_eof()
-                last_reply = time.monotonic()
-                while not receiving.done():
-                    remaining = last_reply + HALF_CLOSE_IDLE - time.monotonic()
-                    if remaining <= 0:
-                        break
-                    await asyncio.wait([receiving], timeout=remaining)
+            done, pending = await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
+            if not pending:
+                return
+            # A clean FIN in either direction leaves the reverse stream usable.
+            # Never extend the session on an error or a guard revocation.
+            finished = done.pop()
+            writer = upstream if finished is sending else client
+            if not finished.result() or not self._allowed() or not writer.can_write_eof():
+                return
+            writer.write_eof()
+            last_progress = time.monotonic()
+            while pending:
+                remaining = last_progress + HALF_CLOSE_IDLE - time.monotonic()
+                if remaining <= 0:
+                    break
+                _, pending = await asyncio.wait(pending, timeout=remaining)
         finally:
             for pump in pumps:
                 pump.cancel()

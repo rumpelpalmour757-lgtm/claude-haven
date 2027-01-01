@@ -89,7 +89,7 @@ class GuardTransportTests(unittest.IsolatedAsyncioTestCase):
         await self.assert_not_accepted(reader)
         self.assertEqual(self.accepted, before)
 
-    async def tunnel(self, guard, header=CONNECT):
+    async def tunnel(self, guard, header=CONNECT, *, with_writers=False):
         client, sender = await self.request(guard, header)
         upstream, responder = await bounded(self.arrivals.get())
         request = await bounded(upstream.readuntil(b"\r\n\r\n"))
@@ -102,6 +102,8 @@ class GuardTransportTests(unittest.IsolatedAsyncioTestCase):
             writer.write(data)
             await bounded(writer.drain())
             self.assertEqual(await bounded(reader.readexactly(len(data))), data)
+        if with_writers:
+            return client, upstream, sender, responder
         return client, upstream
 
     async def assert_disconnected(self, readers):
@@ -110,6 +112,31 @@ class GuardTransportTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await bounded(reader.read(1)), b"")
             except ConnectionError:
                 pass  # Both a reset and an orderly EOF end the tunnel.
+
+    async def test_upstream_fin_preserves_the_last_client_upload(self):
+        # The peer has finished replying, but is still waiting for the last client bytes.
+        async with self.guard() as guard:
+            client, upstream, sender, responder = await self.tunnel(guard, with_writers=True)
+            responder.write_eof()
+            self.assertEqual(await bounded(client.read()), b"")
+            tail = bytes(range(256)) * 513
+            sender.write(tail)
+            await bounded(sender.drain())
+            received = await bounded(upstream.readexactly(len(tail)))
+            sender.write_eof()
+            self.assertEqual(await bounded(upstream.read()), b"")
+            self.assertEqual(len(received), len(tail))
+            self.assertEqual(received, tail)
+
+    async def test_upstream_fin_cannot_keep_a_revoked_upload_alive(self):
+        async with self.guard() as guard:
+            client, upstream, _, responder = await self.tunnel(guard, with_writers=True)
+            responder.write_eof()
+            self.assertEqual(await bounded(client.read()), b"")
+            self.probe.side_effect = OSError("fixture unavailable")
+            self.assertFalse(await bounded(guard.refresh()))
+            await self.assert_disconnected((upstream,))
+            await self.assert_local_refusal(guard)
 
     async def test_only_approved_connect_reaches_the_local_proxy(self):
         async with self.guard() as guard:

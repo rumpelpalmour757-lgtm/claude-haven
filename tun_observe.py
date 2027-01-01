@@ -53,10 +53,15 @@ def _links(cards):
         uplink = '未见连接'
     targets = {i: c['state'] for i, c in by_id.items() if c['kind'] == 'tun' and c.get('target') is True}
     up = [i for i, state in targets.items() if state == 'Up']
-    if len(up) == 1:
-        return up[0], 'Up', uplink
-    if up:
+    if len(up) > 1:
         return None, '多个目标 Up', uplink
+    # Missing ownership is not evidence that a candidate is a different VPN.
+    # Do not join counter deltas across an ambiguous inventory.
+    if any(c['kind'] == 'tun' and type(c.get('target')) is not bool
+           and (not up or c['state'] not in recovery._TUN_DOWN) for c in cards):
+        return None, watch.UNKNOWN, uplink
+    if up:
+        return up[0], 'Up', uplink
     if not targets:
         return None, '未见目标', uplink
     return None, '未连接' if set(targets.values()) <= recovery._TUN_DOWN else watch.UNKNOWN, uplink

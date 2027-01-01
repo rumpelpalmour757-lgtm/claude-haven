@@ -148,11 +148,12 @@ def session(program, fake, two_families, armed=False):
                 # Sample the same, uninterrupted TUN after recovery. The fake DNS responder
                 # answers inside sing-box. Fail on a missed window as well as a missing reply.
                 started = time.monotonic()
-                for tick in range(1, 25):
-                    due = started + 5 * tick
+                samples, interval = 60, 5  # five minutes on one recovered interface
+                for tick in range(1, samples + 1):
+                    due = started + interval * tick
                     time.sleep(max(0, due - time.monotonic()))
-                    look(f"{name}: continuous {tick}/24", "连接从代理网卡出去，代理程序有回应", both)
-                    if time.monotonic() - due >= 5 or process.poll() is not None:
+                    look(f"{name}: continuous {tick}/{samples}", "连接从代理网卡出去，代理程序有回应", both)
+                    if time.monotonic() - due >= interval or process.poll() is not None:
                         raise RuntimeError("TUN exited or missed a 5-second sample window")
         finally:
             process.kill()

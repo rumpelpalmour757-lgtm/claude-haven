@@ -65,7 +65,7 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
     row = {}
     start_mono, start_wall = monotonic(), wall_now()
     lowest_drift = 0.0
-    next_start = finished_at = start_mono
+    next_start = next_dns = finished_at = start_mono
     deadline = next_start + seconds
     next_link_check = next_start + 0.4
     missed = False
@@ -90,28 +90,34 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
         # Include callback time and waits, even if they crossed the deadline.
         # Do not charge active probe time or expect a round after the cutoff.
         if (between_rounds and next_start < deadline
-                and now - max(next_start, finished_at) >= INTERVAL):
+                and (now >= deadline or now - max(next_start, finished_at) >= INTERVAL)):
             missed = True
         return now if now < deadline else None
 
+    def wait_until(due, *, between_rounds=False):
+        nonlocal next_link_check
+        while (now := poll(between_rounds=between_rounds)) is not None:
+            if now >= due:
+                return now
+            if now >= next_link_check:
+                if not windows_tunnel_unchanged(initial_tunnel):
+                    raw["end"] = "incomplete"
+                    break
+                next_link_check = monotonic() + 0.4
+            else:
+                sleep(min(0.2, due - now, deadline - now))
+        return None
+
     try:
-        while (now := poll(between_rounds=True)) is not None:
-            delay = next_start - now
-            if delay > 0:
-                # Independently inspect the local adapter during the quiet part
-                # of the three-second interval. Do not add internet probes.
-                if now >= next_link_check:
-                    if not windows_tunnel_unchanged(initial_tunnel):
-                        raw["end"] = "incomplete"
-                        break
-                    next_link_check = monotonic() + 0.4
-                else:
-                    sleep(min(0.2, delay, deadline - now))
-                continue
+        while (now := wait_until(next_start, between_rounds=True)) is not None:
             next_start = now + INTERVAL
             # Incomplete rounds must not turn earlier successful samples green.
             raw["end"] = "incomplete"
             wifi = observe_wifi()
+            # A slow local read can bunch consecutive DNS probes together.
+            # Wait out the previous probe interval before the fresh adapter check.
+            if next_dns > now and wait_until(next_dns) is None:
+                break
             # Compare the whole set, not just "any tunnel up". A second VPN
             # can otherwise hide a disappearing adapter. Never persist tokens.
             before, observed_at = _read_tunnel(poll)
@@ -122,6 +128,9 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
             elif before != initial_tunnel:
                 # Do not start another DNS request on a changed path.
                 break
+            next_dns = observed_at + INTERVAL
+            if next_dns >= deadline:
+                next_start = deadline
             row = {}
             _probe_round(row, initial_tunnel, poll)
             if len(row) < len(live.FAMILIES):

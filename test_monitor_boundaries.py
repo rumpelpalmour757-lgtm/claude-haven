@@ -8,6 +8,43 @@ from test_sampling_properties import simulated_link
 
 
 class MonitorBoundaries(unittest.TestCase):
+    def test_slow_local_reads_never_bunch_dns_requests(self):
+        for source in ("wifi", "tunnel"):
+            for delay in (0.5, 3, 4):
+                with self.subTest(source=source, delay=delay), simulated_link() as link:
+                    starts = []
+                    reader = getattr(link, source)
+
+                    def slow_first_read():
+                        if reader.call_count == 1:
+                            link.advance(delay)
+                        return reader.return_value
+
+                    def resolve():
+                        starts.append(link.now)
+                        return link.resolve.return_value
+
+                    reader.side_effect = slow_first_read
+                    link.resolve.side_effect = resolve
+                    raw = monitor.collect(16)
+                    self.assertGreaterEqual(len(starts), 3)
+                    self.assertTrue(all(b - a >= monitor.INTERVAL for a, b in zip(starts, starts[1:])), starts)
+                    self.assertEqual(monitor.reason(raw), "stable")
+
+    def test_deadline_during_callback_cannot_hide_a_skipped_final_round(self):
+        # At 0, 3 and 6 seconds all probes succeed. A callback can hide the
+        # scheduled 9-second round even when it returns less than 3 seconds late.
+        for delay, expected in ((3, "complete"), (4, "incomplete"), (5, "incomplete")):
+            with self.subTest(delay=delay), simulated_link() as link:
+                def progress(count):
+                    if count == 3:
+                        link.advance(delay)
+
+                raw = monitor.collect(10, on_sample=progress)
+                self.assertEqual(raw["end"], expected)
+                self.assertEqual(link.resolve.call_count, 4 if expected == "complete" else 3)
+                self.assertEqual(monitor.reason(raw), "stable" if expected == "complete" else "insufficient")
+
     def test_no_dial_after_an_interrupted_adapter_check(self):
         # The reader itself may take the last available time, or observe a
         # cancellation. Preserve only measurements made before that boundary.

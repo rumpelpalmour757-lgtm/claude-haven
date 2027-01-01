@@ -167,6 +167,36 @@ class ObserveTests(unittest.TestCase):
         self.assertIn('4.0 秒', log)
         self.assertIn('尚未观察到探测恢复', log)
 
+    def test_unknown_target_is_not_absence_or_a_unique_adapter(self):
+        for marker in (None, 0, 'unknown'):
+            for other in (False, True):
+                with self.subTest(marker=marker, other=other), patch.object(observer, '_counters') as read:
+                    data = snapshot()
+                    candidate = dict(data['cards'][1], id=8, target=marker)
+                    if not other:
+                        data['cards'].pop()
+                    data['cards'].append(candidate)
+                    label, counters = observer._sample(data)
+                    self.assertIn('目标网卡 未读到', label)
+                    self.assertIn('物理网卡 有连接', label)
+                    self.assertIn('路由 无法归属', label)
+                    self.assertIsNone(counters)
+                    read.assert_not_called()
+        data = snapshot()
+        data['cards'].append(dict(data['cards'][1], id=8, target=False))
+        self.assertEqual(observer._links(data['cards']), (7, 'Up', '有连接'))
+
+    def test_unreadable_tunnel_identity_breaks_the_one_way_streak(self):
+        uncertain = snapshot()
+        uncertain['cards'].append({'id': 8, 'kind': 'tun', 'state': 'Up'})
+        rows = [snapshot(), snapshot(), uncertain, snapshot(), snapshot()]
+        events = [(4*i, 'fast', item) for i, item in enumerate(rows)]
+        counts = [('a', i, 0) for i in range(len(rows))]
+        _, log, _ = self.replay(events, 17, counters=counts)
+        self.assertNotIn('仅作停流线索', log)
+        self.assertEqual(log.count('目标网卡 Up'), 2)
+        self.assertIn('目标网卡 未读到', log)
+
     def test_proxy_and_physical_link_changes_show_even_with_steady_tunnel(self):
         up = dict(snapshot(), proxy='listening')
         missing = dict(up, proxy='missing')

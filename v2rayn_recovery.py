@@ -258,14 +258,19 @@ def _link(cards, paths, last_tun_id):
     if error:
         return error, None
     active = {i: n for i, n in by_id.items() if n['state'] == 'Up'}
+    tunnels = [i for i, n in active.items() if n['kind'] == 'tun']
+    if len(tunnels) > 1 or any(active[i].get('target') is not True for i in tunnels):
+        return 'multiple', None
+    if paths is None:
+        return 'unknown', None
     # A positively identified external Hyper-V switch may own the host default.
     uplinks = {i for i, n in active.items() if n['kind'] == 'physical'
                or (n['kind'] == 'other' and n.get('virtualUplink') is True)}
     if not any(paths.get(i, set()) & _DEFAULTS for i in uplinks):
         return 'uplink', None
-    tunnels = [i for i, n in active.items() if n['kind'] == 'tun']
-    if len(tunnels) > 1 or any(active[i].get('target') is not True for i in tunnels):
-        return 'multiple', None
+    for i, card in active.items():
+        if card['kind'] == 'other' and paths.get(i, set()) - (_DEFAULTS if i in uplinks else set()):
+            return 'multiple', None
     unmatched = paths.keys() - active.keys()
     # A vanished target may leave routes behind, but a reused ID cannot be trusted.
     if not tunnels and last_tun_id is not None:
@@ -273,32 +278,37 @@ def _link(cards, paths, last_tun_id):
             unmatched.discard(last_tun_id)
     if unmatched and (tunnels or last_tun_id is not None):
         return 'routeOwner', None
-    for i, card in active.items():
-        if card['kind'] == 'other' and paths.get(i, set()) - (_DEFAULTS if i in uplinks else set()):
-            return 'multiple', None
     return None, tunnels[0] if tunnels else None
 
 
 def _inspect(data, last_tun_id=None, expected_pid=None):
     """Return state and, only for a complete reading, its immutable baseline."""
     # A missing inventory interrupts timing. An empty worker sentinel stops the session.
-    if isinstance(data, dict) and (data.get('samplingGap') or data.get('sessionApps', ()) is None):
+    if not isinstance(data, dict):
+        return 'client', None
+    if data.get('samplingGap'):
         return 'unknown', None
     pid = single_client(data)
-    if not pid or (expected_pid is not None and pid != expected_pid):
+    client_unknown = data.get('sessionApps', ()) is None
+    if not client_unknown and (not pid or (expected_pid is not None and pid != expected_pid)):
         return 'client', None
-    error, paths = _paths(data.get('routes'))
-    if error:
-        return error, None
+    # The inventories come from independent Windows queries. A failed read in
+    # one must not hide a confirmed conflict in another and leave recovery armed.
+    route_error, paths = _paths(data.get('routes'))
+    link_error, index = _link(data.get('cards'), paths, last_tun_id)
     apps = data.get('apps')
-    if not _valid_apps(apps) or not isinstance(data.get('sessionCores'), list):
-        return 'unknown', None
-    if any(p['name'] in _OTHER_CLIENTS for p in apps):
+    valid_apps = _valid_apps(apps)
+    if valid_apps and any(p['name'] in _OTHER_CLIENTS for p in apps):
         return 'multiple', None
-    error, index = _link(data.get('cards'), paths, last_tun_id)
-    if error:
-        return error, None
-    error = _owner_error(data)
+    if client_unknown or not valid_apps or not isinstance(data.get('sessionCores'), list):
+        owner_error = 'unknown'
+    else:
+        owner_error = _owner_error(data)
+    if 'multiple' in (route_error, link_error, owner_error):
+        return 'multiple', None
+    if owner_error == 'unknown':
+        return 'unknown', None
+    error = route_error or link_error or owner_error
     if error:
         return error, None
     if not data['sessionCores']:
@@ -361,11 +371,13 @@ class RecoveryPolicy:
         state, current = _inspect(data, self.last_tun_id if self.armed else None, expected_pid)
         # Disarming revokes permission to restart, not the last known good
         # profile. A partial return must not become the new normal.
-        if self.families and current:
-            families, cores, _ = current
-            if Counter(self.cores) - Counter(cores):
+        if self.families and (current or state in ('tunnel', 'route')):
+            # Losing one of several cores can also remove its adapter and routes.
+            # Treat that outage as partial only when a baseline core survives.
+            cores = current[1] if current else core_profile(data)
+            if Counter(self.cores) - Counter(cores) and (current or not set(self.cores).isdisjoint(cores)):
                 return 'corePartial', current
-            if not self.families <= families:
+            if current and not self.families <= current[0]:
                 return 'partial', current
         return state, current
 

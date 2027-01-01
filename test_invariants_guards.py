@@ -119,6 +119,10 @@ function Get-WatcherElapsedSeconds { $script:simElapsed }
 $script:calls = @()
 $script:extraNic = $false
 $script:lock = $null
+function Set-PrivateFileAcl {
+    param($FilePath, $OperatorSid)
+    if ($FilePath -like '*.tmp' -and $script:now.fail -eq 'record') { throw 'simulated temporary disk error' }
+}
 function Get-Label($Rule) {
     # A rule of ours whose description was edited is no longer ours.
     if ($Rule.Name -like '*Foreign*' -or $Rule.Description -in $LanDnsOwner, $KillSwitchOwner) { $Rule.Name } else { "$($Rule.Name)-Foreign" }
@@ -175,7 +179,7 @@ function Wait-WatcherStop {
     }
     $extra = [int]$script:case.checks[$script:step].extra
     $script:simElapsed += $Seconds + [Math]::Max(0, $extra)
-    $script:simNow = $script:simNow.AddSeconds($Seconds + $extra)
+    $script:simNow = $script:simNow.AddSeconds($Seconds + $extra + $script:case.checks[$script:step].wall)
     Start-Step
     $false
 }
@@ -240,7 +244,7 @@ KILL_SET = {"CPPEK-KillSwitch-v1-" + n for n in (
     "IPv4OtherAddresses", "IPv6", "UpstreamOtherTransport", "UpstreamOtherPorts",
     *(suffix for suffix, _ in build_kill_switch.NON_TCP_UDP_PROTOCOLS))}
 SETS = {"L": LAN_SET, "K": KILL_SET}
-CALM = dict(net="A", tun="up", probe="204", fail="", hand=[], extra=0)
+CALM = dict(net="A", tun="up", probe="204", fail="", hand=[], extra=0, wall=0)
 
 
 def run_watcher(cases):
@@ -351,7 +355,8 @@ def judge_watch(case, result):
     on = {g: set(SETS[g]) if case[k] == "on" else set() for g, k in (("L", "lan"), ("K", "kill"))}
     there = {g: set() if case[k] == "absent" else set(SETS[g]) for g, k in (("L", "lan"), ("K", "kill"))}
     offline, blind, opened, seen_net, portals = False, False, False, None, 0
-    elapsed = failures = 0
+    elapsed = failures = previous_elapsed = 0
+    confirmed_portal = last_unknown = False
     foreign, nic, pause_end, ever_on = {"L": False, "K": False}, False, None, bool(on["K"])
     stable_from, place, calm_from, portal_from, suppressed, last_true, before = [None] * 7
     for i, (c, step) in enumerate(zip(case["checks"], steps)):
@@ -426,6 +431,7 @@ def judge_watch(case, result):
         if unread and not paused and any("LanDns" in call for call in step["calls"]):
             return where + "LAN DNS rules changed although the network could not be read"
         # Grace: how long has the same network and tunnel been seen without a break?
+        last_unknown = unread and not paused
         gap = before is not None and not 0 <= now - before <= max(15, 3*poll)
         spot = (c["net"], c["tun"]) if c["net"] != "none" and c["tun"] in ("up", "second") else None
         ok = i not in failed
@@ -437,31 +443,36 @@ def judge_watch(case, result):
         if paused or not unread and c["net"] == "none":
             seen_net = None
         elif unread:
-            portals = 0
+            # An unconfirmed redirect is forgotten. An already confirmed portal on this
+            # network still needs a fresh positive answer before it may reopen.
+            portals = int(confirmed_portal)
         else:
             # Not every check asks, so a good answer in between may have gone unseen: count, do not reset.
             portals, seen_net = 2 * looks_like_portal if c["net"] != seen_net else portals + looks_like_portal, c["net"]
             if ok and state == "CaptivePortal" != was_state and portals < 2:
                 return where + "one odd probe answer was taken for a portal"
         in_portal = ok and state == "CaptivePortal"  # a failed check may have seen it end
-        settled = stable_from is not None and steps[i-1]["now"] - stable_from >= grace
+        if not last_unknown:
+            confirmed_portal = in_portal
+        settled = stable_from is not None and previous_elapsed - stable_from >= grace
+        previous_elapsed = elapsed
         if paused or gap or in_portal or (not settled if unread else spot is None or spot != place):
             stable_from, place = None, None
         if spot and not paused and not unread and not in_portal:
-            stable_from, place = now if stable_from is None else stable_from, spot
+            stable_from, place = elapsed if stable_from is None else stable_from, spot
         turned_on = shown["L"] and any(call.startswith("on ") and "LanDns" in call for call in step["calls"])
         # An unreadable check may restart the wait, unless the rules were on already.
         calm_from = None if gap else calm_from  # also after the clock was set back
-        calm_from = None if not ok or stable_from is None or unread and not shown["L"] else now if calm_from is None else max(calm_from, stable_from)
-        if turned_on and (stable_from is None or now - stable_from < grace):
+        calm_from = None if not ok or stable_from is None or unread and not shown["L"] else elapsed if calm_from is None else max(calm_from, stable_from)
+        if turned_on and (stable_from is None or elapsed - stable_from < grace):
             return where + "LAN DNS rules came on before the grace period was over"
         if ok:
             repaired = there["L"] == LAN_SET and not foreign["L"] and on["L"] in (set(), LAN_SET)
             if not paused and not unread and spot is None and shown["L"] and held["L"] is False:
                 return where + "LAN DNS rules stay on without a tunnel"
-            if not unread and shown["L"] and held["L"] is False and (stable_from is None or now - stable_from < grace):
+            if not unread and shown["L"] and held["L"] is False and (stable_from is None or elapsed - stable_from < grace):
                 return where + "LAN DNS rules stay on during a pause, a portal or the grace period"
-            if calm_from is not None and now - calm_from >= grace and not unread and repaired and held["L"] is False and shown["L"] != LAN_SET:
+            if calm_from is not None and elapsed - calm_from >= grace and not unread and repaired and held["L"] is False and shown["L"] != LAN_SET:
                 return where + "LAN DNS rules are off although everything is ready"
             # The kill switch may be off only for a live pause marker or fresh portal evidence.
             if c["net"] != "none" and not unread and not paused and suppressed not in (None, c["net"]):
@@ -480,7 +491,8 @@ def judge_watch(case, result):
             else:
                 if portal_from and shown["K"] and not unread and not paused and looks_like_portal and elapsed - portal_from[0] >= case["portalMax"] and c["net"] == portal_from[1]:
                     suppressed = c["net"]
-                portal_from = None
+                if not last_unknown:
+                    portal_from = None
             if opened and not shown["K"] and not step["record"]:
                 return where + "the watcher holds the kill switch off without a record"
             if manage and shown["K"] == KILL_SET and not foreign["K"] and step["record"]:
@@ -506,7 +518,7 @@ def judge_watch(case, result):
     if manage and ever_on and there["K"] == KILL_SET and not foreign["K"] and held["K"] is False and left["K"] != KILL_SET \
             and not on["K"]:
         return "exit left the kill switch off"
-    if case["keep"] or state == "ObservationUnknown":
+    if case["keep"] or last_unknown:
         if left["L"] != on["L"]:
             return "exit changed LAN DNS rules that it should keep"
     elif left["L"]:
@@ -1323,6 +1335,15 @@ class KnownCounterexamples(unittest.TestCase):
         cls.cases = dict(
             clock=watch_case(login + [check(probe="302", extra=-3600)] + [portal] * 8),
             clock_control=watch_case(login + [portal] * 9),
+            forward=watch_case([check(), check(wall=10), check(), check()], grace=15),
+            write_retry=watch_case([check(hand=["pause:60"], fail="record"), check(), check()]),
+            unknown_exit=watch_case([check(), check(tun="both", fail="rules")], grace=0, portal=False),
+            switch_retry=watch_case([check(), check(net="B", tun="none", probe="302", fail="rules"),
+                                     check(net="B", tun="none", probe="302"), check(net="B")], grace=0),
+            login_retry=watch_case([check(tun="none", probe="302"), check(tun="none", fail="route")]
+                                   + [check(tun="none", probe="302")] * 6, grace=0),
+            login_cleared=watch_case([check(tun="none", probe="302"), check(tun="none", fail="route"),
+                                      check(tun="none", probe="000")], grace=0),
             card=watch_case([check(), check(extra=-3600), check(hand=["nic:"])] + [check()] * 7, **one_rule_set),
             card_control=watch_case([check(), check(), check(hand=["nic:"])] + [check()] * 7, **one_rule_set),
             resume=watch_case([check(hand=["pause:60"]), check(hand=["resume:K"])]),
@@ -1357,6 +1378,46 @@ class KnownCounterexamples(unittest.TestCase):
 
     def assert_fine(self, name):
         self.assertIsNone(judge_watch(self.cases[name], self.results[name]))
+
+    def test_forward_clock_correction_cannot_shorten_grace(self):
+        self.assert_fine("forward")
+        for index in range(3):
+            self.assertTrue(LAN_SET.isdisjoint(self.on("forward", index)))
+        self.assertLessEqual(LAN_SET, self.on("forward", 3))
+
+    def test_failed_record_write_is_retried_next_poll(self):
+        first, second, third, end = self.results["write_retry"]["checks"]
+        self.assertFalse(first["record"])
+        self.assertTrue(second["recordLive"])
+        self.assertTrue(third["recordLive"])
+        self.assertFalse(second["calls"])
+        self.assertTrue(KILL_SET.isdisjoint(self.on("write_retry", 1)))
+        self.assertFalse(end["record"])
+        self.assertLessEqual(KILL_SET, set(end["on"]))
+
+    def test_unknown_inventory_survives_a_simultaneous_sync_failure_on_exit(self):
+        self.assert_fine("unknown_exit")
+        self.assertTrue(any(json.loads(line)["Event"] == "iteration-failed"
+                            for line in self.results["unknown_exit"]["log"]))
+        self.assertLessEqual(LAN_SET, self.on("unknown_exit", -1))
+        self.assertFalse(self.results["unknown_exit"]["checks"][-1]["calls"])
+
+    def test_failed_handoff_retries_the_new_network_probe_without_a_tunnel(self):
+        self.assert_fine("switch_retry")
+        self.assertTrue(KILL_SET.isdisjoint(self.on("switch_retry", 2)))
+        self.assertTrue(self.results["switch_retry"]["checks"][2]["recordLive"])
+        self.assertLessEqual(KILL_SET | LAN_SET, self.on("switch_retry", 3))
+
+    def test_portal_recheck_after_unknown_requires_fresh_evidence_and_keeps_original_deadline(self):
+        self.assert_fine("login_cleared")
+        self.assertLessEqual(KILL_SET, self.on("login_cleared", 2))
+        self.assert_fine("login_retry")
+        self.assertLessEqual(KILL_SET, self.on("login_retry", 1))
+        for index in range(2, 6):
+            self.assertTrue(KILL_SET.isdisjoint(self.on("login_retry", index)))
+            self.assertTrue(self.results["login_retry"]["checks"][index]["recordLive"])
+        for index in (6, 7):
+            self.assertLessEqual(KILL_SET, self.on("login_retry", index))
 
     def test_two_hours_of_watching_recover_after_network_changes(self):
         # Run the actual Watch loop with a virtual clock and a fresh rule inventory per poll.

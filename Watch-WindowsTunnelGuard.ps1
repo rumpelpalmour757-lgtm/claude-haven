@@ -1396,9 +1396,8 @@ function Sync-WatcherKillSwitch {
                 try {
                     Write-KillSwitchSuspensionRecord -State $State -Reason $Reason
                 } catch {
-                    $State.RecordWritten = $true
-                    $State.RecordReason = $Reason
-                    $State.RecordExpiresAt = (Get-WatcherUtcNow).AddSeconds($State.RecordTtlSeconds)
+                    # The next poll must retry even if this was a renewal.
+                    $State.RecordWritten = $false
                     Write-WatcherWarning "Could not write the kill-switch suspension record ($($_.Exception.Message)). If this watcher is killed before it re-arms the kill switch, re-arm it with Manage-WindowsKillSwitch.ps1 -Action Resume."
                 }
             }
@@ -1685,7 +1684,9 @@ try {
 
     $lastSignature = $null
     $settling = $false
-    $networkSettledAt = Get-WatcherUtcNow
+    $networkSettledAt = 0.0
+    $lastElapsed = $null
+    $observationUnknown = $false
     $lastRouteKey = $null
     $lastObservationAt = $null
     $maxObservationGap = [Math]::Max(15, 3 * $PollIntervalSeconds)
@@ -1718,6 +1719,7 @@ try {
                 }
                 $pauseActive = Test-PauseMarkerActive -Path $PauseFilePath
                 if ($pauseActive) {
+                    $observationUnknown = $false
                     $lastRouteKey = $null
                     $lastSignature = $null
                     $portalHijackStreak = 0
@@ -1737,16 +1739,20 @@ try {
                     $tunnelForLog = $false
                 } else {
                     $upstream = Get-GuardObservation
-                    if ($upstream.Issue -or -not $upstream.HasUpstream) {
-                        if (-not $upstream.Issue) {
+                    # Remember the current observation even if the subsequent rule sync fails.
+                    $observationUnknown = [bool]$upstream.Issue
+                    if ($observationUnknown -or -not $upstream.HasUpstream) {
+                        if (-not $observationUnknown) {
+                            $inCaptivePortal = $false
                             $lastRouteKey = $null
                             $lastSignature = $null
                         } elseif ($settling) {
                             # An unreadable sample cannot count as part of a stable grace period.
                             $lastRouteKey = $null
                         }
+                        # An unreadable poll re-arms protection. Keep only a confirmed
+                        # portal for a fresh probe on return, with its original deadline.
                         $portalHijackStreak = 0
-                        $inCaptivePortal = $false
                         $portalForLog = 'Skipped'
                         $tunnelForLog = $upstream.TunnelActive
                         $sigForLog = 'none'
@@ -1772,7 +1778,6 @@ try {
                         $portalForDecision = 'Skipped'
                         if ($lastSignature -ne $upstream.NetworkSignature) {
                             $isInitial = ($null -eq $lastSignature)
-                            $lastSignature = $upstream.NetworkSignature
                             # Invalidate the old route before a firewall read can throw.
                             $lastRouteKey = $null
                             $portalHijackStreak = 0
@@ -1795,13 +1800,15 @@ try {
                                     $portalForDecision = 'Portal'
                                 }
                             }
+                            # Commit the handoff after the initial probe. If the LAN sync
+                            # threw, retry even when the new tunnel is not up yet.
+                            $lastSignature = $upstream.NetworkSignature
                         } elseif ($inCaptivePortal) {
                             if ($probeUrls.Count -gt 0) {
                                 $portalStatus = Test-CaptivePortal204 -ProbeUrls $probeUrls
                                 $lastPortalRecheckAt = Get-WatcherElapsedSeconds
                                 if ($portalStatus -eq 'Open') {
                                     $inCaptivePortal = $false
-                                    $networkSettledAt = Get-WatcherUtcNow
                                     $portalHijackStreak = 0
                                 } elseif ($portalStatus -ne 'Portal') {
                                     # The portal evidence is gone (every probe failed or answered
@@ -1858,14 +1865,18 @@ try {
                         # the clock on its first complete sample, including after a
                         # long sampling gap (e.g. sleep) or a backwards clock jump.
                         $observedAt = Get-WatcherUtcNow
+                        $elapsed = Get-WatcherElapsedSeconds
                         $gap = if ($null -eq $lastObservationAt) { 0 } else { ($observedAt - $lastObservationAt).TotalSeconds }
                         $routeKey = if ($inCaptivePortal) { $null } else { $upstream.RouteKey }
-                        if ($routeKey -ne $lastRouteKey -or $gap -lt 0 -or $gap -gt $maxObservationGap) {
-                            $networkSettledAt = $observedAt
+                        if ($routeKey -ne $lastRouteKey -or $gap -lt 0 -or $gap -gt $maxObservationGap -or
+                            $null -eq $lastElapsed -or ($elapsed - $lastElapsed) -gt $maxObservationGap) {
+                            $networkSettledAt = $elapsed
                         }
                         $lastRouteKey = $routeKey
                         $lastObservationAt = $observedAt
-                        $sinceSettle = ($observedAt - $networkSettledAt).TotalSeconds
+                        $lastElapsed = $elapsed
+                        # A small forward correction to the wall clock is not time spent settling.
+                        $sinceSettle = $elapsed - $networkSettledAt
                         $decision = Resolve-GuardDecision `
                             -PauseActive $false `
                             -HasUpstream $true `
@@ -1969,7 +1980,7 @@ try {
         }
         $killSwitchState.Done = $true
         $exitLanSync = $null
-        if (-not $KeepStateOnExit -and ($null -eq $lastDecision -or $lastDecision.State -ne 'ObservationUnknown')) {
+        if (-not $KeepStateOnExit -and -not $observationUnknown) {
             try {
                 $exitLanSync = Sync-OwnedGroupState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames 'Suspended'
                 Write-WatcherLog $logWriter 'exit-suspended-lan-dns-guard' @{ Result = $exitLanSync.Result; ToggledCount = $exitLanSync.ToggledCount }

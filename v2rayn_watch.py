@@ -295,9 +295,14 @@ def _sample_stream(exe, system, code, name, outbox, stopped, interval):
                     break
                 except queue.Empty:
                     continue
-            if not line:
+            # WriteLine always terminates a complete frame. EOF or the size
+            # cap can otherwise leave a parseable prefix as the last reading.
+            if not line.endswith(b'\n'):
                 break
-            record = json.loads(line)
+            try:
+                record = json.loads(line)
+            except (ValueError, RecursionError):
+                break
             # The machine may have slept during the read. A late response
             # must trigger the existing gap/rebuild path, not a fresh tick.
             if not isinstance(record, dict) or stopped.is_set() or time.monotonic() >= deadline:
@@ -305,7 +310,7 @@ def _sample_stream(exe, system, code, name, outbox, stopped, interval):
             outbox.put((name, record))
             sampled = True
             stopped.wait(max(0.15,interval-(time.monotonic()-t)))
-    except (OSError,ValueError):
+    except (OSError, ValueError):
         pass
     finally:
         if child:
