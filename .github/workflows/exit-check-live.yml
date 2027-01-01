@@ -1,0 +1,36 @@
+# 在 GitHub 的 Windows 云主机上启动真实的 sing-box 虚拟网卡，核对 exit_check.py 能不能分清正常、假死和断开。
+# 出站是直连，不需要节点。升级 sing-box 时版本和 SHA-256 一起改。
+# 这个工作流不在 release.yml 的发布门槛里。
+name: 出口检查实跑
+on:
+  pull_request:
+    paths:
+      - 'exit_check.py'
+      - 'wifi_observation.py'
+      - 'tools/ci/exit_check_live.py'
+      - '.github/workflows/exit-check-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    name: 出口检查实跑，windows-latest
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - name: 下载固定版本的 sing-box 并核对 SHA-256
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\sing-box.zip"
+          curl.exe -fsSL --retry 3 --retry-all-errors --max-time 120 -o $zip https://github.com/SagerNet/sing-box/releases/download/v1.14.13/sing-box-1.14.13-windows-amd64.zip
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '1f26cda2c91e9b295ca9d19d593bfa31cc42265638c36df7c0d24400d22eab11') { throw 'SHA-256 mismatch' }
+          Expand-Archive $zip $env:RUNNER_TEMP
+      - name: 正常、假死、恢复、断开
+        shell: pwsh
+        run: python -B tools/ci/exit_check_live.py "$env:RUNNER_TEMP\sing-box-1.14.13-windows-amd64\sing-box.exe"

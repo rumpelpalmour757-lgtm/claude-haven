@@ -1,0 +1,178 @@
+"""exit_check.py: the verdicts, and how the adapter and the DNS reply are read. No real network use."""
+
+import errno
+import os
+from pathlib import Path
+import socket
+import threading
+import unittest
+from unittest.mock import patch
+
+import exit_check as check
+
+
+def seen(v4="tunnel", v6="none", up=True, reply="answered", changed=False):
+    return {"ipv4": v4, "ipv6": v6, "tunnelUp": up, "reply": reply, "changed": changed}
+
+
+class VerdictTests(unittest.TestCase):
+    def title(self, **values):
+        return check.judge(seen(**values))[:2]
+
+    def test_normal_disconnected_and_hung(self):
+        self.assertEqual(self.title(), ("good", "连接从代理网卡出去，代理有回应"))
+        self.assertEqual(self.title(v4="direct", up=False, reply=None), ("bad", "没有走代理网卡"))
+        self.assertEqual(self.title(reply="silent"), ("bad", "代理网卡还在，但没有回应"))
+        self.assertEqual(self.title(v4="direct", reply=None), ("bad", "代理网卡开着，但连接没走它"))
+
+    def test_ipv4_only_is_fine_and_is_said(self):
+        self.assertIn("没有 IPv6 出口", check.judge(seen())[2])
+        self.assertIn("IPv4 和 IPv6 都走代理网卡", check.judge(seen(v6="tunnel"))[2])
+
+    def test_one_family_around_the_proxy_is_a_leak(self):
+        self.assertEqual(self.title(v6="direct"), ("bad", "IPv6 没走代理网卡"))
+        self.assertEqual(self.title(v4="direct", v6="tunnel"), ("bad", "IPv4 没走代理网卡"))
+        # The leak is named even when the proxy hangs as well.
+        self.assertEqual(self.title(v6="direct", reply="silent")[1], "IPv6 没走代理网卡")
+
+    def test_missing_evidence_is_never_good(self):
+        for values in ({"reply": None}, {"reply": "blocked"}, {"v4": "unknown"}, {"v6": "unknown"}, {"v4": "other"},
+                       {"v6": "other"}, {"changed": True}, {"v4": "none"}, {"v4": "direct", "up": None, "changed": True}):
+            with self.subTest(values):
+                self.assertEqual(self.title(**values)[0], "warn")
+
+    def test_makes_no_promise_about_accounts_or_regions(self):
+        text = Path(check.__file__).read_text(encoding="utf-8")
+        for word in ("封号", "风控", "时区", "地区"):
+            self.assertNotIn(word, text)
+
+
+class CollectTests(unittest.TestCase):
+    def collect(self, paths, servers=(), replies=(), up=True):
+        """paths: function from address to kind. replies: what each asked server does."""
+        asked = []
+
+        def ask(server):
+            asked.append(server)
+            return replies[len(asked) - 1]
+
+        with patch.object(check, "path", paths), patch.object(check, "_servers", lambda: list(servers)), \
+                patch.object(check, "_ask", ask), patch.object(check.link, "observe_tunnel", lambda: up):
+            return check.collect(), asked
+
+    def test_only_servers_behind_the_tunnel_are_asked(self):
+        def paths(address):
+            return "none" if ":" in address else "direct" if address.startswith("192.168.") else "tunnel"
+        result, asked = self.collect(paths, ("192.168.1.1", "198.18.0.2"), ("answered",))
+        self.assertEqual((result["reply"], asked), ("answered", ["198.18.0.2"]))
+        result, asked = self.collect(paths, ("192.168.1.1",))
+        self.assertEqual((result["reply"], asked), (None, []))
+
+    def test_second_server_is_asked_before_calling_it_hung(self):
+        paths = lambda address: "tunnel"
+        self.assertEqual(self.collect(paths, ("198.18.0.2", "8.8.8.8"), ("silent", "answered"))[0]["reply"], "answered")
+        self.assertEqual(self.collect(paths, ("198.18.0.2", "8.8.8.8", "9.9.9.9"), ("silent", "silent"))[0]["reply"], "silent")
+
+    def test_nothing_is_sent_without_a_tunnel(self):
+        result, asked = self.collect(lambda a: "none" if ":" in a else "direct", ("192.168.1.1", "8.8.8.8"), up=False)
+        self.assertEqual((asked, result["reply"], check.judge(result)[0]), ([], None, "bad"))
+
+    def test_half_covered_address_space_counts_as_direct(self):
+        half = lambda a: "none" if ":" in a else "tunnel" if a == check.DESTINATIONS["ipv4"][0] else "direct"
+        self.assertEqual(self.collect(half)[0]["ipv4"], "direct")
+
+    def test_a_change_during_the_check_is_noticed(self):
+        calls = []
+
+        def paths(address):
+            calls.append(address)
+            return "none" if ":" in address else "tunnel" if len(calls) <= 5 else "direct"
+        result, _ = self.collect(paths, ("198.18.0.2",), ("silent",))
+        self.assertEqual(check.judge(result)[1], "检查途中网络变了")
+
+
+class PathTests(unittest.TestCase):
+    def test_no_route_and_other_errors_are_told_apart(self):
+        for code, kind in ((errno.ENETUNREACH, "none"), (10051, "none"), (10065, "none"), (errno.EPERM, "unknown"), (errno.ENOBUFS, "unknown")):
+            with self.subTest(code), patch.object(check.socket.socket, "connect", side_effect=OSError(code, "x")):
+                self.assertEqual(check.path("1.1.1.1"), kind)
+
+    @unittest.skipIf(os.name == "nt", "reads the Linux and macOS commands")
+    def test_unix_adapter_kinds(self):
+        for name, kind in (("tun0", "tunnel"), ("utun4", "tunnel"), ("wlan0", "direct"), ("eth0", "direct"), ("docker0", "other")):
+            for system, replies in (
+                    ("Linux", [b'[{"dst":"1.1.1.1","dev":"%s"}]' % name.encode(), b'[{"ifname":"%s"}]' % name.encode()]),
+                    ("Darwin", [b"   route to: 1.1.1.1\n  interface: %s\n" % name.encode()])):
+                if (name, system) == ("wlan0", "Darwin") or (name, system) == ("eth0", "Darwin"):
+                    continue
+                with self.subTest((name, system)), patch.object(check.platform, "system", lambda: system), \
+                        patch.object(check.link, "_read", side_effect=replies):
+                    self.assertEqual(check._unix_kind("1.1.1.1"), kind)
+
+    def test_windows_adapter_kinds(self):
+        def row(alias, description, hardware=0):
+            made = check.link._InterfaceRow(flags=hardware)
+            for field, text in ((made.alias, alias), (made.description, description)):
+                for i, char in enumerate(text):
+                    field[i] = ord(char)
+            return made
+        for args, kind in ((("WLAN", "Intel Wi-Fi", 1), "direct"), (("singbox_tun", "sing-tun Tunnel"), "tunnel"),
+                           (("xray_tun", "Xray Tunnel"), "tunnel"), (("以太网 3", "Wintun Userspace Tunnel"), "tunnel"),
+                           (("vEthernet (外部)", "Hyper-V Virtual Ethernet Adapter #2"), "direct"),
+                           (("NordLynx", "NordLynx Tunnel"), "other")):
+            with self.subTest(args):
+                self.assertEqual(check._windows_kind(row(*args)), kind)
+
+    @unittest.skipUnless(os.name == "nt", "Windows routing table")
+    def test_real_windows_reads_work_without_a_tunnel(self):
+        self.assertIn(check.path("1.1.1.1"), ("direct", "tunnel", "other"))
+        self.assertEqual(check._windows_kind(check._windows_row(check._windows_interface("1.1.1.1"))), check.path("1.1.1.1"))
+        self.assertTrue(check._servers())
+
+
+class QuestionTests(unittest.TestCase):
+    def serve(self, answer):
+        server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        server.bind(("127.0.0.1", 0))
+        server.settimeout(5)
+        questions = []
+
+        def run():
+            try:
+                for _ in range(check.TRIES):
+                    data, client = server.recvfrom(512)
+                    questions.append(data)
+                    for reply in answer(data):
+                        server.sendto(reply, client)
+            except OSError:
+                pass
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        with patch.object(check, "WAIT", 0.2):
+            state = check._ask("127.0.0.1", server.getsockname()[1])
+        server.close()
+        thread.join(6)
+        return state, questions
+
+    def test_any_reply_to_our_question_counts(self):
+        # "No such name" (rcode 3) and a made-up fake-ip address both prove that someone answered.
+        state, questions = self.serve(lambda q: [q[:2] + b"\x81\x83" + q[4:]])
+        self.assertEqual(state, "answered")
+        self.assertEqual(questions[0][12:13], b"\x10")
+        self.assertTrue(questions[0].endswith(b"\x07example\x03com\x00\x00\x01\x00\x01"))
+
+    def test_silence_and_foreign_packets_do_not_count(self):
+        state, questions = self.serve(lambda q: [])
+        self.assertEqual((state, len(questions)), ("silent", check.TRIES))
+        # A new name each time a check runs, so no cache between can answer for the proxy.
+        self.assertNotEqual(questions[0][12:29], self.serve(lambda q: [])[1][0][12:29])
+        self.assertEqual(self.serve(lambda q: [bytes([q[0] ^ 1]) + q[1:2] + b"\x81\x80" + q[4:]])[0], "silent")
+        self.assertEqual(self.serve(lambda q: [q])[0], "silent")
+
+    def test_a_local_block_is_not_a_hang(self):
+        with patch.object(check.socket.socket, "send", side_effect=OSError(errno.EACCES, "x")), patch.object(check, "WAIT", 0.1):
+            self.assertEqual(check._ask("127.0.0.1", 9), "blocked")
+
+
+if __name__ == "__main__":
+    unittest.main()
