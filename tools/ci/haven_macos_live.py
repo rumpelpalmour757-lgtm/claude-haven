@@ -24,6 +24,57 @@ def require(condition, stage):
     print('PASS ' + stage, flush=True)
 
 
+def exercise_tunnel():
+    """Keep one real, temporary utun up while PF and the service are active.
+
+    Only a point-to-point test link. No default route, DNS or upstream. Verify
+    our own outbound datagrams at the tunnel endpoint, not just an UP flag.
+    """
+    from wifi_observation import _mac_tunnel
+    local, peer = '192.0.2.21', '192.0.2.22'
+    protocol = socket.SYSPROTO_CONTROL
+    with socket.socket(socket.PF_SYSTEM, socket.SOCK_DGRAM, protocol) as device, \
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        device.connect('com.apple.net.utun_control')
+        name = device.getsockopt(protocol, 2, 64).split(b'\0', 1)[0].decode('ascii')  # UTUN_OPT_IFNAME
+        require(re.fullmatch(r'utun[0-9]+', name), 'kernel assigned a dedicated test utun')
+        mac._run('/sbin/ifconfig', name, 'inet', local, peer, 'up')
+        index = socket.if_nametoindex(name)
+        sender.setsockopt(socket.IPPROTO_IP, 25, index)  # Darwin IP_BOUND_IF
+        sender.bind((local, 0))
+        sender.settimeout(1)
+        sender.connect((peer, 41213))
+        marker = os.urandom(32)
+
+        def identity():
+            return _mac_tunnel(mac._run('/sbin/ifconfig', name))
+
+        token = identity()
+        require(token and sender.getsockopt(socket.IPPROTO_IP, 25) == index, 'probe bound to active test utun')
+        started = time.monotonic()
+        for tick in range(181):
+            due = started + tick * 5
+            time.sleep(max(0, due - time.monotonic()))
+            if socket.if_nametoindex(name) != index or identity() != token:
+                raise RuntimeError('utun changed or stopped')
+            if tick % 12 == 0 and not mac.verify():
+                raise RuntimeError('PF changed while utun active')
+            data = marker + tick.to_bytes(4, 'big')
+            if sender.send(data) != len(data):
+                raise RuntimeError('incomplete test datagram')
+            while True:
+                remaining = due + 5 - time.monotonic()
+                if remaining <= 0:
+                    raise RuntimeError('missed utun sample window')
+                device.settimeout(remaining)
+                if device.recv(65535).endswith(data):
+                    break
+            if time.monotonic() >= due + 5:
+                raise RuntimeError('late utun delivery')
+            if tick:
+                print(f'PASS utun continuous {tick}/180', flush=True)
+
+
 def child(uid, code):
     # Never grant access to runner home. The probe source is provided over stdin.
     account = pwd.getpwuid(uid)
@@ -110,6 +161,8 @@ def exercise_service(owner):
             require(uids == [nobody & 0xffffffff] and nobody != 0, 'broker is listening as nobody')
             require(child(UID, BROKER), 'protected account verified signed denial and ACLs')
             require(child(owner, OPEN), 'ordinary runner still reachable while broker active')
+            exercise_tunnel()
+            require(child(UID, BROKER) and child(owner, OPEN), 'broker and both accounts after utun soak')
         finally:
             service._run('/bin/launchctl', 'bootout', 'system/' + service.LABEL)
             service.PLIST.unlink()

@@ -545,7 +545,10 @@ def verify_request(pid, automatic):
     return True
 
 
-def _show_status(policy, state, current, previous):
+def _show_status(policy, data, previous, *, reading=None):
+    # Replay tools supply a raw sample. The live loop already classified it
+    # before updating the baseline, so reuse that exact decision.
+    state, current = policy._reading(data, policy.pid) if reading is None else reading
     missing = policy.families - current[0] if state == 'partial' else frozenset()
     status = (state,policy.armed,missing)
     if status == previous:
@@ -586,7 +589,7 @@ def supervise(pid):
                 if action == 'stop':
                     print('客户端变化、读数丢失或达到重试上限，自动恢复已停止。')
                     return
-                previous = _show_status(policy, state, current, previous)
+                previous = _show_status(policy, data, previous, reading=(state, current))
             if action == 'confirm':
                 now = time.monotonic()
                 if now >= deadline:

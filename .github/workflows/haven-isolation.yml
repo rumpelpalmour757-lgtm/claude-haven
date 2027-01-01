@@ -13,7 +13,7 @@ jobs:
   account:
     name: 专用账户与普通账户对照，${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -35,3 +35,5 @@ jobs:
         if: always() && !cancelled() && runner.os == 'macOS'
         shell: bash
         run: sudo env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" "$(command -v python3)" -I -B tools/ci/haven_macos_live.py
+      - name: 专用入口持续满载十分钟，每条连接每秒四次完整收发
+        run: python -B tools/ci/haven_benchmark.py account --seconds 600 --connections 128 --bytes 1024
