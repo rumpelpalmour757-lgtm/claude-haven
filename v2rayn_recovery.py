@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 from queue import Empty, Queue
+import re
 import subprocess
 import sys
 from threading import Event, Thread
@@ -63,6 +64,18 @@ $ErrorActionPreference = 'Stop'
 try { Clear-DnsClientCache -ErrorAction Stop; [Console]::Out.WriteLine('cleared') }
 catch { [Console]::Out.WriteLine('unavailable') }
 """
+_GUARD = r"""
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+    $on = @(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object {
+        $_.Group -in @('CPPEK-LanDnsGuard-v1','CPPEK-KillSwitch-v1') -and [string]$_.Enabled -eq 'True' -and [string]$_.Action -eq 'Block' })
+    $dns = @($on | Where-Object { $_.Group -eq 'CPPEK-LanDnsGuard-v1' }).Count
+    [Console]::Out.WriteLine(('guard {0} {1}' -f $dns, ($on.Count - $dns)))
+} catch { [Console]::Out.WriteLine('unavailable') }
+"""
+# Works without the kit folder and in any elevated PowerShell, whatever the execution policy.
+UNLOCK = "Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object Group -like 'CPPEK-*' | Disable-NetFirewallRule"
 
 def _powershell(code):
     if sys.platform != 'win32':
@@ -77,7 +90,8 @@ def _powershell(code):
                            cwd=Path(root) / 'System32', timeout=15,
                            creationflags=subprocess.CREATE_NO_WINDOW)
         result = p.stdout.decode('ascii').strip()
-        if result in {'cleared','requested','changed','hidden','toggle','owner','unsupported'}:
+        if result in {'cleared','requested','changed','hidden','toggle','owner','unsupported'} \
+                or re.fullmatch(r'guard [0-9]{1,5} [0-9]{1,5}', result):
             return result
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
@@ -89,6 +103,25 @@ def request_reload(pid, automatic):
         return 'unavailable'
     flag = '$true' if automatic else '$false'
     return _powershell(f'$expected={pid}\n$automatic={flag}\n' + _RELOAD)
+
+
+def guard_notice(result=None):
+    """Say whether this kit's own firewall rules are what blocks the network."""
+    result = _powershell(_GUARD) if result is None else result
+    if not result.startswith('guard '):
+        return '没读到环境包的断网规则，无法判断是不是它在拦。'
+    dns, kill = map(int, result.split()[1:])
+    if not dns and not kill:
+        return '环境包的断网规则没有在起作用。现在打不开网页，不是它拦的。'
+    lines = []
+    if kill:
+        lines.append(f'环境包的断网开关正开着（{kill} 条规则）。代理一断，或者换了节点地址，全机都会断网。这是保护在拦，不是网络坏了。')
+    if dns:
+        lines.append(f'环境包的局域网 DNS 防护正开着（{dns} 条规则）。代理没连上，或者节点要靠路由器解析域名时，网页会全部打不开。')
+    lines += ['要临时解除：右键点开始菜单，打开「终端管理员」，粘贴下面这一行再按回车。',
+              '  ' + UNLOCK,
+              '解除后，代理没开时流量会直接走本机网络，网站能看到真实 IP。敏感的程序请先关掉。']
+    return '\n'.join(lines)
 
 
 def single_client(data):
@@ -540,6 +573,7 @@ def main():
     print('Windows 11  ·  v2rayN 恢复    请在本机使用，先展开 v2rayN 主窗口。')
     print('重启服务会短暂中断连接，并可能触发客户端自己的联网测速。请先暂停敏感业务。')
     print('工具不关防火墙、不卸载网卡、不替换配置。')
+    print(guard_notice())
     while True:
         print('\n1  重启一次服务并复查     2  启用两小时自动恢复')
         print('3  清除全机 DNS 缓存     4  只查看本机状态')
@@ -558,6 +592,7 @@ def main():
             pid = single_client(data)
             if choice == '4':
                 print(watch.Redactor().format('fast',data))
+                print(guard_notice())
             elif not pid:
                 print('请确认 v2rayN 已运行，再试一次。')
             else:
