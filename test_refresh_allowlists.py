@@ -37,6 +37,17 @@ class RefreshTests(unittest.TestCase):
     def test_matches_both_ip_families(self):
         self.assertEqual(cidr_entries(NETWORKS), ["1.0.1.0/24", "2400:3200::/32"])
 
+    def test_both_quote_styles_are_read_and_mixed_quotes_are_not(self):
+        # The upstream lists changed from single to double quotes (seen on 2027-01-01).
+        for data in (DOMAINS, NETWORKS):
+            read = domain_entries if data is DOMAINS else cidr_entries
+            self.assertEqual(read(data.replace(b"'", b'"')), read(data))
+            self.assertEqual(read(data.replace(b"'", b'"', 2)), read(data))
+        for item in ("'a.cn\"", "\"a.cn'", '"a.cn', 'a.cn"', '""', "''", '"a\\x2ecn"', '"a.cn" "b.cn"', '"a.cn" # x',
+                     '"a.cn", "b.cn"', "'\"a.cn\"'"):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                domain_entries(f"payload:\n  - {item}\n".encode())
+
     def test_overbroad_or_invalid_prefix_fails(self):
         for value in ("0.0.0.0/0", "128.0.0.0/1", "1.0.1.5/24", "1.0.1.5",
                       "198.18.0.0/15", "fc00::/18", "10.2.0.0/16"):
