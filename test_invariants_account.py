@@ -647,7 +647,7 @@ class RiskProperties(Properties):
         leaks += [("ip", i) for i in ("160.79.104.0/21", "160.79.105.7", "160.0.0.0/8", "2607:6bc0::1", "geoip:us", "geoip:cn")]
         harmless = [{"domain": ["domain:example.org", "geosite:private"]}, {"ip": ["192.0.2.0/24", "fd00::/8", "geoip:private"]},
                     {"domain": ["dotless:", "domain:lan", "domain:in", "full:intake"]},
-                    {"domain": ["domain:notclaude.ai"]}, {"domain": ["domain:claude.ai"], "ip": ["10.0.0.0/8"]},
+                    {"domain": ["domain:notclaude.ai"]}, {"ip": ["223.5.5.5", "ff02::/16", "100.64.0.0/10"]}, {"domain": ["domain:claude.ai"], "ip": ["10.0.0.0/8"]},
                     {"domain": "full:nas.example.org,domain:example.net"}]
         for name in names:
             good = json.loads((ROOT / name).read_text(encoding="utf-8-sig"))
@@ -661,7 +661,8 @@ class RiskProperties(Properties):
                 return result["valid"]
 
             for field, entry in leaks:
-                for at in range(done[field] + 1):
+                last = max(done.values()) if entry.startswith("geoip:") else done[field]
+                for at in range(last + 1):
                     with self.subTest(file=name, at=at, rule=entry):
                         self.assertFalse(valid(at, {field: [entry]}))
                         self.assertFalse(valid(at, {field: ["192.0.2.1" if field == "ip" else "full:a.example", entry]}))
@@ -678,6 +679,14 @@ class RiskProperties(Properties):
                 self.assertFalse(valid(0, {"domain": 5}))
             with self.subTest(file=name, place="damaged rule that is not direct"):
                 valid(0, {"outboundTag": "block", "domain": 5})
+            for at in range(done["domain"] + 1):  # both conditions match a partner host on a CDN
+                with self.subTest(file=name, at=at, rule="domain and public ip"):
+                    self.assertFalse(valid(at, {"domain": ["domain:stripe.com"], "ip": ["104.16.0.0/12"]}))
+            for extra in ({"port": "1-65535"}, {"network": "TCP, UDP"}, {"network": ["tcp", "udp"]}):  # no condition at all
+                rules = json.loads(json.dumps(good))
+                rules[done["domain"]].update(extra)
+                with self.subTest(file=name, extra=extra):
+                    self.assertTrue(risk.inspect_routing_file(self.folder([("r.json", rules)]) / "r.json")["valid"])
             # A Claude rule with a further condition lets Claude through to the rules below it.
             for field, extra in product(("domain", "ip"), (
                     {"port": "80"}, {"network": "udp"}, {"protocol": ["bittorrent"]}, {"inboundTag": ["x"]}, None)):
