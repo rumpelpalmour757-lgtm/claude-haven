@@ -3,13 +3,83 @@ from pathlib import Path
 import plistlib
 import sys
 import tempfile
+import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import machine_setup as setup
 import haven_service as service
 
 
 class Setup(unittest.TestCase):
+    def wizard(self, *, approve=True, auto=8181, typed=None, pf=None, probe_error=None, zone=True):
+        ui = types.SimpleNamespace(Tk=Mock(), messagebox=Mock(), simpledialog=Mock())
+        ui.messagebox.askyesno.return_value = approve
+        ui.simpledialog.askinteger.return_value = typed
+        rules = Mock()
+        rules._edit.side_effect = pf
+        binary = Path('app')
+        with tempfile.TemporaryDirectory() as root, patch.dict(sys.modules, tkinter=ui), \
+                patch.object(sys, 'platform', 'darwin'), patch.object(setup, 'platform_filter', return_value=rules), \
+                patch.object(setup, 'local_port', return_value=auto), patch.object(service, 'home', return_value=Path(root)/'new'), \
+                patch.object(setup, 'fixed_taipei', return_value=zone), patch.object(setup, 'provision') as stage, \
+                patch.object(setup.haven_guard, '_read_exit', return_value='8.8.8.8', side_effect=probe_error) as probe:
+            status = setup._wizard(binary)
+        ui.Tk.return_value.destroy.assert_called_once()
+        return status, ui, probe, stage
+
+    def test_cancel_or_custom_pf_cannot_start_checks_or_install(self):
+        for options, expected in [({'approve': False}, 2), ({'auto': None}, 2), ({'pf': ValueError()}, 1)]:
+            status, ui, probe, stage = self.wizard(**options)
+            self.assertEqual(status, expected)
+            probe.assert_not_called()
+            stage.assert_not_called()
+            if expected == 1:
+                ui.messagebox.askyesno.assert_not_called()
+                self.assertIn('PF', ui.messagebox.showerror.call_args.args[1])
+
+    def test_failed_egress_does_not_install_or_expose_proxy_errors(self):
+        status, ui, probe, stage = self.wizard(probe_error=TimeoutError('private fixture'))
+        self.assertEqual(status, 1)
+        stage.assert_not_called()
+        self.assertNotIn('private fixture', ui.messagebox.showerror.call_args.args[1])
+
+    def test_wizard_uses_one_confirmed_proxy_and_guides_timezone_without_disclosing_exit(self):
+        for auto, typed in [(8181, None), (None, 8181)]:
+            status, ui, probe, stage = self.wizard(auto=auto, typed=typed, zone=False)
+            self.assertEqual(status, 0)
+            self.assertEqual(ui.simpledialog.askinteger.called, auto is None)
+            probe.assert_called_once_with(8181)
+            stage.assert_called_once_with(Path('app'), 8181, '8.8.8.8')
+            self.assertIn('台北', ui.messagebox.showinfo.call_args.args[1])
+            self.assertNotIn('8.8.8.8', str(ui.messagebox.mock_calls))
+
+    def test_uninstall_rejects_foreign_contents_even_when_resuming(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(service, 'home', return_value=Path(tmp).resolve()), \
+                patch.object(sys, 'frozen', True, create=True), patch.object(setup, '_rules') as rules:
+            folder = service.home()
+            (folder / 'desktop.install').write_bytes(service.MARKER)
+            (folder / 'remove.pending').touch()
+            (folder / 'unknown').write_bytes(b'keep')
+            with self.assertRaises(PermissionError):
+                setup._remove(Path('app'))
+            self.assertEqual((folder / 'unknown').read_bytes(), b'keep')
+            rules.assert_not_called()
+
+    def test_uninstall_can_resume_after_rule_removal_failed(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(service, 'home', return_value=Path(tmp).resolve()), \
+                patch.object(sys, 'frozen', True, create=True), patch.object(setup, '_rules', side_effect=[OSError(),None]), \
+                patch.object(service, '_stop') as stop:
+            folder = service.home()
+            (folder / 'desktop.install').write_bytes(service.MARKER)
+            for file in ('launch.key', 'broker.json'):
+                (folder / file).touch()
+            with self.assertRaises(OSError):
+                setup._remove(Path('app'))
+            self.assertTrue((folder / 'remove.pending').is_file())
+            setup._remove(Path('app'))
+            self.assertFalse(folder.exists())
+            stop.assert_called_once()
+
     def test_select_only_local_unambiguous_proxy_endpoints(self):
         for item in ('127.0.0.1:10809', 'http=127.0.0.1:10809;https=127.0.0.1:10809',
                      'https=localhost:10809', 'http://localhost:10809'):

@@ -12,6 +12,7 @@ import tempfile
 
 _COLLECT = ["-E", "-s", "-S", "-B", "-X", "utf8"]
 _GUARD = ("--guard-install", "--guard-remove", "--guard-listen", "--guard-supervise")
+_MAC_CA = "/etc/ssl/cert.pem"
 
 
 def _emit(text):
@@ -84,6 +85,13 @@ def _smoke(report):
         return 3
     if not build_routing.ecosystem_prefix():
         return 4
+    if sys.platform == "darwin":
+        import ssl
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_default_certs()
+        if (ssl.get_default_verify_paths().cafile != _MAC_CA or not context.cert_store_stats()["x509_ca"]
+                or not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED):
+            return 10
     docs = Path(desktop_check.__file__).resolve().with_name("docs")
     if any(not (docs / name).is_file() for name in ("index.html", "app.js", "styles.css")):
         return 5
@@ -115,10 +123,19 @@ def _smoke(report):
 
 
 def main():
+    if sys.platform == "darwin":
+        # A frozen OpenSSL can retain the build machine's Python install
+        # prefix. Use the OS roots for this process, including launchd jobs.
+        os.environ["SSL_CERT_FILE"] = _MAC_CA
+        os.environ.pop("SSL_CERT_DIR", None)
     argv = sys.argv[1:]
     if argv == ["--monitor"]:
         from machine_watch import run
         return run()
+    if argv == ["--protected-cli"] and sys.platform == "darwin" and os.isatty(0):
+        import haven_start
+        sys.argv[1:] = ["cli"]
+        return haven_start.main()
     if len(argv) == 1 and argv[0] in _GUARD:
         import machine_setup
         return machine_setup.main(argv[0])

@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 
@@ -13,6 +14,12 @@ def main(dest):
         raise SystemExit("Use the macOS packaging runner.")
     installer = (HERE / "installer.pl").read_bytes()
     template = (HERE / "command.sh").read_bytes()
+    # The unattended smoke test never opens the dialog. Compile the exact
+    # interactive script on both architectures, without executing it.
+    dialog, = re.findall(rb"<<'APPLESCRIPT'\n(.+?)\nAPPLESCRIPT\n", template, re.S)
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(["/usr/bin/osacompile", "-o", Path(folder) / "dialog.scpt"],
+                       input=dialog, check=True, timeout=30)
     digest = subprocess.check_output(
         ["/usr/bin/perl", "-f", HERE / "installer.pl", "seal", dest / "Claude Haven.app"],
         cwd="/", env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"},

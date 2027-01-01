@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -111,12 +112,18 @@ def provision(executable, port, expected):
 def _remove(executable):
     folder = service.home()
     config_snapshot.check_ancestors(folder)
+    pending = folder / 'remove.pending'
+    expected = {'desktop.install', 'launch.key', 'broker.json'}
+    if os.path.lexists(pending):
+        expected.add(pending.name)
+    if {item.name for item in folder.iterdir()} != expected or not all(
+            stat.S_ISREG(config_snapshot.checked_stat(folder / name).st_mode) for name in expected):
+        raise PermissionError
     marker = folder / 'desktop.install'
     if config_snapshot.checked_stat(marker).st_size != len(service.MARKER) or marker.read_bytes() != service.MARKER:
         raise PermissionError
     # Keep the receipt if a partial uninstall needs to be resumed.
-    pending = folder / 'remove.pending'
-    if not pending.exists():
+    if pending.name not in expected:
         service._stop(executable, folder)
         pending.touch(exist_ok=False)
     elif config_snapshot.checked_stat(pending).st_size != 0:
@@ -137,7 +144,13 @@ def _wizard(executable):
         if sys.platform == 'win32':
             rules.account_sid()
         else:
-            rules._uid()
+            uid = rules._uid()
+            try:
+                rules._edit(rules._read(rules.CONF), uid, True)
+            except (OSError, ValueError):
+                messagebox.showerror(title, '无法确认是系统默认的 PF 防火墙配置，已保留原规则。'
+                                     '普通模式仍可使用。', parent=root)
+                return 1
         port = local_port()
         if port is None:
             port = simpledialog.askinteger(title, '没有识别到唯一的本机 HTTP 代理。请填写现有代理的 HTTP 端口。'
@@ -149,7 +162,8 @@ def _wizard(executable):
             raise ValueError
         if not messagebox.askyesno(title, f'使用本机 HTTP 代理端口 {port}，将它当前的出口固定为预期值？\n\n'
                 '请先确认代理已连接到可信的固定线路。将通过它向 api.ipify.org 核对出口，'
-                '测试站会看到代理出口。开机联网后也会定期核对。\n\n'
+                '测试站会看到代理出口。开机联网后也会定期核对。'
+                '如果代理要等你登录后才启动，守护也会等到那时才放行。\n\n'
                 '专用账户里的其他程序也会受限。请先注销该账户。日常账户的分流和时区不变。', default='no', parent=root):
             return 2
         try:

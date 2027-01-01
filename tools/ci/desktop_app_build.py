@@ -42,8 +42,7 @@ def stage_sources(bundle, mac):
         elif rel.parts[0] in ("docs", "mobile") and rel.suffix in {
                 ".md", ".html", ".js", ".css", ".svg", ".png", ".pdf", ".json", ".conf", ".py"}:
             dest = toolkit / rel
-        elif not mac and rel.parent == Path("tools/desktop/windows") and rel.suffix in {
-                ".ps1", ".cmd", ".bat", ".md", ".txt"}:
+        elif not mac and rel.parent == Path("tools/desktop/windows") and rel.suffix == ".txt":
             dest = bundle / rel.name
         else:
             continue
@@ -74,6 +73,10 @@ def freeze(toolkit, work, mac):
     for name in COLLECTORS:
         command.extend(["--add-data", f"{toolkit / name}:collectors"])
     if mac:
+        terminal = work / "Claude-Code.command"
+        terminal.write_bytes(b"#!/bin/sh\nexec '/Applications/Claude Haven.app/Contents/MacOS/Claude Haven' --protected-cli\n")
+        terminal.chmod(0o755)
+        command.extend(["--add-data", f"{terminal}:."])
         command.extend(["--osx-bundle-identifier", BUNDLE_ID, "--target-arch", platform.machine()])
     env = dict(os.environ, PYINSTALLER_CONFIG_DIR=str(work / "cache"),
                PYINSTALLER_STRICT_BUNDLE_CODESIGN_ERROR="1",
@@ -89,6 +92,8 @@ def verify_mac(bundle):
     if info["CFBundleIdentifier"] != BUNDLE_ID or info["CFBundleExecutable"] != APP:
         raise ValueError("Wrong application metadata")
     exe = app / "Contents/MacOS" / APP
+    if not os.access(app / "Contents/Resources/Claude-Code.command", os.X_OK):
+        raise ValueError("Missing protected Terminal entry")
     run(["/usr/bin/lipo", exe, "-verify_arch", platform.machine()])
     run(["/usr/bin/codesign", "--verify", "--deep", "--strict", "--all-architectures", app])
     return exe
@@ -102,8 +107,7 @@ def archive_and_verify(bundle, archive, verified, mac):
         run(["/usr/bin/ditto", "-c", "-k", "--norsrc", bundle, archive])
         run(["/usr/bin/ditto", "-x", "-k", archive, verified])
         return verify_mac(verified)
-    run(["pwsh", "-NoProfile", "-NonInteractive", "-File", "Haven-Setup.ps1",
-         "-Action", "Seal", "-Unattended"], cwd=bundle, timeout=120)
+    run([sys.executable, "-I", "-B", "tools/desktop/windows/build.py", bundle], timeout=120)
     shutil.make_archive(str(archive.with_suffix("")), "zip", bundle)
     shutil.unpack_archive(archive, verified)
     return verified / APP / f"{APP}.exe"
@@ -113,6 +117,7 @@ def smoke(exe, cwd):
     # Run outside the checkout using the extracted files. No source imports,
     # account data, online checks or privileged operations are needed.
     for arguments, expected in ((["--self-test"], 0), (["--monitor", "unexpected"], 2),
+                                (["--protected-cli"], 2),
                                 (["--guard-install", "unexpected"], 2)):
         result = subprocess.run([exe, *arguments], cwd=cwd, stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=100)

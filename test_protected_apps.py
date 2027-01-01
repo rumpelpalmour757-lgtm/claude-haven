@@ -88,6 +88,28 @@ class ProtectedApps(unittest.TestCase):
                 apps.launch(name)
         self.spawn.assert_not_called()
 
+    def test_packaged_windows_cli_gets_a_console_without_changing_gui_apps(self):
+        self.stub("_locate", return_value=(self.home, self.program, {"PATH": "system"}))
+        with patch("sys.frozen", True, create=True), patch.object(apps.platform, "system", return_value="Windows"), \
+                patch.object(subprocess, "CREATE_NEW_CONSOLE", 16, create=True):
+            apps.launch("cli")
+            self.assertEqual(self.spawn.call_args.kwargs.get("creationflags"), 16)
+            apps.launch("desktop")
+            self.assertFalse(self.spawn.call_args.kwargs.get("creationflags"))
+
+    def test_packaged_mac_cli_opens_only_the_bundled_terminal_entry_then_rechecks(self):
+        self.stub("_locate", return_value=(self.home, self.program, {"PATH": "system"}))
+        with patch("sys.frozen", True, create=True), patch.object(apps.platform, "system", return_value="Darwin"), \
+                patch.object(os, "isatty", side_effect=[False, True]):
+            apps.launch("cli")
+            self.assertEqual(self.spawn.call_args.args[0], [
+                "/usr/bin/open", "-b", "com.apple.Terminal",
+                "/Applications/Claude Haven.app/Contents/Resources/Claude-Code.command"])
+            self.assertFalse(self.spawn.call_args.kwargs["shell"])
+            apps.launch("cli")
+            self.assertEqual(self.spawn.call_args.args[0], [str(self.program)])
+            self.assertEqual(self.check.call_count, 2)
+
     def test_only_selected_child_gets_fixed_settings(self):
         self.stub("_locate", return_value=(self.home, self.program, {"PATH": "system"}))
         env = {"TZ": "other", "HTTP_PROXY": "foreign", "No_Proxy": "*", "https_proxy": "inherited",

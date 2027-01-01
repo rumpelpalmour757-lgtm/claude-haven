@@ -51,8 +51,11 @@ jobs:
           Set-Location (Join-Path $env:RUNNER_TEMP 'haven-desktop/verified')
           $folder = Join-Path $env:ProgramFiles 'Claude Haven'
           $status = Join-Path $folder 'state/status.json'
-          & powershell.exe -NoProfile -NonInteractive -File .\Haven-Setup.ps1 -Action Install -Unattended
-          if ($LASTEXITCODE) { throw 'Install failed' }
+          function Invoke-HavenSetup([string]$Name) {
+            python -I -B -c 'import subprocess,sys; r=subprocess.run([sys.argv[1],"--non-interactive"], capture_output=True,timeout=150); sys.stderr.buffer.write(r.stderr); sys.exit(r.returncode)' (Resolve-Path $Name).Path
+            if ($LASTEXITCODE) { throw "Installer failed ($LASTEXITCODE)" }
+          }
+          Invoke-HavenSetup '.\安装.exe'
           try {
             $before = (Get-Content -Raw -LiteralPath $status | ConvertFrom-Json).tick
             Start-Sleep -Seconds 28
@@ -61,9 +64,24 @@ jobs:
                 ($after.psobject.Properties.Name | Sort-Object) -join ',' -ne 'network,tick,time,timezone') {
               throw 'Invalid or stale background status'
             }
+            if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+              throw 'Requires hosted runner'
+            }
+            $bytes = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+            $secret = ConvertTo-SecureString ('a9Z!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
+            $fixture = New-LocalUser -Name 'HavenProtected' -Password $secret -Description 'Claude Haven dedicated account'
+            try {
+              $group = Get-LocalGroup -SID 'S-1-5-32-545'
+              if ($fixture.SID.Value -notin @(Get-LocalGroupMember -Group $group | ForEach-Object { $_.SID.Value })) {
+                Add-LocalGroupMember -Group $group -Member $fixture
+              }
+              python -I -B "$env:GITHUB_WORKSPACE/tools/ci/desktop_guard_live.py"
+              if ($LASTEXITCODE) { throw 'Packaged guard failed' }
+            } finally {
+              Remove-LocalUser -SID $fixture.SID
+            }
           } finally {
-            & powershell.exe -NoProfile -NonInteractive -File .\Haven-Setup.ps1 -Action Remove -Unattended
-            if ($LASTEXITCODE) { throw 'Uninstall failed' }
+            Invoke-HavenSetup '.\卸载.exe'
           }
           if ((Test-Path -LiteralPath $folder) -or
               (Get-ScheduledTask -TaskName 'ClaudeHavenMachineWatch' -ErrorAction SilentlyContinue)) {
@@ -86,6 +104,8 @@ jobs:
           assert after.keys() == {'network', 'tick', 'time', 'timezone'}
           assert after['tick'] > before
           PY
+          sudo -n env GITHUB_ACTIONS="$GITHUB_ACTIONS" RUNNER_ENVIRONMENT="$RUNNER_ENVIRONMENT" \
+            "$(command -v python3)" -I -B "$GITHUB_WORKSPACE/tools/ci/desktop_guard_live.py"
           trap - EXIT
           sudo -n /bin/bash ./Uninstall.command --non-interactive
           test ! -e '/Applications/Claude Haven.app'

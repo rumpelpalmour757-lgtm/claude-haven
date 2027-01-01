@@ -10,6 +10,7 @@ from pathlib import Path
 import platform
 import re
 import subprocess
+import sys
 
 import config_snapshot
 from haven_guard import DEFAULT_PORT, LOOPBACK
@@ -242,7 +243,16 @@ def launch(kind: str) -> subprocess.Popen:
                 config_snapshot.check_ancestors(folder)
             args.extend([f"--user-data-dir={profile}", "--no-first-run", "--no-default-browser-check",
                          f"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE {LOOPBACK}", "https://claude.ai/"])
-        return subprocess.Popen(args, env=env, cwd=home, shell=False, close_fds=True)
+        options = {}
+        if kind == "cli" and getattr(sys, "frozen", False):
+            if system == "Windows":
+                options["creationflags"] = subprocess.CREATE_NEW_CONSOLE
+            elif system == "Darwin" and not os.isatty(0):
+                # The windowed build has no terminal. Open a fixed bundle
+                # resource that repeats authorization in the new terminal.
+                args = ["/usr/bin/open", "-b", "com.apple.Terminal",
+                        "/Applications/Claude Haven.app/Contents/Resources/Claude-Code.command"]
+        return subprocess.Popen(args, env=env, cwd=home, shell=False, close_fds=True, **options)
     except LaunchError:
         raise
     except Exception:

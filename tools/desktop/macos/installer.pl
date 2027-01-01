@@ -230,12 +230,14 @@ sub setup_guard {
     require_ok(@account && $account[0] eq 'havenprotected' && $account[6] eq 'Claude Haven dedicated account'
                && $account[2] >= 501 && $account[2] < 60000, "专用账户不存在或同名账户不符，未修改。");
     validate_bundle($app);
+    print "正在打开专用防护向导。请核对本机代理端口并确认是否安装。\n";
     my ($rc) = capture($exe, '--guard-install');
-    if ($rc == 2 << 8) {
+    if ($rc == (2 << 8) && !exists_at($guard)) {
         print "已取消专用防护。普通模式仍可使用。\n";
         return;
     }
-    require_ok(!$rc && guard_installed(), "专用防护未完成。请核对专用标准账户和安装条件，稍后重新配置。");
+    require_ok(!$rc, "专用防护配置失败。如未看到向导，请在本机管理员桌面双击 SetupGuard.command 重试。");
+    require_ok(guard_installed(), "无法确认专用防护已安装。请先检查安装状态，暂勿启动专用客户端。");
     print "已配置专用防护。请保存工作并自行重启 Mac 使其生效。\n";
 }
 sub install {

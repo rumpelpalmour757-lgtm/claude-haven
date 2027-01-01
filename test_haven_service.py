@@ -10,6 +10,19 @@ import haven_service as service
 
 
 class Service(unittest.TestCase):
+    def test_packaged_mac_start_must_confirm_listener_or_undo_its_registration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            job = folder / "test.plist"
+            with patch.object(service, "PLIST", job), patch.object(service, "_frozen", return_value=True), \
+                    patch.object(service, "_wait_listener", side_effect=TimeoutError) as wait, \
+                    patch.object(service, "_run") as run:
+                with self.assertRaises(TimeoutError):
+                    service._mac_start(folder, Path("app"))
+                wait.assert_called_once_with(folder)
+                self.assertEqual([op.args[1] for op in run.call_args_list], ["bootstrap", "bootout"])
+                self.assertFalse(job.exists())
+
     def test_invalid_input_never_stages_credentials_or_rules(self):
         with patch.object(service, "_stage") as writes:
             for port, ip in ((17991, "8.8.8.8"), (0, "8.8.8.8"), (443, "localhost"),

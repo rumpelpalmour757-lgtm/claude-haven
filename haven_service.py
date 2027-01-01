@@ -154,6 +154,13 @@ def _mac_start(folder, python):
     except BaseException:
         PLIST.unlink()
         raise
+    if _frozen():
+        try:
+            _wait_listener(folder)
+        except BaseException:
+            _run("/bin/launchctl", "bootout", "system/" + LABEL)
+            PLIST.unlink()
+            raise
 
 
 def _system():
