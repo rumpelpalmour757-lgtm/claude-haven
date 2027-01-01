@@ -1179,8 +1179,8 @@ function Test-RecordOwnerAlive {
 }
 
 function Read-KillSwitchSuspensionRecord {
-    # $null when there is no record. Otherwise Valid (parsed as JSON), Foreign, OwnerAlive, Expired,
-    # OneShot, Reason and Stale (one of ours whose writer is gone, or expired, or unreadable).
+    # $null when there is no record. Otherwise Foreign, OneShot, Reason and Stale (one of ours whose
+    # writer is gone, or expired, or unreadable).
     # A one-shot record (written by SyncOnce, which exits at once) is stale only once it expires.
     # A record that is a link is never read through; it counts as an unreadable record of ours.
     param([string]$Path)
@@ -1219,10 +1219,7 @@ function Read-KillSwitchSuspensionRecord {
     $foreign = $valid -and -not [string]::IsNullOrEmpty($owner) -and $owner -cne $KillSwitchRecordOwner
     $stale = if ($foreign) { $false } elseif (-not $valid) { $true } elseif ($oneShot) { $expired } else { (-not $alive) -or $expired }
     [pscustomobject][ordered]@{
-        Valid      = $valid
         Foreign    = $foreign
-        OwnerAlive = $alive
-        Expired    = $expired
         OneShot    = ($valid -and $oneShot)
         Reason     = $reason
         Stale      = $stale
@@ -1790,14 +1787,10 @@ try {
                 $consecutiveFailures += 1
                 $failureRecord = $_
                 $failure = $failureRecord.Exception.Message
-                try {
-                    Write-WatcherLog $logWriter 'iteration-failed' @{
-                        Iteration           = $iterations
-                        ErrorType           = $failureRecord.Exception.GetType().Name
-                        ConsecutiveFailures = $consecutiveFailures
-                    }
-                } catch {
-                    # The warning below still reaches the console.
+                Write-WatcherLog $logWriter 'iteration-failed' @{
+                    Iteration           = $iterations
+                    ErrorType           = $failureRecord.Exception.GetType().Name
+                    ConsecutiveFailures = $consecutiveFailures
                 }
                 Write-WatcherWarning "Check $iterations failed ($consecutiveFailures in a row): $failure"
                 # Stop only if no check has ever succeeded (a wrong parameter, for example). Once the
@@ -1836,7 +1829,7 @@ try {
                 }
             } catch {
                 Write-WatcherWarning "Could not re-arm CPPEK-KillSwitch-v1, which this watcher had suspended ($($_.Exception.Message)). Re-arm it with Manage-WindowsKillSwitch.ps1 -Action Resume."
-                try { Write-WatcherLog $logWriter 'exit-rearm-warning' @{ ErrorType = $_.Exception.GetType().Name } } catch {}
+                Write-WatcherLog $logWriter 'exit-rearm-warning' @{ ErrorType = $_.Exception.GetType().Name }
             }
         }
         $killSwitchState.Done = $true
