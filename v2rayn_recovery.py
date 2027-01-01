@@ -208,10 +208,10 @@ def classify(data, *, last_tun_id=None):
 
 STATUS = {
     'client':'当前桌面没有唯一的 v2rayN，请只打开要恢复的那一份。',
-    'unknown':'暂时读不到完整的系统状态，本次不重启。',
-    'ownerUnknown':'暂时无法核实代理进程是否属于当前客户端，本次不重启。',
-    'routeOwner':'有路由指向未列出或未连接的网卡，等待 Windows 更新状态，暂不重启。',
-    'multiple':'有其他代理或未能确认归属的隧道，自动恢复暂停。',
+    'unknown':'暂时读不到完整的系统状态。',
+    'ownerUnknown':'暂时无法核实代理进程是否属于当前客户端。',
+    'routeOwner':'有路由指向未列出或未连接的网卡，请等 Windows 更新状态。',
+    'multiple':'有其他代理或未能确认归属的隧道。',
     'uplink':'未看到物理网卡或可识别的 Hyper-V 主机网卡的默认路由。请检查 Wi-Fi 或网线。',
     'core':'没看到常见的代理内核进程。',
     'corePartial':'原先的代理进程有一部分消失。请查看 v2rayN 日志，暂不自动重启。',
@@ -381,7 +381,9 @@ def supervise(pid):
                 if missing:
                     family = 'IPv4' if 'ipv4' in missing else 'IPv6'
                     print(f'原先可用的 {family} 隧道路由消失，暂不自动重启。请检查 v2rayN 的日志。')
-                elif state in ('unknown','ownerUnknown','routeOwner','corePartial','multiple','uplink','proxy'):
+                elif state in ('unknown','ownerUnknown','routeOwner','multiple'):
+                    print(STATUS[state],'暂不自动重启，继续观察。')
+                elif state in ('corePartial','uplink','proxy'):
                     print(STATUS[state],'继续观察。')
                 else:
                     print(STATUS[state],'自动恢复已就绪。' if policy.armed else '等待稳定状态。')
@@ -451,12 +453,15 @@ def main():
             probe()
         elif choice in ('1','2','4'):
             data = read_fast()
-            print(STATUS[classify(data)])
+            # An empty worker result means the read failed, not that no client exists.
+            state = classify(data) if data else 'unknown'
+            print(STATUS[state])
             pid = single_client(data)
             if choice == '4':
                 print(watch.Redactor().format('fast',data))
             elif not pid:
-                print('请确认 v2rayN 已运行，再试一次。')
+                print('暂时无法确认客户端，未发送重启请求。请稍后重试。' if state == 'unknown'
+                      else '请确认 v2rayN 已运行，再试一次。')
             else:
                 with recovery_lock(pid) as available:
                     if not available:

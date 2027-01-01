@@ -134,6 +134,43 @@ class V2raynReportTests(unittest.TestCase):
         self.assertIn("缺失期间无法判断", report.getvalue())
         self.assertNotIn("网卡 未读到", report.getvalue())
 
+    def timed_report(self, events, duration):
+        now = 0.0
+        inbox = queue.Queue()
+
+        def receive(timeout):
+            nonlocal now
+            if events and events[0][0] <= now + timeout:
+                now, item = events.pop(0)
+                return item
+            now += timeout
+            raise queue.Empty
+
+        report = io.StringIO()
+        with patch.object(watch.time, "monotonic", side_effect=lambda: now), \
+                patch.object(inbox, "get", side_effect=receive), redirect_stdout(io.StringIO()):
+            watch.capture(report, inbox, threading.Event(), threading.Event(), duration=duration)
+        return report.getvalue()
+
+    def test_gap_crossed_while_waiting_requires_a_fresh_status_line(self):
+        for stream, limit, sample, title, label in (
+                ("fast", 6, SAMPLE, "网卡与进程", "端口有监听"),
+                ("slow", 28, {"dns": 1}, "规则与事件", "局域网 DNS 1")):
+            for delay in (0, 0.1, 0.4):
+                with self.subTest(stream=stream, delay=delay):
+                    item = (stream, sample)
+                    output = self.timed_report([(0, item), (limit + delay, item)], limit + 1)
+                    self.assertEqual(output.count(title + "采样间隔过长"), int(delay > 0))
+                    self.assertEqual(output.count(label), 2 if delay else 1)
+
+    def test_recording_drops_readings_at_or_after_deadline(self):
+        for arrival in (3.1, 3.15):
+            with self.subTest(arrival=arrival):
+                output = self.timed_report([(0, ("fast", SAMPLE)),
+                                            (arrival, ("fast", dict(SAMPLE, proxy="missing")))], 3.1)
+                self.assertIn("端口有监听", output)
+                self.assertNotIn("未见监听", output)
+
     def test_launcher_and_read_only_commands(self):
         for code in [watch.FAST, watch.SLOW]:
             self.assertNotRegex(code.lower(), r"(?:set|add|remove|enable|restart|disable|new|stop|start|invoke|test)-[a-z]")

@@ -19,7 +19,8 @@ APPS = {
     "nekoray": "NekoRay", "clash for windows": "Clash for Windows",
 }
 CORES = {"verge-mihomo": "Mihomo", "mihomo": "Mihomo", "xray": "Xray",
-         "sing-box": "sing-box", "v2ray": "V2Ray", "clash": "Clash"}
+         "sing-box": "sing-box", "sing_box": "sing-box", "singbox": "sing-box",
+         "v2ray": "V2Ray", "clash": "Clash"}
 TAILSCALE = {"tailscale", "tailscaled", "tailscale-ipn", "ipnextension"}
 QUAD100 = "100.100.100.100"
 

@@ -36,6 +36,16 @@ class ClientReviewTests(unittest.TestCase):
         self.assertNotIn(cr.QUAD100, out)
         self.assertNotIn("启用的网卡规则组", out)
 
+    def test_sing_box_process_aliases_count_as_one_core_alongside_xray(self):
+        for alias in ("sing_box.exe", "SingBox", "sing-box"):
+            with self.subTest(alias=alias):
+                item = cr._observation(["v2rayN.exe", alias, "xray.exe"])
+                self.assertEqual(item.cores, ("Xray", "sing-box"))
+                self.assertIn("多个客户端或内核", cr.render("Windows", item))
+        aliases = cr._observation(["sing-box", "singbox.exe", "sing_box", "test-singbox"])
+        self.assertEqual(aliases.cores, ("sing-box",))
+        self.assertNotIn("多个客户端或内核", cr.render("Windows", aliases))
+
     def test_unsupported_and_unavailable_are_unknown(self):
         with patch.object(cr.unix, "read_command", return_value=None), \
                 patch.object(cr.unix, "read_local_file", return_value="# nameserver 100.100.100.100"):

@@ -315,22 +315,29 @@ def capture(out, inbox, mark, stop, duration=7200):
     log('Windows 11 · v2rayN 掉线记录，时间从启动算起。# 为本次临时代号。')
     log('只记录变化和每分钟摘要。网卡和路由仅表示系统状态，不能证明网页可用。')
     try:
-        while time.monotonic() < until:
-            now = time.monotonic()
+        while (now := time.monotonic()) < until:
             if not marked and mark.is_set():
                 marked = True
                 until = min(until, now+20)
-                log('用户标记网页加载异常，再记录 20 秒后结束。')
+                log('用户标记网页加载异常，最多再记录 20 秒。')
                 previous.clear()
+            try:
+                item = inbox.get(timeout=min(.25, until-now))
+            except queue.Empty:
+                item = None
+            # A wait can cross the gap threshold or recording deadline.
+            # Check against the previous reading before accepting the new one.
+            now = time.monotonic()
             for k,limit,title in [('fast',6,'网卡与进程'),('slow',28,'规则与事件')]:
-                if now - seen.get(k,begin) > limit and previous.get(k) != 'gap':
+                if min(now, until) - seen.get(k,begin) > limit and previous.get(k) != 'gap':
                     log(title+'采样间隔过长，这段时间无法判断。')
                     previous[k] = 'gap'
-            try:
-                k,value = inbox.get(timeout=.25)
-            except queue.Empty:
+            if now >= until:
+                break
+            if item is None:
                 continue
-            seen[k] = time.monotonic()
+            k,value = item
+            seen[k] = now
             if value == {'samplingGap':True}:
                 log(('网卡与进程' if k == 'fast' else '规则与事件')+'采样中断，正在重新读取。缺失期间无法判断。')
                 previous[k] = 'gap'

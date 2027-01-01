@@ -26,6 +26,33 @@ def prime():
 
 
 class RecoveryTests(TestCase):
+    def test_manual_reload_does_not_announce_no_restart_when_data_is_incomplete(self):
+        for data in (sample(routes=None), sample(ownedCores=None),
+                     sample(routes=sample()['routes'] + [dict(id=22, route='v6')])):
+            output = io.StringIO()
+            with self.subTest(state=rec.classify(data)), patch.object(rec.sys, 'platform', 'win32'), \
+                    patch('builtins.input', side_effect=['1', 'q']), \
+                    patch.object(rec, 'read_fast', return_value=data), \
+                    patch.object(rec, 'recovery_lock', return_value=nullcontext(True)), \
+                    patch.object(rec, 'request_reload', return_value='requested') as request, \
+                    patch.object(rec.time, 'sleep'), redirect_stdout(output):
+                self.assertEqual(rec.main(), 0)
+                request.assert_called_once_with(81, False)
+                self.assertNotIn('不重启', output.getvalue())
+                self.assertIn('已请求 v2rayN 重启服务', output.getvalue())
+                self.assertIn('尚未确认本机恢复', output.getvalue())
+
+    def test_failed_status_read_is_distinct_from_a_missing_client(self):
+        for data, message in (({}, '读不到'), (sample(sessionApps=[]), '没有唯一')):
+            output = io.StringIO()
+            with self.subTest(data=data), patch.object(rec.sys, 'platform', 'win32'), \
+                    patch('builtins.input', side_effect=['4', 'q']), \
+                    patch.object(rec, 'read_fast', return_value=data), \
+                    patch.object(rec, 'request_reload') as request, redirect_stdout(output):
+                self.assertEqual(rec.main(), 0)
+                self.assertIn(message, output.getvalue())
+                request.assert_not_called()
+
     def test_not_all_stalls_are_tunnel_loss(self):
         self.assertEqual(rec.classify(sample()),'ready')
         self.assertEqual(rec.classify(sample(proxy='missing')),'proxy')
