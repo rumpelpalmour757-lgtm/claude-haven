@@ -793,11 +793,75 @@ try {
     Stop-Watchdog
 
     # ---------------------------------------------------------------------------------------------
+    Write-Section 'Gaps are called gaps, and uninstalling leaves nothing behind'
+    $partialWords = -join [char[]](0x672A, 0x5B8C, 0x5168, 0x4FDD, 0x62A4)
+    # A network card that was replaced: the rules are bound to another adapter than the one in use.
+    $otherAdapter = @(Get-NetAdapter -IncludeHidden | Where-Object { $_.HardwareInterface -eq $false -and $_.Name -like 'vEthernet*' }) | Select-Object -First 1
+    $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Install', '-IncludeAllPhysicalAdapters', '-LogDirectory', $LogDir) -Quiet
+    Add-Check 'LAN DNS guard: Install says armed when every adapter in use is covered' ((Get-JsonValue $r.Json @('GuardState')) -eq 'armed') "GuardState $(Get-JsonValue $r.Json @('GuardState'))"
+    if ($null -eq $otherAdapter) {
+        Add-Check 'A second adapter to bind the rules to is available' $false 'no virtual adapter' -EnvironmentLimit
+    } else {
+        Get-GroupRules $LanDnsGroup | Get-NetFirewallInterfaceFilter | Set-NetFirewallInterfaceFilter -InterfaceAlias ([string]$otherAdapter.Name)
+        $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Status') -Quiet
+        $e = Invoke-Kit 'Watch-WindowsTunnelGuard.ps1' @('-Action', 'Evaluate', '-LogDirectory', $LogDir) -Quiet
+        $again = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Resume', '-LogDirectory', $LogDir) -Quiet
+        Add-Check 'Rules bound to another adapter: Status, Resume and the watcher all say not fully protected' ((Get-JsonValue $r.Json @('GuardState')) -eq 'partial' -and (Get-JsonValue $r.Json @('ProtectionText')) -eq $partialWords -and @(Get-JsonValue $r.Json @('UncoveredAdapters')).Count -ge 1 -and (Get-JsonValue $e.Json @('LanDnsGuardState', 'GuardState')) -eq 'partial' -and (Get-JsonValue $again.Json @('GuardState')) -eq 'partial' -and $again.ExitCode -eq 2) "Status $(Get-JsonValue $r.Json @('GuardState')), uncovered $(@(Get-JsonValue $r.Json @('UncoveredAdapters')) -join ', '); watcher $(Get-JsonValue $e.Json @('LanDnsGuardState', 'GuardState')); Resume $(Get-JsonValue $again.Json @('GuardState')), exit $($again.ExitCode)"
+    }
+    $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+
+    Start-Watchdog
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' (@('-Action', 'Install') + $planWithDhcp + @('-LogDirectory', $LogDir)) -Quiet
+    Enter-Armed
+    $full = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Status') -Quiet
+    Get-GroupRules $KillSwitchGroup | Where-Object { $_.Name -like '*-ExceptionProtoGRE' } | Remove-NetFirewallRule
+    $one = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Status') -Quiet
+    $e = Invoke-Kit 'Watch-WindowsTunnelGuard.ps1' @('-Action', 'Evaluate', '-LogDirectory', $LogDir) -Quiet
+    Get-GroupRules $KillSwitchGroup | Where-Object { $_.Name -like '*-Dhcp*' } | Remove-NetFirewallRule
+    $four = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Status') -Quiet
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Suspend', '-LogDirectory', $LogDir) -Quiet
+    Exit-Armed
+    Stop-Watchdog
+    Add-Check 'Kill switch: one missing rule turns armed into not fully protected, in Status and in the watcher' ((Get-JsonValue $full.Json @('GuardState')) -eq 'armed' -and (Get-JsonValue $one.Json @('GuardState')) -eq 'partial' -and @(Get-JsonValue $one.Json @('MissingRules')).Count -eq 1 -and (Get-JsonValue $e.Json @('KillSwitchState', 'GuardState')) -eq 'partial') "full set $(Get-JsonValue $full.Json @('GuardState')); missing $(@(Get-JsonValue $one.Json @('MissingRules')) -join ', '): Status $(Get-JsonValue $one.Json @('GuardState')), watcher $(Get-JsonValue $e.Json @('KillSwitchState', 'GuardState'))"
+    Add-Check 'Kill switch installed with -DhcpServer: losing all three DHCP rules is noticed too' (@(Get-JsonValue $four.Json @('MissingRules')).Count -eq 4) "missing: $(@(Get-JsonValue $four.Json @('MissingRules')) -join ', ')"
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Resume', '-LogDirectory', $LogDir) -Quiet
+    $state = Get-GroupState $KillSwitchGroup
+    Add-Check 'Kill switch: Resume refuses an incomplete set and leaves it off' ($r.ExitCode -ne 0 -and $r.StdErr -match 'Cannot Resume' -and $state.Enabled -eq 0) "exit $($r.ExitCode); $($state.Enabled)/$($state.Total) enabled"
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+
+    # Uninstall both while a watcher runs that holds the kill switch suspended for a pause marker.
+    # An unrelated PowerShell must survive it.
+    $bystander = Start-Process -FilePath $script:HostExe -ArgumentList @('-NoProfile', '-Command', '"Start-Sleep -Seconds 180"') -WindowStyle Hidden -PassThru
+    Start-Watchdog
+    $r = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Install', '-IncludeAllPhysicalAdapters', '-StartSuspended', '-LogDirectory', $LogDir) -Quiet
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' (@('-Action', 'Install') + $planWithDhcp + @('-LogDirectory', $LogDir)) -Quiet
+    Enter-Armed
+    [IO.File]::WriteAllText($PauseFile, ('{"expiresAt":"' + [DateTime]::UtcNow.AddMinutes(10).ToString('yyyy-MM-ddTHH:mm:ssZ') + '"}'), [Text.UTF8Encoding]::new($false))
+    $watchProcess = Start-KitWatcher @('-ManageKillSwitch', '-PauseFilePath', "`"$PauseFile`"") 'uninstall'
+    Exit-Armed
+    $recordBefore = Test-Path -LiteralPath $RecordFile
+    $first = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+    Start-Sleep -Seconds 6
+    $aliveBetween = -not $watchProcess.HasExited
+    $recordAfter = Test-Path -LiteralPath $RecordFile
+    $second = Invoke-Kit 'Manage-WindowsLanDnsGuard.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+    [void]$watchProcess.WaitForExit(10000)
+    Stop-Watchdog
+    Add-Check 'Uninstall, first half: the watcher keeps running for the other rules, and its suspension record is gone for good' ($recordBefore -and $first.ExitCode -eq 0 -and (Get-JsonValue $first.Json @('Watcher')) -eq 'still-running-for-other-rules' -and $aliveBetween -and -not $recordAfter) "record before $recordBefore, 6 s after $recordAfter; Watcher $(Get-JsonValue $first.Json @('Watcher')); running $aliveBetween"
+    Add-Check 'Uninstall, second half: the watcher is asked to stop and ends by itself; another PowerShell is not touched' ($second.ExitCode -eq 0 -and (Get-JsonValue $second.Json @('Watcher')) -eq 'stopped' -and $watchProcess.HasExited -and -not $bystander.HasExited) "Watcher $(Get-JsonValue $second.Json @('Watcher')); ended $($watchProcess.HasExited); other PowerShell still running $(-not $bystander.HasExited); took $($second.Seconds) s"
+    $left = @(foreach ($store in 'PersistentStore', 'ActiveStore') { foreach ($g in $KillSwitchGroup, $LanDnsGroup) { @(Get-GroupRules $g $store).Count } })
+    Add-Check 'Uninstall: 0 rules of the kit in PersistentStore and in ActiveStore, and Remove says where logs and backups stay' (($left | Measure-Object -Sum).Sum -eq 0 -and (Get-JsonValue $second.Json @('KeptFiles', 'Directory')) -eq $LogDir -and (Get-JsonValue $second.Json @('KeptFiles', 'Backups')) -ge 1) "rules left: $($left -join ', '); kept: $(Get-JsonValue $second.Json @('KeptFiles', 'Logs')) logs, $(Get-JsonValue $second.Json @('KeptFiles', 'Backups')) backups"
+    Stop-KitWatcher $watchProcess
+    try { Stop-Process -Id $bystander.Id -Force -ErrorAction Stop } catch {}
+    Remove-Item -LiteralPath $PauseFile -Force -ErrorAction SilentlyContinue
+
+    # ---------------------------------------------------------------------------------------------
     Write-Section 'Things this runner cannot show'
     $r = Invoke-Kit 'Test-ProxyState.ps1' @('-Stage', 'tun-down', '-AsJson') -Quiet
     Add-Note "Test-ProxyState.ps1 drill (stages normal, upstream-unreachable, tun-down, client-down): the script must run as an ordinary user and the runner account is an elevated administrator (it exited with code $($r.ExitCode) here). The blocked-traffic checks above used direct TCP connections and curl.exe instead."
     Add-Note 'A real tunnel: the watcher was shown a renamed virtual adapter with an unused default route. Traffic leaving through a tunnel, Resume -RequireActiveTunnel arming, and a proxy core that hangs were not seen.'
     Add-Note "Wi-Fi: the runner has $($wifi.Count) Wi-Fi adapters. Switching networks, the grace period, WLAN AutoConfig 4003 resets and a real captive portal (PortalStatus Portal, -PortalSuspendMaxSeconds) were not seen."
+    Add-Note 'Restart after uninstalling: a hosted runner cannot restart, so that no rule comes back after a restart was not seen.'
     Add-Note 'Sleep and wake, restart with the rules installed, closing the console window, and Ctrl+C of a running watcher were not exercised (the exit paths seen: normal end of -MaxIterations, and a killed process followed by the next run).'
     Add-Note 'IPv6 traffic: the two-range IPv6 rule was read back from the firewall, but the runner has no IPv6 route, so no IPv6 packet was seen being blocked.'
     Add-Note 'ICMP and the other non-TCP/UDP protocol rules: only their presence was read back; no such packet was sent.'

@@ -58,7 +58,8 @@ $settings = @{
 & .\Manage-WindowsKillSwitch.ps1 -Action Status @settings
 ```
 
-- `Status` 不匹配时以退出码 2 结束，并在 `GuardState` 中标出当前处于 `armed`、`suspended`、`partial` 或 `not-installed`。`ConfigurationMatched` 为 `true` 只说明规则和计划一致，`Prerequisites.AllActivePhysicalCovered`、`Prerequisites.ActiveVirtualNonTunnelAdapters` 也要看一眼。
+- **先看 `ProtectionText`**：`已启用`、`已暂停`、`未完全保护`、`待核实` 或 `未安装`。`GuardState` 是同一个结果的英文写法（`armed`、`suspended`、`partial`、`unverified`、`not-installed`）。规则缺了（`MissingRules`）、有正在用的物理网卡没绑上规则（`UncoveredAdapters`，例如换了网卡），都算 `未完全保护`。`Resume` 和守护用同一套判断：缺规则时 `Resume` 拒绝启用，网卡没覆盖全时退出码是 2。补救办法都是先 `Remove` 再 `Install`。
+- 带参数的 `Status` 和计划不匹配时以退出码 2 结束。`ConfigurationMatched` 为 `true` 只说明规则和计划一致，`Prerequisites.AllActivePhysicalCovered`、`Prerequisites.ActiveVirtualNonTunnelAdapters` 也要看一眼。
 - **临时挂起与恢复（`v0.4.4` 新增，保留规则无需重配参数）**：需要短暂放行认证页或排查连通性、又不希望删掉已计算好的断网开关规则时，可运行 `-Action Suspend` 挂起（即使日志目录不可用也会强制完成挂起并输出 `LogPath = null`）；完成后运行 `-Action Resume`（或带 `-RequireActiveTunnel` 在确认隧道就绪后再恢复）。同样自 `v0.4.4` 起，`Manage-WindowsKillSwitch.ps1 -Action Remove` 在日志目录故障时也会继续完成卸载，不再因写日志失败把机器锁死在断网状态。
 
 需要永久卸载并清理规则时，在管理员窗口运行离线卸载。下面的写法不依赖当前窗口的执行策略设置，新开的管理员窗口里可以直接用：
@@ -74,6 +75,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Manage-WindowsKillSwit
 ```
 
 已经执行过 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force` 的窗口里，也可以写成 `& .\Manage-WindowsKillSwitch.ps1 -Action Remove`。用 `-File` 调用时，多个网卡名不能用逗号写成数组，所以预览和安装请用上面 `& .\…` 加 `@settings` 的写法；`Remove` 不需要网卡参数，不受影响。
+
+卸载时不用先找守护窗口：删掉最后一组规则前，`Remove` 会通知本工具包的守护自己退出，最多等 40 秒，不结束任何别的 PowerShell。另一组规则还在时，守护继续运行。输出里的 `Watcher` 写明结果，是 `close-its-window` 时请手动关掉守护窗口。守护留下的挂起记录会一起清掉。日志和 `.wfw` 备份保留，位置写在 `KeptFiles` 里，不需要时自己删。
 
 `Remove` 会一并核对规则组 `CPPEK-KillSwitch-v1` 及同名前缀 `CPPEK-KillSwitch-v1-*` 下是否还有描述被改动或外来的残留规则：全部清干净时输出 `Status = removed`（退出码 0）；若仍有残留规则，脚本输出 `Status = removed-other-rules-remain`、列出 `RemainingRules` 并以退出码 2 结束，按[已知问题与版本修复记录](#已知问题与版本修复记录)第 2 条逐条核查删除。
 
@@ -113,7 +116,7 @@ Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object {
 | `-Action` | 两个都有 | `Preview`、`Install`、`Status`、`Suspend`、`Resume`、`Remove` |
 | `-InterfaceAlias` | 两个都有 | 指定物理网卡名，可以给多个 |
 | `-IncludeAllPhysicalAdapters` | 两个都有 | 自动纳入全部物理网卡（处于连接状态却没有 IP 接口的除外，见已知问题第 10 条）。断网开关可以和 `-InterfaceAlias` 一起给（两者合并）；LAN DNS Guard 两个一起给会报错 |
-| `-AllowUncoveredPhysicalAdapters` | 两个都有 | 允许有处于连接状态的物理网卡不在保护范围内。带上以后，没覆盖的网卡**不受保护**，`Status` 的 `ConfigurationMatched`（断网开关）或 `MatchedPlan`（LAN DNS Guard）照样可能是 `true`；要看 `AllActivePhysicalCovered`（断网开关在 `Prerequisites` 下面）才知道有网卡没覆盖 |
+| `-AllowUncoveredPhysicalAdapters` | 两个都有 | 允许有处于连接状态的物理网卡不在保护范围内。带上以后，没覆盖的网卡**不受保护**，`Status` 的 `ConfigurationMatched`（断网开关）或 `MatchedPlan`（LAN DNS Guard）照样可能是 `true`，但 `ProtectionText` 会写 `未完全保护`，`UncoveredAdapters` 列出没覆盖的网卡 |
 | `-UpstreamAddress`、`-UpstreamPort`、`-UpstreamProtocol` | 断网开关 | 上游的字面 IPv4、端口、`TCP` 或 `UDP`（默认 `TCP`） |
 | `-DhcpServer` | 断网开关 | DHCP 服务器的 RFC 1918 私网 IPv4，可以给多个 |
 | `-RequireActiveTunnel` | 两个都有 | 断网开关用于 `Resume`，LAN DNS Guard 可用于 `Install` 与 `Resume`：仅当检测到活动 TUN/隧道默认路由（或分裂默认路由）时才启用规则，否则延迟启用并以退出码 `2`（`Resume`）或 `installed-suspended`（`Install`）返回 |
@@ -198,6 +201,8 @@ auditpol.exe /set "/subcategory:{0CCE9226-69AE-11D9-BED3-505054503030}" /failure
 ```
 
 ## 补充：保留国内直连分流时的「物理网卡防路由器 DNS 旁路」
+
+**只装这一组不是断线保护。** 它只拦发往路由器和内网的 DNS，代理断了，网页和程序照样会从本机网络直接出去，网站能看到真实 IP。需要断线保护，用上文的断网开关。
 
 如果你当前使用国内直连分流（未开启上文的全量断网开关），仍建议安装独立的轻量级物理网卡防 DNS 旁路规则 `Manage-WindowsLanDnsGuard.ps1`（规则组 `CPPEK-LanDnsGuard-v1`，仅阻断物理网卡发往 `10.0.0.0/8`、`172.16.0.0/12`、`192.168.0.0/16`、`100.64.0.0/10`、`fc00::/7`、`fe80::/10` 的 TCP/UDP 53；不含 IPv4 链路本地 `169.254.0.0/16`）。放置位置的要求和断网开关相同，见文首。
 
@@ -296,7 +301,7 @@ v0.8.0 的连续 `Watch` 模式会在同一 Wi-Fi 下丢失又重新出现隧道
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Watch-WindowsTunnelGuard.ps1 -Action SyncOnce -PortalPreset global
   ```
 
-- **持续自适应守护（管理员 PowerShell）**：切换 Wi-Fi / 上游签名立即先挂起 53 端口阻断并给出 `-GraceSeconds`（默认 `15` 秒）宽限期，让物理网卡 DHCP 与 NCSI 完成探测再重新武装；启用 `-PortalPreset`（`global` 探测 `cp.cloudflare.com` / `connectivitycheck.gstatic.com`，`cn` 探测 `connect.rom.miui.com` / `connectivitycheck.platform.hicloud.com`，或自定义 `-PortalProbeUrl http://...`）时，只有探测拿到 `200` 或跳转（`301`/`302`/`303`/`307`/`308`）而不是 `204`，才算认证页（`PortalStatus = Portal`）并挂起规则；探测全部失败（`000`：超时、被拦、解析失败，或系统里没有 `curl.exe`）记为 `Unknown`，**不挂起任何规则**——断网开关已武装、隧道还没起来时，探测本来就会被断网开关拦下。已连通后的巡检要连续两次确认被认证页劫持才退避放行。每次认证页挂起最长 `-PortalSuspendMaxSeconds`（默认 `300` 秒，可设 `30`–`3600`）。到时不再按认证页处理，改按隧道状态决定：带 `-ManageKillSwitch` 时断网开关重新武装；`CPPEK-LanDnsGuard-v1` 要等隧道起来、过了宽限期才武装，隧道没起来时仍是挂起。之后守护在看到另一个网络之前，不再把这个网络当作认证页（中途短暂断网、暂停后回到同一网络都不算换网）。这个时限只在 `Watch` 里有：`SyncOnce` 跑一次就退出，没法到时收回，所以 `SyncOnce` 遇到认证页**不挂起断网开关**（只挂起 `CPPEK-LanDnsGuard-v1`，下一次运行再按当时情况决定），用 `SyncOnce` 登录认证页请用下文的暂停标记。带 `-ManageKillSwitch` 时，断网开关武装期间探测发不出去，守护看不到认证页，也就不会自动放开断网开关；要登录认证页，用下文的暂停标记。守护运行时可以直接用两个管理脚本的 `-Action Suspend` 解除规则，之后守护不再重新启用，状态显示 `HeldByUser`，直到手动 `-Action Resume` 或重启守护（更早的版本几秒后就会撤回手工挂起）。隧道断开或暂停标记生效、守护自己已经关掉规则时，再执行一次 `Suspend` 同样有效。用系统命令 `Disable-NetFirewallRule` 关掉全部规则也算手动解除，但守护已经关掉规则时它没有可关的，守护看不出来，这时请用 `Suspend`。只被关掉一部分、到下一次检查仍没有变化时，守护会补回去。除最后观测不明外，默认退出守护时会自动挂起 `CPPEK-LanDnsGuard-v1`（需保留状态才加 `-KeepStateOnExit`）。
+- **持续自适应守护（管理员 PowerShell）**：切换 Wi-Fi / 上游签名立即先挂起 53 端口阻断并给出 `-GraceSeconds`（默认 `15` 秒）宽限期，让物理网卡 DHCP 与 NCSI 完成探测再重新武装；启用 `-PortalPreset`（`global` 探测 `cp.cloudflare.com` / `connectivitycheck.gstatic.com`，`cn` 探测 `connect.rom.miui.com` / `connectivitycheck.platform.hicloud.com`，或自定义 `-PortalProbeUrl http://...`）时，只有探测拿到 `200` 或跳转（`301`/`302`/`303`/`307`/`308`）而不是 `204`，才算认证页（`PortalStatus = Portal`）并挂起规则；探测全部失败（`000`：超时、被拦、解析失败，或系统里没有 `curl.exe`）记为 `Unknown`，**不挂起任何规则**——断网开关已武装、隧道还没起来时，探测本来就会被断网开关拦下。已连通后的巡检要连续两次确认被认证页劫持才退避放行。每次认证页挂起最长 `-PortalSuspendMaxSeconds`（默认 `300` 秒，可设 `30`–`3600`）。到时不再按认证页处理，改按隧道状态决定：带 `-ManageKillSwitch` 时断网开关重新武装；`CPPEK-LanDnsGuard-v1` 要等隧道起来、过了宽限期才武装，隧道没起来时仍是挂起。之后守护在看到另一个网络之前，不再把这个网络当作认证页（中途短暂断网、暂停后回到同一网络都不算换网）。这个时限只在 `Watch` 里有：`SyncOnce` 跑一次就退出，没法到时收回，所以 `SyncOnce` 遇到认证页**不挂起断网开关**（只挂起 `CPPEK-LanDnsGuard-v1`，下一次运行再按当时情况决定），用 `SyncOnce` 登录认证页请用下文的暂停标记。带 `-ManageKillSwitch` 时，断网开关武装期间探测发不出去，守护看不到认证页，也就不会自动放开断网开关；要登录认证页，用下文的暂停标记。守护运行时可以直接用两个管理脚本的 `-Action Suspend` 解除规则，之后守护不再重新启用，状态显示 `HeldByUser`，直到手动 `-Action Resume` 或重启守护（更早的版本几秒后就会撤回手工挂起）。隧道断开或暂停标记生效、守护自己已经关掉规则时，再执行一次 `Suspend` 同样有效。用系统命令 `Disable-NetFirewallRule` 关掉全部规则也算手动解除，但守护已经关掉规则时它没有可关的，守护看不出来，这时请用 `Suspend`。只被关掉一部分、到下一次检查仍没有变化时，守护会补回去。规则缺了或有网卡没覆盖时，守护的状态是 `PartiallyArmed`，窗口里会写明缺哪条规则、漏了哪张网卡，每次变化只提示一次。除最后观测不明外，默认退出守护时会自动挂起 `CPPEK-LanDnsGuard-v1`（需保留状态才加 `-KeepStateOnExit`）。
 
   ```powershell
   # 通用/海外网络环境：

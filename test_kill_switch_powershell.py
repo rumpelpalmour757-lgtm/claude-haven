@@ -210,6 +210,13 @@ function Remove-NetFirewallRule {
     if ($PolicyStore -ne 'PersistentStore') { throw 'Unexpected store in Remove-NetFirewallRule.' }
     [void]$script:rules.Remove($Name)
 }
+function Add-FullKsSet {
+    # The 12 rules of a kill switch installed without -DhcpServer.
+    param([string]$Enabled, [string]$Alias = 'Wi-Fi')
+    foreach ($name in @($KnownNames | Where-Object { $_ -notlike '*-Dhcp*' })) {
+        $script:rules[$name] = New-MockKsRule $name $Group $Owner $Enabled @($Alias) 'Any' @('8.8.8.8') $null $null
+    }
+}
 function Get-NetFirewallAddressFilter { process { [pscustomobject]@{ RemoteAddress = $_.RemoteAddress; LocalAddress = 'Any' } } }
 function Get-NetFirewallPortFilter { process { [pscustomobject]@{ Protocol = $_.Protocol; RemotePort = $_.RemotePort; LocalPort = $_.LocalPort } } }
 function Get-NetFirewallInterfaceFilter { process { [pscustomobject]@{ InterfaceAlias = $_.InterfaceAlias } } }
@@ -302,7 +309,7 @@ $script:rules["$Group-CustomEdited"] = New-MockKsRule "$Group-CustomEdited" $Gro
 
         deferred = self._run_mocked_kill_switch(
             "-Action Resume -RequireActiveTunnel",
-            extra_setup=suspended_setup,
+            extra_setup="Add-FullKsSet 'False'\n",
             env_overrides={"KS_TUNNEL": "down"},
         )
         self.assertEqual(deferred.returncode, 2, deferred.stderr)
@@ -312,7 +319,7 @@ $script:rules["$Group-CustomEdited"] = New-MockKsRule "$Group-CustomEdited" $Gro
 
         resumed = self._run_mocked_kill_switch(
             "-Action Resume -RequireActiveTunnel",
-            extra_setup=suspended_setup,
+            extra_setup="Add-FullKsSet 'False'\n",
             env_overrides={"KS_TUNNEL": "up"},
         )
         self.assertEqual(resumed.returncode, 0, resumed.stderr)
@@ -320,15 +327,49 @@ $script:rules["$Group-CustomEdited"] = New-MockKsRule "$Group-CustomEdited" $Gro
         self.assertEqual(res_payload["Status"], "resumed")
         self.assertEqual(res_payload["GuardState"], "armed")
         self.assertTrue(res_payload["Armed"])
-        self.assertEqual(res_payload["ResumedRules"], ["CPPEK-KillSwitch-v1-IPv6"])
+        self.assertEqual(len(res_payload["ResumedRules"]), 12)
 
         already_armed = self._run_mocked_kill_switch(
             "-Action Resume -RequireActiveTunnel",
-            extra_setup=armed_setup,
+            extra_setup="Add-FullKsSet 'True'\n",
             env_overrides={"KS_TUNNEL": "up"},
         )
         self.assertEqual(already_armed.returncode, 0, already_armed.stderr)
         self.assertEqual(json.loads(already_armed.stdout)["Status"], "already-armed")
+
+    def test_mocked_gaps_are_not_reported_as_armed(self):
+        missing = "Add-FullKsSet 'True'\n$script:rules.Remove(\"$Group-ExceptionProtoGRE\")\n"
+        status = self._run_mocked_kill_switch("-Action Status", extra_setup=missing)
+        self.assertEqual(status.returncode, 0, status.stderr)
+        payload = json.loads(status.stdout)
+        self.assertEqual((payload["GuardState"], payload["ProtectionText"]), ("partial", "未完全保护"))
+        self.assertEqual(payload["MissingRules"], ["CPPEK-KillSwitch-v1-ExceptionProtoGRE"])
+
+        half = "Add-FullKsSet 'False'\n$script:rules.Remove(\"$Group-ExceptionProtoGRE\")\n"
+        refused = self._run_mocked_kill_switch("-Action Resume", extra_setup=half)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("Cannot Resume", refused.stderr)
+
+        for action, code in (("Status", 0), ("Resume", 2)):
+            with self.subTest(action=action):
+                old_card = self._run_mocked_kill_switch(f"-Action {action}", extra_setup="Add-FullKsSet 'True' 'Old Wi-Fi'\n")
+                self.assertEqual(old_card.returncode, code, old_card.stderr)
+                payload = json.loads(old_card.stdout)
+                self.assertEqual(payload["GuardState"], "partial")
+                self.assertEqual(payload["UncoveredAdapters"], ["Wi-Fi"])
+
+    def test_mocked_remove_clears_the_watcher_record_and_says_what_stays(self):
+        record = "CPPEK-TunnelGuard-KillSwitchSuspended.json"
+        proc = self._run_mocked_kill_switch(
+            "-Action Remove", extra_setup="Add-FullKsSet 'True'\n",
+            setup=lambda root: (root / record).write_text('{"owner":"CPPEK-TunnelGuard-v1"}', encoding="utf-8"),
+            after=lambda root: ((root / record).exists(), len(list(root.glob("*.jsonl")))),
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload["Watcher"], "not-running")
+        self.assertEqual(self.after_result, (False, 1))
+        self.assertEqual((payload["KeptFiles"]["Logs"], payload["KeptFiles"]["Backups"]), (1, 0))
 
     def test_mocked_suspend_and_resume_clear_the_watcher_suspension_record(self):
         # A deliberate Suspend or Resume supersedes the watcher's record, so a later watcher run
@@ -336,10 +377,7 @@ $script:rules["$Group-CustomEdited"] = New-MockKsRule "$Group-CustomEdited" $Gro
         record = "CPPEK-TunnelGuard-KillSwitchSuspended.json"
         for action, enabled in (("Suspend", "True"), ("Resume", "False")):
             with self.subTest(action=action):
-                setup_rules = (
-                    "$script:rules[\"$Group-IPv6\"] = New-MockKsRule \"$Group-IPv6\" $Group $Owner "
-                    f"'{enabled}' @('Wi-Fi') 'Any' @('::/1', '8000::/1') $null $null\n"
-                )
+                setup_rules = f"Add-FullKsSet '{enabled}'\n"
                 proc = self._run_mocked_kill_switch(
                     f"-Action {action}",
                     extra_setup=setup_rules,
