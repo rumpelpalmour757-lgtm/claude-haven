@@ -14,7 +14,7 @@
 | 邮件远程图片 | 核对邮件客户端的图片加载和跟踪保护选项。[Proton 跟踪保护](https://proton.me/support/email-tracker-protection) | 邮件截图无法确认图片来自远端，也无法说明打开邮件时是否发出了请求 |
 | 路由器 DNS 旁路防护 | Windows 分流模式运行 `Manage-WindowsLanDnsGuard.ps1 -Action Status -IncludeAllPhysicalAdapters`，核对 `GuardState` 和适用网卡 | 规则状态只说明当前配置。阻止物理网卡访问局域网 53 端口可能影响公司内网解析和酒店登录页，先阅读[影响与恢复步骤](WINDOWS-KILL-SWITCH.md) |
 | 连接中途是否中断 | 在窗口中确认「连续采样 30 秒」，等出现换网提示再切换。命令行用 `--monitor 30` | 连接恢复后，之前的超时仍会计入结论。不能排除两轮之间的短暂异常 |
-| Wi-Fi 切换与隧道断开 | 需要实测时，按[演练说明](README.md#选择联网实测或手动演练)分别选择 `--drill wifi` 或 `--drill disconnect` | 切网前后都能连接，无法说明切换过程中一直在线。仅凭断开时的连接超时，也不能认定防火墙已经拦截 |
+| Wi-Fi 切换与隧道断开 | 需要实测时，按[演练说明](docs/USAGE.md#选择联网实测或手动演练)分别选择 `--drill wifi` 或 `--drill disconnect` | 切网前后都能连接，无法说明切换过程中一直在线。仅凭断开时的连接超时，也不能认定防火墙已经拦截 |
 | 断网开关 DHCP 例外 | 网卡用 DHCP 时，`Manage-WindowsKillSwitch.ps1` 已带 `-DhcpServer` | 缺少例外可能影响续租。v0.3.8 起 `Install` 会拒绝安装 |
 | 宿主机与网页 | 运行 `py -3 environment_report.py --html-out env-health.html --quiet`，另查浏览器的站点授权 | 桌面端内置网页资源无法代表登录后的网页会话。本机有配置或缓存，也无法据此确认服务端收到了内容 |
 | macOS 桌面权限 | 在“隐私与安全性”里检查麦克风、摄像头、文件与自动化授权 | `19.9903.1` 只查看了包内权限声明，没有实测访问或传输 |
