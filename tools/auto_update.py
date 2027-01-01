@@ -322,7 +322,8 @@ def kit_files(root, skip_repo_only):
             try:
                 mode = os.stat(os.path.join(folder, name)).st_mode
             except OSError as error:
-                if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+                if (error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+                        or getattr(error, "winerror", None) in (123, 1921)):  # bad target name, looping link
                     continue  # a link that points nowhere, or to itself
                 raise
             if stat.S_ISREG(mode):
@@ -533,7 +534,8 @@ def apply_sync(plan, source, touched):
                             if REPO in folder.parents and not folder.exists() and folder not in touched.folders]
         (touched.new if rel in plan.add else touched.restore).append(rel)
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source / rel, dst)
+        # Not copy2: git overlooks a change when size and modification time stay the same.
+        shutil.copy(source / rel, dst)
     for rel in plan.remove:
         touched.restore.append(rel)
         (REPO / rel).unlink()

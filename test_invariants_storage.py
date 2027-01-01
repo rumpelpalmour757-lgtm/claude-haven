@@ -784,7 +784,7 @@ class AutoUpdateProperties(Case):
                     raise RuntimeError("red") if stop[1] == "tests" else KeyboardInterrupt
 
             code, log = self.run_main(box, *named, *(["--source-wins"] if wins else []), tests=tests, patches=[
-                patch.object(box.mod.shutil, "copy2", broken(shutil.copy2, True)),
+                patch.object(box.mod.shutil, "copy", broken(shutil.copy, True)),
                 patch.object(Path, "unlink", broken(Path.unlink, False))])
             refused = not wins and any(kind in hands for kind, _ in files)
             late = {"gx.md": b"someone else\n"}
@@ -882,6 +882,16 @@ class AutoUpdateProperties(Case):
             self.assertNotEqual(box.head(), head)
             self.assertEqual(box.status(), "")
             self.assertNotRegex(log, r"(?m)git: pushed|\] done$")
+
+    def test_a_change_with_the_same_size_and_time_is_committed(self):
+        """git takes a file with an unchanged size and time for unchanged, so a copy must get a new time."""
+        box = self.sandbox()
+        box.git("config", "core.trustctime", "false")  # as on Windows, where ctime is the creation time
+        for value in (100, 101, 102):
+            kit.write(box.source / "kit.py", f"VALUE = {value}\n")
+            os.utime(box.source / "kit.py", (1_700_000_000, 1_700_000_000))
+            code, log = self.run_main(box)
+            self.assertEqual((code, box.git("show", "HEAD:kit.py")), (0, f"VALUE = {value}"), log)
 
     def test_files_with_names_that_are_not_utf8_are_scanned_and_synced(self):
         """GBK names come out of ZIPs made on Chinese Windows; the gate must not skip them in silence."""
