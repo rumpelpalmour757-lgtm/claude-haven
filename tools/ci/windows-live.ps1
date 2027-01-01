@@ -34,8 +34,7 @@ $KillSwitchGroup = 'CPPEK-KillSwitch-v1'
 $LanDnsGroup = 'CPPEK-LanDnsGuard-v1'
 $KitScripts = @(
     'Manage-WindowsKillSwitch.ps1', 'Manage-WindowsLanDnsGuard.ps1', 'Watch-WindowsTunnelGuard.ps1',
-    'Get-WindowsKillSwitchEvidence.ps1', 'Test-ProxyState.ps1', 'Inspect-WindowsFirewall.ps1',
-    'Collect-WindowsEvidence.ps1'
+    'Get-WindowsKillSwitchEvidence.ps1', 'Test-ProxyState.ps1', 'Inspect-WindowsFirewall.ps1'
 )
 $AuditSubcategory = '{0CCE9226-69AE-11D9-BED3-505054503030}'
 
@@ -375,34 +374,6 @@ try {
     Write-Host "Kit folder: $script:KitDir"
     Write-Host "Folder other users can change: $OpenDir"
     Write-Host "Log folder: $LogDir"
-
-    Write-Section 'Read-only inventories on the real firewall (nothing installed)'
-    $r = Invoke-Kit 'Collect-WindowsEvidence.ps1' -Quiet
-    Add-Check 'Collect-WindowsEvidence reads routes, DNS and firewall profiles' ($r.ExitCode -eq 0 -and (Get-JsonValue $r.Json @('Routing', 'ActiveStore')) -eq 'observed' -and (Get-JsonValue $r.Json @('Dns', 'AdapterResolvers')) -eq 'observed' -and (Get-JsonValue $r.Json @('Firewall', 'ActiveStore')) -eq 'observed') "$($r.Seconds) s"
-    # Count the same things one rule at a time, the slow way, and compare with the inventory.
-    $slowSince = [DateTime]::UtcNow
-    $slow = [ordered]@{ Allow = 0; Block = 0; Port53 = 0; Unavailable = 0 }
-    $programRules = 0
-    foreach ($rule in @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Enabled True)) {
-        if ([string]$rule.Action -eq 'Allow') {
-            $slow.Allow += 1
-            $programs = @($rule | Get-NetFirewallApplicationFilter | ForEach-Object { [string]$_.Program })
-            if ($programs.Count -eq 0 -or @($programs | Where-Object { -not $_.Trim() }).Count) { $slow.Unavailable += 1 }
-            if (@($programs | Where-Object { $_ -and $_ -ne 'Any' }).Count) { $programRules += 1 }
-        } elseif ([string]$rule.Action -eq 'Block') {
-            $slow.Block += 1
-            if (@($rule | Get-NetFirewallPortFilter | ForEach-Object { $_.RemotePort }) -contains '53') { $slow.Port53 += 1 }
-        }
-    }
-    $slowSeconds = [Math]::Round(([DateTime]::UtcNow - $slowSince).TotalSeconds, 1)
-    $r = Invoke-Kit 'Inspect-WindowsFirewall.ps1'
-    $fast = [ordered]@{
-        Allow = Get-JsonValue $r.Json @('EnabledOutboundRuleCounts', 'Allow'); Block = Get-JsonValue $r.Json @('EnabledOutboundRuleCounts', 'Block')
-        Port53 = Get-JsonValue $r.Json @('LanDnsPort53OutboundBlockCount'); Unavailable = Get-JsonValue $r.Json @('OutboundAllowProgramChecks', 'Unavailable')
-    }
-    $differs = @($slow.Keys | Where-Object { $slow[$_] -ne $fast[$_] })
-    Add-Check 'Inspect-WindowsFirewall counts match a rule-by-rule count' ($r.ExitCode -eq 0 -and $slow.Allow -gt 0 -and $differs.Count -eq 0) "allow $($slow.Allow) ($programRules name a program), block $($slow.Block), port 53 $($slow.Port53), unavailable $($slow.Unavailable); different: $($differs -join ', ')"
-    $script:Facts['Inspect-WindowsFirewall'] = "$($r.Seconds) s in total; looking up the filters rule by rule alone took $slowSeconds s"
 
     Write-Section 'Baseline connectivity (nothing installed)'
     foreach ($candidate in @('1.1.1.1', '1.0.0.1')) {

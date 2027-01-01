@@ -19,19 +19,17 @@ if ($errors.Count) { throw $errors[0] }
 $functions = $ast.FindAll({
     param($node)
     $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
-        $node.Name -in @('Invoke-LocalFirewallProbe', 'Get-FilterIndex', 'Get-RuleFilter', 'Add-AllowProgramCheck', 'Get-EnabledOutboundRuleSummary')
+        $node.Name -in @('Invoke-LocalFirewallProbe', 'Add-AllowProgramCheck', 'Get-EnabledOutboundRuleSummary')
 }, $false)
 foreach ($fn in $functions) { . ([scriptblock]::Create($fn.Extent.Text)) }
 
 $warnings = New-Object 'System.Collections.Generic.List[string]'
 $script:lookups = 0
-$script:portLookups = 0
-$script:bulk = 'denied'
 $script:unreadable = $false
 function New-TestRule {
     param($Key, $Name = 'fixture-private-rule', $DisplayName = 'unrelated', $Group = 'fixture-private-group', $Action = 'Allow', $Enabled = $true, $Direction = 'Outbound')
     [pscustomobject]@{
-        Key = $Key; InstanceID = $Key; Name = $Name; DisplayName = $DisplayName; Group = $Group
+        Key = $Key; Name = $Name; DisplayName = $DisplayName; Group = $Group
         Action = $Action; Enabled = $Enabled; Direction = $Direction
     }
 }
@@ -55,42 +53,13 @@ function Get-NetFirewallRule {
     New-TestRule 'disabled' -Enabled $false
     New-TestRule 'inbound' -Direction 'Inbound'
 }
-# With -PolicyStore the real commands return the filters of every rule at once, tagged with InstanceID.
-function Get-NetFirewallPortFilter {
-    [CmdletBinding()]
-    param([Parameter(ValueFromPipeline)]$Rule, $PolicyStore)
-    process {
-        if ($PolicyStore) {
-            if ($script:bulk -eq 'denied') { throw 'fixture-private-bulk-error' }
-            return [pscustomobject]@{ InstanceID = 'block'; RemotePort = @('53', '853') }
-        }
-        $script:portLookups++
-        [pscustomobject]@{ RemotePort = '53' }
-    }
-}
+function Get-NetFirewallPortFilter { process { [pscustomobject]@{ RemotePort = '53' } } }
 function Get-NetFirewallApplicationFilter {
     [CmdletBinding()]
-    param([Parameter(ValueFromPipeline)]$Rule, $PolicyStore)
+    param([Parameter(ValueFromPipeline)]$Rule)
     process {
-        if ($PolicyStore) {
-            if ($PolicyStore -ne 'ActiveStore') { throw 'Expected the same store as the rules' }
-            if ($script:bulk -eq 'denied') { throw 'fixture-private-bulk-error' }
-            # 'failed' and 'empty' are missing here, so they must be looked up on their own.
-            foreach ($key in 'name-only', 'store-allcap', 'cage-proxy', 'client', 'service', 'lookalikes', 'missing', 'invalid') {
-                foreach ($filter in @(Get-TestFilter $key)) {
-                    if ($script:bulk -ne 'untagged') { $filter | Add-Member InstanceID $key }
-                    $filter
-                }
-            }
-            return
-        }
         $script:lookups++
-        Get-TestFilter $Rule.Key
-    }
-}
-function Get-TestFilter {
-    param($Key)
-        switch ($Key) {
+        switch ($Rule.Key) {
             'name-only' { [pscustomobject]@{ Program = 'Any' } }
             'store-allcap' { [pscustomobject]@{ Program = 'Any' } }
             'cage-proxy' { [pscustomobject]@{ Program = 'C:\fixture-private\mihomo.exe' } }
@@ -110,6 +79,7 @@ function Get-TestFilter {
             'invalid' { [pscustomobject]@{ Program = $null } }
             default { throw 'Unexpected application lookup' }
         }
+    }
 }
 """
 
@@ -137,20 +107,6 @@ $summary = Get-EnabledOutboundRuleSummary
         self.assertEqual(summary["MsixClaudeAllowCount"], 2)
         self.assertEqual(summary["MsixClaudeAllCapabilitiesAllowCount"], 1)
         self.assertEqual(summary["ProgramChecks"], {"ClaudeExe": 1, "CoworkSvcExe": 1, "Unavailable": 4})
-
-    def test_reading_all_filters_at_once_gives_the_same_counts(self):
-        # A failed or untagged bulk read falls back to one lookup per rule.
-        for bulk, lookups, port_lookups in (("ok", 2, 0), ("denied", 10, 1), ("untagged", 10, 0)):
-            with self.subTest(bulk=bulk):
-                data = self.run_fixture(f"$script:bulk = '{bulk}'" + r"""
-$summary = Get-EnabledOutboundRuleSummary
-[pscustomobject]@{ Summary = $summary; Lookups = $script:lookups; Ports = $script:portLookups } | ConvertTo-Json -Depth 5
-""")
-                summary = data["Summary"]
-                self.assertEqual((data["Lookups"], data["Ports"]), (lookups, port_lookups))
-                self.assertEqual(summary["ProgramChecks"], {"ClaudeExe": 1, "CoworkSvcExe": 1, "Unavailable": 4})
-                self.assertEqual(summary["Counts"], {"Allow": 10, "Block": 1, "Other": 0})
-                self.assertEqual(summary["Port53OutboundBlockCount"], 1)
 
     def test_unreadable_rule_store_does_not_return_zero_counts(self):
         data = self.run_fixture(r"""

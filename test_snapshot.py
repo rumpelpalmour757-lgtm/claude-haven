@@ -43,7 +43,7 @@ class ConfigSnapshotTests(unittest.TestCase):
         self.marker.write_text("current", encoding="utf-8")
         env = dict(os.environ, PYTHONSAFEPATH="1")
         result = subprocess.run([sys.executable, str(path / "restore.py")], capture_output=True,
-                                check=True, timeout=10, text=True, env=env)
+                                check=True, timeout=10, text=True, errors="replace", env=env)
         self.assertIn("Restore preview validated", result.stdout)
         self.assertEqual(self.marker.read_text(encoding="utf-8"), "current")
         self.assertFalse((path / "__pycache__").exists())
@@ -55,7 +55,7 @@ class ConfigSnapshotTests(unittest.TestCase):
         with self.assertRaisesRegex(snapshots.SnapshotError, "'rogue.py'"):
             snapshots.verify_snapshot(path)
         blocked = subprocess.run([sys.executable, str(path / "restore.py")], capture_output=True,
-                                 timeout=10, text=True, env=env)
+                                 timeout=10, text=True, errors="replace", env=env)
         self.assertNotEqual(blocked.returncode, 0)
         self.assertIn("unexpected files", blocked.stderr)
         self.assertIn("'rogue.py'", blocked.stderr)
