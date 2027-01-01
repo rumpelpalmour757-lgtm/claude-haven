@@ -239,6 +239,7 @@ class RecoveryTests(TestCase):
             self.assertNotIn(absent, text)
             self.assertIn(rec.UNLOCK, text.splitlines()[-2])
             self.assertIn('真实 IP', text)
+            self.assertEqual('不是断线保护' in text, result == 'guard 4 0')
         self.assertEqual(rec.guard_notice('guard 4 15').count(rec.UNLOCK), 1)
         # Reading never changes a rule, and the manual prints the same line.
         self.assertNotIn('Disable-', rec._GUARD)

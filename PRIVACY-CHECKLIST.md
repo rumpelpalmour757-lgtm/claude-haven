@@ -12,7 +12,7 @@
 | 网页访问局域网和本机服务 | 查看站点的本地网络和本机设备访问权限。对不需要访问打印机、路由器或开发服务的网站可以关掉 | 适用于浏览器内的本地连接。原生应用的网卡枚举由操作系统治理。[Chrome 本地网络访问](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access) |
 | 浏览器数据同步 | 检查浏览器或配置文件的同步开关、同步项目和可访问该配置的人 | 以实际设置为准。部分浏览器的团队同步会将选定数据存到云端。[AdsPower 数据同步](https://help.adspower.com/docs/global_settings) |
 | 邮件远程图片 | 核对邮件客户端的图片加载和跟踪保护选项。[Proton 跟踪保护](https://proton.me/support/email-tracker-protection) | 邮件截图无法确认图片来自远端，也无法说明打开邮件时是否发出了请求 |
-| 路由器 DNS 旁路防护 | Windows 分流模式运行 `Manage-WindowsLanDnsGuard.ps1 -Action Status -IncludeAllPhysicalAdapters`，核对 `GuardState` 和适用网卡 | 规则状态只说明当前配置。阻止物理网卡访问局域网 53 端口可能影响公司内网解析和酒店登录页，先阅读[影响与恢复步骤](WINDOWS-KILL-SWITCH.md) |
+| 路由器 DNS 旁路防护 | Windows 分流模式运行 `Manage-WindowsLanDnsGuard.ps1 -Action Status -IncludeAllPhysicalAdapters`，核对 `ProtectionText` 和适用网卡 | 只防 DNS，不是断线保护。规则状态只说明当前配置。阻止物理网卡访问局域网 53 端口可能影响公司内网解析和酒店登录页，先阅读[影响与恢复步骤](WINDOWS-KILL-SWITCH.md) |
 | 连接中途是否中断 | 在窗口中确认「连续采样 30 秒」，等出现换网提示再切换。命令行用 `--monitor 30` | 连接恢复后，之前的超时仍会计入结论。不能排除两轮之间的短暂异常 |
 | Wi-Fi 切换与隧道断开 | 需要实测时，按[演练说明](README.md#选择联网实测或手动演练)分别选择 `--drill wifi` 或 `--drill disconnect` | 切网前后都能连接，无法说明切换过程中一直在线。仅凭断开时的连接超时，也不能认定防火墙已经拦截 |
 | 断网开关 DHCP 例外 | 网卡用 DHCP 时，`Manage-WindowsKillSwitch.ps1` 已带 `-DhcpServer` | 缺少例外可能影响续租。v0.3.8 起 `Install` 会拒绝安装 |

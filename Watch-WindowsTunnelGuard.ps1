@@ -750,6 +750,98 @@ function Resolve-GuardDecision {
     }
 }
 
+function Get-AdaptersWithoutIpInterface {
+    # Names of the given adapters that are up but have no IP interface: a member of a NIC team or
+    # of a network bridge, an adapter bound to a Hyper-V external switch, or the SR-IOV virtual
+    # function behind a Hyper-V adapter (accelerated networking in a cloud virtual machine).
+    # Windows Firewall cannot bind a rule to such an adapter (New-NetFirewallRule fails with
+    # "The specified interface was not found on the system"), and its traffic leaves through the
+    # team, bridge or virtual adapter that holds the IP addresses instead.
+    # Adapters that are not up are never listed, and neither is anything when the IP interfaces
+    # cannot be read: in both cases the adapter is handled as before.
+    param([object[]]$Adapters)
+    $known = @()
+    try {
+        $known = @(Get-NetIPInterface -ErrorAction Stop | ForEach-Object { [string]$_.InterfaceAlias } | Where-Object { $_ })
+    } catch {
+        return @()
+    }
+    if ($known.Count -eq 0) { return @() }
+    @($Adapters | Where-Object { $null -ne $_ -and [string]$_.Status -eq 'Up' -and ([string]$_.Name) -notin $known } |
+        ForEach-Object { [string]$_.Name })
+}
+
+# Protection state. This part is the same in Manage-WindowsKillSwitch.ps1,
+# Manage-WindowsLanDnsGuard.ps1 and Watch-WindowsTunnelGuard.ps1, so all three give one answer.
+# Chinese words are spelled as code points because the scripts are plain ASCII.
+$ProtectionWords = @{
+    'not-installed' = -join [char[]](0x672A, 0x5B89, 0x88C5)
+    'suspended'     = -join [char[]](0x5DF2, 0x6682, 0x505C)
+    'partial'       = -join [char[]](0x672A, 0x5B8C, 0x5168, 0x4FDD, 0x62A4)
+    'armed'         = -join [char[]](0x5DF2, 0x542F, 0x7528)
+    'unverified'    = -join [char[]](0x5F85, 0x6838, 0x5B9E)
+}
+
+function Get-MissingRuleNames {
+    # Names of a full set that have no rule. The kill switch has its three DHCP rules only when it
+    # was installed with -DhcpServer. When all three are absent, one of the protocol rules tells
+    # whether they belong: it then lists the DHCP addresses as well as the upstream address.
+    param([object[]]$Rules, [string[]]$Names)
+    $present = @($Rules | ForEach-Object { [string]$_.Name })
+    $missing = @($Names | Where-Object { $_ -cnotin $present })
+    $dhcp = @($Names | Where-Object { $_ -like '*-Dhcp*' })
+    if ($dhcp.Count -and @($dhcp | Where-Object { $_ -in $missing }).Count -eq $dhcp.Count) {
+        $addresses = @()
+        foreach ($rule in @($Rules | Where-Object { $_.Name -like '*-ExceptionProto*' } | Select-Object -First 1)) {
+            $addresses = @(($rule | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress)
+        }
+        if ($addresses.Count -le 1) { $missing = @($missing | Where-Object { $_ -notin $dhcp }) }
+    }
+    $missing
+}
+
+function Get-UncoveredAdapters {
+    # Physical adapters in use that at least one of the rules is not bound to, for example a network
+    # card or USB adapter that was added after Install.
+    param([object[]]$Rules)
+    $physical = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop | Where-Object { $_.HardwareInterface -eq $true })
+    $without = @(Get-AdaptersWithoutIpInterface $physical)
+    $inUse = @($physical | Where-Object { [string]$_.Status -eq 'Up' -and [string]$_.Name -notin $without } |
+        ForEach-Object { [string]$_.Name })
+    if ($inUse.Count -eq 0) { return @() }
+    $uncovered = @(foreach ($rule in $Rules) {
+        $bound = @(($rule | Get-NetFirewallInterfaceFilter -ErrorAction Stop).InterfaceAlias | ForEach-Object { [string]$_ })
+        if ('Any' -notin $bound) { $inUse | Where-Object { $_ -notin $bound } }
+    })
+    @($uncovered | Sort-Object -Unique)
+}
+
+function Get-GuardProtection {
+    # armed means: every rule of the set exists, is switched on and is bound to every physical
+    # adapter in use. Anything less while rules are on is partial, never armed.
+    param([object[]]$Rules, [string[]]$Names)
+    $all = @($Rules | Where-Object { $null -ne $_ })
+    $enabledCount = @($all | Where-Object { [string]$_.Enabled -eq 'True' }).Count
+    $missing = @()
+    $uncovered = @()
+    $state = 'not-installed'
+    if ($all.Count) {
+        $state = if ($enabledCount -eq 0) { 'suspended' } elseif ($enabledCount -eq $all.Count) { 'unverified' } else { 'partial' }
+        try {
+            $missing = @(Get-MissingRuleNames $all $Names)
+            if ($enabledCount) { $uncovered = @(Get-UncoveredAdapters $all) }
+            if ($state -eq 'unverified') {
+                $state = if ($missing.Count -or $uncovered.Count) { 'partial' } else { 'armed' }
+            }
+        } catch {
+            # The rules were read but not their details or the adapters. Do not claim protection.
+            if ($missing.Count -and $enabledCount) { $state = 'partial' }
+        }
+    }
+    [pscustomobject]@{ State = $state; Text = $ProtectionWords[$state]; MissingRules = $missing; UncoveredAdapters = $uncovered }
+}
+# End of the shared protection state.
+
 function Test-OwnedGroupRule {
     param($Rule, [string]$TargetGroup, [string]$ExpectedOwner, [string[]]$KnownNames)
     $Rule.Name -cin $KnownNames -and $Rule.Group -ceq $TargetGroup -and $Rule.Description -ceq $ExpectedOwner
@@ -766,18 +858,15 @@ function Get-GroupObservedState {
             ForEach-Object { [string]$_.Name } | Sort-Object -Unique)
         $armedCount = @($owned | Where-Object { [string]$_.Enabled -eq 'True' }).Count
         $suspendedCount = @($owned | Where-Object { [string]$_.Enabled -ne 'True' }).Count
-        $guardState = if ($owned.Count -eq 0) {
-            'not-installed'
-        } elseif ($armedCount -eq $owned.Count) {
-            'armed'
-        } elseif ($armedCount -eq 0) {
-            'suspended'
-        } else {
-            'partial'
-        }
+        $protection = Get-GuardProtection $owned $KnownNames
+        # Adapter names stay out of the output and the log; only the console warning names them.
+        $script:LastUncovered = @($protection.UncoveredAdapters)
         [pscustomobject][ordered]@{
             Observed       = $true
-            GuardState     = $guardState
+            GuardState     = $protection.State
+            ProtectionText = $protection.Text
+            MissingRules   = @($protection.MissingRules)
+            UncoveredAdapterCount = @($protection.UncoveredAdapters).Count
             OwnedCount     = $owned.Count
             ArmedCount     = $armedCount
             SuspendedCount = $suspendedCount
@@ -787,6 +876,9 @@ function Get-GroupObservedState {
         [pscustomobject][ordered]@{
             Observed       = $false
             GuardState     = 'unknown'
+            ProtectionText = $ProtectionWords['unverified']
+            MissingRules   = @()
+            UncoveredAdapterCount = $null
             OwnedCount     = $null
             ArmedCount     = $null
             SuspendedCount = $null
@@ -802,7 +894,8 @@ function Sync-OwnedGroupState {
         [string[]]$KnownNames,
         [ValidateSet('Armed', 'Suspended', 'Unchanged')][string]$DesiredState,
         [hashtable]$Memory,
-        [Threading.EventWaitHandle]$ReleaseMark
+        [Threading.EventWaitHandle]$ReleaseMark,
+        [switch]$AllowIncomplete
     )
     if ($DesiredState -eq 'Unchanged') {
         return [pscustomobject][ordered]@{
@@ -888,6 +981,19 @@ function Sync-OwnedGroupState {
                 }
             }
             $toEnable = @($owned | Where-Object { [string]$_.Enabled -ne 'True' } | ForEach-Object { $_.Name })
+            # Like Resume: a set with missing rules is not switched on as if it were whole. Rules
+            # that are already on stay on. -AllowIncomplete is for ending a suspension that this
+            # script made itself, where staying off would be worse.
+            if (-not $AllowIncomplete -and @(Get-MissingRuleNames $owned $KnownNames).Count) {
+                return [pscustomobject][ordered]@{
+                    Group         = $TargetGroup
+                    DesiredState  = $DesiredState
+                    Result        = 'rules-missing'
+                    ToggledCount  = 0
+                    OwnedCount    = $owned.Count
+                    ForeignRules  = @()
+                }
+            }
             if ($toEnable.Count -gt 0) {
                 Enable-NetFirewallRule -PolicyStore PersistentStore -Name $toEnable -ErrorAction Stop | Out-Null
                 return [pscustomobject][ordered]@{
@@ -974,12 +1080,12 @@ function Sync-WatchedGroup {
     # Disable-NetFirewallRule), usually because the network was blocked, stay off until someone
     # switches them on again, or the watcher is restarted; switching them back on a few seconds
     # later would leave no way out of an outage.
-    param([string]$Group, [string]$Owner, [string[]]$Names, [string]$Desired)
+    param([string]$Group, [string]$Owner, [string[]]$Names, [string]$Desired, [switch]$AllowIncomplete)
     if (-not $script:GroupMemory.ContainsKey($Group)) {
         $script:GroupMemory[$Group] = @{ Armed = $false; Held = $false; Off = '' }
     }
     $memory = $script:GroupMemory[$Group]
-    $sync = Sync-OwnedGroupState $Group $Owner $Names $Desired -Memory $memory -ReleaseMark $script:ReleaseMarks[$Group]
+    $sync = Sync-OwnedGroupState $Group $Owner $Names $Desired -Memory $memory -ReleaseMark $script:ReleaseMarks[$Group] -AllowIncomplete:$AllowIncomplete
     if ($sync.Result -eq 'held-by-user') {
         if (-not $memory.Held) {
             Write-WatcherWarning "$Group was switched off by hand while this watcher was running. It stays off until you run -Action Resume or restart this watcher."
@@ -1002,6 +1108,70 @@ function Set-HeldDecision {
         $Decision.State = 'HeldByUser'
         $Decision.Reason = 'rules-switched-off-by-hand'
     }
+}
+
+$script:LastUncovered = @()
+$script:ProtectionGap = @{}
+
+function Write-ProtectionGap {
+    # Say so, once per change, when rules are switched on but do not protect fully.
+    param([string]$Group, [object]$Seen, [object]$Writer)
+    if ($Seen.GuardState -in @('unknown', 'unverified')) { return }
+    $gap = ''
+    if ($Seen.GuardState -eq 'partial') {
+        $parts = @(
+            if (@($Seen.MissingRules).Count) { "missing rules: $(@($Seen.MissingRules) -join ', ')" }
+            if ($script:LastUncovered.Count) { "network adapters without these rules: $($script:LastUncovered -join ', ')" }
+            if ($Seen.SuspendedCount) { "rules switched off: $($Seen.SuspendedCount)" }
+        )
+        $gap = $parts -join '; '
+    }
+    if ($gap -eq [string]$script:ProtectionGap[$Group]) { return }
+    $script:ProtectionGap[$Group] = $gap
+    if ($gap) {
+        Write-WatcherWarning "$Group does not protect fully ($($ProtectionWords['partial'])). $gap. Run its Manage script with -Action Remove, then -Action Install."
+    } else {
+        [Console]::Error.WriteLine("$Group no longer has a gap (state: $($Seen.GuardState)).")
+    }
+    Write-WatcherLog $Writer 'protection' @{
+        Group = $Group; GuardState = $Seen.GuardState
+        MissingRuleCount = @($Seen.MissingRules).Count; UncoveredAdapterCount = $Seen.UncoveredAdapterCount
+    }
+}
+
+function Get-ReportedGroupStates {
+    param([object]$Writer)
+    $lan = Get-GroupObservedState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames
+    Write-ProtectionGap $LanDnsGroup $lan $Writer
+    $kill = Get-GroupObservedState $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames
+    Write-ProtectionGap $KillSwitchGroup $kill $Writer
+    [pscustomobject]@{ LanDns = $lan; KillSwitch = $kill }
+}
+
+function Set-GapDecision {
+    # Never call it Armed when rules are missing or an adapter in use is not covered.
+    param($Decision)
+    if ($Decision.State -eq 'Armed' -and @($script:ProtectionGap.Values | Where-Object { $_ }).Count) {
+        $Decision.State = 'PartiallyArmed'
+        $Decision.Reason = 'protection-has-gaps'
+    }
+}
+
+$script:StopEvent = $null
+
+function Wait-WatcherStop {
+    # Sleep between checks, in short steps so that Ctrl+C still works. $true when an uninstall
+    # (Manage-*.ps1 -Action Remove) has asked this watcher to finish.
+    param([int]$Seconds)
+    if ($null -eq $script:StopEvent) {
+        Start-Sleep -Seconds $Seconds
+        return $false
+    }
+    $until = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($script:StopEvent.WaitOne(250)) { return $true }
+    } while ($until.Elapsed.TotalSeconds -lt $Seconds)
+    $false
 }
 
 function Write-WatcherLog {
@@ -1159,9 +1329,10 @@ function Sync-WatcherKillSwitch {
     # With -ManageKillSwitch the first check arms the rules even if they were suspended before the
     # watcher started. After that, a Suspend by hand is respected (see Sync-WatchedGroup).
     param([string]$Desired, [string]$Reason, [hashtable]$State)
-    $sync = Sync-WatchedGroup $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames $Desired
-    if ($State.Suspended -and $sync.Result -eq 'held-by-user') {
-        # Someone took the suspension over by hand, so this watcher no longer ends it.
+    $sync = Sync-WatchedGroup $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames $Desired -AllowIncomplete:([bool]$State.Suspended)
+    if ($State.Suspended -and $sync.Result -in @('held-by-user', 'not-installed')) {
+        # Someone took the suspension over by hand, or removed the rules: there is nothing left for
+        # this watcher to end or to record.
         $State.Suspended = $false
         $State.RecordWritten = $false
         Remove-Item -LiteralPath $State.RecordPath -Force -ErrorAction SilentlyContinue
@@ -1186,7 +1357,7 @@ function Sync-WatcherKillSwitch {
                 }
             }
         }
-    } elseif ($Desired -eq 'Armed' -and $State.Suspended -and $sync.Result -in @('armed', 'unchanged', 'not-installed')) {
+    } elseif ($Desired -eq 'Armed' -and $State.Suspended -and $sync.Result -in @('armed', 'unchanged')) {
         $State.Suspended = $false
         $State.RecordWritten = $false
         Remove-Item -LiteralPath $State.RecordPath -Force -ErrorAction SilentlyContinue
@@ -1224,7 +1395,7 @@ function Resolve-StaleKillSwitchSuspension {
         Write-WatcherLog $Writer 'stale-kill-switch-suspension-adopted' @{ Reason = $record.Reason }
         return 'adopted'
     }
-    $sync = Sync-OwnedGroupState $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames 'Armed'
+    $sync = Sync-OwnedGroupState $KillSwitchGroup $KillSwitchOwner $KillSwitchKnownNames 'Armed' -AllowIncomplete
     if ($sync.Result -in @('armed', 'unchanged', 'not-installed')) {
         Remove-Item -LiteralPath $State.RecordPath -Force -ErrorAction SilentlyContinue
         Write-WatcherWarning "$why It has been re-armed now (result: $($sync.Result))."
@@ -1382,6 +1553,8 @@ try {
         $ksSync = Sync-WatcherKillSwitch $ksDesired $decision.Reason $killSwitchState
         $lanSync = Sync-OwnedGroupState $LanDnsGroup $LanDnsOwner $LanDnsKnownNames $decision.DesiredLanDnsGuard
 
+        $observed = Get-ReportedGroupStates $logWriter
+        Set-GapDecision $decision
         Write-WatcherLog $logWriter 'synced' @{
             State            = $decision.State
             NetworkSignature = $upstream.NetworkSignature
@@ -1402,6 +1575,8 @@ try {
             KillSwitchDesired = $ksDesired
             LanDnsGuardSync  = $lanSync
             KillSwitchSync   = $ksSync
+            LanDnsGuardState = $observed.LanDns
+            KillSwitchState  = $observed.KillSwitch
             StaleKillSwitchSuspension = $staleResult
             LogPath          = $logPath
         } | ConvertTo-Json -Depth 6
@@ -1417,6 +1592,10 @@ try {
     }
     if (-not $ownsWatcherMutex) {
         throw 'Another Watch-WindowsTunnelGuard instance is already running.'
+    }
+    $script:StopEvent = New-WatcherEvent "$(Get-GroupMutexName $WatcherGroup)-Stop"
+    if ($null -eq $script:StopEvent) {
+        Write-WatcherWarning 'An uninstall cannot stop this watcher by itself. Close this window before -Action Remove.'
     }
     foreach ($group in @($LanDnsGroup, $KillSwitchGroup)) {
         $script:ReleaseMarks[$group] = New-WatcherEvent "$(Get-GroupMutexName $group)-Released"
@@ -1475,6 +1654,8 @@ try {
     $iterations = 0
     $consecutiveFailures = 0
     $maxConsecutiveFailures = 5
+    $protectionSignature = $null
+    $nextProtectionCheck = [DateTimeOffset]::MinValue
 
     try {
         while ($MaxIterations -eq 0 -or $iterations -lt $MaxIterations) {
@@ -1650,7 +1831,16 @@ try {
                     }
                 }
 
+                # Reading every rule and its adapters takes a moment, so this runs when something
+                # changed and otherwise once a minute.
+                if ($sigForLog -ne $protectionSignature -or $lanSync.ToggledCount -gt 0 -or $ksSync.ToggledCount -gt 0 -or
+                    (Get-WatcherUtcNow) -ge $nextProtectionCheck) {
+                    [void](Get-ReportedGroupStates $logWriter)
+                    $protectionSignature = $sigForLog
+                    $nextProtectionCheck = (Get-WatcherUtcNow).AddSeconds(60)
+                }
                 Set-HeldDecision $decision $lanSync $ksSync
+                Set-GapDecision $decision
                 $lastDecision = $decision
                 $lastLanSync = $lanSync
                 $lastKsSync = $ksSync
@@ -1699,7 +1889,11 @@ try {
             if ($MaxIterations -eq 0 -or $iterations -lt $MaxIterations) {
                 $pause = $PollIntervalSeconds
                 if ($consecutiveFailures -ge $maxConsecutiveFailures) { $pause = [Math]::Max($pause, 30) }
-                Start-Sleep -Seconds $pause
+                if (Wait-WatcherStop $pause) {
+                    Write-WatcherLog $logWriter 'stop-requested' @{ Iteration = $iterations }
+                    [Console]::Error.WriteLine('Watch: finishing, because the rules of this kit are being removed.')
+                    break
+                }
             }
         }
     } finally {
@@ -1761,6 +1955,7 @@ try {
         }
     }
     foreach ($mark in @($script:ReleaseMarks.Values)) { if ($null -ne $mark) { $mark.Dispose() } }
+    if ($null -ne $script:StopEvent) { $script:StopEvent.Dispose() }
     if ($ownsWatcherMutex) { $watcherMutex.ReleaseMutex() }
     if ($null -ne $watcherMutex) { $watcherMutex.Dispose() }
     if ($null -ne $logWriter) { $logWriter.Dispose() } elseif ($null -ne $fileStream) { $fileStream.Dispose() }
