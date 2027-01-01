@@ -28,8 +28,13 @@ MAX_AGE = 50
 TIMEOUT = 6
 MAX_HEADER = 16384
 MAX_TUNNELS = 128
+HALF_CLOSE_IDLE = 60
 DOMAINS = frozenset(item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:"))
 _PROBE_SLOT = threading.Lock()
+
+
+class ProbePending(OSError):
+    """The previous blocking read has not released its slot yet."""
 
 
 def guard_rules():
@@ -63,7 +68,7 @@ def _read_exit(proxy_port):
     # Cancelling an asyncio waiter does not stop a blocking socket read. Never
     # pile up probe threads if an unresponsive upstream outlives the deadline.
     if not _PROBE_SLOT.acquire(blocking=False):
-        raise OSError("previous check still pending")
+        raise ProbePending("previous check still pending")
     try:
         return _query_exit(proxy_port)
     finally:
@@ -163,11 +168,13 @@ class Guard:
             if self._closing:
                 return False
             start = time.monotonic(), time.time()
+            failure = "已阻断，系统时区检查未完成。"
             try:
                 zone = await asyncio.wait_for(asyncio.to_thread(taipei_time.check), TIMEOUT + 2)
                 if not isinstance(zone, dict) or zone.get("matched") is not True:
                     self._block("已阻断，系统未确认固定为台北时区。")
                     return False
+                failure = "已阻断，无法通过指定代理核验出口。"
                 actual = await probe_exit(self.proxy_port)
                 if _public_v4(actual) != self.expected_ip:
                     self._block("已阻断，代理出口与指定 IPv4 不同。")
@@ -175,11 +182,11 @@ class Guard:
             except asyncio.CancelledError:
                 self._block("核验中断，已停止放行。")
                 raise
-            except (OSError, ValueError, http.client.HTTPException, asyncio.TimeoutError):
-                self._block("已阻断，无法通过指定代理核验出口。")
+            except ProbePending:
+                self._block("已阻断，上一次出口检查仍未结束。")
                 return False
             except Exception:
-                self._block("已阻断，保护检查未完成。")
+                self._block(failure)
                 return False
             if self._closing:
                 return False
@@ -191,7 +198,10 @@ class Guard:
 
     async def _monitor(self):
         while True:
-            await asyncio.sleep(INTERVAL if self._allowed() else 5)
+            # Freshness is measured from the START of each check. Scheduling
+            # from its end spends the same slow check's time twice.
+            delay = max(0, self._checked[0] + INTERVAL - time.monotonic()) if self._allowed() else 5
+            await asyncio.sleep(delay)
             await self.refresh()
 
     async def _expire(self):
@@ -222,18 +232,40 @@ class Guard:
         await asyncio.gather(*self._background, *self._sessions, return_exceptions=True)
         await self._server.wait_closed()
 
-    async def _pipe(self, reader, writer):
+    async def _pipe(self, reader, writer, on_progress=None):
         while data := await reader.read(65536):
             if not self._allowed():
-                return
+                return False
             writer.write(data)
             await writer.drain()
+            if on_progress is not None:
+                on_progress()
+        return True
 
     async def _relay(self, local, upstream, remote, client):
-        pumps = [asyncio.create_task(self._pipe(local, upstream)),
-                 asyncio.create_task(self._pipe(remote, client))]
+        last_reply = None
+
+        def progress():
+            nonlocal last_reply
+            if last_reply is not None:
+                last_reply = time.monotonic()
+
+        sending = asyncio.create_task(self._pipe(local, upstream))
+        receiving = asyncio.create_task(self._pipe(remote, client, progress))
+        pumps = (sending, receiving)
         try:
             await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
+            # A client can finish sending and still be waiting for a response.
+            # Propagate only a clean write EOF. Failures and guard revocations
+            # must still abort both directions immediately.
+            if not receiving.done() and sending.result() and self._allowed() and upstream.can_write_eof():
+                upstream.write_eof()
+                last_reply = time.monotonic()
+                while not receiving.done():
+                    remaining = last_reply + HALF_CLOSE_IDLE - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    await asyncio.wait([receiving], timeout=remaining)
         finally:
             for pump in pumps:
                 pump.cancel()
@@ -253,18 +285,32 @@ class Guard:
             if not self._allowed():
                 await _reply(client, b"503 Service Unavailable")
                 return
-            remote, upstream = await asyncio.wait_for(
-                asyncio.open_connection(LOOPBACK, self.proxy_port, limit=MAX_HEADER), TIMEOUT)
-            if not self._allowed():
+            try:
+                remote, upstream = await asyncio.wait_for(
+                    asyncio.open_connection(LOOPBACK, self.proxy_port, limit=MAX_HEADER), TIMEOUT)
+                if not self._allowed():
+                    return
+                upstream.write(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode("ascii"))
+                await asyncio.wait_for(upstream.drain(), TIMEOUT)
+                status = (await _header(remote)).split(b"\r\n", 1)[0]
+            except asyncio.TimeoutError:
+                await _reply(client, b"504 Gateway Timeout")
                 return
-            upstream.write(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode("ascii"))
-            await asyncio.wait_for(upstream.drain(), TIMEOUT)
-            status = (await _header(remote)).split(b"\r\n", 1)[0]
+            except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+                await _reply(client, b"502 Bad Gateway")
+                return
             if not re.fullmatch(rb"HTTP/1\.[01] 200(?: [^\r\n]*)?", status) or not self._allowed():
                 await _reply(client, b"502 Bad Gateway")
                 return
             await _reply(client, b"200 Connection Established")
             await self._relay(local, upstream, remote, client)
+        except asyncio.CancelledError:
+            # A revoked tunnel must not keep draining queued bytes to a
+            # stalled peer while the server waits for every transport to close.
+            client.transport.abort()
+            if upstream is not None:
+                upstream.transport.abort()
+            raise
         except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
             # EOF or rejection closes this tunnel. Never fall back to another connection.
             pass
@@ -275,8 +321,10 @@ class Guard:
                     writer.close()
             for writer in (client, upstream):
                 if writer is not None:
-                    with contextlib.suppress(OSError, asyncio.TimeoutError):
+                    try:
                         await asyncio.wait_for(writer.wait_closed(), 1)
+                    except (OSError, asyncio.TimeoutError):
+                        writer.transport.abort()
 
 
 async def _listen(guard):
