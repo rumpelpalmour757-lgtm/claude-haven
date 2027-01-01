@@ -1,0 +1,29 @@
+# 在 GitHub 的 Windows 云主机上，用真实的 Chrome 和 Edge 打开 leak-check.html，核对它能不能看出 WebRTC 泄漏，
+# 以及页面上写的关闭命令是不是真的有效。会向页面里列出的查询站点和 STUN 服务器发请求；日志里的地址已打码。
+# 这个工作流不在 release.yml 的发布门槛里。
+name: 浏览器 WebRTC 检查实跑
+on:
+  pull_request:
+    paths:
+      - 'leak-check.html'
+      - 'tools/ci/leak_check_live.mjs'
+      - '.github/workflows/leak-check-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live:
+    name: 实跑，${{ matrix.browser }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, edge]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: 用真实浏览器实跑
+        shell: pwsh
+        run: node tools/ci/leak_check_live.mjs ${{ matrix.browser }}
