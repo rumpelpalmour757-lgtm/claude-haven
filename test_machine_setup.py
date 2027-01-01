@@ -11,6 +11,42 @@ import haven_service as service
 
 
 class Setup(unittest.TestCase):
+    def test_failed_dedicated_start_explains_recovery_without_falling_back_to_daily_mode(self):
+        import desktop_check
+        import haven_start
+        ui = types.SimpleNamespace(messagebox=Mock())
+        with patch.object(sys, 'frozen', True, create=True), patch.dict(sys.modules, tkinter=ui), \
+                patch.object(haven_start, 'dedicated_login', return_value=True), \
+                patch.object(haven_start, 'main', side_effect=[1, 0]), patch.object(desktop_check, 'DesktopCheck') as daily:
+            self.assertEqual(desktop_check.main(), 1)
+            self.assertEqual(desktop_check.main(), 0)
+            ui.messagebox.showerror.assert_called_once()
+            self.assertIn('尚未', ui.messagebox.showerror.call_args.args[1])
+            daily.assert_not_called()
+
+    def test_do_not_lift_windows_rules_until_the_installed_service_is_gone(self):
+        from unittest.mock import call
+        with tempfile.TemporaryDirectory() as tmp, patch.object(service, 'home', return_value=Path(tmp).resolve()), \
+                patch.object(sys, 'platform', 'win32'), patch.object(sys, 'frozen', True, create=True), \
+                patch.object(service, '_stop') as stop, patch.object(setup, '_rules') as rules, \
+                patch('socket.create_connection') as connect, patch('time.sleep'), \
+                patch('time.monotonic', side_effect=[0, 1, 31, 32, 33]):
+            folder = service.home()
+            (folder / 'desktop.install').write_bytes(service.MARKER)
+            for file in ('launch.key', 'broker.json'):
+                (folder / file).touch()
+            with self.assertRaises(TimeoutError):
+                setup._remove(Path('app'))
+            self.assertTrue((folder / 'remove.pending').exists())
+            rules.assert_not_called()
+            connect.side_effect = ConnectionRefusedError
+            setup._remove(Path('app'))
+            self.assertFalse(folder.exists())
+            self.assertEqual([c.args[0] for c in connect.call_args_list],
+                             [(setup.haven_guard.LOOPBACK, setup.haven_guard.DEFAULT_PORT)] * 2)
+            self.assertEqual(rules.call_args_list, [call(False)])
+            stop.assert_called_once()
+
     def wizard(self, *, approve=True, auto=8181, typed=None, pf=None, probe_error=None, zone=True):
         ui = types.SimpleNamespace(Tk=Mock(), messagebox=Mock(), simpledialog=Mock())
         ui.messagebox.askyesno.return_value = approve
@@ -68,6 +104,7 @@ class Setup(unittest.TestCase):
     def test_uninstall_can_resume_after_rule_removal_failed(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(service, 'home', return_value=Path(tmp).resolve()), \
                 patch.object(sys, 'frozen', True, create=True), patch.object(setup, '_rules', side_effect=[OSError(),None]), \
+                patch('socket.create_connection', side_effect=ConnectionRefusedError), \
                 patch.object(service, '_stop') as stop:
             folder = service.home()
             (folder / 'desktop.install').write_bytes(service.MARKER)

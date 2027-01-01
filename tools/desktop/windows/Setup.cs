@@ -248,9 +248,11 @@ internal static class Setup
         scheduler.RegisterTaskDefinition(TaskName, d, 2, Service, null, 5, null); // TASK_CREATE only.
     }
 
-    static void Processes(out bool monitor, out bool other)
+    [Flags] enum Running { None = 0, Monitor = 1, Guard = 2, Other = 4 }
+
+    static Running Processes()
     {
-        monitor = other = false;
+        Running found = Running.None;
         var scope = new ManagementScope(@"\\.\root\cimv2", new ConnectionOptions { EnablePrivileges = true });
         using (var query = new ManagementObjectSearcher(scope, new ObjectQuery("SELECT * FROM Win32_Process WHERE Name = 'Claude Haven.exe'")))
         using (var results = query.Get())
@@ -258,11 +260,12 @@ internal static class Setup
         using (process)
         {
             if (!Binary.Equals(process["ExecutablePath"] as string, StringComparison.OrdinalIgnoreCase)) continue;
-            if (Regex.IsMatch(process["CommandLine"] as string ?? "", @"\s--monitor\s*$") &&
-                (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"] == Service)
-                monitor = true;
-            else other = true;
+            var mode = Regex.Match(process["CommandLine"] as string ?? "", @"\s--(monitor|guard-listen)\s*$");
+            if (mode.Success && (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"] == Service)
+                found |= mode.Groups[1].Value == "monitor" ? Running.Monitor : Running.Guard;
+            else found |= Running.Other;
         }
+        return found;
     }
 
     static void Start(string id)
@@ -279,9 +282,7 @@ internal static class Setup
             if (age < 0 || age > 45 ||
                 !new[] { "waiting", "tun", "mixed", "direct", "unknown" }.Contains(data["network"] as string) ||
                 !new[] { "taipei", "check", "unknown" }.Contains(data["timezone"] as string)) continue;
-            bool monitor, other;
-            Processes(out monitor, out other);
-            if (monitor && Watch(id).State == 4) return;
+            if ((Processes() & Running.Monitor) != 0 && Watch(id).State == 4) return;
         }
         throw new Failure("等待 45 秒后仍未确认后台监测正常。");
     }
@@ -292,10 +293,8 @@ internal static class Setup
         if (job.State == 2 || job.State == 4) job.Stop(0);
         for (int i = 0; i < 40; i++)
         {
-            bool monitor, other;
-            Processes(out monitor, out other);
             int state = Watch(id).State;
-            if (!monitor && !other && state != 2 && state != 4)
+            if (state != 2 && state != 4 && Processes() == Running.None)
             {
                 scheduler.DeleteTask(TaskName, 0);
                 return;
@@ -459,6 +458,7 @@ internal static class Setup
     {
         stage = 40;
         string id = Installed();
+        bool removedGuard = false;
         string guard = Path.Combine(Programs, "ClaudeHavenAccountGuard");
         if (Exists(guard))
         {
@@ -471,12 +471,19 @@ internal static class Setup
                 Require(!quiet, "移除专用保护需要本人确认。");
                 Require(Run(Binary, "--guard-remove", false) == 0 && !Exists(marker),
                         "专用保护尚未移除，已保留程序和基础监测。");
+                removedGuard = true;
             }
         }
         stage = 42;
-        bool monitor, other;
-        Processes(out monitor, out other);
-        Require(!other, "请关闭全部 Claude Haven 窗口再试。");
+        var timer = Stopwatch.StartNew();
+        for (;;)
+        {
+            var running = Processes();
+            Require((running & Running.Other) == 0, "请关闭全部 Claude Haven 窗口再试。");
+            if ((running & Running.Guard) == 0) break;
+            Require(removedGuard && timer.Elapsed.TotalSeconds < 15, "专用保护进程仍在运行，未删除程序文件。");
+            Thread.Sleep(250);
+        }
         Require(Installed() == id, "安装记录发生变化。");
         stage = 43;
         Stop(id);

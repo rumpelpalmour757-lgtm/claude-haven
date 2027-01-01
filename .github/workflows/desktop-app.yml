@@ -57,6 +57,8 @@ jobs:
           }
           Invoke-HavenSetup '.\安装.exe'
           try {
+            python -I -B -c 'import subprocess, pathlib; base = pathlib.Path.cwd(); assert subprocess.run([base/"安装.exe","--non-interactive"],capture_output=True,timeout=90).returncode == 21; assert subprocess.run([base/"专用保护.exe","--non-interactive"],capture_output=True,timeout=30).returncode == 30'
+            if ($LASTEXITCODE) { throw 'Unexpected duplicate installation or silent protection' }
             $before = (Get-Content -Raw -LiteralPath $status | ConvertFrom-Json).tick
             Start-Sleep -Seconds 28
             $after = Get-Content -Raw -LiteralPath $status | ConvertFrom-Json
@@ -95,6 +97,10 @@ jobs:
           cd "$RUNNER_TEMP/haven-desktop/verified"
           sudo -n /bin/bash ./Install.command --non-interactive
           trap 'sudo -n /bin/bash ./Uninstall.command --non-interactive' EXIT
+          if sudo -n /bin/bash ./Install.command --non-interactive; then
+            echo "Duplicate installation accepted" >&2
+            exit 1
+          fi
           python -I -B - <<'PY'
           import json, pathlib, time
           status = pathlib.Path('/Library/Application Support/Claude Haven/state/status.json')

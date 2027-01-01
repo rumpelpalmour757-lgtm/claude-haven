@@ -108,6 +108,21 @@ def _mac_parent():
     raise OSError("listener exited")
 
 
+async def _scheduled(folder, guard, check):
+    # A windowless task can still be serving while the scheduler processes
+    # EndTask. Only the installer can create this file in the guarded folder.
+    job = asyncio.create_task(supervise(guard, check))
+    try:
+        while not job.done():
+            if os.path.lexists(folder / "remove.pending"):
+                return
+            await asyncio.wait((job,), timeout=1)
+        await job
+    finally:
+        job.cancel()
+        await asyncio.gather(job, return_exceptions=True)
+
+
 def _listen():
     if sys.platform == "darwin":
         import pwd
@@ -130,6 +145,8 @@ def _listen():
     port, ip = json.loads(config)
     # macOS waits on the pipe. A second timer would accumulate stale readings.
     guard = SessionGuard(key, proxy_port=port, expected_ip=ip, automatic=True)
+    if sys.platform == "win32" and _frozen():
+        return asyncio.run(_scheduled(folder, guard, check))
     asyncio.run(supervise(guard, check, delay=0 if sys.platform == "darwin" else 4))
 
 
@@ -320,7 +337,16 @@ def _stage(port, ip, python):
 def _clean(folder):
     for name in (*_names(), "launch.key", "broker.json"):
         (folder / name).unlink(missing_ok=True)
-    folder.rmdir()
+    # Windows can briefly retain a working-directory handle after the
+    # listener has closed. Retry only this exact, now empty directory.
+    for attempt in range(21):
+        try:
+            folder.rmdir()
+            return
+        except OSError as error:
+            if getattr(error, "winerror", None) not in (5, 32) or attempt == 20:
+                raise
+            time.sleep(.25)
 
 
 def _python():

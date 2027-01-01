@@ -653,7 +653,13 @@ class DesktopCheck:
 def main():
     import haven_start
     if haven_start.dedicated_login():
-        return haven_start.main()
+        result = haven_start.main()
+        if result == 1 and getattr(sys, "frozen", False):
+            from tkinter import messagebox
+            messagebox.showerror("Claude Haven · 专用保护尚未就绪",
+                                 "尚未确认专用保护，已取消启动。请注销专用账户，回到管理员账户确认已完成"
+                                 "专用保护设置。Mac 首次配置后需要重启。")
+        return result
     try:
         import tkinter as tk
         from tkinter import ttk

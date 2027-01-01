@@ -2,9 +2,11 @@
 import os
 from pathlib import Path
 import re
+import socket
 import stat
 import subprocess
 import sys
+import time
 
 import config_snapshot
 import haven_guard
@@ -128,6 +130,19 @@ def _remove(executable):
         pending.touch(exist_ok=False)
     elif config_snapshot.checked_stat(pending).st_size != 0:
         raise PermissionError
+    if sys.platform == 'win32':
+        # EndTask can return before the windowed process releases its socket
+        # and working directory. Keep the rules and receipt until it exits.
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection((haven_guard.LOOPBACK, haven_guard.DEFAULT_PORT), timeout=3):
+                    pass
+            except ConnectionRefusedError:
+                break
+            time.sleep(.25)
+        else:
+            raise TimeoutError
     _rules(False)
     pending.unlink()
     service._clean(folder)

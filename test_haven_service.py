@@ -1,4 +1,5 @@
 """Installation boundaries; these tests never install a job or touch host settings."""
+import asyncio
 import io
 import plistlib
 import tempfile
@@ -10,6 +11,40 @@ import haven_service as service
 
 
 class Service(unittest.TestCase):
+    def test_only_transient_windows_directory_handles_get_retried(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(service.time, "sleep") as pause:
+            folder = Path(tmp)
+            busy = PermissionError()
+            busy.winerror = 32
+            with patch.object(Path, "rmdir", side_effect=[busy, None]):
+                service._clean(folder)
+            pause.assert_called_once_with(.25)
+            pause.reset_mock()
+            (folder / "unrecognized").touch()
+            with self.assertRaises(OSError):
+                service._clean(folder)
+            pause.assert_not_called()
+            self.assertTrue((folder / "unrecognized").exists())
+
+    def test_scheduled_listener_closes_on_uninstall_marker_and_propagates_failures(self):
+        async def exercise(folder):
+            stopped = asyncio.Event()
+            async def serving(guard, check):
+                try:
+                    (folder / "remove.pending").touch()
+                    await asyncio.Event().wait()
+                finally:
+                    stopped.set()
+            with patch.object(service, "supervise", new=serving):
+                await asyncio.wait_for(service._scheduled(folder, None, None), 4)
+            self.assertTrue(stopped.is_set())
+            (folder / "remove.pending").unlink()
+            with patch.object(service, "supervise", side_effect=OSError):
+                with self.assertRaises(OSError):
+                    await service._scheduled(folder, None, None)
+        with tempfile.TemporaryDirectory() as d:
+            asyncio.run(exercise(Path(d)))
+
     def test_packaged_mac_start_must_confirm_listener_or_undo_its_registration(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
