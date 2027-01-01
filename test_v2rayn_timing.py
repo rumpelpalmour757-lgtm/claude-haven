@@ -72,7 +72,7 @@ class RecoveryTimingTests(unittest.TestCase):
         self.assertEqual(supervise_replay(events, 1, self.lost), [(57, PID, True)])
 
     def test_explicit_loss_still_recovers_with_unrelated_unknown_adapters(self):
-        for state in ('Disabled', 'Disconnected', 'Not Present', 'Down', 'LowerLayerDown', None):
+        for state in ('Disabled', 'Disconnected', 'Not Present', 'Down', 'LowerLayerDown', 'Lower Layer Down', None):
             with self.subTest(state=state):
                 lost = snapshot()
                 if state is None:

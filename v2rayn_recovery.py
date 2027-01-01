@@ -187,7 +187,8 @@ def _valid_id(value):
     return type(value) is int and value > 0
 
 
-_TUN_DOWN = {'Disabled', 'Disconnected', 'Down', 'Not Present', 'LowerLayerDown'}
+# Windows 可能把这个状态写成 LowerLayerDown 或 Lower Layer Down，两种都认。
+_TUN_DOWN = {'Disabled', 'Disconnected', 'Down', 'Not Present', 'LowerLayerDown', 'Lower Layer Down'}
 
 
 def _valid_inventory(data):
