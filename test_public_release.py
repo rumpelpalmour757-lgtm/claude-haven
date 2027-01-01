@@ -200,7 +200,7 @@ def _gate_run(run_id, event, started, status="completed", conclusion="success", 
 
 class PublicReleaseTests(unittest.TestCase):
     def test_historical_samples_are_separated_from_december_checks(self):
-        for name in ("README.md", "docs/index.html", "docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md"):
+        for name in ("docs/ABOUT.md", "docs/index.html", "docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md"):
             with self.subTest(name=name):
                 text = (REPO / name).read_text(encoding="utf-8")
                 self.assertIn("2.1.330", text)
@@ -590,12 +590,13 @@ console.log(JSON.stringify(results));
         self.assertIn(f"v{version}", readme)
         self.assertIn(f"v{version}", ui_html)
         self.assertIn(f"## v{version}", changelog)
-        # Spots that went stale before: badge, download link, page title, page script, cover image.
-        self.assertTrue(f'alt="版本 v{version}"' in readme, "README version badge is stale")
-        self.assertTrue(f"/releases/tag/v{version}" in readme, "README version check is stale")
+        # Spots that went stale before: version link, download link, page title, page script, cover image.
+        # tools/auto_update.py takes the version from the first vX.Y.Z in the README.
+        self.assertEqual(VERSION_TOKEN.findall(readme)[0], version)
+        self.assertIn(f"[v{version}](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/tag/v{version})", readme)
         for page in (readme, ui_html):
-            self.assertIn('href="https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/releases/latest"', page)
-            self.assertIn("查看最新正式版", page)
+            self.assertIn('href="https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/latest"', page)
+            self.assertRegex(page, r"(?:下载|查看)最新正式版")
         title = re.search(r"<title>(.*?)</title>", ui_html, re.S).group(1)
         self.assertIn(f"v{version}", title)
         app_js = (REPO / "docs" / "app.js").read_text(encoding="utf-8")
@@ -604,7 +605,8 @@ console.log(JSON.stringify(results));
         cover = (REPO / "docs" / "images" / "architecture-cover.svg").read_text(encoding="utf-8")
         self.assertEqual(sorted(set(VERSION_TOKEN.findall(cover)) - {version}), [])
         # Test counts are left out of the docs on purpose; a hard-coded number goes stale with every new test.
-        for name, text in (("README.md", readme), ("docs/index.html", ui_html)):
+        about = (REPO / "docs" / "ABOUT.md").read_text(encoding="utf-8")
+        for name, text in (("README.md", readme), ("docs/ABOUT.md", about), ("docs/index.html", ui_html)):
             self.assertNotRegex(text, r"\d+\s*项测试|全部\s*\d+\s*项|%E6%B5%8B%E8%AF%95-\d+", name)
         notes = REPO / "docs" / "releases" / f"v{version}.md"
         if (REPO / "docs" / "releases").is_dir():
@@ -624,6 +626,21 @@ console.log(JSON.stringify(results));
         self.assertNotRegex(rendered, r'<link[^>]+href=["\']https?://')
         self.assertIn("exit_ip_reputation", rendered)
         self.assertIn("@media print", rendered)
+
+    def test_readme_stays_short_and_its_pages_link_to_real_headings(self):
+        self.assertLessEqual(len((REPO / "README.md").read_text(encoding="utf-8").splitlines()), 120,
+                             "Put details in docs/USAGE.md or docs/ABOUT.md")
+
+        def anchors(path):
+            text = re.sub(r"```[\s\S]*?```", "", path.read_text(encoding="utf-8"))
+            return {re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-")
+                    for h in re.findall(r"^#{1,6} (.+)$", text, re.M)}
+        for name in ("README.md", "RECOVERY.md", "PRIVACY-CHECKLIST.md", "docs/USAGE.md", "docs/ABOUT.md"):
+            source = REPO / name
+            for target, anchor in re.findall(r"\]\(([^)#:\s]*)#([^)\s]+)\)", source.read_text(encoding="utf-8")):
+                page = (source.parent / target).resolve() if target else source
+                with self.subTest(source=name, link=f"{target}#{anchor}"):
+                    self.assertIn(anchor, anchors(page))
 
     def test_github_actions_workflows_pin_full_commit_shas(self):
         if not WORKFLOWS.is_dir():
