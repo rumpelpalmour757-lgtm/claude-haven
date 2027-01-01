@@ -7,6 +7,7 @@ $account = 'HavenProtected'
 if (Get-LocalUser -Name $account -ErrorAction SilentlyContinue) { throw 'Account already exists.' }
 $cli = Join-Path $PSScriptRoot '..\..\windows_haven.py'
 $python = (Get-Command python.exe).Source
+$source = Split-Path -Parent (Resolve-Path -LiteralPath $cli).Path
 $testId = 'HavenCI-' + [guid]::NewGuid().ToString('N')
 $directory = Join-Path $env:ProgramData $testId
 $madeAccount = $false
@@ -58,14 +59,40 @@ try {
     New-Item -Path $directory -ItemType Directory | Out-Null
     & icacls.exe $directory /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX' ("*" + $user.SID.Value + ':(OI)(CI)RX') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not protect the test directory.' }
-    Copy-Item $cli $directory
+    foreach ($file in @('windows_haven.py', 'haven_start.py', 'haven_service.py', 'haven_session.py',
+                          'haven_guard.py', 'config_snapshot.py', 'build_routing.py', 'taipei_time.py')) {
+        Copy-Item (Join-Path $source $file) $directory
+    }
     @'
 import socket, sys, os
 sys.path.insert(0, os.path.dirname(__file__))
 import windows_haven as policy
-blocked = sys.argv[1] == "blocked"
+blocked = sys.argv[1] in ("blocked", "service")
 if policy.current_sid() != policy.account_sid() or policy.check() != blocked or policy.verify():
     raise RuntimeError("dedicated policy readback failed")
+if sys.argv[1] == "service":
+    import hmac, secrets
+    import haven_service, haven_session, haven_start
+    root = haven_service.home()
+    key = (root / "launch.key").read_bytes()
+    if len(key) != 32:
+        raise RuntimeError("missing installation key")
+    try:
+        (root / "broker.json").read_bytes()
+    except PermissionError:
+        pass
+    else:
+        raise RuntimeError("dedicated account could read private broker settings")
+    nonce = secrets.token_hex(32).encode("ascii")
+    expected = haven_session.reply(key, nonce, False)
+    with socket.create_connection(("127.0.0.1", policy.PORT), timeout=3) as sock:
+        sock.sendall(haven_session.request(key, nonce))
+        with sock.makefile("rb") as stream:
+            response = stream.read(len(expected) + 1)
+    if not hmac.compare_digest(expected, response) or haven_start.renew():
+        raise RuntimeError("guard failed to return a signed closed response")
+    print("[PASS] Dedicated launcher read key, could not read broker settings, verified signed closed state.")
+    sys.exit(0)
 for host, port in (("127.0.0.1", 17991), ("127.0.0.1", int(sys.argv[2])),
                    ("127.0.0.2", 17991), ("::1", 17991)):
     denied = blocked and (host, port) != ("127.0.0.1", 17991)
@@ -122,6 +149,58 @@ print("Dedicated account loopback and readback OK", sys.argv[1])
     Test-Dedicated 'after' $other
     if ($udp.Available -eq 0) { throw 'UDP did not recover after cleanup.' }
     Write-Host '[PASS] Dedicated account connectivity restored on removal.'
+
+    # Replace the synthetic port with the actual broker. Keep a port bound but
+    # not listening, so even an already Taipei-configured runner has no upstream.
+    foreach ($listener in $listeners) { $listener.Stop() }
+    $listeners = @()
+    Invoke-Policy '--install'
+    $installed = $true
+    Invoke-Policy '--verify'
+    $serviceTest = @'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import haven_service as service
+python = Path(sys.executable)
+folder = service.home()
+if sys.argv[2] == "stage":
+    if not service.platform_filter().verify():
+        raise RuntimeError("missing account policy before staging")
+    # GitHub Python is in hostedtoolcache, outside the production installer
+    # allowlist. Exercise the real ACL, files and task on this throwaway VM.
+    service._stage(int(sys.argv[3]), "8.8.8.8", python)
+elif sys.argv[2] == "clean":
+    service._task(python, folder, False)
+    service._clean(folder)
+    if folder.exists():
+        raise RuntimeError("broker directory still present")
+else:
+    raise ValueError("unexpected action")
+'@
+    $offline = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::InterNetwork, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Tcp)
+    $staged = $false
+    try {
+        $offline.ExclusiveAddressUse = $true
+        $offline.Bind([Net.IPEndPoint]::new([Net.IPAddress]::Loopback, 0))
+        & $python -I -S -B -c $serviceTest $source stage $offline.LocalEndPoint.Port
+        if ($LASTEXITCODE -ne 0) { throw 'Windows broker staging failed.' }
+        $staged = $true
+        $socket = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 17991 -State Listen)
+        if ($socket.Count -ne 1) { throw 'Missing unique broker listener.' }
+        $owner = Get-CimInstance Win32_Process -Filter ("ProcessId = " + $socket[0].OwningProcess) | Invoke-CimMethod -MethodName GetOwnerSid
+        if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne 'S-1-5-19') { throw 'Broker not running as Local Service.' }
+        Test-Dedicated 'service' $offline.LocalEndPoint.Port
+        Write-Host '[PASS] Installed broker listener runs under Local Service.'
+    } finally {
+        $offline.Dispose()
+        if ($staged) {
+            & $python -I -S -B -c $serviceTest $source clean
+            if ($LASTEXITCODE -ne 0) { throw 'Windows broker cleanup failed.' }
+        }
+    }
+    Invoke-Policy '--verify'
+    Write-Host '[PASS] Removing broker left the account filter intact.'
 } finally {
     if ($task) { Unregister-ScheduledTask -TaskName $testId -Confirm:$false }
     if ($udp) { $udp.Dispose() }

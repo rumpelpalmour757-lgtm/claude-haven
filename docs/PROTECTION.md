@@ -1,6 +1,6 @@
 # Claude Haven 断线保护和台北时区
 
-这是独立环境包的可选功能。打开 [桌面工具](../desktop_check.py)，进入「恢复与验收」。Windows 可双击 [Start-Check.cmd](../Start-Check.cmd)。默认只读，打开窗口不会联网、切换代理或更改系统设置。
+需要启动即保护时，请先看[专用账户安装与回退](ACCOUNT-GUARD.md)。下文介绍日常账户的可选单独检查。打开 [桌面工具](../desktop_check.py)，进入「恢复与验收」。Windows 可双击 [Start-Check.cmd](../Start-Check.cmd)。默认只读，打开窗口不会联网、切换代理或更改系统设置。
 
 ## 先分清两种断流
 

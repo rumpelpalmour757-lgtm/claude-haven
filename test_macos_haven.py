@@ -1,7 +1,10 @@
 """Exercise setup and startup without changing the machine's firewall or accounts."""
 from __future__ import annotations
 
+from pathlib import Path
 import plistlib
+from types import SimpleNamespace
+import tempfile
 import random
 import socket
 import unittest
@@ -79,6 +82,50 @@ class FilterTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 mac._stage(True)
             run.assert_not_called()
+
+    def test_only_a_designated_nonadmin_local_account_is_eligible(self):
+        for name, description, groups, accounts, expected in (
+            (mac.USER, mac.DESCRIPTION, b'20 12', b'havenprotected 502', True),
+            ('ordinary', mac.DESCRIPTION, b'20', b'havenprotected 502', False),
+            (mac.USER, 'ordinary', b'20', b'havenprotected 502', False),
+            (mac.USER, mac.DESCRIPTION, b'20 80', b'havenprotected 502', False),
+            (mac.USER, mac.DESCRIPTION, b'20', b'other 502\nhavenprotected 502', False),
+            (mac.USER, mac.DESCRIPTION, b'20', b'', False),
+        ):
+            row = SimpleNamespace(pw_uid=502, pw_name=name, pw_gid=20, pw_gecos=description)
+            directory = SimpleNamespace(getpwnam=lambda _: row, getpwuid=lambda _: row)
+            with patch.dict(mac.sys.modules, {'pwd': directory}), patch.object(mac, '_run', side_effect=[accounts, groups]):
+                if expected:
+                    self.assertEqual(mac._uid(), 502)
+                else:
+                    with self.assertRaises(PermissionError):
+                        mac._uid()
+
+    def test_staging_never_reloads_pf_and_cleans_up_an_interrupted_install(self):
+        lock = SimpleNamespace(flock=lambda *_: None, LOCK_EX=1, LOCK_NB=2)
+        with tempfile.TemporaryDirectory() as folder:
+            config, job = Path(folder)/'fixture.conf', Path(folder)/'setup.plist'
+            config.write_bytes(STOCK)
+            with patch.object(mac, 'CONF', config), patch.object(mac, 'JOB', job), \
+                    patch.object(mac.sys, 'platform', 'darwin'), patch.dict(mac.sys.modules, {'fcntl': lock}), \
+                    patch.object(mac, '_uid', return_value=502), patch.object(mac, '_trusted'), \
+                    patch.object(mac, 'os') as os_mock, patch.object(mac, '_run') as run:
+                os_mock.geteuid.return_value = 0
+                os_mock.stat.return_value.st_uid = 501
+
+                def persist(path, data, previous=None):
+                    if path == config:
+                        raise OSError
+                    path.write_bytes(data)
+
+                with patch.object(mac, '_write', side_effect=persist), self.assertRaises(OSError):
+                    mac._stage(True)
+                self.assertEqual(config.read_bytes(), STOCK)
+                self.assertFalse(job.exists())
+                run.assert_called_once_with(mac.PF, '-nf', '-', data=mac._edit(STOCK, 502, True))
+                with patch.object(mac, '_write') as write, self.assertRaises(ValueError):
+                    mac._stage(False)
+                write.assert_not_called()
 
     def test_job_only_requests_pf_reference(self):
         job = plistlib.loads(mac.JOB_BYTES)

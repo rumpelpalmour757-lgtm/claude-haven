@@ -124,6 +124,8 @@ async def _reply(writer, status):
 
 
 class Guard:
+    control_slots = 0
+
     def __init__(self, *, proxy_port, expected_ip, listen_port=DEFAULT_PORT, notify=None):
         self.proxy_port = _port(proxy_port)
         self.port = _port(listen_port, 0)
@@ -196,12 +198,15 @@ class Guard:
             self._change("台北时区和代理测试出口已核对，允许指定域名的 HTTPS 连接。")
             return True
 
+    async def _wait_for_check(self, delay):
+        await asyncio.sleep(delay)
+
     async def _monitor(self):
         while True:
             # Freshness is measured from the START of each check. Scheduling
             # from its end spends the same slow check's time twice.
             delay = max(0, self._checked[0] + INTERVAL - time.monotonic()) if self._allowed() else 5
-            await asyncio.sleep(delay)
+            await self._wait_for_check(delay)
             await self.refresh()
 
     async def _expire(self):
@@ -278,14 +283,24 @@ class Guard:
                 pump.cancel()
             await asyncio.gather(*pumps, return_exceptions=True)
 
+    async def _control(self, header, client):
+        return False
+
     async def _serve(self, local, client):
         task = asyncio.current_task()
         upstream = None
         try:
-            if self._closing or len(self._sessions) >= MAX_TUNNELS:
+            control_only = len(self._sessions) >= MAX_TUNNELS
+            if self._closing or len(self._sessions) >= MAX_TUNNELS + self.control_slots:
                 return
             self._sessions.add(task)
-            host = _destination(await _header(local))
+            header = await _header(local)
+            if await self._control(header, client):
+                return
+            if control_only:
+                await _reply(client, b"503 Service Unavailable")
+                return
+            host = _destination(header)
             if host is None:
                 await _reply(client, b"403 Forbidden")
                 return

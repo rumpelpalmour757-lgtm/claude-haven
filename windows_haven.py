@@ -9,6 +9,7 @@ import ctypes as C
 import sys
 import uuid
 from contextlib import contextmanager
+from functools import cache
 
 ACCOUNT = "HavenProtected"
 DESCRIPTION = "Claude Haven dedicated account"
@@ -85,6 +86,8 @@ class _User23(C.Structure):
     _fields_ = [("name", TEXT), ("full_name", TEXT), ("comment", TEXT), ("flags", U32), ("sid", PTR)]
 
 
+# Cache only the system library bindings, never account or filter state.
+@cache
 def _dll(name):
     if sys.platform != "win32" or C.sizeof(PTR) != 8:
         raise OSError("64-bit Windows Python required")

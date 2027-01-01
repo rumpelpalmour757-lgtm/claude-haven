@@ -148,7 +148,7 @@ def session(program, fake, two_families, armed=False):
                 # Sample the same, uninterrupted TUN after recovery. The fake DNS responder
                 # answers inside sing-box. Fail on a missed window as well as a missing reply.
                 started = time.monotonic()
-                samples, interval = 60, 5  # five minutes on one recovered interface
+                samples, interval = 180, 5  # fifteen minutes on one recovered interface
                 for tick in range(1, samples + 1):
                     due = started + interval * tick
                     time.sleep(max(0, due - time.monotonic()))

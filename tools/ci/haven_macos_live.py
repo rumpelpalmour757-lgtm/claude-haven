@@ -6,6 +6,7 @@ import re
 import socket
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -23,11 +24,11 @@ def require(condition, stage):
     print('PASS ' + stage, flush=True)
 
 
-def child(uid, code):
+def child(uid, code, python="/usr/bin/python3"):
     # Never grant access to runner home. The probe source is provided over stdin.
     account = pwd.getpwuid(uid)
     script = (ROOT / 'macos_haven.py').read_text().partition("if __name__ == '__main__':")[0]
-    result = subprocess.run(['/usr/bin/python3', '-I', '-B', '-'], cwd='/', timeout=30,
+    result = subprocess.run([str(python), '-I', '-S', '-B', '-'], cwd='/', timeout=30,
                             user=uid, group=account.pw_gid, extra_groups=[],
                             input=(script + '\n' + code).encode(), check=False,
                             env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LC_ALL': 'C'})
@@ -46,6 +47,66 @@ if not check():
 with socket.create_connection(('127.0.0.1', 17991), timeout=2) as client:
     client.sendall(b'ok')
 """
+
+
+BROKER = """
+import hmac
+import secrets
+import sys
+sys.path.insert(0, '/Library/ClaudeHavenAccountGuard')
+import haven_service
+import haven_session
+
+folder = haven_service.home()
+key = (folder / 'launch.key').read_bytes()
+if len(key) != 32 or not check():
+    raise RuntimeError('dedicated key or filter unavailable')
+try:
+    (folder / 'broker.json').read_bytes()
+except PermissionError:
+    pass
+else:
+    raise RuntimeError('private broker settings were readable')
+nonce = secrets.token_hex(32).encode('ascii')
+expected = haven_session.reply(key, nonce, False)
+with socket.create_connection(('127.0.0.1', 17991), timeout=3) as peer:
+    peer.sendall(haven_session.request(key, nonce))
+    with peer.makefile('rb') as stream:
+        response = stream.read(len(expected) + 1)
+if not hmac.compare_digest(response, expected):
+    raise RuntimeError('missing signed closed response')
+"""
+
+
+def exercise_service(owner):
+    import haven_service as service
+    python = Path(sys.executable).resolve(strict=True)
+    folder = service.home()
+    nobody = pwd.getpwnam("nobody").pw_uid
+    # GitHub Python can be outside the production Python.framework allowlist.
+    # Exercise staging, the real supervisor and the deprivileged listener.
+    with socket.socket() as offline:
+        offline.bind(('127.0.0.1', 0))  # no listener and no upstream test traffic
+        service._stage(offline.getsockname()[1], "8.8.8.8", python)
+        try:
+            require(service.PLIST.read_bytes() == service.mac_job(python, folder), 'launchd plist')
+            mac._run('/bin/launchctl', 'print', 'system/' + service.LABEL)
+            for _ in range(30):
+                info = subprocess.run(['/usr/sbin/lsof', '-nP', '-iTCP:17991', '-sTCP:LISTEN', '-Fpu'],
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8)
+                if info.returncode == 0:
+                    break
+                time.sleep(1)
+            uids = [int(s[1:]) & 0xffffffff for s in info.stdout.splitlines() if s.startswith(b'u')]
+            require(uids == [nobody & 0xffffffff] and nobody != 0, 'broker is listening as nobody')
+            require(child(UID, BROKER, python), 'protected account verified signed denial and ACLs')
+            require(child(owner, OPEN), 'ordinary runner still reachable while broker active')
+        finally:
+            service._run('/bin/launchctl', 'bootout', 'system/' + service.LABEL)
+            service.PLIST.unlink()
+            service._clean(folder)
+        require(not folder.exists() and not service.PLIST.exists() and mac.verify(),
+                'broker removed, account filter intact')
 
 
 def exercise(owner):
@@ -84,6 +145,7 @@ def exercise(owner):
                 peer.settimeout(2)
                 require(peer.recv(2) == b'ok', 'guard reachable')
         require(child(owner, OPEN), 'ordinary runner account unaffected')
+        exercise_service(owner)
         mac._stage(False)
         installed = False
         require(mac._read(mac.CONF) == original and not mac.JOB.exists(), 'exact setup rollback')

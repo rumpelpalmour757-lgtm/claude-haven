@@ -618,6 +618,9 @@ class DesktopCheck:
 
 
 def main():
+    import haven_start
+    if haven_start.dedicated_login():
+        return haven_start.main()
     try:
         import tkinter as tk
         from tkinter import ttk
