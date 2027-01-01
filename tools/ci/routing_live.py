@@ -13,6 +13,7 @@ real geosite/geoip files: this checks rule order, sniffing and startup, not the 
 """
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -38,6 +39,7 @@ PRESETS = {
 }
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WAIT_SECONDS = 15
+RESEND_SECONDS = 1
 
 
 def probes(flags):
@@ -158,9 +160,18 @@ def mihomo_verdict(log, source):
 def check_probes(client, rows, ports, verdict):
     failures = []
     for (name, network, address, sni, expected), port in zip(rows, ports):
-        sock, source = send(network, port, sni)
-        with sock:
-            actual = client.wait_for(lambda log, source=source: verdict(log, source), f"route for {name}")
+        # mihomo opens its listeners shortly before it starts routing and silently drops what
+        # arrives in between, so send again until one connection is routed. A wrong route is
+        # never retried: the first verdict counts.
+        attempts = []
+        with contextlib.ExitStack() as sockets:
+            def routed(log):
+                if not attempts or time.monotonic() - attempts[-1][1] >= RESEND_SECONDS:
+                    sock, source = send(network, port, sni)
+                    sockets.callback(sock.close)
+                    attempts.append((source, time.monotonic()))
+                return next(filter(None, (verdict(log, source) for source, _sent in attempts)), None)
+            actual = client.wait_for(routed, f"route for {name}")
         ok = actual == expected
         print(f"    {'ok  ' if ok else 'FAIL'} {name}: {network} {address} {sni or '-'} -> {actual}", flush=True)
         if not ok:
