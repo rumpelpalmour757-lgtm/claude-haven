@@ -244,6 +244,19 @@
     ["ExceptionProtoAH", "51"],
     ["ExceptionProtoSCTP", "132"]
   ];
+  const RFC1918_RANGES = [["10.0.0.0", 8], ["172.16.0.0", 12], ["192.168.0.0", 16]];
+  // 文档示例段允许填写，页面只给出提示，所以不放进下面的拒绝列表。
+  const DOC_SAMPLE_RANGES = [["192.0.2.0", 24], ["198.51.100.0", 24], ["203.0.113.0", 24]];
+  const DISALLOWED_UPSTREAM_RANGES = [
+    ["0.0.0.0", 8],
+    ["100.64.0.0", 10],
+    ["127.0.0.0", 8],
+    ["169.254.0.0", 16],
+    ["192.0.0.0", 24],
+    ["198.18.0.0", 15],
+    ["224.0.0.0", 4],
+    ["240.0.0.0", 4]
+  ];
   // Python 的 str.isprintable() 判为不可打印的字符：控制、格式、代理、私用、未分配、行/段分隔符，以及普通空格以外的空白。
   const NON_PRINTABLE = /[\p{C}\p{Zl}\p{Zp}]|(?! )\p{Zs}/u;
   // PowerShell 把这几种弯单引号也当作单引号，放进生成的命令会弄乱引号，所以网页直接拒绝。
@@ -261,7 +274,7 @@
         return null;
       }
       const octet = Number(parts[i]);
-      if (octet < 0 || octet > 255) {
+      if (octet > 255) {
         return null;
       }
       value = (value * 256) + octet;
@@ -280,41 +293,12 @@
 
   function inCidr(ipInt, baseStr, prefixLen) {
     const base = parseIpv4(baseStr);
-    const mask = prefixLen === 0 ? 0 : ((0xffffffff << (32 - prefixLen)) >>> 0);
+    const mask = (0xffffffff << (32 - prefixLen)) >>> 0;
     return ((ipInt & mask) >>> 0) === ((base & mask) >>> 0);
   }
 
-  function isPrivateRfc1918(ipInt) {
-    return (
-      inCidr(ipInt, "10.0.0.0", 8) ||
-      inCidr(ipInt, "172.16.0.0", 12) ||
-      inCidr(ipInt, "192.168.0.0", 16)
-    );
-  }
-
-  function isDisallowedUpstream(ipInt) {
-    const specialNonGlobal = [
-      ["0.0.0.0", 8],
-      ["100.64.0.0", 10],
-      ["127.0.0.0", 8],
-      ["169.254.0.0", 16],
-      ["192.0.0.0", 24],
-      ["192.0.2.0", 24],
-      ["198.18.0.0", 15],
-      ["198.51.100.0", 24],
-      ["203.0.113.0", 24],
-      ["224.0.0.0", 4],
-      ["240.0.0.0", 4]
-    ];
-    if (isPrivateRfc1918(ipInt)) {
-      return false;
-    }
-    for (let i = 0; i < specialNonGlobal.length; i += 1) {
-      if (inCidr(ipInt, specialNonGlobal[i][0], specialNonGlobal[i][1])) {
-        return true;
-      }
-    }
-    return false;
+  function inRanges(ipInt, ranges) {
+    return ranges.some(([base, prefixLen]) => inCidr(ipInt, base, prefixLen));
   }
 
   function complementRanges(start, end, exclusions) {
@@ -393,12 +377,7 @@
     if (upstreamInt === null) {
       return { error: "代理上游地址不是有效的字面 IPv4 地址。" };
     }
-    const isDocSample = (
-      inCidr(upstreamInt, "192.0.2.0", 24) ||
-      inCidr(upstreamInt, "198.51.100.0", 24) ||
-      inCidr(upstreamInt, "203.0.113.0", 24)
-    );
-    if (isDisallowedUpstream(upstreamInt) && !isDocSample) {
+    if (inRanges(upstreamInt, DISALLOWED_UPSTREAM_RANGES)) {
       return { error: "上游地址必须是公网单播或 RFC 1918 私网 IPv4（拒绝回环、组播、链路本地与保留段）。" };
     }
     const port = Number(input.port);
@@ -415,7 +394,7 @@
       if (dInt === null) {
         return { error: "DHCP 服务器地址不是合法 IPv4：" + dhcpRaw[i] };
       }
-      if (!isPrivateRfc1918(dInt)) {
+      if (!inRanges(dInt, RFC1918_RANGES)) {
         return { error: "DHCP 服务器地址必须是 RFC 1918 私有 IPv4（10.x / 172.16-31.x / 192.168.x）：" + dhcpRaw[i] };
       }
       if (dInt === upstreamInt) {
@@ -458,7 +437,7 @@
       protocol: proto,
       dhcpServers: dhcpServerInts.map(intToIpv4),
       dhcpMissingWarning: Boolean(input.usesDhcp) && dhcpServerInts.length === 0,
-      docSampleNotice: isDocSample,
+      docSampleNotice: inRanges(upstreamInt, DOC_SAMPLE_RANGES),
       ipv4BlockedRanges: ipv4Other,
       ruleCount: rules.length,
       previewJson: {
