@@ -778,28 +778,6 @@ def _analyze_login_events(raw_events, burst_window_minutes=BURST_WINDOW_MINUTES)
             "comparable": ip_alias != "unknown" and UNKNOWN_LABEL not in (os_key, browser_key),
         })
 
-    parsed.sort(key=lambda item: item["ts"])
-    if not parsed:
-        return {
-            "eventCount": 0,
-            "spanDays": None,
-            "firstTimestampUtc": None,
-            "lastTimestampUtc": None,
-            "distinctIpCount": 0,
-            "distinctSubnetCount": 0,
-            "countries": [],
-            "osFamilies": [],
-            "distinctOsCount": 0,
-            "clientPairs": [],
-            "methods": {},
-            "mobileNativeEventCount": 0,
-            "clientUndeterminedEventCount": 0,
-            "burstWindowMinutes": burst_window_minutes,
-            "peakBurst": None,
-            "burstIncomparableEventCount": 0,
-            "redactedTimeline": [],
-        }
-
     # Pick the window to report: one that meets the switching threshold if there is any, then the
     # one with most logins, breaking ties by distinct clients + IPs.
     window = timedelta(minutes=burst_window_minutes)
@@ -840,7 +818,10 @@ def _analyze_login_events(raw_events, burst_window_minutes=BURST_WINDOW_MINUTES)
                 "clientPairs": sorted({f"{ev['osFamily']}/{ev['browserFamily']}" for ev in slice_events}),
             })
 
-    span_days = round((parsed[-1]["ts"] - parsed[0]["ts"]).total_seconds() / 86400.0, 2)
+    first = last = span_days = None
+    if parsed:
+        first, last = parsed[0]["timestampUtc"], parsed[-1]["timestampUtc"]
+        span_days = round((parsed[-1]["ts"] - parsed[0]["ts"]).total_seconds() / 86400.0, 2)
     countries = sorted({ev["country"] for ev in parsed if ev["country"] != "UNKNOWN"})
     os_families = sorted({ev["osFamily"] for ev in parsed if ev["osFamily"] != "unknown"})
     client_pairs = sorted({f"{ev['osFamily']}/{ev['browserFamily']}" for ev in parsed})
@@ -863,8 +844,8 @@ def _analyze_login_events(raw_events, burst_window_minutes=BURST_WINDOW_MINUTES)
     return {
         "eventCount": len(parsed),
         "spanDays": span_days,
-        "firstTimestampUtc": parsed[0]["timestampUtc"],
-        "lastTimestampUtc": parsed[-1]["timestampUtc"],
+        "firstTimestampUtc": first,
+        "lastTimestampUtc": last,
         "distinctIpCount": len(ip_aliases),
         "distinctSubnetCount": len(subnet_aliases),
         "countries": countries,
