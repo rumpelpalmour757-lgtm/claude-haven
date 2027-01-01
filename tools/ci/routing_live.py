@@ -135,24 +135,39 @@ class Client:
 def send(network, port, name):
     """Open one connection and return (socket, source port). Keep the socket until the verdict."""
     kind = socket.SOCK_DGRAM if network == "udp" else socket.SOCK_STREAM
-    sock = socket.socket(socket.AF_INET, kind)
-    sock.settimeout(5)
-    source, = free_ports(1)  # Known even if the connection is reset at once.
-    sock.bind(("127.0.0.1", source))
-    try:
-        sock.connect(("127.0.0.1", port))
-        sock.sendall(b"\0" * 64 if name is None else client_hello(name))
-    except ConnectionError:
-        pass  # A rejected connection can be reset during connect or the first write. The log has the verdict.
-    return sock, source
+    with contextlib.ExitStack() as cleanup:
+        sock = socket.socket(socket.AF_INET, kind)
+        cleanup.callback(sock.close)
+        sock.settimeout(5)
+        source, = free_ports(1)  # Known even if the connection is reset at once.
+        sock.bind(("127.0.0.1", source))
+        try:
+            sock.connect(("127.0.0.1", port))
+            sock.sendall(b"\0" * 64 if name is None else client_hello(name))
+        except ConnectionError:
+            pass  # An early reset may be a rejection. The log has the verdict.
+        cleanup.pop_all()  # The caller now owns the socket.
+        return sock, source
+
+
+def _sources(source):
+    """Match one source port or all attempts of a probe in a single log scan."""
+    return {str(source)} if isinstance(source, int) else {str(port) for port in source}
 
 
 def sing_box_verdict(log, source):
-    start = re.search(rf"\[(\d+) [^\]]*\] inbound/direct\[[^\]]*\]: inbound (?:packet )?connection from 127\.0\.0\.1:{source}\b", log)
-    if not start:
-        return None
+    sources = _sources(source)
+    connections = set()
     for line in log.splitlines():
-        if f"[{start.group(1)} " not in line:
+        start = re.search(r"\[(\d+) [^\]]*\] inbound/direct\[[^\]]*\]: inbound (?:packet )?"
+                          r"connection from 127\.0\.0\.1:(\d+)\b", line)
+        if start:
+            if start.group(2) in sources:
+                connections.add(start.group(1))
+            else:
+                connections.discard(start.group(1))
+            continue
+        if not any(f"[{key} " in line for key in connections):
             continue
         if "=> reject" in line:
             return "reject"
@@ -163,8 +178,10 @@ def sing_box_verdict(log, source):
 
 
 def mihomo_verdict(log, source):
+    sources = _sources(source)
     for line in log.splitlines():
-        if f"127.0.0.1:{source}" not in line:
+        origin = re.search(r"\b127\.0\.0\.1:(\d+)\b", line)
+        if not origin or origin.group(1) not in sources:
             continue
         out = re.search(r" using (\w+)|\bdial (\w+) \(match", line)
         if out:
@@ -179,14 +196,22 @@ def check_probes(client, rows, ports, verdict):
         # mihomo opens its listeners shortly before it starts routing and silently drops what
         # arrives in between, so send again until one connection is routed. A wrong route is
         # never retried: the first verdict counts.
-        attempts = []
+        sources = set()
+        last_sent = None
         with contextlib.ExitStack() as sockets:
             def routed(log):
-                if not attempts or time.monotonic() - attempts[-1][1] >= RESEND_SECONDS:
-                    sock, source = send(network, port, sni)
-                    sockets.callback(sock.close)
-                    attempts.append((source, time.monotonic()))
-                return next(filter(None, (verdict(log, source) for source, _sent in attempts)), None)
+                nonlocal last_sent
+                # Several attempts can appear in one read. Use verdict order
+                # in the client's log, even if the connections completed out of order.
+                if sources:
+                    found = verdict(log, sources)
+                    if found or time.monotonic() - last_sent < RESEND_SECONDS:
+                        return found
+                sock, source = send(network, port, sni)
+                sockets.callback(sock.close)
+                sources.add(source)
+                last_sent = time.monotonic()
+                return None
             actual = client.wait_for(routed, f"route for {name}")
         ok = actual == expected
         print(f"    {'ok  ' if ok else 'FAIL'} {name}: {network} {address} {sni or '-'} -> {actual}", flush=True)
@@ -278,8 +303,11 @@ def run_mihomo(binary, flags):
 
 
 def xray_verdict(log, source):
-    out = re.search(rf"from (?:tcp:|udp:)?127\.0\.0\.1:{source} accepted [^\n]*\[\S+ (?:->|>>) (\w+)\]", log)
-    return {"block": "reject"}.get(out.group(1), out.group(1)) if out else None
+    sources = _sources(source)
+    for out in re.finditer(r"from (?:tcp:|udp:)?127\.0\.0\.1:(\d+) accepted [^\n]*\[\S+ (?:->|>>) (\w+)\]", log):
+        if out.group(1) in sources:
+            return "reject" if out.group(2) == "block" else out.group(2)
+    return None
 
 
 def run_xray(binary, flags, client_format):
@@ -288,8 +316,18 @@ def run_xray(binary, flags, client_format):
         # The Android rules match domains first on purpose: with IPOnDemand, an IPv6 block placed
         # earlier would also reject Claude domains after resolving them. Check the bare address.
         rows = [row[:3] + ("unlisted.test",) + row[4:] if row[0] == "anthropic-ipv6" else row for row in rows]
+    if client_format == "guard":
+        import haven_guard
+        rules = haven_guard.guard_rules()
+        rows += [
+            ("guard-check", "tcp", CN_IP, haven_guard.PROBE_HOST, "proxy"),
+            ("guard-api", "tcp", OTHER_IP, "api.anthropic.com", "proxy"),
+            ("guard-ipv6", "tcp", "2001:db8::1", "unlisted.test", "reject"),
+            ("guard-cgnat", "tcp", "100.64.0.1", "unlisted.test", "reject"),
+        ]
+    else:
+        rules = json.loads(build_routing.export_client_rules(client_format, **flags)[0])
     *ports, closed_port = free_ports(len(rows) + 1)
-    rules = json.loads(build_routing.export_client_rules(client_format, **flags)[0])
     # v2rayN and v2rayNG drop these two display fields when they write the Xray configuration.
     rules = [dict({k: v for k, v in rule.items() if k not in ("remarks", "enabled")}, type="field") for rule in rules]
     sink = {"protocol": "socks", "settings": {"address": "127.0.0.1", "port": closed_port}}
@@ -320,6 +358,10 @@ def run_v2rayng(binary, flags):
     return run_xray(binary, flags, "v2rayng")
 
 
+def run_guard(binary, flags):
+    return run_xray(binary, flags, "guard")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--sing-box", action="append", default=[], metavar="PATH")
@@ -327,12 +369,13 @@ def main(argv=None):
     parser.add_argument("--xray", action="append", default=[], metavar="PATH")
     args = parser.parse_args(argv)
     runs = [(run_sing_box, path) for path in args.sing_box] + [(run_mihomo, path) for path in args.mihomo]
-    runs += [(run, path) for path in args.xray for run in (run_v2rayn, run_v2rayng)]
+    runs += [(run, path) for path in args.xray for run in (run_v2rayn, run_v2rayng, run_guard)]
     if not runs:
         parser.error("give at least one client binary")
     failures = []
     for run, path in runs:
-        for preset, flags in PRESETS.items():
+        presets = {"guard": {"global_proxy": True}} if run is run_guard else PRESETS
+        for preset, flags in presets.items():
             print(f"{path} {run.__name__} {preset}", flush=True)
             try:
                 problems = run(os.path.abspath(path), flags)

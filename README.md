@@ -51,6 +51,8 @@
 
 ## 快速开始
 
+试用分支在「恢复与验收」中新增[台北时区与断线保护、统一出口核对和账号风险评估](docs/PROTECTION.md)。时区始终以 `Asia/Taipei` 为准，出口变化不会改变时区。代理保护只覆盖明确接入的客户端，默认不开启。请使用本分支的完整源码，正式版下载链接可能还没有这些改动。
+
 **v0.8.5 · 修复 sing-box 和 Clash 路由导出，新增四端导出和 35 条域名规则**　[查看本版变化](CHANGELOG.md) · [下载主分支源码](https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/archive/refs/heads/main.zip)
 
 [正式发布记录](https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/releases)与主分支可能不同步。核对 v0.8.5 发布包时，确认页面路径以 `/releases/tag/v0.8.5` 结尾，并查看程序窗口中的版本。若当前只有试用分支，请核对下载包内的版本和对应提交。

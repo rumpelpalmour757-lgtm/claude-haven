@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 from queue import Empty, SimpleQueue
 import sys
+import tempfile
 from threading import Event, Thread
 import webbrowser
 
@@ -143,17 +144,15 @@ def save_share(path, result):
         raise ValueError("Choose a new HTML file")
     check_ancestors(target.parent)
     data = result.share_html.encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    fd = os.open(target, flags, 0o600)
+    # Readers, including the CLI's private-output check, must never see a
+    # zero-length page while its public marker is still being written.
+    fd, pending = tempfile.mkstemp(prefix=".share-", suffix=".part", dir=target.parent)
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
-    except OSError:
-        try:
-            target.unlink()
-        except OSError:
-            pass
-        raise
+        er._publish_new(pending, target)
+    finally:
+        Path(pending).unlink(missing_ok=True)
 
 
 def save_exported_routing(path, content, expected_ext):

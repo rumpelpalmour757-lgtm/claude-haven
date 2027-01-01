@@ -34,7 +34,7 @@ NETWORK_FS_TYPES = {
 }
 WINDOWS_SYNC_ENV_VARS = ("OneDrive", "OneDriveConsumer", "OneDriveCommercial")
 PROXY_PROCESS_NAMES = (
-    "v2rayN", "xray", "sing-box", "v2ray", "mihomo", "verge-mihomo", "clash",
+    "v2rayN", "xray", "sing-box", "sing_box", "singbox", "v2ray", "mihomo", "verge-mihomo", "clash",
     "hysteria", "hysteria2", "tuic-client", "naive", "naiveproxy", "juicity",
     "nekoray", "hiddify", "flclash",
 )
@@ -667,6 +667,17 @@ def _recorded_source(value):
     return foreign if re.fullmatch(r"[a-zA-Z]:", foreign.drive) and foreign.root else None
 
 
+def _manifest_object(pairs):
+    # This module also runs on its own inside a recovery folder.
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("duplicate manifest field")
+    # File sizes, like the format version, must not alias booleans or floats.
+    if isinstance(record.get("sha256"), str) and type(record.get("size")) is not int:
+        raise ValueError("invalid file size")
+    return record
+
+
 def verify_snapshot(snapshot):
     snapshot = local_path(snapshot)
     check_ancestors(snapshot)
@@ -682,12 +693,13 @@ def verify_snapshot(snapshot):
     if not stat.S_ISREG(manifest_stat.st_mode) or manifest_stat.st_size > MAX_MANIFEST_BYTES:
         raise SnapshotError("The snapshot manifest must be a regular file.")
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"), object_pairs_hook=_manifest_object)
     except (UnicodeError, ValueError, RecursionError) as exc:
         raise SnapshotError("The snapshot manifest is invalid.") from exc
     if (
         not isinstance(manifest, dict)
-        or manifest.get("version") != 1
+        or type(manifest.get("version")) is not int
+        or manifest["version"] != 1
         or not isinstance(manifest.get("source"), str)
         or (original_source := _recorded_source(manifest["source"])) is None
     ):

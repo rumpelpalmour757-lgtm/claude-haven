@@ -16,6 +16,7 @@ from build_routing import (
     unique_json_object,
 )
 from config_snapshot import SnapshotError, checked_stat, local_path
+from routing_validation import validate_ecosystem_priority
 
 
 FORBIDDEN_TYPO_DOMAINS = frozenset({"domain:claudemcpclient.com", "claudemcpclient.com"})
@@ -91,6 +92,7 @@ def validate_v2rayng_rules(rules):
     last = rules[-1]
     if str(last.get("port", "")) == "0-65535" and last.get("outboundTag") != "proxy":
         raise ValueError("Final catch-all rule must route port 0-65535 to proxy.")
+    validate_ecosystem_priority(rules)
     return len(rules)
 
 

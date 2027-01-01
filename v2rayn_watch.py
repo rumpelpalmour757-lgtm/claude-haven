@@ -202,17 +202,35 @@ class Redactor:
             rows = data.get(k)
             if not isinstance(rows, list):
                 return UNKNOWN
-            return '、'.join(sorted(set(f(r) for r in rows if isinstance(r,dict)))) or '未见'
+            return '、'.join(sorted({f(r) if isinstance(r,dict) else UNKNOWN for r in rows})) or '未见'
+        def token(r, k):
+            value = r.get(k)
+            return value if isinstance(value,str) else None
         def nic(r):
             return '#' + self.label(self.nics, r.get('id'))
         def app(r):
-            name = r.get('name')
+            name = token(r,'name')
             return (name if name in APPS else '其他') + '#' + self.label(self.apps, r.get('id'))
+        def owned():
+            ids = data.get('ownedCores')
+            if not isinstance(ids,list):
+                return UNKNOWN
+            return '、'.join(sorted({'#' + self.label(self.apps, pid) for pid in ids})) or '未见'
+        def card(r):
+            kind = token(r,'kind')
+            description = KINDS.get(kind,UNKNOWN) + nic(r) + ' ' + STATES.get(token(r,'state'),UNKNOWN)
+            if kind == 'tun':
+                target = r.get('target')
+                description += '（目标）' if target is True else '（非目标）' if target is False else '（目标未读到）'
+            elif kind == 'other' and r.get('virtualUplink') is True:
+                description += '（主机上行）'
+            return description
         return '  |  '.join((
             '进程 ' + render('apps', app),
-            '网卡 ' + render('cards', lambda r: KINDS.get(r.get('kind'),'?') + nic(r) + ' ' + STATES.get(r.get('state'),'?')),
-            '路由 ' + render('routes', lambda r: nic(r) + ' ' + ROUTES.get(r.get('route'),'?')),
-            '系统代理 ' + PROXY.get(data.get('proxy'),UNKNOWN)
+            '客户端所属内核 ' + owned(),
+            '网卡 ' + render('cards', card),
+            '路由 ' + render('routes', lambda r: nic(r) + ' ' + ROUTES.get(token(r,'route'),UNKNOWN)),
+            '系统代理 ' + PROXY.get(token(data,'proxy'),UNKNOWN)
         ))
 
 SAMPLE_TIMEOUT = {'fast':20, 'slow':35}
@@ -315,22 +333,29 @@ def capture(out, inbox, mark, stop, duration=7200):
     log('Windows 11 · v2rayN 掉线记录，时间从启动算起。# 为本次临时代号。')
     log('只记录变化和每分钟摘要。网卡和路由仅表示系统状态，不能证明网页可用。')
     try:
-        while time.monotonic() < until:
-            now = time.monotonic()
+        while (now := time.monotonic()) < until:
             if not marked and mark.is_set():
                 marked = True
                 until = min(until, now+20)
-                log('用户标记网页加载异常，再记录 20 秒后结束。')
+                log('用户标记网页加载异常，最多再记录 20 秒。')
                 previous.clear()
+            try:
+                item = inbox.get(timeout=min(.25, until-now))
+            except queue.Empty:
+                item = None
+            # Waiting can cross either threshold. Check the previous sample's
+            # age before replacing its timestamp, even if this wait timed out.
+            now = time.monotonic()
             for k,limit,title in [('fast',6,'网卡与进程'),('slow',28,'规则与事件')]:
-                if now - seen.get(k,begin) > limit and previous.get(k) != 'gap':
+                if min(now,until) - seen.get(k,begin) > limit and previous.get(k) != 'gap':
                     log(title+'采样间隔过长，这段时间无法判断。')
                     previous[k] = 'gap'
-            try:
-                k,value = inbox.get(timeout=.25)
-            except queue.Empty:
+            if now >= until:
+                break
+            if item is None:
                 continue
-            seen[k] = time.monotonic()
+            k,value = item
+            seen[k] = now
             if value == {'samplingGap':True}:
                 log(('网卡与进程' if k == 'fast' else '规则与事件')+'采样中断，正在重新读取。缺失期间无法判断。')
                 previous[k] = 'gap'

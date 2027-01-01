@@ -1,0 +1,339 @@
+"""Opt-in, loopback-only, fail-closed HTTPS proxy for the kit's explicit domains.
+
+There is no route from this listener to a destination socket. Both the exit
+check and client tunnels require the same, user-supplied local HTTP proxy.
+Only the check makes an HTTP request. Client TLS stays end-to-end.
+"""
+import argparse
+import asyncio
+import contextlib
+import http.client
+import ipaddress
+import re
+import ssl
+import sys
+import threading
+import time
+
+from build_routing import CLAUDE_ECOSYSTEM_DOMAINS, DOMAIN_LABEL, ecosystem_prefix
+from config_snapshot import tolerate_unencodable_output
+import taipei_time
+
+
+LOOPBACK = "127.0.0.1"
+PROBE_HOST = "api.ipify.org"
+DEFAULT_PORT = 17991
+INTERVAL = 30
+MAX_AGE = 50
+TIMEOUT = 6
+MAX_HEADER = 16384
+MAX_TUNNELS = 128
+DOMAINS = frozenset(item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:"))
+_PROBE_SLOT = threading.Lock()
+
+
+def guard_rules():
+    """For a dedicated upstream profile only. No direct route, even as fallback."""
+    rules = ecosystem_prefix()
+    rules[2]["domain"].append("full:" + PROBE_HOST)
+    return rules + [
+        {"remarks": "Block remaining UDP", "network": "udp", "outboundTag": "block", "enabled": True},
+        {"remarks": "Block remaining IPv6 and LAN IPs", "ip": ["::/0", "geoip:private", "100.64.0.0/10"],
+         "outboundTag": "block", "enabled": True},
+        {"remarks": "Remaining traffic", "port": "0-65535", "outboundTag": "proxy", "enabled": True},
+    ]
+
+
+def _public_v4(value):
+    if not isinstance(value, str):
+        raise ValueError("需要明确的 IPv4 地址。")
+    address = ipaddress.IPv4Address(value)
+    if not address.is_global or address.is_multicast or address.is_reserved:
+        raise ValueError("需要公网单播 IPv4 地址。")
+    return str(address)
+
+
+def _port(value, minimum=1):
+    if type(value) is not int or not minimum <= value <= 65535:
+        raise ValueError("端口无效。")
+    return value
+
+
+def _read_exit(proxy_port):
+    # Cancelling an asyncio waiter does not stop a blocking socket read. Never
+    # pile up probe threads if an unresponsive upstream outlives the deadline.
+    if not _PROBE_SLOT.acquire(blocking=False):
+        raise OSError("previous check still pending")
+    try:
+        return _query_exit(proxy_port)
+    finally:
+        _PROBE_SLOT.release()
+
+
+def _query_exit(proxy_port):
+    # Do not use system HTTP proxy settings, redirects, browser cookies or key logs.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    with contextlib.closing(http.client.HTTPSConnection(
+            LOOPBACK, _port(proxy_port), timeout=TIMEOUT, context=context)) as conn:
+        conn.set_tunnel(PROBE_HOST, 443)
+        conn.request("GET", "/", headers={"Host": PROBE_HOST, "Connection": "close"})
+        with conn.getresponse() as response:
+            if response.status != 200:
+                raise OSError("exit check did not return an address")
+            length = response.length
+            if length is not None and not 1 <= length <= 64:
+                raise ValueError("invalid exit check length")
+            raw = response.read(65)
+            if len(raw) > 64 or (length is not None and length != len(raw)):
+                raise ValueError("invalid exit check response")
+            return _public_v4(raw.decode("ascii").strip())
+
+
+async def probe_exit(proxy_port):
+    return await asyncio.wait_for(asyncio.to_thread(_read_exit, proxy_port), TIMEOUT + 2)
+
+
+def _destination(header):
+    # Rebuild the upstream CONNECT from a strict authority. Never forward local
+    # Proxy-Authorization, Host, or other client-controlled request headers.
+    line = header.split(b"\r\n", 1)[0]
+    match = re.fullmatch(rb"CONNECT ([a-zA-Z0-9.-]{1,253}):443 HTTP/1\.[01]", line)
+    if not match:
+        return None
+    host = match[1].decode("ascii").lower()
+    if not all(DOMAIN_LABEL.fullmatch(label) for label in host.split(".")):
+        return None
+    if not any(host == suffix or host.endswith("." + suffix) for suffix in DOMAINS):
+        return None
+    return host
+
+
+async def _header(reader):
+    return await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), TIMEOUT)
+
+
+async def _reply(writer, status):
+    writer.write(b"HTTP/1.1 " + status + b"\r\n\r\n")
+    await asyncio.wait_for(writer.drain(), TIMEOUT)
+
+
+class Guard:
+    def __init__(self, *, proxy_port, expected_ip, listen_port=DEFAULT_PORT, notify=None):
+        self.proxy_port = _port(proxy_port)
+        self.port = _port(listen_port, 0)
+        if self.port == self.proxy_port:
+            raise ValueError("上游代理端口和保护端口不能相同。")
+        self.expected_ip = _public_v4(expected_ip)
+        self.notify = notify
+        self.status = "等待核验"
+        self._checked = None
+        self._lock = asyncio.Lock()
+        self._sessions = set()
+        self._background = []
+        self._closing = False
+
+    def _change(self, status):
+        if self.status != status:
+            self.status = status
+            if self.notify is not None:
+                with contextlib.suppress(Exception):
+                    self.notify(status)
+
+    def _block(self, reason):
+        self._checked = None
+        for task in self._sessions:
+            if task is not asyncio.current_task():
+                task.cancel()
+        self._change(reason)
+
+    def _allowed(self):
+        if self._closing or self._checked is None:
+            return False
+        mono, wall = self._checked
+        age = time.monotonic() - mono
+        elapsed = time.time() - wall
+        if not 0 <= age < MAX_AGE or not 0 <= elapsed < MAX_AGE or abs(age - elapsed) > 2:
+            self._block("保护暂停放行，采样已过期或设备刚唤醒。")
+            return False
+        return True
+
+    async def refresh(self):
+        async with self._lock:
+            if self._closing:
+                return False
+            start = time.monotonic(), time.time()
+            try:
+                zone = await asyncio.wait_for(asyncio.to_thread(taipei_time.check), TIMEOUT + 2)
+                if not isinstance(zone, dict) or zone.get("matched") is not True:
+                    self._block("已阻断，系统未确认固定为台北时区。")
+                    return False
+                actual = await probe_exit(self.proxy_port)
+                if _public_v4(actual) != self.expected_ip:
+                    self._block("已阻断，代理出口与指定 IPv4 不同。")
+                    return False
+            except asyncio.CancelledError:
+                self._block("核验中断，已停止放行。")
+                raise
+            except (OSError, ValueError, http.client.HTTPException, asyncio.TimeoutError):
+                self._block("已阻断，无法通过指定代理核验出口。")
+                return False
+            except Exception:
+                self._block("已阻断，保护检查未完成。")
+                return False
+            if self._closing:
+                return False
+            self._checked = start
+            if not self._allowed():
+                return False
+            self._change("台北时区和代理测试出口已核对，允许指定域名的 HTTPS 连接。")
+            return True
+
+    async def _monitor(self):
+        while True:
+            await asyncio.sleep(INTERVAL if self._allowed() else 5)
+            await self.refresh()
+
+    async def _expire(self):
+        # Expiry must also run while a slow probe or an idle tunnel is waiting.
+        while True:
+            await asyncio.sleep(1)
+            self._allowed()
+
+    async def __aenter__(self):
+        self._server = await asyncio.start_server(self._serve, LOOPBACK, self.port, limit=MAX_HEADER)
+        try:
+            self.port = self._server.sockets[0].getsockname()[1]
+            if self.port == self.proxy_port:
+                raise ValueError("端口冲突。")
+            await self.refresh()
+            self._background = [asyncio.create_task(self._monitor()), asyncio.create_task(self._expire())]
+        except BaseException:
+            await self.__aexit__(None, None, None)
+            raise
+        return self
+
+    async def __aexit__(self, *_):
+        self._closing = True
+        self._server.close()
+        self._block("保护入口已停止。")
+        for task in self._background:
+            task.cancel()
+        await asyncio.gather(*self._background, *self._sessions, return_exceptions=True)
+        await self._server.wait_closed()
+
+    async def _pipe(self, reader, writer):
+        while data := await reader.read(65536):
+            if not self._allowed():
+                return
+            writer.write(data)
+            await writer.drain()
+
+    async def _relay(self, local, upstream, remote, client):
+        pumps = [asyncio.create_task(self._pipe(local, upstream)),
+                 asyncio.create_task(self._pipe(remote, client))]
+        try:
+            await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for pump in pumps:
+                pump.cancel()
+            await asyncio.gather(*pumps, return_exceptions=True)
+
+    async def _serve(self, local, client):
+        task = asyncio.current_task()
+        upstream = None
+        try:
+            if self._closing or len(self._sessions) >= MAX_TUNNELS:
+                return
+            self._sessions.add(task)
+            host = _destination(await _header(local))
+            if host is None:
+                await _reply(client, b"403 Forbidden")
+                return
+            if not self._allowed():
+                await _reply(client, b"503 Service Unavailable")
+                return
+            remote, upstream = await asyncio.wait_for(
+                asyncio.open_connection(LOOPBACK, self.proxy_port, limit=MAX_HEADER), TIMEOUT)
+            if not self._allowed():
+                return
+            upstream.write(f"CONNECT {host}:443 HTTP/1.1\r\nHost: {host}:443\r\n\r\n".encode("ascii"))
+            await asyncio.wait_for(upstream.drain(), TIMEOUT)
+            status = (await _header(remote)).split(b"\r\n", 1)[0]
+            if not re.fullmatch(rb"HTTP/1\.[01] 200(?: [^\r\n]*)?", status) or not self._allowed():
+                await _reply(client, b"502 Bad Gateway")
+                return
+            await _reply(client, b"200 Connection Established")
+            await self._relay(local, upstream, remote, client)
+        except (OSError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError):
+            # EOF or rejection closes this tunnel. Never fall back to another connection.
+            pass
+        finally:
+            self._sessions.discard(task)
+            for writer in (client, upstream):
+                if writer is not None:
+                    writer.close()
+            for writer in (client, upstream):
+                if writer is not None:
+                    with contextlib.suppress(OSError, asyncio.TimeoutError):
+                        await asyncio.wait_for(writer.wait_closed(), 1)
+
+
+async def _listen(guard):
+    async with guard:
+        await asyncio.gather(*guard._background)
+
+
+async def run(guard, stop=None):
+    if stop is None:
+        await _listen(guard)
+        return
+    if stop.is_set():
+        return
+    listener = asyncio.create_task(_listen(guard))
+    try:
+        while not stop.is_set():
+            done, _ = await asyncio.wait([listener], timeout=0.2)
+            if done:
+                return listener.result()
+    finally:
+        if not listener.done():
+            listener.cancel()
+            await asyncio.gather(listener, return_exceptions=True)
+
+
+def main(argv=None):
+    tolerate_unencodable_output()
+    parser = argparse.ArgumentParser(description="台北时区与本地代理出口保护。默认只检查时区，不联网。",
+                                     allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--serve", action="store_true", help="持续向 api.ipify.org 核对出口并提供本机保护端口")
+    mode.add_argument("--check-exit", action="store_true", help="通过本机代理向 api.ipify.org 核对一次出口")
+    parser.add_argument("--proxy-port", type=int, help="已有本机 HTTP 代理的端口")
+    parser.add_argument("--listen-port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--expected-ip", help="指定预期的公网 IPv4，不写入报告")
+    args = parser.parse_args(argv)
+    if not (args.serve or args.check_exit):
+        zone = taipei_time.check()
+        print(zone["message"])
+        return 0 if zone["matched"] else 2
+    try:
+        guard = Guard(proxy_port=args.proxy_port, expected_ip=args.expected_ip, listen_port=_port(args.listen_port),
+                      notify=lambda text: print(text, flush=True))
+    except ValueError:
+        parser.error("请填写有效的本机代理端口和预期的公网 IPv4，保护端口必须与代理端口不同。")
+    try:
+        if args.check_exit:
+            return 0 if asyncio.run(guard.refresh()) else 2
+        print(f"本机 HTTPS 代理入口 http://127.0.0.1:{guard.port}，Ctrl+C 停止。仅覆盖明确接入的客户端。")
+        asyncio.run(run(guard))
+    except KeyboardInterrupt:
+        return 130
+    except OSError:
+        print("保护端口不可用，未切换到其他端口。", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

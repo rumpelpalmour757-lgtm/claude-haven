@@ -23,8 +23,8 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
     """Sample explicitly. Caller discloses the network request before opting in.
 
     Notify on_sample(count) with a number only. Call on_ready() once after
-    a complete round with at least one verified TLS connection. Poll cancelled() between
-    bounded I/O calls and while waiting. Never catch up with a burst of probes.
+    a verified TLS connection on an unchanged link, if another round is scheduled.
+    Poll cancelled() between bounded I/O calls and while waiting. Never catch up with a burst of probes.
     An operation already in progress may finish after the sampling deadline.
     """
     if (type(seconds) is not int or not MIN_SECONDS <= seconds <= MAX_SECONDS
@@ -76,7 +76,7 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
                         break
                     next_link_check = monotonic() + 0.4
                 else:
-                    sleep(min(0.2, delay))
+                    sleep(min(0.2, delay, deadline - now))
                 continue
             next_start = now + INTERVAL
             # Incomplete rounds must not turn earlier successful samples green.
@@ -104,7 +104,15 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
                 for family in live.FAMILIES:
                     if poll() is None:
                         break
-                    row[family] = live._connect(addresses[family]) if family in addresses else "no_address"
+                    if family not in addresses:
+                        row[family] = "no_address"
+                        continue
+                    # DNS or the first TLS connection may span the entire quiet
+                    # interval. Check the local Windows adapter before each dial.
+                    unchanged = windows_tunnel_unchanged(initial_tunnel)
+                    if poll() is None or not unchanged:
+                        break
+                    row[family] = live._connect(addresses[family])
                 if len(row) < len(live.FAMILIES):
                     break
             raw["samples"].append(row)
@@ -120,18 +128,22 @@ def collect(seconds, *, on_sample=None, cancelled=None, on_ready=None):
                     on_sample(len(raw["samples"]))
                 break
             after = observe_tunnel_token()
-            finished_at = monotonic()
-            if initial_tunnel is not None and after == initial_tunnel and finished_at <= deadline:
+            # A pause or cancellation during the final read is part of this
+            # round, even when no further round is due.
+            finished_at = poll()
+            if finished_at is not None and initial_tunnel is not None and after == initial_tunnel:
                 raw["end"] = "complete"
             if on_sample is not None:
                 on_sample(len(raw["samples"]))
-            if after != initial_tunnel:
+            if finished_at is None or after != initial_tunnel:
                 break
-            if on_ready is not None and "tls" in row.values():
+            if (on_ready is not None and raw["end"] == "complete"
+                    and next_start < deadline and "tls" in row.values()):
                 if poll(between_rounds=True) is None:
                     break
-                on_ready()
-                on_ready = None
+                if not missed:
+                    on_ready()
+                    on_ready = None
     except KeyboardInterrupt:
         raw["end"] = "cancelled"
     if missed and raw["end"] == "complete":
@@ -245,12 +257,10 @@ def _family_summary(rows, family):
     if all(value == "no_address" for value in values):
         return "无可测地址"
     result = f"{successes}/{len(values)} 轮连接成功"
-    if "timeout" in values:
-        result += f"，超时 {values.count('timeout')} 轮"
-    if "denied" in values:
-        result += f"，本机拒绝 {values.count('denied')} 轮"
-    if "dns_timeout" in values:
-        result += f"，解析超时 {values.count('dns_timeout')} 轮"
+    for code, label in (("timeout", "超时"), ("denied", "本机拒绝"), ("dns_timeout", "解析超时"),
+                        ("no_address", "无可测地址"), ("unavailable", "连接未完成"), ("unverified", "证书未验证")):
+        if code in values:
+            result += f"，{label} {values.count(code)} 轮"
     if values[0] == values[-1] == "tls" and successes < len(values):
         result += "，中途异常，末轮恢复"
     return result
@@ -277,6 +287,8 @@ def evaluate(raw):
         return status, explanation
     if "partial" in raw:
         explanation += "末轮未完成，IPv6 未实测。"
+    elif raw["end"] == "incomplete" and code != "insufficient":
+        explanation += "本次采样未完整结束，无法确认全程状态。"
     counts = "。".join(
         f"{label} {_family_summary(rows, family)}" for label, family in zip(("IPv4", "IPv6"), live.FAMILIES)
     )
