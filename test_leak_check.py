@@ -69,7 +69,9 @@ class PageTests(unittest.TestCase):
         used = set(re.findall(r'"https://([a-z0-9.]+)/"', PAGE))
         self.assertEqual(allowed, used)
         self.assertIn("default-src 'none'", policy)
-        text = PAGE.split("<h2>会联系哪些服务器</h2>", 1)[1].split("</ul>", 1)[0]
+        # Named before the buttons, so the reader knows before anything is contacted.
+        text = PAGE.split('<div class="card" id="contacts">', 1)[1].split("</div>", 1)[0]
+        self.assertLess(PAGE.index('id="contacts"'), PAGE.index("<button"))
         for host in used:
             self.assertIn(host, text)
         # STUN servers are not covered by the policy; the page prints the same list that it uses.
@@ -80,6 +82,12 @@ class PageTests(unittest.TestCase):
         self.assertNotRegex(PAGE, r"<(?:script|link|img|iframe)[^>]+(?:src|href)=")
         script = PAGE.split("/* LOGIC-END */", 1)[1]
         self.assertEqual(re.findall(r"^[a-zA-Z$].*\(\);$", script, re.M), ["showSaved();"])
+
+    def test_page_is_the_only_root_html_that_git_keeps(self):
+        # Reports are written next to it and hold personal details.
+        rules = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertLess(rules.index("/*.html"), rules.index("!/leak-check.html"))
+        self.assertEqual([r for r in rules if r.startswith("!") and "html" in r], ["!/leak-check.html"])
 
     def test_page_makes_no_promise_about_accounts_or_regions(self):
         for word in ("封号", "风控", "时区", "地区"):

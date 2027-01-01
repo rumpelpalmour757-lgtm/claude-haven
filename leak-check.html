@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.ipify.org https://api6.ipify.org https://ipv4.icanhazip.com https://ipv6.icanhazip.com">
+<title>浏览器 WebRTC 检查</title>
+<style>
+:root { color-scheme: light dark; --bg:#f6f8fa; --card:#fff; --ink:#1d2b38; --soft:#56677a; --line:#d5dee7; --accent:#155e75;
+  --good:#0f6b4a; --good-bg:#e9f6f0; --bad:#a5321a; --bad-bg:#fdefeb; --warn:#79530f; --warn-bg:#fcf4e2; }
+@media (prefers-color-scheme: dark) { :root { --bg:#10171e; --card:#182129; --ink:#e4ebf1; --soft:#9fb0c0; --line:#2c3a47; --accent:#6cc5dd;
+  --good:#7fd6b0; --good-bg:#14302a; --bad:#ffab97; --bad-bg:#3a1d17; --warn:#eccb84; --warn-bg:#332914; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.7 system-ui, "Microsoft YaHei", "PingFang SC", sans-serif; }
+main { max-width:760px; margin:0 auto; padding:32px 20px 64px; }
+h1 { font-size:26px; line-height:1.3; margin:0 0 8px; }
+h2 { font-size:19px; margin:36px 0 8px; }
+p { margin:8px 0; } .soft { color:var(--soft); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin:14px 0; }
+.card.good { background:var(--good-bg); } .card.bad { background:var(--bad-bg); } .card.warn { background:var(--warn-bg); }
+.card strong { display:block; font-size:18px; } .good strong { color:var(--good); } .bad strong { color:var(--bad); } .warn strong { color:var(--warn); }
+button { font:inherit; padding:9px 18px; border-radius:8px; border:1px solid var(--accent); background:transparent; color:var(--accent); cursor:pointer; margin:0 8px 8px 0; }
+button.main { background:var(--accent); color:var(--bg); } button:disabled { opacity:.55; cursor:default; }
+button:focus-visible, summary:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 18px; margin:0; } dt { color:var(--soft); } dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; font:14px/1.6 ui-monospace, Consolas, monospace; }
+summary { cursor:pointer; padding:6px 0; font-weight:600; } li { margin:4px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>网页会看到你的哪个 IP</h1>
+<p>检查这个浏览器的网页流量和 WebRTC 走不走代理。WebRTC 是网页语音、视频通话用的功能，有时会绕过代理。</p>
+<p class="soft">结果只显示在这个窗口，不上传、不进体检报告。每个浏览器要各测一次：在哪个浏览器里打开，测的就是哪个。</p>
+<div class="card" id="contacts">
+  <p><b>点按钮之前，本页不联网。</b>点了以后会联系这些服务器，它们都能看到你的 IP：</p>
+  <ul>
+    <li>ipify（api.ipify.org、api6.ipify.org）：查网页的出口 IP，还能看到浏览器类型。</li>
+    <li>icanhazip（ipv4.icanhazip.com、ipv6.icanhazip.com）：ipify 没回应时才用，看到的一样。</li>
+    <li>STUN 服务器（<span id="stun"></span>）：分别属于 Cloudflare、Google 和小米，查 WebRTC 的 IP，只看到 IP 和端口。</li>
+  </ul>
+  <p class="soft">本页不向它们发送别的内容。</p>
+</div>
+
+<div class="card">
+  <p><b>第一步（可选）</b>　关掉代理，记下本机的真实 IP。有了它，第二步才能确定地说有没有露出真实 IP。这一步会让上面的 ipify（或 icanhazip）看到你的真实 IP。</p>
+  <button id="remember" type="button">我已关掉代理，记下真实 IP</button><button id="forget" type="button" hidden>清除记录</button>
+  <p id="saved" class="soft"></p>
+  <p><b>第二步</b>　打开代理，开始检查。大约 10 秒。</p>
+  <button id="run" class="main" type="button">开始检查</button>
+  <p id="progress" class="soft" role="status" aria-live="polite"></p>
+</div>
+
+<section id="results" aria-live="polite"></section>
+
+<h2>WebRTC 露出了别的 IP，怎么关</h2>
+<p>先试第一种，不影响网页通话。改完重开浏览器，再回来检查一次。</p>
+<details open><summary>在代理客户端里打开 TUN（虚拟网卡）模式</summary>
+<p>只开“系统代理”时，WebRTC 的 UDP 流量不走代理。TUN 会把它一起接管。v2rayN 主窗口下方有「启用 Tun」开关。</p></details>
+<details><summary>Windows 的 Chrome</summary>
+<p>用当前账户打开「终端管理员」，粘贴下面一行。只影响当前 Windows 账户。之后 Chrome 菜单里会显示“由贵单位管理”，这是正常的。</p>
+<pre>reg add "HKCU\Software\Policies\Google\Chrome" /v WebRtcIPHandling /t REG_SZ /d disable_non_proxied_udp /f</pre>
+<p>撤回：</p><pre>reg delete "HKCU\Software\Policies\Google\Chrome" /v WebRtcIPHandling /f</pre></details>
+<details><summary>Windows 的 Edge</summary>
+<pre>reg add "HKCU\Software\Policies\Microsoft\Edge" /v WebRtcLocalhostIpHandling /t REG_SZ /d disable_non_proxied_udp /f</pre>
+<p>撤回：</p><pre>reg delete "HKCU\Software\Policies\Microsoft\Edge" /v WebRtcLocalhostIpHandling /f</pre></details>
+<details><summary>Firefox</summary>
+<p>地址栏输入 <code>about:config</code>，搜索 <code>media.peerconnection.enabled</code>，双击改成 <code>false</code>。这会整个关掉 WebRTC。</p></details>
+<p class="soft">后三种改法会让网页里的语音、视频通话变差或用不了。需要通话时先撤回。</p>
+
+<h2>这项检查说明不了什么</h2>
+<ul>
+<li>只测这个浏览器。Claude 桌面端、终端和其他程序可能走另一条路。</li>
+<li>节点有多个出口时，网页和 WebRTC 的 IP 本来就可能不同。</li>
+<li>只代表检查的这一刻。代理掉线以后会不会漏，要看断网保护。</li>
+</ul>
+</main>
+<script>
+"use strict";
+/* LOGIC-START. Pure functions, also run by test_leak_check.py. */
+const STUN = ["stun.cloudflare.com:3478", "stun.l.google.com:19302", "stun.miwifi.com:3478"];
+
+function parseIp(text) {
+  // Return {v, text, key} for a public address, or null. IPv6 is compared by its /64: one computer
+  // uses several addresses inside it at the same time.
+  const value = String(text || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const four = value.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (four) {
+    const b = four.slice(1).map(Number);
+    if (b.some((n) => n > 255)) return null;
+    const local = b[0] === 0 || b[0] === 10 || b[0] === 127 || b[0] >= 224 || (b[0] === 169 && b[1] === 254) ||
+      (b[0] === 172 && b[1] >= 16 && b[1] <= 31) || (b[0] === 192 && b[1] === 168) ||
+      (b[0] === 100 && b[1] >= 64 && b[1] <= 127) || (b[0] === 198 && (b[1] === 18 || b[1] === 19));
+    return local ? null : { v: 4, text: b.join("."), key: b.join(".") };
+  }
+  if (!/^[0-9a-f:]+$/.test(value) || (value.match(/::/g) || []).length > 1) return null;
+  const halves = value.split("::");
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length > 1 && halves[1] ? halves[1].split(":") : [];
+  const gap = 8 - head.length - tail.length;
+  if (halves.length > 1 ? gap < 1 : gap !== 0) return null;
+  const parts = [...head, ...Array(gap).fill("0"), ...tail];
+  if (parts.some((p) => !/^[0-9a-f]{1,4}$/.test(p))) return null;
+  const n = parts.map((p) => parseInt(p, 16));
+  if ((n[0] & 0xe000) !== 0x2000) return null; // only 2000::/3 is public
+  return { v: 6, text: value, key: n.slice(0, 4).map((x) => x.toString(16)).join(":") };
+}
+
+function candidateIp(line) {
+  // "candidate:1 1 udp 1677729535 203.0.113.9 51000 typ srflx ..."; .local names are hidden addresses.
+  const fields = String(line || "").split(" ");
+  return fields.length > 7 && fields[6] === "typ" ? parseIp(fields[4]) : null;
+}
+
+function judge(seen) {
+  // seen: {web: [ip], rtc: [ip], rtcOff: bool, rtcFailed: bool, real: [ip]}. Returns cards, worst first.
+  const has = (list, ip) => list.some((x) => x.v === ip.v && x.key === ip.key);
+  const show = (list) => [...new Set(list.map((x) => x.text))].join("、");
+  const real = seen.real || [];
+  const cards = [];
+  const webReal = seen.web.filter((ip) => has(real, ip));
+  const rtcReal = seen.rtc.filter((ip) => has(real, ip));
+  const other = seen.rtc.filter((ip) => !has(seen.web, ip) && !has(real, ip));
+  if (webReal.length) {
+    cards.push({ level: "bad", title: "网页流量没走代理，露出了真实 IP",
+      text: `网站看到的是 ${show(webReal)}，和你关代理时记下的一样。请检查代理有没有打开。` +
+        (webReal.every((ip) => ip.v === 6) ? "漏的是 IPv6：请在客户端里让 TUN 接管 IPv6，或在网卡设置里关掉 IPv6。" : "") });
+  } else if (!seen.web.length) {
+    cards.push({ level: "warn", title: "没查到网页的出口 IP", text: "查询网站没有回应，可能是断网、被拦或网站故障。这次无法判断网页走不走代理。" });
+  } else if (real.length) {
+    const families = new Set(real.map((ip) => ip.v));
+    const unknown = seen.web.filter((ip) => !families.has(ip.v));
+    cards.push(unknown.length
+      ? { level: "warn", title: "网页的一部分出口没有记录可比", text: `记录里没有 IPv${unknown[0].v} 的真实 IP，无法判断 ${show(unknown)} 是不是你的。` }
+      : { level: "good", title: "网页流量没有露出真实 IP", text: `网站看到的是 ${show(seen.web)}，和你记下的真实 IP 不同。` });
+  } else {
+    cards.push({ level: "warn", title: `网站看到的是 ${show(seen.web)}`, text: "它应该是节点的地址。如果是你家宽带的，说明代理没生效。做过第一步，这里就能直接给出结论。" });
+  }
+  if (rtcReal.length) {
+    cards.push({ level: "bad", title: "WebRTC 露出了真实 IP", text: `网页能通过 WebRTC 看到 ${show(rtcReal)}。请按下面的办法关掉。` });
+  } else if (other.length && seen.web.length) {
+    cards.push({ level: "bad", title: "WebRTC 走了另一条路", text: `它露出的是 ${show(other)}，和网页出口不同，多半绕过了代理。节点本来有多个出口时也会这样。` });
+  } else if (other.length) {
+    cards.push({ level: "warn", title: "WebRTC 露出了一个公网 IP", text: `它露出的是 ${show(other)}。没查到网页出口，无法比较。` });
+  } else if (seen.rtcOff) {
+    cards.push({ level: "good", title: "这个浏览器关掉了 WebRTC", text: "网页没法用它查你的 IP。" });
+  } else if (seen.rtc.length) {
+    cards.push({ level: webReal.length ? "warn" : "good", title: "WebRTC 和网页走同一个出口", text: `它露出的也是 ${show(seen.rtc)}。` });
+  } else if (seen.rtcFailed) {
+    cards.push({ level: "warn", title: "WebRTC 检查没跑起来", text: "浏览器报错，这次无法判断。请重开浏览器再试。" });
+  } else {
+    cards.push({ level: "good", title: "WebRTC 没有露出公网 IP", text: "几个测试服务器都没有看到你。服务器恰好连不上时也是这个结果，换个时间可以再测一次。" });
+  }
+  const rank = { bad: 0, warn: 1, good: 2 };
+  return cards.sort((a, b) => rank[a.level] - rank[b.level]);
+}
+/* LOGIC-END */
+
+const KEY = "cppek-real-ip";
+const $ = (id) => document.getElementById(id);
+$("stun").textContent = STUN.join("、");
+
+async function fetchIp(version, urls) {
+  for (const url of urls) {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 5000);
+    try {
+      const reply = await fetch(url, { signal: stop.signal, cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });
+      const ip = reply.ok ? parseIp((await reply.text()).slice(0, 64)) : null;
+      if (ip && ip.v === version) return ip;
+    } catch { /* try the next one */ } finally { clearTimeout(timer); }
+  }
+  return null;
+}
+async function webExit() {
+  const found = await Promise.all([
+    fetchIp(4, ["https://api.ipify.org/", "https://ipv4.icanhazip.com/"]),
+    fetchIp(6, ["https://api6.ipify.org/", "https://ipv6.icanhazip.com/"]),
+  ]);
+  return found.filter(Boolean);
+}
+async function rtcExit() {
+  if (typeof RTCPeerConnection !== "function") return { rtc: [], rtcOff: true };
+  const rtc = [];
+  let peer;
+  try {
+    peer = new RTCPeerConnection({ iceServers: STUN.map((host) => ({ urls: "stun:" + host })) });
+    const done = new Promise((resolve) => {
+      peer.onicecandidate = (event) => {
+        if (!event.candidate) return resolve();
+        const ip = candidateIp(event.candidate.candidate);
+        if (ip && !rtc.some((x) => x.text === ip.text)) rtc.push(ip);
+      };
+      setTimeout(resolve, 9000);
+    });
+    peer.createDataChannel("check");
+    await peer.setLocalDescription(await peer.createOffer());
+    await done;
+    return { rtc };
+  } catch {
+    return { rtc, rtcFailed: true };
+  } finally {
+    if (peer) peer.close();
+  }
+}
+function loadReal() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    const ips = saved.ips.map(parseIp).filter(Boolean);
+    return ips.length ? { ips, at: String(saved.at) } : null;
+  } catch { return null; }
+}
+function showSaved() {
+  const saved = loadReal();
+  $("forget").hidden = !saved;
+  $("saved").textContent = saved
+    ? `已记下 ${saved.ips.map((x) => x.text).join("、")}（${saved.at}）。只存在这个浏览器里。换了网络或重启过光猫，请重新记。` : "";
+}
+function card({ level, title, text }) {
+  const box = document.createElement("div");
+  box.className = "card " + level;
+  const head = document.createElement("strong");
+  head.textContent = title;
+  const body = document.createElement("p");
+  body.textContent = text;
+  box.append(head, body);
+  return box;
+}
+function details(web, rtc) {
+  const box = document.createElement("div");
+  box.className = "card";
+  const list = document.createElement("dl");
+  const pick = (ips, v) => [...new Set(ips.filter((x) => x.v === v).map((x) => x.text))].join("、") || "没查到";
+  for (const [name, value] of [["网页 IPv4", pick(web, 4)], ["网页 IPv6", pick(web, 6)], ["WebRTC IPv4", pick(rtc, 4)], ["WebRTC IPv6", pick(rtc, 6)]]) {
+    const dt = document.createElement("dt"); dt.textContent = name;
+    const dd = document.createElement("dd"); dd.textContent = value;
+    list.append(dt, dd);
+  }
+  box.append(list);
+  return box;
+}
+async function busy(text, work) {
+  const buttons = [$("run"), $("remember"), $("forget")];
+  buttons.forEach((b) => { b.disabled = true; });
+  $("progress").textContent = text;
+  try { await work(); } finally { buttons.forEach((b) => { b.disabled = false; }); }
+}
+$("remember").onclick = () => busy("正在查真实 IP…", async () => {
+  const ips = await webExit();
+  if (!ips.length) { $("progress").textContent = "没查到。请确认网络是通的，再试一次。"; return; }
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ ips: ips.map((x) => x.text), at: new Date().toLocaleString() }));
+    $("progress").textContent = "记好了。现在打开代理，再点「开始检查」。";
+  } catch { $("progress").textContent = "这个浏览器不让本地网页保存记录，跳过第一步也能检查。"; }
+  showSaved();
+});
+$("forget").onclick = () => { try { localStorage.removeItem(KEY); } catch { /* nothing stored */ } $("progress").textContent = ""; showSaved(); };
+$("run").onclick = () => busy("正在检查，大约 10 秒…", async () => {
+  $("results").replaceChildren();
+  const [web, rtc] = await Promise.all([webExit(), rtcExit()]);
+  const saved = loadReal();
+  const cards = judge({ web, ...rtc, real: saved ? saved.ips : [] });
+  $("results").replaceChildren(...cards.map(card), details(web, rtc.rtc));
+  $("progress").textContent = "检查完成。截图前请遮住 IP。";
+});
+showSaved();
+</script>
+</body>
+</html>
