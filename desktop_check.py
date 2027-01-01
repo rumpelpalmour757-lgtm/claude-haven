@@ -12,6 +12,7 @@ import webbrowser
 
 import build_routing
 import environment_report as er
+import exit_check
 import network_monitor
 import share_report
 from config_snapshot import SnapshotError, check_ancestors
@@ -135,6 +136,16 @@ def worker(monitor, stop, messages):
         messages.put(("error", None))
     else:
         messages.put(("finished", result))
+
+
+def exit_worker(messages):
+    try:
+        verdict = exit_check.judge(exit_check.collect())
+    except Exception:
+        # Never show collector output or adapter details on errors.
+        messages.put(("error", None))
+    else:
+        messages.put(("exit", verdict))
 
 
 def save_share(path, result):
@@ -311,7 +322,7 @@ class DesktopCheck:
         root.title(f"网络隐私体检  ·  v{er.KIT_VERSION}")
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.configure(background="#f6f4ee")
-        root.minsize(660, 520)
+        root.minsize(740, 520)
         root.geometry(f"{min(940, root.winfo_screenwidth()-40)}x{min(860, root.winfo_screenheight()-85)}")
         root.columnconfigure(0, weight=1)
         root.rowconfigure(1, weight=1)
@@ -358,6 +369,8 @@ class DesktopCheck:
         self.offline.pack(side="left")
         self.online = ttk.Button(controls, text="连续采样 30 秒…", command=self.confirm_sample)
         self.online.pack(side="left", padx=(8, 0))
+        self.exit = ttk.Button(controls, text="出口检查…", command=self.confirm_exit)
+        self.exit.pack(side="left", padx=(8, 0))
         self.route_export = ttk.Button(controls, text="导出多端路由…", command=self.open_routing_export)
         self.route_export.pack(side="left", padx=(8, 0))
         self.review = ttk.Button(controls, text="恢复与验收…", command=self.open_review)
@@ -521,25 +534,35 @@ class DesktopCheck:
         if not self.busy and messagebox.askyesno("允许本次联网采样？", CONSENT, default="no", parent=self.root):
             self.start(monitor=True)
 
+    def confirm_exit(self):
+        from tkinter import messagebox
+        if not self.busy and messagebox.askyesno("开始出口检查？", exit_check.CONSENT, default="no", parent=self.root):
+            # The table keeps the last check-up: this answers one separate question.
+            self._run(exit_worker, (self.messages,), "正在看连接从哪张网卡出去，最多约 10 秒…")
+
     def start(self, monitor=False):
         if self.busy:
             return
+        self.show_results(None)
+        self._run(worker, (monitor, self.stop_event, self.messages), "正在读取本机设置，请稍候…")
+
+    def _run(self, target, args, text):
         self.busy = True
         self.stop_event.clear()
-        self.show_results(None)
-        self.offline.configure(state="disabled")
-        self.online.configure(state="disabled")
-        self.route_export.configure(state="disabled")
-        self.review.configure(state="disabled")
+        self._enable_actions(False)
         self.stop.configure(state="normal")
-        self.note.configure(text="正在读取本机设置，请稍候…")
+        self.note.configure(text=text)
         self.bar.grid()
         self.bar.start()
         try:
-            Thread(target=worker, args=(monitor, self.stop_event, self.messages), daemon=True).start()
+            Thread(target=target, args=args, daemon=True).start()
         except RuntimeError:
             self.messages.put(("error", None))
         self.poll()
+
+    def _enable_actions(self, on):
+        for button in (self.offline, self.online, self.exit, self.route_export, self.review):
+            button.configure(state="normal" if on else "disabled")
 
     def cancel(self):
         self.stop_event.set()
@@ -558,15 +581,18 @@ class DesktopCheck:
                 self.bar.stop()
                 self.bar.grid_remove()
                 self.busy = False
-                self.offline.configure(state="normal")
-                self.online.configure(state="normal")
-                self.route_export.configure(state="normal")
-                self.review.configure(state="normal")
+                self._enable_actions(True)
                 self.stop.configure(state="disabled")
                 if self.stop_event.is_set():
                     self.note.configure(text="已停止，本次结果未保留。")
                 elif kind == "error":
                     self.note.configure(text="体检未完成，请确认已完整解压工具包，再重试。")
+                elif kind == "exit":
+                    from tkinter import messagebox
+                    level, title, text = data
+                    self.note.configure(text=f"出口检查：{title}。{text}")
+                    show = messagebox.showinfo if level == "good" else messagebox.showwarning
+                    show(f"出口检查：{title}", text, parent=self.root)
                 else:
                     self.show_results(data)
                     self.note.configure(text=data.note)

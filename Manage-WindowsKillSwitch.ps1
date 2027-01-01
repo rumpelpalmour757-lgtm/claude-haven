@@ -673,15 +673,128 @@ function Remove-OwnedRules {
     $removed
 }
 
-function Get-GuardStateFromRules {
-    param($OwnedRules)
-    $all = @($OwnedRules)
-    if ($all.Count -eq 0) { return 'not-installed' }
-    $enabledCount = @($all | Where-Object { [string]$_.Enabled -eq 'True' }).Count
-    if ($enabledCount -eq $all.Count) { return 'armed' }
-    if ($enabledCount -eq 0) { return 'suspended' }
-    'partial'
+# Protection state. This part is the same in Manage-WindowsKillSwitch.ps1,
+# Manage-WindowsLanDnsGuard.ps1 and Watch-WindowsTunnelGuard.ps1, so all three give one answer.
+# Chinese words are spelled as code points because the scripts are plain ASCII.
+$ProtectionWords = @{
+    'not-installed' = -join [char[]](0x672A, 0x5B89, 0x88C5)
+    'suspended'     = -join [char[]](0x5DF2, 0x6682, 0x505C)
+    'partial'       = -join [char[]](0x672A, 0x5B8C, 0x5168, 0x4FDD, 0x62A4)
+    'armed'         = -join [char[]](0x5DF2, 0x542F, 0x7528)
+    'unverified'    = -join [char[]](0x5F85, 0x6838, 0x5B9E)
 }
+
+function Get-MissingRuleNames {
+    # Names of a full set that have no rule. The kill switch has its three DHCP rules only when it
+    # was installed with -DhcpServer. When all three are absent, one of the protocol rules tells
+    # whether they belong: it then lists the DHCP addresses as well as the upstream address.
+    param([object[]]$Rules, [string[]]$Names)
+    $present = @($Rules | ForEach-Object { [string]$_.Name })
+    $missing = @($Names | Where-Object { $_ -cnotin $present })
+    $dhcp = @($Names | Where-Object { $_ -like '*-Dhcp*' })
+    if ($dhcp.Count -and @($dhcp | Where-Object { $_ -in $missing }).Count -eq $dhcp.Count) {
+        $addresses = @()
+        foreach ($rule in @($Rules | Where-Object { $_.Name -like '*-ExceptionProto*' } | Select-Object -First 1)) {
+            $addresses = @(($rule | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress)
+        }
+        if ($addresses.Count -le 1) { $missing = @($missing | Where-Object { $_ -notin $dhcp }) }
+    }
+    $missing
+}
+
+function Get-UncoveredAdapters {
+    # Physical adapters in use that at least one of the rules is not bound to, for example a network
+    # card or USB adapter that was added after Install.
+    param([object[]]$Rules)
+    $physical = @(Get-NetAdapter -IncludeHidden -ErrorAction Stop | Where-Object { $_.HardwareInterface -eq $true })
+    $without = @(Get-AdaptersWithoutIpInterface $physical)
+    $inUse = @($physical | Where-Object { [string]$_.Status -eq 'Up' -and [string]$_.Name -notin $without } |
+        ForEach-Object { [string]$_.Name })
+    if ($inUse.Count -eq 0) { return @() }
+    $uncovered = @(foreach ($rule in $Rules) {
+        $bound = @(($rule | Get-NetFirewallInterfaceFilter -ErrorAction Stop).InterfaceAlias | ForEach-Object { [string]$_ })
+        if ('Any' -notin $bound) { $inUse | Where-Object { $_ -notin $bound } }
+    })
+    @($uncovered | Sort-Object -Unique)
+}
+
+function Get-GuardProtection {
+    # armed means: every rule of the set exists, is switched on and is bound to every physical
+    # adapter in use. Anything less while rules are on is partial, never armed.
+    param([object[]]$Rules, [string[]]$Names)
+    $all = @($Rules | Where-Object { $null -ne $_ })
+    $enabledCount = @($all | Where-Object { [string]$_.Enabled -eq 'True' }).Count
+    $missing = @()
+    $uncovered = @()
+    $state = 'not-installed'
+    if ($all.Count) {
+        $state = if ($enabledCount -eq 0) { 'suspended' } elseif ($enabledCount -eq $all.Count) { 'unverified' } else { 'partial' }
+        try {
+            $missing = @(Get-MissingRuleNames $all $Names)
+            if ($enabledCount) { $uncovered = @(Get-UncoveredAdapters $all) }
+            if ($state -eq 'unverified') {
+                $state = if ($missing.Count -or $uncovered.Count) { 'partial' } else { 'armed' }
+            }
+        } catch {
+            # The rules were read but not their details or the adapters. Do not claim protection.
+            if ($missing.Count -and $enabledCount) { $state = 'partial' }
+        }
+    }
+    [pscustomobject]@{ State = $state; Text = $ProtectionWords[$state]; MissingRules = $missing; UncoveredAdapters = $uncovered }
+}
+# End of the shared protection state.
+
+# Uninstall helpers. This part is the same in both Manage-*.ps1 scripts.
+function Stop-KitWatcher {
+    # Before the last rules go, ask a running Watch-WindowsTunnelGuard.ps1 to finish. It is asked
+    # through a named event that only this kit's watcher creates and waits for: no process is looked
+    # up or ended. While the kit's other rule group is installed the watcher is still needed.
+    # A problem here never stops Remove.
+    param([string]$OtherGroup)
+    $name = 'Global\CPPEK-TunnelGuard-v1'
+    $lock = $null
+    $stop = $null
+    try {
+        if (-not [Threading.Mutex]::TryOpenExisting($name, [ref]$lock)) { return 'not-running' }
+        $others = @(Get-NetFirewallRule -PolicyStore PersistentStore -ErrorAction Stop | Where-Object { $_.Group -eq $OtherGroup })
+        if ($others.Count) { return 'still-running-for-other-rules' }
+        if (-not [Threading.EventWaitHandle]::TryOpenExisting("$name-Stop", [ref]$stop)) {
+            [Console]::Error.WriteLine('WARNING: An older Watch-WindowsTunnelGuard.ps1 is running that cannot be asked to stop. Close its window.')
+            return 'close-its-window'
+        }
+        [void]$stop.Set()
+        $free = $false
+        try { $free = $lock.WaitOne(40000) } catch [Threading.AbandonedMutexException] { $free = $true }
+        if ($free) {
+            $lock.ReleaseMutex()
+            return 'stopped'
+        }
+        [Console]::Error.WriteLine('WARNING: Watch-WindowsTunnelGuard.ps1 did not stop within 40 seconds. Remove continues; close the watcher window.')
+        return 'close-its-window'
+    } catch {
+        [Console]::Error.WriteLine("WARNING: Could not check for a running Watch-WindowsTunnelGuard.ps1 ($($_.Exception.Message)). If one is open, close its window.")
+        return 'unknown'
+    } finally {
+        if ($null -ne $stop) { $stop.Dispose() }
+        if ($null -ne $lock) { $lock.Dispose() }
+    }
+}
+
+function Get-KeptFiles {
+    # Remove deletes rules, not files. Say where this kit's logs and firewall backups are.
+    try {
+        $files = @(Get-ChildItem -LiteralPath $LogDirectory -Filter 'CPPEK-*' -ErrorAction Stop | Where-Object { -not $_.PSIsContainer })
+        [pscustomobject][ordered]@{
+            Directory = $LogDirectory
+            Logs      = @($files | Where-Object { $_.Extension -eq '.jsonl' }).Count
+            Backups   = @($files | Where-Object { $_.Extension -eq '.wfw' }).Count
+            Note      = 'Kept on purpose. They are named CPPEK-*.jsonl and CPPEK-*.wfw; delete them yourself if you no longer need them.'
+        }
+    } catch {
+        $null
+    }
+}
+# End of the shared uninstall helpers.
 
 function Get-GuardStatus {
     param($Plan)
@@ -704,11 +817,15 @@ function Get-GuardStatus {
         $coverageOk = $AllowUncoveredPhysicalAdapters.IsPresent -or $prerequisites.AllActivePhysicalCovered
         $matched = $coverageOk -and (Test-RulesMatch $persisted $Plan $true) -and (Test-RulesMatch $active $Plan $true)
     }
+    $protection = Get-GuardProtection $ownedPersisted $KnownNames
     [pscustomobject]@{
         Status = 'policy-observed'
         ObservedAtUtc = [DateTime]::UtcNow.ToString('o')
         BootTimeUtc = $bootTime
-        GuardState = (Get-GuardStateFromRules $ownedPersisted)
+        GuardState = $protection.State
+        ProtectionText = $protection.Text
+        MissingRules = @($protection.MissingRules)
+        UncoveredAdapters = @($protection.UncoveredAdapters)
         PersistentRules = @($ownedPersisted | Select-Object Name, Enabled, Direction, Action)
         ActiveRules = @($active | Where-Object { Test-OwnedRule $_ } | Select-Object Name, Enabled, Direction, Action)
         ForeignOrUnexpectedRules = @($persisted + $active | Where-Object { -not (Test-OwnedRule $_) } |
@@ -765,6 +882,7 @@ $operatorSid = Assert-Elevated
 Assert-SafeElevatedScriptPath -WarnOnly:($Action -in @('Remove', 'Suspend'))
 $plan = if ($Action -eq 'Install') { New-RulePlan } else { $null }
 
+$watcherResult = if ($Action -eq 'Remove') { Stop-KitWatcher 'CPPEK-LanDnsGuard-v1' } else { $null }
 $logPath = $null
 $logStream = $null
 $logWriter = $null
@@ -817,6 +935,7 @@ try {
         if (@($status.PersistentRules).Count -or @($status.ActiveRules).Count) {
             throw 'Some managed rules remain visible. Inspect Status and retry Remove locally.'
         }
+        Clear-WatcherSuspensionRecord
         $remaining = @($status.ForeignOrUnexpectedRules)
         if ($remaining.Count) {
             Write-GuardLog 'removed-other-rules-remain' @{ RemovedRuleCount = $removed.Count; Rules = $removed; RemainingRuleCount = $remaining.Count }
@@ -825,12 +944,20 @@ try {
                 RemovedRules   = $removed
                 RemainingRules = $remaining
                 NextStep       = "These rules use the group $Group or the names of this kit, but were not created by this script exactly as listed, so Remove left them in place. They may still block traffic. Check them in wf.msc (Outbound Rules, Filter by Group) or with Get-NetFirewallRule, and delete the ones you recognise with Remove-NetFirewallRule -PolicyStore PersistentStore -Name <name>. See WINDOWS-KILL-SWITCH.md."
+                Watcher        = $watcherResult
+                KeptFiles      = (Get-KeptFiles)
                 LogPath        = $logPath
             } | ConvertTo-Json -Depth 5
             $exitCode = 2
         } else {
             Write-GuardLog 'removed' @{ RemovedRuleCount = $removed.Count; Rules = $removed }
-            [pscustomobject]@{ Status = 'removed'; RemovedRules = $removed; LogPath = $logPath } | ConvertTo-Json -Depth 5
+            [pscustomobject][ordered]@{
+                Status       = 'removed'
+                RemovedRules = $removed
+                Watcher      = $watcherResult
+                KeptFiles    = (Get-KeptFiles)
+                LogPath      = $logPath
+            } | ConvertTo-Json -Depth 5
         }
     } elseif ($Action -eq 'Suspend') {
         $persisted = @(Get-PolicySet 'PersistentStore')
@@ -849,7 +976,7 @@ try {
             throw 'Some managed rules remain enabled after Suspend. Inspect Status and retry locally.'
         }
         $ownedAfter = @($persistedAfter | Where-Object { Test-OwnedRule $_ })
-        $guardState = Get-GuardStateFromRules $ownedAfter
+        $guardState = (Get-GuardProtection $ownedAfter $KnownNames).State
         Clear-WatcherSuspensionRecord
         $remainingEnabled = @($persistedAfter + $activeAfter | Where-Object {
             -not (Test-OwnedRule $_) -and [string]$_.Enabled -eq 'True'
@@ -902,6 +1029,7 @@ try {
             throw 'Cannot Resume: foreign or modified rules exist in this namespace. Inspect Status first.'
         }
         $ownedPersisted = @($persisted | Where-Object { Test-OwnedRule $_ })
+        $missing = @(if ($ownedPersisted.Count) { Get-MissingRuleNames $ownedPersisted $KnownNames })
         if ($ownedPersisted.Count -eq 0) {
             Write-GuardLog 'not-installed' @{}
             [pscustomobject][ordered]@{
@@ -911,11 +1039,13 @@ try {
                 LogPath    = $logPath
             } | ConvertTo-Json -Depth 5
             $exitCode = 2
+        } elseif ($missing.Count) {
+            throw "Cannot Resume: $($missing.Count) rule(s) of the kill switch are missing ($($missing -join ', ')), so it would not protect fully. Nothing was changed. Run -Action Remove, then -Action Install."
         } elseif ($RequireActiveTunnel -and -not (Test-ActiveTunnelRoutePresent)) {
             Write-GuardLog 'resume-deferred-no-tunnel' @{ OwnedRuleCount = $ownedPersisted.Count }
             [pscustomobject][ordered]@{
                 Status     = 'deferred-no-tunnel'
-                GuardState = (Get-GuardStateFromRules $ownedPersisted)
+                GuardState = (Get-GuardProtection $ownedPersisted $KnownNames).State
                 Armed      = $false
                 LogPath    = $logPath
             } | ConvertTo-Json -Depth 5
@@ -933,15 +1063,19 @@ try {
             }
             Clear-WatcherSuspensionRecord
             $statusName = if ($toEnable.Count) { 'resumed' } else { 'already-armed' }
-            Write-GuardLog $statusName @{ ResumedCount = $toEnable.Count; OwnedRuleCount = $ownedPersisted.Count }
+            $protection = Get-GuardProtection $persistedAfter $KnownNames
+            Write-GuardLog $statusName @{ ResumedCount = $toEnable.Count; OwnedRuleCount = $ownedPersisted.Count; GuardState = $protection.State }
             [pscustomobject][ordered]@{
-                Status         = $statusName
-                ResumedRules   = $toEnable
-                OwnedRuleCount = $ownedPersisted.Count
-                GuardState     = 'armed'
-                Armed          = $true
-                LogPath        = $logPath
+                Status            = $statusName
+                ResumedRules      = $toEnable
+                OwnedRuleCount    = $ownedPersisted.Count
+                GuardState        = $protection.State
+                ProtectionText    = $protection.Text
+                UncoveredAdapters = @($protection.UncoveredAdapters)
+                Armed             = ($protection.State -eq 'armed')
+                LogPath           = $logPath
             } | ConvertTo-Json -Depth 5
+            if ($protection.State -ne 'armed') { $exitCode = 2 }
         }
     } else {
         $prereq = Get-GuardPrerequisites $plan

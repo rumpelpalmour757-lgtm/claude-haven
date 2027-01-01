@@ -19,7 +19,7 @@ jobs:
   live:
     name: 实跑，${{ matrix.shell }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +34,7 @@ jobs:
       - name: 对真实防火墙实跑（Windows PowerShell 5.1，会短暂断网）
         if: matrix.shell == 'powershell'
         shell: powershell
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
           & .\tools\ci\windows-live.ps1 -HostName powershell
@@ -43,7 +43,7 @@ jobs:
       - name: 对真实防火墙实跑（PowerShell 7，会短暂断网）
         if: matrix.shell == 'pwsh'
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
           & .\tools\ci\windows-live.ps1 -HostName pwsh

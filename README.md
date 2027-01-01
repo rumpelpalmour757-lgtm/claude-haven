@@ -29,6 +29,7 @@
 一套在自己电脑上用的网络隐私小工具，支持 Windows、macOS 和 Linux。手机端只有配置模板和核对清单。
 
 - **体检：** 查看路由、DNS 和防火墙，生成一份离线报告。只读，不改设置。
+- **浏览器检查：** 打开 [leak-check.html](leak-check.html)，看网页和 WebRTC 会不会绕过代理。点了按钮才联网。
 - **断网急救：** 在 Windows 上重启 v2rayN 的服务，并记录掉线经过。
 - **备份：** 备份和恢复 v2rayN 配置、Claude Code 本地数据。
 - **Windows 防护：** 可选的断网开关和 DNS 防护，先预览，再决定装不装。
@@ -75,7 +76,7 @@
 | Android、iPhone 和 iPad | [移动端指南](mobile/README.md) |
 | 客户端隐私研究 | [五端检查报告](docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md) · [公开脱敏版](docs/CLAUDE-PRIVACY-REVIEW.md)（[PDF](docs/claude-privacy-review.pdf)） |
 | 设计、文件索引、测试到哪一步 | [设计与测试范围](docs/ABOUT.md) |
-| 版本变化 | 当前 [v0.8.5](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/tag/v0.8.5) · [全部记录](CHANGELOG.md) |
+| 版本变化 | 当前 [v0.8.6](https://github.com/rumpelpalmour757-lgtm/claude-haven/releases/tag/v0.8.6) · [全部记录](CHANGELOG.md) |
 
 ## 许可与署名
 
