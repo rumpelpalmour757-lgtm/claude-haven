@@ -29,7 +29,8 @@ DEFAULT_REF = "release"
 COMMIT_SHA = re.compile(r"[0-9a-fA-F]{40}")
 SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 MAX_BYTES = 8 * 1024 * 1024
-ITEM = re.compile(r" +-[ \t]+'([^']+)'[ \t]*")
+# Upstream has used both quote styles. A backslash in double quotes would be a YAML escape.
+ITEM = re.compile(r""" +-[ \t]+(?:'([^']+)'|"([^"\\]+)")[ \t]*""")
 LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 VERSIONED_PREVIEW = re.compile(r"routing-(?P<ecosystem>ecosystem-)?\d{8}T\d{12}Z-[0-9a-f]{8}\.json")
 DIRECT = "direct"
@@ -123,7 +124,7 @@ def parse_items(data, name):
         item = ITEM.fullmatch(line)
         if item is None:
             raise ValueError(f"{name}: unsupported rule syntax at line {index}")
-        items.append((index, item.group(1)))
+        items.append((index, item.group(1) or item.group(2)))
     if not items:
         raise ValueError(f"{name}: list is empty")
     return items
