@@ -6,7 +6,7 @@ import hashlib
 import json
 import ntpath
 import os
-from pathlib import Path, PurePath, PureWindowsPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 import re
 import shutil
 import stat
@@ -42,6 +42,38 @@ PROXY_PROCESS_NAMES = (
 
 class SnapshotError(Exception):
     """Snapshot or recovery precondition failed."""
+
+
+# What to do next, for the messages a user can run into. Matched on how the message starts.
+HINTS_ZH = (
+    ("The data directory must contain", "这个目录里没有 guiNConfig.json。请选 v2rayN 文件夹里的 guiConfigs 目录。"),
+    ("This path is on a network", "这个位置在网络盘或共享文件夹里。请换成本机磁盘上的目录。"),
+    ("This path is in a cloud-synced", "这个位置会同步到云端。快照里有明文口令，请换成不同步的本机目录。"),
+    ("Use a local drive-letter path", "请填本机盘符开头的路径，例如 D:\\备份，不能用网络路径。"),
+    ("Use a verified local drive", "这个盘是网络盘，或者没有连接。请换成本机磁盘。"),
+    ("Cannot verify persistent Windows", "这个盘不能限制只有自己可以读取。请换成 NTFS 格式的本机盘。"),
+    ("The path contains a symbolic link", "路径或目录里有链接（快捷跳转的文件夹）。请改用实际所在的目录。"),
+    ("The snapshot and data directory must not", "备份位置和配置目录不能互相包含。请另选一个目录。"),
+    ("The source tree changed", "复制期间配置有变化。请退出 v2rayN 后再试一次。"),
+    ("The source or copy changed", "复制期间配置有变化。请退出 v2rayN 后再试一次。"),
+    ("The data directory changed", "复制期间配置有变化。请退出 v2rayN 后再试一次。"),
+    ("The snapshot directory contains unexpected", "快照目录里有多余的文件。请确认选对了目录，把多出来的文件移走再试。"),
+    ("The snapshot restore launcher", "快照和它的清单对不上，文件可能损坏或被改过。请不要使用，换另一份快照。"),
+    ("The backup does not match", "快照和它的清单对不上，文件可能损坏或被改过。请不要使用，换另一份快照。"),
+    ("The snapshot manifest", "快照的清单缺失或损坏。请确认选对了目录，或换另一份快照。"),
+    ("The snapshot format or source", "快照的清单缺失或损坏。请确认选对了目录，或换另一份快照。"),
+    ("Choose a recovery directory", "新目录不能放在快照或原配置里面。请另选一个目录。"),
+    ("The target does not match", "这份快照不是从这个目录备份的，没有替换。请用 recover 提取到新目录。"),
+    ("Close the GUI", "还没有替换。请先退出 v2rayN 和代理内核，再加上 --apply --client-stopped。"),
+    ("v2rayN or its proxy core is running", "v2rayN 或代理内核还在运行，或无法确认已退出。请从托盘退出后再试。"),
+    ("Applying a restore requires Windows", "只有 Windows 能直接替换。请用 recover 提取到新目录，关闭客户端后自己替换。"),
+    ("Promotion or verification failed", "替换没有成功。如果原来有配置，它还在原来的位置。"),
+    ("Automatic recovery failed", "替换失败，也没能自动撤回。先不要启动客户端，也不要重试。请保留原配置目录和旁边的 .v2rayn-restore 目录。"),
+)
+
+
+def hint_zh(message):
+    return next((hint for start, hint in HINTS_ZH if message.startswith(start)), None)
 
 
 def default_backup_root():
@@ -620,6 +652,21 @@ def create_snapshot(source, backup_root=None):
         safe_rmtree(stage)
 
 
+def _recorded_source(value):
+    """Return the original directory a manifest names, or None if it is not an absolute path.
+
+    A snapshot can be checked and extracted on another system, for example a Windows one on a
+    Mac while the Windows computer is broken. Such a path is only displayed, never opened.
+    """
+    if Path(value).is_absolute():
+        return recorded_path(value)
+    if sys.platform == "win32":
+        foreign = PurePosixPath(value)
+        return foreign if foreign.is_absolute() else None
+    foreign = PureWindowsPath(value)
+    return foreign if re.fullmatch(r"[a-zA-Z]:", foreign.drive) and foreign.root else None
+
+
 def verify_snapshot(snapshot):
     snapshot = local_path(snapshot)
     check_ancestors(snapshot)
@@ -642,7 +689,7 @@ def verify_snapshot(snapshot):
         not isinstance(manifest, dict)
         or manifest.get("version") != 1
         or not isinstance(manifest.get("source"), str)
-        or not Path(manifest["source"]).is_absolute()
+        or (original_source := _recorded_source(manifest["source"])) is None
     ):
         raise SnapshotError("The snapshot format or source path is invalid.")
     launcher_record = manifest.get("launcher")
@@ -664,14 +711,15 @@ def verify_snapshot(snapshot):
     if verified != manifest.get("inventory"):
         raise SnapshotError("The backup does not match its manifest.")
     # A verified backup can be inspected or recovered after its original drive is removed.
-    return recorded_path(manifest["source"]), verified
+    return original_source, verified
 
 
 def recover_snapshot(snapshot, destination):
     snapshot, destination = local_path(snapshot), local_path(destination)
     original_source, expected = verify_snapshot(snapshot)
     check_ancestors(destination)
-    if path_is_within(destination, snapshot) or path_is_within(destination, original_source):
+    if path_is_within(destination, snapshot) or (
+            isinstance(original_source, Path) and path_is_within(destination, original_source)):
         raise SnapshotError("Choose a recovery directory outside the snapshot and the original data.")
 
     # Reserve the name atomically. Only publish guiConfigs once its full inventory matches.
@@ -781,7 +829,7 @@ def _rollback_restore(target, stage, old_id, old_inventory, new_id):
 def restore_snapshot(snapshot, target, *, apply=False, client_stopped=False):
     snapshot, target = local_path(snapshot), local_path(target)
     original_source, expected = verify_snapshot(snapshot)
-    if _comparable_path(original_source) != _comparable_path(target):
+    if not isinstance(original_source, Path) or _comparable_path(original_source) != _comparable_path(target):
         raise SnapshotError("The target does not match the data directory recorded in the snapshot.")
     ensure_distinct(snapshot, target)
     check_ancestors(target.parent)
@@ -850,6 +898,17 @@ def restore_snapshot(snapshot, target, *, apply=False, client_stopped=False):
             pass  # A partial or externally changed staging area requires manual review.
 
 
+def _missing_hint(args):
+    """Name the option whose directory is missing. Never echo the path itself."""
+    named = (("snapshot", "快照目录"), ("destination", " --destination 指定的目录"),
+             ("config_dir", " --config-dir 指定的目录"))
+    missing = [label for name, label in named
+               if getattr(args, name, None) and not os.path.lexists(os.path.expanduser(getattr(args, name)))]
+    if missing:
+        return "找不到" + "、".join(missing) + "。请核对路径有没有写错。"
+    return "目录里缺少需要的文件，或操作期间有文件被移走。请核对路径后重试。"
+
+
 def main(argv=None):
     tolerate_unencodable_output()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -877,27 +936,40 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "backup":
-            print(f"Verified snapshot: {create_snapshot(args.config_dir, args.backup_root)}")
+            snapshot = create_snapshot(args.config_dir, args.backup_root)
+            print("备份完成，已逐个文件核对。里面有明文口令，不要上传或转发。")
+            print(f"Verified snapshot: {snapshot}")
         elif args.command == "verify":
             source, checked = verify_snapshot(args.snapshot)
+            print("快照完整，可以使用。")
             print(f"Snapshot verified ({len(checked['files'])} files). Original directory: {source}")
         elif args.command == "recover":
-            print(f"Verified recovery copy: {recover_snapshot(args.snapshot, args.destination)}")
+            recovered = recover_snapshot(args.snapshot, args.destination)
+            print("已提取到新目录，原来的配置没有改动。")
+            print(f"Verified recovery copy: {recovered}")
         else:
             previous = restore_snapshot(args.snapshot, args.config_dir,
                                         apply=args.apply, client_stopped=args.client_stopped)
             if args.apply:
+                print("配置已恢复，并核对过文件。请手动打开客户端，检查能否联网。")
                 print("Config-only restore completed.")
                 if previous is not None:
                     print(f"Prior config retained at: {previous}")
             else:
+                print("预览通过，还没有改动任何文件。")
                 print("Restore preview validated. No files changed.")
     except SnapshotError as error:
+        if hint := hint_zh(str(error)):
+            print(hint, file=sys.stderr)
         print(f"Snapshot operation stopped: {error}", file=sys.stderr)
         return 1
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         # Avoid displaying exception contents that could contain local data.
         # RuntimeError covers RecursionError and an unresolvable "~user" path.
+        if isinstance(error, FileNotFoundError):
+            print(_missing_hint(args), file=sys.stderr)
+        elif isinstance(error, PermissionError):
+            print("没有读写权限，或文件正被其他程序占用。请退出 v2rayN，并选一个自己能读写的目录。", file=sys.stderr)
         print(f"Snapshot operation stopped ({type(error).__name__}).", file=sys.stderr)
         return 1
     return 0

@@ -51,11 +51,21 @@
 
 ## 快速开始
 
-**v0.8.5 · 修复 sing-box 和 Clash 路由导出，新增四端导出和 35 条域名规则**；Windows 11 网页一直加载时，建议先用 [Start-Record.cmd](Start-Record.cmd) 记录故障，再展开 v2rayN 主窗口，暂停敏感业务。完整解压到新目录后双击 [Start-Recovery.cmd](Start-Recovery.cmd)，输入 `1` 请求重启服务并复查，或用 `4` 只读检查。重启会短暂中断连接。网络正常时可选 `2` 开启两小时自动恢复。详见[使用说明](RECOVERY.md)。[查看本版变化](CHANGELOG.md) · [下载主分支源码](https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/archive/refs/heads/main.zip)
+**v0.8.5 · 修复 sing-box 和 Clash 路由导出，新增四端导出和 35 条域名规则**　[查看本版变化](CHANGELOG.md) · [下载主分支源码](https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/archive/refs/heads/main.zip)
 
 [正式发布记录](https://github.com/rumpelpalmour757-lgtm/cross-platform-privacy-environment-kit/releases)与主分支可能不同步。核对 v0.8.5 发布包时，确认页面路径以 `/releases/tag/v0.8.5` 结尾，并查看程序窗口中的版本。若当前只有试用分支，请核对下载包内的版本和对应提交。
 
 升级时请解压到新目录，保留旧目录里的个人配置和历史报告。不要把旧版脚本和新文件混在一起。Windows 自动化若调用 `Test-ProxyState.ps1`，请先看[断线结果与退出码变化](WINDOWS-KILL-SWITCH.md#断线结果与退出码变化)。在预期断开的阶段，未观察到连接的失败或超时现在返回 2，表示需要复核。
+
+### 网页打不开时（Windows 11 · v2rayN）
+
+先把工具包完整解压到新目录，暂停敏感业务，再按顺序做：
+
+1. 双击 [Start-Record.cmd](Start-Record.cmd) 记录故障。网页卡住时回到窗口按一次回车。
+2. 打开 v2rayN 主窗口，不要只留在托盘。
+3. 双击 [Start-Recovery.cmd](Start-Recovery.cmd)，输入 `1` 重启服务并复查。连接会短暂中断。
+
+只想看状态就输入 `4`，不会改动任何设置。平时能用、偶尔掉线，可在网络正常时输入 `2`，开启两小时自动恢复。详见[使用说明](RECOVERY.md)。
 
 ### 用窗口体检
 
@@ -265,6 +275,7 @@ py -3 .\config_snapshot.py restore "<快照目录>" --config-dir "C:\实际路�
 py -3 .\config_snapshot.py restore "<快照目录>" --config-dir "C:\实际路径\guiConfigs" --apply --client-stopped
 ```
 
+- 原电脑打不开时，可以把快照拿到另一台电脑上提取，Windows 的快照也能在 Mac 或 Linux 上提取。请用新版工具包里的脚本运行 `verify` 和 `recover`，旧快照自带的脚本不支持。
 - `restore --apply` 先确认 v2rayN 和代理核心都已退出，替换下来的旧配置留在命令打印的 `Prior config retained at:` 路径里。其他平台用 `recover` 恢复到新目录，在客户端关闭时自己替换数据目录。
 
 ```powershell

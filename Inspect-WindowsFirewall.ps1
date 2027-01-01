@@ -92,11 +92,48 @@ $networkCategories = @(Invoke-LocalFirewallProbe -AsCollection 'Network connecti
     }
 })
 
+function Get-FilterIndex {
+    # Read one kind of filter for the whole store in a single query, keyed by rule. Asking the
+    # firewall once per rule takes a CIM round trip each, and Windows ships hundreds of rules.
+    # Any failure returns an empty index, so each rule is then looked up on its own as before.
+    param([scriptblock]$Query)
+
+    $index = @{}
+    try {
+        foreach ($filter in @(& $Query)) {
+            $id = $filter.PSObject.Properties['InstanceID']
+            if ($null -eq $id -or [string]::IsNullOrEmpty([string]$id.Value)) { return @{} }
+            $key = [string]$id.Value
+            if (-not $index.ContainsKey($key)) {
+                $index[$key] = New-Object 'System.Collections.Generic.List[object]'
+            }
+            $index[$key].Add($filter)
+        }
+    } catch {
+        return @{}
+    }
+    $index
+}
+
+function Get-RuleFilter {
+    # A rule missing from the index is still looked up on its own, never counted as unfiltered.
+    param($Rule, [hashtable]$Index, [scriptblock]$Lookup)
+
+    $id = $Rule.PSObject.Properties['InstanceID']
+    if ($null -ne $id -and $null -ne $id.Value -and $Index.ContainsKey([string]$id.Value)) {
+        return $Index[[string]$id.Value].ToArray()
+    }
+    & $Lookup $Rule
+}
+
 function Add-AllowProgramCheck {
-    param($Rule, $Checks)
+    param($Rule, $Checks, [hashtable]$Index = @{})
 
     try {
-        $filters = @($Rule | Get-NetFirewallApplicationFilter -ErrorAction Stop -WarningAction SilentlyContinue)
+        $filters = @(Get-RuleFilter $Rule $Index {
+            param($Item)
+            $Item | Get-NetFirewallApplicationFilter -ErrorAction Stop -WarningAction SilentlyContinue
+        })
         $incomplete = $filters.Count -eq 0
         $files = foreach ($filter in $filters) {
             $program = $filter.PSObject.Properties['Program']
@@ -123,6 +160,10 @@ function Get-EnabledOutboundRuleSummary {
     $msixClaudeAllowCount = 0
     $msixClaudeAllCapabilitiesAllowCount = 0
     $programChecks = [pscustomobject]@{ ClaudeExe = 0; CoworkSvcExe = 0; Unavailable = 0 }
+    $applicationIndex = Get-FilterIndex {
+        Get-NetFirewallApplicationFilter -PolicyStore ActiveStore -ErrorAction Stop -WarningAction SilentlyContinue
+    }
+    $portIndex = Get-FilterIndex { Get-NetFirewallPortFilter -PolicyStore ActiveStore -ErrorAction Stop }
     try {
         Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Enabled True -ErrorAction Stop |
             Where-Object { [string]$_.Direction -eq 'Outbound' -and [string]$_.Enabled -eq 'True' } |
@@ -148,13 +189,16 @@ function Get-EnabledOutboundRuleSummary {
                                 $msixClaudeAllCapabilitiesAllowCount += 1
                             }
                         }
-                        Add-AllowProgramCheck $rule $programChecks
+                        Add-AllowProgramCheck $rule $programChecks $applicationIndex
                     }
                     'Block' {
                         $counts.Block += 1
                         try {
-                            $portFilter = $rule | Get-NetFirewallPortFilter -ErrorAction Stop
-                            if (@($portFilter.RemotePort) -contains '53') {
+                            $portFilter = @(Get-RuleFilter $rule $portIndex {
+                                param($Item)
+                                $Item | Get-NetFirewallPortFilter -ErrorAction Stop
+                            })
+                            if (@($portFilter | ForEach-Object { $_.RemotePort }) -contains '53') {
                                 $port53BlockCount += 1
                             }
                         } catch {

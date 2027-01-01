@@ -79,6 +79,62 @@ class ConfigSnapshotTests(unittest.TestCase):
         recovered = snapshots.recover_snapshot(path, self.root)
         self.assertEqual(snapshots.inventory(recovered), manifest["inventory"])
 
+    def test_snapshot_from_another_system_can_be_checked_and_extracted_but_not_restored(self):
+        # The broken computer runs Windows, the snapshot is opened on a Mac (or the other way round).
+        path = self.create()
+        manifest_path = path / snapshots.MANIFEST_NAME
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        foreign = "/Users/example/guiConfigs" if sys.platform == "win32" else r"D:\Apps\v2rayN\guiConfigs"
+        manifest["source"] = foreign
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        original, contents = snapshots.verify_snapshot(path)
+        self.assertEqual(str(original), foreign)
+        recovered = snapshots.recover_snapshot(path, self.root)
+        self.assertEqual(snapshots.inventory(recovered), contents)
+        for target in (self.config, foreign):
+            with self.subTest(target=target), self.assertRaises(snapshots.SnapshotError):
+                snapshots.restore_snapshot(path, target)
+        for invalid in ("guiConfigs", r"D:guiConfigs", r"\guiConfigs", r"\\server\share\guiConfigs", ""):
+            with self.subTest(invalid=invalid):
+                manifest["source"] = invalid
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                with self.assertRaises(snapshots.SnapshotError):
+                    snapshots.verify_snapshot(path)
+
+    def _stopped(self, *args):
+        with patch("sys.stderr", new_callable=StringIO) as errors, patch("sys.stdout", new_callable=StringIO):
+            self.assertEqual(snapshots.main([str(arg) for arg in args]), 1)
+        return errors.getvalue()
+
+    def test_common_mistakes_say_what_to_do_in_chinese_without_echoing_the_path(self):
+        path = self.create()
+        missing = self.root / "private-name"
+        for args, hint in (
+            (("backup", "--config-dir", missing), "找不到 --config-dir 指定的目录"),
+            (("verify", missing), "找不到快照目录"),
+            (("recover", path, "--destination", missing), "找不到 --destination 指定的目录"),
+            (("backup", "--config-dir", self.config / "profiles", "--backup-root", self.backups), "guiConfigs 目录"),
+            (("recover", path, "--destination", path), "新目录不能放在快照"),
+            (("restore", path, "--config-dir", self.config, "--apply"), "请先退出 v2rayN"),
+        ):
+            with self.subTest(args[0], hint=hint):
+                text = self._stopped(*args)
+                self.assertTrue(text.startswith(hint) or hint in text.splitlines()[0], text)
+                self.assertIn("Snapshot operation stopped", text)
+                self.assertNotIn("private-name", text)
+        with patch.object(snapshots, "create_snapshot", side_effect=PermissionError(13, "private-name")):
+            text = self._stopped("backup", "--config-dir", self.config)
+        self.assertIn("请退出 v2rayN", text)
+        self.assertNotIn("private-name", text)
+
+    def test_every_hint_belongs_to_a_message_the_script_still_raises(self):
+        source = Path(snapshots.__file__).read_text(encoding="utf-8")
+        for start, hint in snapshots.HINTS_ZH:
+            with self.subTest(start):
+                self.assertGreaterEqual(source.count('"' + start), 2)  # the hint table and the message
+                self.assertEqual(snapshots.hint_zh(start + " ..."), hint)
+        self.assertIsNone(snapshots.hint_zh("Something else"))
+
     def test_default_backup_root_is_resolved_on_use(self):
         code = (
             "import pathlib, sys\n"
