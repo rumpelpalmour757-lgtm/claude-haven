@@ -70,7 +70,7 @@ try {
     $on = @(Get-NetFirewallRule -PolicyStore ActiveStore | Where-Object {
         $_.Group -in @('CPPEK-LanDnsGuard-v1','CPPEK-KillSwitch-v1') -and [string]$_.Enabled -eq 'True' -and [string]$_.Action -eq 'Block' })
     $dns = @($on | Where-Object { $_.Group -eq 'CPPEK-LanDnsGuard-v1' }).Count
-    [Console]::Out.WriteLine('guard {0} {1}' -f $dns, ($on.Count - $dns))
+    [Console]::Out.WriteLine(('guard {0} {1}' -f $dns, ($on.Count - $dns)))
 } catch { [Console]::Out.WriteLine('unavailable') }
 """
 # Works without the kit folder and in any elevated PowerShell, whatever the execution policy.
