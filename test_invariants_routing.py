@@ -494,15 +494,18 @@ class Properties(unittest.TestCase):
         data = kept.read_bytes()
 
         def make(rng):
-            bad = rng.choice(["  - 'bad_host'", "  - '-a.com'", "  - '1.2.3.4'", "  - 'a..b'", "- 'a.com'", "  - \"a.com\"",
+            bad = rng.choice(["  - 'bad_host'", "  - '-a.com'", "  - '1.2.3.4'", "  - 'a..b'", "- 'a.com'", "  - \"a.com'",
+                              "  - 'a.com\"", "  - \"a\\x2ecom\"", "  - a.com",
                               "  - 'a.com' # x", "x: 1", "  - '*.a.com'", "  - ''", "  - '" + "a" * 64 + ".com'"])
-            rows = [f"  - '{rng.choice(('', '+.'))}h{i}.test'" for i in range(rng.randint(0, 4))]
+            # Upstream has used both quote styles.
+            rows = ["  - {0}{1}h{2}.test{0}".format(rng.choice("'\""), rng.choice(("", "+.")), i)
+                    for i in range(rng.randint(0, 4))]
             if not rows or rng.random() < .7:
                 rows.insert(rng.randint(0, len(rows)), bad)
             return rows
 
         def check(rows):
-            good = [r for r in rows if re.fullmatch(r"  - '(\+\.)?h\d\.test'", r)]
+            good = [r for r in rows if re.fullmatch(r"""  - (['"])(\+\.)?h\d\.test\1""", r)]
             with redirect_stdout(StringIO()), redirect_stderr(StringIO()), patch.object(
                     refresh, "read_payload", side_effect=[("payload:\n" + "\n".join(rows)).encode(),
                                                           b"payload:\n  - '1.0.1.0/24'\n"]):
