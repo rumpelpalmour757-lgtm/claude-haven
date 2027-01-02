@@ -62,45 +62,38 @@ def get(url, name):
 
 if WIN:
     local, roam = Path(os.environ['LOCALAPPDATA']), Path(os.environ['APPDATA'])
-    def install():
-        print('winget', sh('winget', 'install', '--id', 'Anthropic.Claude', '-e', '--source', 'winget', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity', t=900)[1][-500:])
-        time.sleep(10)
-    install()
-    print(ps("Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Format-List Name,PackageFullName,PackageFamilyName,Publisher,InstallLocation,SignatureKind"))
-    pfn = ps("(Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Select-Object -First 1).PackageFamilyName")[1]
-    app = ps("(Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Select-Object -First 1 | Get-AppxPackageManifest).Package.Applications.Application.Id")[1].split()
-    print('family', pfn, app)
-    print(ps("Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*,HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Claude' } | Format-List DisplayName,DisplayVersion,InstallLocation,UninstallString,QuietUninstallString")[1])
-    print(sh('winget', 'list', '--id', 'Anthropic.Claude')[1][-400:])
-    for base in (local, roam, Path(os.environ['ProgramFiles']), local / 'Programs', local / 'Packages'): print(base.name, [q.name for q in base.glob('*') if 'laude' in q.name or 'nthropic' in q.name])
-    print(sh('tasklist')[1].lower().count('claude'))
-    print(ps("(Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Select-Object -First 1 | Get-AppxPackageManifest).Package.Properties.OuterXml")[1][:1500])
-    private = local / 'Packages' / pfn / 'LocalCache/Roaming/Claude'
+    Q = "Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' }"
+    YES = ('--accept-source-agreements', '--disable-interactivity')
 
-    def launch():
-        if not app: return
-        ps(f"Start-Process 'shell:AppsFolder\\{pfn}!{app[0]}'"); time.sleep(45)
-        print(ps("Get-Process | Where-Object { $_.Path -like '*Claude*' -or $_.Name -like '*claude*' -or $_.Name -like '*cowork*' } | Select-Object Name,Path | Format-Table -AutoSize -Wrap")[1][:1800])
-
-    def places():
-        for p in (roam / 'Claude', private, local / 'Claude', local / 'Claude-Data', local / 'Claude-3p', local / 'AnthropicClaude', local / 'Packages' / pfn): show(p)
+    def places(more=()):
+        for p in (roam / 'Claude', local / 'Claude', local / 'Claude-Data', local / 'AnthropicClaude', *more): show(p, 1)
         found = [q for base in (roam, local) for q in base.glob('**/ant-did')]
-        print('ant-did at', [str(q).replace(str(home), '~') for q in found], [hashlib.sha256(q.read_bytes()).hexdigest()[:12] for q in found])
+        print('ant-did at', [(str(q).replace(str(home), '~'), mark(q.parent)) for q in found])
         return found
 
     def stop():
-        ps("Get-Process | Where-Object { $_.Path -like '*WindowsApps*Claude*' } | Stop-Process -Force"); time.sleep(4)
-    print('=== after start'); launch(); found = places(); stop(); [secrets(q.parent) for q in found[:1]]
-    kept = {q: q.read_bytes() for q in found}
-    reg = {q: q.read_bytes() for base in (roam, local) for q in base.glob('**/ant-device-registry.json')}
-    print('registry', len(reg))
-    print('=== remove', ps("Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Remove-AppxPackage"))
-    print('left', ps("Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' }")); places()
-    if kept:
-        (roam / 'Claude').mkdir(parents=True, exist_ok=True)
-        for q, data in [*list(kept.items())[:1], *list(reg.items())[:1]]: (roam / 'Claude' / q.name).write_bytes(data)
-        print('=== again, with the kept identifier in the real folder', mark(roam / 'Claude'))
-        install(); launch(); [secrets(q.parent) for q in places()[:1]]
+        ps("Get-Process | Where-Object { $_.Path -like '*Claude*' } | Stop-Process -Force"); time.sleep(4)
+    print(sh('winget', 'show', '--id', 'Anthropic.Claude', '-e', '--source', 'winget', *YES)[1][-900:])
+    for kind in ('msix', 'exe'):
+        print('======', kind)
+        print(sh('winget', 'install', '--id', 'Anthropic.Claude', '-e', '--source', 'winget', '--installer-type', kind, '--accept-package-agreements', *YES, t=600)[1][-400:])
+        time.sleep(8)
+        pfn = ps(f"({Q} | Select-Object -First 1).PackageFamilyName")[1]
+        print(ps(f"{Q} | Format-List Name,PackageFullName,PackageFamilyName,InstallLocation,SignatureKind")[1])
+        more = [local / 'Packages' / pfn, local / 'Packages' / pfn / 'LocalCache/Roaming/Claude', local / 'Packages' / pfn / 'LocalCache/Local/Claude'] if pfn else []
+        if pfn:
+            app = ps(f"({Q} | Select-Object -First 1 | Get-AppxPackageManifest).Package.Applications.Application.Id")[1].split()
+            print(app); ps(f"Start-Process 'shell:AppsFolder\\{pfn}!{app[0]}'")
+        elif (local / 'AnthropicClaude/claude.exe').is_file(): subprocess.Popen([str(local / 'AnthropicClaude/claude.exe')])
+        else: continue
+        time.sleep(45)
+        print(ps("Get-Process | Where-Object { $_.Path -like '*Claude*' } | Select-Object Name,Path -Unique | Format-List")[1][:900])
+        found = places(more); stop(); [secrets(q.parent) for q in found[:1]]
+        print('=== remove')
+        if pfn: print(ps(f"{Q} | Remove-AppxPackage"))
+        else: print(sh(str(local / 'AnthropicClaude/Update.exe'), '--uninstall', '-s', t=200)); time.sleep(10)
+        places(more)
+        print(ps("Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Claude' } | Format-List DisplayName,UninstallString")[1])
 elif MAC:
     print(sh('brew', 'install', '--cask', 'claude', t=900)[1][-400:])
     print({k: plistlib.loads(Path('/Applications/Claude.app/Contents/Info.plist').read_bytes()).get(k) for k in ('CFBundleIdentifier', 'CFBundleShortVersionString', 'CFBundleExecutable')})
