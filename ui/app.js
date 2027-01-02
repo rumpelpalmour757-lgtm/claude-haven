@@ -112,7 +112,8 @@ const draw = {
     return head(seen ? seen.title : '正在检查', seen ? `${seen.text} ${clock(seen.at)} 查的` : '大约需要十秒', again())
       + scene(seen ? seen.stops : blank)
       + `<div class="tri">${tile('域名查询', t.names)}${tile('真实 IP', t.address)}${tile('断线保护', t.guard)}</div>`
-      + `<h4>今天发生过什么</h4><div class="ls">${rows || `<div><span>${none}</span></div>`}</div>`;
+      + `<h4>今天发生过什么</h4><div class="ls">${rows || `<div><span>${none}</span></div>`}</div>`
+      + (rows && !me.today.complete ? '<p class="sm">有一部分系统记录没读全，可能不止这些。</p>' : '');
   },
   sos() {
     const fine = seen && !seen.broken && seen.stops[3].state === 'ok';
@@ -129,15 +130,15 @@ const draw = {
   guard() {
     const t = seen ? seen.tiles : {};
     const open = k => t[k] && ['bad', 'warn'].includes(t[k].state);
-    const unsure = ['names', 'six', 'address'].some(k => t[k] && t[k].state === 'unknown');
+    const unsure = ['names', 'six', 'address'].some(k => t[k] && t[k].state === 'unknown'), skipped = t.names && t.names.state === 'off';
     const title = !seen ? '正在检查' : open('address') ? `真实 IP ${t.address.value}` : open('names') ? `域名查询${t.names.value}`
-      : open('six') ? 'IPv6 没走代理' : unsure ? '有一项没查出来' : '电脑这边没有发现泄漏';
-    const g = t.guard && t.guard.state === 'ok', state = me.guard;
+      : open('six') ? 'IPv6 没走代理' : unsure ? '有一项没查出来' : skipped ? '联网检查关着，域名查询没有查' : '电脑这边没有发现泄漏';
+    const g = t.guard && t.guard.value === '开着';
     return head(title, '浏览器要单独查，点下面第一格打开检查页。', again())
       + `<div class="tri"><button data-act="leak"><p>浏览器</p><b><i class="dot"></i><span class="link">打开检查页</span></b><small>结果在浏览器里看</small></button>${tile('域名查询', t.names)}${tile('IPv6', t.six)}</div>`
       + `<h4>防护开关</h4><div class="sws">`
-      + (me.system === 'windows' ? `<div><div><b>断线保护</b><p>代理一断，就不让电脑直接上网。</p><p class="effect">会影响整台电脑，国内网站的直连也会被拦。换节点前要先暂停。</p></div>${flip('killswitch', g, '断线保护')}</div>` : '')
-      + `<div><div><b>掉线提醒</b><p>代理没有回应时，弹一条通知。这个窗口开着时才有用。</p><p class="sm">不改任何设置。</p></div>${flip('remind', me.remind, '掉线提醒')}</div>`
+      + (me.system === 'windows' ? `<div><div><b>断线保护</b><p>代理一断，就不让电脑直接上网。</p><p class="effect">会影响整台电脑，国内网站的直连也会被拦。换节点前要先暂停。</p>${t.guard && ['warn', 'unknown'].includes(t.guard.state) ? `<p class="effect">${esc(t.guard.value)}${t.guard.note ? '：' + esc(t.guard.note) : ''}</p>` : ''}</div>${flip('killswitch', g, '断线保护')}</div>` : '')
+      + `<div><div><b>掉线提醒</b><p>代理没有回应时，弹一条通知。这个窗口开着时才有用。</p><p class="sm">${me.online ? '不改任何设置。' : '联网检查关着时，只能发现虚拟网卡掉了，发现不了代理没有回应。'}</p></div>${flip('remind', me.remind, '掉线提醒')}</div>`
       + `<div><div><b>开机自动检查</b><p>开机联网后查一遍，正常就不打扰。</p><p class="sm">只加一个你自己的开机启动项，随时能关。</p></div>${flip('startup', me.startup, '开机自动检查')}</div></div>`
       + (me.system === 'windows' ? `<div class="note">被断线保护拦住上不了网？<button class="link" data-act="release">点这里立即解除</button></div>` : '');
   },
@@ -174,7 +175,7 @@ const draw = {
   more() {
     const remove = { windows: '', mac: '退出后，把「应用程序」里的 Claude Haven 拖进废纸篓。', linux: '在系统的软件管理里找到 Claude Haven，点移除。' }[me.system];
     return head('设置', `Claude Haven ${me.version}`)
-      + `<div class="sws"><div><div><b>联网检查</b><p>检查时打开一次 example.com，看网站能不能打开。</p><p class="sm">关掉后，出口和网站两段会写“没有查”。</p></div>${flip('online', me.online, '联网检查')}</div>`
+      + `<div class="sws"><div><div><b>联网检查</b><p>检查时打开一次 example.com，再问一次域名服务器，看网站和代理通不通。窗口开着时，每 20 秒也会问一次代理。</p><p class="sm">关掉后一次都不发，只看这台电脑自己的设置。没查的地方会写“没有查”。</p></div>${flip('online', me.online, '联网检查')}</div>`
       + `<div><div><b>旧版工具</b><p>${me.system === 'windows' ? '整机分流、导出规则、专用账户保护、长时间观察' : '导出规则、诊断报告'}这些还在旧版界面里。</p></div><div class="bt">${button('open', '打开', '', 'classic')}</div></div>`
       + `<div><div><b>再看一遍缺什么</b><p>回到第一次打开时的检查。</p></div><div class="bt">${button('first', '重新检查环境')}</div></div>`
       + `<div><div><b>卸载</b><p>${remove || '先关掉这个窗口再继续。备份会留着。'}</p></div>${me.system === 'windows' ? `<div class="bt">${button('remove', '卸载')}</div>` : ''}</div></div>`;
@@ -217,7 +218,7 @@ function first() {
   $('#app').innerHTML = `<section class="first">${logo(210)}<h2>第一次打开，<br>先把环境装好</h2><p>只看这台电脑，不上传。</p></section>
 <section class="page"><h3>${!list ? '正在检查' : lack ? `检查完了，还差 ${lack} 样` : '检查完了，都齐了'}</h3><div class="ls">${rows || '<div><span>正在看这台电脑上有什么。</span></div>'}</div>
 <div class="note"><b>代理线路要你自己填</b><br>线路在你的代理软件里填。我们不提供线路，也不会看到它。</div>
-<div class="choice">${flip('firstonline', me.online, '联网检查')}<span>检查网络时，打开一次 example.com 看看通不通。以后在设置里能改。</span></div>
+<div class="choice">${flip('firstonline', me.online, '联网检查')}<span>检查网络时，打开一次 example.com，再问一次域名服务器，看看通不通。关掉就一次都不发。以后在设置里能改。</span></div>
 <div class="bt">${install ? button('install', '全部装好', 1) + button('enter', '跳过，直接进去') : button('enter', '进入主界面', 1)}</div>
 <p class="sm">${install ? '中途失败会自动撤回，不留半截。' : ''}</p></section>`;
 }
@@ -289,18 +290,19 @@ const acts = {
   },
   async killswitch() {
     const state = seen?.tiles.guard;
-    if (!state || state.state === 'unknown') return toast('先等检查完成。');
-    if (state.value === '没开') {
+    if (!state || checking) return toast('先等检查完成。');
+    if (state.state === 'unknown') return toast('断线保护现在开没开，没读出来。上不了网时，点下面的「立即解除」。');
+    if (state.value === '没开' && !seen.newer) {
       if (await ask('第一次开要先填线路', '断线保护只放行你自己的节点，所以要先填节点的地址和端口。开了以后，代理一断整台电脑都上不了网，国内网站的直连也会被拦。\n\n现在打开设置说明吗？', '打开说明')) call('open', 'killswitch');
       return;
     }
-    const on = state.state !== 'ok';
-    if (!await ask(on ? '恢复断线保护？' : '暂停断线保护？', on ? '恢复后，代理一断整台电脑都上不了网。Windows 会问你要不要允许。' : '暂停后，代理断开时电脑会直接上网，网站能看到真实 IP。Windows 会问你要不要允许。', on ? '恢复' : '暂停')) return;
+    const on = state.value !== '开着', own = ['没开', '还没生效'].includes(state.value);  // The protection in the background asks or explains itself.
+    if (!own && !await ask(on ? '恢复断线保护？' : '暂停断线保护？', on ? '恢复后，代理一断整台电脑都上不了网。Windows 会问你要不要允许。' : '暂停后，代理断开时电脑会直接上网，网站能看到真实 IP。Windows 会问你要不要允许。', on ? '恢复' : '暂停')) return;
     await work('guard', () => call('guard', on));
     look();
   },
   async release() {
-    if (!await ask('立即解除断线保护？', '解除后，代理没开时电脑会直接上网，网站能看到真实 IP。Windows 会问你要不要允许。', '解除')) return;
+    if (!await ask('立即解除断线保护？', '解除后，代理没开时电脑会直接上网，网站能看到真实 IP。Windows 会问你要不要允许，装了两种保护时会问两次。', '解除')) return;
     await work('guard', () => call('guard', false));
     look();
   },

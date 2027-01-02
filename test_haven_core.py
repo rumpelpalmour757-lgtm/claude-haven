@@ -10,8 +10,10 @@ import socket
 import ssl
 import subprocess
 from tempfile import TemporaryDirectory
+import sys
 from threading import Thread
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -23,6 +25,17 @@ NAMES = ('pc', 'proxy', 'exit', 'site')
 
 def seen(four='tunnel', six='none', reply='answered', up=True, changed=False):
     return {'ipv4': four, 'ipv6': six, 'reply': reply, 'tunnelUp': up, 'changed': changed}
+
+
+def logs(changed=None, status='ok'):
+    """What Windows' three logs answer; `changed` names one that did not answer fully, or not at all."""
+    import workbench_events
+    rows = {name: {'status': 'ok', 'events': []} for name in workbench_events.CHANNELS}
+    if changed:
+        rows[changed]['status'] = status
+        if status is None:
+            del rows[changed]
+    return rows
 
 
 def states(result):
@@ -318,15 +331,23 @@ class WindowTests(unittest.TestCase):
             state = core.State(Path(folder) / 'state.json')
             with patch.object(workbench_events, 'collect', side_effect=OSError):
                 self.assertIn('读不到，这里可能不全，待核实', core.report(result, state))
-            with patch.object(workbench_events, 'collect', return_value={'System': {'status': 'ok', 'events': []}}):
+            with patch.object(workbench_events, 'collect', return_value=logs()):
                 self.assertIn('没有记到', core.report(result, state))
+            for name, words in workbench_events.CHANNELS.items():
+                for status in ('limit', 'unavailable', None):
+                    with patch.object(workbench_events, 'collect', return_value=logs(name, status)):
+                        text = core.report(result, state)
+                        self.assertFalse(core.today(state)['complete'])
+                        self.assertIn('没读全的日志：' + words, text)
+                        self.assertNotIn('没有记到', text)
 
 
 class GuardTests(unittest.TestCase):
     """The switch for one protection changes that one, and says it worked only when the firewall shows it."""
     def press(self, on, code, state, names=False):
         with patch.object(core, 'WINDOWS', True), patch.object(core, 'elevated', return_value=code) as call, \
-                patch.object(core, 'guard_state', return_value=state), patch.object(core, '_names_guard', return_value=names):
+                patch.object(core, 'guard_state', return_value=state), patch.object(core, '_names_guard', return_value=names), \
+                patch.object(core, 'strong', return_value=None):
             return core.set_guard(on)['text'], call.call_args.args[0]
 
     def test_only_its_own_rules(self):
@@ -365,7 +386,137 @@ class GuardTests(unittest.TestCase):
             return core.guard_state()
 
 
-@unittest.skipUnless(shutil.which('node'), 'Node.js')
+class BothProtectionsTests(unittest.TestCase):
+    """A package with the background protection: releasing means both, and both are read back."""
+    RULES = ('on', 'paused', 'absent', 'partial', None)
+    LEAKS = ('off', 'normal', 'strict', 'closed', 'open', None)
+
+    def press(self, on, rules, leaks, codes=(0, 0), protect='strict', why=''):
+        """rules and leaks: what Windows shows before and after. codes: the tool for the rules, the background command."""
+        def newer(leak):
+            return {'leak': leak, 'protect': 'off' if leak == 'off' else protect, 'why': why}
+        run = MagicMock(side_effect=lambda arguments, program=None, wait=0: codes[1 if program else 0])
+        deploy = SimpleNamespace(runtime_paths=lambda: ('haven.exe', 'haven.exe'))
+        with patch.object(core, 'WINDOWS', True), patch.object(core, 'elevated', run), \
+                patch.object(core, 'guard_state', side_effect=rules), patch.object(core, '_names_guard', return_value=False), \
+                patch.object(core, 'strong', side_effect=[newer(leak) for leak in leaks]), \
+                patch.dict(sys.modules, {'workbench_deploy': deploy}):
+            answer = core.set_guard(on)
+        return answer, [call.args[0][-1] for call in run.call_args_list]
+
+    def test_released_only_when_nothing_of_either_is_left(self):
+        for after in self.RULES:
+            for leak in self.LEAKS:
+                for codes in ((0, 0), (1, 0), (0, 1), (None, 0), (0, None)):
+                    answer, done = self.press(False, ['on', after], ['strict', leak], codes)
+                    good = codes == (0, 0) and after in ('paused', 'absent') and leak == 'off'
+                    self.assertEqual('已经解除' in answer['text'], good, (after, leak, codes, answer))
+                    self.assertEqual(done, ['Suspend'] if codes[0] is None else ['Suspend', '--protect-off'])
+                    if leak in core.CUTS:
+                        self.assertEqual(answer['state'], 'on')
+                    elif leak is None and after != 'on':
+                        self.assertIsNone(answer['state'])
+
+    def test_the_background_one_alone_is_released_with_one_question(self):
+        answer, done = self.press(False, ['absent'], ['strict', 'off'])
+        self.assertEqual(done, ['--protect-off'])
+        self.assertIn('已经解除', answer['text'])
+        answer, _ = self.press(False, ['absent'], ['strict', 'strict'], (0, 1))
+        self.assertIn('还开着，网络可能仍被拦着', answer['text'])
+        text = self.press(False, ['absent'], ['strict', 'strict'], (0, None))[0]['text']
+        self.assertTrue(text.startswith(core.REFUSED) and '还开着' in text, text)
+        answer, done = self.press(False, ['paused', 'paused'], ['off', 'off'])
+        self.assertEqual(done, ['Suspend'])
+        self.assertIn('已经解除', answer['text'])
+
+    def test_an_unread_one_is_released_too(self):
+        answer, done = self.press(False, ['absent'], [None, None])
+        self.assertEqual(done, ['--protect-off'])
+        self.assertNotIn('已经解除', answer['text'])
+        self.assertIn('待核实', answer['text'])
+
+    def test_on_is_said_only_when_windows_shows_it_and_a_failure_gives_its_reason(self):
+        for leak in self.LEAKS:
+            for code in (0, 1, 2, None):
+                answer, done = self.press(True, ['absent'], ['off', leak], (0, code), why='' if leak in core.CUTS else 'Windows 没有接受')
+                self.assertEqual(done, ['--protect-strict'])
+                self.assertEqual('已经打开' in answer['text'], code == 0 and leak in core.CUTS, (leak, code, answer))
+                if code in (0, 1) and leak not in core.CUTS:
+                    self.assertIn('原因：Windows 没有接受', answer['text'])
+        answer, done = self.press(True, ['absent'], ['off'] + ['off'], protect='strict')
+        self.assertNotIn('已经打开', answer['text'])
+        answer, done = self.press(True, ['absent'], ['normal'], why='Cage 正在运行')
+        self.assertEqual((answer['state'], done), ('waiting', []))
+        self.assertIn('Cage 正在运行', answer['text'])
+        self.assertEqual(self.press(True, ['paused', 'on'], ['off'])[1], ['Resume'])
+
+    def test_one_answer_for_both(self):
+        def both(rules, leak, protect='off'):
+            return core.protection(rules, {'leak': leak, 'protect': protect, 'why': ''})
+        self.assertEqual([both('absent', leak, 'strict') for leak in self.LEAKS], ['waiting', 'waiting', 'on', 'on', 'on', None])
+        self.assertEqual([both(rules, 'off') for rules in self.RULES], list(self.RULES))
+        self.assertEqual([both(rules, None) for rules in self.RULES], ['on', None, None, None, None])
+        self.assertIsNone(both('absent', 'off', None))
+        self.assertEqual([core.protection(rules, None) for rules in self.RULES], list(self.RULES))
+
+    def test_the_state_is_read_from_the_package(self):
+        def answer(**now):
+            return SimpleNamespace(status=lambda: now, HOLDS={'cage': 'Cage 正在运行'})
+        with patch.object(core, 'WINDOWS', True):
+            with patch.dict(sys.modules, {'network_recovery': answer(leak='strict', protect='strict', hold=None)}):
+                self.assertEqual(core.strong(), {'leak': 'strict', 'protect': 'strict', 'why': ''})
+            with patch.dict(sys.modules, {'network_recovery': answer(leak='off', protect='strict', hold='cage')}):
+                self.assertEqual(core.strong()['why'], 'Cage 正在运行')
+            with patch.dict(sys.modules, {'network_recovery': answer(leak='off', protect='strict', hold='new')}):
+                self.assertIn('没能确认', core.strong()['why'])
+            for broken in (SimpleNamespace(status=MagicMock(side_effect=OSError)), SimpleNamespace(status=dict)):
+                with patch.dict(sys.modules, {'network_recovery': broken}):
+                    self.assertIsNone(core.strong()['leak'])
+        with patch.object(core, 'WINDOWS', False):
+            self.assertIsNone(core.strong())
+
+
+class OfflineCheckTests(unittest.TestCase):
+    """With the online check off, nothing leaves the computer: no name, no website, no trial connection."""
+    def look(self, online, kind='tunnel', guard='absent'):
+        check = core.exit_check
+        with patch.object(check, '_ask', return_value='answered') as ask, patch.object(check, '_refused', return_value=True) as tried, \
+                patch.object(check, 'path', side_effect=lambda address: 'none' if ':' in address else kind), \
+                patch.object(check, '_servers', return_value=['192.0.2.1', '192.0.2.2']), \
+                patch.object(check.link, 'observe_tunnel', return_value=kind == 'tunnel'), patch.object(core, 'MAC', False), \
+                patch.object(core, 'site', return_value='ok') as site, patch.object(core, 'guard_state', return_value=guard), \
+                patch.object(core, 'strong', return_value=None), patch.object(core, 'running_client', return_value=None), \
+                patch.object(core.machine_setup, 'local_port', return_value=None):
+            result, beat = core.check(online), core.pulse(online)
+        return result, beat, (ask.call_count, tried.call_count, site.call_count)
+
+    def test_off_sends_nothing(self):
+        for kind in ('tunnel', 'direct', 'other', 'blocked', 'none'):
+            self.assertEqual(self.look(False, kind)[2], (0, 0, 0), kind)
+        self.assertGreater(self.look(True)[2][0], 1)
+
+    def test_off_says_what_was_not_looked_at(self):
+        result, beat, _ = self.look(False)
+        self.assertEqual((result['level'], result['tiles']['names']['value'], beat), ('warn', '没有查', 'route'))
+        self.assertIn('联网检查关着', result['text'])
+        self.assertEqual([stop['note'] for stop in result['stops']], ['已联网', '没有查', core.UNSURE, '没有查'])
+
+    def test_off_reads_the_rules_instead_of_trying_them(self):
+        self.assertEqual(self.look(False, 'direct', 'on')[0]['tiles']['address']['value'], '没有漏出')
+        self.assertEqual(self.look(False, 'direct', 'absent')[0]['tiles']['address']['value'], '会露出来')
+
+    def test_a_silent_proxy_is_not_back_because_nobody_asks_any_more(self):
+        with TemporaryDirectory() as folder:
+            watch = core.Watch(core.State(Path(folder) / 'state.json'))
+            for now, look in ((0, 'ok'), (20, 'proxy'), (25, 'proxy'), (45, 'route')):
+                watch.step(now, look)
+            self.assertTrue(watch.state['breaks'][0]['open'])
+            watch = core.Watch(core.State(Path(folder) / 'other.json'))
+            for now, look in ((0, 'route'), (20, 'direct'), (25, 'direct'), (45, 'route')):
+                watch.step(now, look)
+            self.assertEqual(watch.state['breaks'], [{'at': 20, 'kind': 'direct', 'seconds': 25}])
+
+
 class ElevatedTests(unittest.TestCase):
     def test_powershell_7_modules_are_not_handed_on(self):
         """With them the kill switch could be paused but never resumed."""
@@ -379,7 +530,19 @@ class ElevatedTests(unittest.TestCase):
             self.assertIsNone(core.elevated(['-File', 'x.ps1']))
         self.assertEqual((seen[0].get('PSMODULEPATH'), seen[0]['KEPT']), (None, '1'))
 
+    def test_the_application_itself_gets_only_its_command(self):
+        seen = []
+        shell = MagicMock()
+        shell.ShellExecuteExW.side_effect = lambda info: seen.append((info._obj.file, info._obj.arguments, info._obj.verb)) or 0
+        with patch.object(core.ctypes, 'WinDLL', return_value=shell, create=True), \
+                patch.object(core.config_snapshot, '_trusted_windows_system_root', return_value=r'C:\Windows'):
+            for paths, arguments in ((('haven.exe', 'haven.exe'), '--protect-off'), (('python.exe', 'a b.py'), '-I -S -B "a b.py" --protect-off')):
+                with patch.dict(sys.modules, {'workbench_deploy': SimpleNamespace(runtime_paths=lambda: paths)}):
+                    self.assertIsNone(core._background('--protect-off'))
+                self.assertEqual(seen.pop(), (paths[0], arguments, 'runas'))
 
+
+@unittest.skipUnless(shutil.which('node'), 'Node.js')
 class RestartTests(unittest.TestCase):
     """What the page says after a restart comes from the check that followed it."""
     SCRIPT = """

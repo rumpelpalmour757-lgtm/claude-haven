@@ -290,6 +290,10 @@ def picture(seen, port, result, *, client=None):
             if answers:
                 level, title, text = "warn", "代理有回应，后面没有查", "联网检查关着，所以不知道网站能不能打开。"
                 stops["proxy"] = ["ok", running]
+            elif mode == "tunnel":
+                level, title = "warn", "连接从代理网卡出去，后面没有查"
+                text = "联网检查关着，没有问代理有没有回应，也没有打开网站。"
+                stops["proxy"] = ["unknown", "没有查"]
         elif answers:
             level, broken, title = "bad", "exit", "断在出口这一段"
             text = "代理软件有回应，多半是线路不通，也可能只是测试网站打不开。换一个节点试试，几个节点都不行，再找提供线路的人。"
@@ -333,6 +337,7 @@ def tiles(seen, port, names, guard):
         "proxy": ("ok", "走代理", "只有代理里的域名服务器回应"),
         "both": ("bad", "有一条没走代理", "路由器或运营商也能回答，它们可能看到你在打开什么"),
         "direct": ("warn", "没走代理", "域名由路由器或运营商查"),
+        "off": ("off", "没有查", "联网检查关着"),
     }.get(names, ("unknown", UNSURE, "没有得到能判断的回应"))
     if mode == "system" and names == "direct":
         lookup = ("warn", "部分没走代理", "浏览器一般交给代理查，其他程序直接查")
@@ -351,6 +356,7 @@ def tiles(seen, port, names, guard):
            "direct": ("bad", "没走代理", "支持 IPv6 的网站能看到真实 IP")}.get(seen["ipv6"], ("unknown", UNSURE, ""))
     switch = {"on": ("ok", "开着", ""), "paused": ("off", "已暂停", ""), "absent": ("off", "没开", ""),
               "none": ("off", "这个系统没有", ""),
+              "waiting": ("warn", "还没生效", "已经选了，但现在没有在拦"),
               "partial": ("warn", "未完全保护", "有规则缺了、没开，或没管到新网卡")}.get(guard, ("unknown", UNSURE, ""))
     return {name: {"state": s, "value": v, "note": n} for name, (s, v, n) in
             {"names": lookup, "address": address, "six": six, "guard": switch}.items()}
@@ -363,18 +369,26 @@ def mac_tunnel():
 
 
 def check(online):
-    """Everything the overview and protection pages show, read now."""
-    with ThreadPoolExecutor(4) as pool:
-        seen, names = pool.submit(exit_check.collect), pool.submit(names_path)
-        guard, client = pool.submit(guard_state), pool.submit(running_client)
+    """Everything the overview and protection pages show, read now. Offline it only reads this computer."""
+    with ThreadPoolExecutor(5) as pool:
+        seen, names = pool.submit(exit_check.collect, online), pool.submit(names_path) if online else None
+        rules, newer = pool.submit(guard_state), pool.submit(strong)
+        client = pool.submit(running_client)
         port = machine_setup.local_port()
-        seen = seen.result()
+        seen, newer = seen.result(), newer.result()
+        guard = protection(rules.result(), newer)
+        if not online and guard == "on":
+            # Without trying a connection, the rules themselves are what says that direct ones are stopped.
+            seen.update({name: "blocked" for name in ("ipv4", "ipv6") if seen[name] == "direct"})
         if MAC and seen["tunnelUp"]:
             seen["tunnelUp"] = mac_tunnel()
         mode = route(seen, port)
         result = site(port if mode == "system" else None) if online and mode != "none" else None
-        return {"at": int(time.time()), **picture(seen, port, result, client=client.result()),
-                "tiles": tiles(seen, port, names.result(), guard.result())}
+        shown = tiles(seen, port, names.result() if names else "off", guard)
+        if newer and newer["why"] and guard in ("on", "waiting", None):
+            shown["guard"].update(state="warn", note=newer["why"])
+        return {"at": int(time.time()), **picture(seen, port, result, client=client.result()), "tiles": shown,
+                "newer": newer is not None}
 
 
 # --- Noticing a break while the window is open -----------------------------------------------------
@@ -382,9 +396,14 @@ def check(online):
 BREAKS = {"proxy": "代理没有回应", "offline": "电脑没有联网", "direct": "没走代理，直接上网了"}
 
 
-def pulse():
-    """One light local look: ok, proxy, offline, direct or None. Contacts no website."""
+def pulse(online=True):
+    """One light look: ok, proxy, offline, direct or None. Contacts no website.
+
+    With online False nothing is sent either. "route" then says only that connections leave through the tunnel.
+    """
     kind = exit_check.path(exit_check.DESTINATIONS["ipv4"][0])
+    if kind == "tunnel" and not online:
+        return "route"
     if kind == "tunnel":
         replies = {exit_check._ask(s) for s in exit_check._servers()[:4] if exit_check.path(s) == "tunnel"}
         return "ok" if "answered" in replies else "proxy" if replies == {"silent"} else None
@@ -438,6 +457,8 @@ class Watch:
 
     def step(self, now, seen):
         """Returns how long to wait before the next look."""
+        if seen == "route":  # Nobody asked the proxy, so this cannot say that a silent one is back.
+            seen = None if self.open and self.open[1] == "proxy" else "ok"
         if self.last is not None and now - self.last > 90:  # The computer slept, or nothing could be read.
             if self.open:
                 self._keep(self.last, ended=False)
@@ -471,7 +492,7 @@ class Watch:
         wait = 2
         while not stop.wait(wait):
             try:
-                seen = pulse()
+                seen = pulse(self.state["online"])
             except Exception:
                 seen = None
             wait = self.step(time.time(), seen)
@@ -493,17 +514,19 @@ def today(state, *, system=True):
     rows = [{"at": r["at"], "what": "断了" + ("至少" if r.get("open") else "") + duration(r["seconds"]),
              "note": BREAKS[r["kind"]] + ("，什么时候恢复待核实" if r.get("open") else "，后来恢复")}
             for r in state["breaks"] if r["at"] >= start]
-    complete = True
+    unread = []
     if system and WINDOWS:
         import workbench_events as log
         try:
-            for name, source in log.collect().items():
-                complete &= source.get("status") == "ok" or name != "System"
+            logs = log.collect()
+            # Each log counts: a missing one, or one cut off at its limit, may hide just the break that matters.
+            unread = [words for name, words in log.CHANNELS.items() if logs.get(name, {}).get("status") != "ok"]
+            for source in logs.values():
                 rows += [{"at": e["at"], "what": log.KINDS[e["kind"]], "note": "Windows 自己的记录"}
                          for e in source.get("events") or () if e.get("kind") in log.KINDS and e["at"] >= start]
         except Exception:
-            complete = False
-    return {"rows": sorted(rows, key=lambda r: -r["at"])[:40], "complete": complete}
+            unread = [*log.CHANNELS.values()]
+    return {"rows": sorted(rows, key=lambda r: -r["at"])[:40], "complete": not unread, "unread": unread}
 
 
 def report(result, state):
@@ -516,7 +539,7 @@ def report(result, state):
     rows = day["rows"]
     lines += ["", "今天的记录"] + [f"{datetime.fromtimestamp(r['at']):%H:%M:%S}  {r['what']}  {r['note']}" for r in rows]
     if not day["complete"]:
-        lines.append("有一部分系统记录读不到，这里可能不全，待核实")
+        lines += ["有一部分系统记录读不到，这里可能不全，待核实", "没读全的日志：" + "、".join(day["unread"])]
     elif not rows:
         lines.append("没有记到。窗口开着的时候才会记断线")
     lines += ["", "软件自己的出错位置", *state["errors"]] if state["errors"] else []
@@ -566,6 +589,39 @@ def guard_state():
         return None
 
 
+def strong():
+    """The protection that runs by itself in the background, read from Windows. None: not in this package."""
+    if not WINDOWS:
+        return None
+    try:
+        import network_recovery
+    except ModuleNotFoundError as error:
+        if error.name != "network_recovery":
+            raise
+        return None
+    try:
+        now = network_recovery.status()
+        hold = now.get("hold")
+        return {"leak": now["leak"], "protect": now["protect"],
+                "why": network_recovery.HOLDS.get(hold, "没能确认它现在有没有在拦") if hold else ""}
+    except Exception:  # Unread is an answer of its own. It is never shown as off.
+        return {"leak": None, "protect": None, "why": "没读到它现在的状态"}
+
+
+CUTS = ("strict", "closed", "open")  # With these, a proxy that stops takes the whole computer offline.
+
+
+def protection(rules, newer):
+    """One answer for both: the rules installed by hand, and the one in the background."""
+    if newer is None or rules == "on":
+        return rules
+    if newer["leak"] in CUTS:
+        return "on"
+    if newer["leak"] not in ("off", "normal") or newer["protect"] is None:
+        return None
+    return "waiting" if newer["protect"] in ("strict", "gate") else rules
+
+
 def _names_guard():
     """Is the separate guard for router DNS on? None when it cannot be read."""
     try:
@@ -584,44 +640,118 @@ class _Execute(ctypes.Structure):
                 ("hotkey", ctypes.c_uint32), ("icon", ctypes.c_void_p), ("process", ctypes.c_void_p)]
 
 
-def elevated(arguments):
-    """Run Windows PowerShell behind the system's own permission prompt and wait for it."""
+def elevated(arguments, program=None, wait=120):
+    """Run Windows PowerShell, or this application, behind the system's own permission prompt and wait for it."""
     # Inherited from PowerShell 7 it points Windows PowerShell at modules that it cannot load.
     os.environ.pop("PSMODULEPATH", None)
     system = config_snapshot._trusted_windows_system_root()
-    info = _Execute(mask=0x40 | 0x100, verb="runas", file=str(config_snapshot.windows_powershell(system)),
-                    arguments=subprocess.list2cmdline(["-NoLogo", "-NoProfile", *arguments]),
-                    folder=str(Path(system) / "System32"), show=0)
+    info = _Execute(mask=0x40 | 0x100, verb="runas", file=str(program or config_snapshot.windows_powershell(system)),
+                    arguments=subprocess.list2cmdline(arguments if program else ["-NoLogo", "-NoProfile", *arguments]),
+                    folder=str(Path(system) / "System32"), show=1 if program else 0)
     info.size = ctypes.sizeof(info)
     shell, kernel = ctypes.WinDLL("shell32.dll", winmode=0x800), ctypes.WinDLL("kernel32.dll")
     if not shell.ShellExecuteExW(ctypes.byref(info)) or not info.process:
         return None  # Declined.
     handle, code = ctypes.c_void_p(info.process), ctypes.c_uint32(1)
     try:
-        kernel.WaitForSingleObject(handle, 120_000)
+        kernel.WaitForSingleObject(handle, wait * 1000)
         kernel.GetExitCodeProcess(handle, ctypes.byref(code))
     finally:
         kernel.CloseHandle(handle)
     return code.value
 
 
+def _background(command):
+    """One command of the background protection, with administrator rights. It may ask or explain in its own box."""
+    import workbench_deploy
+    python, script = workbench_deploy.runtime_paths()
+    return elevated([command] if python == script else ["-I", "-S", "-B", str(script), command], python, 600)
+
+
+def _rules(on):
+    """Pause or resume the rules installed by hand. Their own tool touches nothing else."""
+    code = elevated(["-ExecutionPolicy", "Bypass", "-File", str(_guard_script()), "-Action", "Resume" if on else "Suspend"])
+    return code, guard_state()
+
+
+NOW = {"on": "它现在还开着。", "paused": "它现在是暂停的。", "absent": "它现在没有安装。",
+       "partial": "它现在只有一部分在起作用，不能当成有保护。"}
+OTHER = "局域网 DNS 防护是另一项，没有动，还开着。网页仍打不开时，它也可能在拦。"
+REFUSED = "没有得到许可，什么都没改。"
+
+
+def _release(newer):
+    """Both protections, each read back from Windows. Released means that nothing of either is left."""
+    rules = guard_state()
+    code = second = 0
+    if rules != "absent":
+        code, rules = _rules(False)
+    if code is not None and (newer["leak"] != "off" or newer["protect"] != "off"):
+        second = _background("--protect-off")
+    before, newer = newer, strong()
+    state = protection(rules, newer)
+    first_off = code == 0 and rules in ("paused", "absent")
+    second_off = second == 0 and newer["leak"] == newer["protect"] == "off"
+    if first_off and second_off:
+        also = "防泄漏也一起关了。" if before["leak"] != "off" else ""
+        return state, "断线保护已经解除。" + also + "现在代理断开时，电脑会直接上网。"
+    if None in (code, second):
+        text = REFUSED if code is None or rules == "absent" else "没有得到第二次许可，只做了一半。"
+    else:
+        text = "断线保护没有全部解除。"
+    left = []
+    if not first_off:
+        left.append("手动装的断线规则：" + NOW.get(rules, "它现在开没开，没读出来，待核实。"))
+    if not second_off:
+        kind = newer["leak"]
+        left.append("后台的断网保护：" + ("还开着，网络可能仍被拦着。" if kind in CUTS else "防泄漏还开着。" if kind == "normal"
+                    else "现在没有在拦，但没能确认它不会再打开。" if kind == "off" else "它现在开没开，没读出来，待核实。"))
+    return state, text + "".join(left)
+
+
+def _switch_on(newer):
+    """Resume the rules installed by hand. Without them, switch on the protection in the background."""
+    rules = guard_state()
+    if protection(rules, newer) == "waiting":
+        return "waiting", f"断网保护已经选了，但还没有生效。原因：{newer['why'] or '没读到'}。想重新来一次，先点「立即解除」，再打开。"
+    by_hand = rules != "absent"
+    if by_hand:
+        code, rules = _rules(True)
+        done = code == 0 and rules == "on"
+    else:
+        code = _background("--protect-strict")  # Asks the person itself, and refuses beside Cage.
+        newer = strong()
+        done = code == 0 and newer["leak"] in CUTS
+    state = protection(rules, newer)
+    if done:
+        return state, "断线保护已恢复。" if by_hand else "断网保护已经打开。代理一断，整台电脑就断网。"
+    if code is None:
+        return state, REFUSED
+    now = {"waiting": "已经选了，但还没有生效。", None: "它现在开没开，没读出来，待核实。"}.get(state) or NOW[state]
+    why = f"原因：{newer['why']}。" if newer["why"] else ""
+    return state, ("断线保护没有恢复成功。" if by_hand else "断网保护没有打开。") + now + why
+
+
 def set_guard(on):
-    """Pause or resume rules that are already installed. Installing them needs the person's own node."""
+    """Switch the protection, and say only what Windows shows afterwards. Installing the rules needs the person's own node."""
     if not WINDOWS:
         return {"state": "none", "text": "这个系统上还没有断线保护。"}
-    code = elevated(["-ExecutionPolicy", "Bypass", "-File", str(_guard_script()), "-Action", "Resume" if on else "Suspend"])
-    state = guard_state()
+    newer = strong()
+    if newer is not None:
+        state, text = _switch_on(newer) if on else _release(newer)
+        if not on and not text.startswith(REFUSED) and _names_guard():
+            text += OTHER
+        return {"state": state, "text": text}
+    code, state = _rules(on)
     if code is None:
-        text = "没有得到许可，什么都没改。"
+        text = REFUSED
     elif code == 0 and state in (("on",) if on else ("paused", "absent")):
         # Both are needed: the tool said it finished, and the firewall then shows it.
         text = "断线保护已恢复。" if on else "断线保护已经解除。现在代理断开时，电脑会直接上网。"
     else:
-        now = {"on": "它现在还开着。", "paused": "它现在是暂停的。", "absent": "它现在没有安装。",
-               "partial": "它现在只有一部分在起作用，不能当成有保护。"}.get(state, "它现在开没开，没读出来，待核实。")
-        text = ("断线保护没有恢复成功。" if on else "断线保护没有解除成功。") + now
+        text = ("断线保护没有恢复成功。" if on else "断线保护没有解除成功。") + NOW.get(state, "它现在开没开，没读出来，待核实。")
     if not on and code is not None and _names_guard():
-        text += "局域网 DNS 防护是另一项，没有动，还开着。网页仍打不开时，它也可能在拦。"
+        text += OTHER
     return {"state": state, "text": text}
 
 
@@ -705,7 +835,7 @@ def boot_check(state=None):
     """After sign-in: wait for the network, look once, and say something only when it is not right."""
     state = state or State()
     for _ in range(36):
-        if pulse() not in (None, "offline"):
+        if pulse(state["online"]) not in (None, "offline"):
             break
         time.sleep(5)
     result = check(state["online"])
