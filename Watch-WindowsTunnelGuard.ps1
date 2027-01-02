@@ -375,7 +375,8 @@ function Get-GuardObservation {
             # Internal only. The index may be reused for another adapter after a restart.
             $guid = $adapter.PSObject.Properties['InterfaceGuid']
             $identity = if ($null -ne $guid) { [string]$guid.Value } else { [string]$adapter.Name }
-            $sample.RouteKey = '{0}/{1}/{2}/{3}' -f $index, $identity, $v4, $v6
+            # While the tunnel carries IPv4, its IPv6 route coming and going is not a new tunnel.
+            $sample.RouteKey = '{0}/{1}/{2}' -f $index, $identity, $(if ($v4) { 'v4' } else { 'v6' })
         }
         $sample.TunnelActive = ($null -ne $sample.RouteKey)
     } catch {
@@ -410,8 +411,11 @@ function Get-UpstreamNetworkState {
         return [pscustomobject]@{ HasUpstream = $false; NetworkSignature = $null; HasWlan = $false }
     }
 
+    # IPv4 identifies the network. Routers withdraw and announce IPv6 again all the time, and that is
+    # not a move to another network. IPv6 only counts when there is no IPv4 default route at all.
     $v4Routes = @($routes | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' })
-    $primaryIf = if ($v4Routes.Count -gt 0) { [int]$v4Routes[0].InterfaceIndex } else { [int]$routes[0].InterfaceIndex }
+    if ($v4Routes.Count -gt 0) { $routes = $v4Routes }
+    $primaryIf = [int]$routes[0].InterfaceIndex
 
     $localIPs = @(
         Read-NetCimQuery { Get-NetIPAddress -InterfaceIndex $primaryIf -AddressFamily IPv4 -ErrorAction Stop } |
@@ -421,20 +425,6 @@ function Get-UpstreamNetworkState {
             } |
             ForEach-Object { [string]$_.IPAddress } | Sort-Object
     )
-
-    $global6 = @(
-        Read-NetCimQuery { Get-NetIPAddress -AddressFamily IPv6 -ErrorAction Stop } |
-            Where-Object {
-                $stProp = $_.PSObject.Properties['AddressState']
-                $stOk = ($null -eq $stProp -or [string]$stProp.Value -eq 'Preferred')
-                $aliasProp = $_.PSObject.Properties['InterfaceAlias']
-                $alias = if ($null -ne $aliasProp) { [string]$aliasProp.Value } else { '' }
-                $idxProp = $_.PSObject.Properties['InterfaceIndex']
-                $idx = if ($null -ne $idxProp) { [int]$idxProp.Value } else { -1 }
-                $stOk -and [string]$_.IPAddress -match '^[23]' -and
-                ($idx -notin $allTunnelIndexes) -and ($alias -notmatch $tunnelPattern)
-            }
-    ).Count -gt 0
 
     $ssid = ''
     $wlanConnected = $false
@@ -458,7 +448,7 @@ function Get-UpstreamNetworkState {
         $nh = if ($null -ne $nhProp) { [string]$nhProp.Value } else { '' }
         '{0}/{1}/{2}' -f $_.InterfaceIndex, $_.DestinationPrefix, $nh
     }) -join ';'
-    $rawSig = '{0};IP4={1};IP6={2};SSID={3}' -f $routePart, ($localIPs -join ','), $global6, $ssid
+    $rawSig = '{0};IP4={1};SSID={2}' -f $routePart, ($localIPs -join ','), $ssid
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($rawSig)

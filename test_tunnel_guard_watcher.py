@@ -1036,6 +1036,40 @@ function Get-NetRoute {
         self.assertFalse(data["HasUpstream"])
         self.assertEqual(data["RecommendedDecision"]["State"], "WaitingForNetwork")
 
+    def watch_states(self, extra_mock, iterations, env=None, poll=2):
+        code, out, err, calls, log = self.run_watcher(
+            ["-Action", "Watch", "-GraceSeconds", "15", "-PollIntervalSeconds", str(poll), "-MaxIterations", str(iterations),
+             "-KeepStateOnExit"], extra_mock=extra_mock, env_overrides=env)[:4] + (self.after_result,)
+        self.assertEqual(code, 0, err)
+        return json.loads(out), calls, err
+
+    def test_ipv6_routes_coming_and_going_are_not_a_new_network_or_tunnel(self):
+        # A router withdraws and announces IPv6 again, on the physical side, in the tunnel, or both.
+        flap = r"""
+$script:poll = 0
+$script:realRoutes = ${function:Get-NetRoute}
+function Get-NetRoute {
+    param($PolicyStore)
+    $script:poll += 1
+    & $script:realRoutes $PolicyStore
+    if ($script:poll -gt 12 -and $script:poll % 2) { return }
+    foreach ($row in @(@(12, 'Wi-Fi', 'fe80::1'), @(77, 'xray_tun', '::'))) {
+        [pscustomobject]@{ InterfaceIndex = $row[0]; InterfaceAlias = $row[1]; DestinationPrefix = '::/0'; NextHop = $row[2]; State = 'Alive' }
+    }
+}
+"""
+        data, calls, _ = self.watch_states(flap, 30, {"WATCH_LAN_INIT": "suspended"})
+        self.assertEqual(data["LastDecision"]["State"], "Armed")
+        self.assertEqual([c for c in calls if c.startswith("disable")], [])
+        self.assertEqual(sum(c.startswith("enable") for c in calls), 4)
+
+        # IPv4 moving to another router is still a new network, and losing it still counts.
+        moved = flap.replace("$script:poll -gt 12 -and $script:poll % 2", "$true").replace(
+            "& $script:realRoutes $PolicyStore",
+            "foreach ($r in @(& $script:realRoutes $PolicyStore)) { if ($script:poll -gt 12 -and $r.InterfaceIndex -eq 12) { $r.NextHop = '10.0.0.1' }; $r }")
+        _, calls, _ = self.watch_states(moved, 14, {"WATCH_LAN_INIT": "suspended"})
+        self.assertEqual(sum(c.startswith("disable") for c in calls), 4)
+
     def test_log_write_failure_warns_without_aborting_watch(self):
         broken_log = r"""
 $script:origLog = ${function:Write-WatcherLog}
