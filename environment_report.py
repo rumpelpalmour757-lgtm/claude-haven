@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 
 import audit_client_boundary
 import live_network
@@ -44,6 +45,7 @@ DEFAULT_PREFIXES = {
     "IPv6": ("::/0", "::/1", "8000::/1"),
 }
 MAX_REPORT_JSON_BYTES = 16 * 1024 * 1024
+STALE_EXPORT_SECONDS = 600
 
 
 def _unique_fields(pairs):
@@ -288,6 +290,7 @@ def _unix_route_interface_types(route_obj, *, split_family=None):
     # The presence of routes and interfaces must agree, but not their counts.
     if bool(active) != bool(types) or types - {
         "tunnel_candidate", "wifi_candidate", "wired_or_wifi_candidate", "virtual_or_bridge", "loopback",
+        "other_or_unknown",
     }:
         return None
     if split_family and "tunnel_split_prefixes" in route_obj:
@@ -311,6 +314,8 @@ def _unix_ipv6_surface(platform_key, ipv6, split_v6):
     splits = _unix_route_interface_types(split_v6, split_family="ipv6")
     if defaults is None or splits is None:
         return "unknown", "IPv6 路由记录不完整或前后矛盾，无法判断。"
+    if "other_or_unknown" in defaults | splits:
+        return "unknown", "IPv6 路由经过一块认不出类型的网卡，无法判断它是不是隧道。"
     default_tunnel, default_other = "tunnel_candidate" in defaults, bool(defaults - {"tunnel_candidate"})
     split_tunnel, split_other = "tunnel_candidate" in splits, bool(splits - {"tunnel_candidate"})
     if not (default_tunnel or default_other or split_tunnel or split_other):
@@ -386,6 +391,8 @@ def _evaluate_routing_check(network_data):
         if v4_defaults is None or v4_splits is None:
             return "unknown", "IPv4 路由记录不完整或前后矛盾，无法判断。"
         v4_types = v4_defaults | v4_splits
+        if "other_or_unknown" in v4_types:
+            return "unknown", "IPv4 路由经过一块认不出类型的网卡，例如手机 USB 共享、随身网卡或网桥，无法判断它是不是隧道。"
         v6_state, v6_detail = _unix_ipv6_surface(network_data.get("platform"), ipv6, split_v6)
         scoped = _as_count(_dict(ipv6).get("interface_scoped_route_count"))
         scoped_note = (
@@ -1397,6 +1404,20 @@ def _publish_new(complete, destination):
         os.link(complete, destination)  # POSIX rename can replace a concurrent winner.
 
 
+def _clear_interrupted_export(staging):
+    """Remove the staging folder left by an export that was killed. An export takes seconds."""
+    info = staging.lstat()
+    if not stat.S_ISDIR(info.st_mode) or time.time() - info.st_mtime < STALE_EXPORT_SECONDS:
+        raise FileExistsError(f"Another export of this file is still running. Try again in a few minutes, "
+                              f"or delete this leftover folder: {staging}")
+    # Claim it by renaming first, so two exports cannot both clean up the same name.
+    claimed = staging.with_name(f"{staging.name}.{uuid.uuid4().hex}")
+    os.rename(staging, claimed)
+    for name in ("writing", "complete"):
+        (claimed / name).unlink(missing_ok=True)
+    claimed.rmdir()
+
+
 def _write_text_safely(target_path, content, *, private=False):
     destination = _check_output_target(target_path, private=private)
     parent = destination.parent
@@ -1406,7 +1427,11 @@ def _write_text_safely(target_path, content, *, private=False):
     # Serialize CLI refreshes per report, including a public and private export
     # racing to update the same existing filename. Desktop creates never replace.
     staging = parent / f".{destination.name}.part"
-    staging.mkdir(mode=0o700)
+    try:
+        staging.mkdir(mode=0o700)
+    except FileExistsError:
+        _clear_interrupted_export(staging)
+        staging.mkdir(mode=0o700)
     try:
         pending, ready = staging / "writing", staging / "complete"
         try:
