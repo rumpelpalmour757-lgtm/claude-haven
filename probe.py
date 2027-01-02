@@ -29,6 +29,23 @@ def mark(root):
     return hashlib.sha256(p.read_bytes()).hexdigest()[:12] if p.is_file() else None
 
 
+def secrets(root):
+    """Names only, and short checksums, so that two runs can be compared."""
+    import json, shutil, sqlite3
+    root = Path(root)
+    short = lambda v: hashlib.sha256(v if isinstance(v, bytes) else str(v).encode()).hexdigest()[:8]
+    for n in ('config.json', 'claude_desktop_config.json', 'Local State', 'Preferences'):
+        try: print('  ', n, {k: short(json.dumps(v)) for k, v in json.loads((root / n).read_text('utf-8')).items()})
+        except (OSError, ValueError) as e: print('  ', n, type(e).__name__)
+    for n in ('ant-did', 'Crashpad/client_id', 'Crashpad/settings.dat'):
+        p = root / n; print('  ', n, short(p.read_bytes()) if p.is_file() else None)
+    for c in (root / 'Cookies', root / 'Network/Cookies'):
+        if c.is_file():
+            shutil.copy(c, tmp / 'c.db')
+            try: print('   cookies', [(h, n, short(e or v)) for h, n, v, e in sqlite3.connect(tmp / 'c.db').execute('select host_key,name,value,encrypted_value from cookies')])
+            except sqlite3.Error as e: print('   cookies', e)
+
+
 def get(url, name):
     code, out = sh('curl', '-fsSL', '--retry', '2', '-o', str(tmp / name), '-w', '%{url_effective} %{size_download}', url, t=1200)
     print('download', code, out[-200:])
@@ -37,21 +54,9 @@ def get(url, name):
 
 if WIN:
     local, roam = Path(os.environ['LOCALAPPDATA']), Path(os.environ['APPDATA'])
-    file = get('https://claude.ai/claude-code/desktop-download?platform=win', 'dl.bin')
-    if not file or file.stat().st_size < 1 << 20:
-        file = get('https://claude.ai/api/desktop/win32/x64/offline/latest/redirect', 'dl.bin')
-    head = file.read_bytes()[:2]
-    print('kind', head)
-    target = file.with_suffix('.exe' if head == b'MZ' else '.msix'); file.rename(target)
-
     def install():
-        if target.suffix == '.exe':
-            p = subprocess.Popen([str(target)])
-            for _ in range(60):
-                if ps("(Get-AppxPackage -Name '*Claude*').Name")[1] or (local / 'AnthropicClaude').exists(): break
-                time.sleep(5)
-        else:
-            print('add', ps(f"Add-AppxPackage -Path '{target}'"))
+        print('winget', sh('winget', 'install', '--id', 'Anthropic.Claude', '-e', '--source', 'winget', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity', t=900)[1][-500:])
+        time.sleep(10)
     install()
     print(ps("Get-AppxPackage -Name '*Claude*' | Format-List Name,PackageFullName,PackageFamilyName,Publisher,InstallLocation,SignatureKind"))
     pfn = ps("(Get-AppxPackage -Name '*Claude*' | Select-Object -First 1).PackageFamilyName")[1]
@@ -72,7 +77,7 @@ if WIN:
 
     def stop():
         ps("Get-Process | Where-Object { $_.Path -like '*WindowsApps*Claude*' } | Stop-Process -Force"); time.sleep(4)
-    print('=== after start'); launch(); found = places(); stop()
+    print('=== after start'); launch(); found = places(); stop(); [secrets(q.parent) for q in found[:1]]
     kept = {q: q.read_bytes() for q in found}
     reg = {q: q.read_bytes() for base in (roam, local) for q in base.glob('**/ant-device-registry.json')}
     print('registry', len(reg))
@@ -82,18 +87,16 @@ if WIN:
         (roam / 'Claude').mkdir(parents=True, exist_ok=True)
         for q, data in [*list(kept.items())[:1], *list(reg.items())[:1]]: (roam / 'Claude' / q.name).write_bytes(data)
         print('=== again, with the kept identifier in the real folder', mark(roam / 'Claude'))
-        install(); launch(); places()
+        install(); launch(); [secrets(q.parent) for q in places()[:1]]
 elif MAC:
-    file = get('https://claude.ai/claude-code/desktop-download?platform=mac', 'dl.dmg') or get('https://claude.ai/api/desktop/darwin/arm64/offline/latest/redirect', 'dl.dmg')
-    code, out = sh('hdiutil', 'attach', '-nobrowse', '-mountpoint', str(tmp / 'mnt'), str(file), input=b'y\n'); print(code, out[-200:])
-    print(sh('ditto', str(tmp / 'mnt/Claude.app'), '/Applications/Claude.app'))
+    print(sh('brew', 'install', '--cask', 'claude', t=900)[1][-400:])
     print({k: plistlib.loads(Path('/Applications/Claude.app/Contents/Info.plist').read_bytes()).get(k) for k in ('CFBundleIdentifier', 'CFBundleShortVersionString', 'CFBundleExecutable')})
     print(sh('codesign', '-dv', '/Applications/Claude.app')[1][:600])
     print(sh('open', '-a', '/Applications/Claude.app')); time.sleep(45)
     print(sh('/bin/sh', '-c', 'ps -axo comm= | grep -i claude | sort | uniq -c')[1])
     for p in ('Application Support/Claude', 'Logs/Claude', 'Application Support/Claude-3p'): show(home / 'Library' / p)
     print(sh('/bin/sh', '-c', 'ls -d ~/Library/*/*nthropic* ~/Library/*/*laude* 2>/dev/null')[1].replace(str(home), '~'))
-    sh('pkill', '-x', 'Claude'); time.sleep(5)
+    sh('pkill', '-x', 'Claude'); time.sleep(5); secrets(home / 'Library/Application Support/Claude')
     (home / 'aside').mkdir()
     try:
         os.rename('/Applications/Claude.app', home / 'aside/Claude.app'); print('moved by rename'); os.rename(home / 'aside/Claude.app', '/Applications/Claude.app'); print('moved back')
@@ -110,6 +113,12 @@ else:
     print(sh('/bin/sh', '-c', 'ps -axo comm= | grep -i claude | sort | uniq -c')[1])
     show(home / '.config/Claude'); show(home / '.config/Claude-3p'); show(home / '.cache/Claude')
     p.terminate(); sh('pkill', '-f', '/usr/lib/claude-desktop'); time.sleep(4)
-    print(p.stdout.read(1500))
+    secrets(home / '.config/Claude')
+    import shutil
+    for q in (home / '.config/Claude').iterdir():
+        if q.name not in ('ant-did', 'ant-device-registry.json', 'claude_desktop_config.json'): shutil.rmtree(q) if q.is_dir() and not q.is_symlink() else q.unlink()
+    print('=== cleared except three files, started again')
+    p = subprocess.Popen(['dbus-run-session', 'xvfb-run', '-a', 'claude-desktop', '--no-sandbox'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(40)
+    p.terminate(); sh('pkill', '-f', '/usr/lib/claude-desktop'); time.sleep(4); secrets(home / '.config/Claude')
     print(sh('sudo', 'apt-get', 'remove', '-y', 'claude-desktop')[1][-400:])
     print(sh('dpkg-query', '-W', '-f=${Package} ${db:Status-Status}\n', 'claude-desktop')); show(home / '.config/Claude', 1)
