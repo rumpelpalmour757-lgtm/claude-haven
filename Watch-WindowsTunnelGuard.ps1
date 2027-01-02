@@ -375,7 +375,8 @@ function Get-GuardObservation {
             # Internal only. The index may be reused for another adapter after a restart.
             $guid = $adapter.PSObject.Properties['InterfaceGuid']
             $identity = if ($null -ne $guid) { [string]$guid.Value } else { [string]$adapter.Name }
-            $sample.RouteKey = '{0}/{1}/{2}/{3}' -f $index, $identity, $v4, $v6
+            # While the tunnel carries IPv4, its IPv6 route coming and going is not a new tunnel.
+            $sample.RouteKey = '{0}/{1}/{2}' -f $index, $identity, $(if ($v4) { 'v4' } else { 'v6' })
         }
         $sample.TunnelActive = ($null -ne $sample.RouteKey)
     } catch {
@@ -410,8 +411,11 @@ function Get-UpstreamNetworkState {
         return [pscustomobject]@{ HasUpstream = $false; NetworkSignature = $null; HasWlan = $false }
     }
 
+    # IPv4 identifies the network. Routers withdraw and announce IPv6 again all the time, and that is
+    # not a move to another network. IPv6 only counts when there is no IPv4 default route at all.
     $v4Routes = @($routes | Where-Object { $_.DestinationPrefix -eq '0.0.0.0/0' })
-    $primaryIf = if ($v4Routes.Count -gt 0) { [int]$v4Routes[0].InterfaceIndex } else { [int]$routes[0].InterfaceIndex }
+    if ($v4Routes.Count -gt 0) { $routes = $v4Routes }
+    $primaryIf = [int]$routes[0].InterfaceIndex
 
     $localIPs = @(
         Read-NetCimQuery { Get-NetIPAddress -InterfaceIndex $primaryIf -AddressFamily IPv4 -ErrorAction Stop } |
@@ -421,20 +425,6 @@ function Get-UpstreamNetworkState {
             } |
             ForEach-Object { [string]$_.IPAddress } | Sort-Object
     )
-
-    $global6 = @(
-        Read-NetCimQuery { Get-NetIPAddress -AddressFamily IPv6 -ErrorAction Stop } |
-            Where-Object {
-                $stProp = $_.PSObject.Properties['AddressState']
-                $stOk = ($null -eq $stProp -or [string]$stProp.Value -eq 'Preferred')
-                $aliasProp = $_.PSObject.Properties['InterfaceAlias']
-                $alias = if ($null -ne $aliasProp) { [string]$aliasProp.Value } else { '' }
-                $idxProp = $_.PSObject.Properties['InterfaceIndex']
-                $idx = if ($null -ne $idxProp) { [int]$idxProp.Value } else { -1 }
-                $stOk -and [string]$_.IPAddress -match '^[23]' -and
-                ($idx -notin $allTunnelIndexes) -and ($alias -notmatch $tunnelPattern)
-            }
-    ).Count -gt 0
 
     $ssid = ''
     $wlanConnected = $false
@@ -458,7 +448,7 @@ function Get-UpstreamNetworkState {
         $nh = if ($null -ne $nhProp) { [string]$nhProp.Value } else { '' }
         '{0}/{1}/{2}' -f $_.InterfaceIndex, $_.DestinationPrefix, $nh
     }) -join ';'
-    $rawSig = '{0};IP4={1};IP6={2};SSID={3}' -f $routePart, ($localIPs -join ','), $global6, $ssid
+    $rawSig = '{0};IP4={1};SSID={2}' -f $routePart, ($localIPs -join ','), $ssid
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($rawSig)
@@ -470,6 +460,62 @@ function Get-UpstreamNetworkState {
         HasUpstream      = $true
         NetworkSignature = $sigHash
         HasWlan          = $wlanConnected
+    }
+}
+
+$ObservationTimeoutSeconds = 20
+$script:Observer = $null
+$script:ObserverJob = $null
+$script:StuckObservers = @()
+
+function New-Observer {
+    # A second PowerShell thread in this process with just the read-only functions above.
+    $state = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    foreach ($name in 'Get-AdapterIndexSafe', 'Read-NetCimQuery', 'Invoke-WlanInterfaceQuery', 'Get-UpstreamNetworkState', 'Get-GuardObservation') {
+        $state.Commands.Add([Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, (Get-Item "function:$name").Definition))
+    }
+    foreach ($pair in @{ tunnelPattern = $tunnelPattern; AddressFamily = $AddressFamily; TunnelAlias = $TunnelAlias; ErrorActionPreference = 'Stop' }.GetEnumerator()) {
+        $state.Variables.Add([Management.Automation.Runspaces.SessionStateVariableEntry]::new($pair.Key, $pair.Value, ''))
+    }
+    $runspace = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace($state)
+    $runspace.Open()
+    $runspace
+}
+
+function Get-TimedObservation {
+    # Windows can leave a network query hanging, for example after sleep. Waiting for it here would
+    # stop the whole watcher with the rules stuck as they are. So the query runs on its own thread,
+    # an answer that does not come in time counts as unknown, and the next check asks again.
+    # A thread that is stuck inside Windows cannot be ended. At most five are left behind at a time.
+    $unknown = [pscustomobject]@{
+        HasUpstream = $null; NetworkSignature = $null; HasWlan = $null
+        TunnelActive = $null; RouteKey = $null; Issue = 'network-inventory-timeout'
+    }
+    if ($null -ne $script:ObserverJob) {
+        if ($script:ObserverJob.Handle.IsCompleted) {
+            $script:ObserverJob.Shell.Dispose()  # Late, so its answer is old.
+        } else {
+            $script:StuckObservers = @($script:StuckObservers | Where-Object { -not $_.Handle.IsCompleted })
+            if ($script:StuckObservers.Count -ge 5) { return $unknown }
+            [void]$script:ObserverJob.Shell.BeginStop($null, $null)
+            $script:StuckObservers += $script:ObserverJob
+            $script:Observer = $null
+        }
+        $script:ObserverJob = $null
+    }
+    if ($null -eq $script:Observer) { $script:Observer = New-Observer }
+    $shell = [Management.Automation.PowerShell]::Create()
+    $shell.Runspace = $script:Observer
+    [void]$shell.AddCommand('Get-GuardObservation')
+    $handle = $shell.BeginInvoke()
+    if (-not $handle.AsyncWaitHandle.WaitOne($ObservationTimeoutSeconds * 1000)) {
+        $script:ObserverJob = @{ Shell = $shell; Handle = $handle }
+        return $unknown
+    }
+    try {
+        $shell.EndInvoke($handle)[0]
+    } finally {
+        $shell.Dispose()
     }
 }
 
@@ -1376,7 +1422,7 @@ function Get-OneShotObservation {
     # One observation and its decision for Evaluate and SyncOnce. Neither has earlier checks to wait
     # for, so the grace period counts as over.
     param([bool]$PauseActive)
-    $upstream = Get-GuardObservation
+    $upstream = Get-TimedObservation
     $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $PauseActive) {
         Test-CaptivePortal204 -ProbeUrls $probeUrls
     } else {
@@ -1649,7 +1695,7 @@ try {
                     $portalHijackStreak = 0
                     $inCaptivePortal = $false
                 } else {
-                    $upstream = Get-GuardObservation
+                    $upstream = Get-TimedObservation
                     $issue = $upstream.Issue
                     $tunnelForLog = $upstream.TunnelActive
                     # Remember the current observation even if the subsequent rule sync fails.
@@ -1788,8 +1834,9 @@ try {
                 # Reading every rule and its adapters takes a moment, so this runs when something
                 # changed and otherwise once a minute.
                 $protectionKey = "$sigForLog|$($lanSync.Result)|$($ksSync.Result)"
-                if ($protectionKey -ne $lastProtectionKey -or (Get-WatcherElapsedSeconds) -ge $nextProtectionCheck -or
-                    @($script:ProtectionUnread.Values | Where-Object { $_ }).Count) {
+                # After a hanging query, do not start the next long one right away.
+                if ($issue -ne 'network-inventory-timeout' -and ($protectionKey -ne $lastProtectionKey -or (Get-WatcherElapsedSeconds) -ge $nextProtectionCheck -or
+                    @($script:ProtectionUnread.Values | Where-Object { $_ }).Count)) {
                     [void](Get-ReportedGroupStates $lanSync $ksSync $logWriter)
                     $lastProtectionKey = $protectionKey
                     $nextProtectionCheck = (Get-WatcherElapsedSeconds) + 60
