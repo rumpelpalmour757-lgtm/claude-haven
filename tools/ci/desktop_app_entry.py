@@ -14,7 +14,8 @@ _COLLECT = ["-E", "-s", "-S", "-B", "-X", "utf8"]
 _GUARD = ("--guard-install", "--guard-remove", "--guard-listen", "--guard-supervise")
 _NETWORK = ("--network-install", "--network-undo", "--network-start")
 _RECOVERY = ("--recovery-on", "--recovery-watch", "--recovery-off", "--recovery-run",
-             "--protect-normal", "--protect-strict", "--protect-gate", "--protect-off")
+             "--protect-normal", "--protect-strict", "--protect-gate", "--protect-off",
+             "--recovery-pause", "--recovery-resume", "--recovery-remove")
 _MAC_CA = "/etc/ssl/cert.pem"
 
 
