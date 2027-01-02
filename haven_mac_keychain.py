@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 
-def check_after_logout(config: Path) -> tuple[str, bool]:
+def check_after_logout(config: Path, *, keychain=None) -> tuple[str, bool]:
     """Only an explicit item-not-found result counts as absence."""
     try:
         if os.environ.get("CLAUDE_CONFIG_DIR") or config != Path.home() / ".claude":
@@ -13,11 +13,14 @@ def check_after_logout(config: Path) -> tuple[str, bool]:
         import Security
 
         # Ask only for a status. No data, attributes, result pointer or unlock dialog.
-        status = Security.SecItemCopyMatching({
+        query = {
             Security.kSecClass: Security.kSecClassGenericPassword,
             Security.kSecAttrService: "Claude Code-credentials",
             Security.kSecUseAuthenticationUI: Security.kSecUseAuthenticationUIFail,
-        }, objc.NULL)
+        }
+        if keychain is not None:  # Disposable test keychain only. Normal logout uses the default search list.
+            query[Security.kSecMatchSearchList] = [keychain]
+        status = Security.SecItemCopyMatching(query, objc.NULL)
         # Bridges may omit the NULL out parameter or return it as a second element.
         if isinstance(status, tuple) and len(status) == 2 and status[1] is objc.NULL:
             status = status[0]
