@@ -207,13 +207,16 @@ class QuestionTests(unittest.TestCase):
     def serve(self, answer):
         server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         server.bind(("127.0.0.1", 0))
-        server.settimeout(5)
-        questions = []
+        server.settimeout(0.05)
+        questions, done = [], threading.Event()
 
         def run():
             try:
-                for _ in range(check.TRIES):
-                    data, client = server.recvfrom(512)
+                while not done.is_set():
+                    try:
+                        data, client = server.recvfrom(512)
+                    except TimeoutError:
+                        continue
                     questions.append(data)
                     for reply in answer(data):
                         server.sendto(reply, client)
@@ -223,8 +226,9 @@ class QuestionTests(unittest.TestCase):
         thread.start()
         with patch.object(check, "WAIT", 0.2):
             state = check._ask("127.0.0.1", server.getsockname()[1])
-        server.close()
+        done.set()
         thread.join(6)
+        server.close()
         return state, questions
 
     def test_any_reply_to_our_question_counts(self):
