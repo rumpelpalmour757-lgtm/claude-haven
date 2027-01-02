@@ -225,10 +225,13 @@ def vpn():
     return bool(re.search(r'VPN CONNECTED|type: VPN\[?.*CONNECTED|Transports: [A-Z_|]*VPN', shell('dumpsys', 'connectivity')))
 
 
-def booted():
-    adb('wait-for-device')
+def reboot():
+    # The old system still answers for a moment. Only a new boot id proves that this is the next start.
+    boot = ('cat', '/proc/sys/kernel/random/boot_id')
+    before = shell(*boot).strip()
+    adb('reboot')
     deadline = time.monotonic() + 300
-    while shell('getprop', 'sys.boot_completed', check=False).strip() != '1':
+    while shell(*boot, check=False).strip() in ('', before) or shell('getprop', 'sys.boot_completed', check=False).strip() != '1':
         assert time.monotonic() < deadline, 'The phone did not start'
         time.sleep(3)
     adb('root')
@@ -270,8 +273,7 @@ def main():
     time.sleep(4)
     adb('wait-for-device')
     shell('setprop', 'persist.sys.locale', 'zh-CN')
-    adb('reboot')
-    booted()
+    reboot()
     for name in ('CAMERA', 'POST_NOTIFICATIONS'):
         shell('pm', 'grant', APP, 'android.permission.' + name)
     shell('appops', 'set', APP, 'ACTIVATE_VPN', 'allow')
@@ -344,8 +346,7 @@ def main():
     check(line, 'after the line came back')
     print('PASS while the line is down nothing slips out directly, and it works again by itself', flush=True)
 
-    adb('reboot')
-    booted()
+    reboot()
     print('VPN right after a restart, without the start-at-boot switch:', vpn(), flush=True)
     if not vpn():
         connect()
