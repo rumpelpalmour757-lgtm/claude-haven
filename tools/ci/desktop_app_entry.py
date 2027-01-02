@@ -93,10 +93,10 @@ def _smoke(report):
         if (ssl.get_default_verify_paths().cafile != _MAC_CA or not context.cert_store_stats()["x509_ca"]
                 or not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED):
             return 10
+    mobile_window.presets.validate_bundle()
     docs = Path(desktop_check.__file__).resolve().with_name("docs")
     if any(not (docs / name).is_file() for name in ("index.html", "app.js", "styles.css", "browser_privacy.html")):
         return 5
-    mobile_window.presets.validate_bundle()
     for name in ("audit_client_boundary.py", "claude_local_data.py", "Collect-WindowsEvidence.ps1",
                  "inspect_unix_network.py"):
         if not report._ensure_unlinked_script(report.ROOT / name):
