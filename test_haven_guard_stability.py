@@ -69,6 +69,62 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.guard._allowed())
         tunnel.cancel.assert_called_once_with()
 
+    async def monitor_until(self, end):
+        class Finished(Exception):
+            pass
+
+        waits = []
+
+        async def wait(delay):
+            waits.append(delay)
+            self.now += delay
+            if self.now >= end or len(waits) > 200:
+                raise Finished
+
+        with patch.object(guard.asyncio, "sleep", new=wait), self.assertRaises(Finished):
+            await self.guard._monitor()
+        return waits
+
+    async def test_one_unanswered_check_is_retried_and_does_not_cut_the_tunnels(self):
+        self.assertTrue(await self.guard.refresh())
+        tunnel = Mock()
+        self.guard._sessions.add(tunnel)
+        for failure in (asyncio.TimeoutError, OSError, guard.ProbePending, ValueError):
+            self.exit_check.reset_mock()
+            self.exit_check.side_effect = [failure(), EXPECTED]
+            start = self.now
+            self.assertEqual(await self.monitor_until(start + 40), [guard.INTERVAL, 5, guard.INTERVAL])
+            self.assertEqual(self.exit_check.await_count, 2)
+            self.exit_check.side_effect = None
+            self.assertTrue(await self.guard.refresh())
+        tunnel.cancel.assert_not_called()
+
+    async def test_lasting_silence_closes_at_the_old_deadline_without_hammering(self):
+        self.assertTrue(await self.guard.refresh())
+        tunnel = Mock()
+        self.guard._sessions.add(tunnel)
+        self.exit_check.side_effect = asyncio.TimeoutError
+        waits = await self.monitor_until(guard.MAX_AGE - 1)
+        self.assertEqual(waits, [guard.INTERVAL] + [5] * 4)
+        tunnel.cancel.assert_not_called()
+        self.assertEqual(self.now, guard.MAX_AGE)
+        self.assertFalse(self.guard._allowed())
+        tunnel.cancel.assert_called_once_with()
+
+    async def test_a_different_exit_or_time_zone_still_blocks_at_once(self):
+        for change in ("exit", "zone"):
+            self.exit_check.side_effect, self.exit_check.return_value = None, EXPECTED
+            self.zone.return_value = {"matched": True}
+            self.assertTrue(await self.guard.refresh())
+            self.exit_check.side_effect = asyncio.TimeoutError
+            self.assertFalse(await self.guard.refresh())
+            self.assertTrue(self.guard._allowed())
+            self.exit_check.side_effect, self.exit_check.return_value = None, "1.1.1.1"
+            if change == "zone":
+                self.zone.return_value = {"matched": False}
+            self.assertFalse(await self.guard.refresh())
+            self.assertFalse(self.guard._allowed())
+
     async def test_zone_timeout_is_identified_before_an_exit_check_and_blocks_immediately(self):
         self.assertTrue(await self.guard.refresh())
         tunnel = Mock()
@@ -196,7 +252,7 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
             tunnel.cancel()
             await asyncio.gather(tunnel, return_exceptions=True)
 
-    async def test_failed_connection_is_502_and_probe_slot_exhaustion_remains_closed(self):
+    async def test_failed_connection_is_502_and_an_unfinished_check_closes_at_the_deadline(self):
         self.assertTrue(await self.guard.refresh())
         client = writer()
         local = asyncio.StreamReader()
@@ -206,6 +262,9 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(client.write.call_args.args[0].startswith(b"HTTP/1.1 502 "))
         self.assertTrue(self.guard._allowed())
         self.exit_check.side_effect = guard.ProbePending("private-value")
+        self.assertFalse(await self.guard.refresh())
+        self.assertTrue(self.guard._allowed())
+        self.now = guard.MAX_AGE
         self.assertFalse(await self.guard.refresh())
         self.assertFalse(self.guard._allowed())
         self.assertIn("上一次出口检查", self.guard.status)

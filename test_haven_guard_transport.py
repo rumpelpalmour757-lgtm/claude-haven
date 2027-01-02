@@ -133,7 +133,7 @@ class GuardTransportTests(unittest.IsolatedAsyncioTestCase):
             client, upstream, _, responder = await self.tunnel(guard, with_writers=True)
             responder.write_eof()
             self.assertEqual(await bounded(client.read()), b"")
-            self.probe.side_effect = OSError("fixture unavailable")
+            self.probe.return_value = "1.1.1.1"
             self.assertFalse(await bounded(guard.refresh()))
             await self.assert_disconnected((upstream,))
             await self.assert_local_refusal(guard)
@@ -171,6 +171,8 @@ class GuardTransportTests(unittest.IsolatedAsyncioTestCase):
                         self.probe.return_value = "1.1.1.1"
                     else:
                         self.probe.side_effect = OSError("fixture unavailable")
+                        # No answer, and the last confirmed result has run out.
+                        guard._checked = tuple(t - 60 for t in guard._checked)
                     await bounded(guard.refresh())
                     for readers in active:
                         await self.assert_disconnected(readers)
@@ -195,7 +197,7 @@ class GuardTransportTests(unittest.IsolatedAsyncioTestCase):
             client, _ = await self.request(guard)
             upstream, _ = await bounded(self.arrivals.get())
             await bounded(upstream.readuntil(b"\r\n\r\n"))
-            self.probe.side_effect = OSError("fixture unavailable")
+            self.probe.return_value = "1.1.1.1"
             await bounded(guard.refresh())
             await self.assert_not_accepted(client)
             await self.assert_disconnected((upstream,))

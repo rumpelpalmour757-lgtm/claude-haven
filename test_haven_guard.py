@@ -145,7 +145,7 @@ class GuardState(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.guard._allowed())
         self.probe_exit.assert_awaited_once()
 
-    async def test_timeout_and_interrupted_check_invalidate_last_success(self):
+    async def test_interrupted_check_invalidates_last_success_and_a_timeout_does_not(self):
         for issue in (asyncio.TimeoutError, asyncio.CancelledError):
             self.probe_exit.side_effect = None
             self.assertTrue(await self.guard.refresh())
@@ -155,7 +155,7 @@ class GuardState(unittest.IsolatedAsyncioTestCase):
                     await self.guard.refresh()
             else:
                 self.assertFalse(await self.guard.refresh())
-            self.assertFalse(self.guard._allowed())
+            self.assertEqual(self.guard._allowed(), issue == asyncio.TimeoutError)
 
     async def test_stop_while_first_check_is_pending_closes_listener(self):
         stop = Event()

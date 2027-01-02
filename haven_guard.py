@@ -169,18 +169,28 @@ class Guard:
             return False
         return True
 
+    def _unanswered(self, reason):
+        # No answer from the test site says nothing about the exit. The last confirmed result keeps
+        # its own deadline, which is never extended. A different address blocks at once, as before.
+        if self._validated():
+            self._change("这次没有查到出口，上一次核对仍在有效期内，正在重试。")
+        else:
+            self._block(reason)
+        return False
+
     async def refresh(self):
         async with self._lock:
             if self._closing:
                 return False
             start = time.monotonic(), time.time()
             failure = "已阻断，系统时区检查未完成。"
+            asked = False
             try:
                 zone = await asyncio.wait_for(asyncio.to_thread(taipei_time.check), TIMEOUT + 2)
                 if not isinstance(zone, dict) or zone.get("matched") is not True:
                     self._block("已阻断，系统未确认固定为台北时区。")
                     return False
-                failure = "已阻断，无法通过指定代理核验出口。"
+                failure, asked = "已阻断，无法通过指定代理核验出口。", True
                 actual = await probe_exit(self.proxy_port)
                 if _public_v4(actual) != self.expected_ip:
                     self._block("已阻断，代理出口与指定 IPv4 不同。")
@@ -189,9 +199,10 @@ class Guard:
                 self._block("核验中断，已停止放行。")
                 raise
             except ProbePending:
-                self._block("已阻断，上一次出口检查仍未结束。")
-                return False
+                return self._unanswered("已阻断，上一次出口检查仍未结束。")
             except Exception:
+                if asked:
+                    return self._unanswered(failure)
                 self._block(failure)
                 return False
             if self._closing:
@@ -207,12 +218,15 @@ class Guard:
         await asyncio.sleep(delay)
 
     async def _monitor(self):
+        ok = True
         while not self._closing:
             # Freshness is measured from the START of each check. Scheduling
             # from its end spends the same slow check's time twice.
-            delay = max(0, self._checked[0] + INTERVAL - time.monotonic()) if self._validated() else 5
+            delay = 5
+            if ok and self._validated():
+                delay = max(0, self._checked[0] + INTERVAL - time.monotonic())
             await self._wait_for_check(delay)
-            await self.refresh()
+            ok = await self.refresh()
 
     async def _expire(self):
         # Expiry must also run while a slow probe or an idle tunnel is waiting.
