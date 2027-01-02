@@ -114,6 +114,8 @@ def _uplinks(cards, routes):
                 gateway = raw
             if gateway:
                 paths.add((name, version, gateway, tuple(sorted(local))))
+    # Routers withdraw and announce IPv6 again all the time. With an IPv4 default that is not a handover.
+    paths = {path for path in paths if path[1] == 4} or paths
     if paths:
         return hashlib.blake2s(repr(sorted(paths)).encode('ascii'), key=_NETWORK_KEY, digest_size=16).digest()
     return None

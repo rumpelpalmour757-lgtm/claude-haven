@@ -141,6 +141,12 @@ class NetworkTests(unittest.TestCase):
         v4.age, v6.valid = 113, 625
         self.assertEqual(value, w._network_token([v6, v4, v6], self.read))
         self.assertNotEqual(value, w._network_token([v6, self.route("192.168.7.2")], self.read))
+        # IPv6 withdrawn, announced again, or with another router: the same network while IPv4 stays.
+        for routes in ([v4], [v4, v6], [v4, self.route("fe80::2")]):
+            self.assertEqual(value, w._network_token(routes, self.read))
+        only6 = w._network_token([v6], self.read)
+        self.assertNotIn(only6, (None, value))
+        self.assertNotEqual(only6, w._network_token([self.route("fe80::2")], self.read))
         self.row.network_guid[0] += 1
         self.assertNotEqual(value, w._network_token([v6, v4], self.read))
 
