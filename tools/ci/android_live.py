@@ -32,6 +32,17 @@ def shell(*args, check=True):
     return adb('shell', *args, check=check)
 
 
+def rooted(deadline):
+    """Root again. Right after a start the connection drops for a moment, so ask until the phone says so."""
+    while True:
+        result = subprocess.run([ADB, 'root'], timeout=90, capture_output=True, text=True)
+        time.sleep(4)
+        if shell('id', '-u', check=False).strip() == '0':
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError(('No root', result.stdout, result.stderr, adb('devices', check=False)))
+
+
 def setup(*args, expected=0):
     result = subprocess.run([sys.executable, '-B', ROOT / 'mobile/android_setup.py', '--adb', ADB, *args],
                             capture_output=True, text=True, timeout=420)
@@ -234,9 +245,7 @@ def reboot():
     while shell(*boot, check=False).strip() in ('', before) or shell('getprop', 'sys.boot_completed', check=False).strip() != '1':
         assert time.monotonic() < deadline, 'The phone did not start'
         time.sleep(3)
-    adb('root')
-    time.sleep(4)
-    adb('wait-for-device')
+    rooted(deadline)
     shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
     time.sleep(25)
     shell('input', 'keyevent', '82')
@@ -269,9 +278,7 @@ def main():
     print('PASS checked download, install and no change on the second run', flush=True)
 
     # The rest needs a rooted test image: private screens, and the two consents a person gives by hand.
-    adb('root')
-    time.sleep(4)
-    adb('wait-for-device')
+    rooted(time.monotonic() + 60)
     shell('setprop', 'persist.sys.locale', 'zh-CN')
     reboot()
     for name in ('CAMERA', 'POST_NOTIFICATIONS'):
