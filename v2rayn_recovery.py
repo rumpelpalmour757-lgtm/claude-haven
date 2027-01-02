@@ -30,7 +30,18 @@ function Request-Reload {
     $instance = Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $expected) -OperationTimeoutSec 3
     $who = Invoke-CimMethod -InputObject $instance -MethodName GetOwnerSid
     if ($who.ReturnValue -ne 0 -or $who.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return 'owner' }
-    if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return 'hidden' }
+    $shown = $false
+    if ($app.MainWindowHandle -eq [IntPtr]::Zero) {
+        # It sits in the tray. Starting the client a second time shows the window by setting this
+        # event, named after the MD5 of its own path. Set the event, start nothing.
+        $hash = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$instance.ExecutablePath))
+        $key = -join ($hash | ForEach-Object { $_.ToString('x2') })
+        try { $signal = [Threading.EventWaitHandle]::OpenExisting($key); [void]$signal.Set(); $signal.Dispose() } catch { return 'hidden' }
+        for ($n = 0; $n -lt 24 -and $app.MainWindowHandle -eq [IntPtr]::Zero; $n++) { Start-Sleep -Milliseconds 250; $app.Refresh() }
+        if ($app.MainWindowHandle -eq [IntPtr]::Zero) { return 'hidden' }
+        $shown = $true
+        Start-Sleep -Milliseconds 500
+    }
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
@@ -44,17 +55,31 @@ function Request-Reload {
         if ($item.Current.ProcessId -ne $expected -or -not $item.Current.IsEnabled) { return $null }
         return $item
     }
-    $menu = Find-Exact 'menuReload'
+    function Wait-Exact([string]$key) {
+        # A window that was just drawn or just shown again lists its controls a moment later. One
+        # early look would read as an unknown version, or as a tunnel that the user switched off.
+        for ($n = 0; $n -lt 10; $n++) {
+            if ($n) { Start-Sleep -Milliseconds 300 }
+            $item = Find-Exact $key
+            if ($null -ne $item) { return $item }
+        }
+        return $null
+    }
+    $menu = Wait-Exact 'menuReload'
     if ($null -eq $menu -or $menu.Current.ControlType -ne [Windows.Automation.ControlType]::MenuItem) { return 'unsupported' }
     $invoke = $menu.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
     if ($automatic) {
-        $toggle = Find-Exact 'togEnableTun'
+        $toggle = Wait-Exact 'togEnableTun'
         if ($null -eq $toggle) { return 'toggle' }
         $pattern = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
         if ($pattern.Current.ToggleState -ne [Windows.Automation.ToggleState]::On) { return 'toggle' }
     }
     if ($app.HasExited -or $menu.Current.ProcessId -ne $expected) { return 'changed' }
     $invoke.Invoke()
+    if ($shown) {
+        # Minimise, never close: closing could end some versions.
+        try { $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).SetWindowVisualState('Minimized') } catch {}
+    }
     return 'requested'
 }
 try { [Console]::Out.WriteLine([string](Request-Reload)) } catch { [Console]::Out.WriteLine('unavailable') }
@@ -87,7 +112,7 @@ def _powershell(code):
         p = subprocess.run([storage.windows_powershell(root), '-NoLogo', '-NoProfile',
                             '-NonInteractive', '-STA', '-Command', code],
                            stdin=subprocess.DEVNULL, capture_output=True, check=True,
-                           cwd=Path(root) / 'System32', timeout=15,
+                           cwd=Path(root) / 'System32', timeout=25,
                            creationflags=subprocess.CREATE_NO_WINDOW)
         result = p.stdout.decode('ascii').strip()
         if result in {'cleared','requested','changed','hidden','toggle','owner','unsupported'} \
