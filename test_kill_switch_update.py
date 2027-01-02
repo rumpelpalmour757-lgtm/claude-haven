@@ -2,6 +2,7 @@
 import ipaddress
 import json
 import os
+import re
 import shutil
 import unittest
 
@@ -68,6 +69,11 @@ def blocked(rules, address, protocol, port, local=50000):
     return False
 
 
+def plain(text):
+    """PowerShell 7 colours and wraps an error at the console width, with a bar on every line."""
+    return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", text).replace("|", " ").split())
+
+
 @unittest.skipUnless(SHELL, "PowerShell is not installed")
 class UpstreamUpdateTests(unittest.TestCase):
     powershell = SHELL
@@ -107,7 +113,7 @@ class UpstreamUpdateTests(unittest.TestCase):
             with self.subTest(failed_change=at):
                 proc, seen = self.update(KS_DHCP=DHCP, KS_FAIL_AT=at)
                 self.assertNotEqual(proc.returncode, 0)
-                self.assertIn("Rollback: completed", " ".join(proc.stderr.split()))
+                self.assertIn("Rollback: completed", plain(proc.stderr))
                 self.check_moments(seen)
                 by_name = lambda rows: {r["n"]: (r["p"], sorted(r["a"]), sorted(r["rp"]), r["on"]) for r in rows}
                 self.assertEqual(by_name(seen[-1]), by_name(seen[0]))
@@ -117,7 +123,7 @@ class UpstreamUpdateTests(unittest.TestCase):
             with self.subTest(failed_change=at):
                 proc, seen = self.update(KS_FAIL_AT=at, KS_FAIL_ON=1)
                 self.assertNotEqual(proc.returncode, 0)
-                self.assertIn("may stay blocked", " ".join(proc.stderr.split()))
+                self.assertIn("may stay blocked", plain(proc.stderr))
                 self.check_moments(seen)
                 self.assertFalse(self.reachable(seen[-1], OLD) or self.reachable(seen[-1], NEW))
 
