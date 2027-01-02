@@ -234,7 +234,8 @@ def visit(site):
 
 
 def vpn():
-    return bool(re.search(r'VPN CONNECTED|type: VPN\[?.*CONNECTED|Transports: [A-Z_|]*VPN', shell('dumpsys', 'connectivity')))
+    """The tunnel's own adapter. The system's list of wishes also says VPN, without one being there."""
+    return ' inet ' in shell('ip', '-4', 'addr', 'show', 'tun0', check=False)
 
 
 def reboot():
