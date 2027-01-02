@@ -223,10 +223,17 @@ class OldRulesNoticeTests(unittest.TestCase):
             commands.append(script)
             if fails:
                 raise subprocess.CalledProcessError(1, 'x')
+        left = list(blocks) if isinstance(blocks, list) else None
+
+        def read(**_):
+            count = left.pop(0) if left else blocks
+            if isinstance(count, (type, Exception)):
+                raise count
+            return dict(legacy_blocks=count)
         with (tempfile.TemporaryDirectory() as folder, patch.object(runtime, '_box', box),
               patch.object(runtime, 'ps', ps), patch.object(runtime.time, 'sleep'),
               patch.object(runtime, '_pause', lambda *_: None),
-              patch.object(runtime.machine_inventory, 'inspect_machine', lambda **_: dict(legacy_blocks=blocks)),
+              patch.object(runtime.machine_inventory, 'inspect_machine', read),
               patch.object(runtime.net_probe, 'probe', MagicMock(side_effect=online))):
             runtime.old_rules_notice(Path(folder) / 'stop')
         return boxes, commands
@@ -237,10 +244,23 @@ class OldRulesNoticeTests(unittest.TestCase):
     def test_only_a_yes_lifts_the_rules(self):
         boxes, commands = self.notice(['dns'] * 3, 7)
         self.assertEqual((len(boxes), commands), (1, []))
-        for blocks in (3, None):  # An unreadable rule list must not take the way back from the user.
-            boxes, commands = self.notice(['dns'] * 4 + ['ok'], 6, blocks=blocks)
-            self.assertEqual(commands, [runtime.v2rayn_recovery.UNLOCK])
-            self.assertIn('可以上网了', boxes[-1])
+        boxes, commands = self.notice(['dns'] * 4 + ['ok'], 6)
+        self.assertEqual(commands, [runtime.v2rayn_recovery.UNLOCK])
+        self.assertIn('可以上网了', boxes[-1])
+
+    def test_rules_that_cannot_be_read_are_never_lifted(self):
+        for blocks in (None, OSError, subprocess.TimeoutExpired('x', 1)):
+            with self.subTest(blocks=blocks):
+                boxes, commands = self.notice(['dns'] * 4, 6, blocks=blocks)
+                self.assertEqual(commands, [])
+                self.assertIn('没有做任何改动', boxes[-1])
+        # One failed reading is asked again before the answer is thrown away.
+        self.assertEqual(self.notice(['dns'] * 4 + ['ok'], 6, blocks=[None, 3])[1], [runtime.v2rayn_recovery.UNLOCK])
+
+    def test_old_rules_are_named_as_a_possible_cause_only(self):
+        question = self.notice(['dns'] * 3, 7)[0][0]
+        self.assertIn('可能是它拦住的', question)
+        self.assertIn('局域网 DNS 防护会一起停用', question)  # The command switches off both old groups.
 
     def test_an_answer_to_an_outdated_question_changes_nothing(self):
         self.assertEqual(self.notice(['dns'] * 3, 6, stopped=True)[1], [])
