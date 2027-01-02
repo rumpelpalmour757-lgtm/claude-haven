@@ -302,7 +302,14 @@ internal static class Setup
         {
             if (!Binary.Equals(process["ExecutablePath"] as string, StringComparison.OrdinalIgnoreCase)) continue;
             var mode = Regex.Match(process["CommandLine"] as string ?? "", @"\s--(monitor|guard-listen)\s*$");
-            if (mode.Success && (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"] == Service)
+            string owner = null;
+            try { if (mode.Success) owner = (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"]; }
+            catch (ManagementException e)
+            {
+                if (e.ErrorCode != ManagementStatus.NotFound) throw;
+                continue;  // It ended between the list and the question.
+            }
+            if (mode.Success && owner == Service)
                 found |= mode.Groups[1].Value == "monitor" ? Running.Monitor : Running.Guard;
             else found |= Running.Other;
         }
@@ -854,7 +861,8 @@ internal static class Setup
             if (quiet)
             {
                 using (var log = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)))
-                    log.WriteLine("Claude Haven " + code + " " + error.GetType().Name + " " + detail);
+                    log.WriteLine("Claude Haven " + code + " " + error.GetType().Name + " "
+                                  + (error is ManagementException ? ((ManagementException)error).ErrorCode + " " : "") + detail);
             }
             else MessageBox.Show("操作未完成（" + code + "）。" + detail, App, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return stage;
