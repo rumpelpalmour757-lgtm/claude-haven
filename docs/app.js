@@ -511,7 +511,7 @@
       id: "android",
       label: "Android（v2rayNG）",
       badge: "8 条精简规则 + 二维码",
-      summary: "随包提供已修正拼写并补齐 34 项生态条目与显式兜底代理的 8 条精简规则集、低密度纯 ASCII 可扫二维码与离线结构校验脚本（只查结构，不逐条比对规则）。",
+      summary: "随包提供已修正拼写并补齐 35 项生态条目与显式兜底代理的 8 条精简规则集、低密度纯 ASCII 可扫二维码与离线结构校验脚本（只查结构，不逐条比对规则）。",
       files: ["mobile/android-v2rayng-claude-routing.json", "mobile/android-v2rayng-claude-routing-qr.png", "mobile/validate_android_v2rayng.py", "mobile/README.md"],
       commands: [
         "# 桌面端静态核验随包 Android 规则文件",
@@ -594,7 +594,7 @@
       filename: "routing-claude-ecosystem.json",
       opts: { externalFirstXray: false, globalProxy: false, claudeEcosystem: true },
       validateCmd: "py -3 .\\build_routing.py validate .\\routing-claude-ecosystem.json --claude-ecosystem",
-      summary: "保留国内域名与 IP 直连，同时将 UDP/443、Anthropic IPv6（防 502）、34 项核心与外围生态条目以及 160.79.104.0/21 置顶在国内直连之前。推荐配合 LAN DNS Guard 与远端 DoH 使用。"
+      summary: "保留国内域名与 IP 直连，同时将 UDP/443、Anthropic IPv6（防 502）、35 项核心与外围生态条目以及 160.79.104.0/21 置顶在国内直连之前。推荐配合 LAN DNS Guard 与远端 DoH 使用。"
     },
     {
       id: "eco-global",
