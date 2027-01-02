@@ -303,6 +303,13 @@ def _wait_listener(folder):
     raise OSError("listener not confirmed")
 
 
+def _stop_task():
+    # Disable first. Otherwise the trigger that fires every minute can start the service again
+    # between /End and /Delete, and nothing would be left to stop that process.
+    _scheduler("/Change", "/DISABLE")
+    _scheduler("/End")
+
+
 def _task(python, folder, create):
     if create:
         # No /F. An existing task must never be replaced, even during rollback.
@@ -322,11 +329,11 @@ def _task(python, folder, create):
             return
         except BaseException:
             try:
-                _scheduler("/End")
+                _stop_task()
             finally:
                 _scheduler("/Delete", "/F")
             raise
-    _scheduler("/End")
+    _stop_task()
     _scheduler("/Delete", "/F")
 
 

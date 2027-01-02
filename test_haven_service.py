@@ -138,6 +138,17 @@ class Service(unittest.TestCase):
                 self.assertEqual([item[0] for item in calls], ["/Create", "/Query", "/Run"])
                 self.assertNotIn("/F", calls[0])
                 self.assertFalse(list(folder.iterdir()))
+            # The task is disabled before it is ended, so no trigger can start it again in between.
+            ending = ["/Change", "/End", "/Delete"]
+            with patch.object(service, "_scheduler", return_value=xml) as scheduler:
+                service._task(python, folder, False)
+                self.assertEqual([item.args[0] for item in scheduler.call_args_list], ["/Query", *ending])
+                self.assertEqual(scheduler.call_args_list[1].args, ("/Change", "/DISABLE"))
+            with patch.object(service, "_scheduler", return_value=xml) as scheduler, \
+                    patch.object(service, "_wait_listener", side_effect=OSError), self.assertRaises(OSError):
+                service._task(python, folder, True)
+            self.assertEqual([item.args[0] for item in scheduler.call_args_list],
+                             ["/Create", "/Query", "/Run", *ending])
             with patch.object(service, "_scheduler", side_effect=FileExistsError) as scheduler:
                 with self.assertRaises(FileExistsError):
                     service._task(python, folder, True)
