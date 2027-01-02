@@ -56,7 +56,7 @@ def describe(data):
 
 
 def profile_status():
-    head = '未发现整机配置记录。'
+    head = '当前权限下未见整机配置记录。如已有设置，请在管理员向导中核对。'
     try:
         if os.path.lexists(runtime.home()):
             status = runtime.ps(r"""

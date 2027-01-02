@@ -96,7 +96,7 @@ class Home:
             button.pack(fill='x', pady=2)
             self.nav[key] = button
             root.bind(f'<Control-Key-{i+1}>', lambda _, k=key: self.select(k))
-        self.label(rail, '自动恢复   ·   关闭', color='#b8dade').pack(side='bottom', padx=8, anchor='w')
+        self.label(rail, '本工作台自动恢复   ·   关闭', color='#b8dade').pack(side='bottom', padx=8, anchor='w')
         self.rec_status = self.label(rail, '观察未开始', color='#82dcca')
         self.rec_status.pack(side='bottom', padx=8, pady=6, anchor='w')
         header = tk.Frame(root, bg=self.paper)
@@ -134,7 +134,7 @@ class Home:
     def card(self, key, title, detail, actions=(), *, tint=False):
         card = tk.Frame(self.pages[key], bg='#dff1eb' if tint else 'white', padx=16, pady=12)
         card.pack(fill='x', pady=(0, 10))
-        h = self.label(card, title, face=self.bold, color=self.teal if tint else self.ink)
+        h = self.label(card, title, face=self.bold, color=self.teal if tint else self.ink, wrap=True)
         h.pack(fill='x')
         desc = self.label(card, detail, color=self.dim, wrap=True)
         desc.pack(fill='x', pady=(4, 0))
@@ -149,6 +149,9 @@ class Home:
         area = tk.Frame(self.pages[key], bg='white', padx=12, pady=8)
         area.pack(fill='both', expand=True)
         table = ttk.Treeview(area, columns=('item', 'result'), show='', style='H.Treeview', height=1)
+        horizontal = ttk.Scrollbar(area, orient='horizontal', command=table.xview)
+        horizontal.pack(side='bottom', fill='x')
+        table.configure(xscrollcommand=horizontal.set)
         table.column('item', width=165, minwidth=140, stretch=False)
         table.column('result', width=308, minwidth=290, stretch=True)
         scroll = ttk.Scrollbar(area, orient='vertical', command=table.yview)
@@ -176,7 +179,7 @@ class Home:
                   [('启用专用保护…', lambda: self.launch('--guard-install')),
                    ('撤销专用保护…', lambda: self.launch('--guard-remove'))])
         self.card('safety', '时区和出口保护',
-                  '只有明确使用保护入口的应用会受到限制。变更系统时区会影响所有账户。规则已启用不代表拦截已经实测。',
+                  '手动出口核对只检查当前路径。变更系统时区会影响所有账户。规则已启用不代表拦截已经实测。',
                   [('时区与出口核对…', self.guard), ('双账户与规则复核…', self.review)])
         self.table('safety')
         self.observation_page()
@@ -285,6 +288,10 @@ class Home:
                           if row[0] in overview]
         for key, table in self.tables.items():
             table.delete(*table.get_children())
+            measure = font.Font(self.root, font=self.body).measure
+            for column, index, base in [('item', 0, 142), ('result', 1, 280)]:
+                width = max([base] + [measure(row[index]) + 24 for row in result[key]])
+                table.column(column, minwidth=width, width=width)
             for i, pair in enumerate(result[key]):
                 table.insert('', 'end', values=pair, tags=('tint',) if i % 2 else ())
 

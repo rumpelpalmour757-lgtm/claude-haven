@@ -497,7 +497,7 @@ def rows(data) -> dict[str, list[tuple[str, str]]]:
         ('防火墙', firewall),
         ('旧版出站阻断', number('legacy_blocks', ' 条已启用')),
         ('旧版 DNS 阻断', dns_rules),
-        ('Cage 进程', flag('cage', '有运行迹象', '未发现匹配进程')),
+        ('CAGE 进程', flag('cage', '有运行迹象', '未发现匹配进程')),
         ('系统时区', flag('taipei', '台北', '与台北不符')),
         ('自动时区', flag('automatic_zone', '已开启', '已关闭')),
     ]

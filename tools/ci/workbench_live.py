@@ -93,11 +93,36 @@ def exercise():
     print('PASS interactive tabs, local event timeline and passive observation', flush=True)
     assert not machine_runtime.home().exists()
     desktop(python, entry)
+    snapshots()
     network(entry)
     account(python, entry)
+    # Windows refuses to unlink a file still open without delete sharing.
+    # The deployment can be removed safely on retry, even without the shortcut.
+    with entry.open('rb'):
+        deploy('--remove', expected=1)
+        assert (folder / workbench_deploy.PENDING).exists()
     deploy('--remove')
     assert not folder.exists()
     print('PASS protected workbench removal', flush=True)
+
+
+def snapshots():
+    import workbench_actions as actions
+    for client, dirname, name in (('v2rayN', 'guiConfigs', 'guiNConfig.json'),
+                                  ('Claude Code', '.claude', 'settings.json')):
+        folder = Path(os.environ['RUNNER_TEMP']) / ('workbench-' + dirname)
+        source, backup, recover = (folder / d for d in (dirname, 'backup', 'recover'))
+        for f in (source, backup, recover):
+            f.mkdir(parents=True)
+        (source / name).write_bytes(b'{}')
+        actions.snapshot(client, 'backup', str(source), str(backup))
+        (saved,) = backup.iterdir()
+        actions.snapshot(client, 'verify', str(saved), None)
+        (source / name).write_bytes(b'{"changed":true}')
+        actions.snapshot(client, 'recover', str(saved), str(recover))
+        (restored,) = recover.rglob(name)
+        assert restored.read_bytes() == b'{}' and (source / name).read_bytes() == b'{"changed":true}'
+    print('PASS verified snapshots extracted without replacing active files', flush=True)
 
 
 def desktop(python, entry):
@@ -163,6 +188,19 @@ def account_worker(entry):
     with socket.socket() as reserved:
         reserved.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         reserved.bind(('127.0.0.1', 0))
+
+        # Exercise the actual wizard rejection path before staging any filters.
+        # A bound but non-listening loopback port cannot reach an external service.
+        from tkinter import messagebox, simpledialog
+        with (patch.object(guard, '_dialog', return_value=True),
+              patch.object(guard.machine_setup, 'local_port', return_value=None),
+              patch.object(simpledialog, 'askinteger', return_value=reserved.getsockname()[1]),
+              patch.object(messagebox, 'askyesno', return_value=True),
+              patch.object(messagebox, 'showerror') as error):
+            assert guard.main(guard.INSTALL) == 1
+            assert error.called and '出口' in error.call_args.args[1]
+        assert not guard.service.home().exists() and not guard.rules.verify()
+        guard._absent_task()
 
         def confirmed(interpreter):
             guard.machine_setup.provision(interpreter, reserved.getsockname()[1], '8.8.8.8')

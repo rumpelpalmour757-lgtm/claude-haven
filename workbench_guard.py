@@ -23,7 +23,8 @@ def _dialog(kind, text):
     try:
         if kind == 'confirm':
             return messagebox.askyesno(TITLE, text, default='no', parent=root)
-        messagebox.showerror(TITLE, text, parent=root)
+        show = messagebox.showinfo if kind == 'info' else messagebox.showerror
+        show(TITLE, text, parent=root)
     finally:
         root.destroy()
 
@@ -95,13 +96,18 @@ if (Get-ScheduledTask -TaskPath '\' | Where-Object { $_.TaskName -eq 'ClaudeHave
 def _offline():
     # The scheduler may return while the service is still releasing its socket.
     deadline = time.monotonic() + 25
-    while time.monotonic() < deadline:
+    while (remaining := deadline - time.monotonic()) > 0:
         try:
-            with socket.create_connection((haven_guard.LOOPBACK, haven_guard.DEFAULT_PORT), timeout=2):
+            with socket.create_connection((haven_guard.LOOPBACK, haven_guard.DEFAULT_PORT),
+                                          timeout=min(5, remaining)):
                 pass
         except ConnectionRefusedError:
             return
-        time.sleep(.25)
+        except TimeoutError:
+            # Windows can retry a loopback SYN before reporting refusal.
+            # Silence is inconclusive, so keep the filters until a real refusal.
+            pass
+        time.sleep(min(.25, max(0, deadline - time.monotonic())))
     raise TimeoutError
 
 
@@ -154,13 +160,18 @@ def _install(python, receipt):
             raise PermissionError
         marker = folder / RECEIPT
         stream = marker.open('xb')
+        created = None
         try:
             with stream:
+                created = os.fstat(stream.fileno())
                 stream.write(receipt)
                 stream.flush()
                 os.fsync(stream.fileno())
+            if _verify_files(folder, receipt)[0] != RECEIPT:
+                raise PermissionError
         except BaseException:
-            marker.unlink()
+            if created is not None and os.path.samestat(created, deploy._stat(marker)):
+                marker.unlink()
             raise
     except BaseException:
         _remove(python, receipt, rollback=True)
@@ -186,7 +197,10 @@ def main(command):
         if not _dialog('confirm', question):
             return 2
         if command == INSTALL:
-            return _install(python, receipt)
+            result = _install(python, receipt)
+            if result == 0:
+                _dialog('info', machine_setup._success_message())
+            return result
         _remove(python, receipt)
         return 0
     except Exception:

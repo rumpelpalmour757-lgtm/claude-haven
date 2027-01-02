@@ -7,6 +7,23 @@ from unittest.mock import patch
 import workbench_guard as guard
 
 
+class ListenerShutdown(unittest.TestCase):
+    def test_timeout_then_refusal_confirms_shutdown(self):
+        with patch.object(guard.socket, 'create_connection', side_effect=[TimeoutError(), ConnectionRefusedError()]) as connect, \
+                patch.object(guard.time, 'sleep'):
+            guard._offline()
+        self.assertEqual(connect.call_count, 2)
+        self.assertEqual(connect.call_args_list[0].kwargs['timeout'], 5)
+
+    def test_silence_never_confirms_shutdown_and_last_wait_is_bounded(self):
+        with patch.object(guard.socket, 'create_connection', side_effect=TimeoutError) as connect, \
+                patch.object(guard.time, 'sleep'), \
+                patch.object(guard.time, 'monotonic', side_effect=[0, 0, 5, 24, 25, 25]), \
+                self.assertRaises(TimeoutError):
+            guard._offline()
+        self.assertEqual([c.kwargs['timeout'] for c in connect.call_args_list], [5, 1])
+
+
 class WorkbenchGuard(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -78,6 +95,34 @@ class WorkbenchGuard(unittest.TestCase):
         self.offline.assert_called_once_with()
         self.remove_rules.assert_called_once_with(False)
         self.assertFalse(self.home.exists())
+
+    def test_success_dialog_follows_durable_receipt_and_readback(self):
+        notices = []
+
+        def dialog(kind, text):
+            if kind == 'info':
+                notices.append((self.home / guard.RECEIPT).read_bytes())
+            return True
+
+        self.confirm.side_effect = dialog
+        with patch.object(guard.sys, 'platform', 'win32'), \
+                patch.object(guard.machine_setup, 'fixed_taipei', return_value=True):
+            self.assertEqual(guard.main(guard.INSTALL), 0)
+        self.assertEqual(notices, [self.receipt])
+
+    def test_failed_receipt_readback_never_reports_success(self):
+        read = guard.deploy._read
+
+        def unreadable(path, *args):
+            if path.name == guard.RECEIPT:
+                raise OSError
+            return read(path, *args)
+
+        with patch.object(guard.sys, 'platform', 'win32'), patch.object(guard.deploy, '_read', side_effect=unreadable):
+            self.assertEqual(guard.main(guard.INSTALL), 1)
+        self.assertEqual([c.args[0] for c in self.confirm.call_args_list], ['confirm', 'error'])
+        self.assertFalse(self.home.exists())
+        self.remove_rules.assert_called_once_with(False)
 
     def test_still_listening_blocks_rule_removal_and_next_attempt_can_finish(self):
         self.assertEqual(guard._install(self.python, self.receipt), 0)

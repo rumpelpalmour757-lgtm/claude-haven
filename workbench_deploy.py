@@ -22,6 +22,7 @@ APP = 'Claude Haven Workbench'
 ENTRY = 'workbench.py'
 MARKER = '.haven-install'
 MANIFEST = '.haven-files.json'
+PENDING = '.haven-removing.json'
 ICON = 'workbench.ico'  # Generated locally from the reviewed logo, never copied from a working tree.
 DIRECTORIES = ('docs', 'docs/images')
 # Fixed reviewed inputs. Never glob a working copy or carry reports, secrets,
@@ -124,6 +125,16 @@ def _stat(path, directory=False):
     return info
 
 
+def _present(path):
+    # lexists() also returns False for an access error. Removal must not treat
+    # an unreadable profile, ownership marker or shortcut as absent.
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
 def _folder(path):
     _require(path.is_absolute() and re.fullmatch('[a-zA-Z]:', path.drive)
              and '..' not in path.parts and _dll('kernel32').GetDriveTypeW(path.anchor) == 3)
@@ -204,18 +215,36 @@ def _payload(folder, installed=False):
     return {name: _read(folder / name) for name in files}
 
 
-def _manifest(data, token, python):
-    return dict(schema=1, id=token, python=str(python), files={
+def _manifest(data, token, python, prior_guard=None):
+    result = dict(schema=1, id=token, python=str(python), files={
         name: hashlib.sha256(value).hexdigest() for name, value in data.items()
     })
+    if prior_guard:
+        result['prior_guard'] = prior_guard
+    return result
+
+
+def _metadata(path, python):
+    _stat(path)
+    _protected(path)
+    record = json.loads(_read(path, 32768))
+    _require(isinstance(record, dict) and
+             set(record) - {'prior_guard'} == {'schema', 'id', 'python', 'files'} and
+             record['schema'] == 1 and record['python'] == str(python) and
+             re.fullmatch('[0-9a-f]{32}', record['id']) and
+             isinstance(record['files'], dict) and set(record['files']) == set(FILES) | {ICON} and
+             all(re.fullmatch('[0-9a-f]{64}', digest) for digest in record['files'].values()))
+    if 'prior_guard' in record:
+        _require(re.fullmatch('(desktop|script)-[0-9a-f]{64}', record['prior_guard']))
+    return record
 
 
 def _verify(root, python):
     data = _payload(root, True)
     token = _read(root / MARKER, 32).decode('ascii')
-    _require(re.fullmatch('[0-9a-f]{32}', token))
-    metadata = json.loads(_read(root / MANIFEST, 32768))
-    _require(metadata == _manifest(data, token, python), '工作台文件或解释器已变化，已停止。')
+    metadata = _metadata(root / MANIFEST, python)
+    _require(metadata == _manifest(data, token, python, metadata.get('prior_guard')),
+             '工作台文件或解释器已变化，已停止。')
     return token
 
 
@@ -281,17 +310,101 @@ if ($s.TargetPath -ne $env:PYTHONW -or $s.WorkingDirectory -ne $env:WORKBENCH -o
     _stat(path)
 
 
-def _require_unused(root):
-    for name in ('Claude Haven Network', 'ClaudeHavenAccountGuard'):
-        _require(not os.path.lexists(root.parent / name), '请先撤销整机网络和专用保护配置。')
+def _legacy_guard(guard):
+    """Recognize an independent service without opening its key or proxy config."""
+    if not _present(guard):
+        return None
+    _folder(guard)
+    _protected(guard)
+    names = {p.name for p in guard.iterdir()}
+    base = {'launch.key', 'broker.json'}
+    scripts = {'haven_service.py', 'haven_session.py', 'haven_guard.py', 'taipei_time.py',
+               'build_routing.py', 'config_snapshot.py', 'windows_haven.py',
+               'wifi_observation.py', 'inspect_unix_network.py'}
+    if names == base | {'desktop.install'}:
+        _require(_read(guard / 'desktop.install', 32) == b'desktop-v1')
+        kind = 'desktop'
+    elif names == base | scripts:
+        kind = 'script'
+    else:
+        raise Refused('请先核实专用账户保护的归属，或从工作台撤销本次启用的保护。')
+    # An older standalone guard has no installation marker. Remember the
+    # identities of its pre-existing files, not any of their private contents.
+    ids = []
+    for name in sorted(names):
+        info = _stat(guard / name)
+        _protected(guard / name)
+        _require(info.st_ino)
+        ids.append((name, info.st_dev, info.st_ino, info.st_ctime_ns))
+    return kind + '-' + hashlib.sha256(json.dumps(ids).encode()).hexdigest()
+
+
+def _require_unused(root, metadata):
+    programs = root.parent
+    guard = programs / 'ClaudeHavenAccountGuard'
+    old = programs / 'Claude Haven'
+    prior = _legacy_guard(guard)
+    kind = 'none'
+    if prior:
+        kind = prior.split('-')[0]
+        if kind == 'script':
+            _require(prior == metadata.get('prior_guard'), '无法确认独立守护早于本次部署。')
+        else:
+            _folder(old)
+            _protected(old)
+            _stat(old / 'Claude Haven.exe')
+            _protected(old / 'Claude Haven.exe')
+    network = programs / 'Claude Haven Network'
+    nonce = 'none'
+    if _present(network):
+        _folder(network)
+        _protected(network)
+        _stat(network / 'receipt.json')
+        _protected(network / 'receipt.json')
+        record = json.loads(_read(network / 'receipt.json', 32768))
+        _require(record['id'] != metadata['id'], '请先从工作台撤销整机网络。')
+        _folder(old)
+        _protected(old)
+        _stat(old / MARKER)
+        _protected(old / MARKER)
+        _require(re.fullmatch('[0-9a-f]{32}', record['id']) and
+                 _read(old / MARKER, 32) == record['id'].encode('ascii') and
+                 record['schema'] == 1 and type(record['tunnel']) is bool)
+        if record['tunnel']:
+            _stat(old / 'Claude Haven.exe')
+            _protected(old / 'Claude Haven.exe')
+            nonce = record['nonce']
+            _require(re.fullmatch('[0-9a-f]{32}', nonce))
     _powershell(r"""
-if (Get-ScheduledTask -TaskPath '\' | Where-Object {
-    $_.TaskName -in @('ClaudeHavenNetwork','ClaudeHavenAccountGuard') }) { throw 'Task remains' }
+$tasks = @(Get-ScheduledTask -TaskPath '\')
+$guard = @($tasks | Where-Object { $_.TaskName -eq 'ClaudeHavenAccountGuard' })
+$network = @($tasks | Where-Object { $_.TaskName -eq 'ClaudeHavenNetwork' })
+if ($guard.Count -ne [int]($env:KIND -ne 'none') -or
+    $network.Count -ne [int]($env:NONCE -ne 'none')) { throw 'Unverified tasks' }
+$oldExe = Join-Path $env:OLD 'Claude Haven.exe'
+if ($guard.Count) {
+    $a = @($guard[0].Actions)
+    if ($a.Count -ne 1 -or $a[0].WorkingDirectory -ne $env:GUARD) { throw 'Guard directory' }
+    if ($env:KIND -eq 'desktop') {
+        if ($a[0].Execute -ne $oldExe -or $a[0].Arguments -cne '--guard-listen') { throw 'Guard target' }
+    } else {
+        $file = Join-Path $env:GUARD 'haven_service.py'
+        if ($a[0].Execute -notin @($env:PYTHONW,$env:PYTHONCLI) -or
+            $a[0].Arguments -cne ('-I -S -B "' + $file + '" --listen')) { throw 'Guard source' }
+    }
+}
+if ($network.Count) {
+    $a = @($network[0].Actions)
+    if ($a.Count -ne 1 -or $a[0].Execute -ne $oldExe -or $a[0].WorkingDirectory -ne $env:OLD -or
+        $a[0].Arguments -cne '--network-start' -or
+        $network[0].Description -cne ('Claude Haven network v1 ' + $env:NONCE)) { throw 'Network target' }
+}
 $needle = $env:SCRIPT.Replace('\','\\').Replace("'","\'")
 $query = "SELECT ProcessId FROM Win32_Process WHERE (Name='python.exe' OR Name='pythonw.exe') " +
          "AND (CommandLine LIKE '%$needle%' OR CommandLine IS NULL)"
 if (Get-CimInstance -Query $query) { throw 'Workbench in use or unreadable' }
-""", SCRIPT=str(root / ENTRY))
+""", SCRIPT=str(root / ENTRY), KIND=kind, GUARD=str(guard), OLD=str(old), NONCE=nonce,
+                PYTHONW=metadata['python'], PYTHONCLI=str(Path(metadata['python']).with_name('python.exe')))
 
 
 def _erase(folder, written, directories):
@@ -306,6 +419,70 @@ def _erase(folder, written, directories):
         _folder(folder / name)
         (folder / name).rmdir()
     folder.rmdir()
+
+
+def _remove(root, python, link):
+    """Resume only a previously verified removal. Never remove foreign state."""
+    _folder(root)
+    _protected(root)
+    _require(not Path.cwd().resolve().is_relative_to(root), '请在工作台目录之外执行撤销。')
+    manifest, pending = root / MANIFEST, root / PENDING
+    resuming = _present(pending)
+    if not resuming:
+        _verify(root, python)
+        record = _metadata(manifest, python)
+    else:
+        record = _metadata(pending, python)
+        # Validate every remaining entry before removing even one. No path
+        # obtained from the receipt is used as a deletion target.
+        for name in ('', *DIRECTORIES):
+            directory = root / name
+            if not _present(directory):
+                continue
+            _stat(directory, True)
+            _protected(directory)
+            for path in directory.iterdir():
+                key = path.relative_to(root).as_posix()
+                _stat(path, key in DIRECTORIES)
+                _protected(path)
+                if key in DIRECTORIES or key == PENDING:
+                    continue
+                if key == MARKER:
+                    _require(_read(path, 32) == record['id'].encode('ascii'))
+                else:
+                    _require(key in record['files'] and
+                             hashlib.sha256(_read(path)).hexdigest() == record['files'][key],
+                             '撤销期间发现未登记或已变更的文件，已保留。')
+    _require_unused(root, record)
+    linked = _present(link)
+    if linked:
+        _shortcut(link, root, python, record['id'])
+    if not resuming:
+        manifest.rename(pending)
+    if linked:
+        link.unlink()
+    for name in (*reversed(FILES), ICON, MARKER):
+        path = root / name
+        if _present(path):
+            _folder(path.parent)
+            _stat(path)
+            path.unlink()
+    for name in reversed(DIRECTORIES):
+        if _present(root / name):
+            _folder(root / name)
+            (root / name).rmdir()
+    _require(list(root.iterdir()) == [pending])
+    pending.unlink()
+    try:
+        root.rmdir()
+    except OSError:
+        # A sharing violation can leave an empty directory. Keep it retryable.
+        _folder(root)
+        _protected(root)
+        if not any(root.iterdir()):
+            with pending.open('xb') as stream:
+                stream.write(json.dumps(record, sort_keys=True).encode())
+        raise
 
 
 def _deploy(root, python, link, data):
@@ -333,7 +510,12 @@ def _deploy(root, python, link, data):
         icon = _icon(stage)
         put(ICON, icon)
         put(MARKER, token.encode())
-        put(MANIFEST, json.dumps(_manifest({**data, ICON: icon}, token, python), sort_keys=True).encode())
+        try:
+            prior = _legacy_guard(root.parent / 'ClaudeHavenAccountGuard')
+        except (OSError, Refused):
+            prior = None  # Unknown ownership must never authorize removing another installation.
+        put(MANIFEST, json.dumps(_manifest({**data, ICON: icon}, token, python, prior),
+                                 sort_keys=True).encode())
         _require(_verify(stage, python) == token)
         stage.rename(root)  # Windows rename refuses an existing destination.
         published = True
@@ -367,16 +549,16 @@ def main(argv=None):
         link = desktop / (APP + '.lnk')
         if args:
             _require(_dll('shell32').IsUserAnAdmin(), '部署或撤销需要管理员权限。')
-        if args == ['--remove'] or (not args and os.path.lexists(root)):
+        if args == ['--remove']:
+            _remove(root, python, link)
+            print('工作台和公共桌面入口已撤销。网络配置未改动。')
+            return 0
+        if os.path.lexists(root):
+            _require(not args, '已有同名目录，未覆盖。')
+            _require(not os.path.lexists(root / PENDING), '撤销未完成，请关闭工作台后再次执行 --remove。')
             token = _verify(root, python)
             _shortcut(link, root, python, token)
-            if not args:
-                print('工作台及公共桌面入口校验通过，未作更改。')
-                return 0
-            _require_unused(root)
-            link.unlink()
-            _erase(root, [MARKER, MANIFEST, ICON, *FILES], DIRECTORIES)
-            print('工作台和公共桌面入口已撤销。网络配置未改动。')
+            print('工作台及公共桌面入口校验通过，未作更改。')
             return 0
         data = _payload(Path(__file__).absolute().parent)
         for name, content in data.items():
@@ -392,7 +574,7 @@ def main(argv=None):
     except Refused as error:
         print(str(error))
     except Exception:
-        print('未完成。请确认使用全机 Python，核对工作台文件与目录权限。撤销前请关闭工作台，先移除网络和专用保护。')
+        print('未完成。请核对全机 Python、工作台文件和权限。撤销前请关闭工作台，仅撤销本次启用的保护。请保留独立旧环境。')
     return 1
 
 
