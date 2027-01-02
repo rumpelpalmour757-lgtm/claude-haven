@@ -394,7 +394,7 @@ class BothProtectionsTests(unittest.TestCase):
     def press(self, on, rules, leaks, codes=(0, 0), protect='strict', why=''):
         """rules and leaks: what Windows shows before and after. codes: the tool for the rules, the background command."""
         def newer(leak):
-            return {'leak': leak, 'protect': 'off' if leak == 'off' else protect, 'why': why}
+            return {'leak': leak, 'protect': 'off' if leak == 'off' else protect, 'why': why, 'starting': leak == 'normal' and why == 'stopped'}
         run = MagicMock(side_effect=lambda arguments, program=None, wait=0: codes[1 if program else 0])
         deploy = SimpleNamespace(runtime_paths=lambda: ('haven.exe', 'haven.exe'))
         leaks = iter(leaks)
@@ -461,6 +461,8 @@ class BothProtectionsTests(unittest.TestCase):
         self.assertIn('Cage 正在运行', answer['text'])
         self.assertEqual(self.press(True, ['paused', 'on'], ['off'])[1], ['Resume'])
         self.assertIn('已经打开', self.press(True, ['absent'], ['off', 'off', 'off', 'strict'])[0]['text'])  # A slow start.
+        text = self.press(True, ['absent'], ['off', 'normal', 'normal', 'strict'], why='stopped')[0]['text']
+        self.assertIn('已经打开', text)  # "Not running" is no reason yet while it is still starting.
         self.assertIn('过一会儿', self.press(True, ['absent'], ['off', 'normal'])[0]['text'])
 
     def test_one_answer_for_both(self):
@@ -477,7 +479,7 @@ class BothProtectionsTests(unittest.TestCase):
             return SimpleNamespace(status=lambda: now, HOLDS={'cage': 'Cage 正在运行'})
         with patch.object(core, 'WINDOWS', True):
             with patch.dict(sys.modules, {'network_recovery': answer(leak='strict', protect='strict', hold=None)}):
-                self.assertEqual(core.strong(), {'leak': 'strict', 'protect': 'strict', 'why': ''})
+                self.assertEqual(core.strong(), {'leak': 'strict', 'protect': 'strict', 'starting': False, 'why': ''})
             with patch.dict(sys.modules, {'network_recovery': answer(leak='off', protect='strict', hold='cage')}):
                 self.assertEqual(core.strong()['why'], 'Cage 正在运行')
             with patch.dict(sys.modules, {'network_recovery': answer(leak='off', protect='strict', hold='new')}):

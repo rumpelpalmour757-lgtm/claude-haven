@@ -604,10 +604,10 @@ def strong():
     try:
         now = network_recovery.status()
         hold = now.get("hold")
-        return {"leak": now["leak"], "protect": now["protect"],
+        return {"leak": now["leak"], "protect": now["protect"], "starting": hold == "stopped",
                 "why": network_recovery.HOLDS.get(hold, "没能确认它现在有没有在拦") if hold else ""}
     except Exception:  # Unread is an answer of its own. It is never shown as off.
-        return {"leak": None, "protect": None, "why": "没读到它现在的状态"}
+        return {"leak": None, "protect": None, "starting": False, "why": "没读到它现在的状态"}
 
 
 CUTS = ("strict", "closed", "open")  # With these, a proxy that stops takes the whole computer offline.
@@ -727,7 +727,7 @@ def _switch_on(newer):
         code = _background("--protect-strict")  # Asks the person itself, and refuses beside Cage.
         for _ in range(40):  # It starts in the background, and needs a moment to say why it holds back.
             newer = strong()
-            if code != 0 or newer["leak"] in CUTS or newer["why"]:
+            if code != 0 or newer["leak"] in CUTS or newer["why"] and not newer["starting"]:
                 break
             time.sleep(.5)
         done = code == 0 and newer["leak"] in CUTS
