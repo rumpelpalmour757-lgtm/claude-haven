@@ -204,6 +204,10 @@ def main():
     ps(f"New-NetIPAddress -InterfaceAlias '{world.adapter}' -IPAddress 2001:db8:77::10 -PrefixLength 64 | Out-Null; "
        f"New-NetRoute -InterfaceAlias '{world.adapter}' -DestinationPrefix ::/0 -NextHop 2001:db8:77::1 | Out-Null")
     time.sleep(4)
+    # A real node is another computer. Here it is a program on this one, so it has to be let out
+    # beside the cores. Nothing else about the filters changes.
+    cores = leak_guard.core_files
+    leak_guard.core_files = lambda paths: [*cores(paths), Path(world.server.args[0])]
     service = None
     try:
         open_, packets = counted(physical)
@@ -216,7 +220,8 @@ def main():
         now = sealed(physical)
         seen = browser()
         assert seen == 0, seen
-        assert web() and web('https://github.com/') and web('https://www.baidu.com/')
+        pages = {url: web(url) for url in ('https://www.iana.org/', 'https://github.com/', 'https://www.baidu.com/')}
+        assert all(pages.values()), pages
         print('PASS layers 1 to 3: nothing leaves around the tunnel, pages and direct sites work', now, flush=True)
         print('checks', leak_guard.checks(), flush=True)
         live.stop_all()
