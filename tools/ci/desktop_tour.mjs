@@ -45,7 +45,7 @@ async function agree() { await until(`document.querySelector('#ask').open`, 10);
 const idle = `!document.querySelector('.busy') && !document.querySelector('#app button[disabled]')`;
 const answer = {};
 
-await until(`document.querySelector('#app').children.length > 0`);
+await until(`document.querySelector('#app')?.children.length > 0`);  // The page itself may still be loading.
 if (name === 'install') {
   await until(`!!document.querySelector('.ls .mark')`);
   await picture(options.after ? 'first-run-again' : 'first-run');
