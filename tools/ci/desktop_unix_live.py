@@ -97,6 +97,10 @@ def window(exe, picture):
     while subprocess.run(['pgrep', '-f', str(exe)], stdout=subprocess.DEVNULL).returncode:
         assert time.monotonic() < deadline, 'The application did not start'
         time.sleep(.5)
+    if sys.platform == 'linux':
+        started = time.monotonic()
+        run('xdotool', 'search', '--sync', '--onlyvisible', '--name', '^Claude Haven$', stdout=subprocess.DEVNULL)
+        print(f'window after {time.monotonic() - started:.0f} s', flush=True)
     time.sleep(20)
     picture()
     run('pkill', '-f', str(exe))
