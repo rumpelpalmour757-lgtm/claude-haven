@@ -44,7 +44,9 @@ jobs:
       - name: 换回修复前的安装器
         if: matrix.installer == '旧安装器'
         shell: bash
-        run: cp tools/ci/Setup-old.cs tools/desktop/windows/Setup.cs
+        run: |
+          cp tools/ci/Setup-old.cs tools/desktop/windows/Setup.cs
+          git -c user.name=ci -c user.email=ci@example.invalid commit -qam old
       - name: 打包、解压、在离线模式启动真实应用
         run: python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
       - name: Windows 双击安装包的安装、撤回、打开与卸载

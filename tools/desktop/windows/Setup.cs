@@ -302,7 +302,14 @@ internal static class Setup
         {
             if (!Binary.Equals(process["ExecutablePath"] as string, StringComparison.OrdinalIgnoreCase)) continue;
             var mode = Regex.Match(process["CommandLine"] as string ?? "", @"\s--(monitor|guard-listen)\s*$");
-            if (mode.Success && (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"] == Service)
+            string owner = null;
+            try { if (mode.Success) owner = (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"]; }
+            catch (ManagementException e)
+            {
+                if (e.ErrorCode != ManagementStatus.NotFound) throw;
+                continue;  // It ended between the list and the question.
+            }
+            if (mode.Success && owner == Service)
                 found |= mode.Groups[1].Value == "monitor" ? Running.Monitor : Running.Guard;
             else found |= Running.Other;
         }
