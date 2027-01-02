@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import patch
 
 import audit_client_boundary
+import claude_local_data
 import environment_report
 from environment_report import (
     build_report,
@@ -506,6 +507,23 @@ class ReportTests(unittest.TestCase):
             with self.subTest("oversized"), patch("environment_report.MAX_REPORT_JSON_BYTES", 4):
                 source_json.write_text(json.dumps({"platform": "Linux"}), encoding="utf-8")
                 self.assertIn("larger", run_main_expecting_usage_error(self, arguments))
+
+
+class ConfigFolderTests(unittest.TestCase):
+    def test_both_sections_read_the_same_config_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "cfg").mkdir()
+            for value in ("~/cfg", str(home / "cfg"), str(home / "cfg") + " ", "", "  "):
+                env = {"HOME": tmp, "USERPROFILE": tmp, "CLAUDE_CONFIG_DIR": value}
+                with self.subTest(value=value), patch.dict(os.environ, env):
+                    inventory = claude_local_data.selected_config_path()
+                    boundary = audit_client_boundary.collect_boundary_audit(system="Linux")
+                    self.assertEqual(
+                        boundary["localClientFootprints"]["claudeCliConfigDirPresent"], os.path.isdir(inventory))
+                    if value.startswith("~"):
+                        direct = audit_client_boundary.collect_boundary_audit(system="Linux", config_dir=value)
+                        self.assertIs(direct["localClientFootprints"]["claudeCliConfigDirPresent"], True)
 
 
 class InterruptedExportTests(unittest.TestCase):
