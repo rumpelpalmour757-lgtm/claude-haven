@@ -61,6 +61,10 @@ def _public_v4(value):
     return str(address)
 
 
+class WrongExit(ValueError):
+    """The test site did answer, and the answer cannot be the expected exit."""
+
+
 def _port(value, minimum=1):
     if type(value) is not int or not minimum <= value <= 65535:
         raise ValueError("端口无效。")
@@ -95,7 +99,20 @@ def _query_exit(proxy_port):
             raw = response.read(65)
             if len(raw) > 64 or (length is not None and length != len(raw)):
                 raise ValueError("invalid exit check response")
-            return _public_v4(raw.decode("ascii").strip())
+            text = raw.decode("ascii").strip()
+            try:
+                return _public_v4(text)
+            except ValueError:
+                ipaddress.ip_address(text)  # Not an address at all is no answer.
+                raise WrongExit("the exit is not a public IPv4 address") from None
+
+
+def _since_boot():
+    """Counts time asleep as well, and does not move when the wall clock is corrected."""
+    for name in ("CLOCK_BOOTTIME", "CLOCK_MONOTONIC_RAW") if sys.platform != "win32" else ():
+        if hasattr(time, name):  # Linux, then macOS, whose monotonic() stops during sleep.
+            return time.clock_gettime(getattr(time, name))
+    return time.monotonic()  # Windows includes sleep.
 
 
 async def probe_exit(proxy_port):
@@ -144,6 +161,7 @@ class Guard:
         self._dropped = set()
         self._background = []
         self._closing = False
+        self._wake = asyncio.Event()
 
     def _change(self, status):
         if self.status != status:
@@ -166,11 +184,12 @@ class Guard:
         """An up-to-date exit check alone may not authorize client traffic."""
         if self._closing or self._checked is None:
             return False
-        mono, wall = self._checked
+        mono, boot = self._checked
         age = time.monotonic() - mono
-        elapsed = time.time() - wall
+        elapsed = _since_boot() - boot
         if not 0 <= age < MAX_AGE or not 0 <= elapsed < MAX_AGE or abs(age - elapsed) > 2:
             self._block("保护暂停放行，采样已过期或设备刚唤醒。")
+            self._wake.set()  # Check again now, not when the old schedule says so.
             return False
         return True
 
@@ -187,7 +206,7 @@ class Guard:
         async with self._lock:
             if self._closing:
                 return False
-            start = time.monotonic(), time.time()
+            start = time.monotonic(), _since_boot()
             failure = "已阻断，系统时区检查未完成。"
             asked = False
             try:
@@ -203,6 +222,9 @@ class Guard:
             except asyncio.CancelledError:
                 self._block("核验中断，已停止放行。")
                 raise
+            except WrongExit:
+                self._block("已阻断，代理出口与指定 IPv4 不同。")
+                return False
             except ProbePending:
                 return self._unanswered("已阻断，上一次出口检查仍未结束。")
             except Exception:
@@ -220,7 +242,14 @@ class Guard:
             return True
 
     async def _wait_for_check(self, delay):
-        await asyncio.sleep(delay)
+        # One waiter owns both timeout and wake-up. In 3.10, wait_for
+        # could consume a simultaneous shutdown and keep the monitor alive.
+        timer = asyncio.get_running_loop().call_later(delay, self._wake.set)
+        try:
+            await self._wake.wait()
+        finally:
+            timer.cancel()
+            self._wake.clear()
 
     async def _monitor(self):
         ok = True
@@ -262,11 +291,11 @@ class Guard:
         await self._server.wait_closed()
 
     def _make_room(self):
-        """End a few tunnels that have been silent the longest. False if all of them are in use."""
+        """End the one tunnel that has been silent the longest. False if all of them are in use."""
         now = time.monotonic()
         silent = sorted((since, id(task), task) for task, since in self._quiet.items()
                         if task in self._sessions and now - since >= SPARE_SILENT)
-        for *_, task in silent[:8]:
+        for *_, task in silent[:1]:
             self._sessions.discard(task)
             self._dropped.add(task)
             task.add_done_callback(self._dropped.discard)
@@ -337,14 +366,11 @@ class Guard:
             header = await _header(local)
             if await self._control(header, client):
                 return
-            if control_only and not self._make_room():
-                await _reply(client, b"503 Service Unavailable")
-                return
             host = _destination(header)
             if host is None:
                 await _reply(client, b"403 Forbidden")
                 return
-            if not self._allowed():
+            if not self._allowed() or (control_only and not self._make_room()):
                 await _reply(client, b"503 Service Unavailable")
                 return
             try:

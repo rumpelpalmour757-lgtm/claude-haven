@@ -22,7 +22,10 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
         clock = patch.object(guard, "time")
         self.addCleanup(clock.stop)
         virtual = clock.start()
-        virtual.monotonic.side_effect = virtual.time.side_effect = lambda: self.now
+        virtual.monotonic.side_effect = lambda: self.now
+        boot = patch.object(guard, "_since_boot", lambda: self.now)
+        self.addCleanup(boot.stop)
+        boot.start()
         zone = patch.object(guard.taipei_time, "check", return_value={"matched": True})
         self.addCleanup(zone.stop)
         self.zone = zone.start()
@@ -61,7 +64,7 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.guard.refresh())
         tunnel = Mock()
         self.guard._sessions.add(tunnel)
-        with patch.object(guard.asyncio, "sleep", new=wait), self.assertRaises(Finished):
+        with patch.object(self.guard, "_wait_for_check", new=wait), self.assertRaises(Finished):
             await self.guard._monitor()
         self.assertEqual(ticks, [True], f"check starts {starts}, second result at {self.now}")
         tunnel.cancel.assert_not_called()
@@ -81,7 +84,7 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
             if self.now >= end or len(waits) > 200:
                 raise Finished
 
-        with patch.object(guard.asyncio, "sleep", new=wait), self.assertRaises(Finished):
+        with patch.object(self.guard, "_wait_for_check", new=wait), self.assertRaises(Finished):
             await self.guard._monitor()
         return waits
 
@@ -313,6 +316,8 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
         self.guard._quiet = {idle: self.now - guard.SPARE_SILENT, older: self.now - 3000,
                              thinking: self.now - 840, busy: self.now - 59}
         self.guard._sessions = set(self.guard._quiet)
+        self.assertTrue(self.guard._make_room())
+        self.assertEqual(self.guard._sessions, {idle, thinking, busy})  # One newcomer, one place.
         self.assertTrue(self.guard._make_room())
         self.assertEqual(self.guard._sessions, {thinking, busy})
         for gone in (idle, older):
