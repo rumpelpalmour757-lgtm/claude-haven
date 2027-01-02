@@ -32,7 +32,7 @@ function Request-Reload {
     if ($who.ReturnValue -ne 0 -or $who.Sid -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) { return 'owner' }
     $shown = $false
     if ($app.MainWindowHandle -eq [IntPtr]::Zero) {
-        # It sits in the tray. Starting v2rayN a second time shows the window by setting this
+        # It sits in the tray. Starting the client a second time shows the window by setting this
         # event, named after the MD5 of its own path. Set the event, start nothing.
         $hash = [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes([string]$instance.ExecutablePath))
         $key = -join ($hash | ForEach-Object { $_.ToString('x2') })
