@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 
 import audit_client_boundary
 import live_network
@@ -44,6 +45,7 @@ DEFAULT_PREFIXES = {
     "IPv6": ("::/0", "::/1", "8000::/1"),
 }
 MAX_REPORT_JSON_BYTES = 16 * 1024 * 1024
+STALE_EXPORT_SECONDS = 600
 
 
 def _unique_fields(pairs):
@@ -1397,6 +1399,20 @@ def _publish_new(complete, destination):
         os.link(complete, destination)  # POSIX rename can replace a concurrent winner.
 
 
+def _clear_interrupted_export(staging):
+    """Remove the staging folder left by an export that was killed. An export takes seconds."""
+    info = staging.lstat()
+    if not stat.S_ISDIR(info.st_mode) or time.time() - info.st_mtime < STALE_EXPORT_SECONDS:
+        raise FileExistsError(f"Another export of this file is still running. Try again in a few minutes, "
+                              f"or delete this leftover folder: {staging}")
+    # Claim it by renaming first, so two exports cannot both clean up the same name.
+    claimed = staging.with_name(f"{staging.name}.{uuid.uuid4().hex}")
+    os.rename(staging, claimed)
+    for name in ("writing", "complete"):
+        (claimed / name).unlink(missing_ok=True)
+    claimed.rmdir()
+
+
 def _write_text_safely(target_path, content, *, private=False):
     destination = _check_output_target(target_path, private=private)
     parent = destination.parent
@@ -1406,7 +1422,11 @@ def _write_text_safely(target_path, content, *, private=False):
     # Serialize CLI refreshes per report, including a public and private export
     # racing to update the same existing filename. Desktop creates never replace.
     staging = parent / f".{destination.name}.part"
-    staging.mkdir(mode=0o700)
+    try:
+        staging.mkdir(mode=0o700)
+    except FileExistsError:
+        _clear_interrupted_export(staging)
+        staging.mkdir(mode=0o700)
     try:
         pending, ready = staging / "writing", staging / "complete"
         try:

@@ -7,11 +7,13 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import audit_client_boundary
+import environment_report
 from environment_report import (
     build_report,
     build_tri_state_summary,
@@ -504,6 +506,33 @@ class ReportTests(unittest.TestCase):
             with self.subTest("oversized"), patch("environment_report.MAX_REPORT_JSON_BYTES", 4):
                 source_json.write_text(json.dumps({"platform": "Linux"}), encoding="utf-8")
                 self.assertIn("larger", run_main_expecting_usage_error(self, arguments))
+
+
+class InterruptedExportTests(unittest.TestCase):
+    def test_a_killed_export_does_not_block_the_same_filename_forever(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "report.html"
+            staging = target.with_name(".report.html.part")
+            staging.mkdir()
+            (staging / "writing").write_text("half", encoding="utf-8")
+            with self.assertRaisesRegex(FileExistsError, "still running"):
+                environment_report._write_text_safely(target, "new")
+            self.assertTrue((staging / "writing").exists())
+
+            old = time.time() - environment_report.STALE_EXPORT_SECONDS - 1
+            os.utime(staging, (old, old))
+            environment_report._write_text_safely(target, "new")
+            self.assertEqual([(p.name, p.read_text(encoding="utf-8")) for p in Path(tmp).iterdir()],
+                             [("report.html", "new")])
+
+    def test_an_unexpected_file_with_the_staging_name_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp) / ".report.html.part"
+            other.write_text("mine", encoding="utf-8")
+            os.utime(other, (0, 0))
+            with self.assertRaises(FileExistsError):
+                environment_report._write_text_safely(Path(tmp) / "report.html", "new")
+            self.assertEqual(other.read_text(encoding="utf-8"), "mine")
 
 
 class RoutingSurfaceTests(unittest.TestCase):
