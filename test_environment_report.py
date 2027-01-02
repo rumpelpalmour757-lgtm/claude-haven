@@ -556,7 +556,7 @@ class RoutingSurfaceTests(unittest.TestCase):
                         data[table][family]["candidate_interface_types"] = {"tunnel_candidate": value}
                         self.assertEqual(routing_check(data)["status"], "unknown")
         for change in (
-            {"candidate_interface_types": {}}, {"candidate_interface_types": {"other_or_unknown": 1}},
+            {"candidate_interface_types": {}}, {"candidate_interface_types": {"made_up": 1}},
             {"forwarding_candidate_count": 0}, {"default_route_count": 0},
             {"default_route_count": 1, "interface_scoped_route_count": 1},
         ):
@@ -564,6 +564,19 @@ class RoutingSurfaceTests(unittest.TestCase):
                 data = unix_routes({"tunnel_candidate": 1}, {})
                 data["default_routes"]["ipv4"].update(change)
                 self.assertEqual(routing_check(data)["status"], "unknown")
+
+    def test_an_unrecognised_adapter_is_named_instead_of_called_contradictory(self):
+        # usb0 (phone tethering), wwan0 and bridge0 are ordinary uplinks.
+        for name in ("usb0", "wwan0", "bridge0"):
+            self.assertEqual(inspect_unix_network.interface_kind(name, {}), "other_or_unknown")
+        other, tunnel = {"other_or_unknown": 1}, {"tunnel_candidate": 1}
+        for data in (unix_routes(other, {}), unix_routes({**tunnel, **other}, {}), unix_routes(tunnel, other)):
+            for platform_key in ("linux", "macos"):
+                with self.subTest(data=data, platform=platform_key):
+                    check = routing_check(dict(data, platform=platform_key))
+                    self.assertEqual(check["status"], "unknown")
+                    self.assertIn("认不出类型的网卡", check["detail"])
+                    self.assertNotIn("矛盾", check["detail"])
 
     def test_mixed_ipv4_and_partial_mac_split_coverage_stay_unknown(self):
         both = {"tunnel_candidate": 1, "wifi_candidate": 1}

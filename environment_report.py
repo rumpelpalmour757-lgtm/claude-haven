@@ -290,6 +290,7 @@ def _unix_route_interface_types(route_obj, *, split_family=None):
     # The presence of routes and interfaces must agree, but not their counts.
     if bool(active) != bool(types) or types - {
         "tunnel_candidate", "wifi_candidate", "wired_or_wifi_candidate", "virtual_or_bridge", "loopback",
+        "other_or_unknown",
     }:
         return None
     if split_family and "tunnel_split_prefixes" in route_obj:
@@ -313,6 +314,8 @@ def _unix_ipv6_surface(platform_key, ipv6, split_v6):
     splits = _unix_route_interface_types(split_v6, split_family="ipv6")
     if defaults is None or splits is None:
         return "unknown", "IPv6 路由记录不完整或前后矛盾，无法判断。"
+    if "other_or_unknown" in defaults | splits:
+        return "unknown", "IPv6 路由经过一块认不出类型的网卡，无法判断它是不是隧道。"
     default_tunnel, default_other = "tunnel_candidate" in defaults, bool(defaults - {"tunnel_candidate"})
     split_tunnel, split_other = "tunnel_candidate" in splits, bool(splits - {"tunnel_candidate"})
     if not (default_tunnel or default_other or split_tunnel or split_other):
@@ -388,6 +391,8 @@ def _evaluate_routing_check(network_data):
         if v4_defaults is None or v4_splits is None:
             return "unknown", "IPv4 路由记录不完整或前后矛盾，无法判断。"
         v4_types = v4_defaults | v4_splits
+        if "other_or_unknown" in v4_types:
+            return "unknown", "IPv4 路由经过一块认不出类型的网卡，例如手机 USB 共享、随身网卡或网桥，无法判断它是不是隧道。"
         v6_state, v6_detail = _unix_ipv6_surface(network_data.get("platform"), ipv6, split_v6)
         scoped = _as_count(_dict(ipv6).get("interface_scoped_route_count"))
         scoped_note = (
