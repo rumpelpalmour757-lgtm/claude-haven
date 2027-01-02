@@ -79,7 +79,7 @@ const draw = {
       + `<h4>今天发生过什么</h4><div class="ls">${rows || `<div><span>${none}</span></div>`}</div>`;
   },
   sos() {
-    const fine = seen && seen.level === 'good';
+    const fine = seen && !seen.broken && seen.stops[3].state === 'ok';
     const own = me.system === 'windows';
     const steps = own ? '<li>请 v2rayN 重启它的网络核心</li><li>等它重新连上</li><li>再查一遍，告诉你好了没有</li>'
       : '<li>打开你的代理软件</li><li>点一次「重启服务」</li><li>回到这里，点重新检查</li>';

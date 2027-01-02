@@ -65,6 +65,11 @@ class PictureTests(unittest.TestCase):
     def test_an_unreadable_route_claims_nothing(self):
         self.check(('unknown', 'unknown', 'unknown', 'unknown'), None, seen('unknown', 'unknown'), None, 'failed')
 
+    def test_the_system_proxy_alone_does_not_cover_the_terminal(self):
+        result = core.picture(seen('direct', reply=None, up=False), 10808, 'ok')
+        self.assertEqual((result['level'], result['broken']), ('warn', None))
+        self.assertIn('终端', result['title'])
+
     def test_tiles(self):
         good = core.tiles(seen(six='blocked'), None, 'proxy', 'on')
         self.assertEqual({t['state'] for t in good.values()}, {'ok'})
