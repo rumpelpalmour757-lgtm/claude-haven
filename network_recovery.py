@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import subprocess
 import sys
 import tempfile
 from threading import Event, Thread
@@ -354,7 +355,11 @@ if ($found) { 'yes' } else { 'no' }
 
 def _cage():
     """Is Cage running right now? None when that cannot be told."""
-    return {'yes': True, 'no': False}.get(v2rayn._powershell(_CAGE).strip())
+    import machine_runtime
+    try:
+        return {b'yes': True, b'no': False}.get(machine_runtime.ps(_CAGE).strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 class Inbox(queue.Queue):

@@ -3,6 +3,7 @@ import ast
 from contextlib import nullcontext
 import ctypes as C
 import json
+import os
 from pathlib import Path
 import random
 import subprocess
@@ -11,6 +12,7 @@ from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
+import config_snapshot
 import leak_guard
 import network_recovery as nr
 import windows_haven as wfp
@@ -562,9 +564,14 @@ class ProtectionTests(unittest.TestCase):
         name = nr._CAGE.split("-match '")[1].split("'")[0]
         self.assertIn(name, v2rayn_watch.FAST)
         self.assertIn(name, machine_inventory._QUERY)
-        for answer, want in (('yes', True), ('no\r\n', False), ('', None), ('no yes', None)):
-            with patch.object(nr.v2rayn, '_powershell', lambda _: answer):
+        import machine_runtime
+        for answer, want in ((b'yes', True), (b'no\r\n', False), (b'', None), (b'no yes', None), (OSError, None)):
+            with patch.object(machine_runtime, 'ps', Mock(side_effect=[answer])):
                 self.assertIs(nr._cage(), want)
+
+    @unittest.skipUnless(os.name == 'nt', 'The real process list')
+    def test_the_real_question_gets_a_real_answer(self):
+        self.assertIs(nr._cage(), False)
 
     def test_off_touches_nothing(self):
         self.level('off').step('ready', ('a',), False)
@@ -658,7 +665,8 @@ class ChangeTests(unittest.TestCase):
         self.broken = {}  # How often an action still fails.
         self.leak, self.stuck = 'off', False
         for target, name, value in ((nr, 'home', lambda: self.home), (nr, '_task', self.task),
-                                    (leak_guard, 'state', lambda: self.leak), (leak_guard, 'release', self.release)):
+                                    (leak_guard, 'state', lambda: self.leak), (leak_guard, 'release', self.release),
+                                    (config_snapshot, 'check_ancestors', lambda _: None)):
             mock = patch.object(target, name, value)
             mock.start()
             self.addCleanup(mock.stop)
