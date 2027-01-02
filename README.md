@@ -6,11 +6,11 @@
 
 ## Windows 本地工作台 · 仓库源码版
 
-**[下载仓库源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/archive/refs/heads/main.zip)**，完整解压，把下面这句话发给可以操作本机的 AI。部署后从桌面打开 **Claude Haven Workbench**。需要全机版 64 位 Python 和 Tk。[首次部署、功能与还原说明](AI-SETUP.md)
+**[下载仓库源码](https://github.com/rumpelpalmour757-lgtm/claude-haven/archive/refs/heads/main.zip)**，完整解压，把下面这句话发给可以操作本机的 AI。部署后从桌面打开 **Claude Haven**。需要全机版 64 位 Python 和 Tk。[首次部署、功能与还原说明](AI-SETUP.md)
 
 > 请按仓库根目录的 AI-SETUP.md 部署并核实本地工作台。保留已有网络、代理和账户，缺少依赖先告诉我。整机网络和专用保护我会在界面里自己确认，不开启自动恢复。
 
-查看已有代理、隧道、DNS、防火墙、账户和资源，按卡顿时间回看事件，按需开启三天被动观察。可单独配置整机分流或专用账户保护，备份配置并撤销。部署本身不改变网络。下面的正式版本不含此工作台。
+查看每个代理内核由哪个程序启动，以及隧道、DNS、防火墙、账户和资源状态，按卡顿时间回看事件，按需开启三天被动观察。可单独配置整机分流或专用账户保护，备份配置并撤销。部署本身不改变网络。下面的正式版本不含此工作台。
 
 <h3>v0.9.0 · 桌面安装包、专用账户保护和断流排查</h3>
 

@@ -14,11 +14,15 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import struct
 import subprocess
 import sys
 
 
 APP = 'Claude Haven Workbench'
+SHORTCUT = 'Claude Haven.lnk'
+LEGACY_SHORTCUT = APP + '.lnk'
+ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
 ENTRY = 'workbench.py'
 MARKER = '.haven-install'
 MANIFEST = '.haven-files.json'
@@ -216,7 +220,7 @@ def _payload(folder, installed=False):
 
 
 def _manifest(data, token, python, prior_guard=None):
-    result = dict(schema=1, id=token, python=str(python), files={
+    result = dict(schema=1, id=token, python=str(python), shortcut=SHORTCUT, files={
         name: hashlib.sha256(value).hexdigest() for name, value in data.items()
     })
     if prior_guard:
@@ -229,7 +233,8 @@ def _metadata(path, python):
     _protected(path)
     record = json.loads(_read(path, 32768))
     _require(isinstance(record, dict) and
-             set(record) - {'prior_guard'} == {'schema', 'id', 'python', 'files'} and
+             set(record) - {'prior_guard', 'shortcut'} == {'schema', 'id', 'python', 'files'} and
+             record.get('shortcut', SHORTCUT) == SHORTCUT and
              record['schema'] == 1 and record['python'] == str(python) and
              re.fullmatch('[0-9a-f]{32}', record['id']) and
              isinstance(record['files'], dict) and set(record['files']) == set(FILES) | {ICON} and
@@ -239,11 +244,20 @@ def _metadata(path, python):
     return record
 
 
+def _registered_link(desktop, record):
+    # Older receipts predate the public title change. Never infer ownership
+    # from which name exists, or use a path taken from an external file.
+    return desktop / (SHORTCUT if 'shortcut' in record else LEGACY_SHORTCUT)
+
+
 def _verify(root, python):
     data = _payload(root, True)
     token = _read(root / MARKER, 32).decode('ascii')
     metadata = _metadata(root / MANIFEST, python)
-    _require(metadata == _manifest(data, token, python, metadata.get('prior_guard')),
+    expected = _manifest(data, token, python, metadata.get('prior_guard'))
+    if 'shortcut' not in metadata:
+        expected.pop('shortcut')
+    _require(metadata == expected,
              '工作台文件或解释器已变化，已停止。')
     return token
 
@@ -270,18 +284,76 @@ def _powershell(script, **values):
 
 
 def _icon(folder):
-    icon = _powershell(r"""
+    # Resample each size directly from the original. GDI+ returns straight
+    # alpha BGRA pixels for classic frames, then a lossless PNG at 256 px.
+    raw = _powershell(r"""
 Add-Type -AssemblyName System.Drawing
 $src = [Drawing.Bitmap]::new($env:LOGO)
-$bmp = [Drawing.Bitmap]::new($src, 64, 64)
-$icon = [Drawing.Icon]::FromHandle($bmp.GetHicon())
-$out = [IO.MemoryStream]::new()
-$icon.Save($out)
-$out.Position = 0
-$out.CopyTo([Console]::OpenStandardOutput())
-""", LOGO=str(folder / 'docs/images/logo.png'))
-    _require(icon.startswith(b'\0\0\1\0') and len(icon) < 65536)
-    return icon
+$out = [Console]::OpenStandardOutput()
+$format = [Drawing.Imaging.PixelFormat]::Format32bppArgb
+$edge = [Drawing.Imaging.ImageAttributes]::new()
+$edge.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
+foreach ($value in $env:SIZES.Split(',')) {
+    $size = [int]$value
+    $bmp = [Drawing.Bitmap]::new($size, $size, $format)
+    $rect = [Drawing.Rectangle]::new(0, 0, $size, $size)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.CompositingMode = [Drawing.Drawing2D.CompositingMode]::SourceCopy
+        $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.DrawImage($src, $rect, 0, 0, $src.Width, $src.Height, [Drawing.GraphicsUnit]::Pixel, $edge)
+    } finally { $g.Dispose() }
+    if ($size -eq 256) {
+        $png = [IO.MemoryStream]::new()
+        $bmp.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+        $png.Position = 0
+        $png.CopyTo($out)
+        $png.Dispose()
+    } else {
+        $data = $bmp.LockBits($rect, [Drawing.Imaging.ImageLockMode]::ReadOnly, $format)
+        try {
+            if ($data.Stride -ne $size * 4) { throw 'Unexpected stride' }
+            $pixels = [byte[]]::new($data.Stride * $size)
+            [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $pixels, 0, $pixels.Length)
+            $out.Write($pixels, 0, $pixels.Length)
+        } finally { $bmp.UnlockBits($data) }
+    }
+    $bmp.Dispose()
+}
+$edge.Dispose()
+$src.Dispose()
+""", LOGO=str(folder / 'docs/images/logo.png'), SIZES=','.join(map(str, ICON_SIZES)))
+    directory = bytearray(struct.pack('<HHH', 0, 1, len(ICON_SIZES)))
+    frames = bytearray()
+    offset = 6 + 16 * len(ICON_SIZES)
+    for size in ICON_SIZES:
+        if size == 256:
+            frame = raw
+            _require(32 <= len(frame) < 512 * 1024 and frame.startswith(b'\x89PNG\r\n\x1a\n')
+                     and struct.unpack_from('>IIBB', frame, 16) == (256, 256, 8, 6)
+                     and frame.endswith(b'IEND\xaeB\x60\x82'))
+        else:
+            # The ICO DIB has a bottom-up color bitmap followed by a
+            # DWORD-aligned transparency mask for older Windows consumers.
+            stride = 4 * size
+            length = size * stride
+            _require(len(raw) >= length)
+            pixels, raw = raw[:length], raw[length:]
+            frame = bytearray(struct.pack('<IiiHH6I', 40, size, size*2, 1, 32, 0, length, 0, 0, 0, 0))
+            mask_stride = 4 * ((size + 31) // 32)
+            mask = bytearray(mask_stride * size)
+            for y in range(size):
+                start = (size - 1 - y) * stride
+                frame.extend(pixels[start:start+stride])
+                for x, alpha in enumerate(pixels[start+3:start+stride:4]):
+                    if not alpha:
+                        mask[y * mask_stride + x // 8] |= 0x80 >> (x % 8)
+            frame.extend(mask)
+        directory.extend(struct.pack('<BBBBHHII', size % 256, size % 256, 0, 0, 1, 32,
+                                     len(frame), offset + len(frames)))
+        frames.extend(frame)
+    return bytes(directory + frames)
 
 
 def _shortcut(path, root, python, token, create=False):
@@ -454,6 +526,7 @@ def _remove(root, python, link):
                              hashlib.sha256(_read(path)).hexdigest() == record['files'][key],
                              '撤销期间发现未登记或已变更的文件，已保留。')
     _require_unused(root, record)
+    link = _registered_link(link.parent, record)
     linked = _present(link)
     if linked:
         _shortcut(link, root, python, record['id'])
@@ -486,7 +559,8 @@ def _remove(root, python, link):
 
 
 def _deploy(root, python, link, data):
-    _require(not os.path.lexists(root) and not os.path.lexists(link), '已有同名目录或快捷方式，未覆盖。')
+    _require(link.name == SHORTCUT and not _present(root) and not _present(link),
+             '已有同名目录或快捷方式，未覆盖。')
     token = secrets.token_hex(16)
     stage = root.with_name(APP + '-' + token)
     temp = link.with_name(APP + '-' + token + '.lnk')
@@ -546,7 +620,7 @@ def main(argv=None):
         desktop = _known(0x19)
         _folder(desktop)
         _protected(desktop)
-        link = desktop / (APP + '.lnk')
+        link = desktop / SHORTCUT
         if args:
             _require(_dll('shell32').IsUserAnAdmin(), '部署或撤销需要管理员权限。')
         if args == ['--remove']:
@@ -557,6 +631,7 @@ def main(argv=None):
             _require(not args, '已有同名目录，未覆盖。')
             _require(not os.path.lexists(root / PENDING), '撤销未完成，请关闭工作台后再次执行 --remove。')
             token = _verify(root, python)
+            link = _registered_link(desktop, _metadata(root / MANIFEST, python))
             _shortcut(link, root, python, token)
             print('工作台及公共桌面入口校验通过，未作更改。')
             return 0
@@ -564,12 +639,12 @@ def main(argv=None):
         for name, content in data.items():
             if name.endswith('.py'):
                 compile(content, name, 'exec')
-        _require(not os.path.lexists(link), '公共桌面已有同名入口，未覆盖。')
+        _require(not _present(link), '公共桌面已有同名入口，未覆盖。')
         if not args:
             print('解释器、Tk、源码及目标目录检查通过。未部署，未更改网络。')
             return 0
         _deploy(root, python, link, data)
-        print('工作台已部署。请从公共桌面打开 Claude Haven Workbench。网络配置未改动。')
+        print('工作台已部署。请从公共桌面打开 Claude Haven。网络配置未改动。')
         return 0
     except Refused as error:
         print(str(error))
