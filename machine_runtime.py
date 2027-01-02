@@ -8,6 +8,7 @@ import re
 import secrets
 import stat
 import subprocess
+from threading import Thread
 import time
 
 import workbench_deploy
@@ -16,7 +17,9 @@ from config_snapshot import check_ancestors, checked_stat
 import haven_service as service
 import machine_inventory
 import machine_tunnel as tunnel
+import net_probe
 import taipei_time as zone
+import v2rayn_recovery
 import windows_haven
 
 
@@ -300,26 +303,53 @@ def _start_worker(exe):
     _verify_files(folder, record, True)
     profile = json.loads(_protect(_read(folder / 'profile.bin'), True))
     stop = folder / 'stop'
-    # One initial startup window after logon. Never restart a stopped core,
-    # change servers, or repair a network after the child has started.
-    deadline = time.monotonic() + 95
+    soon = time.monotonic() + 95
+    started = noticed = False
+    occupied = failures = 0
     while not stop.exists():
         data = machine_inventory.inspect_machine(profile['port'], managed=True)
-        if eligible(data, profile):
-            break
-        if data['legacy'] or data['cage'] or data['tun_count'] or time.monotonic() >= deadline:
-            return 1
-        for _ in range(10):
-            if stop.exists():
-                return 0
-            time.sleep(.5)
-    if stop.exists():
-        return 0
+        if data.get('legacy_blocks') and not noticed:
+            noticed = True
+            Thread(target=old_rules_notice, args=(stop,), daemon=True).start()
+        if not eligible(data, profile):
+            if data['cage'] or data['tun_count']:
+                # Another tunnel was chosen. Just after our own core ends, its
+                # adapter can still be listed, so look again before giving up.
+                occupied += 1
+                if not started or occupied >= 3:
+                    return 1
+            # The proxy client may be opened long after logon. Keep waiting, less often.
+            _pause(stop, 5 if started or time.monotonic() < soon else 60)
+            continue
+        occupied = 0
+        begin = time.monotonic()
+        try:
+            _run_core(folder, profile, stop)
+            started = True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        failures = 0 if time.monotonic() - begin > 600 else failures + 1
+        _pause(stop, RETRY[min(failures, len(RETRY) - 1)])
+    return 0
+
+
+# Seconds before the next start of a core that ended by itself.
+RETRY = (1, 2, 5, 15, 30, 60)
+
+
+def _pause(stop, seconds):
+    end = time.monotonic() + seconds
+    while not stop.exists() and time.monotonic() < end:
+        time.sleep(.5)
+
+
+def _run_core(folder, profile, stop):
+    """Run one core until it ends or a stop is requested. Same profile, same routes."""
     check_paths()
     config = tunnel.encode(tunnel.configuration(profile['proxy'], profile['core']))
     check(folder, config)
     if stop.exists():
-        return 0
+        return
     with subprocess.Popen(command(folder, 'run'), stdin=subprocess.PIPE, cwd=folder,
                           stdout=subprocess.DEVNULL, **_options()) as child:
         try:
@@ -327,13 +357,41 @@ def _start_worker(exe):
             child.stdin.close()
             while not stop.exists():
                 if child.poll() is not None:
-                    return 1
+                    return
                 time.sleep(.5)
         finally:
             if child.poll() is None:
                 child.terminate()
                 child.wait(timeout=10)
-    return 0
+
+
+_OLD_RULES = ('电脑现在上不了网，拦住它的是环境包旧版的断网规则。\n\n'
+              '要停用旧规则，恢复上网吗？\n\n'
+              '停用后，没走代理的流量会直接联网，网站能看到真实 IP。敏感的程序请先关掉。'
+              '规则不会删除，以后可以用旧版断网开关重新打开。')
+
+
+def _box(text, flags):
+    # Above other windows. This task has no window of its own.
+    return c.WinDLL('user32.dll', winmode=0x800).MessageBoxW(None, text, 'Claude Haven', flags | 0x50000)
+
+
+def old_rules_notice(stop):
+    """Say why the computer is offline, and lift the old rules only on a click."""
+    for _ in range(3):
+        _pause(stop, 20)
+        if stop.exists() or net_probe.probe() == 'ok':
+            return
+    if _box(_OLD_RULES, 0x134) != 6:  # Yes or No, No is the default.
+        return
+    try:
+        ps(v2rayn_recovery.UNLOCK)
+    except (OSError, subprocess.SubprocessError):
+        _box('没能停用旧规则，还没有改动。请打开「终端管理员」，粘贴下面这行再按回车：\n\n'
+             + v2rayn_recovery.UNLOCK, 0x30)
+        return
+    _box('旧规则已停用，可以上网了。' if net_probe.probe() == 'ok' else
+         '旧规则已停用，但网还没通。请看一下代理客户端和 Wi-Fi。', 0x40)
 
 
 def worker(exe):

@@ -25,7 +25,7 @@ def prepare():
         elif p.suffix.lower() in ('.dll', '.exe'):
             shutil.copyfile(p, target / p.name)
     subprocess.run([target / 'python.exe', '-I', '-S', '-B', '-X', 'utf8', __file__, 'exercise'],
-                   cwd=Path(__file__).resolve().parents[2], check=True, timeout=630)
+                   cwd=Path(__file__).resolve().parents[2], check=True, timeout=1500)
 
 
 def exercise():
@@ -104,6 +104,7 @@ def exercise():
     desktop(python, entry)
     snapshots()
     network(entry)
+    machine_tunnel_live(entry)
     account(python, entry)
     # Windows refuses to unlink a file still open without delete sharing.
     # The deployment can be removed safely on retry, even without the shortcut.
@@ -298,6 +299,162 @@ if ($nic) {
                 child.terminate()
                 child.wait(timeout=10)
     runtime.check_paths()
+
+
+def reach(url='https://example.com/'):
+    """An ordinary terminal request. No proxy settings, so only the tunnel can carry it elsewhere."""
+    return subprocess.run(['curl.exe', '--noproxy', '*', '-sS', '-m', '20', '-o', 'NUL', url],
+                          stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30).returncode == 0
+
+
+def until(test, seconds, what):
+    begin = time.monotonic()
+    while time.monotonic() - begin < seconds:
+        try:
+            if test():
+                return time.monotonic() - begin
+        except subprocess.CalledProcessError:
+            pass
+        time.sleep(1)
+    raise AssertionError(('Timeout', what))
+
+
+_CLIENT = r"""
+Add-Type -OutputAssembly $env:OUT -OutputType ConsoleApplication -TypeDefinition @'
+using System.Diagnostics;
+class Client {
+    static void Main(string[] a) {
+        while (true) {
+            var s = new ProcessStartInfo(a[0], "run -c \"" + a[1] + "\"");
+            s.UseShellExecute = false;
+            using (var p = Process.Start(s)) { p.WaitForExit(); }
+            System.Threading.Thread.Sleep(15000);
+        }
+    }
+}
+'@
+"""
+
+
+def machine_tunnel_live(exe):
+    """Start the whole-computer tunnel for real, through the login task, and try to break it.
+
+    The stand-in client is named v2rayN.exe and owns a real sing-box listener that leaves the
+    runner directly. This proves the tunnel, not v2rayN and not a real line.
+    """
+    import json
+    from unittest.mock import patch
+    import machine_inventory as inventory
+    import machine_runtime as runtime
+    import machine_tunnel as tunnel
+    port = 23128
+    folder = Path(os.environ['RUNNER_TEMP']) / 'haven-client'
+    folder.mkdir()
+    shutil.copyfile(Path(os.environ['RUNNER_TEMP']) / 'haven-network-check' / 'sing-box.exe', folder / 'sing-box.exe')
+    (folder / 'core.json').write_text(json.dumps({
+        'log': {'disabled': True},
+        'dns': {'servers': [{'type': 'local', 'tag': 'system'}]},
+        'inbounds': [{'type': 'mixed', 'listen': '127.0.0.1', 'listen_port': port}],
+        'outbounds': [{'type': 'direct', 'tag': 'direct'}],
+        'route': {'default_domain_resolver': 'system'}}), encoding='utf-8')
+    runtime.ps(_CLIENT, OUT=str(folder / 'v2rayN.exe'))
+
+    def engines(path):
+        return runtime.ps("""Get-CimInstance Win32_Process -Filter "Name='sing-box.exe'" |
+            Where-Object { $_.ExecutablePath -eq $env:ENGINE } | ForEach-Object { $_.ProcessId }""",
+                          ENGINE=str(path)).split()
+
+    def end(path):
+        for pid in engines(path):
+            subprocess.run(['taskkill.exe', '/F', '/PID', pid.decode()], check=True, stdout=subprocess.DEVNULL)
+
+    ours = runtime.home() / 'sing-box.exe'
+    rule = 'CPPEK-KillSwitch-v1-ci'
+    client = subprocess.Popen([folder / 'v2rayN.exe', folder / 'sing-box.exe', folder / 'core.json'],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        until(lambda: engines(folder / 'sing-box.exe'), 20, 'client core')
+        time.sleep(2)
+        data = inventory.inspect_machine(port)
+        profile = dict(proxy=tunnel.upstream('127.0.0.1', port), core=data['core_path'],
+                       parent=data['parent_path'], port=port)
+        if not runtime.eligible(data, profile):
+            raise AssertionError(('Not eligible', {k: data.get(k) for k in (
+                'known', 'conflict', 'legacy', 'ambiguous', 'guard', 'cage', 'cores', 'clients', 'v2rayn',
+                'tun_count', 'routed', 'uplink', 'proxy', 'network_state')}))
+
+        def verify():
+            assert reach(), 'No traffic through the new tunnel'
+
+        runtime.provision(exe, profile, False, verify, lambda message: print('  ', message, flush=True))
+        record = runtime.receipt(exe)
+        assert runtime.connected() and len(engines(ours)) == 1
+        print('PASS whole-computer tunnel really started by its login task, both address families routed', flush=True)
+
+        assert reach('https://www.iana.org/') and reach('https://github.com/')
+        subprocess.run(['git.exe', 'ls-remote', '--heads', 'https://github.com/git/git', 'maint'],
+                       check=True, timeout=60, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        size = subprocess.run(['curl.exe', '--noproxy', '*', '-sSL', '-m', '240', '-o', 'NUL', '-w', '%{size_download}',
+                               'https://github.com/git-for-windows/git/releases/download/v2.47.1.windows.1/'
+                               'MinGit-2.47.1-64-bit.zip'],
+                              check=True, timeout=260, stdout=subprocess.PIPE).stdout
+        assert int(size) > 20_000_000, size
+        print('PASS web pages, git and a long download through the tunnel', flush=True)
+
+        end(ours)
+        seconds = until(lambda: engines(ours) and runtime.connected() and reach(), 90, 'core restarted')
+        print(f'PASS tunnel core killed, network back by itself after {seconds:.0f} s', flush=True)
+
+        before = engines(ours)
+        end(folder / 'sing-box.exe')
+        assert not reach(), 'Traffic went around the tunnel while the proxy was down'
+        seconds = until(reach, 90, 'proxy back')
+        assert engines(ours) == before
+        print(f'PASS proxy down blocks instead of going direct, back {seconds:.0f} s later, tunnel untouched', flush=True)
+
+        # Old rules next to the installed tunnel, then a restart of the login task. The rule only
+        # covers a documentation address, so the runner itself stays online.
+        runtime.ps("New-NetFirewallRule -Name $env:RULE -DisplayName $env:RULE -Group 'CPPEK-KillSwitch-v1' "
+                   "-Direction Outbound -Action Block -RemoteAddress 203.0.113.1 | Out-Null", RULE=rule)
+        stop = runtime.home() / 'stop'
+        runtime._write(stop, b'stop')
+        until(lambda: runtime.task(exe, record, 'active') != b'yes', 30, 'task ended')
+        stop.unlink()
+        assert not engines(ours)
+        seconds = until(lambda: not inventory.inspect_machine(port, managed=True)['tun_count'], 30, 'adapter gone')
+        runtime.activate(exe, record)
+        assert reach()
+        print('PASS tunnel starts again after a restart with old rules present', flush=True)
+        answers = []
+        with (patch.object(runtime, '_box', lambda text, _: answers.append(text) or 6),
+              patch.object(runtime.net_probe, 'probe', side_effect=['connect'] * 3 + ['ok']),
+              patch.object(runtime, '_pause', lambda *_: None)):
+            runtime.old_rules_notice(stop)
+        assert len(answers) == 2 and '可以上网了' in answers[1]
+        assert runtime.ps('(Get-NetFirewallRule -Name $env:RULE).Enabled', RULE=rule) == b'False'
+        print('PASS one click lifts the old rules (the offline reading is simulated)', flush=True)
+
+        for script, more in (('Manage-WindowsKillSwitch.ps1',
+                              ['-UpstreamAddress', '192.0.2.1', '-UpstreamPort', '443']),
+                             ('Manage-WindowsLanDnsGuard.ps1', [])):
+            result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                                     '-File', script, '-Action', 'Install', '-IncludeAllPhysicalAdapters', *more],
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            words = b' '.join(result.stderr.split())
+            assert result.returncode and b'whole-computer tunnel' in words, (script, ascii(words[-600:]))
+        print('PASS old scripts refuse to install next to the tunnel', flush=True)
+    finally:
+        try:
+            runtime.ps("Get-NetFirewallRule | Where-Object Name -eq $env:RULE | Remove-NetFirewallRule", RULE=rule)
+            if runtime.home().exists():
+                runtime.remove(exe)
+        finally:
+            client.kill()
+            client.wait(timeout=10)
+            end(folder / 'sing-box.exe')
+    assert not runtime.home().exists() and reach()
+    print('PASS tunnel undone, direct network back', flush=True)
 
 
 if __name__ == '__main__':

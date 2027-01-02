@@ -1,4 +1,7 @@
+import json
+from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -7,6 +10,7 @@ import machine_inventory
 import machine_network as ui
 import machine_runtime as runtime
 import machine_tunnel as tunnel
+import net_probe
 
 
 class MachineNetworkTests(unittest.TestCase):
@@ -70,3 +74,126 @@ class MachineNetworkTests(unittest.TestCase):
             self.assertIsNone(environment_report._run_cancellable(['test'], lambda: next(stop), timeout=20))
         child.kill.assert_called_once()
         child.wait.assert_called_once()
+
+
+class TunnelWorkerTests(unittest.TestCase):
+    """The installed tunnel, with a fake clock, a fake core and a fake inventory."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name)
+        self.stop = self.home / 'stop'
+        self.now = 0.0
+        self.starts = []
+        self.notices = []
+        self.ready = dict(known=True, conflict=False, tun_count=0, cage=False, legacy=False,
+                          port=3210, core_path='core', parent_path='parent', clients=1, core=True, proxy=False)
+        profile = dict(port=3210, core='core', parent='parent', proxy={})
+        for target, name, value in [
+                (runtime, 'home', lambda: self.home), (runtime, '_verify_files', lambda *_: None),
+                (runtime, 'receipt', lambda _: dict(tunnel=True, owner='me')),
+                (runtime.windows_haven, 'current_sid', lambda: 'me'),
+                (runtime, '_read', lambda *_: b''), (runtime, '_protect', lambda *_: json.dumps(profile)),
+                (runtime.time, 'monotonic', lambda: self.now), (runtime.time, 'sleep', self.sleep),
+                (runtime, '_run_core', self.core), (runtime, 'old_rules_notice', self.notices.append)]:
+            mock = patch.object(target, name, value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def sleep(self, seconds):
+        self.now += seconds
+        if self.now > self.until:
+            self.stop.touch()
+
+    def core(self, *_):
+        self.starts.append(self.now)
+        self.now += self.lifetime
+
+    def run_worker(self, inventory, until=300, lifetime=20):
+        self.until, self.lifetime = until, lifetime
+        with patch.object(runtime.machine_inventory, 'inspect_machine',
+                          lambda *_, **__: {**self.ready, **inventory(self.now)}):
+            return runtime._start_worker(None)
+
+    def test_core_that_ends_by_itself_is_started_again_with_growing_pauses(self):
+        self.assertEqual(self.run_worker(lambda _: {}, until=3600, lifetime=0), 0)
+        gaps = [b - a for a, b in zip(self.starts, self.starts[1:])]
+        self.assertEqual(gaps[:6], [2, 5, 15, 30, 60, 60])
+        self.assertLess(len(self.starts), 70)
+
+    def test_long_run_resets_the_pause(self):
+        self.run_worker(lambda _: {}, until=5000, lifetime=1000)
+        self.assertEqual({b - a for a, b in zip(self.starts, self.starts[1:])}, {1001})
+
+    def test_client_opened_an_hour_after_logon_still_gets_the_tunnel(self):
+        closed = dict(port=None, clients=0, core=False)
+        self.assertEqual(self.run_worker(lambda now: closed if now < 3600 else {}, until=3700), 0)
+        self.assertTrue(3600 <= self.starts[0] <= 3661)
+
+    def test_old_rules_do_not_stop_the_installed_tunnel_and_are_explained_once(self):
+        # Before the fix the worker quit here without a word, and the old rules kept blocking.
+        self.run_worker(lambda _: dict(legacy=True, legacy_blocks=3))
+        self.assertTrue(self.starts)
+        self.assertEqual(self.notices, [self.stop])
+
+    def test_another_tunnel_still_wins_but_a_leftover_adapter_does_not(self):
+        self.assertEqual(self.run_worker(lambda _: dict(tun_count=1)), 1)
+        self.assertEqual(self.starts, [])
+        self.assertEqual(self.run_worker(lambda now: dict(tun_count=int(20 < now < 28))), 0)
+        self.assertGreater(len(self.starts), 1)
+
+    def test_failed_start_is_retried(self):
+        broken = MagicMock(side_effect=[OSError, subprocess.CalledProcessError(1, 'x'), None])
+        with patch.object(runtime, '_run_core', lambda *_: broken() or self.core()):
+            broken.side_effect = [OSError, subprocess.CalledProcessError(1, 'x')] + [None] * 99
+            self.assertEqual(self.run_worker(lambda _: {}), 0)
+        self.assertTrue(self.starts)
+
+
+class OldRulesNoticeTests(unittest.TestCase):
+    def notice(self, online, answer, fails=False):
+        boxes, commands = [], []
+
+        def box(text, _):
+            boxes.append(text)
+            return answer
+
+        def ps(script):
+            commands.append(script)
+            if fails:
+                raise subprocess.CalledProcessError(1, 'x')
+        with (tempfile.TemporaryDirectory() as folder, patch.object(runtime, '_box', box),
+              patch.object(runtime, 'ps', ps), patch.object(runtime.time, 'sleep'),
+              patch.object(runtime, '_pause', lambda *_: None),
+              patch.object(runtime.net_probe, 'probe', MagicMock(side_effect=online))):
+            runtime.old_rules_notice(Path(folder) / 'stop')
+        return boxes, commands
+
+    def test_working_network_is_left_alone(self):
+        self.assertEqual(self.notice(['connect', 'ok'], 6), ([], []))
+
+    def test_only_a_yes_lifts_the_rules(self):
+        boxes, commands = self.notice(['dns'] * 3, 7)
+        self.assertEqual((len(boxes), commands), (1, []))
+        boxes, commands = self.notice(['dns'] * 3 + ['ok'], 6)
+        self.assertEqual(commands, [runtime.v2rayn_recovery.UNLOCK])
+        self.assertIn('可以上网了', boxes[-1])
+
+    def test_failure_gives_the_manual_way(self):
+        boxes, _ = self.notice(['dns'] * 3, 6, fails=True)
+        self.assertIn(runtime.v2rayn_recovery.UNLOCK, boxes[-1])
+
+
+class ProbeTests(unittest.TestCase):
+    def probe(self, names, connect):
+        with (patch.object(net_probe.socket, 'getaddrinfo', side_effect=names),
+              patch.object(net_probe, '_connect', side_effect=connect)):
+            return net_probe.probe(timeout=1)
+
+    def test_second_page_saves_a_single_failure(self):
+        row = [(0, 0, 0, '', ('192.0.2.1', 443))]
+        self.assertEqual(self.probe([row, row], [OSError, True]), 'ok')
+        self.assertEqual(self.probe([OSError, row], [True]), 'ok')
+        self.assertEqual(self.probe([row, row], OSError), 'connect')
+        self.assertEqual(self.probe(OSError, OSError), 'dns')
