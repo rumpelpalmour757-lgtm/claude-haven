@@ -28,11 +28,15 @@ FILES = {
 }
 
 
-def fetch(name):
+def fetch(name, port=None):
     url, expected = FILES[name]
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_default_certs()
-    client = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+    proxies = {}
+    if port is not None:
+        upstream(haven_guard.LOOPBACK, port)
+        proxies['https'] = f'http://{haven_guard.LOOPBACK}:{port}'
+    client = urllib.request.build_opener(urllib.request.ProxyHandler(proxies),
                                          urllib.request.HTTPSHandler(context=context))
     with client.open(url, timeout=60) as response:
         if not response.url.startswith('https://'):

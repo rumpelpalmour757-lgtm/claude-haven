@@ -25,6 +25,7 @@ def home():
 def _options():
     system = service._system()
     return dict(env={'SystemRoot': str(system.parent), 'WINDIR': str(system.parent),
+                     'TEMP': str(system.parent / 'Temp'), 'TMP': str(system.parent / 'Temp'),
                      'PATH': str(system), 'PSModulePath': str(system / 'WindowsPowerShell/v1.0/Modules')},
                 creationflags=subprocess.CREATE_NO_WINDOW, stderr=subprocess.DEVNULL)
 
@@ -146,6 +147,7 @@ function Find-ManagedTask {
 }
 $task = Find-ManagedTask
 switch ($env:HAVEN_ACTION) {
+    'absent' { if ($task) { throw 'Already registered' } }
     'register' {
         if ($task) { throw 'Already registered' }
         $d = $service.NewTask(0)
@@ -335,6 +337,22 @@ def worker(exe):
 
 def activate(exe, record):
     task(exe, record, 'run')
+    try:
+        _wait_for_route(exe, record)
+    except BaseException:
+        # Stop only our newly started worker. Keep the previous profile on a
+        # manual restart. A first install will subsequently remove it as well.
+        stop = home() / 'stop'
+        _write(stop, b'stop')
+        for _ in range(20):
+            if task(exe, record, 'active') != b'yes':
+                stop.unlink()
+                break
+            time.sleep(.5)
+        raise
+
+
+def _wait_for_route(exe, record):
     deadline = time.monotonic() + 110
     while time.monotonic() < deadline:
         time.sleep(2)
@@ -357,7 +375,7 @@ def provision(exe, profile, change_zone, verify, step):
     if profile:
         step('正在下载固定版本的内核和分流规则，核对完整性…')
         for name in tunnel.FILES:
-            payload[name] = tunnel.fetch(name)
+            payload[name] = tunnel.fetch(name, profile['port'])
         payload['profile.bin'] = _protect(tunnel.encode(profile))
         step('正在重新确认代理归属和网络状态…')
         data = machine_inventory.inspect_machine(profile['port'])
@@ -368,6 +386,8 @@ def provision(exe, profile, change_zone, verify, step):
     record = dict(schema=1, id=ident, owner=windows_haven.current_sid(), before=before,
                   nonce=secrets.token_hex(16), tunnel=bool(profile),
                   files={key: hashlib.sha256(data).hexdigest() for key, data in payload.items()})
+    if profile:
+        task(exe, record, 'absent')
     check_ancestors(folder.parent)
     folder.mkdir()
     ready = False

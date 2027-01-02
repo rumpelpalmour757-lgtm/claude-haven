@@ -129,7 +129,7 @@ function Milliseconds([datetime]$Date) {
     $ticks = $Date.ToUniversalTime().Ticks
     return $ticks - ($ticks % [TimeSpan]::TicksPerMillisecond)
 }
-if ($v2.Count -ne $guis.Count -or $v2.Count -gt 1) { $ambiguous = $true }
+if ($v2.Count -ne $guis.Count -or $v2.Count -gt 1 -or $cores.Count -gt 1) { $ambiguous = $true }
 if ($cores.Count -gt 0 -and !$ambiguous -and !$cage) {
     try {
         $rows = @(foreach ($p in $cores) {

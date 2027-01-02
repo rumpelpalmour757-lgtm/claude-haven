@@ -54,14 +54,19 @@ def main():
     # Exercise the real driver and both address families without redirecting
     # runner control traffic, credentials or DNS through a test interface.
     config['inbounds'][0].update(auto_route=False, strict_route=False, dns_mode='disabled')
+    config['log'] = {'level': 'error', 'timestamp': False}
+    options = runtime._options()
+    options['stderr'] = subprocess.PIPE
     with subprocess.Popen(runtime.command(folder, 'run'), stdin=subprocess.PIPE,
-                          cwd=folder, stdout=subprocess.DEVNULL, **runtime._options()) as child:
+                          cwd=folder, stdout=subprocess.DEVNULL, **options) as child:
         try:
             child.stdin.write(tunnel.encode(config))
             child.stdin.close()
             for _ in range(15):
                 time.sleep(1)
-                assert child.poll() is None, 'TUN engine exited'
+                if child.poll() is not None:
+                    # This process has only static CI input, no user profiles.
+                    raise AssertionError('TUN engine exited: ' + ascii(child.stderr.read(1024)))
                 if runtime.ps(r"""
 $nic = Get-NetAdapter | Where-Object { $_.Name -eq 'Haven-TUN' -and $_.Status -eq 'Up' }
 if ($nic) {
