@@ -20,8 +20,17 @@ def main():
     assert inventory.inspect_machine()['known'], 'Inventory must be readable'
     assert runtime._protect(runtime._protect(b'test'), True) == b'test'
     before = runtime._zone_state()
-    runtime.provision(exe, None, True, None, print)
+    def broken_progress(_):
+        raise RuntimeError('simulated UI failure')
     try:
+        runtime.provision(exe, None, True, None, broken_progress)
+    except RuntimeError as err:
+        assert str(err) == 'simulated UI failure'
+    else:
+        raise AssertionError('Missing UI failure')
+    assert not runtime.home().exists() and runtime._zone_state() == before
+    try:
+        runtime.provision(exe, None, True, None, lambda _: None)
         assert runtime.zone.check()['matched']
         r = runtime.receipt(exe)
         runtime.task(exe, r, 'register')

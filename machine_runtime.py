@@ -394,7 +394,10 @@ def provision(exe, profile, change_zone, verify, step):
             if before != _zone_state() or not zone.apply()['matched']:
                 raise OSError
     except BaseException:
-        step('设置未完成，正在撤销本次更改…')
+        try:
+            step('设置未完成，正在撤销本次更改…')
+        except Exception:
+            pass  # A broken progress display must not prevent rollback.
         if ready:
             remove(exe)
         else:
