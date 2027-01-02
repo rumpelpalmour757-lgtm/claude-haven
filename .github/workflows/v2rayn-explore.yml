@@ -1,18 +1,58 @@
-name: v2rayN explore
+name: 临时探查，不合并
 on:
   push:
     branches: [claude/network-probe]
 permissions:
   contents: read
 jobs:
-  explore:
+  names:
+    name: 虚拟网卡叫什么 ${{ matrix.turn }}
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        turn: [1, 2]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v4
         with:
+          ref: claude/network-recovery
           persist-credentials: false
-      - run: ./tools/ci/v2rayn_explore.ps1
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - shell: pwsh
+        run: |
+          @'
+          import sys, time
+          sys.path.insert(0, 'tools/ci')
+          import recovery_live as live
+          LOOK = ("Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceDescription -match 'tun|wire|xray|box' -or $_.ifIndex -eq "
+                  "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric | Select-Object -First 1).ifIndex } | "
+                  "ForEach-Object { '{0} | {1} | {2} | {3}' -f $_.ifIndex, $_.Name, $_.InterfaceDescription, $_.Status }")
+          TOGGLE = live.UIA + "(Item 'togEnableTun').GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()"
+          try:
+              world = live.start()
+          except AssertionError as error:
+              print('START FAILED', error)
+          print(live.ps(LOOK), flush=True)
+          bad = 0
+          for turn in range(14):
+              live.ps(TOGGLE); time.sleep(6)
+              live.ps(TOGGLE)
+              begin, states = time.monotonic(), []
+              while time.monotonic() - begin < 45:
+                  state = live.v2rayn.classify(live.v2rayn.read_fast())
+                  if not states or states[-1][1] != state:
+                      states.append((round(time.monotonic() - begin), state))
+                  if state == 'ready':
+                      break
+                  time.sleep(2)
+              print(turn, states, flush=True)
+              if states[-1][1] != 'ready':
+                  bad += 1
+                  print(live.ps(LOOK), flush=True)
+          print('bad', bad)
+          live.stop_all()
+          '@ | Set-Content -Encoding utf8 probe.py
+          python -B -X utf8 probe.py
