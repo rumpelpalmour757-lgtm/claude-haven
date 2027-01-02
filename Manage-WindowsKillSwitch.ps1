@@ -4,7 +4,8 @@
 Manage a persistent, outbound Windows Firewall guard for explicit physical uplinks.
 .DESCRIPTION
 Preview generates a rule plan natively in PowerShell without invoking external interpreters
-or writing settings. Install, Suspend, Resume, and Remove require an elevated, local Windows
+or writing settings. Update moves an installed guard to another upstream address without a moment
+in which it protects less. Install, Update, Suspend, Resume, and Remove require an elevated, local Windows
 console, verify that the script directory is not writable by unprivileged shared groups, and
 write a private, redacted operation log (Suspend and Remove continue even if logging fails).
 Status observes managed policy. Only separate fault probes and filter events can establish
@@ -13,7 +14,7 @@ that a tested connection was blocked.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Preview', 'Install', 'Status', 'Suspend', 'Resume', 'Remove')]
+    [ValidateSet('Preview', 'Install', 'Update', 'Status', 'Suspend', 'Resume', 'Remove')]
     [string]$Action,
 
     [string[]]$InterfaceAlias,
@@ -268,6 +269,110 @@ function New-RulePlan {
         UpstreamProtocol = $upstreamProto
         DhcpServers      = @($dhcpInts | ForEach-Object { ConvertFrom-IPv4UInt32 ([uint32]$_) })
         Rules            = @($rules.ToArray())
+    }
+}
+
+function New-PlanFor {
+    # New-RulePlan reads the script parameters. Hide them behind explicit values for this one call.
+    param([string[]]$InterfaceAlias, [string]$UpstreamAddress, [int]$UpstreamPort, [string]$UpstreamProtocol, [string[]]$DhcpServer)
+    $IncludeAllPhysicalAdapters = $false
+    New-RulePlan
+}
+
+function Get-InstalledPlan {
+    # Work out the plan behind the installed rules. Test-RulesMatch then decides whether every rule
+    # really is as that plan says, so a damaged or edited set is never taken as a starting point.
+    param([object[]]$Rules)
+    $byName = @{}
+    foreach ($rule in $Rules) { $byName[[string]$rule.Name] = $rule }
+    foreach ($suffix in 'IPv4OtherAddresses', 'UpstreamOtherTransport', 'UpstreamOtherPorts') {
+        if (-not $byName.ContainsKey("$Group-$suffix")) { return $null }
+    }
+    $aliases = @(($byName["$Group-IPv4OtherAddresses"] | Get-NetFirewallInterfaceFilter -ErrorAction Stop).InterfaceAlias)
+    $address = @(($byName["$Group-UpstreamOtherTransport"] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress)
+    $ports = $byName["$Group-UpstreamOtherPorts"] | Get-NetFirewallPortFilter -ErrorAction Stop
+    # The one port missing from the blocked ranges is the upstream port.
+    $next = 0
+    $open = @(foreach ($range in @($ports.RemotePort | ForEach-Object {
+        $ends = @(([string]$_) -split '-')
+        [pscustomobject]@{ Low = [int]$ends[0]; High = [int]$ends[-1] }
+    } | Sort-Object Low)) {
+        for (; $next -lt $range.Low; $next++) { $next }
+        $next = $range.High + 1
+    }) + @(for (; $next -le 65535; $next++) { $next })
+    if ($address.Count -ne 1 -or $open.Count -ne 1) { return $null }
+    New-PlanFor -InterfaceAlias $aliases -UpstreamAddress (Normalize-RemoteAddress $address[0]) -UpstreamPort $open[0] `
+        -UpstreamProtocol (Normalize-Protocol ([string]$ports.Protocol)) -DhcpServer (Get-InstalledDhcp $Rules)
+}
+
+function Get-InstalledDhcp {
+    param([object[]]$Rules)
+    @($Rules | Where-Object { $_.Name -ceq "$Group-DhcpTcp" } | ForEach-Object {
+        ($_ | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress
+    } | ForEach-Object { Normalize-RemoteAddress $_ } | Where-Object { $_ -ne '255.255.255.255' })
+}
+
+function Get-UnfinishedPlan {
+    # The plan that ends an upstream change which was stopped halfway. The rules that change does
+    # not touch must still be as planned. Switch-RulePlan sets all others and checks the whole set.
+    param([object[]]$Rules, [bool]$Enabled)
+    $last = @($Rules | Where-Object { $_.Name -ceq "$Group-IPv4OtherAddresses" })
+    if ($last.Count -ne 1) { return $null }
+    $plan = New-PlanFor -InterfaceAlias @(($last[0] | Get-NetFirewallInterfaceFilter -ErrorAction Stop).InterfaceAlias) `
+        -UpstreamAddress $UpstreamAddress -UpstreamPort $UpstreamPort -UpstreamProtocol $UpstreamProtocol -DhcpServer (Get-InstalledDhcp $Rules)
+    $fixed = $plan.PSObject.Copy()
+    $fixed.Rules = @($plan.Rules | Where-Object { $_.Name -like '*-Dhcp*' -or $_.Name -ceq "$Group-IPv6" })
+    $kept = @($Rules | Where-Object { $_.Name -cin $fixed.Rules.Name })
+    if (@($Rules).Count -eq @($plan.Rules).Count -and (Test-RulesMatch $kept $fixed $Enabled)) { $plan }
+}
+
+function Get-ClosedPlan {
+    # The same plan without its upstream exception: only the DHCP addresses stay out of the block.
+    param($Plan)
+    $keep = @(if ($Plan.DhcpServers.Count) {
+        @($Plan.DhcpServers) + '255.255.255.255' | ForEach-Object { [int64](ConvertTo-IPv4UInt32 $_) }
+    })
+    $closed = $Plan.PSObject.Copy()
+    $closed.Rules = @($Plan.Rules | ForEach-Object {
+        $rule = $_.PSObject.Copy()
+        if ($rule.Name -ceq "$Group-IPv4OtherAddresses") {
+            # In two halves: Windows may read the whole range back in another form, like Any.
+            $rule.RemoteAddresses = @(foreach ($half in @(0L, 2147483647L), @(2147483648L, 4294967295L)) {
+                Get-ComplementRanges -Start $half[0] -End $half[1] -Exclusions @($keep | Where-Object { $_ -ge $half[0] -and $_ -le $half[1] }) -AsIPv4
+            })
+        }
+        $rule
+    })
+    $closed
+}
+
+function Set-PlanRule {
+    param($Entry)
+    $params = @{ PolicyStore = 'PersistentStore'; Name = $Entry.Name; RemoteAddress = [string[]]$Entry.RemoteAddresses }
+    if ($Entry.Protocol -in @('TCP', 'UDP')) {
+        $params.Protocol = $Entry.Protocol
+        $params.RemotePort = [string[]]$(if (@($Entry.RemotePorts).Count) { $Entry.RemotePorts } else { 'Any' })
+    }
+    Set-NetFirewallRule @params -ErrorAction Stop
+}
+
+function Switch-RulePlan {
+    # Close the upstream exception first, change the other rules while nothing gets out, and open
+    # the new exception last. Stopping anywhere in between leaves the network blocked, never open.
+    param($Plan, [bool]$Enabled)
+    $closed = Get-ClosedPlan $Plan
+    $last = "$Group-IPv4OtherAddresses"
+    Set-PlanRule (@($closed.Rules | Where-Object { $_.Name -ceq $last })[0])
+    foreach ($entry in @($Plan.Rules | Where-Object { $_.Name -cne $last -and $_.Name -notlike '*-Dhcp*' -and $_.Name -cne "$Group-IPv6" })) {
+        Set-PlanRule $entry
+    }
+    if (-not (Test-RulesMatch @(Get-PolicySet 'PersistentStore') $closed $Enabled)) {
+        throw 'The changed firewall filters differ from the plan.'
+    }
+    Set-PlanRule (@($Plan.Rules | Where-Object { $_.Name -ceq $last })[0])
+    if (-not (Test-RulesMatch @(Get-PolicySet 'PersistentStore') $Plan $Enabled) -or
+        ($Enabled -and -not (Test-RulesMatch @(Get-PolicySet 'ActiveStore') $Plan $true))) {
+        throw 'The effective firewall filters differ from the plan.'
     }
 }
 
@@ -607,7 +712,7 @@ function Write-GuardLog {
         $logWriter.WriteLine(([ordered]@{ Utc = [DateTime]::UtcNow.ToString('o'); Event = $Event; Action = $Action; Data = $Data } |
             ConvertTo-Json -Depth 8 -Compress))
     } catch {
-        if ($Action -notin @('Remove', 'Suspend')) { throw }
+        if ($Action -notin @('Remove', 'Suspend', 'Update')) { throw }
         $script:logPath = $null
         [Console]::Error.WriteLine("WARNING: $Action continues with an incomplete log: $($_.Exception.Message)")
     }
@@ -698,6 +803,17 @@ function Get-MissingRuleNames {
         }
         if ($addresses.Count -le 1) { $missing = @($missing | Where-Object { $_ -notin $dhcp }) }
     }
+    # Manage-WindowsKillSwitch.ps1 -Action Update first blocks the upstream too and opens the new one
+    # last. Stopped in between, every rule exists but the set would block the upstream itself.
+    $node, $rest = foreach ($suffix in 'UpstreamOtherTransport', 'IPv4OtherAddresses') {
+        $rule = @($Rules | Where-Object { $_.Name -clike "*-$suffix" })
+        , @(if ($rule.Count -eq 1) { ($rule[0] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress })
+    }
+    $address = (([string]$node) -split '/')[0] -as [version]
+    if ($address -and @($rest | Where-Object {
+        $ends = @(([string]$_) -replace '/(32|255\.255\.255\.255)$' -split '-')  # One address has equal ends.
+        $_ -in 'Any', '0.0.0.0/0' -or (($ends[0] -as [version]) -and [version]$ends[0] -le $address -and $address -le [version]$ends[-1])
+    }).Count) { $missing = @($missing) + 'CPPEK-KillSwitch-v1-UnfinishedUpdate' }
     $missing
 }
 
@@ -888,6 +1004,9 @@ $logWriter = $null
 $mutex = $null
 $ownsMutex = $false
 $created = @()
+$undoPlan = $null
+$unfinished = $false
+$FinishUpdate = 'Run -Action Update again with -UpstreamAddress, -UpstreamPort and -UpstreamProtocol to finish it.'
 $exitCode = 0
 try {
     $mutex = [Threading.Mutex]::new($false, "Global\$Group")
@@ -895,12 +1014,13 @@ try {
         # A running Watch-WindowsTunnelGuard.ps1 takes this lock for a second or so on every check.
         # Resume must wait too. Otherwise a routine poll can leave the group suspended.
         # Install still fails immediately on contention. Recheck the rules only after acquisition.
-        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove', 'Resume')) { 15000 } else { 0 }))
+        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove', 'Resume', 'Update')) { 15000 } else { 0 }))
     } catch [Threading.AbandonedMutexException] {
         $ownsMutex = $true
     }
     if (-not $ownsMutex) { throw 'Another operation is already managing these rules.' }
-    Set-ReleaseMark ($Action -eq 'Suspend')
+    # Update leaves a switch-off by hand as it is.
+    if ($Action -ne 'Update') { Set-ReleaseMark ($Action -eq 'Suspend') }
 
     try {
         $logDir = Assert-UnlinkedLocalDirectory -Path $LogDirectory -Label 'LogDirectory'
@@ -1031,6 +1151,8 @@ try {
                 LogPath    = $logPath
             } | ConvertTo-Json -Depth 5
             $exitCode = 2
+        } elseif (($missing -join ',') -ceq "$Group-UnfinishedUpdate") {
+            throw "Cannot Resume: an upstream change was stopped halfway, so these rules would block the upstream as well. Nothing was changed. $FinishUpdate"
         } elseif ($missing.Count) {
             throw "Cannot Resume: $($missing.Count) rule(s) of the kill switch are missing ($($missing -join ', ')), so it would not protect fully. Nothing was changed. Run -Action Remove, then -Action Install."
         } elseif ($RequireActiveTunnel -and -not (Test-ActiveTunnelRoutePresent)) {
@@ -1069,6 +1191,50 @@ try {
             } | ConvertTo-Json -Depth 5
             if ($protection.State -ne 'armed') { $exitCode = 2 }
         }
+    } elseif ($Action -eq 'Update') {
+        if (-not $UpstreamAddress) { throw 'Supply the new -UpstreamAddress (and -UpstreamPort or -UpstreamProtocol if they changed).' }
+        foreach ($name in 'InterfaceAlias', 'IncludeAllPhysicalAdapters', 'DhcpServer') {
+            if ($PSBoundParameters.ContainsKey($name)) {
+                throw "-Action Update only changes the upstream. To change -$name, run -Action Remove, then -Action Install."
+            }
+        }
+        $persisted = @(Get-PolicySet 'PersistentStore')
+        if (-not $persisted.Count) { throw 'The kill switch is not installed. Nothing was changed. Use -Action Install.' }
+        $enabledCount = @($persisted | Where-Object { [string]$_.Enabled -eq 'True' }).Count
+        $enabled = $enabledCount -gt 0
+        $gaps = @(Get-MissingRuleNames $persisted $KnownNames)
+        $unfinished = "$Group-UnfinishedUpdate" -cin $gaps
+        if ($unfinished -and $gaps.Count -eq 1 -and -not ($PSBoundParameters.ContainsKey('UpstreamPort') -and $PSBoundParameters.ContainsKey('UpstreamProtocol'))) {
+            throw "Nothing was changed: an earlier upstream change was stopped halfway, so the old port and protocol are not known. $FinishUpdate"
+        }
+        $oldPlan = if ($unfinished) { if ($gaps.Count -eq 1) { Get-UnfinishedPlan $persisted $enabled } } else { Get-InstalledPlan $persisted }
+        if ($null -eq $oldPlan) { $unfinished = $false }
+        if ($null -eq $oldPlan -or -not ($unfinished -or (Test-RulesMatch $persisted $oldPlan $enabled))) {
+            throw 'Nothing was changed: the installed rules are incomplete, edited, or only partly switched on. Run -Action Remove, then -Action Install.'
+        }
+        $newPlan = if ($unfinished) { $oldPlan } else { New-PlanFor -InterfaceAlias $oldPlan.InterfaceAliases -UpstreamAddress $UpstreamAddress `
+            -UpstreamPort $(if ($PSBoundParameters.ContainsKey('UpstreamPort')) { $UpstreamPort } else { $oldPlan.UpstreamPort }) `
+            -UpstreamProtocol $(if ($PSBoundParameters.ContainsKey('UpstreamProtocol')) { $UpstreamProtocol } else { $oldPlan.UpstreamProtocol }) `
+            -DhcpServer $oldPlan.DhcpServers }
+        $same = -not $unfinished -and $newPlan.UpstreamAddress -ceq $oldPlan.UpstreamAddress -and $newPlan.UpstreamPort -eq $oldPlan.UpstreamPort -and
+            $newPlan.UpstreamProtocol -ceq $oldPlan.UpstreamProtocol
+        if (-not $same) {
+            if (-not $unfinished) { $undoPlan = $oldPlan }
+            Switch-RulePlan $newPlan $enabled
+            $undoPlan = $null
+            $unfinished = $false
+        }
+        $protection = Get-GuardProtection @(Get-PolicySet 'PersistentStore') $KnownNames
+        $statusName = if ($same) { 'already-current' } else { 'updated' }
+        Write-GuardLog $statusName @{ GuardState = $protection.State }
+        [pscustomobject][ordered]@{
+            Status            = $statusName
+            GuardState        = $protection.State
+            ProtectionText    = $protection.Text
+            UncoveredAdapters = @($protection.UncoveredAdapters)
+            LogPath           = $logPath
+        } | ConvertTo-Json -Depth 5
+        if ($protection.State -eq 'partial') { $exitCode = 2 }
     } else {
         $prereq = Get-GuardPrerequisites $plan
         if (-not $AllowUncoveredPhysicalAdapters -and -not $prereq.AllActivePhysicalCovered) {
@@ -1141,14 +1307,35 @@ try {
             $rollback = 'incomplete-run-Remove-locally'
         }
     }
+    if ($unfinished) { $rollback = "not possible, so the network may stay blocked. $FinishUpdate" }
+    $unfinished = $false
+    if ($null -ne $undoPlan) {
+        $back, $undoPlan = $undoPlan, $null
+        try {
+            Switch-RulePlan $back $enabled
+            $rollback = 'completed'
+        } catch {
+            # Do not open anything to get out of this. The rules that are on stay on.
+            $rollback = "incomplete, so the network may stay blocked. $FinishUpdate"
+        }
+    }
     try {
         Write-GuardLog 'failed' @{ Rollback = $rollback; ErrorType = $original.Exception.GetType().Name }
     } catch {
         # Report the log path and rollback finding even if the log disk failed.
     }
     $logText = if ($logPath) { $logPath } else { 'none' }
-    throw "$($original.Exception.Message) Rollback: $rollback. Log: $logText"
+    throw "$($original.Exception.Message) Rollback: $($rollback.TrimEnd('.')). Log: $logText"
 } finally {
+    # Ctrl+C skips the catch block above. Say first what to do if this is cut off as well, then go
+    # back to the old upstream.
+    if ($unfinished -or $null -ne $undoPlan) { [Console]::Error.WriteLine("WARNING: The upstream change was stopped. If the network stays blocked: $FinishUpdate") }
+    if ($null -ne $undoPlan) {
+        try {
+            Switch-RulePlan $undoPlan $enabled
+            [Console]::Error.WriteLine('The old upstream is back.')
+        } catch { [Console]::Error.WriteLine("WARNING: Going back failed. $FinishUpdate") }
+    }
     if ($ownsMutex) { $mutex.ReleaseMutex() }
     if ($null -ne $mutex) { $mutex.Dispose() }
     if ($null -ne $logWriter) { Close-GuardLog $logWriter } else { Close-GuardLog $logStream }

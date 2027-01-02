@@ -554,6 +554,33 @@ try {
         Add-Check 'Armed, no tunnel: DNS lookups through the adapter fail' ($dnsArmed -ne 'answered') "example.org -> $dnsArmed"
     }
 
+    # The node moved: the exception follows it in one step, and back.
+    foreach ($move in @(@($blocked, $upstream), @($upstream, $blocked))) {
+        $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Update', '-UpstreamAddress', $move[0], '-LogDirectory', $LogDir)
+        $state = Get-GroupState $KillSwitchGroup
+        $toNew = Test-Tcp $move[0] 443
+        $toOld = Test-Tcp $move[1] 443
+        Add-Check 'Kill switch: Update moves the exception to the new upstream and closes the old one' ($r.ExitCode -eq 0 -and (Get-JsonValue $r.Json @('Status')) -eq 'updated' -and $state.State -eq 'armed' -and $state.Total -eq $expectedRules -and $toNew -eq 'connected' -and $toOld -ne 'connected') "status $(Get-JsonValue $r.Json @('Status')), exit $($r.ExitCode); new -> $toNew, old -> $toOld; took $($r.Seconds) s"
+    }
+
+    # The same change, really killed right after its first step. Then it is noticed and finished.
+    $lastRule = "$KillSwitchGroup-IPv4OtherAddresses"
+    $readRanges = { @((Get-NetFirewallRule -PolicyStore PersistentStore -Name $lastRule | Get-NetFirewallAddressFilter).RemoteAddress) -join ',' }
+    $before = & $readRanges
+    $update = Start-Process -FilePath $script:HostExe -PassThru -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Action Update -UpstreamAddress {1} -LogDirectory "{2}"' -f (Join-Path $KitDir 'Manage-WindowsKillSwitch.ps1'), $blocked, $LogDir)
+    while (-not $update.HasExited -and (& $readRanges) -eq $before) { }
+    if (-not $update.HasExited) { $update.Kill() }
+    $update.WaitForExit()
+    $seen = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Status')
+    $toUpstream = Test-Tcp $upstream 443
+    Add-Check 'Kill switch: an Update killed halfway is reported, and nothing is open' (@(Get-JsonValue $seen.Json @('MissingRules')) -contains "$KillSwitchGroup-UnfinishedUpdate" -and (Get-JsonValue $seen.Json @('GuardState')) -eq 'partial' -and $toUpstream -ne 'connected') "state $(Get-JsonValue $seen.Json @('GuardState')), missing $(@(Get-JsonValue $seen.Json @('MissingRules')) -join ','); upstream -> $toUpstream"
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Resume', '-LogDirectory', $LogDir)
+    Add-Check 'Kill switch: Resume refuses the half-finished set' ($r.ExitCode -ne 0) "exit $($r.ExitCode)"
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Update', '-UpstreamAddress', $upstream, '-UpstreamPort', '443', '-UpstreamProtocol', 'TCP', '-LogDirectory', $LogDir)
+    $state = Get-GroupState $KillSwitchGroup
+    $toUpstream = Test-Tcp $upstream 443
+    Add-Check 'Kill switch: Update finishes what was cut off' ($r.ExitCode -eq 0 -and $state.State -eq 'armed' -and $state.Total -eq $expectedRules -and $toUpstream -eq 'connected') "exit $($r.ExitCode), $($state.State); upstream -> $toUpstream"
+
     # The manual's 5157 evidence step: one curl probe from a fixed source port, then correlate.
     $sourcePort = 49231
     $since = Get-Date
@@ -828,6 +855,28 @@ try {
     $state = Get-GroupState $KillSwitchGroup
     Add-Check 'Kill switch: Resume refuses an incomplete set and leaves it off' ($r.ExitCode -ne 0 -and $r.StdErr -match 'Cannot Resume' -and $state.Enabled -eq 0) "exit $($r.ExitCode); $($state.Enabled)/$($state.Total) enabled"
     $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+
+    # A fixed IP address needs no DHCP exception. Then the first step of Update blocks every IPv4
+    # address, and Windows must read those ranges back as they were written. The runner uses DHCP,
+    # so this copy of the script leaves out only the refusal to install without the exception.
+    $fixedScript = Join-Path $script:KitDir 'Manage-KillSwitch-FixedIp.ps1'
+    $source = [IO.File]::ReadAllText((Join-Path $script:KitDir 'Manage-WindowsKillSwitch.ps1'))
+    $changed = $source.Replace('if (-not $DhcpServer) {', 'if ($false) {')
+    if ($changed -ceq $source) { throw 'The DHCP refusal was not found.' }
+    [IO.File]::WriteAllText($fixedScript, $changed, [Text.UTF8Encoding]::new($false))
+    Start-Watchdog
+    $r = Invoke-Kit 'Manage-KillSwitch-FixedIp.ps1' (@('-Action', 'Install') + $plan + @('-LogDirectory', $LogDir)) -Quiet
+    Enter-Armed
+    $state = Get-GroupState $KillSwitchGroup
+    $moves = @(foreach ($move in @(@($blocked, $upstream), @($upstream, $blocked))) {
+        $u = Invoke-Kit 'Manage-KillSwitch-FixedIp.ps1' @('-Action', 'Update', '-UpstreamAddress', $move[0], '-LogDirectory', $LogDir) -Quiet
+        "$($u.ExitCode) $(Test-Tcp $move[0] 443) $((Test-Tcp $move[1] 443) -eq 'connected')"
+    })
+    $gone = Invoke-Kit 'Manage-KillSwitch-FixedIp.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+    Exit-Armed
+    Stop-Watchdog
+    Remove-Item -LiteralPath $fixedScript -Force
+    Add-Check 'Kill switch without a DHCP exception: Update moves to the new upstream and back' ($r.ExitCode -eq 0 -and $state.Total -eq 12 -and $moves.Count -eq 2 -and @($moves | Where-Object { $_ -cne '0 connected False' }).Count -eq 0 -and $gone.ExitCode -eq 0) "install $($r.ExitCode), $($state.Total) rules; exit, new, old still open: $($moves -join ' | '); $($u.StdErr)"
 
     # Uninstall both while a watcher runs that holds the kill switch suspended for a pause marker.
     # An unrelated PowerShell must survive it.

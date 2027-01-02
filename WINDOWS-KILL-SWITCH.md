@@ -18,7 +18,7 @@
 - 局域网里的打印机、NAS、路由器管理页都连不上（它们也是从物理网卡出去的私网地址）。
 - 直连分流（如 `geosite:cn` / `geoip:cn` 直连）会被拦。**启用断网保护时，客户端应配合使用全局代理路由，不要混用国内直连分流**：建议导入随包的 [routing-claude-global.json](routing-claude-global.json)（全公网代理，35 项生态条目置顶，与 README 推荐的是同一份）；不需要生态条目置顶时，可以用 `py -3 .\build_routing.py generate .\routing-global.json --global-proxy` 生成最简的全局代理规则。
 - 从物理网卡发出的 DNS 查询也被拦：客户端里的节点如果写的是域名，客户端解析不了节点地址就连不上。上游要填本机代理直接拨接的固定 IPv4。
-- 服务商换了节点 IP 以后，新地址不在例外里，会一直断网，直到先 `Remove` 再用新地址 `Install`。
+- 服务商换了节点 IP 以后，新地址不在例外里，会一直断网，直到用 `-Action Update` 换成新地址，见[换节点](#换节点只换上游地址)。
 - 需要网页登录的 Wi-Fi（酒店、商场、机场等）过不了认证页：先 `Remove`，认证完再装。
 - 恢复办法：`-Action Remove`；脚本跑不起来时用下文的手工撤销命令。包内 `.ps1` 脚本未做代码签名，运行需进程级 `Bypass`：动手前请先通读脚本、每一步先跑 `-Action Preview`、事先把下文的手工撤销命令存到本机，不要在受组策略或 IT 管控的公司电脑上尝试。
 
@@ -102,7 +102,23 @@ Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object {
 
 ## 更新保护范围（新网卡、新上游）
 
-新插的 USB 网卡、新建的热点网卡不在保护范围内；换了代理上游的 IP、端口或协议，或者换了 DHCP 服务器，旧规则也不再对得上。直接重跑 `Install` 会被拒：已有规则和新计划不一致时，脚本报 `The managed namespace already contains a different, incomplete, or foreign policy`；沿用旧的网卡名重跑时，会先因为有没覆盖的活动物理网卡被拒。请按这个顺序：
+### 换节点（只换上游地址）
+
+节点换了 IP、端口或协议时，在管理员 PowerShell 里运行下面这一行，不用卸载重装：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Manage-WindowsKillSwitch.ps1 -Action Update -UpstreamAddress <新节点的 IPv4> -UpstreamPort <端口> -UpstreamProtocol <TCP 或 UDP>
+```
+
+没写的端口和协议沿用原来的。脚本先把旧节点也封上，改完其余规则，最后才放行新节点，中间任何一步都不会多放行别的地址。改到一半出错或按了 Ctrl+C 会自动换回旧节点。
+
+换到一半窗口被关掉或断电时，网络会保持断开，不会放开。规则原本是暂停的，换到一半就仍是暂停：断网开关没在起作用，代理一断，网站会看到真实 IP，看守会每 10 分钟提醒一次。这时 `Status` 显示「未完全保护」，`MissingRules` 里有 `CPPEK-KillSwitch-v1-UnfinishedUpdate`，`Resume` 和看守脚本都不会启用它。把上面那行带齐地址、端口和协议再跑一次就能接着换完，新旧节点都可以填。
+
+规则缺失、被手动改过或只启用了一部分时，`Update` 什么都不改。规则原来是暂停的，换完仍是暂停。
+
+### 换网卡或 DHCP 服务器
+
+新插的 USB 网卡、新建的热点网卡不在保护范围内；换了 DHCP 服务器，旧规则也不再对得上。直接重跑 `Install` 会被拒：已有规则和新计划不一致时，脚本报 `The managed namespace already contains a different, incomplete, or foreign policy`；沿用旧的网卡名重跑时，会先因为有没覆盖的活动物理网卡被拒。请按这个顺序：
 
 1. 先 `-Action Remove` 删掉旧规则。
 2. 再用新参数 `-Action Preview` 核对，然后 `-Action Install`，最后 `-Action Status`。
@@ -113,7 +129,7 @@ Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object {
 
 | 参数 | 用在哪个脚本 | 作用 |
 | --- | --- | --- |
-| `-Action` | 两个都有 | `Preview`、`Install`、`Status`、`Suspend`、`Resume`、`Remove` |
+| `-Action` | 两个都有 | `Preview`、`Install`、`Status`、`Suspend`、`Resume`、`Remove`；断网开关另有 `Update`（只换上游） |
 | `-InterfaceAlias` | 两个都有 | 指定物理网卡名，可以给多个 |
 | `-IncludeAllPhysicalAdapters` | 两个都有 | 自动纳入全部物理网卡（处于连接状态却没有 IP 接口的除外，见已知问题第 10 条）。断网开关可以和 `-InterfaceAlias` 一起给（两者合并）；LAN DNS Guard 两个一起给会报错 |
 | `-AllowUncoveredPhysicalAdapters` | 两个都有 | 允许有处于连接状态的物理网卡不在保护范围内。带上以后，没覆盖的网卡**不受保护**，`Status` 的 `ConfigurationMatched`（断网开关）或 `MatchedPlan`（LAN DNS Guard）照样可能是 `true`，但 `ProtectionText` 会写 `未完全保护`，`UncoveredAdapters` 列出没覆盖的网卡 |

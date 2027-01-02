@@ -486,6 +486,17 @@ function Get-MissingRuleNames {
         }
         if ($addresses.Count -le 1) { $missing = @($missing | Where-Object { $_ -notin $dhcp }) }
     }
+    # Manage-WindowsKillSwitch.ps1 -Action Update first blocks the upstream too and opens the new one
+    # last. Stopped in between, every rule exists but the set would block the upstream itself.
+    $node, $rest = foreach ($suffix in 'UpstreamOtherTransport', 'IPv4OtherAddresses') {
+        $rule = @($Rules | Where-Object { $_.Name -clike "*-$suffix" })
+        , @(if ($rule.Count -eq 1) { ($rule[0] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress })
+    }
+    $address = (([string]$node) -split '/')[0] -as [version]
+    if ($address -and @($rest | Where-Object {
+        $ends = @(([string]$_) -replace '/(32|255\.255\.255\.255)$' -split '-')  # One address has equal ends.
+        $_ -in 'Any', '0.0.0.0/0' -or (($ends[0] -as [version]) -and [version]$ends[0] -le $address -and $address -le [version]$ends[-1])
+    }).Count) { $missing = @($missing) + 'CPPEK-KillSwitch-v1-UnfinishedUpdate' }
     $missing
 }
 

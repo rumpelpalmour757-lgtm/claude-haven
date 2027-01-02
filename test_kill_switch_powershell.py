@@ -115,7 +115,7 @@ foreach ($path in $scripts) {
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SourcePort", result.stderr)
 
-    def _run_mocked_kill_switch(self, args, extra_setup="", env_overrides=None, setup=None, after=None):
+    def _run_mocked_kill_switch(self, args, extra_setup="", env_overrides=None, setup=None, after=None, late_setup=""):
         import tempfile
 
         mocks = r"""
@@ -214,7 +214,7 @@ function Add-FullKsSet {
     # The 12 rules of a kill switch installed without -DhcpServer.
     param([string]$Enabled, [string]$Alias = 'Wi-Fi')
     foreach ($name in @($KnownNames | Where-Object { $_ -notlike '*-Dhcp*' })) {
-        $script:rules[$name] = New-MockKsRule $name $Group $Owner $Enabled @($Alias) 'Any' @('8.8.8.8') $null $null
+        $script:rules[$name] = New-MockKsRule $name $Group $Owner $Enabled @($Alias) 'Any' $(if ($name -like '*-IPv4OtherAddresses') { '0.0.0.0-8.8.8.7', '8.8.8.9-255.255.255.255' } else { '8.8.8.8' }) $null $null
     }
 }
 function Get-NetFirewallAddressFilter { process { [pscustomobject]@{ RemoteAddress = $_.RemoteAddress; LocalAddress = 'Any' } } }
@@ -237,6 +237,10 @@ function Get-NetFirewallSecurityFilter {
             source = (SCRIPTS / "Manage-WindowsKillSwitch.ps1").read_text(encoding="utf-8")
             patched = source.replace("Import-Module NetSecurity -ErrorAction Stop", mocks, 1)
             patched = patched.replace('"Global\\$Group"', f'"Global\\KsFixture-{root.name}"', 1)
+            # Mocks that need the script's own functions go in right before it starts to work.
+            patched = patched.replace("if ($Action -eq 'Status') {", late_setup + "\nif ($Action -eq 'Status') {", 1)
+            if os.name != "nt":
+                patched = patched.replace("[Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT", "$false", 1)
             script_path = root / "Manage-WindowsKillSwitch.ps1"
             script_path.write_text(patched, encoding="utf-8")
             cmd = f"$global:LASTEXITCODE = 0; & .\\Manage-WindowsKillSwitch.ps1 {args} -LogDirectory '{root}'; if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}"
