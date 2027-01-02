@@ -152,6 +152,7 @@ def caches(config):
 # this computer would get a new identifier, and the cookies are locked with a key in Local State.
 DESKTOP_STAYS = {"ant-did", "ant-device-registry.json", "cookies", "cookies-journal", "network", "local state",
                  "local storage", "crashpad", "claude_desktop_config.json"}
+MOVED = ".user-data-left"  # The app's own note that its data is in Claude-Data by now.
 FAMILY = "Claude_pzs8sxrjxfjjc"
 MAC_APP = "com.anthropic.claudefordesktop"
 
@@ -159,9 +160,11 @@ MAC_APP = "com.anthropic.claudefordesktop"
 def desktop_places():
     """{slot: folder} where this system's Claude Desktop keeps its data, whether or not it is there."""
     home = Path.home()
-    if core.WINDOWS:  # A packaged app writes into a folder of its own, and Windows shows it the two as one.
+    if core.WINDOWS:  # Plain installer, packaged app before and since it got Claude-Data, and the logs of both.
         rows = [Path(os.environ["APPDATA"]) / "Claude",
-                Path(os.environ["LOCALAPPDATA"]) / "Packages" / FAMILY / "LocalCache/Roaming/Claude"]
+                Path(os.environ["LOCALAPPDATA"]) / "Packages" / FAMILY / "LocalCache/Roaming/Claude",
+                Path(os.environ["LOCALAPPDATA"]) / "Claude-Data" / FAMILY.lower(),
+                Path(os.environ["LOCALAPPDATA"]) / "Claude/logs"]
     elif core.MAC:
         rows = [home / "Library/Application Support/Claude", home / "Library/Logs/Claude"]
     else:
@@ -177,11 +180,18 @@ def desktop_data():
 
 
 def _goes(name):
-    return name.split("/", 1)[0].casefold() not in DESKTOP_STAYS
+    first = name.split("/", 1)[0].casefold()
+    return first not in DESKTOP_STAYS and not first.startswith(MOVED)
+
+
+def _goes_along(app):
+    """Windows deletes this folder together with the packaged app. Newer versions keep their data elsewhere."""
+    path = desktop_places().get("desktop-2")
+    return bool(app and app[0] == "msix" and path.is_dir() and any(k == "file" and _goes(n) for n, k, _ in _walk(path)))
 
 
 def desktop_app():
-    """How the app was installed: msix, old, mac or deb, and where. None when it is not here."""
+    """How the app was installed: msix, exe, mac or deb, and where. None when it is not here."""
     if core.WINDOWS:
         try:
             name = core.powershell(f"(Get-AppxPackage | Where-Object PackageFamilyName -eq '{FAMILY}').PackageFullName")
@@ -189,7 +199,8 @@ def desktop_app():
             name = ""
         if re.fullmatch(r"[\w.]+", name):
             return "msix", name
-        return ("old", None) if (Path(os.environ["LOCALAPPDATA"]) / "AnthropicClaude").is_dir() else None
+        root = Path(os.environ["LOCALAPPDATA"]) / "AnthropicClaude"  # After its removal a part of the folder stays.
+        return ("exe", root / "Update.exe") if (root / "claude.exe").is_file() and not (root / ".dead").exists() else None
     if core.MAC:
         import plistlib
         for path in (Path("/Applications/Claude.app"), Path.home() / "Applications/Claude.app"):
@@ -218,6 +229,9 @@ def remove_app(kind, where, folder):
             return "应用移到了备份文件夹，可以撤回。", True
         if kind == "msix":
             core.powershell(f"Remove-AppxPackage -Package '{where}' -ErrorAction Stop", timeout=300)
+        elif kind == "exe":  # The command that Windows itself has on record for this app.
+            subprocess.run([str(where), "--uninstall", "-s"], check=True, stdin=subprocess.DEVNULL, capture_output=True,
+                           timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         elif kind == "deb":
             subprocess.run(["/usr/bin/pkexec", "/usr/bin/apt-get", "remove", "-y", "claude-desktop"], check=True,
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
@@ -665,7 +679,7 @@ def _keep_after_removal(folder, roots):
     """Windows deletes a packaged app's own folder with it. What was to stay goes where the app finds it again."""
     real = desktop_places()["desktop-1"]
     for name in roots.get("desktop-2", {}).get("files", ()):
-        if not _goes(name) and not os.path.lexists(real / name) and _parents(real, name):
+        if not _goes(name) and not name.startswith(MOVED) and not os.path.lexists(real / name) and _parents(real, name):
             _copy(folder / "desktop-2" / name, real / name, roots["desktop-2"]["files"][name], settle=True)
 
 
@@ -738,7 +752,7 @@ def copies():
                 record = {}
             rows.append({"id": entry.name, "kind": "full", "at": int(datetime.strptime(match[1], "%Y%m%d-%H%M%S").timestamp()),
                          "undo": bool(record) and record.get("undone") is not True})
-    return sorted(rows, key=lambda r: -r["at"])
+    return sorted(rows, key=lambda r: (r["at"], r["id"]), reverse=True)
 
 
 class Cleanup:
@@ -773,11 +787,11 @@ class Cleanup:
         except (OSError, Refused):
             data = {"count": 0, "bytes": 0}
         self._plan = {"caches": {r["id"] for r in rows}, "switches": {r["id"]: r["on"] for r in switches},
-                      "data": data["count"] > 0, "app": app if app and app[0] != "old" else None}
+                      "data": data["count"] > 0, "app": app, "along": _goes_along(app)}
         return {"open": running(config), "own": own, "note": note, "switches": switches,
                 "caches": [{"id": r["id"], "title": r["title"], "note": r["note"], "count": len(r["files"]),
                             "bytes": sum(s for s, _ in r["files"].values())} for r in rows],
-                "program": bool(core.claude_program()), "data": data, "app": app and app[0]}
+                "program": bool(core.claude_program()), "data": data, "app": app and app[0], "along": self._plan["along"]}
 
     def prepare(self, choice):
         """The backup. Afterwards the page asks the one question."""
@@ -794,8 +808,7 @@ class Cleanup:
                   "app": self._plan["app"] if choice.get("app") is True else None}
         if not any(picked.values()):
             raise Refused("什么都没选，所以没有备份，也没有清理。")
-        # Windows deletes the data of a packaged app together with it, so that goes aside first.
-        picked["data"] = picked["data"] or bool(picked["app"] and picked["app"][0] == "msix" and self._plan["data"])
+        picked["data"] = picked["data"] or bool(picked["app"] and self._plan["along"])  # Aside before Windows deletes it.
         config, account = places()
         others = desktop_data() if picked["data"] or picked["app"] else {}
         self._cancel.clear()

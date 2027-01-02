@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{os: macos-15, kind: mac}, {os: ubuntu-latest, kind: deb}]
+        include: [{os: windows-latest, kind: msix}, {os: windows-latest, kind: exe}]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:

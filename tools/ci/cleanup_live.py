@@ -58,7 +58,7 @@ def start(kind):
 def stop():
     """The page never does this. The person quits the app; here nobody is there to do it."""
     if core.WINDOWS:
-        core.powershell("Get-Process | Where-Object { $_.Path -like '*Claude*' } | Stop-Process -Force")
+        core.powershell("Get-Process claude -ErrorAction SilentlyContinue | Stop-Process -Force")
     elif core.MAC:
         run("pkill", "-f", "/Applications/Claude.app/"), run("pkill", "-f", "ShipIt")
     else:
@@ -127,6 +127,8 @@ def main(kind):
     install(kind)
     print("installed as", cleanup.desktop_app())
     begin(kind)
+    for path in Path(os.environ.get("LOCALAPPDATA", "/nowhere")).glob("Claude-Data/README.txt"):
+        print(path.read_text("utf-8", "replace"))
     print("names", sorted({name for name, _ in core.process_rows() if "claude" in name}))
     page = cleanup.Cleanup()
     assert page.look()["open"]
