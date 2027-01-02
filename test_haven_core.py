@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import socket
 import ssl
 import subprocess
@@ -42,7 +43,16 @@ class PictureTests(unittest.TestCase):
         self.check(('ok', 'bad', 'off', 'off'), 'proxy', seen('direct', reply=None, up=False), 10808, 'closed')
         self.check(('ok', 'ok', 'bad', 'off'), 'exit', seen('direct', reply=None, up=False), 10808, 'failed')
         self.check(('ok', 'bad', 'off', 'off'), 'proxy', seen('blocked', reply=None, up=False), None, 'blocked')
+        # Nothing was connected to, so nobody may blame the line behind the proxy.
+        self.check(('ok', 'ok', 'unknown', 'bad'), 'site', seen(), None, 'lookup')
+        self.check(('ok', 'ok', 'unknown', 'bad'), 'site', seen(), None, 'blocked')
         self.check(('ok', 'bad', 'off', 'off'), 'proxy', seen('direct', reply=None, up=True), None, 'ok')
+
+    def test_one_open_page_does_not_vouch_for_an_unread_route(self):
+        for four, six in (('tunnel', 'unknown'), ('tunnel', 'other'), ('tunnel', 'direct')):
+            self.assertNotEqual(core.picture(seen(four, six), None, 'ok')['level'], 'good', (four, six))
+        for six in ('tunnel', 'none', 'blocked'):
+            self.assertEqual(core.picture(seen(six=six), None, 'ok')['level'], 'good', six)
 
     def test_a_working_site_outweighs_a_silent_resolver(self):
         self.check(('ok',) * 4, None, seen(reply='silent'), None, 'ok')
@@ -325,6 +335,32 @@ class GuardTests(unittest.TestCase):
                 patch.object(core.config_snapshot, 'windows_powershell', return_value='p'), \
                 patch.object(core.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, out)):
             return core.guard_state()
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node.js')
+class RestartTests(unittest.TestCase):
+    """What the page says after a restart comes from the check that followed it."""
+    SCRIPT = """
+const vm = require('node:vm'), code = require('node:fs').readFileSync(process.argv[1], 'utf8');
+(async () => {
+  const out = [];
+  for (const after of JSON.parse(process.argv[2])) {
+    const said = [], box = { document: { addEventListener() {} }, setTimeout: f => f(), remember: t => said.push(t),
+      window: { addEventListener() {}, pywebview: { api: { restart: async () => ({ done: true, text: '' }),
+        check: async () => { if (!after) throw new Error(); return after; }, today: async () => ({ rows: [] }) } } } };
+    vm.createContext(box); vm.runInContext(code, box);
+    await vm.runInContext("show = () => {}; toast = remember; seen = { broken: 'proxy' }; acts.restart()", box);
+    out.push(said.at(-1));
+  }
+  console.log(JSON.stringify(out));
+})();"""
+
+    def test_only_a_good_new_check_says_it_is_over(self):
+        cases = [None, {'broken': None, 'level': 'bad', 'title': 'x'}, {'broken': None, 'level': 'warn', 'title': 'x'},
+                 {'broken': 'exit', 'level': 'bad', 'title': 'x'}, {'broken': None, 'level': 'good', 'title': 'x'}]
+        out = subprocess.run(['node', '-e', self.SCRIPT, str(Path(core.__file__).with_name('ui') / 'app.js'), json.dumps(cases)],
+                             capture_output=True, check=True, timeout=30).stdout
+        self.assertEqual([text.startswith('好了') for text in json.loads(out)], [False] * 4 + [True], out.decode())
 
 
 class MacTests(unittest.TestCase):

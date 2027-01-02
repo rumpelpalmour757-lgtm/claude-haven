@@ -228,13 +228,15 @@ async function look() {
   if (checking) return;
   checking = true;
   show();
+  let fresh = null;
   try {
-    seen = await call('check');
+    fresh = seen = await call('check');
   } catch { toast('这次没有查完，请再试一次。'); }
   checking = false;
   show();
   me.today = await call('today');
   show();
+  return fresh;
 }
 
 async function work(name, action) {
@@ -272,7 +274,14 @@ const acts = {
       if (answer.done) { toast(answer.text + '等 15 秒再查。'); await new Promise(r => setTimeout(r, 15000)); }
       return answer;
     });
-    if (done?.done) { await look(); toast(seen.broken ? '还没好。' + seen.text : '好了，' + seen.title + '。'); }
+    if (done?.done) {
+      // Only this new check may say it is over.
+      const now = await look();
+      toast(!now ? '重启已经请求了，但复查没有查完，有没有恢复待核实。请点重新检查。'
+        : now.broken || now.level === 'bad' ? `还没好。${now.title}。${now.text || ''}`
+        : now.level === 'good' ? `好了，${now.title}。`
+        : now.stops?.[3]?.state === 'ok' ? `测试网站能打开。${now.title}。` : `还不能确认恢复。${now.title}。`);
+    }
   },
   async log() {
     if (log) { log = ''; return show(); }

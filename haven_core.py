@@ -273,19 +273,32 @@ def picture(seen, port, result, *, client=None):
             text = (f"{client + ' ' if client else '代理软件'}收不到回应，多半是卡住了。" if mode == "tunnel" else
                     "电脑设了系统代理，但代理软件没有开着。")
             stops["proxy"] = ["bad", "没有回应"]
+        elif result == "lookup":
+            # No connection was tried, so nothing is known about the line behind the proxy.
+            level, broken, title = "bad", "site", "域名没有查出来"
+            text = "测试网站的地址没查到，所以还没有开始连。线路好不好，这次不知道。先点一键恢复，再重新检查。"
+            stops["site"] = ["bad", "查不到地址"]
+            if answers:
+                stops["proxy"] = ["ok", running]
+        elif result == "blocked":
+            level, broken, title = "bad", "site", "连接被这台电脑拦住了"
+            text = "防火墙或安全软件拦下了这次连接，还没有出去，所以不知道线路好不好。开着断线保护时，先看它是不是在拦。"
+            stops["site"] = ["bad", "被本机拦住"]
+            if answers:
+                stops["proxy"] = ["ok", running]
         elif result is None:
             if answers:
                 level, title, text = "warn", "代理有回应，后面没有查", "联网检查关着，所以不知道网站能不能打开。"
                 stops["proxy"] = ["ok", running]
         elif answers:
             level, broken, title = "bad", "exit", "断在出口这一段"
-            text = "代理软件是好的，是线路不通。换一个节点试试，几个节点都不行，就是线路那边断了，要找提供线路的人。"
+            text = "代理软件有回应，多半是线路不通，也可能只是测试网站打不开。换一个节点试试，几个节点都不行，再找提供线路的人。"
             stops.update(proxy=["ok", running], exit=["bad", "连不出去"])
         else:
             level, broken, title = "bad", "site", "网站打不开"
             text = "断在代理之后，这次没查出是代理还是节点。先点一键恢复，不行再换节点。"
             stops["site"] = ["bad", "打不开"]
-        if mode == "tunnel" and broken is None and "direct" in (seen["ipv4"], seen["ipv6"]):
+        if mode == "tunnel" and broken is None and {seen["ipv4"], seen["ipv6"]} - {"tunnel", "none", "blocked"}:
             level, title, text = exit_check.judge(seen)
     elif mode == "direct":
         stops["proxy"] = ["off", "没有在用"]
@@ -298,7 +311,7 @@ def picture(seen, port, result, *, client=None):
             stops.update(exit=["ok", "直接出去"], site=["ok", "能打开"])
         elif result:
             broken = broken or "site"
-            level, stops["site"] = "bad", ["bad", "打不开"]
+            level, stops["site"] = "bad", ["bad", "查不到地址" if result == "lookup" else "打不开"]
     elif mode == "blocked":
         level, broken, stops["proxy"] = "bad", "proxy", ["bad", "没接上"]
         title = "直接上网被拦住了，代理又没接上"
@@ -519,6 +532,7 @@ def _guard_script():
 
 
 def guard_state():
+    """on only when every rule is there, switched on and bound to every network card in use."""
     if not WINDOWS:
         return "none"
     try:
