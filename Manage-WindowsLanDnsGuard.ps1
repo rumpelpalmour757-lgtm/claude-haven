@@ -414,13 +414,16 @@ function Write-LocalDnsWarning {
     # A node given by name keeps working after these rules are on, until its cached address expires.
     # Then the client cannot find its own node, while the adapter and the routes still look fine.
     try {
-        $servers = @(foreach ($alias in $Aliases) {
-            Get-DnsClientServerAddress -InterfaceAlias $alias -ErrorAction Stop | ForEach-Object { $_.ServerAddresses }
-        })
+        $connected = @(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Name -in $Aliases -and $_.Status -eq 'Up' })
+        # Windows lists fec0:0:0:ffff::1 to ::3 where no IPv6 DNS server is set. Nothing answers there.
+        $servers = @(foreach ($adapter in $connected) {
+            Get-DnsClientServerAddress -InterfaceAlias $adapter.Name -ErrorAction Stop | ForEach-Object { $_.ServerAddresses }
+        }) -notlike 'fec0:*'
     } catch { return }
-    $local = '^(?:10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|::1$|f[cd]|fe[89ab])'
+    # The same ranges as $LanIPv4Prefixes and $LanIPv6Prefixes.
+    $local = '^(?:10\.|192\.168\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|f[cd]|fe[89ab])'
     if ($servers.Count -and -not @($servers | Where-Object { $_ -notmatch $local }).Count) {
-        [Console]::Error.WriteLine('WARNING: Every DNS server on the selected adapter(s) is a router or local address, which these rules block. If the proxy client looks up its own node by name through the router, it works at first and loses the connection once the cached address expires. Use a node with a literal IP address, or set the DNS that resolves node names in the client to a public DoH server. See RECOVERY.md.')
+        [Console]::Error.WriteLine('WARNING: Every DNS server on the selected adapter(s) is a router or other LAN address, which these rules block. If the proxy client looks up its own node by name through the router, it works at first and loses the connection once the cached address expires. Use a node with a literal IP address, or set the DNS that resolves node names in the client to a public DoH server. See RECOVERY.md.')
     }
 }
 
