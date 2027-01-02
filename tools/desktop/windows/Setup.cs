@@ -506,7 +506,7 @@ internal static class Setup
             var running = Processes();
             bool open = (running & Running.Other) != 0;
             if (!open && (running & Running.Guard) == 0) return;
-            if (timer.Elapsed.TotalSeconds < 15 && (!open || !quiet)) { Thread.Sleep(250); continue; }
+            if (timer.Elapsed.TotalSeconds < 15) { Thread.Sleep(250); continue; }  // A closed window needs a moment to end.
             throw new Failure(open ? "Claude Haven 窗口还开着。请关闭后再试一次。"
                                    : "专用保护进程仍在运行，没有改动程序文件。");
         }
