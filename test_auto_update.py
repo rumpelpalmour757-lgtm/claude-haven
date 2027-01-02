@@ -685,6 +685,7 @@ class NewFileTests(SandboxTestCase):
         local_output = [
             "env-health.html", "mobile/env-health.html", "env-health.json", "mobile/env-health-today.json",
             "evidence/routes.json", "evidence/dns.txt",
+            "TUN-report-20270101-120000.txt", "nested/tun-report-session.txt",
             ".cppek-review-fixture.json", "nested/.cppek-review-fixture.json",
             "clash-guard-backup/fixture/manifest.json", ".v2rayn-restore-test/previous/local.json",
             ".v2rayn-backup-test/data/local.json",
@@ -705,7 +706,7 @@ class NewFileTests(SandboxTestCase):
     def test_gitignore_keeps_local_output_out_and_kit_files_in(self):
         box = self.box
         ignored = ["env-health.html", "report.html", "mobile/env-health.html", "env-health.json",
-                   "mobile/env-health-today.json", "evidence/routes.json",
+                   "mobile/env-health-today.json", "evidence/routes.json", "TUN-report-20270101-120000.txt",
                    "a.wfw", "logs/a.jsonl", ".env", ".venv/x", ".vscode/x", ".claude/x", ".DS_Store",
                    "x.bak", "guiConfigs/x", "guiNConfig.json", "sources/x.md", "docs/research-reports/x.md",
                    "THIRD-PARTY-NOTICE.md"]
