@@ -19,7 +19,9 @@ APPS = {
     "nekoray": "NekoRay", "clash for windows": "Clash for Windows",
 }
 CORES = {"verge-mihomo": "Mihomo", "mihomo": "Mihomo", "xray": "Xray",
-         "sing-box": "sing-box", "v2ray": "V2Ray", "clash": "Clash"}
+         "sing-box": "sing-box", "sing_box": "sing-box", "singbox": "sing-box",
+         "v2ray": "V2Ray", "clash": "Clash", "hysteria": "Hysteria", "hysteria2": "Hysteria 2",
+         "tuic-client": "TUIC", "naive": "Naive", "naiveproxy": "NaiveProxy", "juicity": "Juicity"}
 TAILSCALE = {"tailscale", "tailscaled", "tailscale-ipn", "ipnextension"}
 QUAD100 = "100.100.100.100"
 
@@ -108,6 +110,10 @@ def collect(system):
         dns = unix.read_local_file("/etc/resolv.conf")
         pattern = r"^\s*nameserver\s+([^\s#]+)"
     resolvers = [hit[1] for line in (dns or "").splitlines() if (hit := re.match(pattern, line))]
+    if system == "Linux" and "127.0.0.53" in resolvers:
+        # systemd-resolved hides the real servers behind its own stub address.
+        listed = unix.read_command("resolvectl", "dns") or ""
+        resolvers = unix._extract_resolvectl_tokens(listed)
     return _observation(names.splitlines() if names else None,
                         QUAD100 in resolvers if resolvers else None)
 
