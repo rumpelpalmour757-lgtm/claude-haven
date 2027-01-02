@@ -74,6 +74,20 @@ def folder():
     return next(path for path in cleanup.desktop_data().values() if (path / "ant-did").is_file())
 
 
+def opened(root, locked):
+    """Windows locks the same cookie differently every time it is saved. This one belongs to an app nobody signed in to."""
+    script = """$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
+$key = [Convert]::FromBase64String((Get-Content -Raw $env:STATE | ConvertFrom-Json).os_crypt.encrypted_key)
+$key = [Security.Cryptography.ProtectedData]::Unprotect($key[5..($key.Length - 1)], $null, 'CurrentUser')
+$all = [Convert]::FromHexString($env:LOCKED); $end = $all.Length - 16; $plain = [byte[]]::new($end - 15)
+[Security.Cryptography.AesGcm]::new($key, 16).Decrypt($all[3..14], $all[15..($end - 1)], $all[$end..($all.Length - 1)], $plain)
+[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($plain))"""
+    code, text = run("pwsh", "-NoProfile", "-Command", script,
+                     env={**os.environ, "STATE": str(root / "Local State"), "LOCKED": bytes(locked).hex()})
+    assert code == 0, text
+    return text.encode()
+
+
 def identifiers():
     """Short checksums only."""
     root, seen = folder(), {}
@@ -88,7 +102,7 @@ def identifiers():
                 database = sqlite3.connect(Path(temporary) / "Cookies")
                 for name, value, locked in database.execute("select name, value, encrypted_value from cookies"):
                     if name in ("anthropic-device-id", "ajs_anonymous_id"):
-                        seen[name] = short(locked or value.encode())
+                        seen[name] = short(opened(root, locked) if core.WINDOWS and locked else locked or value.encode())
                 database.close()
     return seen
 
@@ -138,13 +152,14 @@ def main(kind):
     before = identifiers()
     print("identifiers", before)
     assert before.get("ant-did")
-    session = folder() / SESSION
-    session.parent.mkdir(parents=True)
-    session.write_text("made-up session", "utf-8")
+    session, work = folder() / SESSION, folder() / "claude-code-worktrees/made-up/app.py"
+    for path in (session, work):
+        path.parent.mkdir(parents=True)
+        path.write_text("made-up session", "utf-8")
     names = sorted(path.name for path in folder().iterdir())
 
     page, identity = clean(data=True)
-    assert not session.exists()
+    assert not session.exists() and work.is_file(), "a project folder is not the app's own data"
     print("stays", [p.name for p in folder().iterdir()], "of", len(names))
     begin(kind)
     stop()

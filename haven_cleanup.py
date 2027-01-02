@@ -16,6 +16,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from threading import Event
 from uuid import uuid4
 
@@ -123,7 +124,8 @@ def running(config):
     except (OSError, ValueError, subprocess.SubprocessError):
         raise Refused("没读出来 Claude 是不是还开着，所以先不动。请再试一次。") from None
     return any(name in ("claude", "claude-desktop") or name.startswith("claude helper")  # Code and Desktop share the first.
-               or pid in owners and name in ("node", "bun") for name, pid in rows)
+               or pid in owners and re.fullmatch(r"node|bun|\d+\.\d+\.\d+\S*", name)  # Its own file is named by version.
+               for name, pid in rows)
 
 
 def _closed(config):
@@ -151,7 +153,9 @@ def caches(config):
 # What stays where it is when the desktop data is cleared. Seen in the real app: without the cookies or ant-did
 # this computer would get a new identifier, and the cookies are locked with a key in Local State.
 DESKTOP_STAYS = {"ant-did", "ant-device-registry.json", "cookies", "cookies-journal", "network", "local state",
-                 "local storage", "crashpad", "claude_desktop_config.json"}
+                 "local storage", "crashpad", "claude_desktop_config.json",
+                 "claude-code-worktrees", "git-worktrees.json"}  # Project folders of the person, and where they are.
+PART = ".haven-part-"
 MOVED = ".user-data-left"  # The app's own note that its data is in Claude-Data by now.
 FAMILY = "Claude_pzs8sxrjxfjjc"
 MAC_APP = "com.anthropic.claudefordesktop"
@@ -160,11 +164,11 @@ MAC_APP = "com.anthropic.claudefordesktop"
 def desktop_places():
     """{slot: folder} where this system's Claude Desktop keeps its data, whether or not it is there."""
     home = Path.home()
+    roaming = Path(os.environ.get("APPDATA") or home / "AppData/Roaming")
+    local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local")
     if core.WINDOWS:  # Plain installer, packaged app before and since it got Claude-Data, and the logs of both.
-        rows = [Path(os.environ["APPDATA"]) / "Claude",
-                Path(os.environ["LOCALAPPDATA"]) / "Packages" / FAMILY / "LocalCache/Roaming/Claude",
-                Path(os.environ["LOCALAPPDATA"]) / "Claude-Data" / FAMILY.lower(),
-                Path(os.environ["LOCALAPPDATA"]) / "Claude/logs"]
+        rows = [roaming / "Claude", local / "Packages" / FAMILY / "LocalCache/Roaming/Claude",
+                local / "Claude-Data" / FAMILY.lower(), local / "Claude/logs"]
     elif core.MAC:
         rows = [home / "Library/Application Support/Claude", home / "Library/Logs/Claude"]
     else:
@@ -196,11 +200,15 @@ def desktop_app():
         try:
             name = core.powershell(f"(Get-AppxPackage | Where-Object PackageFamilyName -eq '{FAMILY}').PackageFullName")
         except (OSError, subprocess.SubprocessError):
-            name = ""
-        if re.fullmatch(r"[\w.]+", name):
+            name = None
+        if name and re.fullmatch(r"[\w.]+", name):
             return "msix", name
-        root = Path(os.environ["LOCALAPPDATA"]) / "AnthropicClaude"  # After its removal a part of the folder stays.
-        return ("exe", root / "Update.exe") if (root / "claude.exe").is_file() and not (root / ".dead").exists() else None
+        root = desktop_places()["desktop-4"].parents[1] / "AnthropicClaude"  # After its removal a part of the folder stays.
+        if (root / "claude.exe").is_file() and not (root / ".dead").exists():
+            return "exe", root / "Update.exe"
+        if name is None:
+            raise Refused("没读出来桌面版装没装。")
+        return None
     if core.MAC:
         import plistlib
         for path in (Path("/Applications/Claude.app"), Path.home() / "Applications/Claude.app"):
@@ -214,8 +222,10 @@ def desktop_app():
     try:
         answer = subprocess.run(["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "claude-desktop"],
                                 capture_output=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
+    except FileNotFoundError:  # Not a system with .deb packages.
         return None
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("没读出来桌面版装没装。") from None
     return ("deb", None) if answer.stdout == b"installed" else None
 
 
@@ -237,8 +247,11 @@ def remove_app(kind, where, folder):
                            stdin=subprocess.DEVNULL, capture_output=True, timeout=600)
     except (OSError, subprocess.SubprocessError):
         pass  # What counts is whether it is still here.
-    if desktop_app() is None:
-        return gone, True
+    try:
+        if desktop_app() is None:
+            return gone, True
+    except Refused:
+        return "没法确认有没有移除，请自己到系统的应用列表里看一眼。", False
     return {"mac": "没有移走，可能没有权限。请自己把 Claude 从「应用程序」拖进废纸篓。",
             "deb": "没有移除，可能没给密码。请在系统的软件管理里移除 claude-desktop。"}.get(
                 kind, "没有移除。请到 Windows 的「设置 > 应用 > 已安装的应用」里卸载 Claude。"), False
@@ -402,7 +415,7 @@ def _write(path, document):
     try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(document if isinstance(document, bytes) else
-                         json.dumps(document, ensure_ascii=False, indent=2).encode() + b"\n")
+                         json.dumps(document, indent=2).encode() + b"\n")  # Names that are not UTF-8 survive only so.
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(name, _io(path))
@@ -440,6 +453,9 @@ def back_up(config, account, others=None, cancel=None, progress=None):
     except SnapshotError:
         raise Refused("备份位置不合适：要在这台电脑自己的磁盘上，不能在网络盘或会同步的文件夹里。") from None
     _closed(config)
+    for entry in root.glob(".claude-full-*"):  # Left by a run that was killed. It can be large and holds the sign-in.
+        if _kind(info := os.lstat(_io(entry))) == "dir" and time.time() - info.st_mtime > 86400:
+            shutil.rmtree(_io(entry), ignore_errors=True)
     stage = None
     try:
         roots, beside = {slot: {"source": str(source), **_scan(source)} for slot, source in sources.items()}, {}
@@ -520,12 +536,18 @@ def _move(source, target):
         if error.errno != errno.EXDEV and getattr(error, "winerror", None) != 17:
             raise
         info = os.lstat(_io(source))
-        try:
-            _copy(source, target, [info.st_size, info.st_mtime_ns], settle=True)
-            os.unlink(_io(source))
-        except BaseException:
-            Path(_io(target)).unlink(missing_ok=True)
-            raise
+        _place(source, target, [info.st_size, info.st_mtime_ns])
+        os.unlink(_io(source))
+
+
+def _place(source, target, seen):
+    """A copy that has its real name only once it is whole."""
+    part = target.with_name(PART + uuid4().hex[:8])
+    try:
+        _copy(source, part, seen, settle=True)
+        os.rename(_io(part), _io(target))
+    finally:
+        Path(_io(part)).unlink(missing_ok=True)
 
 
 def put_away(source, target, files, known):
@@ -656,11 +678,14 @@ def clean(config, folder, manifest, choice):
     data = {slot: path for slot, path in desktop_data().items() if slot in roots} if choice["data"] else {}
     if data:
         total = [0, 0, 0, False]
-        for slot, path in data.items():
-            files = {name: seen for name, seen in _scan(path)["files"].items() if _goes(name)}
-            result = put_away(path, folder / REMOVED / slot, files, roots[slot]["files"])
-            total = [*(a + b for a, b in zip(total[:3], result)), total[3] or result[3]]
-        lines.append(_moved_line("桌面版数据", total))
+        try:
+            for slot, path in data.items():
+                files = {name: seen for name, seen in _scan(path)["files"].items() if _goes(name)}
+                result = put_away(path, folder / REMOVED / slot, files, roots[slot]["files"])
+                total = [*(a + b for a, b in zip(total[:3], result)), total[3] or result[3]]
+            lines.append(_moved_line("桌面版数据", total))
+        except (OSError, Refused):
+            lines.append(["桌面版数据", f"移走 {total[0]} 个文件后停下了，后面的读不了，没有动。", False])
     if choice["app"]:
         if data and not lines[-1][2]:
             lines.append(["桌面版应用", "数据没有全部移走，所以没有移除应用。", False])
@@ -680,7 +705,7 @@ def _keep_after_removal(folder, roots):
     real = desktop_places()["desktop-1"]
     for name in roots.get("desktop-2", {}).get("files", ()):
         if not _goes(name) and not name.startswith(MOVED) and not os.path.lexists(real / name) and _parents(real, name):
-            _copy(folder / "desktop-2" / name, real / name, roots["desktop-2"]["files"][name], settle=True)
+            _place(folder / "desktop-2" / name, real / name, roots["desktop-2"]["files"][name])
 
 
 def undo(folder):
@@ -692,19 +717,35 @@ def undo(folder):
     if any(now.get(slot) != path for slot, path in sources.items()):
         raise Refused("这份备份不是从现在这个 Claude 文件夹来的，没有放回。")
     back = kept = aside = 0
+    cleared = record.setdefault("cleared", [])  # Where the newer data is aside already. What is there now was put back.
     for slot in sources:
-        source, target = folder / REMOVED / slot, Path(now[slot])
-        names = [name for name, kind, _ in _walk(source) if kind == "file"]
-        if names and slot != PAYLOAD:
-            if slot == "desktop-2" and not target.parents[2].is_dir():
-                target = Path(now["desktop-1"])  # The app was removed. It looks here when it is installed again.
+        source, target, place = folder / REMOVED / slot, Path(now[slot]), slot
+        names = [name for name, kind, _ in _walk(source) if kind == "file" and not Path(name).name.startswith(PART)]
+        if slot == "desktop-2" and not target.parents[2].is_dir():
+            target, place = Path(now["desktop-1"]), "desktop-1"  # The app was removed. Here it looks when it is new.
+            try:
+                _keep_after_removal(folder, _json(folder / MANIFEST)["roots"])
+            except (OSError, Refused):
+                kept += 1
+        if names and slot != PAYLOAD and place not in cleared:
             # Half old and half new would confuse the app, so what it wrote since then steps aside as a whole.
-            newer = {name: seen for name, seen in _scan(target)["files"].items() if _goes(name)} if target.is_dir() else {}
-            _, _, left, _ = put_away(target, folder / f"newer-{datetime.now():%Y%m%d-%H%M%S}" / slot, newer, newer)
-            aside += len(newer) - left
-            if left:
+            away = folder / f"newer-{datetime.now():%Y%m%d-%H%M%S}-{uuid4().hex[:4]}" / place
+            try:
+                newer = {name: seen for name, seen in _scan(target)["files"].items() if _goes(name)} if target.is_dir() else {}
+                _, _, left, _ = put_away(target, away, newer, newer)
+            except (OSError, Refused):
+                newer, left = {}, 1
+            if left:  # Then all of the new stays, and nothing old goes back.
+                for name in newer:
+                    try:
+                        _move(away / name, target / name)
+                    except (OSError, Refused):
+                        continue  # Not moved before, or it is safe in the folder of the backup.
                 kept += len(names)
                 continue
+            aside += len(newer)
+            cleared.append(place)
+            _write(folder / RECORD, record)
         for name in names:
             try:
                 if not _parents(target, name):
@@ -732,9 +773,13 @@ def undo(folder):
             for what, name, before, _ in changed:
                 _slot(settings, (what, name), before, write=True)
             return len(changed)
-        count = _edit(config, work)
-        text += f"{count} 个开关改回了原样。" + ("其余的你后来改过，没有动。" if count < len(rows) else "")
-        record["settings"] = []
+        try:
+            count = _edit(config, work)
+            text += f"{count} 个开关改回了原样。" + ("其余的你后来改过，没有动。" if count < len(rows) else "")
+            record["settings"] = []
+        except Refused as error:
+            kept += 1
+            text += f"开关没改回：{error}"
     if not kept:
         record["undone"] = True
     _write(folder / RECORD, record)
@@ -767,6 +812,9 @@ class Cleanup:
             return {"done": True, **action(*args)}
         except Refused as error:
             return {"done": False, "text": str(error)}
+        except OSError as error:
+            name = Path(error.filename).name if isinstance(error.filename, str) else ""
+            return {"done": False, "text": f"有文件读不了或写不了，多半是权限不够{name and '：' + name}。"}
 
     def look(self):
         return self._answer(self._look)
@@ -779,7 +827,10 @@ class Cleanup:
             switches, own, note = *opening(config, account), ""
         except (OSError, ValueError, UnicodeError):
             switches, own, note = [], 0, "设置文件没读懂，这一块先不显示。"
-        app = desktop_app()
+        try:
+            app = desktop_app()
+        except Refused:
+            app = ("unknown", None)
         try:
             held = [(name, info.st_size) for path in desktop_data().values() for name, kind, info in _walk(path)
                     if kind == "file" and _goes(name)]
@@ -787,7 +838,7 @@ class Cleanup:
         except (OSError, Refused):
             data = {"count": 0, "bytes": 0}
         self._plan = {"caches": {r["id"] for r in rows}, "switches": {r["id"]: r["on"] for r in switches},
-                      "data": data["count"] > 0, "app": app, "along": _goes_along(app)}
+                      "data": data["count"] > 0, "app": app if app and app[0] != "unknown" else None, "along": _goes_along(app)}
         return {"open": running(config), "own": own, "note": note, "switches": switches,
                 "caches": [{"id": r["id"], "title": r["title"], "note": r["note"], "count": len(r["files"]),
                             "bytes": sum(s for s, _ in r["files"].values())} for r in rows],
@@ -820,7 +871,7 @@ class Cleanup:
         listed += [f"关掉 {off} 样开局要读的东西"] * bool(off) + [f"重新打开 {len(picked['switches']) - off} 样"] * (off < len(picked["switches"]))
         listed.append("退出 Claude Code 的登录，之后要重新登录" if picked["sign_out"] else "不退出登录")
         if picked["data"]:
-            listed.append("移走桌面版数据：Code 会话列表、没选文件夹时写的文件、Cowork 会话和记忆都会一起移走")
+            listed.append("移走桌面版数据：Code 会话列表、没选文件夹时写的文件、Cowork 的会话和记忆、桌面版里装的扩展、技能和插件都会一起移走")
         if picked["app"]:
             listed.append("移除桌面版应用" + ("，这个能撤回" if picked["app"][0] == "mac" else "，这一步撤不回，要用得重新安装"))
         parts = manifest["roots"]
@@ -836,9 +887,12 @@ class Cleanup:
 
     def apply(self):
         """Used once, right after the person agreed."""
-        ready, self._ready, self._plan = self._ready, None, None
-        if ready is None:
+        if self._ready is None:
             return {"done": False, "text": "还没有备份，先不动。"}
+        closed = self._answer(lambda: _closed(self._ready[0]) or {})
+        if not closed["done"]:  # The backup is still good for another try.
+            return {**closed, "again": True}
+        ready, self._ready, self._plan = self._ready, None, None
         answer = self._answer(lambda: {"lines": clean(*ready), "id": ready[1].name})
         return answer
 
