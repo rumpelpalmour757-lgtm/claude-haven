@@ -258,8 +258,10 @@ def main():
         print('PASS layer 4 in force: Cage started later is left alone, the user is asked once, nothing is lifted', flush=True)
         cage.kill()
         client.kill()
-        ps('Get-Process sing-box, xray -ErrorAction SilentlyContinue | Stop-Process -Force')
+        # They often end with the client. Then there is nothing to stop, which is not an error.
+        ps('Get-Process sing-box, xray -ErrorAction SilentlyContinue | Stop-Process -Force', check=False)
         time.sleep(5)
+        assert not live.cores(world.folder), 'A core is still running, so this would prove nothing'
         for _ in range(3):
             assert not web(), 'Strict protection let a page through'
         now = sealed(physical)
