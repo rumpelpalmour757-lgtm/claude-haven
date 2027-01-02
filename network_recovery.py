@@ -619,6 +619,8 @@ _HURRY = '刚出现异常或刚处理过的一两分钟里，每 10 秒访问一
 _LIMIT = '\n\n按分流规则直连的网站，本来就能看到你的真实 IP，这一点不变。\n\n'
 _ASIDE = '发现 Cage 在运行时，它会自己放开。'
 _CLASH = 'Cage 运行时不会打开。打开以后再启动 Cage，会弹窗问你要不要恢复上网。'
+# For the installer, which asks by itself and shows the result. Silent: 0 is done, 1 is not done.
+SETUP = ('--recovery-pause', '--recovery-resume', '--recovery-remove')
 # Switching something off, and giving the network back, never asks.
 _ASK = {
     '--recovery-on': '开启自动恢复？\n\n以后登录电脑就在后台看着网络。确认断流后，先清域名缓存，'
@@ -711,6 +713,22 @@ def _stop(exe):
         left.unlink(missing_ok=True)
 
 
+def pause(exe):
+    """Before an update, with the old program: end the task. Settings and protection in force stay."""
+    if os.path.lexists(home()):
+        _stop(exe)
+
+
+def resume(exe):
+    """After an update, or after one that was undone: the saved settings get their task again."""
+    files = Files(home())
+    chosen = _chosen(files)
+    if chosen is None:
+        raise OSError
+    if chosen != OFF:
+        _start(exe, files, chosen)
+
+
 def remove(exe, keep_history=False):
     """Everything off, and for the uninstaller: open the network, stop the task, keep no files."""
     folder = home()
@@ -726,7 +744,7 @@ def remove(exe, keep_history=False):
 
 
 def main(command):
-    if sys.platform != 'win32' or command not in COMMANDS:
+    if sys.platform != 'win32' or command not in (*COMMANDS, *SETUP):
         return 1
     import machine_inventory
     import machine_runtime
@@ -734,6 +752,12 @@ def main(command):
     exe = workbench_deploy.runtime_paths()[1]
     if command == RUN:
         return run(Files(home()), Event())
+    if command in SETUP:
+        try:
+            {'--recovery-pause': pause, '--recovery-resume': resume, '--recovery-remove': remove}[command](exe)
+            return 0
+        except Exception:
+            return 1
     box = machine_runtime._box
     if command in _ASK:
         if command.startswith('--protect'):

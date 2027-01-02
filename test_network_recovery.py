@@ -749,6 +749,40 @@ class ChangeTests(unittest.TestCase):
             self.assertEqual(nr.status(self.files)['leak'], 'strict')
             self.broken, self.registered, self.stuck, self.leak = {}, False, False, 'off'
 
+    def setup_command(self, command):
+        import workbench_deploy
+        with patch.object(nr.sys, 'platform', 'win32'), patch.object(workbench_deploy, 'runtime_paths', lambda: ('py', 'exe')):
+            return nr.main(command)
+
+    def test_an_update_keeps_settings_history_and_protection(self):
+        self.assertEqual([self.setup_command(c) for c in nr.SETUP], [0, 0, 0])  # Never switched on: nothing to do.
+        self.assertFalse(self.home.exists() or self.registered)
+        chosen = dict(mode='recover', protect='strict')
+        nr.configure('exe', **chosen)
+        self.leak = 'strict'
+        self.files.journal(dict(start=5, cause='dns', action='none', seconds=1, result='self', steps=[]))
+        self.assertEqual(self.setup_command('--recovery-pause'), 0)
+        self.assertEqual((self.registered, nr.settings(self.files), self.leak), (False, chosen, 'strict'))
+        self.broken = {'register': 1}
+        self.assertEqual(self.setup_command('--recovery-resume'), 1)
+        self.assertEqual(nr.settings(self.files), chosen)
+        self.assertEqual(self.setup_command('--recovery-resume'), 0)
+        self.assertEqual((self.running, nr.settings(self.files), self.leak), (True, chosen, 'strict'))
+        self.assertEqual(len(nr.history(self.files)), 1)
+
+    def test_an_update_stops_when_the_program_cannot_be_ended(self):
+        nr.configure('exe', mode='watch')
+        self.broken = {'remove': 1}
+        self.assertEqual(self.setup_command('--recovery-pause'), 1)
+
+    def test_uninstalling_gives_the_network_back_or_says_that_it_did_not(self):
+        nr.configure('exe', mode='watch', protect='strict')
+        self.leak, self.stuck = 'strict', True
+        self.assertEqual(self.setup_command('--recovery-remove'), 1)
+        self.stuck = False
+        self.assertEqual(self.setup_command('--recovery-remove'), 0)
+        self.assertEqual((self.home.exists(), self.registered, self.leak), (False, False, 'off'))
+
     def service(self, *readings, meanwhile=lambda: None, answer=None):
         """Run the real loop on ready readings. meanwhile happens before the first one arrives."""
         stop, left, strict = Event(), list(readings), []
