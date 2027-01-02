@@ -1,21 +1,21 @@
-name: 桌面版位置探查（临时）
+name: 清理实跑（临时）
 on:
   push:
     branches: [duet/cleanup-probe]
 permissions:
   contents: read
 jobs:
-  look:
+  live:
     if: github.repository == 'rumpelpalmour757-lgtm/claude-haven'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        include: [{os: macos-15, kind: mac}, {os: ubuntu-latest, kind: deb}]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 -I -B -X utf8 -u probe.py
+      - run: python3 -B -X utf8 -u tools/ci/cleanup_live.py ${{ matrix.kind }}
         shell: bash
