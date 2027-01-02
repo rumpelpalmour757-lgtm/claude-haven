@@ -2,11 +2,39 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import workbench_deploy as setup
+
+
+class WorkbenchIconTests(unittest.TestCase):
+    def test_logo_has_native_windows_sizes_and_full_resolution_png(self):
+        icon = (Path(setup.__file__).parent / setup.ICON).read_bytes()
+        reserved, kind, count = struct.unpack_from('<HHH', icon)
+        sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+        self.assertEqual((reserved, kind, count), (0, 1, len(sizes)))
+        end = 6 + 16 * count
+        for i, size in enumerate(sizes):
+            fields = struct.unpack_from('<BBBBHHII', icon, 6 + i * 16)
+            length, offset = fields[-2:]
+            self.assertEqual(fields[:6], (size % 256, size % 256, 0, 0, 1, 32))
+            self.assertEqual(offset, end)
+            end += length
+            frame = icon[offset:end]
+            if size == 256:
+                self.assertTrue(frame.startswith(b'\x89PNG\r\n\x1a\n'))
+                self.assertEqual(struct.unpack_from('>IIBB', frame, 16), (256, 256, 8, 6))
+                self.assertEqual(frame[-8:], b'IEND\xaeB\x60\x82')
+            else:
+                self.assertEqual(struct.unpack_from('<IiiHH', frame), (40, size, size*2, 1, 32))
+                self.assertEqual(length, 40 + size * (size*4 + ((size+31)//32)*4))
+                alpha = frame[43:40+size*size*4:4]
+                self.assertGreater(max(alpha), 240)
+        self.assertEqual(end, len(icon))
 
 
 class WorkbenchDeploymentTests(unittest.TestCase):
@@ -51,7 +79,8 @@ class WorkbenchDeploymentTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.parent = Path(self.tmp.name)
         self.root = self.parent / setup.APP
-        self.link = self.parent / 'test.lnk'
+        self.link = self.parent / 'Claude Haven Workbench.lnk'
+        self.new_link = self.parent / 'Claude Haven.lnk'
         self.python = self.parent / 'pythonw.exe'
         self.token = 'a' * 32
         for name in ('_folder', '_protected', '_powershell', '_shortcut'):
@@ -59,7 +88,7 @@ class WorkbenchDeploymentTests(unittest.TestCase):
             setattr(self, name, mock.start())
             self.addCleanup(mock.stop)
 
-    def _fixture(self):
+    def _fixture(self, legacy=True):
         self.root.mkdir()
         for name in setup.DIRECTORIES:
             (self.root / name).mkdir()
@@ -68,7 +97,60 @@ class WorkbenchDeploymentTests(unittest.TestCase):
             (self.root / name).write_bytes(content)
         (self.root / setup.MARKER).write_text(self.token)
         record = setup._manifest(data, self.token, self.python)
+        if legacy:
+            record.pop('shortcut', None)
         (self.root / setup.MANIFEST).write_text(json.dumps(record))
+
+    def _main(self, args):
+        with patch.object(setup, '_paths', return_value=(self.root, self.python)), \
+                patch.object(setup, '_known', return_value=self.parent), \
+                patch.object(setup, '_dll'), patch('builtins.print'):
+            return setup.main(args)
+
+    def test_new_deployment_uses_short_title_only_on_desktop(self):
+        self.assertEqual(setup.APP, 'Claude Haven Workbench')
+        with patch.object(setup, '_deploy') as deploy:
+            self.assertEqual(self._main(['--apply']), 0)
+            self.assertEqual(deploy.call_args.args[:3], (self.root, self.python, self.new_link))
+        self.assertEqual(setup._manifest({}, self.token, self.python)['shortcut'], self.new_link.name)
+
+    def test_same_name_prevents_new_deployment_without_overwrite(self):
+        self.new_link.write_bytes(b'not ours')
+        with patch.object(setup, '_deploy') as deploy:
+            self.assertEqual(self._main([]), 1)
+            self.assertEqual(self._main(['--apply']), 1)
+            deploy.assert_not_called()
+        self.assertEqual(self.new_link.read_bytes(), b'not ours')
+
+    def test_legacy_verify_and_remove_leave_new_name_alone(self):
+        self._fixture()
+        self.link.write_bytes(b'owned')
+        self.new_link.write_bytes(b'foreign')
+        self.assertEqual(self._main([]), 0)
+        self._shortcut.assert_called_once_with(self.link, self.root, self.python, self.token)
+        self.assertEqual(self._main(['--remove']), 0)
+        self.assertEqual(self.new_link.read_bytes(), b'foreign')
+        self.assertFalse(self.link.exists())
+
+    def test_new_verify_and_remove_leave_legacy_name_alone(self):
+        self._fixture(legacy=False)
+        self.link.write_bytes(b'foreign')
+        self.new_link.write_bytes(b'owned')
+        self.assertEqual(self._main([]), 0)
+        self._shortcut.assert_called_once_with(self.new_link, self.root, self.python, self.token)
+        self.assertEqual(self._main(['--remove']), 0)
+        self.assertEqual(self.link.read_bytes(), b'foreign')
+        self.assertFalse(self.new_link.exists())
+
+    def test_manifest_cannot_redirect_removal(self):
+        self._fixture(legacy=False)
+        manifest = self.root / setup.MANIFEST
+        receipt = json.loads(manifest.read_bytes())
+        receipt['shortcut'] = '../unexpected.lnk'
+        manifest.write_text(json.dumps(receipt))
+        self.assertEqual(self._main(['--remove']), 1)
+        self._shortcut.assert_not_called()
+        self.assertTrue(manifest.exists())
 
     def test_active_profile_prevents_removal_even_without_a_task(self):
         network = self.parent / 'Claude Haven Network'

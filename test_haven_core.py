@@ -1,0 +1,259 @@
+"""The main window's checks: every state on screen comes from evidence, and a missing answer stays open."""
+import json
+from pathlib import Path
+import re
+import socket
+import subprocess
+from tempfile import TemporaryDirectory
+from threading import Thread
+import time
+import unittest
+from unittest.mock import patch
+
+import haven_core as core
+import haven_window
+
+NAMES = ('pc', 'proxy', 'exit', 'site')
+
+
+def seen(four='tunnel', six='none', reply='answered', up=True, changed=False):
+    return {'ipv4': four, 'ipv6': six, 'reply': reply, 'tunnelUp': up, 'changed': changed}
+
+
+def states(result):
+    return tuple(stop['state'] for stop in result['stops'])
+
+
+class PictureTests(unittest.TestCase):
+    def check(self, expected, broken, *args, **kwargs):
+        result = core.picture(*args, **kwargs)
+        self.assertEqual((states(result), result['broken']), (expected, broken), result)
+        self.assertEqual(tuple(s['name'] for s in result['stops']), NAMES)
+        return result
+
+    def test_the_break_is_shown_where_it_is(self):
+        self.check(('ok',) * 4, None, seen(), None, 'ok')
+        self.check(('bad', 'off', 'off', 'off'), 'pc', seen('none', 'none', None, False), None, None)
+        self.check(('ok', 'bad', 'off', 'off'), 'proxy', seen(reply='silent'), None, 'failed')
+        self.check(('ok', 'ok', 'bad', 'off'), 'exit', seen(), None, 'failed')
+        self.check(('ok', 'bad', 'off', 'off'), 'proxy', seen('direct', reply=None, up=False), 10808, 'closed')
+        self.check(('ok', 'ok', 'bad', 'off'), 'exit', seen('direct', reply=None, up=False), 10808, 'failed')
+        self.check(('ok', 'bad', 'off', 'off'), 'proxy', seen('blocked', reply=None, up=False), None, 'blocked')
+        self.check(('ok', 'bad', 'off', 'off'), 'proxy', seen('direct', reply=None, up=True), None, 'ok')
+
+    def test_a_working_site_outweighs_a_silent_resolver(self):
+        self.check(('ok',) * 4, None, seen(reply='silent'), None, 'ok')
+
+    def test_only_a_reached_site_is_good(self):
+        for four in ('tunnel', 'direct', 'blocked', 'none', 'other', 'unknown'):
+            for reply in ('answered', 'silent', 'blocked', None):
+                for port in (None, 10808):
+                    for answer in (None, 'closed', 'certificate', 'blocked', 'lookup', 'failed'):
+                        result = core.picture(seen(four, reply=reply), port, answer)
+                        self.assertNotEqual(result['level'], 'good', (four, reply, port, answer))
+                        self.assertNotEqual(states(result)[3], 'ok')
+
+    def test_without_the_online_check_the_far_end_stays_open(self):
+        result = self.check(('ok', 'ok', 'unknown', 'unknown'), None, seen(), None, None, client='v2rayN')
+        self.assertEqual((result['stops'][1]['note'], result['level']), ('v2rayN 运行中', 'warn'))
+
+    def test_direct_and_ipv6_around_the_tunnel_are_not_called_fine(self):
+        self.assertEqual(core.picture(seen('direct', reply=None, up=False), None, 'ok')['level'], 'warn')
+        self.assertEqual(core.picture(seen(six='direct'), None, 'ok')['level'], 'bad')
+        self.assertEqual(core.picture(seen(), None, 'certificate')['broken'], 'site')
+
+    def test_tiles(self):
+        good = core.tiles(seen(six='blocked'), None, 'proxy', 'on')
+        self.assertEqual({t['state'] for t in good.values()}, {'ok'})
+        open_ = core.tiles(seen(six='direct'), None, 'both', 'absent')
+        self.assertEqual([open_[k]['state'] for k in ('names', 'address', 'six', 'guard')], ['bad', 'bad', 'bad', 'off'])
+        unsure = core.tiles(seen('unknown', 'unknown'), None, None, None)
+        self.assertEqual({(t['state'], t['value']) for t in unsure.values()}, {('unknown', '待核实')})
+        self.assertEqual(core.tiles(seen('direct', up=False), 10808, 'direct', 'none')['address']['state'], 'warn')
+
+
+class NamesTests(unittest.TestCase):
+    def path(self, *servers):
+        kinds = {str(i): kind for i, (kind, _) in enumerate(servers)}
+        replies = {str(i): reply for i, (_, reply) in enumerate(servers)}
+        with patch.object(core.exit_check, '_servers', lambda: list(kinds)), \
+                patch.object(core.exit_check, 'path', kinds.get), patch.object(core.exit_check, '_ask', replies.get):
+            return core.names_path()
+
+    def test_an_answer_outside_the_tunnel_is_a_way_around_it(self):
+        self.assertEqual(self.path(('tunnel', 'answered'), ('direct', 'silent')), 'proxy')
+        self.assertEqual(self.path(('tunnel', 'answered'), ('direct', 'answered')), 'both')
+        self.assertEqual(self.path(('direct', 'answered')), 'direct')
+        for unclear in ((), (('tunnel', 'silent'),), (('direct', 'silent'),), (('tunnel', 'silent'), ('direct', 'answered'))):
+            self.assertIsNone(self.path(*unclear))
+
+
+class SiteTests(unittest.TestCase):
+    def proxy(self, answer):
+        """A local proxy that gives one fixed answer and closes."""
+        server = socket.create_server(('127.0.0.1', 0))
+        asked = []
+
+        def serve():
+            with server, server.accept()[0] as client:
+                asked.append(client.recv(4096))
+                client.sendall(answer)
+        worker = Thread(target=serve)
+        worker.start()
+        try:
+            return core.site(server.getsockname()[1]), asked[0]
+        finally:
+            worker.join()
+
+    def test_local_proxy(self):
+        result, asked = self.proxy(b'HTTP/1.1 502 Bad Gateway\r\n\r\n')
+        self.assertEqual(result, 'failed')
+        self.assertTrue(asked.startswith(b'CONNECT example.com:443 HTTP/1.1\r\n'))
+        self.assertEqual(self.proxy(b'HTTP/1.1 200 OK\r\n\r\nnot tls')[0], 'failed')
+        self.assertEqual(self.proxy(b'')[0], 'failed')
+        with socket.create_server(('127.0.0.1', 0)) as unused:
+            port = unused.getsockname()[1]
+        self.assertEqual(core.site(port), 'closed')
+
+    def test_a_stuck_resolver_does_not_hold_the_answer(self):
+        with patch.object(core, 'WAIT', .05), patch.object(core.socket, 'getaddrinfo', lambda *a, **k: time.sleep(.5)):
+            started = time.monotonic()
+            self.assertEqual(core.site(), 'lookup')
+            self.assertLess(time.monotonic() - started, .4)
+
+
+class WatchTests(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.state, self.told = core.State(Path(folder.name) / 'a/state.json'), []
+        self.watch = core.Watch(self.state, lambda *words: self.told.append(words))
+
+    def test_two_bad_looks_make_one_break_with_its_length(self):
+        for now, look, wait in ((0, 'ok', 20), (20, 'proxy', 5), (25, 'proxy', 20), (45, None, 20), (60, 'ok', 20)):
+            self.assertEqual(self.watch.step(now, look), wait)
+        self.assertEqual(self.state['breaks'], [{'at': 20, 'kind': 'proxy', 'seconds': 40}])
+        self.assertEqual([title for title, _ in self.told], ['代理没有回应', '网络恢复了'])
+        self.assertEqual(core.State(self.state.path)['breaks'], self.state['breaks'])
+
+    def test_one_bad_look_a_start_without_proxy_and_sleep_are_no_break(self):
+        for now, look in ((0, 'direct'), (20, 'direct'), (40, 'ok'), (60, 'proxy'), (65, 'ok'), (900, 'offline'), (905, 'offline')):
+            self.watch.step(now, look)
+        self.assertEqual((self.state['breaks'], self.told), ([], []))
+
+    def test_reminders_can_be_off(self):
+        self.state.set(remind=False)
+        for now, look in ((0, 'ok'), (20, 'offline'), (25, 'offline'), (45, 'ok')):
+            self.watch.step(now, look)
+        self.assertEqual((len(self.state['breaks']), self.told), (1, []))
+
+    def test_bars_are_differences_and_survive_a_reset_counter(self):
+        for now, total in ((0, 100), (20, 350), (40, 10), (60, 40)):
+            self.watch.count(now, total)
+        self.assertEqual([b['bytes'] for b in self.watch.bars], [250, 30])
+
+    def test_damaged_choices_fall_back(self):
+        self.state.path.parent.mkdir(exist_ok=True)
+        for text in ('', '[]', '{"online": "yes", "client": 3, "breaks": [{"at": 1}, {"at": 1, "kind": "x", "seconds": 1}, 7]}'):
+            self.state.path.write_text(text)
+            self.assertEqual(core.State(self.state.path).data, core.State.DEFAULTS)
+
+
+class SetupTests(unittest.TestCase):
+    def test_a_failed_installation_removes_only_what_is_new(self):
+        with TemporaryDirectory() as folder:
+            home = Path(folder)
+            kept = home / '.claude/downloads'
+            kept.mkdir(parents=True)
+            (kept / 'mine').write_text('x')
+
+            def half(*_, **__):
+                (home / '.local/share/claude').mkdir(parents=True)
+                (home / '.local/share/claude/part').write_text('x')
+                raise subprocess.CalledProcessError(1, 'installer')
+            with patch.object(core.Path, 'home', lambda: home), patch.object(core, 'powershell', half), \
+                    patch.object(core.subprocess, 'run', half), patch.object(core.machine_setup, 'local_port', lambda: None):
+                result = core.install_claude()
+            self.assertFalse(result['done'])
+            self.assertFalse((home / '.local/share/claude').exists())
+            self.assertTrue((kept / 'mine').is_file())
+
+    def test_nothing_is_installed_without_a_press(self):
+        state = core.State(Path('/nonexistent/state.json'))
+        with patch.object(core, 'claude_program', lambda: None), patch.object(core, 'running_client', lambda: None), \
+                patch.object(core, 'client_settings', lambda _: None), patch.object(core, 'install_claude') as install:
+            rows = core.setup(state)
+        install.assert_not_called()
+        self.assertEqual((rows['missing'], rows['install']), (2, ['claude']))
+        self.assertEqual({r['name']: r['state'] for r in rows['rows']}['代理软件'], 'self')
+
+
+class BackupTests(unittest.TestCase):
+    def test_back_up_list_verify_and_take_out(self):
+        with TemporaryDirectory() as folder:
+            home = Path(folder).resolve()
+            settings = home / 'v2rayN/guiConfigs'
+            settings.mkdir(parents=True)
+            (settings / 'guiNConfig.json').write_text('{}')
+            (home / '.claude').mkdir()
+            (home / '.claude/settings.json').write_text('{"theme": "dark"}')
+            root, state = home / 'backups', core.State(home / 'state.json')
+            with patch.object(core.config_snapshot, 'default_backup_root', lambda: root), \
+                    patch.object(core, 'client_settings', lambda _: settings), \
+                    patch.object(core.claude_local_data, 'selected_config', lambda: home / '.claude'), \
+                    patch.object(core, 'open_folder') as opened, patch.dict(core._checked, clear=True):
+                self.assertEqual(core.backups(), [])
+                for kind in core.KINDS:
+                    self.assertTrue(core.back_up(kind, state)['done'], core.back_up(kind, state))
+                rows = core.backups()
+                self.assertEqual({r['kind'] for r in rows}, set(core.KINDS))
+                self.assertTrue(all(abs(r['at'] - time.time()) < 120 for r in rows), rows)
+                core._checked.clear()
+                self.assertTrue(all(core.verified(r['id']) for r in rows))
+                self.assertFalse(core.verified('../' + rows[0]['id']))
+                self.assertFalse(core.restore('../..')['done'])
+                claude = next(r['id'] for r in rows if r['kind'] == 'claude')
+                self.assertTrue(core.restore(claude)['done'])
+                self.assertTrue((opened.call_args[0][0]).is_dir())
+
+
+class WindowTests(unittest.TestCase):
+    def test_the_page_is_complete_and_loads_nothing(self):
+        page = haven_window.document()
+        self.assertNotIn('/*style*/', page)
+        self.assertNotIn('/*script*/', page)
+        self.assertIn("default-src 'none'", page)
+        self.assertEqual(re.findall(r'(?:src|href)="(?!#)[^"]*"|url\(|@import|https?://', page), [])
+
+    def test_the_page_calls_only_what_exists(self):
+        script = (haven_window.UI / 'app.js').read_text('utf-8')
+        called = set(re.findall(r"call\('(\w+)'", script))
+        self.assertTrue(called)
+        self.assertEqual({name for name in called if not callable(getattr(haven_window.Api, name, None))}, set())
+        pressed = set(re.findall(r'data-act="(\w+)"', script)) | set(re.findall(r"(?:button|flip)\('(\w+)'", script))
+        known = set(re.findall(r'(?m)^  (?:async )?(\w+)(?:\(|:)', script.split('const acts = {')[1].split('\n};')[0]))
+        self.assertEqual(pressed - known, set())
+
+    def test_an_error_never_shows_its_details(self):
+        with TemporaryDirectory() as folder:
+            api = haven_window.Api(core.State(Path(folder) / 'state.json'))
+
+            def fail():
+                raise OSError('C:\\Users\\someone\\secret')
+            self.assertNotIn('someone', json.dumps(api._alone(fail), ensure_ascii=False))
+            api._busy.acquire()
+            self.assertFalse(api._alone(lambda: {'done': True})['done'])
+
+    def test_a_report_holds_no_address_or_path(self):
+        with TemporaryDirectory() as folder:
+            state = core.State(Path(folder) / 'state.json')
+            state.set(breaks=[{'at': int(time.time()), 'kind': 'proxy', 'seconds': 40}])
+            result = {**core.picture(seen(), None, 'failed'), 'tiles': core.tiles(seen(), None, 'proxy', 'on')}
+            with patch.object(core, 'WINDOWS', False):
+                text = core.report(result, state)
+        self.assertIn('断了 40 秒', text)
+        self.assertEqual(re.findall(r'\d+\.\d+\.\d+|[A-Za-z]:\\|/home|/tmp', text), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

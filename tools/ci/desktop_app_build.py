@@ -41,7 +41,7 @@ def stage_sources(bundle, mac):
         if len(rel.parts) == 1 and (rel.name == "LICENSE" or rel.suffix in {
                 ".py", ".json", ".md", ".txt", ".ps1", ".command", ".cmd", ".html"}):
             dest = toolkit / rel
-        elif rel.parts[0] in ("docs", "mobile") and rel.suffix in {
+        elif rel.parts[0] in ("docs", "mobile", "ui") and rel.suffix in {
                 ".md", ".html", ".js", ".css", ".svg", ".png", ".ico", ".pdf", ".json", ".conf", ".py"}:
             dest = toolkit / rel
         else:
@@ -69,10 +69,14 @@ def freeze(toolkit, work, system):
         sys.executable, "-I", "-B", "-m", "PyInstaller", "--clean", "--noconfirm",
         "--onedir", "--windowed", "--noupx", "--name", APP,
         "--paths", toolkit, "--distpath", dist, "--workpath", work / "build", "--specpath", work,
-        "--icon", toolkit / ("docs/images/logo.ico" if system == "win32" else "docs/images/logo.png"), "--add-data", f"{toolkit / 'docs'}:docs",
+        "--icon", toolkit / ("docs/images/logo.png" if mac else "docs/images/logo.ico"), "--add-data", f"{toolkit / 'docs'}:docs",
+        "--add-data", f"{toolkit / 'ui'}:ui", "--add-data", f"{toolkit / 'leak-check.html'}:.",
         "--add-data", f"{toolkit / 'LICENSE'}:.", "--add-data", f"{toolkit / 'THIRD-PARTY-NOTICES.md'}:.",
     ]
-    for name in COLLECTORS:
+    for name in ("pywebview", "bottle", "proxy_tools", "typing_extensions",
+                 *(("pyobjc-core",) if mac else ("pythonnet", "clr_loader", "cffi"))):
+        command.extend(["--copy-metadata", name])  # Their licence texts travel with the application.
+    for name in (*COLLECTORS, *(() if mac else ("Manage-WindowsKillSwitch.ps1",))):
         command.extend(["--add-data", f"{toolkit / name}:collectors"])
     if mac:
         terminal = work / "Claude-Code.command"
