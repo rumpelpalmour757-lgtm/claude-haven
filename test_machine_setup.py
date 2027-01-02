@@ -47,7 +47,7 @@ class Setup(unittest.TestCase):
             self.assertEqual(rules.call_args_list, [call(False)])
             stop.assert_called_once()
 
-    def wizard(self, *, approve=True, auto=8181, typed=None, pf=None, probe_error=None, zone=True):
+    def wizard(self, *, approve=True, auto=8181, typed=None, pf=None, probe_error=None, zone=True, platform='darwin'):
         ui = types.SimpleNamespace(Tk=Mock(), messagebox=Mock(), simpledialog=Mock())
         ui.messagebox.askyesno.return_value = approve
         ui.simpledialog.askinteger.return_value = typed
@@ -55,13 +55,21 @@ class Setup(unittest.TestCase):
         rules._edit.side_effect = pf
         binary = Path('app')
         with tempfile.TemporaryDirectory() as root, patch.dict(sys.modules, tkinter=ui), \
-                patch.object(sys, 'platform', 'darwin'), patch.object(setup, 'platform_filter', return_value=rules), \
+                patch.object(sys, 'platform', platform), patch.object(setup, 'platform_filter', return_value=rules), \
                 patch.object(setup, 'local_port', return_value=auto), patch.object(service, 'home', return_value=Path(root)/'new'), \
                 patch.object(setup, 'fixed_taipei', return_value=zone), patch.object(setup, 'provision') as stage, \
                 patch.object(setup.haven_guard, '_read_exit', return_value='8.8.8.8', side_effect=probe_error) as probe:
             status = setup._wizard(binary)
         ui.Tk.return_value.destroy.assert_called_once()
         return status, ui, probe, stage
+
+    def test_only_windows_source_defers_success_to_the_workbench(self):
+        for frozen in (False, True):
+            with self.subTest(frozen=frozen), patch.object(service, '_frozen', return_value=frozen):
+                status, ui, _, stage = self.wizard(platform='win32')
+                self.assertEqual(status, 0)
+                stage.assert_called_once()
+                self.assertEqual(ui.messagebox.showinfo.called, frozen)
 
     def test_cancel_or_custom_pf_cannot_start_checks_or_install(self):
         for options, expected in [({'approve': False}, 2), ({'auto': None}, 2), ({'pf': ValueError()}, 1)]:

@@ -1,0 +1,28 @@
+name: Windows 本地工作台验收
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'workbench*.py'
+      - 'machine_*.py'
+      - 'desktop_home.py'
+      - 'tools/ci/workbench_live.py'
+      - '.github/workflows/workbench.yml'
+permissions:
+  contents: read
+jobs:
+  workbench:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    name: Windows 源码部署、工作台与还原
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: 在独立的 Windows 环境中验证桌面入口和网络配置
+        run: python -I -S -B -X utf8 tools/ci/workbench_live.py

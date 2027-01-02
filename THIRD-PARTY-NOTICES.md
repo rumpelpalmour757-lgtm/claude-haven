@@ -36,3 +36,12 @@
 - Android VPN / Chrome 本地网络访问 / Proton 邮件追踪保护文档：https://developer.android.com/develop/connectivity/vpn · https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access · https://proton.me/support/email-tracker-protection
 
 > 注：社区第三方研究由各自作者维护，观点与测试版本随时间变化，本仓库不对第三方链接的持续可用性或结论准确性作背书。
+
+## Windows 整机向导所用的外部资源
+
+下列程序和数据由上游独立分发，不随工作台分发。仅在用户选择创建托管隧道时从 GitHub 获取，下载地址和摘要固定在 machine_tunnel.py。各自的授权和署名以上游为准，仓库的 MIT 许可不涵盖这些资源。
+
+- [sing-box 1.14.13 及源代码](https://github.com/SagerNet/sing-box/tree/v1.14.13)
+- [sing-geoip 区域规则](https://github.com/SagerNet/sing-geoip) 与 [sing-geosite 域名规则](https://github.com/SagerNet/sing-geosite)
+
+受管隧道使用 Cloudflare 加密 DNS。向导通过 api.ipify.org 核实出口，第三方服务可见请求来源。

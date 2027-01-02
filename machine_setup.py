@@ -148,6 +148,19 @@ def _remove(executable):
     service._clean(folder)
 
 
+def _success_message():
+    try:
+        ready = fixed_taipei()
+    except Exception:
+        ready = False
+    info = '已安装专用保护。'
+    if sys.platform == 'darwin':
+        info += '请重启电脑使账户规则生效。'
+    if not ready:
+        info += '\n系统尚未确认固定台北。请在系统设置中选择台北并关闭自动时区，之前将保持阻断。'
+    return info + '\n用 Claude 时，在专用账户中打开 Claude Haven。客户端放行前仍会复核。'
+
+
 def _wizard(executable):
     import tkinter as tk
     from tkinter import messagebox, simpledialog
@@ -186,18 +199,11 @@ def _wizard(executable):
         except Exception:
             messagebox.showerror(title, '无法通过本机代理核对出口，尚未安装保护。请确认代理正在运行后重试。', parent=root)
             return 1
-        try:
-            ready = fixed_taipei()
-        except Exception:
-            ready = False
         provision(executable, port, expected)
-        info = '已安装专用保护。'
-        if sys.platform == 'darwin':
-            info += '请重启电脑使账户规则生效。'
-        if not ready:
-            info += '\n系统尚未确认固定台北。请在系统设置中选择台北并关闭自动时区，之前将保持阻断。'
-        info += '\n用 Claude 时，在专用账户中打开 Claude Haven。客户端放行前仍会复核。'
-        messagebox.showinfo(title, info, parent=root)
+        # The Windows source workbench has one more durable ownership receipt to
+        # commit and verify. Only its caller may announce success in that mode.
+        if sys.platform != 'win32' or service._frozen():
+            messagebox.showinfo(title, _success_message(), parent=root)
         return 0
     except Exception:
         messagebox.showerror(title, '未能完成设置。请核对专用标准账户、现有安装、系统规则和管理员权限。'

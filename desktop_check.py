@@ -105,6 +105,8 @@ def run_check(monitor=False, *, cancelled, progress, ready=None):
         note += "域名解析和 IPv6 取首个完整轮次的结果。" + network_monitor.evaluate(raw)[1]
     elif not note:
         note = "离线体检完成。断网保护和 Wi-Fi 切换演练需在终端单独运行。"
+    if cancelled():
+        return None
     statuses = share_report._conclusions(report)
     rows = tuple((key, status, share_report.evidence_label(report, key)) for key, status in statuses.items())
     return Results(rows, note + SCOPE, er.render_share_html(report))
@@ -577,7 +579,8 @@ class DesktopCheck:
         self.bar.grid()
         self.bar.start()
         try:
-            Thread(target=target, args=args, daemon=True).start()
+            # On Windows give a cancelled collector time to reap its own child on window close.
+            Thread(target=target, args=args, daemon=not (sys.platform == "win32" and target is worker)).start()
         except RuntimeError:
             self.messages.put(("error", None))
         self.poll()
@@ -589,7 +592,7 @@ class DesktopCheck:
     def cancel(self):
         self.stop_event.set()
         self.stop.configure(state="disabled")
-        self.note.configure(text="已请求停止。等待当前检查返回，本次结果将丢弃。")
+        self.note.configure(text="正在停止检查，本次结果将丢弃。已发出的联网请求可能需要稍等。")
 
     def poll(self):
         self.poll_id = None
