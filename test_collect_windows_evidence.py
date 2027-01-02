@@ -35,6 +35,29 @@ class WindowsEvidenceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_parallel_summary_keeps_four_independent_results_on_worker_error(self):
+        # Exercise the actual runspace, never the machine inventory.
+        rows = self.run_fixture(r"""
+$pair = $ast.FindAll({
+    param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -in @('Read-LocalObservation', 'Read-PairedObservations')
+}, $false)
+foreach ($fn in $pair) {
+    $body = $fn.Extent.Text.Replace('Get-NetIPInterface -ErrorAction Stop', '11; 22')
+    $body = $body.Replace('Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop', "throw 'fixture'")
+    $body = $body.Replace('Get-DnsClientServerAddress', 'Get-NoSuchDnsFixture')
+    $body = $body.Replace('Get-DnsClientDohServerAddress', 'Get-Date')
+    if ($body -match 'Get-(Net|Dns)') { throw 'Unexpected host command' }
+    . ([scriptblock]::Create($body))
+}
+Read-PairedObservations | ForEach-Object {
+    [pscustomobject]@{ Status=$_.Status; Count=$_.Data.Count }
+} | ConvertTo-Json
+""")
+        self.assertEqual([(row['Status'], row['Count']) for row in rows],
+                         [('observed', 2), ('unavailable', 0), ('unavailable', 0), ('observed', 1)])
+
     def test_route_states_serialize_as_canonical_strings_or_null(self):
         rows = self.run_fixture(r"""
 enum FixtureState {

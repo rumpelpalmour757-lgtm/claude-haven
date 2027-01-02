@@ -45,6 +45,47 @@ function Read-LocalObservation {
     }
 }
 
+function Read-PairedObservations {
+    # The two fixed DNS reads share a single additional runspace. Route and
+    # interface reads stay on the calling thread. No user input is evaluated.
+    $worker = $null
+    try {
+        try { $worker = [PowerShell]::Create() } catch { $worker = $null }
+        $queries = @(
+            @{ Main = { Get-NetIPInterface -ErrorAction Stop }; Dns = 'Get-DnsClientServerAddress' }
+            @{ Main = { Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop }; Dns = 'Get-DnsClientDohServerAddress' }
+        )
+        foreach ($pair in $queries) {
+            $pending = $null
+            if ($null -ne $worker) {
+                try {
+                    $worker.Commands.Clear()
+                    $worker.Streams.Error.Clear()
+                    [void]$worker.AddCommand($pair.Dns).AddParameter('ErrorAction', 'Stop')
+                    $pending = $worker.BeginInvoke()
+                } catch {
+                    # Some Windows policies do not allow another runspace.
+                    $pending = $null
+                }
+            }
+            Read-LocalObservation $pair.Main
+            if ($null -eq $pending) {
+                Read-LocalObservation { & $pair.Dns -ErrorAction Stop }
+            } else {
+                Read-LocalObservation {
+                    $rows = $worker.EndInvoke($pending)
+                    if ($worker.Streams.Error.Count) { throw 'DNS observation unavailable.' }
+                    $rows
+                }
+            }
+        }
+    } finally {
+        if ($null -ne $worker) {
+            try { $worker.Stop() } finally { $worker.Dispose() }
+        }
+    }
+}
+
 function Get-OptionalField {
     param([object]$Object, [string]$Name)
     if ($null -ne $Object) {
@@ -268,10 +309,7 @@ function Read-SavedProbes {
 }
 
 $now = [datetime]::UtcNow
-$interfaces = Read-LocalObservation { Get-NetIPInterface -ErrorAction Stop }
-$routes = Read-LocalObservation { Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop }
-$resolvers = Read-LocalObservation { Get-DnsClientServerAddress -ErrorAction Stop }
-$doh = Read-LocalObservation { Get-DnsClientDohServerAddress -ErrorAction Stop }
+$interfaces, $resolvers, $routes, $doh = Read-PairedObservations
 $profiles = Read-LocalObservation {
     Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop | ForEach-Object {
         [pscustomobject]@{
