@@ -229,9 +229,11 @@ def picture(seen, port, result, *, client=None):
         silent = seen.get("reply") == "silent" if mode == "tunnel" else result == "closed"
         answers = seen.get("reply") == "answered" if mode == "tunnel" else result not in (None, "closed")
         if result == "ok":
-            level, title = "good", "网络正常"
-            text = ("测试网站能打开，连接走代理网卡。" if mode == "tunnel" else
-                    "测试网站能打开，走的是系统代理。不认系统代理的程序会直接上网。")
+            # The system proxy is only a request. Terminals and many programs ignore it.
+            level, title, text = (("good", "网络正常", "网页、终端和其他软件都从代理网卡出去，测试网站能打开。")
+                                  if mode == "tunnel" else
+                                  ("warn", "网页能用，终端没走代理",
+                                   "现在只开了系统代理，终端和一部分软件不认它，会直接上网。要全部覆盖，请在代理软件里打开虚拟网卡（TUN）。"))
             stops.update(proxy=["ok", running], exit=["ok", "能连上"], site=["ok", "能打开"])
         elif silent:
             level, broken, title = "bad", "proxy", "断在代理这一段"
@@ -244,7 +246,7 @@ def picture(seen, port, result, *, client=None):
                 stops["proxy"] = ["ok", running]
         elif answers:
             level, broken, title = "bad", "exit", "断在出口这一段"
-            text = "代理软件有回应，但连不到外面。多半是节点不通，换一个节点试试。"
+            text = "代理软件是好的，是线路不通。换一个节点试试，几个节点都不行，就是线路那边断了，要找提供线路的人。"
             stops.update(proxy=["ok", running], exit=["bad", "连不出去"])
         else:
             level, broken, title = "bad", "site", "网站打不开"
@@ -294,7 +296,7 @@ def tiles(seen, port, names, guard):
     elif mode in ("direct", "tunnel") and "direct" in kinds:
         address = ("bad" if mode == "tunnel" else "warn", "会露出来", "有连接直接从本机网卡出去")
     elif mode == "system":
-        address = ("warn", "部分会露出", "不认系统代理的程序会直接上网")
+        address = ("warn", "部分会露出", "终端和不认系统代理的软件会直接上网")
     elif mode == "blocked":
         address = ("ok", "没有漏出", "直接上网被本机防火墙拦着")
     else:

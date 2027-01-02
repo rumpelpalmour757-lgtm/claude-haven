@@ -1,6 +1,7 @@
 """Install, fail, open and remove the real one-file Windows setup on a disposable GitHub runner."""
 import base64
 import ctypes as c
+import http.client
 import io
 import json
 import os
@@ -187,6 +188,45 @@ def pages():
     print('PASS four pages, protection release, startup entry, backup and restore', flush=True)
 
 
+class Steady:
+    """One connection that must survive, and the settings that carry it. Setup may touch neither."""
+    SETTINGS = r'''
+Get-NetRoute | Where-Object { $_.State -ne 'Dead' } | Sort-Object InterfaceIndex,DestinationPrefix,NextHop | ForEach-Object { "$($_.InterfaceIndex) $($_.DestinationPrefix) $($_.NextHop) $($_.RouteMetric)" }
+Get-DnsClientServerAddress | ForEach-Object { "$($_.InterfaceIndex) $($_.AddressFamily) $($_.ServerAddresses)" }
+Get-NetFirewallRule | Where-Object { [string]$_.Action -eq 'Block' -and [string]$_.Enabled -eq 'True' } | Sort-Object Name | ForEach-Object Name
+(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings').ProxyEnable
+(Get-TimeZone).Id'''
+
+    def __enter__(self):
+        self.before, self.stop, self.count, self.error = powershell(self.SETTINGS), threading.Event(), 0, None
+        self.link = http.client.HTTPSConnection('example.com', timeout=10)
+        self.link.connect()
+        self.socket = self.link.sock
+        self.thread = threading.Thread(target=self.talk)
+        self.thread.start()
+        return self
+
+    def talk(self):
+        try:
+            while not self.stop.wait(1):
+                self.link.request('HEAD', '/', headers={'Connection': 'keep-alive'})
+                self.link.getresponse().read()
+                assert self.link.sock is self.socket, 'closed'
+                self.count += 1
+        except Exception as error:
+            self.error = repr(error)
+
+    def __exit__(self, kind, *_):
+        self.stop.set()
+        self.thread.join()
+        self.link.close()
+        if kind is None:
+            assert self.error is None and self.count > 5, (self.error, self.count)
+            after = powershell(self.SETTINGS)
+            assert after == self.before, (self.before, after)
+            print(f'PASS one connection stayed open over {self.count} exchanges, settings unchanged', flush=True)
+
+
 def network():
     """Production profile code against the installed copy, without touching runner traffic."""
     from unittest.mock import patch
@@ -227,6 +267,12 @@ def main():
     sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
     absent()
     failed_install_undoes_itself()
+    with Steady():
+        started = time.monotonic()
+        run(SETUP, 0)
+        window()
+        run(FOLDER / '卸载.exe', 0)
+    absent()
     started = time.monotonic()
     run(SETUP, 0)
     print(f'PASS installed in {time.monotonic() - started:.0f} s from one {SETUP.stat().st_size / 2**20:.0f} MiB file', flush=True)
@@ -240,7 +286,6 @@ def main():
         time.sleep(28)
         assert fresh_status() > before
         print('PASS Settings entry, duplicate refusal and background check', flush=True)
-        window()
         first_run()
         pages()
         network()
