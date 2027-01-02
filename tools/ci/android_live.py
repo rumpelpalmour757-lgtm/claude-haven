@@ -51,9 +51,16 @@ def nodes():
     for _ in range(5):
         shell('uiautomator', 'dump', '/sdcard/window.xml', check=False)
         try:
-            return list(ET.fromstring(shell('cat', '/sdcard/window.xml')).iter('node'))
+            seen = list(ET.fromstring(shell('cat', '/sdcard/window.xml')).iter('node'))
         except (ET.ParseError, subprocess.CalledProcessError):
             time.sleep(2)
+            continue
+        wait = [n for n in seen if n.get('text') == '等待']
+        if not wait or not any('没有响应' in n.get('text') for n in seen):
+            return seen
+        left, top, right, bottom = box(wait[0])  # The emulator itself was slow. Not about v2rayNG.
+        shell('input', 'tap', str((left + right) // 2), str((top + bottom) // 2))
+        time.sleep(5)
     raise AssertionError('The screen could not be read')
 
 
@@ -224,7 +231,11 @@ def booted():
     while shell('getprop', 'sys.boot_completed', check=False).strip() != '1':
         assert time.monotonic() < deadline, 'The phone did not start'
         time.sleep(3)
-    time.sleep(15)
+    adb('root')
+    time.sleep(4)
+    adb('wait-for-device')
+    shell('settings', 'put', 'global', 'hide_error_dialogs', '1')
+    time.sleep(25)
     shell('input', 'keyevent', '82')
 
 
@@ -261,9 +272,6 @@ def main():
     shell('setprop', 'persist.sys.locale', 'zh-CN')
     adb('reboot')
     booted()
-    adb('root')
-    time.sleep(4)
-    adb('wait-for-device')
     for name in ('CAMERA', 'POST_NOTIFICATIONS'):
         shell('pm', 'grant', APP, 'android.permission.' + name)
     shell('appops', 'set', APP, 'ACTIVATE_VPN', 'allow')
@@ -338,9 +346,6 @@ def main():
 
     adb('reboot')
     booted()
-    adb('root')
-    time.sleep(4)
-    adb('wait-for-device')
     print('VPN right after a restart, without the start-at-boot switch:', vpn(), flush=True)
     if not vpn():
         connect()
