@@ -100,9 +100,9 @@ def window(exe, picture):
     if sys.platform == 'linux':
         started = time.monotonic()
         # One look at a time: a window of the previous start that closes during the search ends xdotool with an error.
-        while subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Claude Haven$'],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-            assert time.monotonic() < deadline, 'The window did not show'
+        while (look := subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Claude Haven$'],
+                                      capture_output=True, text=True)).returncode:
+            assert time.monotonic() < deadline, ('The window did not show', look.returncode, look.stderr[-500:])
             time.sleep(.5)
         print(f'window after {time.monotonic() - started:.0f} s', flush=True)
     time.sleep(20)
