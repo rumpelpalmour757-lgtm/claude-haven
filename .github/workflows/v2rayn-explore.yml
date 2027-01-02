@@ -12,11 +12,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        turn: [1, 2]
+        turn: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: claude/network-recovery
+          ref: claude/leak-guard
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
