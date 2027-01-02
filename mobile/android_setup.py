@@ -13,12 +13,12 @@ import tempfile
 import urllib.request
 
 PACKAGE = 'com.v2ray.ang'
-VERSION = '0.0.0'
+VERSION = '2.3.15'
 # Reviewed digests of the files on the project's own release page.
 APKS = {
-    'arm64-v8a': '0' * 64,
-    'armeabi-v7a': '0' * 64,
-    'x86_64': '0' * 64,
+    'arm64-v8a': 'ec53590f042ebb3998169506164ca72eeb84de938d6ed8e888d3b10031f548e3',
+    'armeabi-v7a': '6380a1d5c8b604b10390d4b59591da6df7345ea981b73500a5a2773e1aab156a',
+    'x86_64': '6c5276597d913c1330334b99d03b273201834cf475ab6aa709f7413097613bd5',
 }
 URL = 'https://github.com/2dust/v2rayNG/releases/download/{version}/v2rayNG_{version}_{abi}.apk'
 LIMIT = 200 * 1024 * 1024

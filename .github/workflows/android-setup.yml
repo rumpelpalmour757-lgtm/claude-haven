@@ -26,6 +26,10 @@ jobs:
       - name: 启动安卓模拟器
         run: |
           set -euo pipefail
+          trap 'tail -40 "$RUNNER_TEMP/emulator.log"' ERR
+          # avdmanager and the emulator do not agree on a default folder.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir "$ANDROID_AVD_HOME"
           sudo chmod 666 /dev/kvm
           image='system-images;android-35;google_apis;x86_64'
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
