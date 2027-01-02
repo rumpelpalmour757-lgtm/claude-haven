@@ -18,6 +18,7 @@ import zipfile
 HERE = Path(__file__).resolve().parent
 OUTPUT = Path(os.environ['RUNNER_TEMP']) / 'haven-desktop'
 SETUP = OUTPUT / 'Claude-Haven-Setup-windows-x64.exe'
+HALF = OUTPUT / 'half.exe'
 PROGRAMS = Path(os.environ['ProgramFiles'])
 FOLDER = PROGRAMS / 'Claude Haven'
 EXE = FOLDER / 'Claude Haven.exe'
@@ -84,6 +85,37 @@ def interrupted(expected):
         thread.join()
 
 
+def half_setup():
+    """The same setup, but its largest program file breaks off halfway through the copy, as on a full disk."""
+    data = bytearray(SETUP.read_bytes())
+    end = data.rfind(b'PK\x05\x06') + 22
+    with zipfile.ZipFile(io.BytesIO(data[:end])) as package:
+        entry = max((i for i in package.infolist() if i.compress_type == zipfile.ZIP_DEFLATED), key=lambda i: i.compress_size)
+    middle = entry.header_offset + entry.compress_size // 2
+    data[middle:middle + 4096] = b'\xff' * 4096
+    HALF.write_bytes(data)
+    print(f'{entry.filename} breaks off after about {entry.file_size // 2} bytes', flush=True)
+
+
+def program():
+    return {str(p.relative_to(FOLDER)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in FOLDER.rglob('*') if p.is_file() and p.parent != STATUS.parent}
+
+
+def half_copied():
+    """An update that stops in the middle of a file leaves the old version whole, startable and with its task."""
+    before, entry = program(), listed()
+    result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
+    print('half a file: code', result.returncode, 'left', sorted(p.name for p in PROGRAMS.iterdir() if 'Haven' in p.name), flush=True)
+    assert result.returncode == 22 and program() == before and listed() == entry and LINKS[0].exists()
+    assert not [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
+    time.sleep(10)
+    first = fresh_status()
+    time.sleep(28)
+    assert fresh_status() > first
+
+
 def update():
     """The same file again: a failure puts the old program back, success keeps the person's choices."""
     choices = LOCAL / 'Claude Haven/state.json'
@@ -95,6 +127,8 @@ def update():
     powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
     time.sleep(10)
     fresh_status()
+    half_copied()
+    assert json.loads(choices.read_text()) == {'ready': True, 'remind': False}
     LINKS[1].unlink()
     run(SETUP, 0)
     assert EXE.stat().st_ino != marker and listed() and LINKS[0].exists() and not LINKS[1].exists()
@@ -120,6 +154,7 @@ def update_from_release():
     powershell('Start-ScheduledTask -TaskName ClaudeHavenMachineWatch')
     time.sleep(10)
     fresh_status()
+    half_copied()
     run(SETUP, 0)
     assert EXE.stat().st_ino != marker and listed() and all(link.exists() for link in LINKS)
     fresh_status()
@@ -130,6 +165,9 @@ def update_from_release():
 
 def failed_install_undoes_itself():
     interrupted(25)
+    absent()
+    half_setup()
+    run(HALF, 22)
     absent()
     print('PASS a failed installation removes everything it added', flush=True)
 

@@ -393,8 +393,11 @@ internal static class Setup
     {
         var entry = package.GetEntry(name);
         Require(entry != null, "安装程序内容不完整，请重新下载。");
-        using (var input = entry.Open())
-        using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write)) input.CopyTo(output);
+        using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
+        {
+            try { using (var input = entry.Open()) input.CopyTo(output); }
+            catch { output.Dispose(); File.Delete(dest); throw; }  // Nobody else knows about half a file.
+        }
     }
 
     static void InstallApp()
