@@ -379,6 +379,44 @@ Get-NetFirewallRule | Where-Object { [string]$_.Action -eq 'Block' -and [string]
             print(f'PASS one connection stayed open over {self.count} exchanges, settings unchanged', flush=True)
 
 
+def online():
+    """Does a page open from an ordinary program, outside any proxy?"""
+    try:
+        with urllib.request.urlopen('https://example.com/', timeout=8) as page:
+            return page.status == 200 and b'Example Domain' in page.read()
+    except OSError:
+        return False
+
+
+def press_yes():
+    """The person's own Yes in the box that the background protection shows before it starts."""
+    user = c.WinDLL('user32')
+    for _ in range(360):
+        if box := user.FindWindowW('#32770', TITLE):
+            screen('background-question')
+            user.PostMessageW(c.c_void_p(box), 0x111, 6, 0)
+            return
+        time.sleep(.25)
+
+
+class Kept:
+    """The protection in force, read several times a second while something else happens."""
+    def __enter__(self):
+        import leak_guard
+        self.seen, self.done = set(), threading.Event()
+
+        def look():
+            while not self.done.wait(.2):
+                self.seen.add(leak_guard.state())
+        self.thread = threading.Thread(target=look)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_):
+        self.done.set()
+        self.thread.join()
+
+
 def recovery():
     """Background recovery across updates and removal, with the packaged program's own commands and the real scheduler.
 
@@ -446,16 +484,49 @@ def recovery():
             import leak_guard
             core = OUTPUT / 'sing-box.exe'
             shutil.copyfile(Path(os.environ['SystemRoot']) / 'System32/where.exe', core)
-            leak_guard.strict([str(core)])
+            # The runner's own agent stands in for a second proxy core, so that the job itself stays connected.
+            agent = powershell("Get-Process Runner.Listener, Runner.Worker | ForEach-Object Path").split('\r\n')
+            strict = b'{"mode": "watch", "protect": "strict"}'
+
+            def arm():
+                assert command('--recovery-pause') == 0
+                (folder / 'settings.json').write_bytes(strict)
+                assert online()
+                leak_guard.strict([str(core), *agent])
+                assert command('--recovery-resume') == 0
+                runs()
+                assert leak_guard.state() == 'strict' and not online()
             try:
-                assert leak_guard.state() == 'strict'
+                arm()
+                before = found()
+                for setup, code in ((HALF, 22), (SETUP, 0)):
+                    files = program()
+                    with Kept() as kept:
+                        run(setup, code)
+                        runs()
+                    assert kept.seen == {'strict'} and found() == before and not online(), (code, kept.seen)
+                    assert code == 0 or program() == files
+                print('PASS a broken and a good update never open the protected network for a moment', flush=True)
+                seen = tour('release')
+                assert seen['guard'] == ['开着', '没开'] and '已经解除' in seen['toast'], seen
+                assert leak_guard.state() == 'off' and online()
+                assert json.loads((folder / 'settings.json').read_bytes()) == {'mode': 'watch', 'protect': 'off'}
+                runs()
+                print('PASS the release button opens the network, and the page shows what Windows reports', flush=True)
+                # No proxy runs here, so switching on must hold back, and say why instead of calling it done.
+                threading.Thread(target=press_yes, daemon=True).start()
+                seen = tour('protect')
+                assert seen['guard'] == ['没开', '还没生效'] and '原因：' in seen['toast'] and '代理' in seen['shown'], seen
+                assert '已经打开' not in seen['toast'] and leak_guard.state() == 'off' and online(), seen
+                print('PASS a protection that is not in force is not called on, and its reason is shown', flush=True)
+                arm()
                 run(FOLDER / '卸载.exe', 0)
-                assert leak_guard.state() == 'off'
+                assert leak_guard.state() == 'off' and online()
             finally:
                 leak_guard.release()
             assert not folder.exists()
             absent()
-            print('PASS the uninstaller opens the network, then removes the recovery task and its files', flush=True)
+            print('PASS with the strict protection on, the uninstaller opens the network, a page loads, and nothing is left', flush=True)
             run(SETUP, 0)
         finally:
             if folder.exists():

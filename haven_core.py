@@ -720,7 +720,11 @@ def _switch_on(newer):
         done = code == 0 and rules == "on"
     else:
         code = _background("--protect-strict")  # Asks the person itself, and refuses beside Cage.
-        newer = strong()
+        for _ in range(40):  # It starts in the background, and needs a moment to say why it holds back.
+            newer = strong()
+            if code != 0 or newer["leak"] in CUTS or newer["why"]:
+                break
+            time.sleep(.5)
         done = code == 0 and newer["leak"] in CUTS
     state = protection(rules, newer)
     if done:
@@ -728,7 +732,7 @@ def _switch_on(newer):
     if code is None:
         return state, REFUSED
     now = {"waiting": "已经选了，但还没有生效。", None: "它现在开没开，没读出来，待核实。"}.get(state) or NOW[state]
-    why = f"原因：{newer['why']}。" if newer["why"] else ""
+    why = f"原因：{newer['why']}。" if newer["why"] else "后台还没说明原因，过一会儿点重新检查。" if state == "waiting" else ""
     return state, ("断线保护没有恢复成功。" if by_hand else "断网保护没有打开。") + now + why
 
 

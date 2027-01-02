@@ -102,6 +102,18 @@ if (name === 'install') {
     await pause(500);
     await until(idle, 90);
     await picture(answer.toast.includes('没有') ? 'guard-not-resumed' : 'guard-resumed');
+  } else if (name === 'protect' || name === 'release') {  // The background protection, from the same page.
+    await page('guard');
+    answer.guard = [await read(`seen.tiles.guard.value`)];
+    await press(name === 'release' ? '[data-act=release]' : '[data-act=killswitch]');
+    if (name === 'release') await agree();
+    await until(`!!document.querySelector('#toast').textContent`, 120);
+    answer.toast = await text('#toast');
+    await pause(500);
+    await until(idle, 90);
+    answer.guard.push(await read(`seen.tiles.guard.value`));
+    answer.shown = await text('.sws');
+    await picture(`background-${name}`);
   } else if (name === 'restore') {
     await page('backup');
     await until(`document.querySelectorAll('.ls [data-act=restore]').length > 0`, 30);

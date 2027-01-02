@@ -397,9 +397,15 @@ class BothProtectionsTests(unittest.TestCase):
             return {'leak': leak, 'protect': 'off' if leak == 'off' else protect, 'why': why}
         run = MagicMock(side_effect=lambda arguments, program=None, wait=0: codes[1 if program else 0])
         deploy = SimpleNamespace(runtime_paths=lambda: ('haven.exe', 'haven.exe'))
+        leaks = iter(leaks)
+        last = [None]
+
+        def read():
+            last[0] = next(leaks, last[0])
+            return newer(last[0])
         with patch.object(core, 'WINDOWS', True), patch.object(core, 'elevated', run), \
                 patch.object(core, 'guard_state', side_effect=rules), patch.object(core, '_names_guard', return_value=False), \
-                patch.object(core, 'strong', side_effect=[newer(leak) for leak in leaks]), \
+                patch.object(core, 'strong', side_effect=read), patch.object(core.time, 'sleep'), \
                 patch.dict(sys.modules, {'workbench_deploy': deploy}):
             answer = core.set_guard(on)
         return answer, [call.args[0][-1] for call in run.call_args_list]
@@ -449,6 +455,8 @@ class BothProtectionsTests(unittest.TestCase):
         self.assertEqual((answer['state'], done), ('waiting', []))
         self.assertIn('Cage 正在运行', answer['text'])
         self.assertEqual(self.press(True, ['paused', 'on'], ['off'])[1], ['Resume'])
+        self.assertIn('已经打开', self.press(True, ['absent'], ['off', 'off', 'off', 'strict'])[0]['text'])  # A slow start.
+        self.assertIn('过一会儿', self.press(True, ['absent'], ['off', 'normal'])[0]['text'])
 
     def test_one_answer_for_both(self):
         def both(rules, leak, protect='off'):
