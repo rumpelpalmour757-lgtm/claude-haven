@@ -10,6 +10,7 @@ from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
+import config_snapshot
 import network_recovery as nr
 from tun_diagnostics import Reading
 
@@ -417,8 +418,9 @@ class ChangeTests(unittest.TestCase):
         self.files = nr.Files(self.home)
         self.registered = self.running = False
         self.broken = {}  # How often an action still fails.
-        for name, value in (('home', lambda: self.home), ('_task', self.task)):
-            mock = patch.object(nr, name, value)
+        for target, name, value in ((nr, 'home', lambda: self.home), (nr, '_task', self.task),
+                                    (config_snapshot, 'check_ancestors', lambda _: None)):
+            mock = patch.object(target, name, value)
             mock.start()
             self.addCleanup(mock.stop)
 
