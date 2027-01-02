@@ -29,10 +29,9 @@ TIMEOUT = 6
 MAX_HEADER = 16384
 MAX_TUNNELS = 128
 HALF_CLOSE_IDLE = 60
-# Only when every place is taken: how long a tunnel must have been silent to give up its place, after
-# an answer has arrived, and while the client is still waiting for one (a long quiet reply).
-SPARE_IDLE = 60
-SPARE_WAITING = 900
+# Only when every place is taken: how long a tunnel must have been silent both ways to give up its
+# place. Who spoke last proves nothing: a reply can start, then stay quiet for minutes before it goes on.
+SPARE_SILENT = 900
 DOMAINS = frozenset(item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:"))
 _PROBE_SLOT = threading.Lock()
 
@@ -141,7 +140,7 @@ class Guard:
         self._checked = None
         self._lock = asyncio.Lock()
         self._sessions = set()
-        self._quiet = {}  # session: (time of its last data, whether the client spoke last)
+        self._quiet = {}  # session: time of its last data, either way
         self._dropped = set()
         self._background = []
         self._closing = False
@@ -265,8 +264,8 @@ class Guard:
     def _make_room(self):
         """End a few tunnels that have been silent the longest. False if all of them are in use."""
         now = time.monotonic()
-        silent = sorted((since, id(task), task) for task, (since, waiting) in self._quiet.items()
-                        if task in self._sessions and now - since >= (SPARE_WAITING if waiting else SPARE_IDLE))
+        silent = sorted((since, id(task), task) for task, since in self._quiet.items()
+                        if task in self._sessions and now - since >= SPARE_SILENT)
         for *_, task in silent[:8]:
             self._sessions.discard(task)
             self._dropped.add(task)
@@ -291,15 +290,15 @@ class Guard:
         last_progress = None
         session = asyncio.current_task()
 
-        def progress(waiting):
+        def progress():
             nonlocal last_progress
-            self._quiet[session] = time.monotonic(), waiting
+            self._quiet[session] = time.monotonic()
             if last_progress is not None:
                 last_progress = time.monotonic()
 
-        progress(False)
-        sending = asyncio.create_task(self._pipe(local, upstream, lambda: progress(True)))
-        receiving = asyncio.create_task(self._pipe(remote, client, lambda: progress(False)))
+        progress()
+        sending = asyncio.create_task(self._pipe(local, upstream, progress))
+        receiving = asyncio.create_task(self._pipe(remote, client, progress))
         pumps = (sending, receiving)
         try:
             done, pending = await asyncio.wait(pumps, return_when=asyncio.FIRST_COMPLETED)

@@ -302,22 +302,23 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
                 session.cancel()
                 await asyncio.gather(session, return_exceptions=True)
 
-    async def test_full_house_only_gives_up_tunnels_that_are_silent_after_an_answer(self):
+    async def test_full_house_only_gives_up_tunnels_silent_for_a_quarter_hour(self):
         self.assertTrue(await self.guard.refresh())
         def task():
             return Mock(spec=["cancel", "add_done_callback"])
-        idle, older, waiting, busy = (task() for _ in range(4))
-        self.now = 1000
+        idle, older, thinking, busy = (task() for _ in range(4))
+        self.now = 10000
         self.guard._checked = self.now, self.now
-        self.guard._quiet = {idle: (self.now - guard.SPARE_IDLE, False), older: (self.now - 300, False),
-                             waiting: (self.now - 800, True), busy: (self.now - 59, False)}
+        # A reply that started and then went quiet for 14 minutes looks like any idle tunnel. Keep it.
+        self.guard._quiet = {idle: self.now - guard.SPARE_SILENT, older: self.now - 3000,
+                             thinking: self.now - 840, busy: self.now - 59}
         self.guard._sessions = set(self.guard._quiet)
         self.assertTrue(self.guard._make_room())
-        self.assertEqual(self.guard._sessions, {waiting, busy})
+        self.assertEqual(self.guard._sessions, {thinking, busy})
         for gone in (idle, older):
             gone.cancel.assert_called_once_with()
         self.assertFalse(self.guard._make_room())
-        waiting.cancel.assert_not_called()
+        thinking.cancel.assert_not_called()
         busy.cancel.assert_not_called()
 
     async def test_thousands_of_abandoned_tunnels_never_fill_the_guard(self):
@@ -352,7 +353,7 @@ class GuardStabilityTests(unittest.IsolatedAsyncioTestCase):
                 # One of them is in the middle of a long answer and must survive all of it.
                 busy, writer_ = await ask()
                 for i in range(600):
-                    self.now += 10
+                    self.now += 100  # 16 abandoned tunnels take longer than SPARE_SILENT to pile up.
                     service._checked = self.now, self.now
                     writer_.write(b"x")
                     self.assertEqual(await asyncio.wait_for(busy.readexactly(1), 3), b"x")
