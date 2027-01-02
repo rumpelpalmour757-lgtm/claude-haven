@@ -79,7 +79,7 @@ const draw = {
       + `<h4>今天发生过什么</h4><div class="ls">${rows || `<div><span>${none}</span></div>`}</div>`;
   },
   sos() {
-    const fine = seen && !seen.broken;
+    const fine = seen && seen.level === 'good';
     const own = me.system === 'windows';
     const steps = own ? '<li>请 v2rayN 重启它的网络核心</li><li>等它重新连上</li><li>再查一遍，告诉你好了没有</li>'
       : '<li>打开你的代理软件</li><li>点一次「重启服务」</li><li>回到这里，点重新检查</li>';
@@ -92,9 +92,10 @@ const draw = {
   },
   guard() {
     const t = seen ? seen.tiles : {};
-    const open = ['names', 'six', 'address'].filter(k => t[k] && ['bad', 'warn'].includes(t[k].state)).length;
+    const open = k => t[k] && ['bad', 'warn'].includes(t[k].state);
     const unsure = ['names', 'six', 'address'].some(k => t[k] && t[k].state === 'unknown');
-    const title = !seen ? '正在检查' : open ? `有 ${open} 处没有走代理` : unsure ? '有一项没查出来' : '电脑这边没有发现泄漏';
+    const title = !seen ? '正在检查' : open('address') ? `真实 IP ${t.address.value}` : open('names') ? `域名查询${t.names.value}`
+      : open('six') ? 'IPv6 没走代理' : unsure ? '有一项没查出来' : '电脑这边没有发现泄漏';
     const g = t.guard && t.guard.state === 'ok', state = me.guard;
     return head(title, '浏览器要单独查，点下面第一格打开检查页。', again())
       + `<div class="tri"><button data-act="leak"><p>浏览器</p><b><i class="dot"></i><span class="link">打开检查页</span></b><small>结果在浏览器里看</small></button>${tile('域名查询', t.names)}${tile('IPv6', t.six)}</div>`
@@ -120,7 +121,7 @@ const draw = {
     const remove = { windows: '', mac: '退出后，把「应用程序」里的 Claude Haven 拖进废纸篓。', linux: '在系统的软件管理里找到 Claude Haven，点移除。' }[me.system];
     return head('设置', `Claude Haven ${me.version}`)
       + `<div class="sws"><div><div><b>联网检查</b><p>检查时打开一次 example.com，看网站能不能打开。</p><p class="sm">关掉后，出口和网站两段会写“没有查”。</p></div>${flip('online', me.online, '联网检查')}</div>`
-      + `<div><div><b>旧版工具</b><p>整机分流、导出规则、专用账户保护、长时间观察这些还在旧版界面里。</p></div><div class="bt">${button('open', '打开', '', 'classic')}</div></div>`
+      + `<div><div><b>旧版工具</b><p>${me.system === 'windows' ? '整机分流、导出规则、专用账户保护、长时间观察' : '导出规则、诊断报告'}这些还在旧版界面里。</p></div><div class="bt">${button('open', '打开', '', 'classic')}</div></div>`
       + `<div><div><b>再看一遍缺什么</b><p>回到第一次打开时的检查。</p></div><div class="bt">${button('first', '重新检查环境')}</div></div>`
       + `<div><div><b>卸载</b><p>${remove || '先关掉这个窗口再继续。备份会留着。'}</p></div>${me.system === 'windows' ? `<div class="bt">${button('remove', '卸载')}</div>` : ''}</div></div>`;
   },
