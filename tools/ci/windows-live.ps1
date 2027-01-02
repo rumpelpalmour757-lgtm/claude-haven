@@ -856,6 +856,28 @@ try {
     Add-Check 'Kill switch: Resume refuses an incomplete set and leaves it off' ($r.ExitCode -ne 0 -and $r.StdErr -match 'Cannot Resume' -and $state.Enabled -eq 0) "exit $($r.ExitCode); $($state.Enabled)/$($state.Total) enabled"
     $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
 
+    # A fixed IP address needs no DHCP exception. Then the first step of Update blocks every IPv4
+    # address, and Windows must read those ranges back as they were written. The runner uses DHCP,
+    # so this copy of the script leaves out only the refusal to install without the exception.
+    $fixedScript = Join-Path $script:KitDir 'Manage-KillSwitch-FixedIp.ps1'
+    $source = [IO.File]::ReadAllText((Join-Path $script:KitDir 'Manage-WindowsKillSwitch.ps1'))
+    $changed = $source.Replace('if (-not $DhcpServer) {', 'if ($false) {')
+    if ($changed -ceq $source) { throw 'The DHCP refusal was not found.' }
+    [IO.File]::WriteAllText($fixedScript, $changed, [Text.UTF8Encoding]::new($false))
+    Start-Watchdog
+    $r = Invoke-Kit 'Manage-KillSwitch-FixedIp.ps1' (@('-Action', 'Install') + $plan + @('-LogDirectory', $LogDir)) -Quiet
+    Enter-Armed
+    $state = Get-GroupState $KillSwitchGroup
+    $moves = @(foreach ($move in @(@($blocked, $upstream), @($upstream, $blocked))) {
+        $u = Invoke-Kit 'Manage-KillSwitch-FixedIp.ps1' @('-Action', 'Update', '-UpstreamAddress', $move[0], '-LogDirectory', $LogDir) -Quiet
+        "$($u.ExitCode) $(Test-Tcp $move[0] 443) $((Test-Tcp $move[1] 443) -eq 'connected')"
+    })
+    $gone = Invoke-Kit 'Manage-KillSwitch-FixedIp.ps1' @('-Action', 'Remove', '-LogDirectory', $LogDir) -Quiet
+    Exit-Armed
+    Stop-Watchdog
+    Remove-Item -LiteralPath $fixedScript -Force
+    Add-Check 'Kill switch without a DHCP exception: Update moves to the new upstream and back' ($r.ExitCode -eq 0 -and $state.Total -eq 12 -and $moves.Count -eq 2 -and @($moves | Where-Object { $_ -cne '0 connected False' }).Count -eq 0 -and $gone.ExitCode -eq 0) "install $($r.ExitCode), $($state.Total) rules; exit, new, old still open: $($moves -join ' | '); $($u.StdErr)"
+
     # Uninstall both while a watcher runs that holds the kill switch suspended for a pause marker.
     # An unrelated PowerShell must survive it.
     $bystander = Start-Process -FilePath $script:HostExe -ArgumentList @('-NoProfile', '-Command', '"Start-Sleep -Seconds 180"') -WindowStyle Hidden -PassThru

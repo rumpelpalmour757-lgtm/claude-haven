@@ -336,7 +336,10 @@ function Get-ClosedPlan {
     $closed.Rules = @($Plan.Rules | ForEach-Object {
         $rule = $_.PSObject.Copy()
         if ($rule.Name -ceq "$Group-IPv4OtherAddresses") {
-            $rule.RemoteAddresses = @(Get-ComplementRanges -Start 0 -End 4294967295L -Exclusions $keep -AsIPv4)
+            # In two halves: Windows may read the whole range back in another form, like Any.
+            $rule.RemoteAddresses = @(foreach ($half in @(0L, 2147483647L), @(2147483648L, 4294967295L)) {
+                Get-ComplementRanges -Start $half[0] -End $half[1] -Exclusions @($keep | Where-Object { $_ -ge $half[0] -and $_ -le $half[1] }) -AsIPv4
+            })
         }
         $rule
     })
@@ -808,8 +811,8 @@ function Get-MissingRuleNames {
     }
     $address = (([string]$node) -split '/')[0] -as [version]
     if ($address -and @($rest | Where-Object {
-        $ends = @(([string]$_) -split '-')
-        $_ -eq 'Any' -or ($ends.Count -eq 2 -and [version]$ends[0] -le $address -and $address -le [version]$ends[1])
+        $ends = @(([string]$_) -replace '/(32|255\.255\.255\.255)$' -split '-')  # One address has equal ends.
+        $_ -in 'Any', '0.0.0.0/0' -or (($ends[0] -as [version]) -and [version]$ends[0] -le $address -and $address -le [version]$ends[-1])
     }).Count) { $missing = @($missing) + 'CPPEK-KillSwitch-v1-UnfinishedUpdate' }
     $missing
 }
@@ -1148,7 +1151,7 @@ try {
                 LogPath    = $logPath
             } | ConvertTo-Json -Depth 5
             $exitCode = 2
-        } elseif ("$Group-UnfinishedUpdate" -cin $missing) {
+        } elseif (($missing -join ',') -ceq "$Group-UnfinishedUpdate") {
             throw "Cannot Resume: an upstream change was stopped halfway, so these rules would block the upstream as well. Nothing was changed. $FinishUpdate"
         } elseif ($missing.Count) {
             throw "Cannot Resume: $($missing.Count) rule(s) of the kill switch are missing ($($missing -join ', ')), so it would not protect fully. Nothing was changed. Run -Action Remove, then -Action Install."
@@ -1199,11 +1202,13 @@ try {
         if (-not $persisted.Count) { throw 'The kill switch is not installed. Nothing was changed. Use -Action Install.' }
         $enabledCount = @($persisted | Where-Object { [string]$_.Enabled -eq 'True' }).Count
         $enabled = $enabledCount -gt 0
-        $unfinished = "$Group-UnfinishedUpdate" -cin @(Get-MissingRuleNames $persisted $KnownNames)
-        if ($unfinished -and -not ($PSBoundParameters.ContainsKey('UpstreamPort') -and $PSBoundParameters.ContainsKey('UpstreamProtocol'))) {
+        $gaps = @(Get-MissingRuleNames $persisted $KnownNames)
+        $unfinished = "$Group-UnfinishedUpdate" -cin $gaps
+        if ($unfinished -and $gaps.Count -eq 1 -and -not ($PSBoundParameters.ContainsKey('UpstreamPort') -and $PSBoundParameters.ContainsKey('UpstreamProtocol'))) {
             throw "Nothing was changed: an earlier upstream change was stopped halfway, so the old port and protocol are not known. $FinishUpdate"
         }
-        $oldPlan = if ($unfinished) { Get-UnfinishedPlan $persisted $enabled } else { Get-InstalledPlan $persisted }
+        $oldPlan = if ($unfinished) { if ($gaps.Count -eq 1) { Get-UnfinishedPlan $persisted $enabled } } else { Get-InstalledPlan $persisted }
+        if ($null -eq $oldPlan) { $unfinished = $false }
         if ($null -eq $oldPlan -or -not ($unfinished -or (Test-RulesMatch $persisted $oldPlan $enabled))) {
             throw 'Nothing was changed: the installed rules are incomplete, edited, or only partly switched on. Run -Action Remove, then -Action Install.'
         }
@@ -1303,6 +1308,7 @@ try {
         }
     }
     if ($unfinished) { $rollback = "not possible, so the network may stay blocked. $FinishUpdate" }
+    $unfinished = $false
     if ($null -ne $undoPlan) {
         $back, $undoPlan = $undoPlan, $null
         try {
@@ -1319,10 +1325,17 @@ try {
         # Report the log path and rollback finding even if the log disk failed.
     }
     $logText = if ($logPath) { $logPath } else { 'none' }
-    throw "$($original.Exception.Message) Rollback: $rollback. Log: $logText"
+    throw "$($original.Exception.Message) Rollback: $($rollback.TrimEnd('.')). Log: $logText"
 } finally {
-    # Ctrl+C skips the catch block above. Go back to the old upstream here.
-    if ($null -ne $undoPlan) { try { Switch-RulePlan $undoPlan $enabled } catch { [Console]::Error.WriteLine("WARNING: $FinishUpdate") } }
+    # Ctrl+C skips the catch block above. Say first what to do if this is cut off as well, then go
+    # back to the old upstream.
+    if ($unfinished -or $null -ne $undoPlan) { [Console]::Error.WriteLine("WARNING: The upstream change was stopped. If the network stays blocked: $FinishUpdate") }
+    if ($null -ne $undoPlan) {
+        try {
+            Switch-RulePlan $undoPlan $enabled
+            [Console]::Error.WriteLine('The old upstream is back.')
+        } catch { [Console]::Error.WriteLine("WARNING: Going back failed. $FinishUpdate") }
+    }
     if ($ownsMutex) { $mutex.ReleaseMutex() }
     if ($null -ne $mutex) { $mutex.Dispose() }
     if ($null -ne $logWriter) { Close-GuardLog $logWriter } else { Close-GuardLog $logStream }

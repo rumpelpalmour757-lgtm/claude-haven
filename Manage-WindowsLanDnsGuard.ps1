@@ -494,8 +494,8 @@ function Get-MissingRuleNames {
     }
     $address = (([string]$node) -split '/')[0] -as [version]
     if ($address -and @($rest | Where-Object {
-        $ends = @(([string]$_) -split '-')
-        $_ -eq 'Any' -or ($ends.Count -eq 2 -and [version]$ends[0] -le $address -and $address -le [version]$ends[1])
+        $ends = @(([string]$_) -replace '/(32|255\.255\.255\.255)$' -split '-')  # One address has equal ends.
+        $_ -in 'Any', '0.0.0.0/0' -or (($ends[0] -as [version]) -and [version]$ends[0] -le $address -and $address -le [version]$ends[-1])
     }).Count) { $missing = @($missing) + 'CPPEK-KillSwitch-v1-UnfinishedUpdate' }
     $missing
 }

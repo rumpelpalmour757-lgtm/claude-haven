@@ -788,8 +788,8 @@ function Get-MissingRuleNames {
     }
     $address = (([string]$node) -split '/')[0] -as [version]
     if ($address -and @($rest | Where-Object {
-        $ends = @(([string]$_) -split '-')
-        $_ -eq 'Any' -or ($ends.Count -eq 2 -and [version]$ends[0] -le $address -and $address -le [version]$ends[1])
+        $ends = @(([string]$_) -replace '/(32|255\.255\.255\.255)$' -split '-')  # One address has equal ends.
+        $_ -in 'Any', '0.0.0.0/0' -or (($ends[0] -as [version]) -and [version]$ends[0] -le $address -and $address -le [version]$ends[-1])
     }).Count) { $missing = @($missing) + 'CPPEK-KillSwitch-v1-UnfinishedUpdate' }
     $missing
 }
@@ -853,6 +853,7 @@ function Get-GroupObservedState {
         $armedCount = @($owned | Where-Object { [string]$_.Enabled -eq 'True' }).Count
         $suspendedCount = @($owned | Where-Object { [string]$_.Enabled -ne 'True' }).Count
         $protection = Get-GuardProtection $owned $KnownNames
+        if ($TargetGroup -ceq $KillSwitchGroup) { $script:Unfinished.Update = [bool]($protection.MissingRules -like '*-UnfinishedUpdate') }
         # Adapter names stay out of the output and the log; only the console warning names them.
         $script:LastUncovered = @($protection.UncoveredAdapters)
         [pscustomobject][ordered]@{
@@ -963,6 +964,7 @@ function Sync-OwnedGroupState {
             # script made itself, where staying off would be worse.
             # A half-finished upstream change never is: it would block the upstream and every tunnel.
             $gaps = @(Get-MissingRuleNames $owned $KnownNames)
+            if ($TargetGroup -ceq $KillSwitchGroup) { $script:Unfinished.Update = [bool]($gaps -like '*-UnfinishedUpdate') }
             if ((-not $AllowIncomplete -and $gaps.Count) -or ($toEnable.Count -and $gaps -like '*-UnfinishedUpdate')) {
                 $sync.Result = 'rules-missing'
                 return $sync
@@ -1057,8 +1059,19 @@ function Set-HeldDecision {
 $script:LastUncovered = @()
 # Per rule group: the gap last reported, and whether its state could not be read.
 $script:ProtectionGap = @{}
+# An upstream change of the kill switch that was stopped halfway: when it was first seen and last told.
+$script:Unfinished = @{ Update = $false; Since = $null; Told = $null }
 $script:ProtectionUnread = @{}
 $script:AnyRuleOn = $false
+
+$FinishUpdate = 'An upstream change was stopped halfway. Run Manage-WindowsKillSwitch.ps1 -Action Update again with -UpstreamAddress, -UpstreamPort and -UpstreamProtocol.'
+
+function Get-RearmAdvice {
+    # Resume refuses a half-finished upstream change, so do not send anyone there.
+    if ($script:Unfinished.Update) {
+        "The kill switch is OFF now: if the proxy drops, websites see your real IP address. $FinishUpdate"
+    } else { 'Check Manage-WindowsKillSwitch.ps1 -Action Status and re-arm it with -Action Resume.' }
+}
 
 function Write-ProtectionGap {
     # Say so, once per change, when rules should protect but do not do so fully: some are missing or
@@ -1088,13 +1101,25 @@ function Write-ProtectionGap {
         # Off for now because the tunnel is down or a pause is active: the gap has not been mended.
         return
     }
-    if ($gap -eq $known) { return }
+    $again = $false
+    $now = Get-WatcherElapsedSeconds
+    $cut = $gap -and (@($Seen.MissingRules) -join ',') -clike '*-UnfinishedUpdate' -and @($Seen.MissingRules).Count -eq 1
+    if ($cut) {
+        # An update that is still running looks the same for about 20 seconds.
+        if ($null -eq $script:Unfinished.Since) { $script:Unfinished.Since = $now }
+        if ($Action -eq 'Watch' -and $now - $script:Unfinished.Since -lt 45) { return }
+        $again = $null -eq $script:Unfinished.Told -or $now - $script:Unfinished.Told -ge 600
+        if ($again) { $script:Unfinished.Told = $now }
+    } elseif ($Group -ceq $KillSwitchGroup) {
+        $script:Unfinished.Since = $script:Unfinished.Told = $null
+    }
+    if ($gap -eq $known -and -not $again) { return }
     $script:ProtectionGap[$Group] = $gap
     if ($gap) {
-        $fix = if (@($Seen.MissingRules) -like '*-UnfinishedUpdate') {
-            'An upstream change was stopped halfway and the network may be blocked. Run Manage-WindowsKillSwitch.ps1 -Action Update again with -UpstreamAddress, -UpstreamPort and -UpstreamProtocol'
+        $fix = if ($cut) {
+            $(if ($Seen.ArmedCount) { 'The network may be blocked now. ' } else { 'The kill switch is OFF now: if the proxy drops, websites see your real IP address. ' }) + $FinishUpdate
         } else { 'Run its Manage script with -Action Remove, then -Action Install' }
-        Write-WatcherWarning "$Group does not protect fully ($($ProtectionWords['partial'])). $gap. $fix."
+        Write-WatcherWarning "$Group does not protect fully ($($ProtectionWords['partial'])). $gap. $($fix.TrimEnd('.'))."
     } elseif ($Seen.GuardState -eq 'armed') {
         [Console]::Error.WriteLine("$Group protects fully again.")
     }
@@ -1382,7 +1407,7 @@ function Resolve-StaleKillSwitchSuspension {
         Remove-Item -LiteralPath $State.RecordPath -Force -ErrorAction SilentlyContinue
         Write-WatcherWarning "$why It has been re-armed now (result: $($sync.Result))."
     } else {
-        Write-WatcherWarning "$why Re-arming it failed (result: $($sync.Result)); check Manage-WindowsKillSwitch.ps1 -Action Status and re-arm it with -Action Resume."
+        Write-WatcherWarning "$why Re-arming it failed (result: $($sync.Result)). $(Get-RearmAdvice)"
     }
     Write-WatcherLog $Writer 'stale-kill-switch-suspension-restored' @{ Reason = $record.Reason; Result = $sync.Result; ToggledCount = $sync.ToggledCount }
     "restored-$($sync.Result)"
@@ -1437,7 +1462,7 @@ if ($Action -eq 'Evaluate') {
         $recordState = 'unknown'
     }
     if ($recordState -eq 'stale') {
-        Write-WatcherWarning 'An earlier watcher or SyncOnce run left CPPEK-KillSwitch-v1 suspended. The next SyncOnce or Watch run restores it; Manage-WindowsKillSwitch.ps1 -Action Resume re-arms it now.'
+        Write-WatcherWarning 'An earlier watcher or SyncOnce run left CPPEK-KillSwitch-v1 suspended. The next SyncOnce or Watch run restores it; Manage-WindowsKillSwitch.ps1 -Action Resume re-arms it now. If Resume refuses, it says what to run.'
     }
 
     [pscustomobject][ordered]@{
@@ -1475,6 +1500,8 @@ $exitEvent = $null
 $killSwitchState = @{
     Suspended        = $false
     Done             = $false
+    Unfinished       = $script:Unfinished
+    FinishUpdate     = $FinishUpdate
     RecordPath       = (Join-Path $safeLogDir $KillSwitchRecordName)
     RecordWritten    = $false
     RecordReason     = ''
@@ -1602,6 +1629,11 @@ try {
         $exitEvent = Register-EngineEvent -SourceIdentifier ([Management.Automation.PsEngineEvent]::Exiting) -MessageData $killSwitchState -Action {
             $s = $Event.MessageData
             if ($null -eq $s -or $s.Done -or -not $s.Suspended) { return }
+            if ($s.Unfinished.Update) {
+                [Console]::Error.WriteLine("WARNING: CPPEK-KillSwitch-v1 stays OFF. $($s.FinishUpdate)")
+                $s.Done = $true
+                return
+            }
             try {
                 & $s.Restore $s
                 $s.Suspended = $false
@@ -1874,12 +1906,12 @@ try {
                 $exitKsSync = Sync-WatcherKillSwitch 'Armed' 'watcher-exit' $killSwitchState
                 Write-WatcherLog $logWriter 'exit-rearmed-kill-switch' @{ Result = $exitKsSync.Result; ToggledCount = $exitKsSync.ToggledCount }
                 if ($killSwitchState.Suspended) {
-                    Write-WatcherWarning "Could not re-arm CPPEK-KillSwitch-v1, which this watcher had suspended (result: $($exitKsSync.Result)). Check Manage-WindowsKillSwitch.ps1 -Action Status and re-arm it with -Action Resume."
+                    Write-WatcherWarning "Could not re-arm CPPEK-KillSwitch-v1, which this watcher had suspended (result: $($exitKsSync.Result)). $(Get-RearmAdvice)"
                 } else {
                     [Console]::Error.WriteLine("Watch: re-armed CPPEK-KillSwitch-v1, which this watcher had suspended (result: $($exitKsSync.Result)).")
                 }
             } catch {
-                Write-WatcherWarning "Could not re-arm CPPEK-KillSwitch-v1, which this watcher had suspended ($($_.Exception.Message)). Re-arm it with Manage-WindowsKillSwitch.ps1 -Action Resume."
+                Write-WatcherWarning "Could not re-arm CPPEK-KillSwitch-v1, which this watcher had suspended ($($_.Exception.Message)). $(Get-RearmAdvice)"
                 Write-WatcherLog $logWriter 'exit-rearm-warning' @{ ErrorType = $_.Exception.GetType().Name }
             }
         }

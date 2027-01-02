@@ -214,7 +214,7 @@ function Add-FullKsSet {
     # The 12 rules of a kill switch installed without -DhcpServer.
     param([string]$Enabled, [string]$Alias = 'Wi-Fi')
     foreach ($name in @($KnownNames | Where-Object { $_ -notlike '*-Dhcp*' })) {
-        $script:rules[$name] = New-MockKsRule $name $Group $Owner $Enabled @($Alias) 'Any' @('8.8.8.8') $null $null
+        $script:rules[$name] = New-MockKsRule $name $Group $Owner $Enabled @($Alias) 'Any' $(if ($name -like '*-IPv4OtherAddresses') { '0.0.0.0-8.8.8.7', '8.8.8.9-255.255.255.255' } else { '8.8.8.8' }) $null $null
     }
 }
 function Get-NetFirewallAddressFilter { process { [pscustomobject]@{ RemoteAddress = $_.RemoteAddress; LocalAddress = 'Any' } } }

@@ -48,6 +48,7 @@ if ($env:KS_SEED) {
         $rule.RemoteAddress = @($row.a); $rule.Protocol = $row.p; $rule.RemotePort = @($row.rp)
     }
 }
+if ($env:KS_DROP) { $script:rules.Remove("$Group-$env:KS_DROP") }
 if ($env:KS_EDIT_DHCP) { $script:rules["$Group-DhcpTcp"].RemotePort = @('67') }
 if ($env:KS_EDIT) { $script:rules["$Group-ExceptionProtoGRE"].RemoteAddress = @('1.1.1.1') }
 Write-Trace
@@ -142,6 +143,9 @@ class UpstreamUpdateTests(unittest.TestCase):
         # Power loss or a closed window: no code runs afterwards, only the rules remain.
         for dhcp, paused in (("", ""), (DHCP, 1)):
             _, trace = self.update(KS_DHCP=dhcp, KS_SUSPENDED=paused)
+            if not dhcp:  # Windows may read the whole range back as Any, so it is never written.
+                (closed,) = [r["a"] for r in trace[1] if r["n"].endswith("-IPv4OtherAddresses")]
+                self.assertEqual(closed, ["0.0.0.0-127.255.255.255", "128.0.0.0-255.255.255.255"])
             for at in (1, len(trace) // 2):
                 with self.subTest(dhcp=dhcp, paused=paused, stopped_after=at):
                     env = dict(KS_DHCP=dhcp, KS_SUSPENDED=paused, KS_SEED=json.dumps(trace[at]))
@@ -165,11 +169,36 @@ class UpstreamUpdateTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(len(seen), 1)
 
+    def test_an_upstream_blocked_as_one_single_address_is_seen_too(self):
+        # Between two DHCP exceptions the blocked range can be exactly one address.
+        _, trace = self.update("-UpstreamAddress '8.8.8.8'")
+        for form in ("8.8.8.8", "8.8.8.8/32", "8.8.8.8/255.255.255.255"):
+            with self.subTest(form=form):
+                for row in trace[0]:
+                    if row["n"].endswith("-IPv4OtherAddresses"):
+                        row["a"] = ["0.0.0.0-8.8.8.6", form, "8.8.8.10-255.255.255.255"]
+                seed = json.dumps(trace[0])
+                status = json.loads(self.update("", "Status", KS_SEED=seed)[0].stdout)
+                self.assertEqual(status["MissingRules"], ["CPPEK-KillSwitch-v1-UnfinishedUpdate"])
+                self.assertEqual(status["GuardState"], "partial")
+
+    def test_cut_off_and_a_rule_missing_gives_one_instruction(self):
+        _, trace = self.update()
+        env = dict(KS_SEED=json.dumps(trace[1]), KS_DROP="ExceptionProtoGRE")
+        for action, args in (("Resume", ""), ("Update", "-UpstreamAddress '9.9.9.9'"),
+                             ("Update", "-UpstreamAddress '9.9.9.9' -UpstreamPort 8443 -UpstreamProtocol UDP")):
+            with self.subTest(action=action, args=args):
+                error = plain(self.update(args, action, **env)[0].stderr)
+                self.assertIn("-Action Remove, then -Action Install", error)
+                self.assertNotIn("-Action Update again", error)
+
     @unittest.skipIf(os.name == "nt", "sends a real SIGINT")
     def test_ctrl_c_returns_to_the_old_upstream(self):
         for at in (1, 4):
             with self.subTest(pressed_after_change=at):
-                _, seen = self.update(KS_DHCP=DHCP, KS_CTRL_C_AT=at)
+                proc, seen = self.update(KS_DHCP=DHCP, KS_CTRL_C_AT=at)
+                self.assertIn("-Action Update again", plain(proc.stderr))
+                self.assertIn("The old upstream is back", plain(proc.stderr))
                 self.assertGreater(len(seen), at + 1)
                 self.check_moments(seen)
                 self.assertTrue(self.reachable(seen[-1], OLD))

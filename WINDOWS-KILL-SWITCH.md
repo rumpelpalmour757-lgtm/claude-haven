@@ -112,7 +112,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Manage-WindowsKillSwit
 
 没写的端口和协议沿用原来的。脚本先把旧节点也封上，改完其余规则，最后才放行新节点，中间任何一步都不会多放行别的地址。改到一半出错或按了 Ctrl+C 会自动换回旧节点。
 
-换到一半窗口被关掉或断电时，网络会保持断开，不会放开。这时 `Status` 显示「未完全保护」，`MissingRules` 里有 `CPPEK-KillSwitch-v1-UnfinishedUpdate`，`Resume` 和看守脚本都不会启用它。把上面那行带齐地址、端口和协议再跑一次就能接着换完，新旧节点都可以填。
+换到一半窗口被关掉或断电时，网络会保持断开，不会放开。规则原本是暂停的，换到一半就仍是暂停：断网开关没在起作用，代理一断，网站会看到真实 IP，看守会每 10 分钟提醒一次。这时 `Status` 显示「未完全保护」，`MissingRules` 里有 `CPPEK-KillSwitch-v1-UnfinishedUpdate`，`Resume` 和看守脚本都不会启用它。把上面那行带齐地址、端口和协议再跑一次就能接着换完，新旧节点都可以填。
 
 规则缺失、被手动改过或只启用了一部分时，`Update` 什么都不改。规则原来是暂停的，换完仍是暂停。
 

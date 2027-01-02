@@ -147,7 +147,7 @@ function Get-NetFirewallInterfaceFilter {
     process { [pscustomobject]@{ InterfaceAlias = if ($env:WATCH_BOUND_TO) { $env:WATCH_BOUND_TO } else { 'Wi-Fi' } } }
 }
 function Get-NetFirewallAddressFilter {
-    process { [pscustomobject]@{ RemoteAddress = if ($env:WATCH_KS_CUT -eq '1' -and $_.Name -like '*-IPv4OtherAddresses') { '0.0.0.0-255.255.255.255' } elseif ($env:WATCH_KS_DHCP -eq '1') { @('8.8.8.8', '192.168.1.1', '255.255.255.255') } else { '8.8.8.8' } } }
+    process { [pscustomobject]@{ RemoteAddress = if ($_.Name -like '*-IPv4OtherAddresses') { if ($env:WATCH_KS_CUT -eq '1') { '0.0.0.0-127.255.255.255', '128.0.0.0-255.255.255.255' } else { '0.0.0.0-8.8.8.7', '8.8.8.9-255.255.255.255' } } elseif ($env:WATCH_KS_DHCP -eq '1') { @('8.8.8.8', '192.168.1.1', '255.255.255.255') } else { '8.8.8.8' } } }
 }
 
 function Get-NetFirewallRule {
@@ -685,6 +685,9 @@ function Get-NetRoute {
             after=lambda root: (root / name).exists(),
         )
         self.assertEqual(json.loads(out)["StaleKillSwitchSuspension"], "restored-rules-missing")
+        self.assertIn("websites see your real IP address", err)
+        self.assertIn("-Action Update again", err)
+        self.assertNotIn("-Action Resume", err)
         self.assertNotIn(self.KS_RULE_ENABLE, calls)
         self.assertTrue(self.after_result)
 
@@ -850,12 +853,21 @@ function Start-Sleep {
         for start in ("suspended", "armed"):
             with self.subTest(start=start):
                 code, out, err, calls, _ = self.run_watcher(
-                    ["-Action", "Watch", "-ManageKillSwitch", "-GraceSeconds", "0", "-MaxIterations", "3", "-KeepStateOnExit"],
+                    ["-Action", "Watch", "-ManageKillSwitch", "-GraceSeconds", "0", "-PollIntervalSeconds", "30",
+                     "-MaxIterations", "26", "-KeepStateOnExit"],
                     env_overrides={"WATCH_KS_CUT": "1", "WATCH_KS_INIT": start})
                 self.assertEqual(code, 0, err)
                 self.assertNotIn(self.KS_RULE_ENABLE, calls)
-                self.assertIn(unfinished, err)
-                self.assertIn("-Action Update again", err)
+                # 750 simulated seconds: told after one minute and once more ten minutes later.
+                self.assertEqual(err.count(unfinished), 2, err)
+                self.assertEqual(err.count("-Action Update again"), 2, err)
+                self.assertEqual("websites see your real IP" in err, start == "suspended")
+                self.assertEqual("network may be blocked" in err, start == "armed")
+        # An update that is still running looks the same for some seconds. That is no reason to warn.
+        code, out, err, _, _ = self.run_watcher(
+            ["-Action", "Watch", "-ManageKillSwitch", "-GraceSeconds", "0", "-PollIntervalSeconds", "10",
+             "-MaxIterations", "3", "-KeepStateOnExit"], env_overrides={"WATCH_KS_CUT": "1"})
+        self.assertNotIn(unfinished, err)
 
     def test_rules_that_were_not_switched_on_are_never_called_armed(self):
         # The watcher had switched the group off itself, so the observed state is suspended, not partial.
