@@ -504,5 +504,39 @@ foreach ($right in 131209,131241,1048576,0x20000000,197055) {
                         self.assertIn("CPPEK-Test-v1", err)
 
 
+@unittest.skipUnless(SHELL, "Requires PowerShell")
+class LocalDnsWarningTests(unittest.TestCase):
+    def warning(self, servers, unplugged=()):
+        text = (Path(__file__).resolve().parent / "Manage-WindowsLanDnsGuard.ps1").read_text(encoding="utf-8-sig")
+        body = text[text.index("function Write-LocalDnsWarning"):text.index("function Remove-OwnedRules")]
+        row = lambda found: "[pscustomobject]@{ServerAddresses=@(%s)}" % ",".join(f"'{s}'" for s in found)
+        rows = "throw 'unreadable'" if servers is None else row(servers)
+        code = f"""
+function Get-NetAdapter {{
+    [pscustomobject]@{{ Name = 'Wi-Fi'; Status = 'Up' }}, [pscustomobject]@{{ Name = 'Ethernet'; Status = 'Disconnected' }}
+}}
+function Get-DnsClientServerAddress {{
+    param($InterfaceAlias, $ErrorAction)
+    if ($InterfaceAlias -eq 'Wi-Fi') {{ {rows} }} else {{ {row(unplugged)} }}
+}}
+{body}
+Write-LocalDnsWarning 'Wi-Fi', 'Ethernet'"""
+        result = subprocess.run([SHELL, "-NoProfile", "-NonInteractive", "-Command", code],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return "WARNING" in result.stderr
+
+    def test_router_only_dns_is_named_before_the_node_name_expires(self):
+        for servers, expected in ((["192.168.1.1"], True), (["10.0.0.1", "fe80::1", "fd00::53"], True),
+                                  (["100.64.0.1"], True), (["192.168.1.1", "223.5.5.5"], False),
+                                  (["192.168.1.1", "fec0:0:0:ffff::1", "fec0:0:0:ffff::2"], True),
+                                  (["fec0:0:0:ffff::1"], False), (["127.0.0.1"], False), (["::1"], False),
+                                  (["192.168.1.1", "127.0.0.1"], False), (["169.254.1.1"], False),
+                                  (["172.32.0.1"], False), ([], False), (None, False)):
+            with self.subTest(servers=servers):
+                self.assertEqual(self.warning(servers), expected)
+        self.assertTrue(self.warning(["192.168.1.1"], unplugged=["1.1.1.1"]))
+
+
 if __name__ == "__main__":
     unittest.main()
