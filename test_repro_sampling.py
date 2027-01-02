@@ -1,7 +1,6 @@
 """Offline counterexamples on 7f8b69e. Run: python -B -m unittest -v test_repro_sampling
 
-These tests assert the intended behavior. These must fail the default test run
-until the behavior is corrected.
+These tests assert the intended behavior. The faults are fixed, so all of them must pass.
 """
 import random
 import unittest

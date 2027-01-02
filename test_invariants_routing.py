@@ -831,7 +831,9 @@ class Properties(unittest.TestCase):
             with patch.object(client_review.unix, "read_command", return_value=None), \
                     patch.object(client_review.unix, "read_local_file", return_value="\n".join(lines)):
                 got = client_review.collect("Linux").quad
-            self.assertIs(got, client_review.QUAD100 in servers if servers else None)
+            # 127.0.0.53 is the systemd stub. With no resolvectl answer the real servers are unknown.
+            hidden = not servers or "127.0.0.53" in servers
+            self.assertIs(got, True if client_review.QUAD100 in servers else None if hidden else False)
         self.search(400, make, check)
 
     # audit_client_boundary

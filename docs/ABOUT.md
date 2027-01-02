@@ -70,7 +70,7 @@
 | [network_monitor.py](../network_monitor.py) · [live_network.py](../live_network.py) · [share_report.py](../share_report.py) | 持续采样、分阶段演练和固定字段导出 |
 | [environment_report.py](../environment_report.py) · [audit_client_boundary.py](../audit_client_boundary.py) · [audit_account_export.py](../audit_account_export.py) · [risk_model.py](../risk_model.py) · [inspect_unix_network.py](../inspect_unix_network.py) | 统一三态环境体检与离线可打印 HTML 体检单导出、本地 MCP 桥接盘点、Claude 账号导出包离线脱敏自查、跨三层初级规则风险评估模型（`heuristic-v1`，含脱敏 JSONL 特征导出）与跨平台只读网络审计 |
 | [config_snapshot.py](../config_snapshot.py) · [claude_local_data.py](../claude_local_data.py) · [refresh_allowlists.py](../refresh_allowlists.py) | 私有权限配置快照备份/还原（两者都拒绝符号链接；明文密钥检查只有 `claude_local_data.py` 有）与上游直连名单预览 |
-| [mobile/README.md](../mobile/README.md) · `mobile/` | Android `v2rayNG` 8 条精简可扫规则（v28 纯 ASCII 二维码 + 显式代理兜底）、静态校验器与 iOS Shadowrocket 模板 |
+| [mobile/README.md](../mobile/README.md) · `mobile/` | Android `v2rayNG` 8 条精简可扫规则（版本 29 纯 ASCII 二维码 + 显式代理兜底）、静态校验器与 iOS Shadowrocket 模板 |
 | [CHANGELOG.md](../CHANGELOG.md) · [LICENSE](../LICENSE) · [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) · [AUTO-UPDATE.md](../AUTO-UPDATE.md) | 版本记录、MIT 许可、第三方参考声明与作者本机自动同步脚本的说明（默认不推送；脚本在 `tools/`，发布包里没有） |
 
 ## 验证到哪一步

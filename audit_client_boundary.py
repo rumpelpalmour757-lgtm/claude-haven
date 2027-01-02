@@ -744,11 +744,13 @@ def collect_boundary_audit(
     home_dir = Path(home) if home is not None else Path.home()
     local_time = now_local or datetime.now().astimezone()
 
-    config_override = (env_map.get("CLAUDE_CONFIG_DIR") or "").strip()
-    if config_dir is not None:
-        cli_dir = Path(config_dir)
-    elif config_override:
-        cli_dir = Path(config_override)
+    # Same rule as claude_local_data.selected_config_path: blank means unset, "~" is
+    # expanded and other spaces are kept, so one report never describes two folders.
+    config_override = env_map.get("CLAUDE_CONFIG_DIR") or ""
+    if not config_override.strip():
+        config_override = ""
+    if config_dir is not None or config_override:
+        cli_dir = Path(os.path.expanduser(config_override if config_dir is None else config_dir))
     else:
         cli_dir = home_dir / ".claude"
     cli_state_files = [home_dir / ".claude.json"]
