@@ -99,11 +99,12 @@ function OwnedCores($data, $session, $scanAt) {
     }
 }
 while ([Console]::In.ReadLine() -eq 'tick') {
-    $d = @{apps=$null;ownedCores=$null;sessionApps=$null;sessionCores=$null;cards=$null;routes=$null;proxy='unknown'}
+    $d = @{cage=$false;apps=$null;ownedCores=$null;sessionApps=$null;sessionCores=$null;cards=$null;routes=$null;proxy='unknown'}
     try {
         $scanAt = [DateTime]::Now
         $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
         $visible = @(foreach ($p in (Get-Process)) {
+            if ($p.ProcessName -match '^claude[\s_-]?cage|^cage$|^haven[\s_-]?cage') { $d.cage = $true }
             if ($p.ProcessName -notin $known) { continue }
             if ($null -eq $p.SessionId) { throw 'Unknown session' }
             if ($p.SessionId -eq $session) {

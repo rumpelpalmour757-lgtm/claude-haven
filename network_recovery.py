@@ -3,6 +3,7 @@
 One loop watches the tunnel, asks "can an ordinary program get out?" when something
 looks wrong, and only then takes the smallest step that can help. It never opens a
 direct way out, never touches firewall rules and never changes lines or routing.
+The same loop holds the leak filters of leak_guard.py, if the user switched them on.
 See docs/NETWORK-RECOVERY.md for the states, the history and the commands.
 """
 import json
@@ -14,6 +15,7 @@ import tempfile
 from threading import Event, Thread
 import time
 
+import leak_guard
 import net_probe
 import tun_diagnostics as diag
 import v2rayn_recovery as v2rayn
@@ -47,7 +49,9 @@ STATES = {
     'off': '没有开启', 'stopped': '已开启，但没有在运行', 'waiting': '等待第一次正常',
     'ok': '正常', 'checking': '发现异常，正在确认', 'down': '已断流', 'paused': '暂停判断',
 }
-MODES = ('watch', 'recover')  # Record only, or also act.
+MODES = ('off', 'watch', 'recover')  # Nothing, record only, or also act.
+PROTECT = ('off', 'normal', 'strict', 'gate')  # See leak_guard.
+OFF = {'mode': 'off', 'protect': 'off'}
 
 SAMPLE = 10          # Seconds between local readings.
 GAP = 60             # A longer silence means sleep or a stalled computer.
@@ -186,6 +190,37 @@ class Recovery:
             self.outage = None
 
 
+class Protection:
+    """Keep the chosen leak filters in step with the tunnel and with the cores that may pass."""
+
+    def __init__(self, level, guard=leak_guard):
+        self.level, self.guard = level, guard
+        self.held, self.cores, self.checks = None, (), {}
+
+    def step(self, reason, cores, cage):
+        if self.level == 'normal':
+            # A failed or partial reading changes nothing either way.
+            if cage or reason in ('client', 'core', 'tunnel', 'route', 'multiple', 'uplink'):
+                self.close()  # No tunnel, or Cage needs its own way out. Never cut either.
+            elif reason == 'ready' and cores and (self.held is None or cores != self.cores):
+                self.close()
+                self.held, self.cores = self.guard.normal(cores), cores
+        elif self.level in ('strict', 'gate') and reason == 'ready' and cores:
+            # First after the tunnel has worked once, then again when the client uses another core.
+            if cores != self.cores:
+                self.guard.strict(cores, self.level == 'gate')
+                self.cores = cores
+            if self.guard.state() == 'closed':
+                self.checks = self.guard.checks()
+                if all(self.checks.values()):
+                    self.guard.open_gate()
+
+    def close(self):
+        if self.held:
+            self.held.close()
+        self.held, self.cores = None, ()
+
+
 class Inbox(queue.Queue):
     """Read the counters on the producer, next to the inventory they belong to."""
 
@@ -193,10 +228,14 @@ class Inbox(queue.Queue):
         _, data = item
         if data is None:
             return super().put(None)
+        cores, cage = set(data.get('ownedCores') or ()), data.get('cage') is True
+        seen = set(data.get('sessionCores') or ())
         data, own = own_tunnel(data)
+        cores |= seen - set(data.get('sessionCores') or ())
         row = diag.capture(data)
+        paths = tuple(sorted(filter(None, map(leak_guard.process_path, cores)))) if row.reason == 'ready' else ()
         super().put((time.monotonic(), row, frozenset(v2rayn.routed_families(data)),
-                     v2rayn.single_client(data), own))
+                     v2rayn.single_client(data), own, paths, cage))
 
 
 def own_tunnel(data):
@@ -273,14 +312,21 @@ class Files:
         self.write('history.json', (rows + [dict(outage)])[-200:])
 
 
+def settings(files):
+    saved = files.read('settings.json', {})
+    mode, protect = saved.get('mode'), saved.get('protect')
+    return {'mode': mode if mode in MODES else 'off', 'protect': protect if protect in PROTECT else 'off'}
+
+
 def run(files, stop):
-    mode = files.read('settings.json', {}).get('mode')
-    if mode not in MODES:
+    chosen = settings(files)
+    if chosen == OFF:
         return 1
     for row in files.read('history.json', [])[-1:]:
         if row['result'] == 'ongoing':  # Interrupted by a restart.
             files.journal({**row, 'result': 'unknown'})
-    recovery = Recovery(mode, probe=net_probe.probe, guard=_rules_on, journal=files.journal,
+    protection = Protection(chosen['protect'])
+    recovery = Recovery(chosen['mode'], probe=net_probe.probe, guard=_rules_on, journal=files.journal,
                         flush=lambda: v2rayn._powershell(v2rayn._FLUSH) == 'cleared',
                         reload=_reload)
     inbox = Inbox()
@@ -293,33 +339,47 @@ def run(files, stop):
             item = None
         # Readings taken while a step was still working describe the time before it.
         if item and item[0] > done:
+            *reading, cores, cage = item
+            # One failed step must not end the watch. The next reading starts over.
             try:
-                recovery.step(*item)
+                protection.step(reading[1].reason, cores, cage)
             except Exception:
-                pass  # One failed step must not end the watch. The next reading starts over.
+                pass
+            try:
+                if chosen['mode'] != 'off':
+                    recovery.step(*reading)
+            except Exception:
+                pass
             recovery.last = done = time.monotonic()
         now = time.monotonic()
         current = recovery.state, recovery.cause
         if current != shown or now - written >= 20:
-            if files.write('state.json', dict(state=current[0], cause=current[1], time=int(time.time()))):
+            if files.write('state.json', dict(state=current[0], cause=current[1], checks=protection.checks,
+                                              time=int(time.time()))):
                 shown, written = current, now
         if (files.folder / 'stop').exists():
             stop.set()
+    protection.close()
     return 0
 
 
 def status(files=None):
     """For the window: what is switched on and what is going on. Needs no special rights."""
     files = files or Files(home())
-    mode = files.read('settings.json', {}).get('mode')
-    if mode not in MODES:
-        return dict(mode='off', state='off', cause=None)
+    chosen = settings(files)
+    try:
+        leak = leak_guard.state()
+    except OSError:
+        leak = None  # Could not be read. Never shown as protected.
     now = files.read('state.json', {})
     fresh = type(now.get('time')) is int and -5 <= time.time() - now['time'] < 90
-    state, cause = now.get('state'), now.get('cause')
-    if not fresh or state not in STATES:
-        return dict(mode=mode, state='stopped', cause=None)
-    return dict(mode=mode, state=state, cause=cause if cause in CAUSES else None)
+    state, cause, checks = now.get('state'), now.get('cause'), now.get('checks')
+    if chosen['mode'] == 'off':
+        state, cause = 'off', None
+    elif not fresh or state not in STATES:
+        state, cause = 'stopped', None
+    checks = {k: checks[k] is True for k in leak_guard.CHECKS if k in checks} if fresh and isinstance(checks, dict) else {}
+    return dict(chosen, state=state, cause=cause if cause in CAUSES else None, leak=leak, checks=checks)
 
 
 def history(files=None):
@@ -332,14 +392,25 @@ def history(files=None):
 
 TASK = 'ClaudeHavenRecovery'
 RUN = '--recovery-run'
-COMMANDS = {'--recovery-on': 'recover', '--recovery-watch': 'watch', '--recovery-off': None, RUN: RUN}
+COMMANDS = {
+    '--recovery-on': {'mode': 'recover'}, '--recovery-watch': {'mode': 'watch'}, '--recovery-off': {'mode': 'off'},
+    '--protect-normal': {'protect': 'normal'}, '--protect-strict': {'protect': 'strict'},
+    '--protect-gate': {'protect': 'gate'}, '--protect-off': {'protect': 'off'}, RUN: None,
+}
+_PROBE = '有程序在联网时，最多每分钟访问一次 example.com，确认网络是通的。'
+_LIMIT = '\n\n按分流规则直连的网站，本来就能看到你的真实 IP，这一点不变。\n\n开着时不能同时用 Cage。'
+# Switching something off, and giving the network back, never asks.
 _ASK = {
-    'recover': '开启自动恢复？\n\n以后登录电脑就在后台看着网络。确认断流后，先清域名缓存，'
-               '还不行就点 v2rayN 自己的「重启服务」，每次至少隔 5 分钟。重启会让网络断几秒。\n\n'
-               '它不换节点，不改分流，不关断网保护，也不会让流量直连。'
-               '有程序在联网时，最多每分钟访问一次 example.com 确认网络是通的。',
-    'watch': '开启断流记录？\n\n以后登录电脑就在后台看着网络，只记下断流的时间和原因，不做任何操作。'
-             '有程序在联网时，最多每分钟访问一次 example.com 确认网络是通的。',
+    '--recovery-on': '开启自动恢复？\n\n以后登录电脑就在后台看着网络。确认断流后，先清域名缓存，'
+                     '还不行就点 v2rayN 自己的「重启服务」，每次至少隔 5 分钟。重启会让网络断几秒。\n\n'
+                     '它不换节点，不改分流，不关断网保护，也不会让流量直连。' + _PROBE,
+    '--recovery-watch': '开启断流记录？\n\n以后登录电脑就在后台看着网络，只记下断流的时间和原因，不做任何操作。' + _PROBE,
+    '--protect-normal': '开启防泄漏？\n\n代理连着时，所有程序都不能绕开虚拟网卡，包括网页里的 WebRTC、IPv6 和发给路由器的'
+                        '域名查询。代理断开后自动放开，不会因此断网。' + _LIMIT,
+    '--protect-strict': '开启断网保护？\n\n代理一断，整台电脑就断网，不会改走直连。重启后仍然有效，'
+                        '直到你点「恢复上网」。宁可断网也不能露出真实 IP 时才需要它。' + _LIMIT,
+    '--protect-gate': '开启最严格的保护？\n\n每次开机后，要先通过四项检查才能上网。检查没通过，'
+                      '或者代理没打开，整台电脑都没有网，直到你点「恢复上网」。一般不需要它。' + _LIMIT,
 }
 
 
@@ -349,26 +420,31 @@ def _task(exe, action):
     return machine_runtime.task(exe, record, action, TASK, RUN)
 
 
-def enable(exe, mode):
-    """Switch on, or change the mode of, the login task. The caller has already asked the user."""
-    if mode not in MODES:
+def configure(exe, **changes):
+    """Change mode or protect and restart the login task. The caller has already asked the user."""
+    files = Files(home())
+    chosen = {**settings(files), **changes}
+    if set(chosen) != set(OFF) or chosen['mode'] not in MODES or chosen['protect'] not in PROTECT:
         raise ValueError
-    disable(exe, keep_history=True)
-    _task(exe, 'absent')
-    folder = home()
-    folder.mkdir(exist_ok=True)
+    if changes.get('protect', 'off') in ('off', 'normal') and 'protect' in changes:
+        leak_guard.release()  # First, so the network is back even if the rest fails.
+    if chosen == OFF:
+        return remove(exe)
+    _stop(exe)
+    files.folder.mkdir(exist_ok=True)
     try:
-        if not Files(folder).write('settings.json', {'mode': mode}):
+        _task(exe, 'absent')
+        if not files.write('settings.json', chosen):
             raise OSError
         _task(exe, 'register')
         _task(exe, 'run')
     except BaseException:
-        disable(exe, keep_history=True)
+        _stop(exe)
         raise
 
 
-def disable(exe, keep_history=False):
-    """Stop the task and remove everything it owns."""
+def _stop(exe):
+    """Stop the task and remove its settings. The history stays."""
     from config_snapshot import check_ancestors
     folder = home()
     if not os.path.lexists(folder):
@@ -376,28 +452,43 @@ def disable(exe, keep_history=False):
     check_ancestors(folder)
     (folder / 'stop').write_bytes(b'stop')
     _task(exe, 'remove')
-    for name in ('settings.json', 'state.json', 'stop', *(() if keep_history else ('history.json',))):
+    for name in ('settings.json', 'state.json', 'stop'):
         (folder / name).unlink(missing_ok=True)
     for left in folder.glob('.*'):
         left.unlink()
-    if not any(folder.iterdir()):
-        folder.rmdir()
+
+
+def remove(exe):
+    """Everything off, and for the uninstaller: open the network, stop the task, keep no files."""
+    leak_guard.release()
+    _stop(exe)
+    if os.path.lexists(home()):
+        (home() / 'history.json').unlink(missing_ok=True)
+        home().rmdir()
 
 
 def main(command):
     if sys.platform != 'win32' or command not in COMMANDS:
         return 1
+    import machine_inventory
     import machine_runtime
     import workbench_deploy
     exe = workbench_deploy.runtime_paths()[1]
     if command == RUN:
         return run(Files(home()), Event())
-    mode = COMMANDS[command]
-    if mode and machine_runtime._box(_ASK[mode], 0x124) != 6:  # Yes or No, No is the default.
-        return 2
+    box = machine_runtime._box
+    if command in _ASK:
+        if command.startswith('--protect'):
+            data = machine_inventory.inspect_machine(managed=True)
+            if data['cage'] is not False or data['legacy'] is not False:
+                box('现在不能开启防泄漏，没有做任何改动。\n\nCage 正在运行，或者电脑里还有旧版断网规则，'
+                    '或者没能读到它们的状态。请先退出 Cage、移除旧规则，再试一次。', 0x30)
+                return 2
+        if box(_ASK[command], 0x124) != 6:  # Yes or No, No is the default.
+            return 2
     try:
-        enable(exe, mode) if mode else disable(exe)
+        configure(exe, **COMMANDS[command])
     except Exception:
-        machine_runtime._box('没有完成，网络设置没有变动。请重试一次。', 0x30)
+        box('没有完成。请重试一次。如果现在上不了网，请点「恢复上网」。', 0x30)
         return 1
     return 0

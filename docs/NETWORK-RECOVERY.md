@@ -30,12 +30,12 @@
 
 ```python
 import network_recovery as nr
-nr.status()   # {'mode': 'off'|'watch'|'recover', 'state': ..., 'cause': ...}，不需要管理员
+nr.status()   # {'mode', 'state', 'cause', 'protect', 'leak', 'checks'}，不需要管理员。后三项见 LEAK-PROTECTION.md
 nr.history()  # 最新的在前，最多 200 条：start（Unix 秒）、cause、action、seconds、result
 nr.STATES, nr.CAUSES, nr.ACTIONS, nr.RESULTS  # 每个词对应的中文
 machine_network.launch('--recovery-on')     # 开启自动恢复，会请求管理员并再问一次
 machine_network.launch('--recovery-watch')  # 只记录，不处理
-machine_network.launch('--recovery-off')    # 关闭，并删掉任务和记录
+machine_network.launch('--recovery-off')    # 关闭。防泄漏也没开时，连任务和记录一起删掉
 ```
 
-`state` 为 `stopped` 表示已经开启，但后台 90 秒没有更新。安装包卸载时先调用 `network_recovery.disable(exe)`。工作台的移除命令在没有关闭自动恢复时会拒绝执行。
+`state` 为 `stopped` 表示已经开启，但后台 90 秒没有更新。安装包卸载时先调用 `network_recovery.remove(exe)`，它会先恢复上网，再删任务和记录。工作台的移除命令在自动恢复或防泄漏没关时会拒绝执行。

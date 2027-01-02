@@ -1,13 +1,16 @@
 """Recovery decisions on a fake clock. Everything here is simulated, no Windows and no network."""
+import ctypes as C
 import json
 from pathlib import Path
 import random
 import tempfile
 from threading import Event
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import leak_guard
 import network_recovery as nr
+import windows_haven as wfp
 from tun_diagnostics import Reading
 
 BOTH = frozenset({'ipv4', 'ipv6'})
@@ -255,12 +258,14 @@ class FilesTests(unittest.TestCase):
         self.files = nr.Files(Path(folder.name))
 
     def test_status_says_off_stopped_or_the_current_state(self):
-        self.assertEqual(nr.status(self.files), dict(mode='off', state='off', cause=None))
+        off = dict(mode='off', protect='off', state='off', cause=None, leak='off', checks={})
+        self.assertEqual(nr.status(self.files), off)
         self.files.write('settings.json', {'mode': 'recover'})
         self.assertEqual(nr.status(self.files)['state'], 'stopped')
         with patch.object(nr.time, 'time', lambda: 1000):
-            self.files.write('state.json', dict(state='down', cause='dns', time=990))
-            self.assertEqual(nr.status(self.files), dict(mode='recover', state='down', cause='dns'))
+            self.files.write('state.json', dict(state='down', cause='dns', time=990, checks={'ipv6': True, 'x': 1}))
+            self.assertEqual(nr.status(self.files),
+                             {**off, 'mode': 'recover', 'state': 'down', 'cause': 'dns', 'checks': {'ipv6': True}})
         with patch.object(nr.time, 'time', lambda: 2000):
             self.assertEqual(nr.status(self.files)['state'], 'stopped')
 
@@ -285,7 +290,7 @@ class FilesTests(unittest.TestCase):
 
         def produce(inbox, stop):
             for _ in range(3):
-                super(nr.Inbox, inbox).put((nr.time.monotonic(), Reading('ready'), BOTH, 1, False))
+                super(nr.Inbox, inbox).put((nr.time.monotonic(), Reading('ready'), BOTH, 1, False, (), False))
                 stop.wait(.05)
             (self.files.folder / 'stop').write_bytes(b'stop')
 
@@ -297,6 +302,158 @@ class FilesTests(unittest.TestCase):
         self.assertGreaterEqual(len(calls), 1)
         self.assertEqual(json.loads((self.files.folder / 'state.json').read_bytes())['state'], 'waiting')
         self.assertEqual(nr.history(self.files)[0]['result'], 'unknown')
+
+
+class FakeGuard:
+    def __init__(self):
+        self.log, self.now, self.answers = [], 'off', {}
+
+    def normal(self, cores):
+        self.log.append(('normal', cores))
+        held = Mock()
+        held.close = lambda: self.log.append('released')
+        return held
+
+    def strict(self, cores, gate):
+        self.log.append(('strict', cores, gate))
+        self.now = 'closed' if gate else 'strict'
+
+    def state(self):
+        return self.now
+
+    def checks(self):
+        return self.answers
+
+    def open_gate(self):
+        self.now = 'open'
+
+
+class ProtectionTests(unittest.TestCase):
+    def setUp(self):
+        self.guard = FakeGuard()
+
+    def level(self, name):
+        return nr.Protection(name, self.guard)
+
+    def test_normal_lives_exactly_as_long_as_the_tunnel(self):
+        shield = self.level('normal')
+        for reason in ('tunnel', 'ready', 'ready', 'gap', 'unknown', 'counters', 'proxy'):
+            shield.step(reason, ('core',) if reason == 'ready' else (), False)
+        self.assertEqual(self.guard.log, [('normal', ('core',))])
+        for reason in ('client', 'core', 'tunnel', 'route', 'multiple', 'uplink'):
+            with self.subTest(reason=reason):
+                shield.step('ready', ('core',), False)
+                shield.step(reason, (), False)
+                self.assertEqual(self.guard.log[-1], 'released')
+
+    def test_cage_is_never_cut_by_normal_protection(self):
+        shield = self.level('normal')
+        shield.step('ready', ('core',), False)
+        shield.step('ready', ('core',), True)
+        shield.step('ready', ('core',), True)
+        self.assertEqual(self.guard.log, [('normal', ('core',)), 'released'])
+
+    def test_strict_waits_for_a_working_tunnel_and_follows_a_new_core(self):
+        shield = self.level('strict')
+        for reason in ('client', 'core', 'tunnel'):
+            shield.step(reason, (), False)
+        self.assertEqual(self.guard.log, [])  # Switching it on must not cut a computer without a tunnel.
+        for cores in (('a',), ('a',), ('b',)):
+            shield.step('ready', cores, False)
+        shield.step('tunnel', (), False)
+        self.assertEqual(self.guard.log, [('strict', ('a',), False), ('strict', ('b',), False)])
+
+    def test_gate_opens_after_all_checks_and_a_later_failed_check_does_not_close_it(self):
+        shield = self.level('gate')
+        self.guard.answers = {'traffic': True, 'lookups': False}
+        shield.step('ready', ('a',), False)
+        self.assertEqual((self.guard.now, shield.checks['lookups']), ('closed', False))
+        self.guard.answers = {'traffic': True, 'lookups': True}
+        shield.step('ready', ('a',), False)
+        self.assertEqual(self.guard.now, 'open')
+        self.guard.answers = {'traffic': False, 'lookups': False}
+        for _ in range(20):
+            shield.step('ready', ('a',), False)
+        self.assertEqual(self.guard.now, 'open')
+
+    def test_off_touches_nothing(self):
+        self.level('off').step('ready', ('a',), False)
+        self.assertEqual(self.guard.log, [])
+
+
+class FilterPlanTests(unittest.TestCase):
+    """Walk the real plan the way Windows does: in one layer the heaviest matching rule decides."""
+
+    def decide(self, family, *, app=b'browser', kind=6, loopback=False, protocol=6, port=443, lan=None, plan=None):
+        rows = plan or leak_guard.rules([b'core'])
+        for name, _, permit, _, terms in sorted(rows, key=lambda r: -r[3]):
+            if not name.startswith(family):
+                continue
+            fields = {}
+            for term in terms:
+                fields.setdefault(bytes(term.key), []).append(term.value)
+            key = lambda text: bytes(wfp._Guid(text))  # noqa: E731
+            hit = True
+            for field, values in fields.items():
+                if field == key(leak_guard.FLAGS):
+                    hit &= loopback
+                elif field == key(leak_guard.INTERFACE_TYPE):
+                    hit &= kind in [v.payload.u32 for v in values]
+                elif field == key(wfp.PROTOCOL):
+                    hit &= protocol in [v.payload.u8 for v in values]
+                elif field == key(wfp.REMOTE_PORT):
+                    hit &= port in [v.payload.u16 for v in values]
+                elif field == key(leak_guard.APP):
+                    blob = values[0].payload.descriptor.contents
+                    hit &= app == C.string_at(blob.data, blob.size)
+                elif field == key(wfp.ADDRESS):
+                    hit &= lan is not None and name.endswith(lan)
+                else:
+                    self.fail(name)
+            if hit:
+                return permit
+        return True  # No filter of ours matches.
+
+    def test_programs_cannot_use_a_physical_adapter_but_the_core_and_the_tunnel_can(self):
+        for family in ('v4', 'v6'):
+            for kind in (6, 71, 243, 244):
+                with self.subTest(family=family, kind=kind):
+                    self.assertFalse(self.decide(family, kind=kind))
+                    self.assertFalse(self.decide(family, kind=kind, protocol=17, port=3478))  # STUN, so WebRTC.
+                    self.assertTrue(self.decide(family, kind=kind, app=b'core'))
+                    self.assertTrue(self.decide(family, kind=kind, app=b'core', protocol=17, port=53))
+            self.assertTrue(self.decide(family, kind=53))
+            self.assertTrue(self.decide(family, kind=53, protocol=17, port=53))
+            self.assertTrue(self.decide(family, kind=24, loopback=True))
+
+    def test_router_lookups_are_refused_while_printers_and_the_address_lease_work(self):
+        self.assertFalse(self.decide('v4', protocol=17, port=53, lan='192.168.0.0'))
+        self.assertFalse(self.decide('v6', protocol=17, port=53, lan='fe80::'))
+        self.assertTrue(self.decide('v4', port=9100, lan='192.168.0.0'))
+        self.assertTrue(self.decide('v4', protocol=17, port=67))
+        self.assertTrue(self.decide('v6', protocol=17, port=547))
+
+    def test_closed_gate_lets_only_the_core_and_our_own_check_out(self):
+        plan = leak_guard.gate_rules([b'core'], b'check')
+        for family in ('v4', 'v6'):
+            self.assertFalse(self.decide(family, kind=53, plan=plan))
+            self.assertTrue(self.decide(family, kind=53, app=b'check', plan=plan))
+            self.assertTrue(self.decide(family, app=b'core', plan=plan))
+            self.assertTrue(self.decide(family, kind=53, plan=plan + leak_guard._opened()))
+
+    def test_names_are_unique_and_fixed_so_release_finds_every_filter(self):
+        names = [r[0] for r in leak_guard.rules([b'x'] * 16)]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertLessEqual({r[0] for r in leak_guard.rules([b'x'] * 3)}, set(names))
+
+    def test_switching_cores_inside_one_client_is_allowed_for(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / 'bin'
+            for name in ('xray/xray.exe', 'sing_box/sing-box.exe', 'mihomo/mihomo.exe', 'other/tool.exe'):
+                (root / name).parent.mkdir(parents=True)
+                (root / name).touch()
+            found = [p.name for p in leak_guard.core_files([root / 'xray/xray.exe'])]
+        self.assertEqual(sorted(found), ['mihomo.exe', 'sing-box.exe', 'xray.exe'])
 
 
 class OwnTunnelTests(unittest.TestCase):

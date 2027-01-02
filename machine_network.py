@@ -19,7 +19,8 @@ import machine_tunnel as tunnel
 TITLE = 'Claude Haven · 整机环境'
 INSTALL = '--network-install'
 UNDO = '--network-undo'
-RECOVERY = ('--recovery-on', '--recovery-watch', '--recovery-off')
+RECOVERY = ('--recovery-on', '--recovery-watch', '--recovery-off',
+            '--protect-normal', '--protect-strict', '--protect-gate', '--protect-off')
 
 
 def launch(command):
