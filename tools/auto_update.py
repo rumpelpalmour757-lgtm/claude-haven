@@ -293,6 +293,7 @@ def is_excluded(rel):
     name = rel.name.casefold()
     return (any(part in EXCLUDED_NAMES or part in LOCAL_OUTPUT_NAMES for part in rel.parts)
             or (name.startswith(".cppek-review-") and name.endswith(".json"))
+            or (name.startswith("tun-report-") and name.endswith(".txt"))
             or any(part.casefold() == "clash-guard-backup" or part.casefold().startswith(
                 (".v2rayn-backup-", ".v2rayn-restore-")) for part in rel.parts)
             or rel.suffix.lower() in LOCAL_OUTPUT_SUFFIXES

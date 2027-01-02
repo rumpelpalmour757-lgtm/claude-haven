@@ -21,6 +21,8 @@
 
 如果虚拟网卡仍显示已连接，想先查断流又不打断当前工作，双击 [Start-TUN-Check.cmd](Start-TUN-Check.cmd)。默认离线观察两小时，只在窗口显示台北时间和状态变化，不重启代理、不改防火墙。连续三个采样间隔有发送却没有接收才提示，空闲不算异常。[怎么看结果和复现实测](docs/PHASE2-BASELINE.md)
 
+**Windows 偶发断流**　[下载主线工具包](https://github.com/rumpelpalmour757-lgtm/claude-haven/archive/refs/heads/main.zip)，解压后双击 [Start-TUN-72h.cmd](Start-TUN-72h.cmd)。需要 Python 3.10 或更新版本。被动观察三天，结束时只保存一份本地摘要。它能区分单向流量、连接积压和采样缺口，不会自动恢复。此入口随主线提供，已发布的 v0.9.0 安装包不含这项更新。[如何判断是否有用](docs/PHASE2-BASELINE.md#三天被动观察)
+
 「恢复与验收」提供[台北时区与断线保护、统一出口核对和账号风险评估](docs/PROTECTION.md)。时区始终以 `Asia/Taipei` 为准，出口变化不会改变时区。日常账户中的手动保护入口只覆盖明确接入的客户端，默认不开启。
 <hr>
 
