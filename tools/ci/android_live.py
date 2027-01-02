@@ -261,11 +261,26 @@ def connect():
     time.sleep(5)
 
 
+def explain():
+    """After a failure: what the phone itself says. Made-up node and names only, nothing of a person."""
+    for command in ('id', 'curl -v -4 -m 8 -o /dev/null https://example.com', 'su 2000 curl -v -4 -m 8 -o /dev/null https://example.com',
+                    'curl -v -4 -m 8 -o /dev/null http://1.1.1.1', 'nc -z -w 4 10.0.2.2 1080; echo line $?',
+                    'ip rule', 'ip -4 route show table all | head -40',
+                    'dumpsys connectivity | grep -i "vpn" | cut -c1-600 | head -8',
+                    f'logcat -d --pid=$(pidof {APP}:RunSoLibV2RayDaemon) | tail -60', f'logcat -d --pid=$(pidof {APP}) | tail -30',
+                    f'pidof {APP}; ps -A | grep v2ray'):
+        print('$', command, '\n' + shell(command + ' 2>&1', check=False)[-5000:], flush=True)
+
+
 def check(line, text):
     """A site on the China list goes out directly. Claude and every other site go through the line."""
     line.asked.clear()
     answers = {site: visit(site) for site in ('www.baidu.com', 'claude.ai', 'example.com')}
     print(text, answers, sorted(set(line.asked)), flush=True)
+    if not all(answers.values()):
+        tap('点击检查连接')
+        time.sleep(12)
+        picture('own-test')
     assert all(answers.values()), answers
     assert 'claude.ai' in line.asked and 'example.com' in line.asked and 'www.baidu.com' not in line.asked
 
@@ -372,6 +387,6 @@ if __name__ == '__main__':
     try:
         main()
     except BaseException:
-        print(shell('logcat', '-d', '-t', '300', '-s', f'{APP}:*', 'AndroidRuntime:E', check=False)[-6000:], flush=True)
+        explain()
         picture('failed')
         raise
