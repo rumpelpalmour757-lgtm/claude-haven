@@ -496,7 +496,7 @@ internal static class Setup
     }
 
     // An earlier version that this setup can replace. v0.9.0 had the same receipt and task, but no Settings entry.
-    static bool Updatable() { return Exists(Install) && Exists(Receipt) && Listed() == Exists(Remover) && Task() != null; }
+    static bool Updatable() { return Exists(Install) && Exists(Receipt) && Listed() == Exists(Remover); }
 
     static void WaitForWindow()
     {
