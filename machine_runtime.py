@@ -307,24 +307,29 @@ def _start_worker(exe):
     profile = json.loads(_protect(_read(folder / 'profile.bin'), True))
     stop = folder / 'stop'
     soon = time.monotonic() + 95
-    started = noticed = False
-    occupied = failures = 0
+    started = noticed = told = False
+    failures, occupied = 0, None
     while not stop.exists():
         data = machine_inventory.inspect_machine(profile['port'], managed=True)
         if data.get('legacy_blocks') and not noticed:
             noticed = True
             Thread(target=old_rules_notice, args=(stop,), daemon=True).start()
         if not eligible(data, profile):
+            now = time.monotonic()
             if data['cage'] or data['tun_count']:
-                # Another tunnel was chosen. Just after our own core ends, its
-                # adapter can still be listed, so look again before giving up.
-                occupied += 1
-                if not started or occupied >= 3:
-                    return 1
+                # Cage or another tunnel, or the adapter of our own last core that Windows still
+                # lists. Never start beside it and never give up: take over once it is gone.
+                occupied = now if occupied is None else occupied
+                if now - occupied >= 60 and not told:
+                    told = True
+                    Thread(target=waiting_notice, args=(data['cage'],), daemon=True).start()
+            else:
+                occupied = None
             # The proxy client may be opened long after logon. Keep waiting, less often.
-            _pause(stop, 5 if started or time.monotonic() < soon else 60)
+            busy = occupied is not None and now - occupied >= 60
+            _pause(stop, 5 if not busy and (started or now < soon) else 60)
             continue
-        occupied = 0
+        occupied = None
         begin = time.monotonic()
         try:
             _run_core(folder, profile, stop)
@@ -379,6 +384,13 @@ def _box(text, flags):
     return c.WinDLL('user32.dll', winmode=0x800).MessageBoxW(None, text, 'Claude Haven', flags | 0x50000)
 
 
+def waiting_notice(cage):
+    """Once per logon: why the installed tunnel is not running."""
+    who = 'Cage 正在运行' if cage else '另一个虚拟网卡正在使用，或者旧的虚拟网卡还没有消失'
+    _box(f'整机隧道正在等待，现在没有运行。\n\n原因：{who}。\n\n'
+         '没有关闭或改动它。它退出后，整机隧道会在一分钟左右自动接上。', 0x40)
+
+
 def old_rules_notice(stop):
     """Say why the computer is offline, and lift the old rules only on a click."""
     for _ in range(3):
@@ -386,6 +398,12 @@ def old_rules_notice(stop):
         if stop.exists() or net_probe.probe() == 'ok':
             return
     if _box(_OLD_RULES, 0x134) != 6:  # Yes or No, No is the default.
+        return
+    # The question may have been open for hours. Act only if it still describes this computer.
+    if stop.exists():
+        return
+    if machine_inventory.inspect_machine(managed=True).get('legacy_blocks') == 0 or net_probe.probe() == 'ok':
+        _box('现在的情况已经变了，旧规则没有在拦网络，所以没有做任何改动。', 0x40)
         return
     try:
         ps(v2rayn_recovery.UNLOCK)

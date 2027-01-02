@@ -499,7 +499,7 @@ $t = Get-ScheduledTask -TaskPath '\' -TaskName ClaudeHavenNetwork; $i = $t | Get
         print('PASS tunnel starts again after a restart with old rules present', flush=True)
         answers = []
         with (patch.object(runtime, '_box', lambda text, _: answers.append(text) or 6),
-              patch.object(runtime.net_probe, 'probe', side_effect=['connect'] * 3 + ['ok']),
+              patch.object(runtime.net_probe, 'probe', side_effect=['connect'] * 4 + ['ok']),
               patch.object(runtime, '_pause', lambda *_: None)):
             runtime.old_rules_notice(stop)
         assert len(answers) == 2 and '可以上网了' in answers[1]
