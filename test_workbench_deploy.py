@@ -11,9 +11,10 @@ from unittest.mock import patch
 import workbench_deploy as setup
 
 
+@unittest.skipUnless(sys.platform == 'win32', 'Windows in-memory icon encoder')
 class WorkbenchIconTests(unittest.TestCase):
     def test_logo_has_native_windows_sizes_and_full_resolution_png(self):
-        icon = (Path(setup.__file__).parent / setup.ICON).read_bytes()
+        icon = setup._icon(Path(setup.__file__).parent)
         reserved, kind, count = struct.unpack_from('<HHH', icon)
         sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
         self.assertEqual((reserved, kind, count), (0, 1, len(sizes)))
@@ -92,7 +93,7 @@ class WorkbenchDeploymentTests(unittest.TestCase):
         self.root.mkdir()
         for name in setup.DIRECTORIES:
             (self.root / name).mkdir()
-        data = {name: b'fixture' for name in setup.FILES}
+        data = {name: b'fixture' for name in (*setup.FILES, setup.ICON)}
         for name, content in data.items():
             (self.root / name).write_bytes(content)
         (self.root / setup.MARKER).write_text(self.token)

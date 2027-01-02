@@ -69,6 +69,7 @@ def freeze(toolkit, work, mac):
         "--paths", toolkit, "--distpath", dist, "--workpath", work / "build", "--specpath", work,
         "--icon", toolkit / ("docs/images/logo.png" if mac else "docs/images/logo.ico"), "--add-data", f"{toolkit / 'docs'}:docs",
         "--add-data", f"{toolkit / 'ui'}:ui", "--add-data", f"{toolkit / 'leak-check.html'}:.",
+        "--add-data", f"{toolkit / 'workbench.ico'}:.",
         "--add-data", f"{toolkit / 'LICENSE'}:.", "--add-data", f"{toolkit / 'THIRD-PARTY-NOTICES.md'}:.",
     ]
     for name in ("pywebview", "bottle", "proxy_tools", "typing_extensions",
@@ -145,6 +146,8 @@ def main():
     mac = sys.platform == "darwin"
     archive = output / (f"Claude-Haven-{target}.zip" if mac else f"Claude-Haven-Setup-{target}.exe")
     toolkit = stage_sources(bundle, mac)
+    # The older window looks for its icon under the name that the source deployment gives it.
+    shutil.copyfile(toolkit / "docs/images/logo.ico", toolkit / "workbench.ico")
     freeze(toolkit, output / "work", mac)
     if mac:
         exe = archive_and_verify(bundle, archive, verified)

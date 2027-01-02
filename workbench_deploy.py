@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import struct
 import subprocess
 import sys
 
@@ -26,7 +27,7 @@ ENTRY = 'workbench.py'
 MARKER = '.haven-install'
 MANIFEST = '.haven-files.json'
 PENDING = '.haven-removing.json'
-ICON = 'docs/images/logo.ico'  # Every size Windows asks for, made from logo.png.
+ICON = 'workbench.ico'  # Generated locally from the reviewed logo, never copied from a working tree.
 DIRECTORIES = ('docs', 'docs/images')
 # Fixed reviewed inputs. Never glob a working copy or carry reports, secrets,
 # logs, cache files, local configs, or old binaries into the protected tree.
@@ -44,7 +45,7 @@ FILES = (
     'audit_account_export.py', 'audit_client_boundary.py', 'client_review.py',
     'claude_local_data.py', 'environment_report.py', 'risk_model.py', 'share_report.py',
     'Collect-WindowsEvidence.ps1', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
-    'docs/index.html', 'docs/app.js', 'docs/styles.css', 'docs/images/logo.png', ICON,
+    'docs/index.html', 'docs/app.js', 'docs/styles.css', 'docs/images/logo.png',
     'docs/images/desktop-preview.svg', 'docs/images/hajimi-mascot.svg',
     'docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md', 'docs/CLAUDE-PRIVACY-REVIEW.md',
 )
@@ -202,10 +203,12 @@ def _paths():
 
 def _payload(folder, installed=False):
     _folder(folder)
+    files = FILES
     for item in DIRECTORIES:
         _stat(folder / item, True)
     if installed:
-        names = set(FILES) | set(DIRECTORIES) | {MARKER, MANIFEST}
+        files = (*FILES, ICON)
+        names = set(files) | set(DIRECTORIES) | {MARKER, MANIFEST}
         for directory in (folder, *(folder / item for item in DIRECTORIES)):
             _protected(directory)
             for path in directory.iterdir():
@@ -213,7 +216,7 @@ def _payload(folder, installed=False):
                 _require(rel in names, '工作台中有未登记的文件，已停止。')
                 _stat(path, rel in DIRECTORIES)
                 _protected(path)
-    return {name: _read(folder / name) for name in FILES}
+    return {name: _read(folder / name) for name in files}
 
 
 def _manifest(data, token, python, prior_guard=None):
@@ -234,7 +237,7 @@ def _metadata(path, python):
              record.get('shortcut', SHORTCUT) == SHORTCUT and
              record['schema'] == 1 and record['python'] == str(python) and
              re.fullmatch('[0-9a-f]{32}', record['id']) and
-             isinstance(record['files'], dict) and set(record['files']) == set(FILES) and
+             isinstance(record['files'], dict) and set(record['files']) == set(FILES) | {ICON} and
              all(re.fullmatch('[0-9a-f]{64}', digest) for digest in record['files'].values()))
     if 'prior_guard' in record:
         _require(re.fullmatch('(desktop|script)-[0-9a-f]{64}', record['prior_guard']))
@@ -299,6 +302,79 @@ def _powershell(script, **values):
                           cwd=system, env=env, check=True, timeout=35, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           creationflags=subprocess.CREATE_NO_WINDOW).stdout
+
+
+def _icon(folder):
+    # Resample each size directly from the original. GDI+ returns straight
+    # alpha BGRA pixels for classic frames, then a lossless PNG at 256 px.
+    raw = _powershell(r"""
+Add-Type -AssemblyName System.Drawing
+$src = [Drawing.Bitmap]::new($env:LOGO)
+$out = [Console]::OpenStandardOutput()
+$format = [Drawing.Imaging.PixelFormat]::Format32bppArgb
+$edge = [Drawing.Imaging.ImageAttributes]::new()
+$edge.SetWrapMode([Drawing.Drawing2D.WrapMode]::TileFlipXY)
+foreach ($value in $env:SIZES.Split(',')) {
+    $size = [int]$value
+    $bmp = [Drawing.Bitmap]::new($size, $size, $format)
+    $rect = [Drawing.Rectangle]::new(0, 0, $size, $size)
+    $g = [Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.CompositingMode = [Drawing.Drawing2D.CompositingMode]::SourceCopy
+        $g.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.DrawImage($src, $rect, 0, 0, $src.Width, $src.Height, [Drawing.GraphicsUnit]::Pixel, $edge)
+    } finally { $g.Dispose() }
+    if ($size -eq 256) {
+        $png = [IO.MemoryStream]::new()
+        $bmp.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+        $png.Position = 0
+        $png.CopyTo($out)
+        $png.Dispose()
+    } else {
+        $data = $bmp.LockBits($rect, [Drawing.Imaging.ImageLockMode]::ReadOnly, $format)
+        try {
+            if ($data.Stride -ne $size * 4) { throw 'Unexpected stride' }
+            $pixels = [byte[]]::new($data.Stride * $size)
+            [Runtime.InteropServices.Marshal]::Copy($data.Scan0, $pixels, 0, $pixels.Length)
+            $out.Write($pixels, 0, $pixels.Length)
+        } finally { $bmp.UnlockBits($data) }
+    }
+    $bmp.Dispose()
+}
+$edge.Dispose()
+$src.Dispose()
+""", LOGO=str(folder / 'docs/images/logo.png'), SIZES=','.join(map(str, ICON_SIZES)))
+    directory = bytearray(struct.pack('<HHH', 0, 1, len(ICON_SIZES)))
+    frames = bytearray()
+    offset = 6 + 16 * len(ICON_SIZES)
+    for size in ICON_SIZES:
+        if size == 256:
+            frame = raw
+            _require(32 <= len(frame) < 512 * 1024 and frame.startswith(b'\x89PNG\r\n\x1a\n')
+                     and struct.unpack_from('>IIBB', frame, 16) == (256, 256, 8, 6)
+                     and frame.endswith(b'IEND\xaeB\x60\x82'))
+        else:
+            # The ICO DIB has a bottom-up color bitmap followed by a
+            # DWORD-aligned transparency mask for older Windows consumers.
+            stride = 4 * size
+            length = size * stride
+            _require(len(raw) >= length)
+            pixels, raw = raw[:length], raw[length:]
+            frame = bytearray(struct.pack('<IiiHH6I', 40, size, size*2, 1, 32, 0, length, 0, 0, 0, 0))
+            mask_stride = 4 * ((size + 31) // 32)
+            mask = bytearray(mask_stride * size)
+            for y in range(size):
+                start = (size - 1 - y) * stride
+                frame.extend(pixels[start:start+stride])
+                for x, alpha in enumerate(pixels[start+3:start+stride:4]):
+                    if not alpha:
+                        mask[y * mask_stride + x // 8] |= 0x80 >> (x % 8)
+            frame.extend(mask)
+        directory.extend(struct.pack('<BBBBHHII', size % 256, size % 256, 0, 0, 1, 32,
+                                     len(frame), offset + len(frames)))
+        frames.extend(frame)
+    return bytes(directory + frames)
 
 
 def _shortcut(path, root, python, token, create=False):
@@ -479,7 +555,7 @@ def _remove(root, python, link):
         manifest.rename(pending)
     if linked:
         link.unlink()
-    for name in (*reversed(FILES), MARKER):
+    for name in (*reversed(FILES), ICON, MARKER):
         path = root / name
         if _present(path):
             _folder(path.parent)
@@ -526,12 +602,14 @@ def _deploy(root, python, link, data):
             directories.append(name)
         for name, content in data.items():
             put(name, content)
+        icon = _icon(stage)
+        put(ICON, icon)
         put(MARKER, token.encode())
         try:
             prior = _legacy_guard(root.parent / 'ClaudeHavenAccountGuard')
         except (OSError, Refused):
             prior = None  # Unknown ownership must never authorize removing another installation.
-        put(MANIFEST, json.dumps(_manifest(data, token, python, prior),
+        put(MANIFEST, json.dumps(_manifest({**data, ICON: icon}, token, python, prior),
                                  sort_keys=True).encode())
         _require(_verify(stage, python) == token)
         stage.rename(root)  # Windows rename refuses an existing destination.

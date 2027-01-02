@@ -40,7 +40,8 @@ class Api:
             return {"done": False, "text": "上一步还没做完，等一下。"}
         try:
             return action(*args)
-        except Exception:  # Never show a path or an address from a traceback.
+        except Exception as error:  # Never show a path or an address from a traceback.
+            self._state.failed(error)
             return {"done": False, "text": "没有完成，请再试一次。"}
         finally:
             self._busy.release()
@@ -61,7 +62,11 @@ class Api:
         return True
 
     def check(self):
-        self._result = core.check(self._state["online"])
+        try:
+            self._result = core.check(self._state["online"])
+        except Exception as error:
+            self._state.failed(error)
+            raise
         return self._result
 
     def now(self):

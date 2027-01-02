@@ -19,6 +19,7 @@ import sys
 import tempfile
 from threading import Lock, Thread
 import time
+import traceback
 import webbrowser
 
 import claude_local_data
@@ -63,11 +64,11 @@ def state_file():
 
 
 class State:
-    """Three choices, where v2rayN is, and the breaks seen while the window was open."""
-    DEFAULTS = {"ready": False, "online": True, "remind": True, "client": None, "breaks": []}
+    """Three choices, where v2rayN is, the breaks seen while the window was open, and what failed inside it."""
+    DEFAULTS = {"ready": False, "online": True, "remind": True, "client": None, "breaks": [], "errors": []}
 
     def __init__(self, path=None):
-        self.path, self.lock, self.data = path or state_file(), Lock(), dict(self.DEFAULTS, breaks=[])
+        self.path, self.lock, self.data = path or state_file(), Lock(), dict(self.DEFAULTS, breaks=[], errors=[])
         try:
             saved = json.loads(self.path.read_text("utf-8"))
         except (OSError, ValueError):
@@ -81,9 +82,22 @@ class State:
                 row for row in (rows if isinstance(rows, list) else [])
                 if isinstance(row, dict) and row.get("kind") in BREAKS
                 and type(row.get("at")) is int and type(row.get("seconds")) is int][-200:]
+            notes = saved.get("errors")
+            self.data["errors"] = [n for n in (notes if isinstance(notes, list) else [])
+                                   if isinstance(n, str) and re.fullmatch(r"[\w :./-]{1,120}", n)][-20:]
 
     def __getitem__(self, key):
         return self.data[key]
+
+    def failed(self, error):
+        """Keep the kind of error and the line of our own code. Its message may hold a path or an address."""
+        own = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).parent == Path(__file__).parent]
+        place = f"{Path(own[-1].filename).name}:{own[-1].lineno}" if own else "?"
+        note = f"{datetime.now():%m-%d %H:%M} {place.replace('?', '-')} {type(error).__name__}"
+        try:
+            self.set(errors=[*self["errors"], note][-20:])
+        except OSError:
+            pass
 
     def set(self, **changes):
         with self.lock:
@@ -445,7 +459,9 @@ def report(result, state):
                      (("names", "域名查询"), ("address", "真实 IP"), ("six", "IPv6"), ("guard", "断线保护"))]
     rows = today(state)["rows"]
     lines += ["", "今天的记录"] + [f"{datetime.fromtimestamp(r['at']):%H:%M:%S}  {r['what']}  {r['note']}" for r in rows]
-    return "\n".join(lines + ([] if rows else ["没有"])) + "\n"
+    lines += [] if rows else ["没有"]
+    lines += ["", "软件自己的出错位置", *state["errors"]] if state["errors"] else []
+    return "\n".join(lines) + "\n"
 
 
 # --- Putting it right ------------------------------------------------------------------------------
