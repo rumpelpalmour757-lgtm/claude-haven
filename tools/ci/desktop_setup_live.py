@@ -176,12 +176,13 @@ def main():
         run(FOLDER / '卸载.exe', 0)
     absent()
     print('PASS one-step removal leaves nothing behind', flush=True)
-    # A person's leftover choice must not block a later installation.
+    LINKS[1].write_bytes(b'another icon')
     run(SETUP, 0)
-    LINKS[1].unlink()
     run(FOLDER / '卸载.exe', 0)
+    assert LINKS[1].read_bytes() == b'another icon'
+    LINKS[1].unlink()
     absent()
-    print('PASS reinstall, and removal after the desktop icon was deleted by hand', flush=True)
+    print("PASS reinstall, and someone else's desktop icon of the same name is kept", flush=True)
 
 
 if __name__ == '__main__':

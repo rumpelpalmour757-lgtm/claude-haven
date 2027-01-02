@@ -326,13 +326,15 @@ internal static class Setup
         finally { if (Exists(temp)) { Regular(temp); File.Delete(temp); } }
     }
 
-    static void CheckShortcut(string path, string id)
+    // People may delete or replace an icon themselves. Only remove the exact one that setup made.
+    static void DropShortcut(string path, string id)
     {
+        if (!Exists(path)) return;
         Regular(path);
-        dynamic link = shell.CreateShortcut(path);
-        Require(link.Description == Owner + id && link.TargetPath == Binary &&
-                String.IsNullOrEmpty((string)link.Arguments) && link.WorkingDirectory == Install,
-                "同名快捷方式不属于本次安装。");
+        bool ours;
+        try { dynamic link = shell.CreateShortcut(path); ours = link.Description == Owner + id && link.TargetPath == Binary; }
+        catch (COMException) { ours = false; }
+        if (ours) File.Delete(path);
     }
 
     static RegistryKey Machine() { return RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64); }
@@ -376,14 +378,12 @@ internal static class Setup
         using (var root = Machine()) root.DeleteSubKey(AppsKey);
     }
 
-    // People may delete a shortcut themselves. A different file under that name is not ours to touch.
     static string Installed()
     {
         Verify(Install, true);
         string id = ReadSmall(Receipt);
         Require(Regex.IsMatch(id, @"^[a-f0-9]{32}\z"), "安装记录无效。");
         Watch(id);
-        foreach (string path in Shortcuts) if (Exists(path)) CheckShortcut(path, id);
         CheckListed(id);
         StateFiles();
         return id;
@@ -402,7 +402,7 @@ internal static class Setup
         stage = 20;
         Local(Desktop);
         stage = 21;
-        Require(!Exists(Install) && !Shortcuts.Any(Exists) && !Listed() && Task() == null,
+        Require(!Exists(Install) && !Exists(Shortcuts[0]) && !Listed() && Task() == null,
                 "这台电脑已经装过 Claude Haven，没有改动。要更新，请先在「设置 > 应用」里卸载旧版。"
                 + "v0.9.0 请用原压缩包里的「卸载.exe」。");
         string id = Guid.NewGuid().ToString("N"), staging = Path.Combine(Programs, "Haven-" + id);
@@ -447,7 +447,8 @@ internal static class Setup
             stage = 25;
             Start(id);
             stage = 26;
-            foreach (string path in Shortcuts) { AddShortcut(path, id); links.Add(path); }
+            // Another tool may own a desktop icon of the same name. Keep it. The Start menu entry is enough.
+            foreach (string path in Shortcuts) if (!Exists(path)) { AddShortcut(path, id); links.Add(path); }
             listed = true;
             ListApp(id);
             stage = 27;
@@ -458,7 +459,7 @@ internal static class Setup
             int failed = stage;
             stage = 28;
             if (listed) using (var root = Machine()) root.DeleteSubKey(AppsKey, false);
-            foreach (string path in links) { CheckShortcut(path, id); File.Delete(path); }
+            foreach (string path in links) DropShortcut(path, id);
             if (registered) Stop(id);
             foreach (string path in tools) { Regular(path); File.Delete(path); }
             Clean(copied, state, marked);
@@ -595,11 +596,11 @@ internal static class Setup
         stage = 43;
         Stop(id);
         stage = 44;
-        foreach (string path in Shortcuts) if (Exists(path)) { CheckShortcut(path, id); File.Delete(path); }
+        foreach (string path in Shortcuts) DropShortcut(path, id);
         DeleteTools(id);
         Clean(Entries.Count, true, true);
         Unlist(id);
-        Require(!Exists(Install) && !Shortcuts.Any(Exists) && !Listed() && Task() == null, "卸载结果尚未确认。");
+        Require(!Exists(Install) && !Listed() && Task() == null, "卸载结果尚未确认。");
     }
 
     static void Connect()
