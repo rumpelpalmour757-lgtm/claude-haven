@@ -307,6 +307,8 @@ def pages():
         assert seen['guard'] == ['开着', '已暂停'], seen
         assert '已经解除' in seen['release'] and '局域网 DNS 防护是另一项' in seen['release'], seen
         assert enabled() == (0, 12, 'True'), enabled()
+        # This shell is PowerShell 7. The window hands on its environment, module path included.
+        assert 'PSMODULEPATH' in {k.upper() for k in os.environ}
         text = tour('resume')['toast']
         assert text == '断线保护已恢复。' and enabled() == (12, 12, 'True'), (text, enabled())
         powershell("Get-NetFirewallRule -Group 'CPPEK-KillSwitch-v1' | Disable-NetFirewallRule; "

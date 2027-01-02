@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -12,7 +13,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import haven_core as core
 import haven_window
@@ -365,6 +366,20 @@ class GuardTests(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which('node'), 'Node.js')
+class ElevatedTests(unittest.TestCase):
+    def test_powershell_7_modules_are_not_handed_on(self):
+        """With them the kill switch could be paused but never resumed."""
+        seen = []
+        shell = MagicMock()
+        shell.ShellExecuteExW.side_effect = lambda _: seen.append(dict(os.environ)) or 0
+        with patch.dict(os.environ, {'PSMODULEPATH': r'C:\Program Files\PowerShell\7\Modules', 'KEPT': '1'}), \
+                patch.object(core.ctypes, 'WinDLL', return_value=shell, create=True), \
+                patch.object(core.config_snapshot, '_trusted_windows_system_root', return_value=r'C:\Windows'), \
+                patch.object(core.config_snapshot, 'windows_powershell', return_value='powershell.exe'):
+            self.assertIsNone(core.elevated(['-File', 'x.ps1']))
+        self.assertEqual((seen[0].get('PSMODULEPATH'), seen[0]['KEPT']), (None, '1'))
+
+
 class RestartTests(unittest.TestCase):
     """What the page says after a restart comes from the check that followed it."""
     SCRIPT = """

@@ -586,6 +586,8 @@ class _Execute(ctypes.Structure):
 
 def elevated(arguments):
     """Run Windows PowerShell behind the system's own permission prompt and wait for it."""
+    # Inherited from PowerShell 7 it points Windows PowerShell at modules that it cannot load.
+    os.environ.pop("PSMODULEPATH", None)
     system = config_snapshot._trusted_windows_system_root()
     info = _Execute(mask=0x40 | 0x100, verb="runas", file=str(config_snapshot.windows_powershell(system)),
                     arguments=subprocess.list2cmdline(["-NoLogo", "-NoProfile", *arguments]),
