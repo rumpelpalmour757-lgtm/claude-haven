@@ -44,6 +44,14 @@ def secrets(root):
             shutil.copy(c, tmp / 'c.db')
             try: print('   cookies', [(h, n, short(e or v)) for h, n, v, e in sqlite3.connect(tmp / 'c.db').execute('select host_key,name,value,encrypted_value from cookies')])
             except sqlite3.Error as e: print('   cookies', e)
+    import re
+    for n in ('Local Storage/leveldb', 'IndexedDB/https_claude.ai_0.indexeddb.leveldb', 'Session Storage'):
+        words = {}
+        for f in sorted((root / n).glob('*')) if (root / n).is_dir() else ():
+            if f.suffix in ('.log', '.ldb'):
+                raw = f.read_bytes(); text = raw.replace(b'\0', b'').decode('latin-1')
+                for m in re.finditer(r'[A-Za-z0-9_.:-]*(?:device|stable|anonymous|visitor|fingerprint|installation)[A-Za-z0-9_.:-]*', text, re.I): words[m[0][:60]] = short(text[m.end():m.end() + 44])
+        print('  ', n, words)
 
 
 def get(url, name):
@@ -58,14 +66,19 @@ if WIN:
         print('winget', sh('winget', 'install', '--id', 'Anthropic.Claude', '-e', '--source', 'winget', '--accept-source-agreements', '--accept-package-agreements', '--disable-interactivity', t=900)[1][-500:])
         time.sleep(10)
     install()
-    print(ps("Get-AppxPackage -Name '*Claude*' | Format-List Name,PackageFullName,PackageFamilyName,Publisher,InstallLocation,SignatureKind"))
-    pfn = ps("(Get-AppxPackage -Name '*Claude*' | Select-Object -First 1).PackageFamilyName")[1]
-    app = ps("(Get-AppxPackage -Name '*Claude*' | Select-Object -First 1 | Get-AppxPackageManifest).Package.Applications.Application.Id")[1].split()
+    print(ps("Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Format-List Name,PackageFullName,PackageFamilyName,Publisher,InstallLocation,SignatureKind"))
+    pfn = ps("(Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Select-Object -First 1).PackageFamilyName")[1]
+    app = ps("(Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Select-Object -First 1 | Get-AppxPackageManifest).Package.Applications.Application.Id")[1].split()
     print('family', pfn, app)
-    print(ps("(Get-AppxPackage -Name '*Claude*' | Select-Object -First 1 | Get-AppxPackageManifest).Package.Properties.OuterXml")[1][:1500])
+    print(ps("Get-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*,HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\* -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Claude' } | Format-List DisplayName,DisplayVersion,InstallLocation,UninstallString,QuietUninstallString")[1])
+    print(sh('winget', 'list', '--id', 'Anthropic.Claude')[1][-400:])
+    for base in (local, roam, Path(os.environ['ProgramFiles']), local / 'Programs', local / 'Packages'): print(base.name, [q.name for q in base.glob('*') if 'laude' in q.name or 'nthropic' in q.name])
+    print(sh('tasklist')[1].lower().count('claude'))
+    print(ps("(Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Select-Object -First 1 | Get-AppxPackageManifest).Package.Properties.OuterXml")[1][:1500])
     private = local / 'Packages' / pfn / 'LocalCache/Roaming/Claude'
 
     def launch():
+        if not app: return
         ps(f"Start-Process 'shell:AppsFolder\\{pfn}!{app[0]}'"); time.sleep(45)
         print(ps("Get-Process | Where-Object { $_.Path -like '*Claude*' -or $_.Name -like '*claude*' -or $_.Name -like '*cowork*' } | Select-Object Name,Path | Format-Table -AutoSize -Wrap")[1][:1800])
 
@@ -81,8 +94,8 @@ if WIN:
     kept = {q: q.read_bytes() for q in found}
     reg = {q: q.read_bytes() for base in (roam, local) for q in base.glob('**/ant-device-registry.json')}
     print('registry', len(reg))
-    print('=== remove', ps("Get-AppxPackage -Name '*Claude*' | Remove-AppxPackage"))
-    print('left', ps("Get-AppxPackage -Name '*Claude*'")); places()
+    print('=== remove', ps("Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' } | Remove-AppxPackage"))
+    print('left', ps("Get-AppxPackage | Where-Object { $_.Publisher -match 'Anthropic' -or $_.Name -match 'Claude' }")); places()
     if kept:
         (roam / 'Claude').mkdir(parents=True, exist_ok=True)
         for q, data in [*list(kept.items())[:1], *list(reg.items())[:1]]: (roam / 'Claude' / q.name).write_bytes(data)
@@ -116,8 +129,8 @@ else:
     secrets(home / '.config/Claude')
     import shutil
     for q in (home / '.config/Claude').iterdir():
-        if q.name not in ('ant-did', 'ant-device-registry.json', 'claude_desktop_config.json'): shutil.rmtree(q) if q.is_dir() and not q.is_symlink() else q.unlink()
-    print('=== cleared except three files, started again')
+        if q.name not in ('ant-did', 'ant-device-registry.json', 'claude_desktop_config.json', 'Cookies', 'Cookies-journal', 'Network', 'Local State', 'Crashpad'): shutil.rmtree(q) if q.is_dir() and not q.is_symlink() else q.unlink()
+    print('=== cleared except the kept names, started again')
     p = subprocess.Popen(['dbus-run-session', 'xvfb-run', '-a', 'claude-desktop', '--no-sandbox'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(40)
     p.terminate(); sh('pkill', '-f', '/usr/lib/claude-desktop'); time.sleep(4); secrets(home / '.config/Claude')
     print(sh('sudo', 'apt-get', 'remove', '-y', 'claude-desktop')[1][-400:])
