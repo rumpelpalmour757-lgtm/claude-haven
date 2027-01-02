@@ -1,5 +1,7 @@
 """Install, fail, open and remove the real one-file Windows setup on a disposable GitHub runner."""
+import base64
 import ctypes as c
+import io
 import json
 import os
 from pathlib import Path
@@ -23,8 +25,10 @@ TITLE = 'Claude Haven  ·  本地工作台'
 
 
 def powershell(script):
+    # The workflow shell is PowerShell 7. Its module path breaks Windows PowerShell.
+    env = {k: v for k, v in os.environ.items() if k.upper() != 'PSMODULEPATH'}
     return subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command',
-                           "$ErrorActionPreference='Stop'; " + script], check=True, timeout=60,
+                           "$ErrorActionPreference='Stop'; " + script], check=True, timeout=60, env=env,
                           stdout=subprocess.PIPE).stdout.decode('utf-8', 'replace').strip()
 
 
@@ -81,7 +85,12 @@ def screen(name):
     from PIL import ImageGrab
     folder = OUTPUT / 'screens'
     folder.mkdir(exist_ok=True)
-    ImageGrab.grab().save(folder / (name + '.png'))
+    image = ImageGrab.grab()
+    image.save(folder / (name + '.png'))
+    # Also in the log, for reviewers who cannot open artifacts. A fresh runner shows no personal data.
+    small = io.BytesIO()
+    image.convert('P', palette=1, colors=64).save(small, 'PNG', optimize=True)
+    print(f'::group::screenshot {name}\n' + base64.encodebytes(small.getvalue()).decode() + '::endgroup::', flush=True)
 
 
 def window():
@@ -94,8 +103,11 @@ def window():
         assert time.monotonic() < deadline, 'The workbench did not open'
         time.sleep(.5)
     user.SetForegroundWindow(c.c_void_p(hwnd))
-    time.sleep(25)  # Let the first local reading finish.
+    time.sleep(20)  # Let the first local reading finish.
     screen('workbench')
+    user.ShowWindow(c.c_void_p(hwnd), 6)  # Minimized: the desktop and taskbar icons stay in view.
+    time.sleep(2)
+    screen('desktop')
     run(FOLDER / '卸载.exe', 42)  # Never removes files while the window is open.
     user.PostMessageW(c.c_void_p(hwnd), 0x10, 0, 0)
     while user.FindWindowW(None, TITLE):
