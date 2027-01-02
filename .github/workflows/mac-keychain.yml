@@ -12,8 +12,16 @@ permissions:
 jobs:
   check:
     if: github.repository == 'rumpelpalmour757-lgtm/claude-haven' && github.event.pull_request.head.repo.full_name == github.repository
-    name: 假条目只读核对 · macOS Apple 芯片
-    runs-on: macos-15
+    name: 假条目只读核对 · ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: macos-arm64
+          - os: macos-15-intel
+            target: macos-x64
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -32,7 +40,7 @@ jobs:
         run: python -I -B -u tools/ci/mac_keychain_live.py source
       - name: 用仓库原有流程构建并核对 DMG
         if: ${{ !cancelled() }}
-        run: python -I -B tools/ci/desktop_app_build.py macos-arm64
+        run: python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
       - name: 挂载 DMG · 验签并运行包内应用，复测空条目和假条目
         if: ${{ !cancelled() }}
         run: python -I -B -u tools/ci/mac_keychain_live.py dmg
