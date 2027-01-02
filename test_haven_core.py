@@ -431,6 +431,11 @@ class BothProtectionsTests(unittest.TestCase):
         self.assertIn('还开着，网络可能仍被拦着', answer['text'])
         text = self.press(False, ['absent'], ['strict', 'strict'], (0, None))[0]['text']
         self.assertTrue(text.startswith(core.REFUSED) and '还开着' in text, text)
+        with patch.object(core, 'WINDOWS', True), patch.object(core, 'guard_state', return_value='absent'), \
+                patch.object(core, 'strong', return_value={'leak': 'strict', 'protect': 'strict', 'why': ''}), \
+                patch.object(core, '_names_guard', return_value=False), \
+                patch.dict(sys.modules, {'workbench_deploy': SimpleNamespace(runtime_paths=MagicMock(side_effect=ValueError))}):
+            self.assertIn('还开着，网络可能仍被拦着', core.set_guard(False)['text'])  # Even when it could not start.
         answer, done = self.press(False, ['paused', 'paused'], ['off', 'off'])
         self.assertEqual(done, ['Suspend'])
         self.assertIn('已经解除', answer['text'])

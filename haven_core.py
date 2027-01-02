@@ -396,10 +396,10 @@ def check(online):
 BREAKS = {"proxy": "代理没有回应", "offline": "电脑没有联网", "direct": "没走代理，直接上网了"}
 
 
-def pulse(online=True):
+def pulse(online=False):
     """One light look: ok, proxy, offline, direct or None. Contacts no website.
 
-    With online False nothing is sent either. "route" then says only that connections leave through the tunnel.
+    Nothing is sent unless online. "route" then says only that connections leave through the tunnel.
     """
     kind = exit_check.path(exit_check.DESTINATIONS["ipv4"][0])
     if kind == "tunnel" and not online:
@@ -663,9 +663,12 @@ def elevated(arguments, program=None, wait=120):
 
 def _background(command):
     """One command of the background protection, with administrator rights. It may ask or explain in its own box."""
-    import workbench_deploy
-    python, script = workbench_deploy.runtime_paths()
-    return elevated([command] if python == script else ["-I", "-S", "-B", str(script), command], python, 600)
+    try:
+        import workbench_deploy
+        python, script = workbench_deploy.runtime_paths()
+        return elevated([command] if python == script else ["-I", "-S", "-B", str(script), command], python, 600)
+    except Exception:  # It did not run. The caller reads the state again and says what is still on.
+        return 1
 
 
 def _rules(on):
