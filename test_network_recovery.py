@@ -464,6 +464,10 @@ class ChangeTests(unittest.TestCase):
 class LiveCheckTests(unittest.TestCase):
     """The Windows check must not pass when nothing was loaded or nothing was read."""
 
+    def setUp(self):
+        if not (Path(__file__).parent / 'tools').is_dir():
+            self.skipTest('tools/ is not part of the release package')
+
     def test_one_page_that_does_not_load_fails_the_check(self):
         source = (Path(__file__).parent / 'tools/ci/recovery_live.py').read_text(encoding='utf-8')
         loop = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.While) and '120' in ast.unparse(n.test))
