@@ -4,7 +4,8 @@
 Manage a persistent, outbound Windows Firewall guard for explicit physical uplinks.
 .DESCRIPTION
 Preview generates a rule plan natively in PowerShell without invoking external interpreters
-or writing settings. Install, Suspend, Resume, and Remove require an elevated, local Windows
+or writing settings. Update moves an installed guard to another upstream address without a moment
+in which it protects less. Install, Update, Suspend, Resume, and Remove require an elevated, local Windows
 console, verify that the script directory is not writable by unprivileged shared groups, and
 write a private, redacted operation log (Suspend and Remove continue even if logging fails).
 Status observes managed policy. Only separate fault probes and filter events can establish
@@ -13,7 +14,7 @@ that a tested connection was blocked.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Preview', 'Install', 'Status', 'Suspend', 'Resume', 'Remove')]
+    [ValidateSet('Preview', 'Install', 'Update', 'Status', 'Suspend', 'Resume', 'Remove')]
     [string]$Action,
 
     [string[]]$InterfaceAlias,
@@ -268,6 +269,91 @@ function New-RulePlan {
         UpstreamProtocol = $upstreamProto
         DhcpServers      = @($dhcpInts | ForEach-Object { ConvertFrom-IPv4UInt32 ([uint32]$_) })
         Rules            = @($rules.ToArray())
+    }
+}
+
+function New-PlanFor {
+    # New-RulePlan reads the script parameters. Hide them behind explicit values for this one call.
+    param([string[]]$InterfaceAlias, [string]$UpstreamAddress, [int]$UpstreamPort, [string]$UpstreamProtocol, [string[]]$DhcpServer)
+    $IncludeAllPhysicalAdapters = $false
+    New-RulePlan
+}
+
+function Get-InstalledPlan {
+    # Work out the plan behind the installed rules. Test-RulesMatch then decides whether every rule
+    # really is as that plan says, so a damaged or edited set is never taken as a starting point.
+    param([object[]]$Rules)
+    $byName = @{}
+    foreach ($rule in $Rules) { $byName[[string]$rule.Name] = $rule }
+    foreach ($suffix in 'IPv4OtherAddresses', 'UpstreamOtherTransport', 'UpstreamOtherPorts') {
+        if (-not $byName.ContainsKey("$Group-$suffix")) { return $null }
+    }
+    $aliases = @(($byName["$Group-IPv4OtherAddresses"] | Get-NetFirewallInterfaceFilter -ErrorAction Stop).InterfaceAlias)
+    $address = @(($byName["$Group-UpstreamOtherTransport"] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress)
+    $ports = $byName["$Group-UpstreamOtherPorts"] | Get-NetFirewallPortFilter -ErrorAction Stop
+    # The one port missing from the blocked ranges is the upstream port.
+    $next = 0
+    $open = @(foreach ($range in @($ports.RemotePort | ForEach-Object {
+        $ends = @(([string]$_) -split '-')
+        [pscustomobject]@{ Low = [int]$ends[0]; High = [int]$ends[-1] }
+    } | Sort-Object Low)) {
+        for (; $next -lt $range.Low; $next++) { $next }
+        $next = $range.High + 1
+    }) + @(for (; $next -le 65535; $next++) { $next })
+    if ($address.Count -ne 1 -or $open.Count -ne 1) { return $null }
+    $dhcp = @()
+    if ($byName.ContainsKey("$Group-DhcpTcp")) {
+        $dhcp = @(($byName["$Group-DhcpTcp"] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress |
+            ForEach-Object { Normalize-RemoteAddress $_ } | Where-Object { $_ -ne '255.255.255.255' })
+    }
+    New-PlanFor -InterfaceAlias $aliases -UpstreamAddress (Normalize-RemoteAddress $address[0]) -UpstreamPort $open[0] `
+        -UpstreamProtocol (Normalize-Protocol ([string]$ports.Protocol)) -DhcpServer $dhcp
+}
+
+function Get-ClosedPlan {
+    # The same plan without its upstream exception: only the DHCP addresses stay out of the block.
+    param($Plan)
+    $keep = @(if ($Plan.DhcpServers.Count) {
+        @($Plan.DhcpServers) + '255.255.255.255' | ForEach-Object { [int64](ConvertTo-IPv4UInt32 $_) }
+    })
+    $closed = $Plan.PSObject.Copy()
+    $closed.Rules = @($Plan.Rules | ForEach-Object {
+        $rule = $_.PSObject.Copy()
+        if ($rule.Name -ceq "$Group-IPv4OtherAddresses") {
+            $rule.RemoteAddresses = @(Get-ComplementRanges -Start 0 -End 4294967295L -Exclusions $keep -AsIPv4)
+        }
+        $rule
+    })
+    $closed
+}
+
+function Set-PlanRule {
+    param($Entry)
+    $params = @{ PolicyStore = 'PersistentStore'; Name = $Entry.Name; RemoteAddress = [string[]]$Entry.RemoteAddresses }
+    if ($Entry.Protocol -in @('TCP', 'UDP')) {
+        $params.Protocol = $Entry.Protocol
+        $params.RemotePort = [string[]]$(if (@($Entry.RemotePorts).Count) { $Entry.RemotePorts } else { 'Any' })
+    }
+    Set-NetFirewallRule @params -ErrorAction Stop
+}
+
+function Switch-RulePlan {
+    # Close the upstream exception first, change the other rules while nothing gets out, and open
+    # the new exception last. Stopping anywhere in between leaves the network blocked, never open.
+    param($Plan, [bool]$Enabled)
+    $closed = Get-ClosedPlan $Plan
+    $last = "$Group-IPv4OtherAddresses"
+    Set-PlanRule (@($closed.Rules | Where-Object { $_.Name -ceq $last })[0])
+    foreach ($entry in @($Plan.Rules | Where-Object { $_.Name -cne $last -and $_.Name -notlike '*-Dhcp*' -and $_.Name -cne "$Group-IPv6" })) {
+        Set-PlanRule $entry
+    }
+    if (-not (Test-RulesMatch @(Get-PolicySet 'PersistentStore') $closed $Enabled)) {
+        throw 'The changed firewall filters differ from the plan.'
+    }
+    Set-PlanRule (@($Plan.Rules | Where-Object { $_.Name -ceq $last })[0])
+    if (-not (Test-RulesMatch @(Get-PolicySet 'PersistentStore') $Plan $Enabled) -or
+        ($Enabled -and -not (Test-RulesMatch @(Get-PolicySet 'ActiveStore') $Plan $true))) {
+        throw 'The effective firewall filters differ from the plan.'
     }
 }
 
@@ -888,6 +974,7 @@ $logWriter = $null
 $mutex = $null
 $ownsMutex = $false
 $created = @()
+$undoPlan = $null
 $exitCode = 0
 try {
     $mutex = [Threading.Mutex]::new($false, "Global\$Group")
@@ -895,12 +982,13 @@ try {
         # A running Watch-WindowsTunnelGuard.ps1 takes this lock for a second or so on every check.
         # Resume must wait too. Otherwise a routine poll can leave the group suspended.
         # Install still fails immediately on contention. Recheck the rules only after acquisition.
-        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove', 'Resume')) { 15000 } else { 0 }))
+        $ownsMutex = $mutex.WaitOne($(if ($Action -in @('Suspend', 'Remove', 'Resume', 'Update')) { 15000 } else { 0 }))
     } catch [Threading.AbandonedMutexException] {
         $ownsMutex = $true
     }
     if (-not $ownsMutex) { throw 'Another operation is already managing these rules.' }
-    Set-ReleaseMark ($Action -eq 'Suspend')
+    # Update leaves a switch-off by hand as it is.
+    if ($Action -ne 'Update') { Set-ReleaseMark ($Action -eq 'Suspend') }
 
     try {
         $logDir = Assert-UnlinkedLocalDirectory -Path $LogDirectory -Label 'LogDirectory'
@@ -1069,6 +1157,43 @@ try {
             } | ConvertTo-Json -Depth 5
             if ($protection.State -ne 'armed') { $exitCode = 2 }
         }
+    } elseif ($Action -eq 'Update') {
+        if (-not $UpstreamAddress) { throw 'Supply the new -UpstreamAddress (and -UpstreamPort or -UpstreamProtocol if they changed).' }
+        foreach ($name in 'InterfaceAlias', 'IncludeAllPhysicalAdapters', 'DhcpServer') {
+            if ($PSBoundParameters.ContainsKey($name)) {
+                throw "-Action Update only changes the upstream. To change -$name, run -Action Remove, then -Action Install."
+            }
+        }
+        $persisted = @(Get-PolicySet 'PersistentStore')
+        if (-not $persisted.Count) { throw 'The kill switch is not installed. Nothing was changed. Use -Action Install.' }
+        $enabledCount = @($persisted | Where-Object { [string]$_.Enabled -eq 'True' }).Count
+        $enabled = $enabledCount -gt 0
+        $oldPlan = Get-InstalledPlan $persisted
+        if ($null -eq $oldPlan -or -not (Test-RulesMatch $persisted $oldPlan $enabled)) {
+            throw 'Nothing was changed: the installed rules are incomplete, edited, or only partly switched on. Run -Action Remove, then -Action Install.'
+        }
+        $newPlan = New-PlanFor -InterfaceAlias $oldPlan.InterfaceAliases -UpstreamAddress $UpstreamAddress `
+            -UpstreamPort $(if ($PSBoundParameters.ContainsKey('UpstreamPort')) { $UpstreamPort } else { $oldPlan.UpstreamPort }) `
+            -UpstreamProtocol $(if ($PSBoundParameters.ContainsKey('UpstreamProtocol')) { $UpstreamProtocol } else { $oldPlan.UpstreamProtocol }) `
+            -DhcpServer $oldPlan.DhcpServers
+        $same = $newPlan.UpstreamAddress -ceq $oldPlan.UpstreamAddress -and $newPlan.UpstreamPort -eq $oldPlan.UpstreamPort -and
+            $newPlan.UpstreamProtocol -ceq $oldPlan.UpstreamProtocol
+        if (-not $same) {
+            $undoPlan = $oldPlan
+            Switch-RulePlan $newPlan $enabled
+            $undoPlan = $null
+        }
+        $protection = Get-GuardProtection @(Get-PolicySet 'PersistentStore') $KnownNames
+        $statusName = if ($same) { 'already-current' } else { 'updated' }
+        Write-GuardLog $statusName @{ GuardState = $protection.State }
+        [pscustomobject][ordered]@{
+            Status            = $statusName
+            GuardState        = $protection.State
+            ProtectionText    = $protection.Text
+            UncoveredAdapters = @($protection.UncoveredAdapters)
+            LogPath           = $logPath
+        } | ConvertTo-Json -Depth 5
+        if ($protection.State -eq 'partial') { $exitCode = 2 }
     } else {
         $prereq = Get-GuardPrerequisites $plan
         if (-not $AllowUncoveredPhysicalAdapters -and -not $prereq.AllActivePhysicalCovered) {
@@ -1139,6 +1264,15 @@ try {
             $rollback = 'completed'
         } catch {
             $rollback = 'incomplete-run-Remove-locally'
+        }
+    }
+    if ($null -ne $undoPlan) {
+        try {
+            Switch-RulePlan $undoPlan $enabled
+            $rollback = 'completed'
+        } catch {
+            # Do not open anything to get out of this. The rules that are on stay on.
+            $rollback = 'incomplete, so the network may stay blocked. Run -Action Remove, then -Action Install'
         }
     }
     try {

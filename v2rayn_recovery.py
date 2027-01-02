@@ -115,7 +115,8 @@ def guard_notice(result=None):
         return '环境包的断网规则没有在起作用。现在打不开网页，不是它拦的。'
     lines = []
     if kill:
-        lines.append(f'环境包的断网开关正开着（{kill} 条规则）。代理一断，或者换了节点地址，全机都会断网。这是保护在拦，不是网络坏了。')
+        lines.append(f'环境包的断网开关正开着（{kill} 条规则）。代理一断，或者换了节点地址，全机都会断网。这是保护在拦，不是网络坏了。'
+                     '换了节点地址时，用 Manage-WindowsKillSwitch.ps1 -Action Update 换成新地址就行，不用解除。')
     if dns:
         lines.append(f'环境包的局域网 DNS 防护正开着（{dns} 条规则）。代理没连上，或者节点要靠路由器解析域名时，网页会全部打不开。')
         if not kill:

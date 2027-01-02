@@ -554,6 +554,15 @@ try {
         Add-Check 'Armed, no tunnel: DNS lookups through the adapter fail' ($dnsArmed -ne 'answered') "example.org -> $dnsArmed"
     }
 
+    # The node moved: the exception follows it in one step, and back.
+    foreach ($move in @(@($blocked, $upstream), @($upstream, $blocked))) {
+        $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Update', '-UpstreamAddress', $move[0], '-LogDirectory', $LogDir)
+        $state = Get-GroupState $KillSwitchGroup
+        $toNew = Test-Tcp $move[0] 443
+        $toOld = Test-Tcp $move[1] 443
+        Add-Check 'Kill switch: Update moves the exception to the new upstream and closes the old one' ($r.ExitCode -eq 0 -and (Get-JsonValue $r.Json @('Status')) -eq 'updated' -and $state.State -eq 'armed' -and $state.Total -eq $expectedRules -and $toNew -eq 'connected' -and $toOld -ne 'connected') "status $(Get-JsonValue $r.Json @('Status')), exit $($r.ExitCode); new -> $toNew, old -> $toOld; took $($r.Seconds) s"
+    }
+
     # The manual's 5157 evidence step: one curl probe from a fixed source port, then correlate.
     $sourcePort = 49231
     $since = Get-Date

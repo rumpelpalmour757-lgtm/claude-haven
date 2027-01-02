@@ -115,7 +115,7 @@ foreach ($path in $scripts) {
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SourcePort", result.stderr)
 
-    def _run_mocked_kill_switch(self, args, extra_setup="", env_overrides=None, setup=None, after=None):
+    def _run_mocked_kill_switch(self, args, extra_setup="", env_overrides=None, setup=None, after=None, late_setup=""):
         import tempfile
 
         mocks = r"""
@@ -237,6 +237,10 @@ function Get-NetFirewallSecurityFilter {
             source = (SCRIPTS / "Manage-WindowsKillSwitch.ps1").read_text(encoding="utf-8")
             patched = source.replace("Import-Module NetSecurity -ErrorAction Stop", mocks, 1)
             patched = patched.replace('"Global\\$Group"', f'"Global\\KsFixture-{root.name}"', 1)
+            # Mocks that need the script's own functions go in right before it starts to work.
+            patched = patched.replace("$operatorSid = Assert-Elevated", late_setup + "\n$operatorSid = Assert-Elevated", 1)
+            if os.name != "nt":
+                patched = patched.replace("[Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT", "$false", 1)
             script_path = root / "Manage-WindowsKillSwitch.ps1"
             script_path.write_text(patched, encoding="utf-8")
             cmd = f"$global:LASTEXITCODE = 0; & .\\Manage-WindowsKillSwitch.ps1 {args} -LogDirectory '{root}'; if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}"
