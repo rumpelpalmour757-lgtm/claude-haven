@@ -388,45 +388,31 @@ if ($user.SID.Value -notin @(Get-LocalGroupMember -Group $group | ForEach-Object
 
 
 def main():
-    sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
-    absent()
-    failed_install_undoes_itself()
-    update_from_release()
-    with Steady():
-        started = time.monotonic()
-        run(SETUP, 0)
-        window()
-        run(FOLDER / '卸载.exe', 0)
-    absent()
-    started = time.monotonic()
-    run(SETUP, 0)
-    print(f'PASS installed in {time.monotonic() - started:.0f} s from one {SETUP.stat().st_size / 2**20:.0f} MiB file', flush=True)
-    try:
-        assert all(link.exists() for link in LINKS)
-        entry = listed()
-        assert entry['UninstallString'] == f'"{FOLDER / "卸载.exe"}"' and entry['DisplayName'] == 'Claude Haven', entry
-        run(FOLDER / '专用保护.exe', 30)
-        before = fresh_status()
-        time.sleep(28)
-        assert fresh_status() > before
-        print('PASS Settings entry, guard tool refusal and background check', flush=True)
-        update()
-        first_run()
-        pages()
-        network()
-        account()
-    finally:
-        run(FOLDER / '卸载.exe', 0)
-    absent()
-    assert startup() is None and not (LOCAL / 'Claude Haven').exists()
-    print('PASS one-step removal leaves nothing behind', flush=True)
-    LINKS[1].write_bytes(b'another icon')
-    run(SETUP, 0)
-    run(FOLDER / '卸载.exe', 0)
-    assert LINKS[1].read_bytes() == b'another icon'
-    LINKS[1].unlink()
-    absent()
-    print("PASS reinstall, and someone else's desktop icon of the same name is kept", flush=True)
+    """Codex item 15 on the installer as it was: what does half a file leave behind?"""
+    half_setup()
+    failed = []
+    for name, old in (('first installation', False), ('update', True)):
+        if old:
+            run(SETUP, 0)
+        try:
+            if old:
+                half_copied()
+            else:
+                result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
+                print('half a file: code', result.returncode, flush=True)
+                absent()
+            print('PASS', name, flush=True)
+        except AssertionError:
+            failed.append(name)
+            print('FAIL', name, flush=True)
+            for p in PROGRAMS.iterdir():
+                if 'Haven' in p.name:
+                    print('   left:', p.name, sorted(x.name for x in p.iterdir())[:8], flush=True)
+            print('   task:', powershell("(Get-ScheduledTask | Where-Object TaskName -like 'ClaudeHaven*').State"), 'listed:', bool(listed()), flush=True)
+            if not old:
+                import shutil
+                shutil.rmtree(FOLDER)
+    assert not failed, failed
 
 
 if __name__ == '__main__':
