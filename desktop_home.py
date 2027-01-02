@@ -66,7 +66,7 @@ def _brand_image(root, icon, background):
                 return tk.PhotoImage(master=root, data=bytes(rgb), format='PPM')
     except (OSError, struct.error, tk.TclError):
         pass
-    source = tk.PhotoImage(master=root, file=str(icon.with_suffix('.png')))
+    source = tk.PhotoImage(master=root, file=str(icon.parent / 'docs/images/logo.png'))
     return source.subsample(max(1, source.width() // 64))
 
 
@@ -104,7 +104,7 @@ class Home:
         root.columnconfigure(1, weight=1)
         root.rowconfigure(1, weight=1)
         # One source for the homepage, in-window mark, and Windows shortcut.
-        icon = Path(__file__).parent / workbench_deploy.ICON
+        icon = Path(__file__).with_name(workbench_deploy.ICON)
         self.brand_logo = _brand_image(root, icon, self.rail)
         try:
             root.iconbitmap(default=str(icon))
@@ -265,9 +265,6 @@ class Home:
         self.card('backup', '撤销本工作台的整机设置',
                   '停止本工作台托管的隧道，移除对应的登录任务，按记录还原时区。可能短暂断网。专用保护请到防护与账户中单独撤销。',
                   [('撤销整机设置…', lambda: self.launch(machine_network.UNDO))])
-        if workbench_deploy._frozen():
-            self.card('backup', '卸载 Claude Haven', '移除程序和它自己的设置。你的代理软件、账户和个人文件都会保留。',
-                      [('卸载…', self.uninstall)])
 
     def textbox(self, key):
         text = ScrolledText(self.pages[key], height=2, width=1, wrap='char', font=self.body, padx=14,
@@ -378,19 +375,6 @@ class Home:
             ok = False
         self.note.configure(text='已请求打开向导。完成后请刷新状态。' if ok else
                             '向导未启动。请核对桌面入口和管理员授权。')
-
-    def uninstall(self):
-        if self.busy or self.recording or self.unsaved:
-            self.note.configure(text='请等本次操作结束，并先结束观察、导出需要的摘要，再卸载。')
-            return
-        try:
-            opened = machine_network.uninstall()
-        except Exception:
-            opened = False
-        if opened:
-            self.close()
-        else:
-            self.note.configure(text='卸载程序未启动。也可以在 Windows「设置 > 应用」里卸载。')
 
     def probe(self):
         import exit_check

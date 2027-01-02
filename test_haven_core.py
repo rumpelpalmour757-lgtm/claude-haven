@@ -249,6 +249,9 @@ class WindowTests(unittest.TestCase):
             def fail():
                 raise OSError('C:\\Users\\someone\\secret')
             self.assertNotIn('someone', json.dumps(api._alone(fail), ensure_ascii=False))
+            self.assertRegex(api._state['errors'][0], r'^\d\d-\d\d \d\d:\d\d [\w.]+:\d+ OSError$')
+            self.assertEqual(core.State(api._state.path)['errors'], api._state['errors'])
+            self.assertNotIn('someone', api._state.path.read_text('utf-8'))
             api._busy.acquire()
             self.assertFalse(api._alone(lambda: {'done': True})['done'])
 
