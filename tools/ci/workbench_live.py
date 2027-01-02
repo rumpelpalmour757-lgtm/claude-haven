@@ -506,14 +506,21 @@ $t = Get-ScheduledTask -TaskPath '\' -TaskName ClaudeHavenNetwork; $i = $t | Get
         assert runtime.ps('(Get-NetFirewallRule -Name $env:RULE).Enabled', RULE=rule) == b'False'
         print('PASS one click lifts the old rules (the offline reading is simulated)', flush=True)
 
+        # A copy where only administrators can write, or the scripts refuse for that reason first.
+        # PowerShell 7 started this, and its module path breaks Windows PowerShell.
+        old = Path(os.environ['ProgramFiles']) / 'Haven CI old scripts'
+        old.mkdir()
+        plain = {key: value for key, value in os.environ.items() if key.upper() != 'PSMODULEPATH'}
         for script, more in (('Manage-WindowsKillSwitch.ps1',
                               ['-UpstreamAddress', '192.0.2.1', '-UpstreamPort', '443']),
                              ('Manage-WindowsLanDnsGuard.ps1', [])):
+            shutil.copyfile(script, old / script)
             result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                     '-File', script, '-Action', 'Install', '-IncludeAllPhysicalAdapters', *more],
-                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-            words = b' '.join(result.stderr.split())
-            assert result.returncode and b'whole-computer tunnel' in words, (script, ascii(words[-600:]))
+                                     '-File', old / script, '-Action', 'Install', '-IncludeAllPhysicalAdapters', *more],
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60, env=plain)
+            words = b''.join(result.stderr.split())  # Windows PowerShell breaks lines inside words.
+            assert result.returncode and b'whole-computertunnel' in words, (script, ascii(words[-600:]))
+        shutil.rmtree(old)
         print('PASS old scripts refuse to install next to the tunnel', flush=True)
     finally:
         try:
