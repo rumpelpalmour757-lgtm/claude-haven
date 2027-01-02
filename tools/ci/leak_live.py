@@ -16,6 +16,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 from threading import Event, Thread
 import time
@@ -122,7 +123,7 @@ def counted(physical):
         return subprocess.run(['pktmon.exe', *arguments], check=check, timeout=60, stdin=subprocess.DEVNULL,
                               capture_output=True).stdout
     folder = Path(tempfile.mkdtemp())
-    etl, heard, done = folder / 'p.etl', [], Event()
+    etl, heard, done, broken = folder / 'p.etl', [], Event(), []
     raw = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IP)
     raw.bind((physical, 0))
     raw.settimeout(.5)
@@ -132,9 +133,13 @@ def counted(physical):
         while not done.is_set():
             try:
                 heard.append(raw.recv(65535)[:64])
-            except OSError:
-                pass
-    Thread(target=listen, daemon=True).start()
+            except TimeoutError:
+                pass  # Nothing for half a second.
+            except OSError as error:  # A counter that broke is not a quiet adapter.
+                broken.append(getattr(error, 'winerror', None) or error.errno)
+                return
+    listener = Thread(target=listen, daemon=True)
+    listener.start()
     pktmon('stop', check=False)
     pktmon('filter', 'remove', check=False)
     # Only adapters and only packets that moved on. Refused ones are recorded by Windows too.
@@ -151,9 +156,10 @@ def counted(physical):
     finally:
         pktmon('stop')
         done.set()
-        time.sleep(1)
+        listener.join(timeout=5)
         raw.ioctl(socket.SIO_RCVALL, socket.RCVALL_OFF)
         raw.close()
+    assert not broken, ('The raw socket stopped counting', broken)
     pktmon('etl2pcap', str(etl), '--out', str(folder / 'p.pcapng'))
     seen = {'monitor': (folder / 'p.pcapng').read_bytes(), 'socket': b'\0\0\0\0'.join(heard)}
     return result, {f'{name} {source}': on_the_wire(data, server) for source, data in seen.items()
@@ -162,9 +168,17 @@ def counted(physical):
                         'mentioned': {source: data.count(socket.inet_aton(STUN[0])) for source, data in seen.items()}}
 
 
+SOURCES = ('monitor', 'socket')
+
+
 def working(packets, name):
-    """The counters that did see this kind of packet while nothing was protected."""
-    return [key for key, count in packets.items() if key.startswith(name) and count]
+    """The counters that did see this kind of packet."""
+    return [source for source in SOURCES if packets[f'{name} {source}']]
+
+
+def both(packets, name):
+    """Two counters only check each other while both of them work."""
+    return working(packets, name) == list(SOURCES)
 
 
 def sealed(physical):
@@ -172,12 +186,37 @@ def sealed(physical):
     assert result['direct connection'] == result['IPv6 over the physical adapter'] == 'stopped', (result, packets)
     assert 'out' not in result.values() and not working(packets, 'lookup') + working(packets, 'UDP'), (result, packets)
     # A counter that stopped working would also read 0, so each must have seen the allowed packets.
-    assert all(packets['control ' + key.split()[1]] for key in TEETH), packets
+    assert both(packets, 'control'), packets
     return result, packets
 
 
 def web(url='https://www.iana.org/'):
-    return subprocess.run(['curl.exe', '--noproxy', '*', '-s', '-m', '12', '-o', 'NUL', url], timeout=20).returncode == 0
+    """A page really loads. An error page from the server is not a page."""
+    return subprocess.run(['curl.exe', '--noproxy', '*', '-sf', '-m', '12', '-o', 'NUL', url], timeout=20).returncode == 0
+
+
+def cut(url='https://www.iana.org/'):
+    """Nothing came back at all. Any answer, an error page too, would mean that traffic got out."""
+    done = subprocess.run(['curl.exe', '--noproxy', '*', '-s', '-m', '12', '-o', 'NUL', '-w', '%{http_code}', url],
+                          timeout=20, capture_output=True)
+    return done.returncode != 0 and done.stdout.strip() == b'000'
+
+
+def as_ordinary_user():
+    """The window has no administrator rights. What does it read about the same filters?"""
+    folder = Path(tempfile.mkdtemp(dir=os.environ['RUNNER_TEMP']))
+    (folder / 'plain.py').write_text(
+        'import ctypes, sys\n'
+        f'sys.path.insert(0, {str(Path(leak_guard.__file__).parent)!r})\n'
+        'import leak_guard\n'
+        'try:\n    now = leak_guard.state()\nexcept Exception as error:\n    now = repr(error)\n'
+        f"open({str(folder / 'answer')!r}, 'w').write(f'{{ctypes.windll.shell32.IsUserAnAdmin()}} {{now}}')\n")
+    ps(f"icacls '{folder}' /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null")
+    subprocess.run(['runas.exe', '/trustlevel:0x20000', f'{sys.executable} {folder / "plain.py"}'], timeout=60,
+                   stdin=subprocess.DEVNULL, capture_output=True)
+    until((folder / 'answer').exists, 30, 'answer without administrator rights')
+    time.sleep(1)
+    return (folder / 'answer').read_text()
 
 
 class Service:
@@ -194,7 +233,7 @@ class Service:
         self.thread.join(timeout=40)
 
 
-BOXES, TEETH = [], []  # Questions shown, and the counters that are known to work.
+BOXES = []  # Questions shown.
 CONTROL = []  # The router, on a port nobody uses.
 
 
@@ -222,8 +261,7 @@ def main():
     try:
         open_, packets = counted(physical)
         print('without protection', open_, packets, 'browser addresses seen outside', browser(), flush=True)
-        TEETH.extend(working(packets, 'UDP'))
-        assert open_['direct connection'] == 'out' and TEETH, 'The test itself has no teeth'
+        assert open_['direct connection'] == 'out' and both(packets, 'UDP'), 'The test itself has no teeth'
 
         service = Service('normal')
         until(lambda: leak_guard.state() == 'normal', 90, 'normal protection')
@@ -241,7 +279,7 @@ def main():
         service.end()
         # v2rayN refuses lookups and IPv6 by itself while it runs. Without it, both must get out here.
         bare, packets = counted(physical)
-        assert working(packets, 'lookup') and bare['IPv6 over the physical adapter'] != 'stopped', (bare, packets)
+        assert both(packets, 'lookup') and both(packets, 'UDP') and bare['IPv6 over the physical adapter'] != 'stopped', (bare, packets)
         print('without protection and without v2rayN', bare, packets, flush=True)
 
         world.server = world.node()
@@ -259,6 +297,9 @@ def main():
         seconds = until(lambda: leak_guard.state() == 'strict', 120, 'strict protection')
         print(f'PASS layer 4 waits while a program named like Cage runs, on {seconds:.0f} s after it left', BOXES, flush=True)
         assert BOXES == ['hold'] and web()
+        seen = as_ordinary_user()
+        assert seen == '0 strict', seen
+        print('PASS a program without administrator rights reads the same state', flush=True)
         assert leak_guard.covers([world.folder / 'bin/sing_box/sing-box.exe']) and not leak_guard.covers([name])
 
         cage = subprocess.Popen([name, '-t', '127.0.0.1'], stdout=subprocess.DEVNULL)
@@ -273,17 +314,17 @@ def main():
         time.sleep(5)
         assert not live.cores(world.folder), 'A core is still running, so this would prove nothing'
         for _ in range(3):
-            assert not web(), 'Strict protection let a page through'
+            assert cut(), 'Strict protection let a page through'
         now = sealed(physical)
         service.end()  # The background program is not needed for it to hold.
-        assert leak_guard.state() == 'strict' and not web()
+        assert leak_guard.state() == 'strict' and cut()
         print('PASS layer 4: proxy killed, nothing leaves, also without the background program', now, flush=True)
         client = subprocess.Popen([world.exe], cwd=world.folder)
         seconds = until(web, 120, 'proxy back')
         print(f'PASS layer 4: proxy started again, back after {seconds:.0f} s without touching the protection', flush=True)
 
         leak_guard.strict([world.folder / 'bin/xray/xray.exe', world.folder / 'bin/sing_box/sing-box.exe'], gate=True)
-        assert leak_guard.state() == 'closed' and not web()
+        assert leak_guard.state() == 'closed' and cut()
         service = Service('gate')
         seconds = until(lambda: leak_guard.state() == 'open', 120, 'gate')
         assert web()
@@ -296,7 +337,7 @@ def main():
         print('PASS layer 5: later failures do not close it', flush=True)
         service.end()
         live.stop_all()
-        assert not web()
+        assert cut()
         leak_guard.release()
         assert leak_guard.state() == 'off'
         until(web, 20, 'network given back')

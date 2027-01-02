@@ -20,6 +20,8 @@
 - **断网保护：** 一直有效，重启也在，直到点「恢复上网」。第一次打开时，会先确认代理真的能上网、Cage 没在运行，有一项不符合或读不到就先不打开，并说明原因，符合后自动打开。
 - **最严格：** 在断网保护上加一道闸。开机后四项检查全部通过才放行。放行以后，检查再失败也不会断开，下次开机重新检查。
 
+选了保护却打不开时不会悄悄放过：后台每分钟重试，连续三次失败就弹一次窗，界面写明原因，并记进断流记录。这时以实际状态为准，当作没有保护。
+
 默认只提醒：界面可以显示四项检查的结果，不拦任何东西。
 
 ## 做不到的
@@ -39,13 +41,15 @@ s = nr.status()      # 不需要管理员
 s['protect']         # 用户选的：'off' | 'normal' | 'strict' | 'gate'
 s['leak']            # 系统里实际的状态，中文在 leak_guard.STATES。None 表示没读到，不能显示成已保护
 s['checks']          # 最严格模式下最近一次检查，键和中文在 leak_guard.CHECKS
-s['hold']            # 已选断网保护但还没打开的原因，中文在 nr.HOLDS。None 表示没有在等
+s['hold']            # 已选保护但没有生效或没能更新的原因，中文在 nr.HOLDS。不认识的值显示「没能确认」
 leak_guard.checks()  # 随时检查一次，要几秒，请放在后台线程
 machine_network.launch('--protect-normal')  # 防泄漏
 machine_network.launch('--protect-strict')  # 代理断了就断网
 machine_network.launch('--protect-gate')    # 检查通过才联网
 machine_network.launch('--protect-off')     # 恢复上网，不再确认，只需要点一次管理员授权
 ```
+
+解除保护只有一种算数：`--protect-off` 返回 0，并且再读一次 `leak` 是 `off`。关掉旧版断网规则不会解除这里的保护，反过来也一样。
 
 开启的三个命令会各自弹窗说明并再问一次。`protect` 和 `leak` 不一致时，以 `leak` 为准。
 

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import random
 import subprocess
+import sys
 import tempfile
 from threading import Event
 import unittest
@@ -462,8 +463,8 @@ class FilesTests(unittest.TestCase):
               patch.object(nr.net_probe, 'probe', lambda: 'ok')):
             nr.run(self.files, stop)
             self.assertEqual(seen[0]['state'], 'ok')
-            now = nr.status(self.files)
-            self.assertEqual((now['state'], now['seen']), ('unknown', 1005))
+            self.assertEqual(nr.status(self.files), dict(mode='watch', protect='off', state='unknown', cause=None,
+                                                         seen=1005, leak='off', checks={}, hold=None))
 
     def test_damaged_files_read_as_empty(self):
         for name in ('history.json', 'settings.json', 'state.json'):
@@ -635,6 +636,63 @@ class ProtectionTests(unittest.TestCase):
             self.level('strict').step('ready', ('a',), False)
         self.assertEqual(self.guard.log, [])
 
+    def test_a_protection_that_cannot_be_switched_on_says_so_and_is_noted(self):
+        for level, call in (('normal', 'normal'), ('strict', 'strict'), ('gate', 'strict')):
+            with self.subTest(level=level):
+                self.setUp()
+                notes, real, tries = [], getattr(self.guard, call), []
+
+                def refuse(*_):
+                    tries.append(self.now)
+                    raise OSError
+                setattr(self.guard, call, refuse)
+                shield = self.level(level, journal=lambda row: notes.append(dict(row)), wall=lambda: 5000 + self.now)
+                for self.now in range(0, 600, 10):
+                    try:
+                        shield.step('ready', ('a',), False)
+                    except OSError:
+                        shield.failed()
+                    self.assertEqual(shield.hold, 'refused')
+                self.assertEqual(self.told, ['refused'])  # One window, not one every ten seconds.
+                self.assertEqual(tries, [0, 10, 20, *range(80, 600, 60)])
+                self.assertEqual({(n['start'], n['cause'], n['result']) for n in notes}, {(5000, 'protect', 'ongoing')})
+                setattr(self.guard, call, real)
+                self.now = 700
+                shield.step('ready', ('a',), False)
+                self.assertEqual((shield.hold, notes[-1]['seconds'], notes[-1]['result']), (None, 700, 'self'))
+        # One busy moment is no news.
+        self.setUp()
+        notes, shield = [], self.level('strict', journal=notes.append)
+        shield.failed()
+        shield.step('ready', ('a',), False)
+        self.assertEqual((self.told, notes, shield.hold), ([], [], None))
+
+    def test_the_reason_fits_what_windows_reports(self):
+        shield = self.level('strict')
+        for state, why in (('strict', 'stale'), ('closed', 'stale'), ('off', 'refused'), ('normal', 'refused')):
+            self.guard.now = state
+            shield.failed()
+            self.assertEqual(shield.hold, why)
+        self.guard.state = Mock(side_effect=OSError)
+        shield.failed()
+        self.assertEqual(shield.hold, 'unread')
+        self.assertLessEqual({'refused', 'stale', 'unread', 'cage', 'proxy', 'unknown', 'stopped'}, set(nr.HOLDS))
+
+    def test_filters_that_windows_does_not_list_are_not_taken_for_protection(self):
+        self.guard.strict = lambda *_: None
+        with self.assertRaises(OSError):
+            self.level('strict').step('ready', ('a',), False)
+
+    def test_without_a_tunnel_the_reason_is_the_proxy(self):
+        shield = self.level('strict')
+        for reason in ('client', 'core', 'uplink'):
+            shield.step(reason, (), False)
+            self.assertEqual(shield.hold, 'proxy')
+        self.guard.now = 'strict'
+        shield = self.level('strict')
+        shield.step('core', (), False)
+        self.assertIsNone(shield.hold)
+
     def test_cage_is_recognised_the_same_way_everywhere(self):
         import machine_inventory
         import v2rayn_watch
@@ -754,6 +812,8 @@ class ChangeTests(unittest.TestCase):
             raise OSError(action)
         if action in ('absent', 'register'):
             self.assertFalse(self.registered)
+        if action == 'run' and not self.registered:
+            raise OSError('Not ready')
         self.registered = action == 'register' or self.registered and action != 'remove'
         self.running = action == 'run' or self.running and action != 'remove'
 
@@ -896,7 +956,7 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(self.setup_command('--recovery-remove'), 0)
         self.assertEqual((self.home.exists(), self.registered, self.leak), (False, False, 'off'))
 
-    def service(self, *readings, meanwhile=lambda: None, answer=None):
+    def service(self, *readings, meanwhile=lambda: None, answer=None, broken=False):
         """Run the real loop on ready readings. meanwhile happens before the first one arrives."""
         stop, left, strict = Event(), list(readings), []
 
@@ -909,6 +969,8 @@ class ChangeTests(unittest.TestCase):
 
         def enable(*args):
             strict.append(args)
+            if broken:
+                raise OSError
             self.leak = 'strict'
         boxes = []
 
@@ -940,6 +1002,23 @@ class ChangeTests(unittest.TestCase):
                 self.assertEqual(self.leak, 'off')
                 (self.home / 'stop').unlink(missing_ok=True)
                 self.files.write('settings.json', dict(mode=mode, protect='strict'))
+
+    def test_the_window_learns_that_the_chosen_protection_is_not_in_force(self):
+        self.home.mkdir(exist_ok=True)
+        for mode in ('off', 'watch'):
+            with self.subTest(mode=mode):
+                (self.home / 'history.json').unlink(missing_ok=True)
+                self.files.write('settings.json', dict(mode=mode, protect='strict'))
+                boxes = self.service(*[False] * 20, broken=True)[1]
+                now = nr.status(self.files)
+                self.assertEqual((now['leak'], now['hold'], len(boxes)), ('off', 'refused', 1))
+                self.assertIn(nr.HOLDS['refused'], boxes[0])
+                self.assertEqual([(r['cause'], r['result']) for r in nr.history(self.files)], [('protect', 'ongoing')])
+                with patch.object(nr.time, 'time', lambda: 9e9):  # The background program is gone.
+                    self.assertEqual(nr.status(self.files)['hold'], 'stopped')
+                    self.leak = 'strict'
+                    self.assertIsNone(nr.status(self.files)['hold'])
+                    self.leak = 'off'
 
     def test_cage_beside_strict_protection_asks_and_only_a_yes_gives_the_network_back(self):
         for mode in ('off', 'watch'):
@@ -993,6 +1072,26 @@ class LiveCheckTests(unittest.TestCase):
                 live.subprocess.run(['curl.exe'])
                 live.subprocess.run(['powershell.exe'])
             self.assertEqual(pages, [b'1'])
+
+    def test_one_broken_packet_counter_fails_the_leak_check(self):
+        folder = str(Path(__file__).parent / 'tools/ci')
+        with patch.object(sys, 'path', [folder, *sys.path]):
+            import leak_live
+        attempts = {'direct connection': 'stopped', 'IPv6 over the physical adapter': 'stopped',
+                    'lookup at another server': 'silent', 'direct UDP as WebRTC uses it': 'silent'}
+        none = {f'{name} {source}': 0 for name in ('lookup', 'UDP') for source in ('monitor', 'socket')}
+        for control, leaks, fine in (((1, 1), {}, True), ((1, 0), {}, False), ((0, 1), {}, False), ((0, 0), {}, False),
+                                     ((5, 5), {'UDP socket': 1}, False), ((5, 5), {'lookup monitor': 1}, False)):
+            packets = {**none, 'control monitor': control[0], 'control socket': control[1], **leaks}
+            with (self.subTest(packets=packets), patch.object(leak_live, 'counted', lambda _: (attempts, packets)),
+                  nullcontext() if fine else self.assertRaises(AssertionError)):
+                leak_live.sealed('x')
+        self.assertFalse(leak_live.both({'UDP monitor': 2, 'UDP socket': 0}, 'UDP'))
+        # An error page is an answer: no good page for the user, and no proof of being cut off.
+        for code, answer, loads, cut in ((0, b'200', True, False), (22, b'503', False, False), (0, b'503', True, False),
+                                         (7, b'000', False, True), (28, b'000', False, True)):
+            with patch.object(leak_live.subprocess, 'run', lambda *_, **__: Mock(returncode=code, stdout=answer)):
+                self.assertEqual((leak_live.web(), leak_live.cut()), (loads, cut))
 
     def test_a_reader_that_stands_still_fails_the_check(self):
         from tools.ci.recovery_live import longest_hole

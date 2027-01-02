@@ -30,6 +30,7 @@ CAUSES = {
     'dns': '域名解析不出来',
     'line': '线路或节点没有回应',
     'stuck': '虚拟网卡显示在线，但没有数据回来，分不清是线路还是代理内核',
+    'protect': '选了防泄漏或断网保护，但没能按设置打开',
 }
 GAP_ROW, DAMAGED = 'gap', 'damaged'  # Kept beside the outages in the same file, never counted as one.
 LIMIT = 1 << 20  # Bytes. 200 entries with every step they can hold need less than a third of it.
@@ -61,6 +62,10 @@ HOLDS = {
     'cage': 'Cage 正在运行，断网保护先不打开，退出 Cage 后自动打开',
     'proxy': '代理现在连不上，断网保护先不打开，连上后自动打开',
     'unknown': '没读到 Cage 有没有在运行，断网保护先不打开',
+    'refused': 'Windows 没有接受保护的设置，现在没有保护，后台会继续重试',
+    'stale': '保护开着，但没能更新或检查它，后台会继续重试。新换的代理内核可能连不上网',
+    'unread': '没能读到保护有没有生效，不能当作已经保护，后台会继续重试',
+    'stopped': '后台没有在运行，保护没有打开',
 }
 
 SAMPLE = 10          # Seconds between local readings.
@@ -280,9 +285,12 @@ class Protection:
     """
 
     def __init__(self, level, guard=leak_guard, *, probe=None, cage=None, wanted=None, warn=None,
-                 clock=time.monotonic):
-        self.level, self.guard, self.probe, self.clock = level, guard, probe or net_probe.probe, clock
+                 journal=None, clock=None, wall=None):
+        self.level, self.guard, self.probe = level, guard, probe or net_probe.probe
+        self.clock, self.wall = clock or (lambda: time.monotonic()), wall or (lambda: time.time())
         self.cage, self.warn = cage or _cage, warn or (lambda _: None)
+        self.journal, self.trouble = journal or (lambda _: None), None
+        self.failures = self.next_try = 0
         self.wanted = wanted or (lambda: level)  # What the user wants now, None if it cannot be read.
         self.held, self.cores, self.checks = None, (), {}
         self.hold, self.told, self.next_look = None, set(), 0
@@ -292,11 +300,39 @@ class Protection:
             # A failed or partial reading changes nothing either way.
             if cage or reason in ('client', 'core', 'tunnel', 'route', 'multiple', 'uplink'):
                 self.close()  # No tunnel, or Cage needs its own way out. Never cut either.
-            elif reason == 'ready' and cores and cage is False and (self.held is None or cores != self.cores):
+            elif (reason == 'ready' and cores and cage is False and (self.held is None or cores != self.cores)
+                    and self.clock() >= self.next_try):
                 self.close()
                 self.held, self.cores = self.guard.normal(cores), cores
+                self._done()
         elif self.level in ('strict', 'gate'):
             self._lasting(reason, cores, cage)
+
+    def failed(self):
+        """A step raised an error. Never silent: why there is no protection belongs on the screen and
+        on record. Keep trying, but once a minute is enough."""
+        now = self.clock()
+        try:
+            state = self.guard.state()
+        except Exception:
+            state = None
+        self.hold = 'unread' if state is None else 'stale' if state in LASTING else 'refused'
+        if self.trouble is None:
+            self.since = now
+            self.trouble = dict(start=int(self.wall()), cause='protect', action='none', result='ongoing', steps=[])
+        self.trouble['seconds'] = int(now - self.since)
+        self.failures += 1
+        if self.failures >= 3:  # Once or twice can be a busy moment.
+            self.next_try = now + PROBE_EVERY
+            self.journal(self.trouble)
+        if self.failures == 3:
+            self.warn(self.hold)
+
+    def _done(self):
+        """In force as chosen."""
+        if self.failures >= 3:
+            self.journal({**self.trouble, 'seconds': int(self.clock() - self.since), 'result': 'self'})
+        self.hold, self.trouble, self.failures, self.next_try = None, None, 0, 0
 
     def _lasting(self, reason, cores, cage):
         state = self.guard.state()
@@ -305,9 +341,12 @@ class Protection:
         elif cage and state in LASTING:
             self._tell('conflict')
         if reason != 'ready' or not cores:
+            if state not in LASTING and reason in ('client', 'core', 'tunnel', 'route', 'multiple', 'uplink', 'proxy'):
+                self.hold = 'proxy'
+            return
+        if self.clock() < self.next_try:
             return
         if state in LASTING and (self.level == 'strict' or state != 'strict'):
-            self.hold = None
             # Only when the client uses another core, or the gate is no longer wanted.
             if (state == 'strict') != (self.level == 'strict') or not self.guard.covers(cores):
                 self._apply(cores)
@@ -317,10 +356,14 @@ class Protection:
                 self._tell('hold')
             if self.hold or not self._apply(cores):
                 return
-        if self.guard.state() == 'closed':
+        state = self.guard.state()
+        if state == 'closed':
             self.checks = self.guard.checks()
             if all(self.checks.values()):
                 self.guard.open_gate()
+        elif state not in LASTING:
+            raise OSError('Windows does not list the filters')
+        self._done()
 
     def _conflict(self, cage):
         if cage is not False:
@@ -550,6 +593,8 @@ _WARN = {
     'conflict': 'Cage 正在运行，断网保护也开着，Cage 可能连不上网。\n\n要恢复上网吗？\n\n'
                 '点「是」会关掉断网保护，没走代理的流量会直接联网，网站能看到真实 IP。点「否」什么都不改。',
     'failed': '没能恢复上网，断网保护可能还开着。请在 Claude Haven 里点「恢复上网」。',
+    **{why: HOLDS[why] + '。\n\n请先重启电脑试试。还是这样的话，可以在 Claude Haven 里点「恢复上网」，把保护关掉。'
+       for why in ('refused', 'stale', 'unread')},
 }
 
 
@@ -557,7 +602,7 @@ def _warner(give_back):
     def warn(what):
         def box():
             from machine_runtime import _box
-            if _box(_WARN[what], 0x134 if what == 'conflict' else 0x40) == 6:
+            if _box(_WARN[what], {'conflict': 0x134, 'hold': 0x40}.get(what, 0x30)) == 6:
                 give_back.set()
         Thread(target=box, daemon=True).start()
     return warn
@@ -577,7 +622,7 @@ def run(files, stop):
     _expire(files.folder / 'stop')
     give_back = Event()
     warn = _warner(give_back)
-    protection = Protection(chosen['protect'], warn=warn,
+    protection = Protection(chosen['protect'], warn=warn, journal=files.journal,
                             wanted=lambda: (_chosen(files) or {}).get('protect'))
     recovery = Recovery(chosen['mode'], probe=net_probe.probe, guard=_rules_on, journal=files.journal, gap=files.gap,
                         flush=lambda: v2rayn._powershell(v2rayn._FLUSH) == 'cleared',
@@ -607,21 +652,24 @@ def run(files, stop):
         # Readings taken while a step was still working describe the time before it.
         if item and item[0] > done:
             *reading, cores, cage = item
-            # One failed step must not end the watch. The next reading starts over.
+            # One failed step must not end the watch, and must not look fine either.
             try:
                 protection.step(reading[1].reason, cores, cage)
             except Exception:
-                pass
+                protection.failed()
+            known = recovery.valid
             try:
                 if chosen['mode'] != 'off':
                     recovery.step(*reading)
             except Exception:
-                pass
+                recovery.lost()
+                recovery.valid = known
             done = time.monotonic()
             if recovery.valid == item[0]:
                 recovery.valid = done  # A step of our own that took long is not a silence.
         now = time.monotonic()
         recovery.idle(now)
+        files.flush()
         current = recovery.state, recovery.cause, protection.hold
         if current != shown or now - written >= 20:
             # time: this program is alive. seen: the last time it really learned something.
@@ -650,9 +698,12 @@ def status(files=None):
         state, cause = 'off', None
     elif not fresh or not _one_of(state, STATES):
         state, cause = 'stopped', None
+    hold = now.get('hold') if fresh and _one_of(now.get('hold'), HOLDS) else None
+    if chosen['protect'] != 'off' and not fresh and leak not in (*LASTING, 'normal'):
+        hold = 'stopped'
     checks = {k: checks[k] is True for k in leak_guard.CHECKS if k in checks} if fresh and isinstance(checks, dict) else {}
     return dict(chosen, state=state, cause=cause if _one_of(cause, CAUSES) else None, seen=seen, leak=leak, checks=checks,
-                hold=now.get('hold') if fresh and _one_of(now.get('hold'), HOLDS) else None)
+                hold=hold)
 
 
 def history(files=None):
