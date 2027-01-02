@@ -18,6 +18,12 @@ class MacParentTests(unittest.TestCase):
         with self.assertRaises(OSError):
             service._answer(lambda: release.wait(30), .1)
 
+    def test_a_failing_query_ends_the_parent_at_once(self):
+        begin = service.time.monotonic()
+        with self.assertRaises(ZeroDivisionError):
+            service._answer(lambda: 1 / 0, 30)
+        self.assertLess(service.time.monotonic() - begin, 5)
+
 
 class Service(unittest.TestCase):
     def test_only_transient_windows_directory_handles_get_retried(self):
@@ -118,6 +124,10 @@ class Service(unittest.TestCase):
             self.assertEqual(root.findtext(".//{*}RunLevel"), "LeastPrivilege")
             self.assertEqual(root.findtext(".//{*}ExecutionTimeLimit"), "PT0S")
             self.assertIsNotNone(root.find(".//{*}BootTrigger"))
+            # A service that ended by itself is started again within a minute, without an end date.
+            self.assertEqual(root.findtext(".//{*}TimeTrigger/{*}Repetition/{*}Interval"), "PT1M")
+            self.assertIsNone(root.find(".//{*}TimeTrigger/{*}Repetition/{*}Duration"))
+            self.assertEqual(root.findtext(".//{*}MultipleInstancesPolicy"), "IgnoreNew")
             self.assertTrue(service.task_matches(xml, python, folder))
             self.assertFalse(service.task_matches(xml, folder / "other.exe", folder))
             self.assertFalse(service.task_matches(xml, python, folder / "other"))

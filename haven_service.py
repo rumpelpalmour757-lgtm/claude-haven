@@ -64,17 +64,24 @@ class NetworkApproval:
     """One reader per boot. Never store network identifiers or change routes."""
     def __init__(self):
         self.previous = None
+        self._lock = threading.Lock()
+        self._newest = 0
 
     def __call__(self):
+        with self._lock:
+            self._newest = number = self._newest + 1
         try:
             token = platform_filter().network_token()
         except Exception:
             token = None
-        previous = self.previous
-        self.previous = token if isinstance(token, bytes) and token else None
+        token = token if isinstance(token, bytes) and token else None
+        with self._lock:
+            if number != self._newest:
+                return False  # Given up as stuck and answering late. A newer query counts.
+            previous, self.previous = self.previous, token
         # A handover without an offline interval must revoke the old result.
         # The next matching observation wakes the new check automatically.
-        return self.previous is not None and previous in (None, self.previous) and approved()
+        return token is not None and previous in (None, token) and approved()
 
 
 def read_approval(pipe):
@@ -88,11 +95,21 @@ def read_approval(pipe):
 def _answer(check, seconds=90):
     # macOS has stopped answering. Leave, and launchd (KeepAlive) starts a fresh pair.
     answers = queue.Queue()
-    threading.Thread(target=lambda: answers.put(check()), daemon=True).start()
+
+    def ask():
+        try:
+            answers.put((check(), None))
+        except Exception as exc:
+            answers.put((None, exc))
+
+    threading.Thread(target=ask, daemon=True).start()
     try:
-        return answers.get(timeout=seconds)
+        answer, error = answers.get(timeout=seconds)
     except queue.Empty:
         raise OSError("the system query does not return") from None
+    if error is not None:
+        raise error
+    return answer
 
 
 def _mac_parent():
@@ -210,8 +227,16 @@ def _task_action(python, folder):
 def task_xml(python, folder):
     from xml.etree import ElementTree as ET
     root = ET.Element("Task", version="1.2", xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task")
-    trigger = ET.SubElement(ET.SubElement(root, "Triggers"), "BootTrigger")
-    ET.SubElement(trigger, "Enabled").text = "true"
+    triggers = ET.SubElement(root, "Triggers")
+    ET.SubElement(ET.SubElement(triggers, "BootTrigger"), "Enabled").text = "true"
+    # Windows does not count an exit code as a failure, so RestartOnFailure never brings back a
+    # service that ended by itself. Try every minute instead. A running one is left alone.
+    again = ET.SubElement(triggers, "TimeTrigger")
+    repeat = ET.SubElement(again, "Repetition")
+    ET.SubElement(repeat, "Interval").text = "PT1M"
+    ET.SubElement(repeat, "StopAtDurationEnd").text = "false"
+    ET.SubElement(again, "StartBoundary").text = "2020-01-01T00:00:00"
+    ET.SubElement(again, "Enabled").text = "true"
     principal = ET.SubElement(ET.SubElement(root, "Principals"), "Principal", id="Guard")
     ET.SubElement(principal, "UserId").text = "S-1-5-19"
     ET.SubElement(principal, "RunLevel").text = "LeastPrivilege"

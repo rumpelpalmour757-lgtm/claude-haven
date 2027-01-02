@@ -1,6 +1,7 @@
 """Boot and uplink changes on an unattended machine. Loopback traffic only."""
 import asyncio
 import os
+import threading
 import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -23,6 +24,49 @@ class NetworkApproval(unittest.TestCase):
                 False, False, False, False, True, True, False, True, False,
                 True, False, True, False, True,
             ])
+
+    def test_a_late_stuck_query_neither_hides_a_network_change_nor_invents_one(self):
+        # The query given up as stuck returns after newer ones, with the new or with the old network.
+        for late in (b"mobile", b"wifi"):
+            with self.subTest(late=late), patch.object(service, "approved", return_value=True), \
+                    patch.object(service, "platform_filter") as driver:
+                reading, release = threading.Event(), threading.Event()
+                self.addCleanup(release.set)
+                token = driver.return_value.network_token
+                approve = service.NetworkApproval()
+                token.return_value = b"wifi"
+                self.assertTrue(approve())
+
+                def stuck():
+                    reading.set()
+                    release.wait(10)
+                    return late
+
+                token.side_effect = stuck
+                answers = []
+                old = threading.Thread(target=lambda: answers.append(approve()))
+                old.start()
+                self.assertTrue(reading.wait(5))
+                entered, go = threading.Event(), threading.Event()
+
+                def fresh():
+                    entered.set()
+                    go.wait(10)
+                    return b"mobile"
+
+                token.side_effect = fresh
+                new = threading.Thread(target=lambda: answers.append(approve()))
+                new.start()
+                self.assertTrue(entered.wait(5))
+                release.set()
+                old.join(5)
+                self.assertEqual(answers, [False])
+                go.set()
+                new.join(5)
+                self.assertEqual(answers, [False, False])  # wifi to mobile: seen exactly once
+                token.side_effect = None
+                token.return_value = b"mobile"
+                self.assertTrue(approve())
 
     def test_connection_cannot_override_timezone_or_account_policy(self):
         with patch.object(service, "platform_filter") as driver, patch.object(service, "fixed_taipei") as zone:
