@@ -4,7 +4,7 @@ from pathlib import Path
 root = Path('C:/probe'); shutil.copytree('.', root, ignore=shutil.ignore_patterns('.git'))
 sys.path.insert(0, str(root))
 import leak_guard
-word = 'a9Z!' + secrets.token_hex(12)
+word = 'a9Z!' + secrets.token_hex(5)
 subprocess.run(['net', 'user', 'plainuser', word, '/add'], check=True, stdout=subprocess.DEVNULL)
 (root / 'ask.py').write_text('''import sys
 sys.path.insert(0, 'C:/probe')
