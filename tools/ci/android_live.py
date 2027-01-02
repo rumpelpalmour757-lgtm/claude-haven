@@ -330,6 +330,9 @@ def main():
     shell('am', 'start', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT',
           f"'socks://{base64.b64encode(b'u:p').decode().rstrip('=')}@10.0.2.2:{line.port}#haven-node'", '-n', f'{APP}/.ui.UrlSchemeActivity')
     time.sleep(5)
+    # An open window does not show what was shared to the app until it starts again.
+    shell('am', 'force-stop', APP)
+    shell('am', 'start', '-n', f'{APP}/.ui.main.MainActivity')
     tap('haven-node')
     connect()
     picture('connected')
@@ -369,5 +372,6 @@ if __name__ == '__main__':
     try:
         main()
     except BaseException:
+        print(shell('logcat', '-d', '-t', '300', '-s', f'{APP}:*', 'AndroidRuntime:E', check=False)[-6000:], flush=True)
         picture('failed')
         raise
