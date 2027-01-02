@@ -190,7 +190,11 @@ switch ($env:HAVEN_ACTION) {
         if ($task) {
             $task.Enabled = $false
             for ($n=0; $n -lt 60 -and $task.State -in @(2,4); $n++) { Start-Sleep -Milliseconds 250 }
-            if ($task.State -in @(2,4)) { throw 'Still busy' }
+            if ($task.State -in @(2,4)) {
+                # It was not removed, so leave it the way it was found.
+                $task.Enabled = $true
+                throw 'Still busy'
+            }
             if (Find-ManagedTask) { $root.DeleteTask($name,0) }
         }
     }
@@ -373,10 +377,10 @@ def _run_core(folder, profile, stop):
                 child.wait(timeout=10)
 
 
-_OLD_RULES = ('电脑现在上不了网，拦住它的是环境包旧版的断网规则。\n\n'
-              '要停用旧规则，恢复上网吗？\n\n'
+_OLD_RULES = ('电脑现在上不了网。电脑里开着环境包旧版的断网规则，可能是它拦住的，也可能是代理、线路或 Wi-Fi 的问题。\n\n'
+              '要停用旧规则试试吗？\n\n'
               '停用后，没走代理的流量会直接联网，网站能看到真实 IP。敏感的程序请先关掉。'
-              '规则不会删除，以后可以用旧版断网开关重新打开。')
+              '旧版的局域网 DNS 防护会一起停用。规则不会删除，以后可以用旧版断网开关重新打开。')
 
 
 def _box(text, flags):
@@ -391,8 +395,16 @@ def waiting_notice(cage):
          '没有关闭或改动它。它退出后，整机隧道会在一分钟左右自动接上。', 0x40)
 
 
+def _old_rules():
+    """How many old rules block right now. None when that cannot be read."""
+    try:
+        return machine_inventory.inspect_machine(managed=True).get('legacy_blocks')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def old_rules_notice(stop):
-    """Say why the computer is offline, and lift the old rules only on a click."""
+    """Say what may keep the computer offline, and lift the old rules only on a click."""
     for _ in range(3):
         _pause(stop, 20)
         if stop.exists() or net_probe.probe() == 'ok':
@@ -402,13 +414,22 @@ def old_rules_notice(stop):
     # The question may have been open for hours. Act only if it still describes this computer.
     if stop.exists():
         return
-    if machine_inventory.inspect_machine(managed=True).get('legacy_blocks') == 0 or net_probe.probe() == 'ok':
+    for _ in range(3):
+        count = _old_rules()
+        if count is not None:
+            break
+        _pause(stop, 5)
+    if count == 0 or net_probe.probe() == 'ok':
         _box('现在的情况已经变了，旧规则没有在拦网络，所以没有做任何改动。', 0x40)
+        return
+    if count is None:  # Unknown is not a reason to switch any protection off.
+        _box('没能读到旧规则现在的状态，所以没有做任何改动。\n\n'
+             '请重启电脑再试一次。还是不行的话，可以用旧版断网开关自己关掉它。', 0x30)
         return
     try:
         ps(v2rayn_recovery.UNLOCK)
     except (OSError, subprocess.SubprocessError):
-        _box('没能停用旧规则，还没有改动。请打开「终端管理员」，粘贴下面这行再按回车：\n\n'
+        _box('没能确认旧规则已经停用。请打开「终端管理员」，粘贴下面这行再按回车：\n\n'
              + v2rayn_recovery.UNLOCK, 0x30)
         return
     _box('旧规则已停用，可以上网了。' if net_probe.probe() == 'ok' else
