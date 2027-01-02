@@ -189,6 +189,9 @@ def main():
         import ctypes
         # Otherwise the taskbar cannot match this window with its shortcut.
         ctypes.WinDLL("shell32.dll").SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p("ClaudeHaven.Workbench"))
+    elif not core.MAC:
+        from gi.repository import GLib
+        GLib.set_prgname("claude-haven")  # The desktop matches windows to menu entries by this name.
     api = Api()
     api._window = webview.create_window(TITLE, html=document(), js_api=api, width=1100, height=780,
                                         min_size=(880, 620), background_color="#ffffff")
@@ -203,4 +206,10 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main() if available() else 1)
+    # How the Linux package starts. The frozen builds come through tools/ci/desktop_app_entry.py.
+    if sys.argv[1:] == ["--boot-check"]:
+        sys.exit(core.boot_check())
+    if sys.argv[1:] or not available():
+        import desktop_check
+        sys.exit(desktop_check.main())
+    sys.exit(main())

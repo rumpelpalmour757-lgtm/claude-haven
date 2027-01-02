@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Claude Haven
-Comment=Local workbench for network and settings checks
-Comment[zh_CN]=本地工作台，查看网络状态、备份和恢复配置
-Exec="/opt/claude-haven/Claude Haven"
+Comment=See where the network breaks, and back up settings
+Comment[zh_CN]=看清网络断在哪里，备份和还原配置
+Exec=/usr/bin/python3 -B -s /opt/claude-haven/haven_window.py
 Icon=claude-haven
 Terminal=false
 Categories=Network;Utility;
-StartupWMClass=Claude Haven
+StartupWMClass=claude-haven

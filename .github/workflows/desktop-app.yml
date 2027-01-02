@@ -25,8 +25,8 @@ jobs:
             target: macos-arm64
           - os: macos-15-intel
             target: macos-x64
-          - os: ubuntu-22.04
-            target: linux-x64
+          - os: ubuntu-latest
+            target: linux
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,11 +40,11 @@ jobs:
           python -I -B -m pip install --disable-pip-version-check --only-binary=:all: --no-binary=proxy_tools
           -r tools/desktop/requirements.txt
           pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 pillow==12.2.0
-      - name: Linux 打包要用的图形组件
+      - name: 给 Linux 准备一块虚拟屏幕
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -qy xvfb xauth fonts-noto-cjk imagemagick
+        run: sudo apt-get update -q && sudo apt-get install -qy xvfb xauth fonts-noto-cjk imagemagick xdotool openbox
       - name: 打包、解压、在离线模式启动真实应用
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
+        run: python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
       - name: Windows 双击安装包的安装、撤回、打开与卸载
         if: runner.os == 'Windows'
         run: python -I -B -X utf8 tools/ci/desktop_setup_live.py

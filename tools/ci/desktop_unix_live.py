@@ -56,12 +56,22 @@ def mac():
         refused = subprocess.run(['/usr/sbin/spctl', '--assess', '--type', 'execute', '-v', app], capture_output=True, text=True)
         print('Gatekeeper on a browser download:', refused.returncode, refused.stderr.strip().replace(str(app), 'app'), flush=True)
         run('/usr/bin/xattr', '-d', 'com.apple.quarantine', app)
+        camera = ['/usr/sbin/screencapture', '-x']
         run('/usr/bin/open', app)
-        window(exe, lambda: screen('mac', ['/usr/sbin/screencapture', '-x']))
+        window(exe, lambda: screen('mac-first-run', camera))
+        remember(Path.home() / 'Library/Application Support/Claude Haven')
+        run('/usr/bin/open', app)
+        window(exe, lambda: screen('mac-home', camera))
     finally:
         shutil.rmtree(app)
     assert not app.exists() and not Path('/Library/LaunchDaemons/org.claudehaven.machine-watch.plist').exists()
     print('PASS disk image: copied without a password, opened and removed', flush=True)
+
+
+def remember(folder):
+    """As if the person had been through the first screen."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'state.json').write_text('{"ready": true}')
 
 
 def window(exe, picture):
@@ -69,30 +79,47 @@ def window(exe, picture):
     while subprocess.run(['pgrep', '-f', str(exe)], stdout=subprocess.DEVNULL).returncode:
         assert time.monotonic() < deadline, 'The application did not start'
         time.sleep(.5)
-    time.sleep(12)
+    time.sleep(20)
     picture()
     run('pkill', '-f', str(exe))
+    while not subprocess.run(['pgrep', '-f', str(exe)], stdout=subprocess.DEVNULL).returncode:
+        assert time.monotonic() < deadline + 60, 'The application did not stop'
+        time.sleep(.5)
 
 
 def linux():
-    package, = OUTPUT.glob('Claude-Haven-linux-*.deb')
+    package, = OUTPUT.glob('Claude-Haven-linux.deb')
     folder = Path('/opt/claude-haven')
-    exe = folder / 'Claude Haven'
+    script = folder / 'haven_window.py'
+    entry = Path('/usr/share/applications/claude-haven.desktop')
+    camera = ['import', '-window', 'root']
     assert not folder.exists()
     run('sudo', 'apt-get', 'install', '-qy', package, stdout=subprocess.DEVNULL)
+    manager = subprocess.Popen(['openbox'])
     try:
-        assert folder.stat().st_uid == 0 and not os.access(exe, os.W_OK)
-        self_test(exe)
-        entry = Path('/usr/share/applications/claude-haven.desktop')
-        run('desktop-file-validate', entry) if shutil.which('desktop-file-validate') else None
-        process = subprocess.Popen([exe], cwd='/')
-        try:
-            window(exe, lambda: screen('linux', ['import', '-window', 'root']))
-        finally:
-            process.wait(timeout=20)
+        assert folder.stat().st_uid == 0 and not os.access(script, os.W_OK)
+        # The menu entry's own command, with nothing of the build machine's Python around it.
+        command = next(line for line in entry.read_text('utf-8').splitlines() if line.startswith('Exec='))[5:].split()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', 'LD_', 'pythonLocation'))}
+
+        def start():
+            return subprocess.Popen(command, cwd='/', env=env)
+        start()
+        window(script, lambda: screen('linux-first-run', camera))
+        remember(Path.home() / '.config/claude-haven')
+        start()
+
+        def pages():
+            for key, name in enumerate(('home', 'sos', 'guard', 'backup', 'settings'), 1):
+                run('xdotool', 'key', f'ctrl+{key}')
+                time.sleep(3)
+                screen('linux-' + name, camera)
+        window(script, pages)
+        run(*command, '--boot-check', cwd='/', env=env)
     finally:
+        manager.kill()
         run('sudo', 'apt-get', 'remove', '-qy', 'claude-haven', stdout=subprocess.DEVNULL)
-    assert not folder.exists() and not Path('/usr/share/applications/claude-haven.desktop').exists()
+    assert not folder.exists() and not entry.exists()
     print('PASS Debian package: installed, opened and removed', flush=True)
 
 

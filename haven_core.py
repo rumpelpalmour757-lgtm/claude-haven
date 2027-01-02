@@ -533,7 +533,7 @@ def set_guard(on):
 
 def application():
     """What starts this window again."""
-    return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).with_name("haven_window.py"))]
+    return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-B", str(Path(__file__).with_name("haven_window.py"))]
 
 
 def notify(title, text):

@@ -17,7 +17,7 @@ TARGETS = {
     "windows-x64": ("win32", "amd64"),
     "macos-x64": ("darwin", "x86_64"),
     "macos-arm64": ("darwin", "arm64"),
-    "linux-x64": ("linux", "x86_64"),
+    "linux": ("linux", "x86_64"),
 }
 COLLECTORS = ("audit_client_boundary.py", "claude_local_data.py", "Collect-WindowsEvidence.ps1",
               "inspect_unix_network.py")
@@ -58,8 +58,7 @@ def stage_sources(bundle, mac):
     return toolkit
 
 
-def freeze(toolkit, work, system):
-    mac = system == "darwin"
+def freeze(toolkit, work, mac):
     # Keep tools/ci (including sitecustomize.py) off the app import path.
     work.mkdir()
     entry = work / "desktop_app_entry.py"
@@ -136,10 +135,21 @@ def mac_image(bundle, target):
         timeout=180)
 
 
-def linux_package(bundle, target):
-    """Debian, Ubuntu and Mint. No maintainer script: dpkg copies the files and removes them again."""
+def linux_package(toolkit, target):
+    """Debian, Ubuntu and Mint, on the system's own Python and web view, which apt adds when missing.
+
+    No maintainer script: dpkg copies the files and removes them again.
+    """
+    from importlib.metadata import files
     stage = target.parent / "deb"
-    shutil.copytree(bundle / APP, stage / "opt/claude-haven", symlinks=True)
+    app = stage / "opt/claude-haven"
+    shutil.copytree(toolkit, app, ignore=shutil.ignore_patterns("test_*", "*.cmd", "*.ps1", "*.command"))
+    for name in ("pywebview", "bottle", "proxy_tools", "typing_extensions"):
+        for item in files(name):  # Pure Python, and their licence texts.
+            if ".." not in item.parts and item.suffix not in (".pyc", ".dll") and item.parts[:2] != ("webview", "lib"):
+                copy = app / item
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(item.locate(), copy)
     icon = stage / "usr/share/icons/hicolor/256x256/apps/claude-haven.png"
     icon.parent.mkdir(parents=True)
     from PIL import Image
@@ -153,7 +163,7 @@ def linux_package(bundle, target):
     shutil.copyfile(ROOT / "LICENSE", notice)
     for path in (stage, *stage.rglob("*")):
         if not path.is_symlink():
-            path.chmod(0o755 if path.is_dir() or os.access(path, os.X_OK) else 0o644)
+            path.chmod(0o755 if path.is_dir() else 0o644)
     size = sum(p.lstat().st_size for p in stage.rglob("*") if not p.is_dir()) // 1024
     control = (ROOT / "tools/desktop/linux/control").read_text("utf-8")
     (stage / "DEBIAN").mkdir()
@@ -189,19 +199,26 @@ def main():
     setup = output / {"win32": f"Claude-Haven-Setup-{target}.exe", "darwin": f"Claude-Haven-{target}.dmg",
                       "linux": f"Claude-Haven-{target}.deb"}[sys.platform]
     toolkit = stage_sources(bundle, mac)
-    freeze(toolkit, output / "work", sys.platform)
+    if sys.platform == "linux":
+        linux_package(toolkit, setup)
+        return finished(setup)
+    freeze(toolkit, output / "work", mac)
     if mac:
         exe = archive_and_verify(bundle, archive, verified)
         if not (verified / "Toolkit/desktop_check.py").is_file():
             raise ValueError("Missing toolkit")
     else:
-        exe = bundle / APP / (f"{APP}.exe" if sys.platform == "win32" else APP)
+        exe = bundle / APP / f"{APP}.exe"
     smoke(exe, output)
-    {"win32": windows_setup, "darwin": mac_image, "linux": linux_package}[sys.platform](bundle, setup)
-    for path in (setup, archive) if mac else (setup,):
+    (mac_image if mac else windows_setup)(bundle, setup)
+    finished(*((setup, archive) if mac else (setup,)))
+
+
+def finished(*paths):
+    for path in paths:
         with path.open("rb") as f:
             digest = hashlib.file_digest(f, "sha256").hexdigest()
-        print(f"Desktop smoke passed. SHA-256 {digest}  {path.name}  {path.stat().st_size / 2**20:.1f} MiB")
+        print(f"Built. SHA-256 {digest}  {path.name}  {path.stat().st_size / 2**20:.1f} MiB")
 
 
 if __name__ == "__main__":
