@@ -26,7 +26,7 @@ CAUSES = {
     'proxy': '系统代理指向的本机端口没有在工作',
     'dns': '域名解析不出来',
     'line': '线路或节点没有回应',
-    'stuck': '虚拟网卡显示在线，但没有数据回来',
+    'stuck': '虚拟网卡显示在线，但没有数据回来，分不清是线路还是代理内核',
 }
 GAP_ROW = 'gap'  # Kept beside the outages in the same file, never counted as one.
 ACTIONS = {
@@ -66,9 +66,10 @@ CALM = 1800          # Healthy for this long forgets earlier failed attempts.
 class Recovery:
     """Decide from readings. Every effect is passed in, so a test can replay a month."""
 
-    def __init__(self, mode, *, probe, guard, flush, reload, journal, wall=time.time):
+    def __init__(self, mode, *, probe, guard, flush, reload, journal, gap=lambda start, seconds: None,
+                 wall=time.time):
         self.mode, self.probe, self.guard, self.flush = mode, probe, guard, flush
-        self.reload, self.journal, self.wall = reload, journal, wall
+        self.reload, self.journal, self.gap, self.wall = reload, journal, gap, wall
         self.state, self.cause = 'waiting', None
         self.valid = self.previous = self.bad_since = self.healthy_since = self.outage = None
         self.began = self.offline = self.asked = None
@@ -89,8 +90,7 @@ class Recovery:
             self.previous = self.healthy_since = None
             self.quiet_until = now + 15
             if silence > GAP:
-                self.journal(dict(start=int(self.wall() - silence), cause=GAP_ROW, action='none',
-                                  seconds=int(silence), result='unknown', steps=[]))
+                self.gap(int(self.wall() - silence), int(silence))
         elif silence > 3 * SAMPLE and not self.outage:
             self._again()  # Three failures in a row means without a hole between them.
         self.valid = now
@@ -333,6 +333,9 @@ class Files:
                 Path(temporary).unlink(missing_ok=True)
             return False
 
+    def gap(self, start, seconds):
+        self.journal(dict(start=start, cause=GAP_ROW, action='none', seconds=seconds, result='unknown', steps=[]))
+
     def rows(self):
         """Every well-formed entry, oldest first. One damaged entry must not hide or stop the rest."""
         good = []
@@ -361,7 +364,7 @@ def run(files, stop):
     for row in files.rows()[-1:]:
         if row['result'] == 'ongoing':  # Interrupted by a restart.
             files.journal({**row, 'result': 'unknown'})
-    recovery = Recovery(mode, probe=net_probe.probe, guard=_rules_on, journal=files.journal,
+    recovery = Recovery(mode, probe=net_probe.probe, guard=_rules_on, journal=files.journal, gap=files.gap,
                         flush=lambda: v2rayn._powershell(v2rayn._FLUSH) == 'cleared',
                         reload=_reload)
     inbox = Inbox()

@@ -1,7 +1,10 @@
 """Recovery decisions on a fake clock. Everything here is simulated, no Windows and no network."""
+import ast
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import random
+import subprocess
 import tempfile
 from threading import Event
 import unittest
@@ -28,10 +31,11 @@ class World:
         self.false_cuts = 0
         self.answer = 'requested'
         self.blip = lambda: False
-        self.journal = {}
+        self.journal, self.gaps = {}, []
         self.recovery = nr.Recovery(mode, probe=self.probe, guard=lambda: self.rules, flush=self.flush,
                                     reload=self.reload, wall=lambda: self.now,
-                                    journal=lambda o: self.journal.__setitem__((o['start'], o['cause'] == 'gap'), dict(o)))
+                                    journal=lambda o: self.journal.__setitem__(o['start'], dict(o)),
+                                    gap=lambda *gap: self.gaps.append(gap))
 
     def probe(self):
         self.probes.append(self.now)
@@ -76,11 +80,7 @@ class World:
 
     @property
     def outages(self):
-        return [self.journal[k] for k in sorted(self.journal) if not k[1]]
-
-    @property
-    def gaps(self):
-        return [self.journal[k] for k in sorted(self.journal) if k[1]]
+        return [self.journal[k] for k in sorted(self.journal)]
 
 
 class RecoveryTests(unittest.TestCase):
@@ -169,7 +169,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(world.recovery.state, 'unknown')
         self.assertOutage(world, result='unknown', seconds=80)
         world.run(60, None)
-        self.assertEqual([(g['start'], g['seconds']) for g in world.gaps], [(150, 1810)])
+        self.assertEqual(world.gaps, [(150, 1810)])
         self.assertEqual((world.recovery.state, len(world.outages)), ('ok', 1))
 
     def test_every_step_is_kept_with_what_is_known_about_it(self):
@@ -464,23 +464,29 @@ class ChangeTests(unittest.TestCase):
 class LiveCheckTests(unittest.TestCase):
     """The Windows check must not pass when nothing was loaded or nothing was read."""
 
-    def outcome(self, code, seen=lambda now: now):
-        from tools.ci import recovery_live as live
-        clock = Mock(t=1000.0)
-        clock.time = clock.monotonic = lambda: clock.t
-        clock.sleep = lambda s: setattr(clock, 't', clock.t + s)
-        codes = iter(code)
-        with (patch.object(live, 'FILES', None, create=True), patch.object(live, 'time', clock), patch.object(live.nr, 'status', lambda _: {'seen': seen(clock.t)}),
-              patch.object(live.subprocess, 'run', lambda *_, **__: Mock(returncode=next(codes)))):
-            return live.ordinary_use(120)
+    def test_one_page_that_does_not_load_fails_the_check(self):
+        source = (Path(__file__).parent / 'tools/ci/recovery_live.py').read_text(encoding='utf-8')
+        loop = next(n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.While) and '120' in ast.unparse(n.test))
+        code = compile(ast.Module([loop], []), 'loop', 'exec')
+        for broken in (None, 0, 7):
+            clock, calls = Mock(t=0), []
 
-    def test_only_loaded_pages_and_steady_readings_count(self):
-        self.assertIn('30 of 30', self.outcome([0] * 30))
-        self.assertIn('29 of 30', self.outcome([35] + [0] * 29))
-        for code, seen in (([35] * 30, lambda now: now), ([0, 35] * 15, lambda now: now),
-                           ([0] * 30, lambda _: 1000), ([0] * 30, lambda _: None)):
-            with self.assertRaises(AssertionError):
-                self.outcome(code, seen)
+            def run(command, check=False, **_):
+                calls.append(command)
+                if len(calls) - 1 == broken and check:
+                    raise subprocess.CalledProcessError(35, command)
+            clock.monotonic = lambda: clock.t
+            clock.sleep = lambda seconds: setattr(clock, 't', clock.t + seconds)
+            with self.subTest(broken=broken), self.assertRaises(
+                    subprocess.CalledProcessError) if broken is not None else nullcontext():
+                exec(code, dict(time=clock, subprocess=Mock(run=run), begin=0))
+                self.assertGreaterEqual(len(calls), 20)
+
+    def test_a_reader_that_stands_still_fails_the_check(self):
+        from tools.ci.recovery_live import longest_hole
+        self.assertEqual(longest_hole([995, 1005, 1005, 1015, 1030], 1000, 1040), 15)
+        self.assertEqual(longest_hole([None, None], 1000, 1120), 120)
+        self.assertEqual(longest_hole([1005] * 20, 1000, 1120), 115)
 
 
 class OwnTunnelTests(unittest.TestCase):

@@ -67,21 +67,10 @@ def last(result=None):
     return rows and (result is None or rows[0]['result'] == result) and rows[0]
 
 
-def ordinary_use(seconds):
-    """Real pages must load, and the watcher must really have been reading, or quiet proves nothing."""
-    begin, loaded, seen = time.monotonic(), [], [time.time()]
-    while time.monotonic() - begin < seconds:
-        loaded.append(subprocess.run(['curl.exe', '--noproxy', '*', '-sf', '-m', '15', '-o', 'NUL',
-                                      'https://www.iana.org/'], timeout=20).returncode == 0)
-        seen.append(nr.status(FILES)['seen'] or 0)
-        time.sleep(4)
-    now = time.time()
-    seen = sorted({*(s for s in seen if s >= seen[0] - 30), now})
-    hole = max(b - a for a, b in zip(seen, seen[1:]))
-    # One page may fail on a shared runner. More than a tenth is not ordinary use.
-    assert len(loaded) >= seconds / 25 and sum(loaded) >= .9 * len(loaded), ('pages', loaded)
-    assert hole < 45, ('no readings for', hole)
-    return f'{sum(loaded)} of {len(loaded)} pages loaded, readings at most {hole:.0f} s apart'
+def longest_hole(seen, begin, end):
+    """The longest time without a new reading. A live program alone proves nothing."""
+    points = [begin, *sorted({s for s in seen if s and begin <= s <= end}), end]
+    return max(b - a for a, b in zip(points, points[1:]))
 
 
 def main():
@@ -146,13 +135,26 @@ def main():
     service.start()
     try:
         until(lambda: nr.status(FILES)['state'] == 'ok', 90, 'first healthy state')
+        seen, from_, quiet = [], time.time(), Event()
+
+        def sample():
+            while not quiet.wait(3):
+                seen.append(nr.status(FILES)['seen'])
+        Thread(target=sample, daemon=True).start()
         begin = time.monotonic()
         used = "(Get-Process powershell | Measure-Object CPU -Sum).Sum"
         cpu = float(ps(used) or 0)
-        print('ordinary use:', ordinary_use(120), flush=True)
+        while time.monotonic() - begin < 120:  # Ordinary use must not trigger anything. Every page must load.
+            subprocess.run(['curl.exe', '--noproxy', '*', '-sf', '--retry', '1', '--retry-all-errors', '-m', '30',
+                            '-o', 'NUL', 'https://www.iana.org/'], timeout=40, check=True)
+            time.sleep(4)
         print(f'reader used {float(ps(used) or 0) - cpu:.1f} s of processor time in {time.monotonic() - begin:.0f} s', flush=True)
         assert not nr.history(FILES) and nr.status(FILES)['state'] == 'ok'
-        print('PASS two minutes of ordinary traffic, no false alarm', flush=True)
+        quiet.set()
+        hole = longest_hole(seen, from_, time.time())
+        assert hole < 45 and not nr.gaps(FILES), ('No readings for', hole)
+        print(f'PASS two minutes of ordinary traffic, every page loaded, no false alarm, readings at most {hole:.0f} s apart',
+              flush=True)
 
         # Frozen core: the adapter and the routes stay, nothing comes back.
         before = cores(folder)
@@ -164,15 +166,21 @@ def main():
         assert cores(folder)['sing-box.exe'] != before['sing-box.exe']
         print(f'PASS frozen core with v2rayN in the tray: back after {time.monotonic() - begin:.0f} s', row, flush=True)
 
-        # Dead line: the node stops answering and returns. No restart may happen meanwhile.
+        # Dead node: it refuses every connection, then returns. No restart may happen meanwhile.
         before = cores(folder)
         server.kill()
         until(lambda: nr.status(FILES)['state'] == 'down', 120, 'dead line noticed')
         time.sleep(30)
         server = node()
         until(lambda: last('self'), 90, 'line back')
-        assert cores(folder) == before, 'The client was restarted although the line was dead'
-        print('PASS dead line named and left alone', last(), flush=True)
+        row = last()
+        assert cores(folder) == before and not row['steps'], 'The client was restarted although the line was dead'
+        print('PASS dead node: nothing restarted, back by itself', row, flush=True)
+        # The cause is a question of its own. From here a refusing node looks like a stuck core.
+        # Only 'line' blames the line, and that needs connections left waiting, which a local node never shows.
+        assert row['cause'] in ('stuck', 'dns'), row
+        print('PASS cause recorded as what was seen:', nr.CAUSES[row['cause']], flush=True)
+        print('NOT TESTED a line that swallows every packet, which should be recorded as line', flush=True)
     finally:
         stop.set()
         service.join(timeout=40)
