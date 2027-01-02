@@ -13,25 +13,6 @@
 
 在系统设置里逐项查看定位授权、精确位置和日历权限。用过健康或日历连接服务的，还要到对应服务核对已连接的应用和授权范围。再检查设备备份是否包含应用数据、备份存在哪里，以及哪些账号能恢复。没有权限入口或访问记录时，标记为“未核实”。分享记录时删掉位置、日历内容、健康数据和账号标识。
 
-## Claude 专用分流
-
-**仅把清单里的 Claude 目标交给同一个所选节点，其他目标直连。** 如果还要保留原先的海外代理兜底，请保留原配置。下面这套独立规则会改变其他流量的去向。不要把它追加到已有的全端口规则后面。
-
-| 手机 | 导入方式 |
-| --- | --- |
-| Android · v2rayNG | 先备份路由规则，再到「路由设置」扫描[专用二维码](android-v2rayng-claude-only-qr.png)，也可以复制[单行 JSON](android-v2rayng-claude-only.json) 从剪贴板导入。确认三条规则依次是 `Claude domains`、`Claude inbound`、`Other traffic`，没有旧的锁定规则抢先命中。建议使用 `AsIs` 和域名识别，检查 Claude 没有被排除在 VPN 外。 |
-| iPhone / iPad · Shadowrocket | 保留原配置，另行导入并启用[专用配置](shadowrocket-claude-only.conf)，将全局路由设为「配置」。最后一条应为 `FINAL,DIRECT`。模板要求所选代理不支持 UDP 转发时拒绝这部分请求。 |
-
-两端都要自己选择一个有权使用、出口固定的节点，避免自动选优、负载均衡和故障切换组。停掉服务再启动，分别用 Wi-Fi 和蜂窝网络打开 Claude 与一个无关网站，核对客户端连接记录里前者命中代理、后者直连。使用不可用的测试节点再试一次，已命中的 Claude 新请求应失败。要撤销，导回原规则或重新选中原配置，重连服务。
-
-这套规则按目标匹配，其他 App 访问同一目标也会走代理。它只覆盖原清单中的 8 个 Claude 域名及其子域名，另加 [Anthropic 公布的入站地址](https://platform.claude.com/docs/en/api/ip-addresses)（两个 IPv4 网段和一个 IPv6 网段）。[登录或内容加载用到的第三方服务](https://code.claude.com/docs/en/network-config)如 hCaptcha、Google，以及支付服务仍按未命中规则直连。域名识别失败且 IP 不在清单内的请求也会直连。它不统一接管 DNS，不附带节点或凭据，也不会全机拦截 UDP/443。
-
-**同一个节点仍可能轮换公网 IP。** 普通查 IP 网站在这套规则下通常走直连，不能用它证明 Claude 的出口。请结合自己的代理端记录核实。隧道断开后的行为取决于系统和客户端。
-
-**Android 可选的应用规则。** 若还想让 Claude App 自己发出的第三方请求也走所选节点，且 v2rayNG 支持[按应用分流](https://github.com/2dust/v2rayNG/issues/5724)（Android 10 及以上、Xray TUN、已开 `routeOnly`），可在三条规则前手动加一条。用「选择包名」只选 [Claude](https://play.google.com/store/apps/details?id=com.anthropic.claude)，将出站设为 `proxy`。保存后确认包名为 `com.anthropic.claude`，重连并核对记录。外部浏览器发出的请求仍按目标匹配。若看不到包名选项，不要添加无条件代理规则。
-
-在仓库根目录运行 `python3 -B mobile/validate_claude_only.py`，可离线核对这三份文件是否与随包版本相符。旧版生态规则、全代理配置及其校验器继续按下文使用，不能拿来校验这套专用分流。
-
 ## Android
 
 v2rayNG 是使用 Android VPN 接口的客户端之一。优先沿用自己已验证的连接配置，先确认手机状态栏和系统 VPN 设置都显示连接。若系统里未出现该 VPN，检查客户端是否以 VPN 模式启动。桌面端 v2rayN 的规则文件与备份请在各自客户端的支持范围内使用。[v2rayNG 项目](https://github.com/2dust/v2rayNG)

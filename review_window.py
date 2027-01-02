@@ -41,7 +41,8 @@ def _audit_export_text(paths):
 
 
 def _assessment(paths, country, rules, logs, rule=None):
-    summary, hits = risk_model.inspect_routes(rules, logs)
+    summary = risk_model.inspect_routing_file(Path(rules)) if rules else None
+    hits = risk_model.inspect_vaccess_logs(logs) if logs else None
     report = risk_model.evaluate_risk(
         env_report=risk_model.environment_report.build_report(platform.system()),
         export_report=audit_account_export.audit_export_paths(paths) if paths else None,
@@ -60,16 +61,13 @@ def _assessment(paths, country, rules, logs, rule=None):
 
 
 def _routing_text(rules, logs):
-    summary, hits = risk_model.inspect_routes(rules, logs)
-    if summary.get("profile") == "claude-only":
-        lines = ["Claude 手机专用规则  ·  与随包 Android 清单相同",
-                 "其他目标直连。日志只核对清单内的域名和网段，不能据此判断其他流量。"]
-    else:
-        lines = [
-            "统一出口核对  ·  离线查看规则和历史命中", "",
-            "生态规则置顶及阻断顺序  ·  " + ("通过" if summary["valid"] else "存在缺口"),
-            "末条全端口代理兜底  ·  " + ("有" if summary["hasExplicitProxyFallback"] else "未确认"),
-        ]
+    summary = risk_model.inspect_routing_file(Path(rules))
+    hits = risk_model.inspect_vaccess_logs(logs) if logs else None
+    lines = [
+        "统一出口核对  ·  离线查看规则和历史命中", "",
+        "生态规则置顶及阻断顺序  ·  " + ("通过" if summary["valid"] else "存在缺口"),
+        "末条全端口代理兜底  ·  " + ("有" if summary["hasExplicitProxyFallback"] else "未确认"),
+    ]
     if hits:
         lines.append(f"相关记录 {hits['claudeMatchedConnections']} 条，代理 {hits['proxyHits']}，"
                      f"直连 {hits['directHits']}，阻断 {hits['blockHits']}，其他 {hits['otherHits']}。")
@@ -146,7 +144,6 @@ class ReviewWindow:
             (account, "账号风险评估", self.assess),
             (tools, "统一出口核对", self.inspect_routes),
             (account, "浏览器隐私…", self.privacy),
-            (account, "手机分流…", self.mobile),
         ):
             action(group, label, command)
         # Size both rows from the widest label. Wrap at high scaling so
@@ -175,7 +172,6 @@ class ReviewWindow:
         self.body.tag_configure("title", foreground=teal, font="TkHeadingFont", spacing3=9)
         self.set_text("先选出口地区，再核对时区和语言\n"
                       "地区由你指定，不查询 IP 属地。单出口保护只覆盖明确接入的客户端。\n"
-                      "手机分流只代理清单内的 Claude 目标，其他目标直连。安卓可扫码，iPhone 可另存配置。\n"
                       "浏览器隐私页会在你点「开始检查」后显示该浏览器的时区、语言和指纹接口。\n\n"
                       "选哪种账号检查\n"
                       "逐包审计与评分  ·  多份独立导出，每个文件单独算。\n"
@@ -280,10 +276,6 @@ class ReviewWindow:
         except (OSError, webbrowser.Error):
             pass
         self.set_text("未能打开随包页面。请在浏览器里打开 docs/browser_privacy.html。")
-
-    def mobile(self):
-        import mobile_window
-        mobile_window.show(self.window)
 
     def selected_rule(self):
         index = self.region.current()

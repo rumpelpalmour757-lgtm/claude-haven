@@ -72,9 +72,6 @@ def freeze(toolkit, work, mac):
     ]
     for name in COLLECTORS:
         command.extend(["--add-data", f"{toolkit / name}:collectors"])
-    for asset in ("android-v2rayng-claude-only.json", "android-v2rayng-claude-only-qr.png",
-                  "shadowrocket-claude-only.conf"):
-        command.extend(["--add-data", f"{toolkit / 'mobile' / asset}:mobile"])
     if mac:
         terminal = work / "Claude-Code.command"
         terminal.write_bytes(b"#!/bin/sh\nexec '/Applications/Claude Haven.app/Contents/MacOS/Claude Haven' --protected-cli\n")

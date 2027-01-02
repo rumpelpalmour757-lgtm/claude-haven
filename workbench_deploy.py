@@ -34,7 +34,7 @@ DIRECTORIES = ('docs', 'docs/images')
 FILES = (
     ENTRY, 'workbench_actions.py', 'workbench_events.py', 'workbench_guard.py', 'workbench_deploy.py',
     'desktop_home.py', 'desktop_check.py', 'review_window.py', 'guard_window.py',
-    'account_batch.py', 'exit_policy.py', 'mobile_window.py', 'docs/browser_privacy.html',
+    'account_batch.py', 'exit_policy.py', 'docs/browser_privacy.html',
     'machine_inventory.py', 'machine_network.py', 'machine_runtime.py',
     'machine_setup.py', 'machine_tunnel.py', 'machine_watch.py',
     'haven_guard.py', 'haven_service.py', 'haven_session.py', 'haven_start.py',
@@ -49,12 +49,6 @@ FILES = (
     'docs/index.html', 'docs/app.js', 'docs/styles.css', 'docs/images/logo.png',
     'docs/images/desktop-preview.svg', 'docs/images/hajimi-mascot.svg',
     'docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md', 'docs/CLAUDE-PRIVACY-REVIEW.md',
-)
-# Only the built-in mobile presets, never a user's exported routing files.
-DIRECTORIES += ('mobile',)
-FILES += (
-    'mobile/validate_claude_only.py', 'mobile/android-v2rayng-claude-only.json',
-    'mobile/android-v2rayng-claude-only-qr.png', 'mobile/shadowrocket-claude-only.conf',
 )
 _TRUSTED = {
     'S-1-5-18', 'S-1-5-32-544',

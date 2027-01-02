@@ -2,7 +2,7 @@
 
 需要启动即保护时，请先看[专用账户安装与回退](ACCOUNT-GUARD.md)。下文介绍日常账户的可选单独检查。打开 [桌面工具](../desktop_check.py)，进入「恢复与验收」。Windows 可双击 [Start-Check.cmd](../Start-Check.cmd)。默认只读，打开窗口不会联网、切换代理或更改系统设置。
 
-已部署新版 Windows 工作台时，从「防护与账户 → 地区、账号与手机分流」进入。旧安装包不含这些新入口。
+已部署新版 Windows 工作台时，从「防护与账户 → 地区与账号」进入。旧安装包不含这些新入口。
 
 ## 按出口地区核对
 
@@ -19,8 +19,6 @@
 工具只比较本机区域格式里的语言部分。多语言很常见，不影响保护入口的放行。Windows 的澳门和香港共用 `China Standard Time`，无法凭时区分辨城市。手动选择地区不会改系统语言、浏览器参数或开机服务。开机服务仍要求台北，日常账户的手动保护不能替代专用账户隔离。
 
 **浏览器隐私** 打开[本地检查页](browser_privacy.html)。在需要检查的浏览器里点「开始检查」，改完设置可复测。它只显示当前页面能读到的时区、首选语言和几类接口是否存在，不生成或伪造设备编号。可选的 [Firefox 跟踪保护](https://firefox-admin-docs.mozilla.org/reference/policies/enabletrackingprotection/)模板仅在点击下载时生成。手动安装可能影响共用这份浏览器的用户，保留已有策略。
-
-**手机分流** 可在窗口中扫描 Android 规则二维码或另存两端配置。导入前请先读[覆盖范围与恢复方法](../mobile/README.md#claude-专用分流)。专用规则只按目标匹配，其他目标直连。它不会连到电脑的保护端口，也不能防止线路商轮换 IP。
 
 ## 先分清两种断流
 
@@ -49,7 +47,7 @@ Windows 上可在故障前启动 [Start-Record.cmd](../Start-Record.cmd)，卡�
 
 ## 离线复盘
 
-「统一出口核对」会检查 v2rayN / v2rayNG 规则顺序、兜底和可选的 Xray 访问日志。只把明确的 `proxy` 标签归为代理。自定义标签归入其他，零命中不能证明没有直连。选到随包安卓专用规则时，只核对这套清单内的日志，不用全局代理标准给专用规则打分。修改后的规则仍按通用标准核查。
+「统一出口核对」会检查 v2rayN / v2rayNG 规则顺序、兜底和可选的 Xray 访问日志。只把明确的 `proxy` 标签归为代理。自定义标签归入其他，零命中不能证明没有直连。
 
 **多份独立导出选「逐包审计与评分」。** 每个 ZIP 或 JSON 单独算，按选择顺序编号。只显示规则分、原因和证据缺口，不显示文件名、精确时间、地区、下载地址或对话。资料不足、发现多条用户记录或文件损坏时不报安全分。不要把不同账号装进同一 ZIP。
 
@@ -63,7 +61,6 @@ Windows 上可在故障前启动 [Start-Record.cmd](../Start-Record.cmd)，卡�
 python3 -B taipei_time.py
 python3 -B exit_policy.py --country SG
 python3 -B exit_policy.py --country US --city 纽约
-python3 -B mobile/validate_claude_only.py
 python3 -B haven_guard.py
 python3 -B risk_model.py --run-env-audit --routing-file routing-claude-global.json
 ```

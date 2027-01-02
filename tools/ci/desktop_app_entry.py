@@ -74,7 +74,6 @@ def _smoke(report):
     import desktop_check
     import guard_window
     import review_window
-    import mobile_window
     import machine_watch
     import machine_setup
     import build_routing
@@ -93,7 +92,6 @@ def _smoke(report):
         if (ssl.get_default_verify_paths().cafile != _MAC_CA or not context.cert_store_stats()["x509_ca"]
                 or not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED):
             return 10
-    mobile_window.presets.validate_bundle()
     docs = Path(desktop_check.__file__).resolve().with_name("docs")
     if any(not (docs / name).is_file() for name in ("index.html", "app.js", "styles.css", "browser_privacy.html")):
         return 5

@@ -244,8 +244,8 @@ class Home:
                   [('启用专用保护…', lambda: self.launch('--guard-install')),
                    ('撤销专用保护…', lambda: self.launch('--guard-remove'))])
         self.card('safety', 'Claude 单出口与账号检查',
-                  '按地区核对时区和语言，逐包审计账号导出，查看浏览器隐私和手机分流。手动保护只覆盖接入的客户端。',
-                  [('地区、账号与手机分流…', self.review), ('台北时区与出口核对…', self.guard)])
+                  '按地区核对时区和语言，逐包审计账号导出，查看浏览器隐私。手动保护只覆盖接入的客户端。',
+                  [('地区与账号…', self.review), ('台北时区与出口核对…', self.guard)])
         self.table('safety')
         self.observation_page()
         self.card('events', '查看卡顿前后发生了什么',
