@@ -669,9 +669,9 @@ def clean(config, folder, manifest, choice):
             switch(config, choice["switches"], lambda rows: _write(folder / RECORD, {**record, "settings": rows}))
             off = sum(not on for on in choice["switches"].values())
             on = len(choice["switches"]) - off
-            lines.append(["开局瘦身", "，".join(filter(None, [off and f"关掉 {off} 样", on and f"打开 {on} 样", "下次打开 Claude Code 生效"])), True])
+            lines.append(["关掉用不上的工具", "，".join(filter(None, [off and f"关掉 {off} 样", on and f"打开 {on} 样", "下次打开 Claude Code 生效"])), True])
         except Refused as error:  # Undo touches only an entry that holds the new value, so the note may stay.
-            lines.append(["开局瘦身", str(error), False])
+            lines.append(["关掉用不上的工具", str(error), False])
     if choice["sign_out"]:
         text = sign_out()
         lines.append(["退出登录", text, text.startswith("这台电脑已经退出")])
@@ -721,7 +721,10 @@ def undo(folder):
     for slot in sources:
         source, target, place = folder / REMOVED / slot, Path(now[slot]), slot
         names = [name for name, kind, _ in _walk(source) if kind == "file" and not Path(name).name.startswith(PART)]
-        if slot == "desktop-2" and not target.parents[2].is_dir():
+        private = core.WINDOWS and slot == "desktop-2"  # The packaged app's own folder. On a Mac this slot is the logs.
+        if private and "desktop-3" not in sources and Path(now["desktop-3"]).is_dir():
+            target, place = Path(now["desktop-3"]), "desktop-3"  # The app was updated and has moved its data.
+        elif private and not target.parents[2].is_dir():
             target, place = Path(now["desktop-1"]), "desktop-1"  # The app was removed. Here it looks when it is new.
             try:
                 _keep_after_removal(folder, _json(folder / MANIFEST)["roots"])
@@ -868,7 +871,7 @@ class Cleanup:
         self._ready = (config, folder, manifest, picked)
         listed = [f"移走 {sum(len(r['files']) for r in caches(config) if r['id'] in picked['caches'])} 个缓存和日志文件"] if picked["caches"] else []
         off = sum(not on for on in picked["switches"].values())
-        listed += [f"关掉 {off} 样开局要读的东西"] * bool(off) + [f"重新打开 {len(picked['switches']) - off} 样"] * (off < len(picked["switches"]))
+        listed += [f"关掉 {off} 样用不上的工具"] * bool(off) + [f"重新打开 {len(picked['switches']) - off} 样"] * (off < len(picked["switches"]))
         listed.append("退出 Claude Code 的登录，之后要重新登录" if picked["sign_out"] else "不退出登录")
         if picked["data"]:
             listed.append("移走桌面版数据：Code 会话列表、没选文件夹时写的文件、Cowork 的会话和记忆、桌面版里装的扩展、技能和插件都会一起移走")
