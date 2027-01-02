@@ -158,6 +158,36 @@ class RecoveryTests(unittest.TestCase):
                     self.assertTrue(nr.SETTLE <= world.reloads[0] - back <= 90, world.reloads)
                     self.assertEqual((world.outages[-1]['cause'], world.outages[-1]['result']), (fault, 'recovered'))
 
+    def test_the_first_good_readings_after_an_offline_time_do_not_shorten_the_wait(self):
+        # The same network comes back and looks fine once or twice, then something local breaks.
+        for good in (0, 1, 2, 3, 4):
+            for fault in ('proxy', 'core', 'tunnel', 'route', 'stuck', 'dns'):
+                for moved in (False, True):
+                    with self.subTest(good=good, fault=fault, moved=moved):
+                        world = World().run(60).run(120, 'uplink')
+                        back = world.now + 10  # The first reading that is not offline.
+                        world.key += moved
+                        world.run(10 * good, None)
+                        world.run(150, fault)
+                        self.assertEqual(len(world.reloads), 1)
+                        self.assertTrue(nr.SETTLE <= world.reloads[0] - back <= 90, world.reloads[0] - back)
+
+    def test_failures_on_both_sides_of_missed_readings_are_not_added_up(self):
+        for fault in ('core', 'proxy', 'stuck'):
+            for missed in (10, 20, 30, 50, 60, 300):
+                with self.subTest(fault=fault, missed=missed):
+                    world = World().run(60).run(20, fault).run(missed, 'unknown').run(20, fault)
+                    self.assertEqual(world.reloads, [])
+                    self.assertEqual(world.outages, [])
+                    world.run(120, fault)  # It is still there, so it counts on its own.
+                    self.assertEqual(len(world.reloads), 1)
+        # Also when nothing at all arrived, and while another outage is still on record.
+        world = World().run(60).run(20, 'core')
+        world.tick(30)
+        self.assertEqual(world.reloads, [])
+        world = World().run(60).run(120, 'uplink').run(60, None).run(20, 'core').run(10, 'unknown').run(10, 'core')
+        self.assertEqual(world.reloads, [])
+
     def test_old_download_does_not_delay_help_for_a_dead_core(self):
         for fault in ('core', 'tunnel'):
             world = World().run(60)
@@ -359,6 +389,52 @@ class FilesTests(unittest.TestCase):
         self.assertEqual(nr.history(self.files), [{**good, 'result': 'unknown', 'steps': []}])
         self.assertNotIn(b'Users', (self.files.folder / 'history.json').read_bytes())
 
+    def test_any_damaged_field_is_skipped_marked_and_never_stops_the_start(self):
+        good = dict(start=5, cause='dns', action='none', seconds=1, result='self', steps=[[0, 'reload', None]])
+        for name in good:
+            for value in ([], {}, [[]], [[0, [], None]], [[0, 'reload', []]], None, 1.5, True, 'x'):
+                if (name, value) == ('steps', []):
+                    continue  # Nothing wrong with it.
+                with self.subTest(name=name, value=value):
+                    self.files.write('history.json', [good, {**good, 'start': 6, name: value}, {**good, 'start': 7}])
+                    self.files.write('settings.json', {'mode': 'watch'})
+                    stop = Event()
+                    stop.set()
+                    with patch.object(nr, 'Thread'):
+                        self.assertEqual(nr.run(self.files, stop), 0)
+                    rows = nr.history(self.files)
+                    self.assertEqual([r for r in rows if r['start'] != 6], [{**good, 'start': 7}, good])
+                    self.assertEqual(nr.damaged(self.files), 1)
+                    self.files.journal({**good, 'start': 8})  # Stored without the damaged one, but marked.
+                    self.assertEqual((nr.damaged(self.files), nr.history(self.files)[0]['start']), (1, 8))
+        for name in ('state', 'cause', 'hold', 'checks', 'seen', 'time'):
+            self.files.write('state.json', {'state': 'ok', 'cause': None, 'time': int(nr.time.time()), name: [{}]})
+            nr.status(self.files)
+
+    def test_the_longest_possible_history_is_kept_and_read(self):
+        steps = [[172000 + i, 'manual', False] for i in range(50)]
+        row = dict(cause='stuck', action='manual', seconds=172800, result='ongoing', steps=steps)
+        for i in range(230):
+            self.files.journal({**row, 'start': 1700000000 + i * 180000})
+        rows = nr.history(self.files)
+        self.assertEqual((len(rows), rows[0]['start'], rows[0]['steps']), (200, 1700000000 + 229 * 180000, steps))
+        with patch.object(nr, 'LIMIT', 20000):  # Too large after all: the oldest go, never all of them.
+            self.files.journal({**row, 'start': 1800000000})
+        self.assertLess((self.files.folder / 'history.json').stat().st_size, 20001)
+        self.assertEqual(nr.history(self.files)[0]['start'], 1800000000)
+        self.assertGreater(len(nr.history(self.files)), 5)
+
+    def test_entries_wait_while_the_file_is_held_by_another_program(self):
+        row = dict(start=1, cause='dns', action='none', seconds=1, result='self', steps=[])
+        self.files.journal(row)
+        with patch.object(Path, 'read_bytes', side_effect=PermissionError):
+            self.files.journal({**row, 'start': 2})
+        with patch.object(nr.os, 'replace', side_effect=PermissionError):
+            self.files.journal({**row, 'start': 3, 'result': 'ongoing'})
+            self.files.journal({**row, 'start': 3})
+        self.files.flush()
+        self.assertEqual([(r['start'], r['result']) for r in nr.history(self.files)], [(3, 'self'), (2, 'self'), (1, 'self')])
+
     def test_gaps_are_read_apart_from_outages(self):
         row = dict(start=5, cause='dns', action='none', seconds=1, result='ongoing')
         self.files.journal(row)
@@ -411,7 +487,8 @@ class FilesTests(unittest.TestCase):
         with patch.object(nr, '_produce', produce), patch.object(nr.Recovery, 'step', step):
             self.assertEqual(nr.run(self.files, Event()), 0)
         self.assertGreaterEqual(len(calls), 1)
-        self.assertEqual(json.loads((self.files.folder / 'state.json').read_bytes())['state'], 'waiting')
+        # A program whose own steps fail knows nothing. It must not go on showing the last state.
+        self.assertEqual(json.loads((self.files.folder / 'state.json').read_bytes())['state'], 'unknown')
         self.assertEqual(nr.history(self.files)[0]['result'], 'unknown')
 
 
@@ -706,6 +783,42 @@ class ChangeTests(unittest.TestCase):
             nr.configure('exe', mode='recover')
         self.assertEqual((self.mode(), nr.status(self.files)['state']), ('watch', 'stopped'))
 
+    def test_a_rollback_that_fails_as_well_still_returns_to_the_old_setting(self):
+        # The first failure, and then every removal fails too.
+        for action in ('register', 'run'):
+            for again in (1, 2, 9):
+                with self.subTest(action=action, again=again):
+                    self.broken, self.registered, self.running = {}, False, False
+                    nr.configure('exe', mode='watch')
+                    begun = []
+
+                    def task(exe, what):
+                        if what == action and not begun:
+                            begun.append(1)
+                            self.broken = {'remove': again}
+                            raise OSError(what)
+                        return self.task(exe, what)
+                    with patch.object(nr, '_task', task), self.assertRaisesRegex(OSError, action):
+                        nr.configure('exe', mode='recover')
+                    self.assertEqual((self.mode(), self.registered, self.running), ('watch', True, True))
+                    self.assertFalse((self.home / 'stop').exists())
+
+    def test_a_program_that_does_not_end_keeps_its_stop_mark_which_expires(self):
+        nr.configure('exe', mode='watch')
+        real, self.broken = self.task, {'remove': 9}
+
+        def task(exe, what):
+            return b'yes' if what == 'active' else real(exe, what)
+        with patch.object(nr, '_task', task), patch.object(nr.time, 'sleep'), self.assertRaises(OSError):
+            nr.configure('exe', mode='recover')
+        mark = self.home / 'stop'
+        self.assertEqual((self.mode(), mark.exists()), ('watch', True))
+        nr._expire(mark)
+        self.assertTrue(mark.exists())  # Just written: an order to the program that runs now.
+        nr.os.utime(mark, (1, 1))
+        nr._expire(mark)
+        self.assertFalse(mark.exists())
+
     def test_a_failed_first_start_leaves_nothing_behind(self):
         for action in ('register', 'run'):
             self.broken = {action: 1}
@@ -867,6 +980,19 @@ class LiveCheckTests(unittest.TestCase):
                     subprocess.CalledProcessError) if broken is not None else nullcontext():
                 exec(code, dict(time=clock, subprocess=Mock(run=run), begin=0))
                 self.assertGreaterEqual(len(calls), 20)
+
+    def test_too_few_pages_or_repeated_second_tries_fail_the_check(self):
+        from tools.ci import recovery_live as live
+        for answers in ([b'0'] * 10, [b'0'] * 20 + [b'1']):
+            live.enough(answers)
+        for answers in ([], [b'0'] * 9, [b'0'] * 20 + [b'1'] * 2, [b''] * 20):
+            with self.subTest(answers=answers), self.assertRaises(AssertionError):
+                live.enough(answers)
+        with patch.object(live.subprocess, 'run', lambda command, **_: Mock(stdout=b'1\r\n')):
+            with live.noted() as pages:
+                live.subprocess.run(['curl.exe'])
+                live.subprocess.run(['powershell.exe'])
+            self.assertEqual(pages, [b'1'])
 
     def test_a_reader_that_stands_still_fails_the_check(self):
         from tools.ci.recovery_live import longest_hole
