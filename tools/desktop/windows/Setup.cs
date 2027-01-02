@@ -28,6 +28,7 @@ internal static class Setup
     static readonly string Programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
     static readonly string Menu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
     static readonly string Install = Path.Combine(Programs, App), Binary = Path.Combine(Install, Exe);
+    static readonly string Network = Path.Combine(Programs, App + " Network");
     static readonly string Receipt = Path.Combine(Install, ".haven-install"), State = Path.Combine(Install, "state");
     static readonly string Shortcut = Path.Combine(Menu, App + ".lnk");
     static readonly Assembly Self = Assembly.GetExecutingAssembly();
@@ -248,7 +249,7 @@ internal static class Setup
         scheduler.RegisterTaskDefinition(TaskName, d, 2, Service, null, 5, null); // TASK_CREATE only.
     }
 
-    [Flags] enum Running { None = 0, Monitor = 1, Guard = 2, Other = 4 }
+    [Flags] enum Running { None = 0, Monitor = 1, Guard = 2, Other = 4, NetworkWorker = 8 }
 
     static Running Processes()
     {
@@ -263,6 +264,8 @@ internal static class Setup
             var mode = Regex.Match(process["CommandLine"] as string ?? "", @"\s--(monitor|guard-listen)\s*$");
             if (mode.Success && (string)process.InvokeMethod("GetOwnerSid", null, null)["Sid"] == Service)
                 found |= mode.Groups[1].Value == "monitor" ? Running.Monitor : Running.Guard;
+            else if (Regex.IsMatch(process["CommandLine"] as string ?? "", @"\s--network-start\s*$"))
+                found |= Running.NetworkWorker;
             else found |= Running.Other;
         }
         return found;
@@ -330,7 +333,8 @@ internal static class Setup
         string source = Path.Combine(Path.GetDirectoryName(Self.Location), App);
         Verify(source, false);
         stage = 21;
-        Require(!Exists(Install) && !Exists(Shortcut) && Task() == null, "已有同名目录、快捷方式或任务，未覆盖。");
+        Require(!Exists(Install) && !Exists(Network) && !Exists(Shortcut) && Task() == null,
+                "已有同名目录、整机设置、快捷方式或任务。请用原版本还原并卸载后再安装。");
         string id = Guid.NewGuid().ToString("N");
         string staging = Path.Combine(Programs, "Haven-" + id), temp = Path.Combine(Menu, "Haven-" + id + ".lnk");
         int copied = 0;
@@ -431,18 +435,29 @@ internal static class Setup
         }
     }
 
+    static void ConfigureNetwork()
+    {
+        stage = 35;
+        Require(!quiet, "整机配置需要本人确认。");
+        Installed();
+        int result = Run(Binary, "--network-install", false);
+        Require(result == 0 || result == 2,
+                "应用已安装，整机配置未完成。请从开始菜单打开 Claude Haven，核对设置后再试。");
+        Installed();
+    }
+
     static void Guard()
     {
         stage = 30;
         Require(!quiet, "专用保护需要本人确认。");
         if (!Confirm("要启用 Claude 专用保护吗？只限制专用账户联网，需要配置本机代理。请先注销专用账户。\n\n"
-                     + "选「否」保留基础监测，稍后可运行「专用保护.exe」。")) return;
+                     + "选「否」不影响先前设置，稍后可运行「专用保护.exe」。")) return;
         Installed();
         stage = 31;
         if (!AccountExists())
         {
             if (!Confirm("新建标准账户 HavenProtected？请在 Windows 控制台输入两次新账户密码。"
-                         + "卸载后会保留这个账户。选「否」只保留基础监测。")) return;
+                         + "卸载后会保留这个账户。选「否」不会创建账户。")) return;
             // net.exe prompts in its own console. No password enters this process.
             Require(Run(Path.Combine(Environment.SystemDirectory, "net.exe"),
                         "user " + Account + " * /add \"/comment:" + Comment + "\"", true) == 0 && AccountExists(),
@@ -454,10 +469,19 @@ internal static class Setup
         Require(result == 0 || result == 2, "专用保护未完成。请先核对配置，基础监测仍可用。");
     }
 
+    static void CheckNetworkRemoval()
+    {
+        if (!Exists(Network)) return;
+        Local(Network);
+        Require(!quiet, "还原整机配置需要本人确认。");
+    }
+
     static void RemoveApp()
     {
         stage = 40;
         string id = Installed();
+        Require((Processes() & Running.Other) == 0, "请先关闭全部 Claude Haven 窗口。");
+        CheckNetworkRemoval();
         bool removedGuard = false;
         string guard = Path.Combine(Programs, "ClaudeHavenAccountGuard");
         if (Exists(guard))
@@ -485,6 +509,14 @@ internal static class Setup
             Thread.Sleep(250);
         }
         Require(Installed() == id, "安装记录发生变化。");
+        // Keep the verified application and its rollback code until the network
+        // manager has restored its own changes and removed its separate receipt.
+        stage = 45;
+        CheckNetworkRemoval();
+        Require(Run(Binary, "--network-remove", false) == 0 && !Exists(Network),
+                "整机配置尚未还原，已保留应用和后台监测。请核对整机设置后再试。");
+        Require(Installed() == id && (Processes() & ~Running.Monitor) == Running.None,
+                "安装记录发生变化，或仍有程序窗口未关闭。");
         stage = 43;
         Stop(id);
         stage = 44;
@@ -517,15 +549,18 @@ internal static class Setup
             shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
 #if INSTALL
             if (!quiet && !Confirm("安装 Claude Haven 到开始菜单并启用开机后台监测？\n\n"
-                             + "默认只读取本机状态，不改变代理、路由、时区或防火墙。")) return 0;
+                             + "装好后将打开整机配置向导。确认方案前只检查网络状态。整机设置可能影响所有账户，"
+                             + "可跳过并稍后在应用中配置。")) return 0;
             InstallApp();
             if (!quiet)
             {
-                MessageBox.Show("安装完成，后台监测已启动。可从开始菜单打开。", App);
+                ConfigureNetwork();
                 Guard();
+                MessageBox.Show("安装完成，后台监测已启动。从开始菜单打开 Claude Haven 可以查看配置和运行状态。", App);
             }
 #elif REMOVE
-            if (!quiet && !Confirm("卸载 Claude Haven 和本软件安装的专用保护？专用账户和用户数据将保留。"
+            if (!quiet && !Confirm("卸载 Claude Haven、移除本软件安装的专用保护并还原本软件的整机设置？"
+                                 + "移除整机网络时连接可能中断，专用账户和用户数据将保留。"
                                  + "请先关闭程序窗口并注销专用账户。")) return 0;
             RemoveApp();
             if (!quiet) MessageBox.Show("已卸载 Claude Haven。", App);

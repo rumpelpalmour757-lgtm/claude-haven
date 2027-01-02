@@ -12,6 +12,7 @@ import tempfile
 
 _COLLECT = ["-E", "-s", "-S", "-B", "-X", "utf8"]
 _GUARD = ("--guard-install", "--guard-remove", "--guard-listen", "--guard-supervise")
+_NETWORK = ("--network-install", "--network-remove", "--network-undo", "--network-start")
 _MAC_CA = "/etc/ssl/cert.pem"
 
 
@@ -117,6 +118,19 @@ def _smoke(report):
         window.update_idletasks()
         if not app.rows.get_children() or app.busy:
             return 8
+        if sys.platform == "win32":
+            import desktop_home
+            import machine_network
+            if not all(map(callable, (machine_network.main, machine_network.summary, machine_network.launch))):
+                return 11
+            home = tk.Toplevel(window)
+            home.withdraw()
+            dashboard = desktop_home.Home(home, refresh=False)
+            dashboard.show_summary("等待识别")
+            home.update_idletasks()
+            if dashboard.recording is not None or dashboard.busy or not dashboard.summary.get("1.0", "end").strip():
+                return 12
+            dashboard.close()
     finally:
         window.destroy()
     return _emit("HAVEN_DESKTOP_OK\n")
@@ -139,6 +153,9 @@ def main():
     if len(argv) == 1 and argv[0] in _GUARD:
         import machine_setup
         return machine_setup.main(argv[0])
+    if sys.platform == "win32" and len(argv) == 1 and argv[0] in _NETWORK:
+        import machine_network
+        return machine_network.main(argv[0])
 
     import environment_report as report
     # Resolve the directory (a PyInstaller Frameworks -> Resources symlink
@@ -148,6 +165,11 @@ def main():
         return _smoke(report)
     if argv:
         return _child(argv, report.ROOT)
+    if sys.platform == "win32":
+        import haven_start
+        if not haven_start.dedicated_login():
+            import desktop_home
+            return desktop_home.main()
     import desktop_check
     return desktop_check.main()
 

@@ -140,9 +140,16 @@ def main():
     mac = sys.platform == "darwin"
     toolkit = stage_sources(bundle, mac)
     freeze(toolkit, output / "work", mac)
+    if not mac:
+        for name in ("LICENSE", "THIRD-PARTY-NOTICES.md"):
+            shutil.copyfile(toolkit / name, bundle / name)
+        # Windows needs only the frozen application, launchers and notices.
+        shutil.rmtree(toolkit)
     exe = archive_and_verify(bundle, archive, verified, mac)
-    if not (verified / "Toolkit/desktop_check.py").is_file():
+    if mac and not (verified / "Toolkit/desktop_check.py").is_file():
         raise ValueError("Missing toolkit")
+    if not mac and (verified / "Toolkit").exists():
+        raise ValueError("Unexpected Windows source bundle")
     smoke(exe, output)
     with archive.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
