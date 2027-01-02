@@ -49,6 +49,10 @@ if ($env:OS -ne 'Windows_NT') {
     }
 }
 
+# The mocks below live on this thread. The timed reading has its own test.
+$script:realTimedObservation = ${function:Get-TimedObservation}
+function Get-TimedObservation { Get-GuardObservation }
+
 function Invoke-WlanInterfaceQuery {
     if ($env:WATCH_WLAN_CONNECTED -eq '1') {
         @(
@@ -1069,6 +1073,27 @@ function Get-NetRoute {
             "foreach ($r in @(& $script:realRoutes $PolicyStore)) { if ($script:poll -gt 12 -and $r.InterfaceIndex -eq 12) { $r.NextHop = '10.0.0.1' }; $r }")
         _, calls, _ = self.watch_states(moved, 14, {"WATCH_LAN_INIT": "suspended"})
         self.assertEqual(sum(c.startswith("disable") for c in calls), 4)
+
+    def test_hanging_network_query_neither_stops_the_watcher_nor_changes_rules(self):
+        hang = r"""
+$ObservationTimeoutSeconds = 1
+${function:Get-TimedObservation} = $script:realTimedObservation
+# Runs on the observer's own thread, which cannot see the mocks. Count the calls in a file.
+${function:Get-GuardObservation} = [scriptblock]::Create(@'
+$log = 'FIXTURE'
+[IO.File]::AppendAllText($log, 'x')
+$n = ([IO.FileInfo]$log).Length
+if ($n -in 3..4) { Start-Sleep -Seconds 300 }
+[pscustomobject]@{ HasUpstream = $true; NetworkSignature = 'A'; HasWlan = $false; TunnelActive = $true; RouteKey = '77/a/v4'; Issue = '' }
+'@.Replace('FIXTURE', (Join-Path $LogDirectory 'reads.txt')))
+"""
+        data, calls, err = self.watch_states(hang, 8, {"WATCH_LAN_INIT": "armed"})
+        self.assertIn(data["LastDecision"]["State"], ("Settling", "Armed"))
+        self.assertEqual(data["Iterations"], 8)
+        self.assertNotIn("failed", err)
+        unchanged = self.watch_states(hang.replace("3..4", "1..4"), 3, {"WATCH_LAN_INIT": "armed"})
+        self.assertEqual(unchanged[0]["LastDecision"]["Reason"], "network-inventory-timeout")
+        self.assertEqual(unchanged[1], [])
 
     def test_log_write_failure_warns_without_aborting_watch(self):
         broken_log = r"""

@@ -463,6 +463,62 @@ function Get-UpstreamNetworkState {
     }
 }
 
+$ObservationTimeoutSeconds = 20
+$script:Observer = $null
+$script:ObserverJob = $null
+$script:StuckObservers = @()
+
+function New-Observer {
+    # A second PowerShell thread in this process with just the read-only functions above.
+    $state = [Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    foreach ($name in 'Get-AdapterIndexSafe', 'Read-NetCimQuery', 'Invoke-WlanInterfaceQuery', 'Get-UpstreamNetworkState', 'Get-GuardObservation') {
+        $state.Commands.Add([Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, (Get-Item "function:$name").Definition))
+    }
+    foreach ($pair in @{ tunnelPattern = $tunnelPattern; AddressFamily = $AddressFamily; TunnelAlias = $TunnelAlias; ErrorActionPreference = 'Stop' }.GetEnumerator()) {
+        $state.Variables.Add([Management.Automation.Runspaces.SessionStateVariableEntry]::new($pair.Key, $pair.Value, ''))
+    }
+    $runspace = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace($state)
+    $runspace.Open()
+    $runspace
+}
+
+function Get-TimedObservation {
+    # Windows can leave a network query hanging, for example after sleep. Waiting for it here would
+    # stop the whole watcher with the rules stuck as they are. So the query runs on its own thread,
+    # an answer that does not come in time counts as unknown, and the next check asks again.
+    # A thread that is stuck inside Windows cannot be ended. At most five are left behind at a time.
+    $unknown = [pscustomobject]@{
+        HasUpstream = $null; NetworkSignature = $null; HasWlan = $null
+        TunnelActive = $null; RouteKey = $null; Issue = 'network-inventory-timeout'
+    }
+    if ($null -ne $script:ObserverJob) {
+        if ($script:ObserverJob.Handle.IsCompleted) {
+            $script:ObserverJob.Shell.Dispose()  # Late, so its answer is old.
+        } else {
+            $script:StuckObservers = @($script:StuckObservers | Where-Object { -not $_.Handle.IsCompleted })
+            if ($script:StuckObservers.Count -ge 5) { return $unknown }
+            [void]$script:ObserverJob.Shell.BeginStop($null, $null)
+            $script:StuckObservers += $script:ObserverJob
+            $script:Observer = $null
+        }
+        $script:ObserverJob = $null
+    }
+    if ($null -eq $script:Observer) { $script:Observer = New-Observer }
+    $shell = [Management.Automation.PowerShell]::Create()
+    $shell.Runspace = $script:Observer
+    [void]$shell.AddCommand('Get-GuardObservation')
+    $handle = $shell.BeginInvoke()
+    if (-not $handle.AsyncWaitHandle.WaitOne($ObservationTimeoutSeconds * 1000)) {
+        $script:ObserverJob = @{ Shell = $shell; Handle = $handle }
+        return $unknown
+    }
+    try {
+        $shell.EndInvoke($handle)[0]
+    } finally {
+        $shell.Dispose()
+    }
+}
+
 function Invoke-PortalHttpProbe {
     param([string]$Url)
     $curlPath = Join-Path ([Environment]::SystemDirectory) 'curl.exe'
@@ -1366,7 +1422,7 @@ function Get-OneShotObservation {
     # One observation and its decision for Evaluate and SyncOnce. Neither has earlier checks to wait
     # for, so the grace period counts as over.
     param([bool]$PauseActive)
-    $upstream = Get-GuardObservation
+    $upstream = Get-TimedObservation
     $portalStatus = if ($upstream.HasUpstream -and -not $upstream.Issue -and $probeUrls.Count -gt 0 -and -not $PauseActive) {
         Test-CaptivePortal204 -ProbeUrls $probeUrls
     } else {
@@ -1639,7 +1695,7 @@ try {
                     $portalHijackStreak = 0
                     $inCaptivePortal = $false
                 } else {
-                    $upstream = Get-GuardObservation
+                    $upstream = Get-TimedObservation
                     $issue = $upstream.Issue
                     $tunnelForLog = $upstream.TunnelActive
                     # Remember the current observation even if the subsequent rule sync fails.
@@ -1778,8 +1834,9 @@ try {
                 # Reading every rule and its adapters takes a moment, so this runs when something
                 # changed and otherwise once a minute.
                 $protectionKey = "$sigForLog|$($lanSync.Result)|$($ksSync.Result)"
-                if ($protectionKey -ne $lastProtectionKey -or (Get-WatcherElapsedSeconds) -ge $nextProtectionCheck -or
-                    @($script:ProtectionUnread.Values | Where-Object { $_ }).Count) {
+                # After a hanging query, do not start the next long one right away.
+                if ($issue -ne 'network-inventory-timeout' -and ($protectionKey -ne $lastProtectionKey -or (Get-WatcherElapsedSeconds) -ge $nextProtectionCheck -or
+                    @($script:ProtectionUnread.Values | Where-Object { $_ }).Count)) {
                     [void](Get-ReportedGroupStates $lanSync $ksSync $logWriter)
                     $lastProtectionKey = $protectionKey
                     $nextProtectionCheck = (Get-WatcherElapsedSeconds) + 60
