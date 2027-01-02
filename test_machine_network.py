@@ -77,6 +77,22 @@ class MachineNetworkTests(unittest.TestCase):
         child.wait.assert_called_once()
 
 
+class SettlingTests(unittest.TestCase):
+    def test_first_failures_right_after_start_do_not_undo_a_good_tunnel(self):
+        clock = [0]
+        with patch.object(ui.time, 'monotonic', lambda: clock[0]), \
+                patch.object(ui.time, 'sleep', lambda n: clock.__setitem__(0, clock[0] + n)):
+            read = MagicMock(side_effect=[OSError(), ui.http.client.RemoteDisconnected(), '8.8.8.8'])
+            self.assertEqual(ui._settled(read), '8.8.8.8')
+            with self.assertRaises(OSError):
+                ui._settled(MagicMock(side_effect=OSError))
+            self.assertGreaterEqual(clock[0], 30)
+            wrong = MagicMock(side_effect=ValueError)  # An answer that is wrong is final.
+            with self.assertRaises(ValueError):
+                ui._settled(wrong)
+            wrong.assert_called_once_with()
+
+
 class WorkerLockTests(unittest.TestCase):
     def test_lock_lies_beyond_the_largest_read(self):
         self.assertGreater(runtime.LOCK_AT, runtime.LARGEST + 1)
