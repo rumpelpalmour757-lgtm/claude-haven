@@ -10,10 +10,12 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import queue
 import secrets
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 SOURCE = Path(__file__).resolve().parent
@@ -62,17 +64,24 @@ class NetworkApproval:
     """One reader per boot. Never store network identifiers or change routes."""
     def __init__(self):
         self.previous = None
+        self._lock = threading.Lock()
+        self._newest = 0
 
     def __call__(self):
+        with self._lock:
+            self._newest = number = self._newest + 1
         try:
             token = platform_filter().network_token()
         except Exception:
             token = None
-        previous = self.previous
-        self.previous = token if isinstance(token, bytes) and token else None
+        token = token if isinstance(token, bytes) and token else None
+        with self._lock:
+            if number != self._newest:
+                return False  # Given up as stuck and answering late. A newer query counts.
+            previous, self.previous = self.previous, token
         # A handover without an offline interval must revoke the old result.
         # The next matching observation wakes the new check automatically.
-        return self.previous is not None and previous in (None, self.previous) and approved()
+        return token is not None and previous in (None, token) and approved()
 
 
 def read_approval(pipe):
@@ -81,6 +90,26 @@ def read_approval(pipe):
         return len(fields) == 2 and fields[0] == b"1" and 0 <= time.monotonic() - float(fields[1]) < 8
     except ValueError:
         return False
+
+
+def _answer(check, seconds=90):
+    # macOS has stopped answering. Leave, and launchd (KeepAlive) starts a fresh pair.
+    answers = queue.Queue()
+
+    def ask():
+        try:
+            answers.put((check(), None))
+        except Exception as exc:
+            answers.put((None, exc))
+
+    threading.Thread(target=ask, daemon=True).start()
+    try:
+        answer, error = answers.get(timeout=seconds)
+    except queue.Empty:
+        raise OSError("the system query does not return") from None
+    if error is not None:
+        raise error
+    return answer
 
 
 def _mac_parent():
@@ -102,7 +131,7 @@ def _mac_parent():
         check = NetworkApproval()
         while process.poll() is None:
             started = time.monotonic()
-            pipe.write(f"{int(check())} {started}\n".encode("ascii"))
+            pipe.write(f"{int(_answer(check))} {started}\n".encode("ascii"))
             pipe.flush()
             time.sleep(4)
     raise OSError("listener exited")
@@ -147,7 +176,8 @@ def _listen():
     guard = SessionGuard(key, proxy_port=port, expected_ip=ip, automatic=True)
     if sys.platform == "win32" and _frozen():
         return asyncio.run(_scheduled(folder, guard, check))
-    asyncio.run(supervise(guard, check, delay=0 if sys.platform == "darwin" else 4))
+    mac = sys.platform == "darwin"  # Its parent asks the system. Here there is only one pipe to read.
+    asyncio.run(supervise(guard, check, delay=0 if mac else 4, spare=0 if mac else 5))
 
 
 def mac_job(python, folder):
@@ -197,8 +227,16 @@ def _task_action(python, folder):
 def task_xml(python, folder):
     from xml.etree import ElementTree as ET
     root = ET.Element("Task", version="1.2", xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task")
-    trigger = ET.SubElement(ET.SubElement(root, "Triggers"), "BootTrigger")
-    ET.SubElement(trigger, "Enabled").text = "true"
+    triggers = ET.SubElement(root, "Triggers")
+    ET.SubElement(ET.SubElement(triggers, "BootTrigger"), "Enabled").text = "true"
+    # Windows does not count an exit code as a failure, so RestartOnFailure never brings back a
+    # service that ended by itself. Try every minute instead. A running one is left alone.
+    again = ET.SubElement(triggers, "TimeTrigger")
+    repeat = ET.SubElement(again, "Repetition")
+    ET.SubElement(repeat, "Interval").text = "PT1M"
+    ET.SubElement(repeat, "StopAtDurationEnd").text = "false"
+    ET.SubElement(again, "StartBoundary").text = "2020-01-01T00:00:00"
+    ET.SubElement(again, "Enabled").text = "true"
     principal = ET.SubElement(ET.SubElement(root, "Principals"), "Principal", id="Guard")
     ET.SubElement(principal, "UserId").text = "S-1-5-19"
     ET.SubElement(principal, "RunLevel").text = "LeastPrivilege"
@@ -265,6 +303,13 @@ def _wait_listener(folder):
     raise OSError("listener not confirmed")
 
 
+def _stop_task():
+    # Disable first. Otherwise the trigger that fires every minute can start the service again
+    # between /End and /Delete, and nothing would be left to stop that process.
+    _scheduler("/Change", "/DISABLE")
+    _scheduler("/End")
+
+
 def _task(python, folder, create):
     if create:
         # No /F. An existing task must never be replaced, even during rollback.
@@ -284,11 +329,11 @@ def _task(python, folder, create):
             return
         except BaseException:
             try:
-                _scheduler("/End")
+                _stop_task()
             finally:
                 _scheduler("/Delete", "/F")
             raise
-    _scheduler("/End")
+    _stop_task()
     _scheduler("/Delete", "/F")
 
 

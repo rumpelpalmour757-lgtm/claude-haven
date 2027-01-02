@@ -140,7 +140,7 @@ def _uplink(row):
 
 
 def _network_token(routes, lookup):
-    links, evidence = {}, set()
+    links, evidence = {}, {4: set(), 6: set()}
     for route in routes:
         if route.prefix or route.loopback or not route.valid or not route.luid:
             continue
@@ -163,7 +163,9 @@ def _network_token(routes, lookup):
         # Cellular point-to-point interfaces can have an on-link default.
         if hop.is_unspecified and not (row.media_properties[1] in (243, 244) and row.media_properties[5] == 3):
             continue
-        evidence.add(bytes(row.guid) + bytes(row.network_guid) + family + hop.packed)
+        evidence[hop.version].add(bytes(row.guid) + bytes(row.network_guid) + family + hop.packed)
+    # Routers withdraw and announce IPv6 again all the time. With an IPv4 default that is not a handover.
+    evidence = evidence[4] or evidence[6]
     if not evidence:
         return None
     return hashlib.blake2s(b"".join(sorted(evidence)), key=_LINK_KEY, digest_size=16).digest()

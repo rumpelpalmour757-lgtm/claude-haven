@@ -10,6 +10,21 @@ from unittest.mock import patch
 import haven_service as service
 
 
+class MacParentTests(unittest.TestCase):
+    def test_silent_system_ends_the_parent_so_launchd_restarts_it(self):
+        release = service.threading.Event()
+        self.addCleanup(release.set)
+        self.assertIs(service._answer(lambda: True, 5), True)
+        with self.assertRaises(OSError):
+            service._answer(lambda: release.wait(30), .1)
+
+    def test_a_failing_query_ends_the_parent_at_once(self):
+        begin = service.time.monotonic()
+        with self.assertRaises(ZeroDivisionError):
+            service._answer(lambda: 1 / 0, 30)
+        self.assertLess(service.time.monotonic() - begin, 5)
+
+
 class Service(unittest.TestCase):
     def test_only_transient_windows_directory_handles_get_retried(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(service.time, "sleep") as pause:
@@ -109,6 +124,10 @@ class Service(unittest.TestCase):
             self.assertEqual(root.findtext(".//{*}RunLevel"), "LeastPrivilege")
             self.assertEqual(root.findtext(".//{*}ExecutionTimeLimit"), "PT0S")
             self.assertIsNotNone(root.find(".//{*}BootTrigger"))
+            # A service that ended by itself is started again within a minute, without an end date.
+            self.assertEqual(root.findtext(".//{*}TimeTrigger/{*}Repetition/{*}Interval"), "PT1M")
+            self.assertIsNone(root.find(".//{*}TimeTrigger/{*}Repetition/{*}Duration"))
+            self.assertEqual(root.findtext(".//{*}MultipleInstancesPolicy"), "IgnoreNew")
             self.assertTrue(service.task_matches(xml, python, folder))
             self.assertFalse(service.task_matches(xml, folder / "other.exe", folder))
             self.assertFalse(service.task_matches(xml, python, folder / "other"))
@@ -119,6 +138,17 @@ class Service(unittest.TestCase):
                 self.assertEqual([item[0] for item in calls], ["/Create", "/Query", "/Run"])
                 self.assertNotIn("/F", calls[0])
                 self.assertFalse(list(folder.iterdir()))
+            # The task is disabled before it is ended, so no trigger can start it again in between.
+            ending = ["/Change", "/End", "/Delete"]
+            with patch.object(service, "_scheduler", return_value=xml) as scheduler:
+                service._task(python, folder, False)
+                self.assertEqual([item.args[0] for item in scheduler.call_args_list], ["/Query", *ending])
+                self.assertEqual(scheduler.call_args_list[1].args, ("/Change", "/DISABLE"))
+            with patch.object(service, "_scheduler", return_value=xml) as scheduler, \
+                    patch.object(service, "_wait_listener", side_effect=OSError), self.assertRaises(OSError):
+                service._task(python, folder, True)
+            self.assertEqual([item.args[0] for item in scheduler.call_args_list],
+                             ["/Create", "/Query", "/Run", *ending])
             with patch.object(service, "_scheduler", side_effect=FileExistsError) as scheduler:
                 with self.assertRaises(FileExistsError):
                     service._task(python, folder, True)

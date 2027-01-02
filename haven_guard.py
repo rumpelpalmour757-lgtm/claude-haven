@@ -29,6 +29,9 @@ TIMEOUT = 6
 MAX_HEADER = 16384
 MAX_TUNNELS = 128
 HALF_CLOSE_IDLE = 60
+# Only when every place is taken: how long a tunnel must have been silent both ways to give up its
+# place. Who spoke last proves nothing: a reply can start, then stay quiet for minutes before it goes on.
+SPARE_SILENT = 900
 DOMAINS = frozenset(item.split(":", 1)[1] for item in CLAUDE_ECOSYSTEM_DOMAINS if item.startswith("domain:"))
 _PROBE_SLOT = threading.Lock()
 
@@ -56,6 +59,10 @@ def _public_v4(value):
     if not address.is_global or address.is_multicast or address.is_reserved:
         raise ValueError("需要公网单播 IPv4 地址。")
     return str(address)
+
+
+class WrongExit(ValueError):
+    """The test site did answer, and the answer cannot be the expected exit."""
 
 
 def _port(value, minimum=1):
@@ -92,7 +99,20 @@ def _query_exit(proxy_port):
             raw = response.read(65)
             if len(raw) > 64 or (length is not None and length != len(raw)):
                 raise ValueError("invalid exit check response")
-            return _public_v4(raw.decode("ascii").strip())
+            text = raw.decode("ascii").strip()
+            try:
+                return _public_v4(text)
+            except ValueError:
+                ipaddress.ip_address(text)  # Not an address at all is no answer.
+                raise WrongExit("the exit is not a public IPv4 address") from None
+
+
+def _since_boot():
+    """Counts time asleep as well, and does not move when the wall clock is corrected."""
+    for name in ("CLOCK_BOOTTIME", "CLOCK_MONOTONIC_RAW") if sys.platform != "win32" else ():
+        if hasattr(time, name):  # Linux, then macOS, whose monotonic() stops during sleep.
+            return time.clock_gettime(getattr(time, name))
+    return time.monotonic()  # Windows includes sleep.
 
 
 async def probe_exit(proxy_port):
@@ -124,7 +144,7 @@ async def _reply(writer, status):
 
 
 class Guard:
-    control_slots = 0
+    control_slots = 1  # So that a request at full capacity is read and can take a silent tunnel's place.
 
     def __init__(self, *, proxy_port, expected_ip, listen_port=DEFAULT_PORT, notify=None):
         self.proxy_port = _port(proxy_port)
@@ -137,8 +157,11 @@ class Guard:
         self._checked = None
         self._lock = asyncio.Lock()
         self._sessions = set()
+        self._quiet = {}  # session: time of its last data, either way
+        self._dropped = set()
         self._background = []
         self._closing = False
+        self._wake = asyncio.Event()
 
     def _change(self, status):
         if self.status != status:
@@ -161,26 +184,37 @@ class Guard:
         """An up-to-date exit check alone may not authorize client traffic."""
         if self._closing or self._checked is None:
             return False
-        mono, wall = self._checked
+        mono, boot = self._checked
         age = time.monotonic() - mono
-        elapsed = time.time() - wall
+        elapsed = _since_boot() - boot
         if not 0 <= age < MAX_AGE or not 0 <= elapsed < MAX_AGE or abs(age - elapsed) > 2:
             self._block("保护暂停放行，采样已过期或设备刚唤醒。")
+            self._wake.set()  # Check again now, not when the old schedule says so.
             return False
         return True
+
+    def _unanswered(self, reason):
+        # No answer from the test site says nothing about the exit. The last confirmed result keeps
+        # its own deadline, which is never extended. A different address blocks at once, as before.
+        if self._validated():
+            self._change("这次没有查到出口，上一次核对仍在有效期内，正在重试。")
+        else:
+            self._block(reason)
+        return False
 
     async def refresh(self):
         async with self._lock:
             if self._closing:
                 return False
-            start = time.monotonic(), time.time()
+            start = time.monotonic(), _since_boot()
             failure = "已阻断，系统时区检查未完成。"
+            asked = False
             try:
                 zone = await asyncio.wait_for(asyncio.to_thread(taipei_time.check), TIMEOUT + 2)
                 if not isinstance(zone, dict) or zone.get("matched") is not True:
                     self._block("已阻断，系统未确认固定为台北时区。")
                     return False
-                failure = "已阻断，无法通过指定代理核验出口。"
+                failure, asked = "已阻断，无法通过指定代理核验出口。", True
                 actual = await probe_exit(self.proxy_port)
                 if _public_v4(actual) != self.expected_ip:
                     self._block("已阻断，代理出口与指定 IPv4 不同。")
@@ -188,10 +222,14 @@ class Guard:
             except asyncio.CancelledError:
                 self._block("核验中断，已停止放行。")
                 raise
-            except ProbePending:
-                self._block("已阻断，上一次出口检查仍未结束。")
+            except WrongExit:
+                self._block("已阻断，代理出口与指定 IPv4 不同。")
                 return False
+            except ProbePending:
+                return self._unanswered("已阻断，上一次出口检查仍未结束。")
             except Exception:
+                if asked:
+                    return self._unanswered(failure)
                 self._block(failure)
                 return False
             if self._closing:
@@ -204,15 +242,25 @@ class Guard:
             return True
 
     async def _wait_for_check(self, delay):
-        await asyncio.sleep(delay)
+        # One waiter owns both timeout and wake-up. In 3.10, wait_for
+        # could consume a simultaneous shutdown and keep the monitor alive.
+        timer = asyncio.get_running_loop().call_later(delay, self._wake.set)
+        try:
+            await self._wake.wait()
+        finally:
+            timer.cancel()
+            self._wake.clear()
 
     async def _monitor(self):
+        ok = True
         while not self._closing:
             # Freshness is measured from the START of each check. Scheduling
             # from its end spends the same slow check's time twice.
-            delay = max(0, self._checked[0] + INTERVAL - time.monotonic()) if self._validated() else 5
+            delay = 5
+            if ok and self._validated():
+                delay = max(0, self._checked[0] + INTERVAL - time.monotonic())
             await self._wait_for_check(delay)
-            await self.refresh()
+            ok = await self.refresh()
 
     async def _expire(self):
         # Expiry must also run while a slow probe or an idle tunnel is waiting.
@@ -239,8 +287,20 @@ class Guard:
         self._block("保护入口已停止。")
         for task in self._background:
             task.cancel()
-        await asyncio.gather(*self._background, *self._sessions, return_exceptions=True)
+        await asyncio.gather(*self._background, *self._sessions, *self._dropped, return_exceptions=True)
         await self._server.wait_closed()
+
+    def _make_room(self):
+        """End the one tunnel that has been silent the longest. False if all of them are in use."""
+        now = time.monotonic()
+        silent = sorted((since, id(task), task) for task, since in self._quiet.items()
+                        if task in self._sessions and now - since >= SPARE_SILENT)
+        for *_, task in silent[:1]:
+            self._sessions.discard(task)
+            self._dropped.add(task)
+            task.add_done_callback(self._dropped.discard)
+            task.cancel()
+        return bool(silent)
 
     async def _pipe(self, reader, writer, on_progress=None):
         while data := await reader.read(65536):
@@ -257,12 +317,15 @@ class Guard:
 
     async def _relay(self, local, upstream, remote, client):
         last_progress = None
+        session = asyncio.current_task()
 
         def progress():
             nonlocal last_progress
+            self._quiet[session] = time.monotonic()
             if last_progress is not None:
                 last_progress = time.monotonic()
 
+        progress()
         sending = asyncio.create_task(self._pipe(local, upstream, progress))
         receiving = asyncio.create_task(self._pipe(remote, client, progress))
         pumps = (sending, receiving)
@@ -284,6 +347,7 @@ class Guard:
                     break
                 _, pending = await asyncio.wait(pending, timeout=remaining)
         finally:
+            self._quiet.pop(session, None)
             for pump in pumps:
                 pump.cancel()
             await asyncio.gather(*pumps, return_exceptions=True)
@@ -302,14 +366,11 @@ class Guard:
             header = await _header(local)
             if await self._control(header, client):
                 return
-            if control_only:
-                await _reply(client, b"503 Service Unavailable")
-                return
             host = _destination(header)
             if host is None:
                 await _reply(client, b"403 Forbidden")
                 return
-            if not self._allowed():
+            if not self._allowed() or (control_only and not self._make_room()):
                 await _reply(client, b"503 Service Unavailable")
                 return
             try:

@@ -82,6 +82,10 @@ class UplinkTests(unittest.TestCase):
             noisy = self.CARD + f'\tinet6 2001:db8::{i+4} prefixlen 64 temporary\n'.encode()
             noisy += self.CARD.replace(b'en0', f'utun{i}'.encode())
             self.assertEqual(key, self.token(both, noisy))
+        # IPv6 withdrawn or with another router: the same network while IPv4 stays.
+        self.assertEqual(key, self.token(self.V4, self.CARD))
+        self.assertEqual(key, self.token(both.replace(b'fe80::1%', b'fe80::2%'), self.CARD))
+        self.assertNotIn(self.token(self.V6, self.CARD), (None, key))
         self.assertNotEqual(key, self.token(both.replace(b'192.0.2.1', b'192.0.2.2'), self.CARD))
         self.assertNotEqual(key, self.token(both, self.CARD.replace(b'192.0.2.7', b'192.0.2.8')))
         self.assertNotEqual(key, self.token(both.replace(b'en0', b'en1'), self.CARD.replace(b'en0', b'en1')))

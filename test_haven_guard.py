@@ -9,7 +9,7 @@ import ssl
 import tempfile
 from threading import Event
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import haven_guard as h
 import build_routing
@@ -126,16 +126,56 @@ class GuardState(unittest.IsolatedAsyncioTestCase):
             self.addCleanup(obj.stop)
 
     async def test_stale_and_suspended_samples_fail_closed_until_fresh(self):
-        with patch.object(h, "time") as clock:
+        with patch.object(h, "time") as clock, patch.object(h, "_since_boot") as boot:
             for elapsed, age in ((0, -1), (-1, 0), (3, 0), (4, 20), (h.MAX_AGE, h.MAX_AGE)):
-                clock.monotonic.return_value = clock.time.return_value = 0
+                clock.monotonic.return_value = boot.return_value = 0
                 self.assertTrue(await self.guard.refresh())
                 clock.monotonic.return_value = age
-                clock.time.return_value = elapsed
+                boot.return_value = elapsed
                 self.assertFalse(self.guard._allowed())
-                clock.monotonic.return_value = clock.time.return_value = 1
+                clock.monotonic.return_value = boot.return_value = 1
                 self.assertFalse(self.guard._allowed())
                 self.assertTrue(await self.guard.refresh())
+
+    async def test_corrected_wall_clock_does_not_cut_anything(self):
+        # On main a correction of more than two seconds stopped everything for about 27 seconds.
+        self.assertTrue(await self.guard.refresh())
+        now = h.time.time()
+        for jump in (-7200, -3, 3, 7200):
+            with patch.object(h.time, "time", return_value=now + jump):
+                self.assertTrue(self.guard._allowed())
+
+    async def test_waking_up_checks_again_at_once(self):
+        # The old schedule would have slept on for up to half a minute.
+        self.assertTrue(await self.guard.refresh())
+        monitor = asyncio.create_task(self.guard._monitor())
+        try:
+            await asyncio.sleep(.05)
+            calls = self.probe_exit.await_count
+            with patch.object(h, "_since_boot", return_value=h._since_boot() + 600):
+                self.assertFalse(self.guard._allowed())
+            for _ in range(100):
+                await asyncio.sleep(.02)
+                if self.guard._allowed():
+                    break
+            self.assertTrue(self.guard._allowed())
+            self.assertEqual(self.probe_exit.await_count, calls + 1)
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+
+    async def test_an_answer_that_is_no_public_ipv4_cuts_at_once_but_no_answer_does_not(self):
+        for text, error in ((b"2606:4700::1", h.WrongExit), (b"10.1.2.3", h.WrongExit), (b"<html>", ValueError)):
+            response = MagicMock(status=200, length=len(text))
+            response.read.return_value = text
+            with patch.object(h.http.client, "HTTPSConnection") as conn, self.assertRaises(error):
+                conn.return_value.getresponse.return_value.__enter__.return_value = response
+                h._query_exit(10809)
+            self.probe_exit.side_effect = None
+            self.assertTrue(await self.guard.refresh())
+            self.probe_exit.side_effect = error
+            self.assertFalse(await self.guard.refresh())
+            self.assertEqual(self.guard._allowed(), error is ValueError)
 
     async def test_wrong_time_zone_blocks_before_any_exit_probe(self):
         self.assertTrue(await self.guard.refresh())
@@ -145,7 +185,7 @@ class GuardState(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.guard._allowed())
         self.probe_exit.assert_awaited_once()
 
-    async def test_timeout_and_interrupted_check_invalidate_last_success(self):
+    async def test_interrupted_check_invalidates_last_success_and_a_timeout_does_not(self):
         for issue in (asyncio.TimeoutError, asyncio.CancelledError):
             self.probe_exit.side_effect = None
             self.assertTrue(await self.guard.refresh())
@@ -155,7 +195,7 @@ class GuardState(unittest.IsolatedAsyncioTestCase):
                     await self.guard.refresh()
             else:
                 self.assertFalse(await self.guard.refresh())
-            self.assertFalse(self.guard._allowed())
+            self.assertEqual(self.guard._allowed(), issue == asyncio.TimeoutError)
 
     async def test_stop_while_first_check_is_pending_closes_listener(self):
         stop = Event()

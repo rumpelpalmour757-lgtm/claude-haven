@@ -1,6 +1,7 @@
 """Dedicated launcher regression tests. All network traffic stays on loopback."""
 import asyncio
 import os
+import threading
 import time
 import unittest
 from unittest.mock import patch, AsyncMock
@@ -196,6 +197,74 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(g._allowed())
             self.probe.assert_not_called()
 
+
+    async def test_hanging_system_query_is_asked_again_without_ending_the_service(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        calls = []
+
+        def query():
+            calls.append(1)
+            if 2 < len(calls) < 5:
+                release.wait(30)
+            return True
+
+        with patch.object(hs, "POLICY_SECONDS", .2), patch.object(hs, "STUCK_SECONDS", .5):
+            task = asyncio.create_task(hs.supervise(self.guard, query, delay=.01))
+            try:
+                await asyncio.sleep(.4)
+                self.assertIsNone(self.guard.policy_at)  # Closed while nobody answers.
+                for _ in range(200):
+                    await asyncio.sleep(.02)
+                    if len(calls) > 6:
+                        break
+                self.assertIsNotNone(self.guard.policy_at)
+                self.assertFalse(task.done())
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_stuck_queries_are_limited_and_the_old_one_may_still_answer(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        calls = []
+
+        def query():
+            calls.append(1)
+            release.wait(30)
+            return True
+
+        with patch.object(hs, "POLICY_SECONDS", .05), patch.object(hs, "STUCK_SECONDS", .1):
+            task = asyncio.create_task(hs.supervise(self.guard, query, delay=.01, spare=3))
+            try:
+                await asyncio.sleep(1.5)
+                self.assertEqual(len(calls), 4)
+                self.assertIsNone(self.guard.policy_at)
+                release.set()
+                await asyncio.sleep(.3)
+                self.assertIsNotNone(self.guard.policy_at)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+    async def test_late_system_answer_is_dropped_and_the_next_one_counts(self):
+        calls = []
+
+        def query():
+            calls.append(1)
+            time.sleep(.5 if len(calls) == 1 else 0)
+            return True
+
+        with patch.object(hs, "POLICY_SECONDS", .2):
+            task = asyncio.create_task(hs.supervise(self.guard, query, delay=.01))
+            try:
+                await asyncio.sleep(.35)
+                self.assertIsNone(self.guard.policy_at)
+                await asyncio.sleep(.4)
+                self.assertIsNotNone(self.guard.policy_at)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
     async def test_shutdown_during_wakeup_does_not_lose_cancellation(self):
         # In Python 3.10, if the inner wait is ready but the outer wait

@@ -31,6 +31,10 @@ jobs:
         if: always() && !cancelled() && runner.os == 'Windows'
         shell: pwsh
         run: ./tools/ci/haven_windows_live.ps1
+      - name: 服务自己退出后，一分钟内要被重新启动
+        if: always() && !cancelled() && runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/ci/haven_restart_live.ps1
       - name: macOS 专用账户与 PF
         if: always() && !cancelled() && runner.os == 'macOS'
         shell: bash
