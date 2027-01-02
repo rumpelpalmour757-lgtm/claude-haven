@@ -93,7 +93,7 @@ def _smoke(report):
                 or not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED):
             return 10
     docs = Path(desktop_check.__file__).resolve().with_name("docs")
-    if any(not (docs / name).is_file() for name in ("index.html", "app.js", "styles.css")):
+    if any(not (docs / name).is_file() for name in ("index.html", "app.js", "styles.css", "browser_privacy.html")):
         return 5
     for name in ("audit_client_boundary.py", "claude_local_data.py", "Collect-WindowsEvidence.ps1",
                  "inspect_unix_network.py"):

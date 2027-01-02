@@ -34,6 +34,7 @@ DIRECTORIES = ('docs', 'docs/images')
 FILES = (
     ENTRY, 'workbench_actions.py', 'workbench_events.py', 'workbench_guard.py', 'workbench_deploy.py',
     'desktop_home.py', 'desktop_check.py', 'review_window.py', 'guard_window.py',
+    'account_batch.py', 'exit_policy.py', 'docs/browser_privacy.html',
     'machine_inventory.py', 'machine_network.py', 'machine_runtime.py',
     'machine_setup.py', 'machine_tunnel.py', 'machine_watch.py',
     'haven_guard.py', 'haven_service.py', 'haven_session.py', 'haven_start.py',

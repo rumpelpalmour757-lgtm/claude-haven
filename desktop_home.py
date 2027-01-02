@@ -243,9 +243,9 @@ class Home:
                   '需要独立的本机标准账户和本机代理。启用后限制该账户下的出站连接，其他账户保留各自设置。请先注销专用账户。',
                   [('启用专用保护…', lambda: self.launch('--guard-install')),
                    ('撤销专用保护…', lambda: self.launch('--guard-remove'))])
-        self.card('safety', '时区和出口保护',
-                  '手动出口核对只检查当前路径。变更系统时区会影响所有账户。规则已启用不代表拦截已经实测。',
-                  [('时区与出口核对…', self.guard), ('双账户与规则复核…', self.review)])
+        self.card('safety', 'Claude 单出口与账号检查',
+                  '按地区核对时区和语言，逐包审计账号导出，查看浏览器隐私。手动保护只覆盖接入的客户端。',
+                  [('地区与账号…', self.review), ('台北时区与出口核对…', self.guard)])
         self.table('safety')
         self.observation_page()
         self.card('events', '查看卡顿前后发生了什么',
