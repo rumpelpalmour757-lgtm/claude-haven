@@ -14,7 +14,7 @@ def hosted():
 
 
 def prepare():
-    # setup-python is in the writable tool cache. Use a fresh, protected
+    # The runner interpreter is in the writable tool cache. Use a fresh, protected
     # stdlib-only copy on this disposable runner, never weaken the product checks.
     source = Path(sys.base_prefix)
     target = Path(os.environ['ProgramFiles']) / 'Haven CI CPython'
@@ -54,24 +54,6 @@ def exercise():
     assert not machine_runtime.home().exists()
     assert not haven_start.dedicated_login()
     print('PASS deployment, protected manifest, shortcut and duplicate refusal', flush=True)
-    # Exercise the exact GUI invocation. Close only the window we created.
-    with subprocess.Popen([python, '-I', '-S', '-B', entry], cwd=folder) as process:
-        workbench_deploy._powershell(r"""
-$p = Get-Process -Id ([int]$env:CHILD)
-for ($i=0; $i -lt 60; $i++) {
-    $p.Refresh()
-    if ($p.MainWindowTitle -like 'Claude Haven*') { break }
-    Start-Sleep -Milliseconds 250
-}
-if ($p.MainWindowTitle -notlike 'Claude Haven*') { throw 'Workbench window missing' }
-for ($i=0; $i -lt 20; $i++) {
-    if ($p.HasExited) { break }
-    $null = $p.CloseMainWindow()
-    Start-Sleep -Milliseconds 700
-}
-""", CHILD=str(process.pid))
-        assert process.wait(timeout=40) == 0
-    print('PASS actual pythonw desktop startup and normal close', flush=True)
     root = tk.Tk()
     errors = []
     root.report_callback_exception = lambda *args: errors.append(args[0].__name__)
@@ -85,15 +67,17 @@ for ($i=0; $i -lt 20; $i++) {
             time.sleep(.08)
     try:
         until(lambda: not app.busy)
-        assert app.updated['text'].strip() and app.tables['home'].get_children()
+        assert '台北' in app.updated['text'] and len(app.tables['home'].get_children()) >= 5
         for key in app.PAGES:
             app.nav[key].invoke()
             root.update()
             assert app.active == key and app.pages[key].winfo_ismapped()
+        print('PASS local inventory and tabs', flush=True)
         app.select('events')
         app.events()
         until(lambda: not app.busy)
         assert '48' in app.timeline.get('1.0', 'end')
+        print('PASS event controls', flush=True)
         app.select('observe')
         app.toggle.invoke()
         until(lambda: app.recording is not None and len(app.recording.changes) > 0, 30)
@@ -108,10 +92,90 @@ for ($i=0; $i -lt 20; $i++) {
         root.destroy()
     print('PASS interactive tabs, local event timeline and passive observation', flush=True)
     assert not machine_runtime.home().exists()
+    desktop(python, entry)
     network(entry)
+    account(python, entry)
     deploy('--remove')
     assert not folder.exists()
     print('PASS protected workbench removal', flush=True)
+
+
+def desktop(python, entry):
+    # Match the window by title and child PID. A service session may have no .NET MainWindow.
+    import ctypes as c
+    user = c.WinDLL('user32.dll', winmode=0x800)
+    user.FindWindowW.restype = c.c_void_p
+    process = subprocess.Popen([python, '-I', '-S', '-B', entry], cwd=entry.parent)
+    try:
+        deadline = time.monotonic() + 65
+        seen = False
+        while process.poll() is None and time.monotonic() < deadline:
+            hwnd = user.FindWindowW(None, 'Claude Haven  ·  本地工作台')
+            if hwnd:
+                pid = c.c_uint32()
+                user.GetWindowThreadProcessId(c.c_void_p(hwnd), c.byref(pid))
+                if pid.value == process.pid:
+                    seen = True
+                    user.PostMessageW(c.c_void_p(hwnd), 0x10, 0, 0)
+            time.sleep(.7)
+        assert seen and process.poll() == 0, ('Window open/close', seen, process.poll())
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=10)
+    print('PASS actual pythonw desktop startup and normal close', flush=True)
+
+
+def account(python, entry):
+    import workbench_deploy as deployment
+    deployment._powershell(r"""
+if (Get-LocalUser -Name HavenProtected -ErrorAction SilentlyContinue) { throw 'Account present' }
+$bytes = [byte[]]::new(32)
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+$secret = ConvertTo-SecureString ('x8G!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
+$user = New-LocalUser -Name HavenProtected -Password $secret -Description 'Claude Haven dedicated account'
+$group = Get-LocalGroup -SID 'S-1-5-32-545'
+if ($user.SID.Value -notin @(Get-LocalGroupMember -Group $group | ForEach-Object { $_.SID.Value })) {
+    Add-LocalGroupMember -Group $group -Member $user
+}
+""")
+    try:
+        # Use pythonw just like the approved wizard. The local upstream has no listener.
+        # Only replace the interactive questions. Use the production WFP rules and service.
+        result = subprocess.run([python, '-I', '-S', '-B', __file__, 'account', entry], timeout=130)
+        if result.returncode:
+            report = Path(os.environ['RUNNER_TEMP']) / 'workbench-account-error.txt'
+            raise AssertionError(report.read_text('ascii') if report.exists() else 'Account worker exited')
+    finally:
+        deployment._powershell("Remove-LocalUser -Name HavenProtected")
+    print('PASS dedicated account rules, startup service, closed upstream and owned removal', flush=True)
+
+
+def account_worker(entry):
+    import socket
+    from unittest.mock import patch
+    sys.path.insert(0, str(entry.parent))
+    sys.argv[:] = [str(entry)]
+    import workbench_guard as guard
+    import haven_start
+    python, receipt = guard._identity()
+    with socket.socket() as reserved:
+        reserved.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        reserved.bind(('127.0.0.1', 0))
+
+        def confirmed(interpreter):
+            guard.machine_setup.provision(interpreter, reserved.getsockname()[1], '8.8.8.8')
+            return 0
+
+        with patch.object(guard.machine_setup, '_wizard', confirmed):
+            assert guard._install(python, receipt) == 0
+        try:
+            assert guard.rules.verify()
+            assert not haven_start.contact((guard.service.home() / 'launch.key').read_bytes())
+        finally:
+            guard._remove(python, receipt)
+    assert not guard.rules.verify() and not guard.service.home().exists()
 
 
 def network(exe):
@@ -191,7 +255,16 @@ if ($nic) {
 
 if __name__ == '__main__':
     hosted()
-    if sys.argv[1:] == ['exercise']:
+    if len(sys.argv) == 3 and sys.argv[1] == 'account':
+        try:
+            account_worker(Path(sys.argv[2]))
+        except Exception as exc:
+            import traceback
+            report = Path(os.environ['RUNNER_TEMP']) / 'workbench-account-error.txt'
+            frames = [f'{Path(f.filename).name} {f.lineno}' for f in traceback.extract_tb(exc.__traceback__)]
+            report.write_text(type(exc).__name__ + ' ' + ' / '.join(frames), encoding='ascii')
+            raise SystemExit(1) from None
+    elif sys.argv[1:] == ['exercise']:
         exercise()
     else:
         prepare()
