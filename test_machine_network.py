@@ -39,6 +39,8 @@ class MachineNetworkTests(unittest.TestCase):
         self.assertEqual(len(tun['address']), 2)
         self.assertEqual(cfg['route']['final'], 'proxy')
         self.assertEqual(cfg['dns']['servers'][0]['detour'], 'proxy')
+        # A line without IPv6 must still open sites that also have an IPv6 address.
+        self.assertEqual(cfg['dns']['strategy'], 'ipv4_only')
         self.assertEqual(cfg['route']['rules'][0]['action'], 'hijack-dns')
         self.assertEqual(cfg['route']['rules'][1]['process_path'], [r'C:\test\xray.exe'])
         for rule in cfg['route']['rule_set']:

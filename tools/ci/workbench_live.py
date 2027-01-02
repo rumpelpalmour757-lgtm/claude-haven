@@ -398,11 +398,12 @@ def machine_tunnel_live(exe):
                 print(f'NOTE first page after {waited:.1f} s', flush=True)
             except AssertionError:
                 print('NOTE no traffic for', round(time.monotonic() - begin), 's', flush=True)
-                for args in (['--noproxy', '*', 'https://1.1.1.1/'], ['-x', f'http://127.0.0.1:{port}', 'https://1.1.1.1/'],
+                for args in (['-4', '--noproxy', '*', 'https://example.com/'], ['-6', '--noproxy', '*', 'https://example.com/'],
+                             ['--noproxy', '*', 'https://1.1.1.1/'], ['-x', f'http://127.0.0.1:{port}', 'https://1.1.1.1/'],
                              ['-x', f'http://127.0.0.1:{port}', 'https://example.com/']):
                     result = subprocess.run(['curl.exe', '-sS', '-m', '10', '-o', 'NUL', '-w', '%{http_code} %{time_total}', *args],
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                    print('NOTE', args[-1], 'proxy' if '-x' in args else 'tunnel', result.stdout.decode('ascii', 'replace'), flush=True)
+                    print('NOTE', *args, result.stdout.decode('ascii', 'replace'), flush=True)
                 print(runtime.ps('''
 Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses } | ForEach-Object { "NOTE dns $($_.InterfaceAlias) $($_.ServerAddresses)" }
 foreach ($server in '172.29.249.2', '1.1.1.1') {
