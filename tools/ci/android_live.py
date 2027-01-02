@@ -135,7 +135,7 @@ def menu(words):
 def import_code():
     menu('从二维码导入规则集')
     tap('选择要扫描的图片')
-    tap('rules-code')
+    tap('拍摄于')  # The only picture on this phone.
     time.sleep(3)
     find('路由规则设置')
 
