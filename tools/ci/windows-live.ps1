@@ -563,6 +563,24 @@ try {
         Add-Check 'Kill switch: Update moves the exception to the new upstream and closes the old one' ($r.ExitCode -eq 0 -and (Get-JsonValue $r.Json @('Status')) -eq 'updated' -and $state.State -eq 'armed' -and $state.Total -eq $expectedRules -and $toNew -eq 'connected' -and $toOld -ne 'connected') "status $(Get-JsonValue $r.Json @('Status')), exit $($r.ExitCode); new -> $toNew, old -> $toOld; took $($r.Seconds) s"
     }
 
+    # The same change, really killed right after its first step. Then it is noticed and finished.
+    $lastRule = "$KillSwitchGroup-IPv4OtherAddresses"
+    $readRanges = { @((Get-NetFirewallRule -PolicyStore PersistentStore -Name $lastRule | Get-NetFirewallAddressFilter).RemoteAddress) -join ',' }
+    $before = & $readRanges
+    $update = Start-Process -FilePath $script:HostExe -PassThru -WindowStyle Hidden -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Action Update -UpstreamAddress {1} -LogDirectory "{2}"' -f (Join-Path $KitDir 'Manage-WindowsKillSwitch.ps1'), $blocked, $LogDir)
+    while (-not $update.HasExited -and (& $readRanges) -eq $before) { }
+    if (-not $update.HasExited) { $update.Kill() }
+    $update.WaitForExit()
+    $seen = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Status')
+    $toUpstream = Test-Tcp $upstream 443
+    Add-Check 'Kill switch: an Update killed halfway is reported, and nothing is open' (@(Get-JsonValue $seen.Json @('MissingRules')) -contains "$KillSwitchGroup-UnfinishedUpdate" -and (Get-JsonValue $seen.Json @('GuardState')) -eq 'partial' -and $toUpstream -ne 'connected') "state $(Get-JsonValue $seen.Json @('GuardState')), missing $(@(Get-JsonValue $seen.Json @('MissingRules')) -join ','); upstream -> $toUpstream"
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Resume', '-LogDirectory', $LogDir)
+    Add-Check 'Kill switch: Resume refuses the half-finished set' ($r.ExitCode -ne 0) "exit $($r.ExitCode)"
+    $r = Invoke-Kit 'Manage-WindowsKillSwitch.ps1' @('-Action', 'Update', '-UpstreamAddress', $upstream, '-UpstreamPort', '443', '-UpstreamProtocol', 'TCP', '-LogDirectory', $LogDir)
+    $state = Get-GroupState $KillSwitchGroup
+    $toUpstream = Test-Tcp $upstream 443
+    Add-Check 'Kill switch: Update finishes what was cut off' ($r.ExitCode -eq 0 -and $state.State -eq 'armed' -and $state.Total -eq $expectedRules -and $toUpstream -eq 'connected') "exit $($r.ExitCode), $($state.State); upstream -> $toUpstream"
+
     # The manual's 5157 evidence step: one curl probe from a fixed source port, then correlate.
     $sourcePort = 49231
     $since = Get-Date

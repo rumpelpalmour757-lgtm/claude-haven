@@ -238,7 +238,7 @@ function Get-NetFirewallSecurityFilter {
             patched = source.replace("Import-Module NetSecurity -ErrorAction Stop", mocks, 1)
             patched = patched.replace('"Global\\$Group"', f'"Global\\KsFixture-{root.name}"', 1)
             # Mocks that need the script's own functions go in right before it starts to work.
-            patched = patched.replace("$operatorSid = Assert-Elevated", late_setup + "\n$operatorSid = Assert-Elevated", 1)
+            patched = patched.replace("if ($Action -eq 'Status') {", late_setup + "\nif ($Action -eq 'Status') {", 1)
             if os.name != "nt":
                 patched = patched.replace("[Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT", "$false", 1)
             script_path = root / "Manage-WindowsKillSwitch.ps1"

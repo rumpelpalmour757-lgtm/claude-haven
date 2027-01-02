@@ -780,6 +780,17 @@ function Get-MissingRuleNames {
         }
         if ($addresses.Count -le 1) { $missing = @($missing | Where-Object { $_ -notin $dhcp }) }
     }
+    # Manage-WindowsKillSwitch.ps1 -Action Update first blocks the upstream too and opens the new one
+    # last. Stopped in between, every rule exists but the set would block the upstream itself.
+    $node, $rest = foreach ($suffix in 'UpstreamOtherTransport', 'IPv4OtherAddresses') {
+        $rule = @($Rules | Where-Object { $_.Name -clike "*-$suffix" })
+        , @(if ($rule.Count -eq 1) { ($rule[0] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress })
+    }
+    $address = (([string]$node) -split '/')[0] -as [version]
+    if ($address -and @($rest | Where-Object {
+        $ends = @(([string]$_) -split '-')
+        $_ -eq 'Any' -or ($ends.Count -eq 2 -and [version]$ends[0] -le $address -and $address -le [version]$ends[1])
+    }).Count) { $missing = @($missing) + 'CPPEK-KillSwitch-v1-UnfinishedUpdate' }
     $missing
 }
 
@@ -950,7 +961,9 @@ function Sync-OwnedGroupState {
             # Like Resume: a set with missing rules is not switched on as if it were whole. Rules
             # that are already on stay on. -AllowIncomplete is for ending a suspension that this
             # script made itself, where staying off would be worse.
-            if (-not $AllowIncomplete -and @(Get-MissingRuleNames $owned $KnownNames).Count) {
+            # A half-finished upstream change never is: it would block the upstream and every tunnel.
+            $gaps = @(Get-MissingRuleNames $owned $KnownNames)
+            if ((-not $AllowIncomplete -and $gaps.Count) -or ($toEnable.Count -and $gaps -like '*-UnfinishedUpdate')) {
                 $sync.Result = 'rules-missing'
                 return $sync
             }
@@ -1078,7 +1091,10 @@ function Write-ProtectionGap {
     if ($gap -eq $known) { return }
     $script:ProtectionGap[$Group] = $gap
     if ($gap) {
-        Write-WatcherWarning "$Group does not protect fully ($($ProtectionWords['partial'])). $gap. Run its Manage script with -Action Remove, then -Action Install."
+        $fix = if (@($Seen.MissingRules) -like '*-UnfinishedUpdate') {
+            'An upstream change was stopped halfway and the network may be blocked. Run Manage-WindowsKillSwitch.ps1 -Action Update again with -UpstreamAddress, -UpstreamPort and -UpstreamProtocol'
+        } else { 'Run its Manage script with -Action Remove, then -Action Install' }
+        Write-WatcherWarning "$Group does not protect fully ($($ProtectionWords['partial'])). $gap. $fix."
     } elseif ($Seen.GuardState -eq 'armed') {
         [Console]::Error.WriteLine("$Group protects fully again.")
     }

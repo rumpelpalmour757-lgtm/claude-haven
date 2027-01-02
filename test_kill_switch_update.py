@@ -32,12 +32,23 @@ function Set-NetFirewallRule {
     if ($Protocol) { $rule.Protocol = $Protocol }
     if ($RemotePort) { $rule.RemotePort = @($RemotePort) }
     Write-Trace
+    if ($script:calls -eq [int]$env:KS_CTRL_C_AT) {
+        /bin/kill -INT $PID
+        Start-Sleep -Seconds 20
+    }
 }
 $seed = New-PlanFor -InterfaceAlias 'Wi-Fi' -UpstreamAddress '8.8.8.8' -UpstreamPort 443 -UpstreamProtocol 'TCP' -DhcpServer $(if ($env:KS_DHCP) { $env:KS_DHCP })
 foreach ($r in $seed.Rules) {
     $state = if ($env:KS_SUSPENDED) { 'False' } else { 'True' }
     $script:rules[$r.Name] = New-MockKsRule $r.Name $Group $Owner $state @('Wi-Fi') $r.Protocol $r.RemoteAddresses $r.RemotePorts $r.LocalPorts
 }
+if ($env:KS_SEED) {
+    foreach ($row in ($env:KS_SEED | ConvertFrom-Json)) {
+        $rule = $script:rules[$row.n]
+        $rule.RemoteAddress = @($row.a); $rule.Protocol = $row.p; $rule.RemotePort = @($row.rp)
+    }
+}
+if ($env:KS_EDIT_DHCP) { $script:rules["$Group-DhcpTcp"].RemotePort = @('67') }
 if ($env:KS_EDIT) { $script:rules["$Group-ExceptionProtoGRE"].RemoteAddress = @('1.1.1.1') }
 Write-Trace
 """
@@ -78,9 +89,9 @@ def plain(text):
 class UpstreamUpdateTests(unittest.TestCase):
     powershell = SHELL
 
-    def update(self, args="-UpstreamAddress '9.9.9.9' -UpstreamPort 8443 -UpstreamProtocol UDP", **env):
+    def update(self, args="-UpstreamAddress '9.9.9.9' -UpstreamPort 8443 -UpstreamProtocol UDP", action="Update", **env):
         proc = KillSwitchPowerShellTests._run_mocked_kill_switch(
-            self, "-Action Update " + args, late_setup=MOCK, env_overrides={k: str(v) for k, v in env.items()},
+            self, f"-Action {action} {args}", late_setup=MOCK, env_overrides={k: str(v) for k, v in env.items()},
             after=lambda root: [json.loads(line) for line in (root / "trace.jsonl").read_text("utf-8").splitlines()])
         return proc, self.after_result
 
@@ -126,6 +137,43 @@ class UpstreamUpdateTests(unittest.TestCase):
                 self.assertIn("may stay blocked", plain(proc.stderr))
                 self.check_moments(seen)
                 self.assertFalse(self.reachable(seen[-1], OLD) or self.reachable(seen[-1], NEW))
+
+    def test_a_change_cut_off_halfway_is_seen_and_can_be_finished(self):
+        # Power loss or a closed window: no code runs afterwards, only the rules remain.
+        for dhcp, paused in (("", ""), (DHCP, 1)):
+            _, trace = self.update(KS_DHCP=dhcp, KS_SUSPENDED=paused)
+            for at in (1, len(trace) // 2):
+                with self.subTest(dhcp=dhcp, paused=paused, stopped_after=at):
+                    env = dict(KS_DHCP=dhcp, KS_SUSPENDED=paused, KS_SEED=json.dumps(trace[at]))
+                    status = json.loads(self.update("", "Status", **env)[0].stdout)
+                    self.assertEqual(status["GuardState"], "suspended" if paused else "partial")
+                    self.assertEqual(status["MissingRules"], ["CPPEK-KillSwitch-v1-UnfinishedUpdate"])
+                    proc, seen = self.update("", "Resume", **env)
+                    self.assertIn("-Action Update again", plain(proc.stderr))
+                    self.assertEqual(seen[-1], seen[0])
+                    proc, seen = self.update("-UpstreamAddress '9.9.9.9'", **env)
+                    self.assertIn("-Action Update again", plain(proc.stderr))
+                    self.assertEqual(len(seen), 1)
+                    for target, args in ((NEW, ()), (OLD, ("-UpstreamAddress '8.8.8.8' -UpstreamPort 443 -UpstreamProtocol TCP",))):
+                        proc, seen = self.update(*args, **env)
+                        self.assertEqual(proc.returncode, 0, proc.stderr)
+                        self.assertEqual(json.loads(proc.stdout)["GuardState"], "suspended" if paused else "armed")
+                        if not paused:
+                            self.check_moments(seen)
+                            self.assertEqual([self.reachable(r, target) for r in seen], [False] * (len(seen) - 1) + [True])
+        proc, seen = self.update(KS_DHCP=DHCP, KS_SEED=json.dumps(trace[1]), KS_EDIT_DHCP=1)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(len(seen), 1)
+
+    @unittest.skipIf(os.name == "nt", "sends a real SIGINT")
+    def test_ctrl_c_returns_to_the_old_upstream(self):
+        for at in (1, 4):
+            with self.subTest(pressed_after_change=at):
+                _, seen = self.update(KS_DHCP=DHCP, KS_CTRL_C_AT=at)
+                self.assertGreater(len(seen), at + 1)
+                self.check_moments(seen)
+                self.assertTrue(self.reachable(seen[-1], OLD))
+                self.assertFalse(self.reachable(seen[-1], NEW))
 
     def test_same_upstream_damaged_rules_and_other_parameters_change_nothing(self):
         proc, trace = self.update("-UpstreamAddress '8.8.8.8'")

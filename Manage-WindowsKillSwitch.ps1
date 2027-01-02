@@ -301,13 +301,29 @@ function Get-InstalledPlan {
         $next = $range.High + 1
     }) + @(for (; $next -le 65535; $next++) { $next })
     if ($address.Count -ne 1 -or $open.Count -ne 1) { return $null }
-    $dhcp = @()
-    if ($byName.ContainsKey("$Group-DhcpTcp")) {
-        $dhcp = @(($byName["$Group-DhcpTcp"] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress |
-            ForEach-Object { Normalize-RemoteAddress $_ } | Where-Object { $_ -ne '255.255.255.255' })
-    }
     New-PlanFor -InterfaceAlias $aliases -UpstreamAddress (Normalize-RemoteAddress $address[0]) -UpstreamPort $open[0] `
-        -UpstreamProtocol (Normalize-Protocol ([string]$ports.Protocol)) -DhcpServer $dhcp
+        -UpstreamProtocol (Normalize-Protocol ([string]$ports.Protocol)) -DhcpServer (Get-InstalledDhcp $Rules)
+}
+
+function Get-InstalledDhcp {
+    param([object[]]$Rules)
+    @($Rules | Where-Object { $_.Name -ceq "$Group-DhcpTcp" } | ForEach-Object {
+        ($_ | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress
+    } | ForEach-Object { Normalize-RemoteAddress $_ } | Where-Object { $_ -ne '255.255.255.255' })
+}
+
+function Get-UnfinishedPlan {
+    # The plan that ends an upstream change which was stopped halfway. The rules that change does
+    # not touch must still be as planned. Switch-RulePlan sets all others and checks the whole set.
+    param([object[]]$Rules, [bool]$Enabled)
+    $last = @($Rules | Where-Object { $_.Name -ceq "$Group-IPv4OtherAddresses" })
+    if ($last.Count -ne 1) { return $null }
+    $plan = New-PlanFor -InterfaceAlias @(($last[0] | Get-NetFirewallInterfaceFilter -ErrorAction Stop).InterfaceAlias) `
+        -UpstreamAddress $UpstreamAddress -UpstreamPort $UpstreamPort -UpstreamProtocol $UpstreamProtocol -DhcpServer (Get-InstalledDhcp $Rules)
+    $fixed = $plan.PSObject.Copy()
+    $fixed.Rules = @($plan.Rules | Where-Object { $_.Name -like '*-Dhcp*' -or $_.Name -ceq "$Group-IPv6" })
+    $kept = @($Rules | Where-Object { $_.Name -cin $fixed.Rules.Name })
+    if (@($Rules).Count -eq @($plan.Rules).Count -and (Test-RulesMatch $kept $fixed $Enabled)) { $plan }
 }
 
 function Get-ClosedPlan {
@@ -693,7 +709,7 @@ function Write-GuardLog {
         $logWriter.WriteLine(([ordered]@{ Utc = [DateTime]::UtcNow.ToString('o'); Event = $Event; Action = $Action; Data = $Data } |
             ConvertTo-Json -Depth 8 -Compress))
     } catch {
-        if ($Action -notin @('Remove', 'Suspend')) { throw }
+        if ($Action -notin @('Remove', 'Suspend', 'Update')) { throw }
         $script:logPath = $null
         [Console]::Error.WriteLine("WARNING: $Action continues with an incomplete log: $($_.Exception.Message)")
     }
@@ -784,6 +800,17 @@ function Get-MissingRuleNames {
         }
         if ($addresses.Count -le 1) { $missing = @($missing | Where-Object { $_ -notin $dhcp }) }
     }
+    # Manage-WindowsKillSwitch.ps1 -Action Update first blocks the upstream too and opens the new one
+    # last. Stopped in between, every rule exists but the set would block the upstream itself.
+    $node, $rest = foreach ($suffix in 'UpstreamOtherTransport', 'IPv4OtherAddresses') {
+        $rule = @($Rules | Where-Object { $_.Name -clike "*-$suffix" })
+        , @(if ($rule.Count -eq 1) { ($rule[0] | Get-NetFirewallAddressFilter -ErrorAction Stop).RemoteAddress })
+    }
+    $address = (([string]$node) -split '/')[0] -as [version]
+    if ($address -and @($rest | Where-Object {
+        $ends = @(([string]$_) -split '-')
+        $_ -eq 'Any' -or ($ends.Count -eq 2 -and [version]$ends[0] -le $address -and $address -le [version]$ends[1])
+    }).Count) { $missing = @($missing) + 'CPPEK-KillSwitch-v1-UnfinishedUpdate' }
     $missing
 }
 
@@ -975,6 +1002,8 @@ $mutex = $null
 $ownsMutex = $false
 $created = @()
 $undoPlan = $null
+$unfinished = $false
+$FinishUpdate = 'Run -Action Update again with -UpstreamAddress, -UpstreamPort and -UpstreamProtocol to finish it.'
 $exitCode = 0
 try {
     $mutex = [Threading.Mutex]::new($false, "Global\$Group")
@@ -1119,6 +1148,8 @@ try {
                 LogPath    = $logPath
             } | ConvertTo-Json -Depth 5
             $exitCode = 2
+        } elseif ("$Group-UnfinishedUpdate" -cin $missing) {
+            throw "Cannot Resume: an upstream change was stopped halfway, so these rules would block the upstream as well. Nothing was changed. $FinishUpdate"
         } elseif ($missing.Count) {
             throw "Cannot Resume: $($missing.Count) rule(s) of the kill switch are missing ($($missing -join ', ')), so it would not protect fully. Nothing was changed. Run -Action Remove, then -Action Install."
         } elseif ($RequireActiveTunnel -and -not (Test-ActiveTunnelRoutePresent)) {
@@ -1168,20 +1199,25 @@ try {
         if (-not $persisted.Count) { throw 'The kill switch is not installed. Nothing was changed. Use -Action Install.' }
         $enabledCount = @($persisted | Where-Object { [string]$_.Enabled -eq 'True' }).Count
         $enabled = $enabledCount -gt 0
-        $oldPlan = Get-InstalledPlan $persisted
-        if ($null -eq $oldPlan -or -not (Test-RulesMatch $persisted $oldPlan $enabled)) {
+        $unfinished = "$Group-UnfinishedUpdate" -cin @(Get-MissingRuleNames $persisted $KnownNames)
+        if ($unfinished -and -not ($PSBoundParameters.ContainsKey('UpstreamPort') -and $PSBoundParameters.ContainsKey('UpstreamProtocol'))) {
+            throw "Nothing was changed: an earlier upstream change was stopped halfway, so the old port and protocol are not known. $FinishUpdate"
+        }
+        $oldPlan = if ($unfinished) { Get-UnfinishedPlan $persisted $enabled } else { Get-InstalledPlan $persisted }
+        if ($null -eq $oldPlan -or -not ($unfinished -or (Test-RulesMatch $persisted $oldPlan $enabled))) {
             throw 'Nothing was changed: the installed rules are incomplete, edited, or only partly switched on. Run -Action Remove, then -Action Install.'
         }
-        $newPlan = New-PlanFor -InterfaceAlias $oldPlan.InterfaceAliases -UpstreamAddress $UpstreamAddress `
+        $newPlan = if ($unfinished) { $oldPlan } else { New-PlanFor -InterfaceAlias $oldPlan.InterfaceAliases -UpstreamAddress $UpstreamAddress `
             -UpstreamPort $(if ($PSBoundParameters.ContainsKey('UpstreamPort')) { $UpstreamPort } else { $oldPlan.UpstreamPort }) `
             -UpstreamProtocol $(if ($PSBoundParameters.ContainsKey('UpstreamProtocol')) { $UpstreamProtocol } else { $oldPlan.UpstreamProtocol }) `
-            -DhcpServer $oldPlan.DhcpServers
-        $same = $newPlan.UpstreamAddress -ceq $oldPlan.UpstreamAddress -and $newPlan.UpstreamPort -eq $oldPlan.UpstreamPort -and
+            -DhcpServer $oldPlan.DhcpServers }
+        $same = -not $unfinished -and $newPlan.UpstreamAddress -ceq $oldPlan.UpstreamAddress -and $newPlan.UpstreamPort -eq $oldPlan.UpstreamPort -and
             $newPlan.UpstreamProtocol -ceq $oldPlan.UpstreamProtocol
         if (-not $same) {
-            $undoPlan = $oldPlan
+            if (-not $unfinished) { $undoPlan = $oldPlan }
             Switch-RulePlan $newPlan $enabled
             $undoPlan = $null
+            $unfinished = $false
         }
         $protection = Get-GuardProtection @(Get-PolicySet 'PersistentStore') $KnownNames
         $statusName = if ($same) { 'already-current' } else { 'updated' }
@@ -1266,13 +1302,15 @@ try {
             $rollback = 'incomplete-run-Remove-locally'
         }
     }
+    if ($unfinished) { $rollback = "not possible, so the network may stay blocked. $FinishUpdate" }
     if ($null -ne $undoPlan) {
+        $back, $undoPlan = $undoPlan, $null
         try {
-            Switch-RulePlan $undoPlan $enabled
+            Switch-RulePlan $back $enabled
             $rollback = 'completed'
         } catch {
             # Do not open anything to get out of this. The rules that are on stay on.
-            $rollback = 'incomplete, so the network may stay blocked. Run -Action Remove, then -Action Install'
+            $rollback = "incomplete, so the network may stay blocked. $FinishUpdate"
         }
     }
     try {
@@ -1283,6 +1321,8 @@ try {
     $logText = if ($logPath) { $logPath } else { 'none' }
     throw "$($original.Exception.Message) Rollback: $rollback. Log: $logText"
 } finally {
+    # Ctrl+C skips the catch block above. Go back to the old upstream here.
+    if ($null -ne $undoPlan) { try { Switch-RulePlan $undoPlan $enabled } catch { [Console]::Error.WriteLine("WARNING: $FinishUpdate") } }
     if ($ownsMutex) { $mutex.ReleaseMutex() }
     if ($null -ne $mutex) { $mutex.Dispose() }
     if ($null -ne $logWriter) { Close-GuardLog $logWriter } else { Close-GuardLog $logStream }
