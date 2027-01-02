@@ -1,5 +1,8 @@
 """Windows home for ordinary users. Only explicit choices start a wizard or recording."""
 from collections import deque
+import ctypes
+import struct
+import sys
 from queue import Empty, SimpleQueue
 from threading import Event, Thread
 from time import monotonic
@@ -45,6 +48,38 @@ class Recording:
             self.update("观察中止，未能生成摘要。")
 
 
+def _brand_image(root, icon, background):
+    """Use the same antialiased 64px frame as Explorer, including alpha on the dark rail."""
+    try:
+        raw = icon.read_bytes()
+        sizes = workbench_deploy.ICON_SIZES
+        if struct.unpack_from('<HHH', raw) == (0, 1, len(sizes)):
+            width, height, *_, length, offset = struct.unpack_from('<BBBBHHII', raw, 6 + 16*sizes.index(64))
+            if (width, height) == (64, 64) and length >= 40+64*64*4 and offset+length <= len(raw):
+                # Tk reads PPM but not Windows bottom-up BGRA bitmaps.
+                pixels = memoryview(raw)[offset+40:offset+40+64*64*4]
+                bg = bytes.fromhex(background[1:])
+                rgb = bytearray(b'P6 64 64 255\n')
+                for row in reversed(range(64)):
+                    for b, g, r, a in struct.iter_unpack('4B', pixels[row*256:(row+1)*256]):
+                        rgb.extend((c*a + base*(255-a) + 127)//255 for c, base in zip((r, g, b), bg))
+                return tk.PhotoImage(master=root, data=bytes(rgb), format='PPM')
+    except (OSError, struct.error, tk.TclError):
+        pass
+    source = tk.PhotoImage(master=root, file=str(icon.parent / 'docs/images/logo.png'))
+    return source.subsample(max(1, source.width() // 64))
+
+
+def identify_window():
+    # Keep this window separate from other Python applications on the taskbar.
+    if sys.platform == 'win32':
+        try:
+            shell = ctypes.WinDLL('shell32.dll', winmode=0x800)
+            shell.SetCurrentProcessExplicitAppUserModelID('ClaudeHaven.Workbench')
+        except (OSError, AttributeError):
+            pass
+
+
 class Home:
     """One ordinary-user window. The recording lives across page changes."""
     PAGES = {'home': '环境总览', 'network': '网络与分流', 'safety': '防护与账户',
@@ -56,8 +91,8 @@ class Home:
         self.unsaved = self.busy = False
         self.messages = SimpleQueue()
         self.tables, self.nav, self.pages = {}, {}, {}
-        self.ink, self.dim, self.teal = '#172f3c', '#486274', '#086457'
-        self.paper, self.rail = '#f2f5f7', '#132e3a'
+        self.ink, self.dim, self.accent = '#1b2b3d', '#556474', '#1d5f8a'
+        self.paper, self.rail, self.surface = '#f6f4ee', '#1f2a44', '#fffefb'
         family = 'Microsoft YaHei UI' if 'Microsoft YaHei UI' in font.families(root) else 'TkDefaultFont'
         self.body, self.bold = (family, 10), (family, 11, 'bold')
         self.display = (family, 17, 'bold')
@@ -68,37 +103,52 @@ class Home:
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.columnconfigure(1, weight=1)
         root.rowconfigure(1, weight=1)
+        # One source for the homepage, in-window mark, and Windows shortcut.
+        icon = Path(__file__).with_name(workbench_deploy.ICON)
+        self.brand_logo = _brand_image(root, icon, self.rail)
         try:
-            root.iconbitmap(str(Path(__file__).with_name(workbench_deploy.ICON)))
+            root.iconbitmap(default=str(icon))
+            root.iconbitmap(str(icon))
         except tk.TclError:
-            pass
+            root.iconphoto(True, self.brand_logo, self.brand_logo.subsample(2), self.brand_logo.subsample(4))
         style = ttk.Style(root)
         if 'clam' in style.theme_names():
             style.theme_use('clam')
-        style.configure('H.TButton', background='#e1ebf0', foreground=self.ink, font=self.body,
+        style.configure('H.TButton', background='#e3ebf1', foreground=self.ink, font=self.body,
                         borderwidth=0, padding=(10, 7))
-        style.map('H.TButton', background=[('active', '#d2e3ea')])
-        style.configure('Primary.H.TButton', background=self.teal, foreground='white')
-        style.map('Primary.H.TButton', background=[('disabled', '#dde6ec'), ('active', '#084e46')],
+        style.map('H.TButton', background=[('disabled', '#e8e9e8'), ('active', '#d1e3ef')],
+                  foreground=[('disabled', '#6b727c')])
+        style.configure('Primary.H.TButton', background=self.accent, foreground='white')
+        style.map('Primary.H.TButton', background=[('disabled', '#dde6ec'), ('active', '#16496a')],
                   foreground=[('disabled', self.dim), ('!disabled', 'white')])
-        style.configure('H.Treeview', rowheight=max(32, font.Font(root, font=self.body).metrics('linespace')+12),
-                        font=self.body, foreground=self.ink, background='white', borderwidth=0)
-        style.map('H.Treeview', background=[('selected', '#d8eee8')], foreground=[('selected', '#13453e')])
+        style.layout('H.Treeview', [('Treeview.treearea', {'sticky': 'nswe'})])
+        style.configure('H.Treeview', rowheight=max(42, font.Font(root, font=self.body).metrics('linespace')+14),
+                        font=self.body, foreground=self.ink, background=self.surface,
+                        fieldbackground=self.surface, borderwidth=0)
+        style.map('H.Treeview', background=[('selected', '#d8eaf5')], foreground=[('selected', self.ink)])
         rail = tk.Frame(root, bg=self.rail, padx=12, pady=17)
         rail.grid(row=0, column=0, rowspan=3, sticky='ns')
-        self.label(rail, 'Claude Haven', face=(family, 14, 'bold'), color='white').pack(padx=8, anchor='w')
-        self.label(rail, '本地工作台   /   Windows', color='#accad2').pack(padx=8, anchor='w', pady=(1, 20))
+        self.brand_mark = self.label(rail, 'Claude Haven', face=(family, 15, 'bold'), color='white')
+        self.brand_mark.configure(image=self.brand_logo, compound='top', anchor='center', pady=6)
+        self.brand_mark.pack(fill='x', padx=9)
+        tk.Frame(rail, height=1, bg='#394760').pack(fill='x', padx=5, pady=(8, 13))
+        self.accents = {}
         for i, (key, title) in enumerate(self.PAGES.items()):
-            button = tk.Button(rail, text=f' {i+1}     {title}', command=lambda k=key: self.select(k),
-                               bg=self.rail, fg='#c8dae1', activebackground='#28505f', activeforeground='white',
-                               font=self.body, anchor='w', padx=9, pady=9, relief='flat', borderwidth=0,
+            row = tk.Frame(rail, bg=self.rail)
+            row.pack(fill='x', pady=2)
+            self.accents[key] = tk.Frame(row, width=4, bg=self.rail)
+            self.accents[key].pack(side='left', fill='y')
+            button = tk.Button(row, text=f'{i+1:02}     {title}', command=lambda k=key: self.select(k),
+                               bg=self.rail, fg='#d4ddeb', activebackground='#364862', activeforeground='white',
+                               font=self.body, anchor='w', padx=14, pady=8, relief='flat', borderwidth=0,
                                cursor='hand2', takefocus=True)
-            button.pack(fill='x', pady=2)
+            button.pack(fill='x')
             self.nav[key] = button
             root.bind(f'<Control-Key-{i+1}>', lambda _, k=key: self.select(k))
-        self.label(rail, '本工作台自动恢复   ·   关闭', color='#b8dade').pack(side='bottom', padx=8, anchor='w')
-        self.rec_status = self.label(rail, '观察未开始', color='#82dcca')
-        self.rec_status.pack(side='bottom', padx=8, pady=6, anchor='w')
+        self.label(rail, '自动恢复    已关闭', color='#c3cfe1').pack(side='bottom', padx=12, anchor='w')
+        self.rec_status = self.label(rail, '观察未开始', color='#ffb48b', face=self.bold)
+        self.rec_status.pack(side='bottom', padx=12, pady=4, anchor='w')
+        tk.Frame(rail, height=1, bg='#394760').pack(side='bottom', fill='x', padx=5, pady=9)
         header = tk.Frame(root, bg=self.paper)
         header.grid(row=0, column=1, sticky='ew', padx=22, pady=(17, 12))
         self.title = self.label(header, '', face=self.display)
@@ -132,9 +182,10 @@ class Home:
         return widget
 
     def card(self, key, title, detail, actions=(), *, tint=False):
-        card = tk.Frame(self.pages[key], bg='#dff1eb' if tint else 'white', padx=16, pady=12)
+        card = tk.Frame(self.pages[key], bg='#e7f2f9' if tint else self.surface, padx=16, pady=12,
+                        highlightthickness=1, highlightbackground='#cbdfe9' if tint else '#e5e0d6')
         card.pack(fill='x', pady=(0, 10))
-        h = self.label(card, title, face=self.bold, color=self.teal if tint else self.ink, wrap=True)
+        h = self.label(card, title, face=self.bold, color=self.accent if tint else self.ink, wrap=True)
         h.pack(fill='x')
         desc = self.label(card, detail, color=self.dim, wrap=True)
         desc.pack(fill='x', pady=(4, 0))
@@ -146,19 +197,33 @@ class Home:
         return h, desc
 
     def table(self, key):
-        area = tk.Frame(self.pages[key], bg='white', padx=12, pady=8)
+        area = tk.Frame(self.pages[key], bg=self.surface, padx=12, pady=8,
+                        highlightthickness=1, highlightbackground='#e5e0d6')
         area.pack(fill='both', expand=True)
+        area.rowconfigure(0, weight=1)
+        area.columnconfigure(0, weight=1)
+
+        def visibility(bar):
+            def update(first, last):
+                bar.set(first, last)
+                if float(first) <= 0 and float(last) >= 1:
+                    bar.grid_remove()
+                else:
+                    bar.grid()
+            return update
+
         table = ttk.Treeview(area, columns=('item', 'result'), show='', style='H.Treeview', height=1)
         horizontal = ttk.Scrollbar(area, orient='horizontal', command=table.xview)
-        horizontal.pack(side='bottom', fill='x')
-        table.configure(xscrollcommand=horizontal.set)
+        horizontal.grid(row=1, column=0, sticky='ew')
+        table.configure(xscrollcommand=visibility(horizontal))
         table.column('item', width=165, minwidth=140, stretch=False)
         table.column('result', width=308, minwidth=290, stretch=True)
         scroll = ttk.Scrollbar(area, orient='vertical', command=table.yview)
-        scroll.pack(side='right', fill='y')
-        table.configure(yscrollcommand=scroll.set)
-        table.tag_configure('tint', background='#f1f6f8')
-        table.pack(fill='both', expand=True)
+        scroll.grid(row=0, column=1, sticky='ns')
+        table.configure(yscrollcommand=visibility(scroll))
+        table.tag_configure('tint', background='#f3f6f8')
+        table.tag_configure('source', foreground=self.accent)
+        table.grid(row=0, column=0, sticky='nsew')
         table.insert('', 'end', values=('本机状态', '等待本次读取…'))
         self.tables[key] = table
 
@@ -169,7 +234,7 @@ class Home:
         self.profile, self.hint = self.card('home', '整机配置', '等待核对本机配置记录。')
         self.table('home')
         self.card('network', '代理接入与整机分流',
-                  '优先复用已有代理。有活动隧道时保留原分流。新建双栈隧道会影响所有账户，向导确认后才应用。',
+                  '箭头表示谁启动了内核，无法据此判断流量走向。保留已有隧道和分流。新建双栈隧道会影响所有账户，向导确认后才应用。',
                   [('配置或启动…', lambda: self.launch(machine_network.INSTALL)),
                    ('导出分流规则…', lambda: desktop_check.RoutingExportDialog(self.root)),
                    ('检查出口…', self.probe)])
@@ -236,8 +301,9 @@ class Home:
         self.title.configure(text=self.PAGES[key])
         self.pages[key].tkraise()
         for name, button in self.nav.items():
-            button.configure(bg='#265361' if key == name else self.rail,
-                             fg='white' if key == name else '#c8dae1')
+            self.accents[name].configure(bg='#f18b55' if key == name else self.rail)
+            button.configure(bg='#344966' if key == name else self.rail,
+                             fg='white' if key == name else '#d4ddeb')
         self.active = key
 
     def start(self, job, done, label):
@@ -293,7 +359,11 @@ class Home:
                 width = max([base] + [measure(row[index]) + 24 for row in result[key]])
                 table.column(column, minwidth=width, width=width)
             for i, pair in enumerate(result[key]):
-                table.insert('', 'end', values=pair, tags=('tint',) if i % 2 else ())
+                tags = ['tint'] if i % 2 else []
+                if pair[0] == '代理内核' and '→' in pair[1]:
+                    pair = ('内核启动来源', pair[1])
+                    tags.append('source')
+                table.insert('', 'end', values=pair, tags=tags)
 
     def launch(self, command):
         if self.busy or self.recording:
@@ -460,6 +530,7 @@ class Home:
 
 
 def main():
+    identify_window()
     root = tk.Tk()
     Home(root)
     root.mainloop()
