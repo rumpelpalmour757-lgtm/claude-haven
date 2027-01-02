@@ -253,6 +253,9 @@ def check(folder, config):
                    cwd=folder, stdout=subprocess.DEVNULL, **_options())
 
 
+LARGEST = 160 * 1024 * 1024
+
+
 def _verify_files(folder, record, complete):
     check_ancestors(folder)
     expected = record['files']
@@ -267,7 +270,7 @@ def _verify_files(folder, record, complete):
         raise ValueError
     for name, digest in expected.items():
         if name in actual:
-            data = _read(folder / name, 160 * 1024 * 1024)
+            data = _read(folder / name, LARGEST)
             if hashlib.sha256(data).hexdigest() != digest:
                 raise ValueError
 
@@ -394,6 +397,9 @@ def old_rules_notice(stop):
          '旧规则已停用，但网还没通。请看一下代理客户端和 Wi-Fi。', 0x40)
 
 
+LOCK_AT = 1 << 30
+
+
 def worker(exe):
     # The scheduler also ignores duplicate instances. A held exclusive file
     # lock prevents a second manual invocation from racing initial startup.
@@ -401,8 +407,9 @@ def worker(exe):
     path = home() / 'profile.bin'
     checked_stat(path)
     with path.open('r+b') as stream:
-        # Lock a byte past EOF so reads of the protected blob are unaffected.
-        stream.seek(65537)
+        # Lock a byte past EOF. Windows refuses every read whose requested length reaches a
+        # locked byte, even past EOF, so it must lie beyond the largest read (_verify_files).
+        stream.seek(LOCK_AT)
         msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
         return _start_worker(exe)
 

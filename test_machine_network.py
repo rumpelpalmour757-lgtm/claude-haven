@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -74,6 +75,31 @@ class MachineNetworkTests(unittest.TestCase):
             self.assertIsNone(environment_report._run_cancellable(['test'], lambda: next(stop), timeout=20))
         child.kill.assert_called_once()
         child.wait.assert_called_once()
+
+
+class WorkerLockTests(unittest.TestCase):
+    def test_lock_lies_beyond_the_largest_read(self):
+        self.assertGreater(runtime.LOCK_AT, runtime.LARGEST + 1)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows byte range locks')
+    def test_the_profile_can_be_verified_while_this_worker_holds_its_lock(self):
+        # With the lock at byte 65537 the worker refused its own profile and the tunnel never started.
+        import msvcrt
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / 'profile.bin'
+            path.write_bytes(b'sealed')
+            with path.open('r+b') as stream, patch.object(runtime, 'check_ancestors'), \
+                    patch.object(runtime, 'checked_stat', os.stat):
+                stream.seek(runtime.LOCK_AT)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                self.assertEqual(runtime._read(path, runtime.LARGEST), b'sealed')
+                with path.open('r+b') as second, self.assertRaises(OSError):
+                    second.seek(runtime.LOCK_AT)
+                    msvcrt.locking(second.fileno(), msvcrt.LK_NBLCK, 1)
+                stream.seek(65537)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                with self.assertRaises(OSError):
+                    runtime._read(path, runtime.LARGEST)
 
 
 class TunnelWorkerTests(unittest.TestCase):
