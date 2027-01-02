@@ -269,6 +269,8 @@ def picture(seen, port, result, *, client=None):
         title = "直接上网被拦住了，代理又没接上"
     elif result == "ok":
         stops["site"] = ["ok", "能打开"]
+    else:
+        stops["pc"] = ["unknown", UNSURE]
     if broken:
         names = list(stops)
         for name in names[names.index(broken) + 1:]:
@@ -729,7 +731,7 @@ def setup(state):
     old = WINDOWS and (Path(os.environ.get("ProgramFiles", "C:\\Program Files")) / "Claude Haven Workbench").exists()
     rows = [
         {"name": "系统", "state": "ok" if supported else "warn", "note": name + ("，可以用" if supported else "，太旧，部分功能可能用不了")},
-        {"name": "运行环境", "state": "ok", "note": "安装包自带，不用另装"},
+        {"name": "运行环境", "state": "ok", "note": "安装包自带，不用另装" if WINDOWS or MAC else "系统自带，安装时已经补齐"},
         {"name": "代理软件", "state": "ok" if client else "self", "note": f"找到 {client}" if client else "没找到，要你自己装一个",
          "page": None if client else "v2rayn"},
         {"name": "Claude Code", **({"state": "ok", "note": "已经装好"} if claude_program()
