@@ -426,16 +426,27 @@ class Watch:
         self.normal, self.suspect, self.open, self.last = False, None, None, None
         self.bars, self.counter = [], None
 
+    def _keep(self, now, *, ended):
+        """The open break, in the list from the moment it is sure. Only a good look afterwards ends it."""
+        start, kind = self.open
+        row = {"at": int(start), "kind": kind, "seconds": max(1, int(now - start)), **({} if ended else {"open": True})}
+        rows = self.state["breaks"]
+        if rows and rows[-1].get("open") and rows[-1]["at"] == row["at"]:
+            rows = rows[:-1]
+        self.state.set(breaks=[*rows, row][-200:])
+        return row["seconds"]
+
     def step(self, now, seen):
         """Returns how long to wait before the next look."""
-        if self.last is not None and now - self.last > 90:  # The computer slept.
+        if self.last is not None and now - self.last > 90:  # The computer slept, or nothing could be read.
+            if self.open:
+                self._keep(self.last, ended=False)
             self.normal, self.suspect, self.open = False, None, None
-        self.last = now
+        if seen:
+            self.last = now
         if seen == "ok":
             if self.open:
-                start, kind = self.open
-                seconds = max(1, int(now - start))
-                self.state.set(breaks=[*self.state["breaks"], {"at": int(start), "kind": kind, "seconds": seconds}][-200:])
+                seconds = self._keep(now, ended=True)
                 if self.state["remind"]:
                     self.tell("网络恢复了", f"刚才断了{duration(seconds)}。")
             self.normal, self.suspect, self.open = True, None, None
@@ -444,6 +455,7 @@ class Watch:
                 self.suspect = now
                 return self.AGAIN
             self.open = (self.suspect, seen)
+            self._keep(now, ended=False)
             if self.state["remind"]:
                 self.tell(BREAKS[seen], "打开「断网急救」看断在哪里。")
         elif seen is None:
@@ -478,7 +490,8 @@ def duration(seconds):
 def today(state, *, system=True):
     """Breaks seen by this window, plus what Windows itself logged today."""
     start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-    rows = [{"at": r["at"], "what": "断了" + duration(r["seconds"]), "note": BREAKS[r["kind"]] + "，后来恢复"}
+    rows = [{"at": r["at"], "what": "断了" + ("至少" if r.get("open") else "") + duration(r["seconds"]),
+             "note": BREAKS[r["kind"]] + ("，什么时候恢复待核实" if r.get("open") else "，后来恢复")}
             for r in state["breaks"] if r["at"] >= start]
     complete = True
     if system and WINDOWS:
@@ -499,9 +512,13 @@ def report(result, state):
     lines += [f"{label}：{stop['note']}" for label, stop in zip(("这台电脑", "代理", "出口", "网站"), result["stops"])]
     lines += [""] + [f"{label}：{result['tiles'][key]['value']}" for key, label in
                      (("names", "域名查询"), ("address", "真实 IP"), ("six", "IPv6"), ("guard", "断线保护"))]
-    rows = today(state)["rows"]
+    day = today(state)
+    rows = day["rows"]
     lines += ["", "今天的记录"] + [f"{datetime.fromtimestamp(r['at']):%H:%M:%S}  {r['what']}  {r['note']}" for r in rows]
-    lines += [] if rows else ["没有"]
+    if not day["complete"]:
+        lines.append("有一部分系统记录读不到，这里可能不全，待核实")
+    elif not rows:
+        lines.append("没有记到。窗口开着的时候才会记断线")
     lines += ["", "软件自己的出错位置", *state["errors"]] if state["errors"] else []
     return "\n".join(lines) + "\n"
 

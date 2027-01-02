@@ -177,6 +177,22 @@ class WatchTests(unittest.TestCase):
             self.watch.step(now, look)
         self.assertEqual((self.state['breaks'], self.told), ([], []))
 
+    def test_a_break_whose_end_nobody_saw_stays_open(self):
+        for now, look in ((0, 'ok'), (20, 'proxy'), (25, 'proxy')):
+            self.watch.step(now, look)
+        kept = [{'at': 20, 'kind': 'proxy', 'seconds': 5, 'open': True}]
+        self.assertEqual(core.State(self.state.path)['breaks'], kept)  # Already there if the window closes now.
+        for now, look in ((45, 'proxy'), (1845, 'ok'), (1865, 'ok')):  # The computer slept in between.
+            self.watch.step(now, look)
+        kept[0]['seconds'] = 25
+        self.assertEqual(self.state['breaks'], kept)
+        for now, look in ((1885, 'offline'), (1890, 'offline'), *((t, None) for t in range(1910, 3710, 20)), (3710, 'ok')):
+            self.watch.step(now, look)  # Half an hour without a reading is not half an hour of break.
+        self.assertEqual(self.state['breaks'], [*kept, {'at': 1885, 'kind': 'offline', 'seconds': 5, 'open': True}])
+        self.state.set(breaks=[{**kept[0], 'at': int(time.time())}])
+        row = core.today(self.state, system=False)['rows'][0]
+        self.assertEqual((row['what'], row['note']), ('断了至少 25 秒', '代理没有回应，什么时候恢复待核实'))
+
     def test_reminders_can_be_off(self):
         self.state.set(remind=False)
         for now, look in ((0, 'ok'), (20, 'offline'), (25, 'offline'), (45, 'ok')):
@@ -292,6 +308,17 @@ class WindowTests(unittest.TestCase):
                 text = core.report(result, state)
         self.assertIn('断了 40 秒', text)
         self.assertEqual(re.findall(r'\d+\.\d+\.\d+|[A-Za-z]:\\|/home|/tmp', text), [])
+
+
+    def test_an_unread_log_is_not_an_empty_one(self):
+        import workbench_events
+        result = {**core.picture(seen(), None, 'ok'), 'tiles': core.tiles(seen(), None, 'proxy', 'on')}
+        with TemporaryDirectory() as folder, patch.object(core, 'WINDOWS', True):
+            state = core.State(Path(folder) / 'state.json')
+            with patch.object(workbench_events, 'collect', side_effect=OSError):
+                self.assertIn('读不到，这里可能不全，待核实', core.report(result, state))
+            with patch.object(workbench_events, 'collect', return_value={'System': {'status': 'ok', 'events': []}}):
+                self.assertIn('没有记到', core.report(result, state))
 
 
 class GuardTests(unittest.TestCase):
