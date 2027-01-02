@@ -1,6 +1,7 @@
 """Dedicated launcher regression tests. All network traffic stays on loopback."""
 import asyncio
 import os
+import threading
 import time
 import unittest
 from unittest.mock import patch, AsyncMock
@@ -196,6 +197,44 @@ class BrokerTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(g._allowed())
             self.probe.assert_not_called()
 
+
+    async def test_hanging_system_query_closes_then_ends_the_service_for_a_restart(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        calls = []
+
+        def query():
+            calls.append(1)
+            if len(calls) == 3:
+                release.wait(30)
+            return True
+
+        started = time.monotonic()
+        with patch.object(hs, "POLICY_SECONDS", .2), patch.object(hs, "STUCK_SECONDS", .8):
+            with self.assertRaises(OSError):
+                await asyncio.wait_for(hs.supervise(self.guard, query, delay=.01), 10)
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(len(calls), 3)  # No second query on top of the hanging one.
+        self.assertIsNone(self.guard.policy_at)
+
+    async def test_late_system_answer_is_dropped_and_the_next_one_counts(self):
+        calls = []
+
+        def query():
+            calls.append(1)
+            time.sleep(.5 if len(calls) == 1 else 0)
+            return True
+
+        with patch.object(hs, "POLICY_SECONDS", .2):
+            task = asyncio.create_task(hs.supervise(self.guard, query, delay=.01))
+            try:
+                await asyncio.sleep(.35)
+                self.assertIsNone(self.guard.policy_at)
+                await asyncio.sleep(.4)
+                self.assertIsNotNone(self.guard.policy_at)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
     async def test_shutdown_during_wakeup_does_not_lose_cancellation(self):
         # In Python 3.10, if the inner wait is ready but the outer wait

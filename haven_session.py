@@ -3,6 +3,7 @@ import asyncio
 import hmac
 import platform
 import re
+from threading import Thread
 import time
 
 import haven_guard as relay
@@ -10,6 +11,7 @@ import taipei_time
 
 POLICY_SECONDS = 18
 CLIENT_SECONDS = 35
+STUCK_SECONDS = 90
 CONTROL = re.compile(rb"HAVEN/1 ([0-9a-f]{64}) ([0-9a-f]{64})\r\n\r\n")
 
 
@@ -143,14 +145,46 @@ class SessionGuard(relay.Guard):
         return True
 
 
+def _in_background(read):
+    # A plain daemon thread. One that never returns must not block shutdown, and it must not use up
+    # the shared worker threads that the exit check needs.
+    loop = asyncio.get_running_loop()
+    future = loop.create_future()
+
+    def finish(result, error):
+        if not future.done():
+            future.set_result(result) if error is None else future.set_exception(error)
+
+    def run():
+        result = error = None
+        try:
+            result = read()
+        except BaseException as exc:
+            error = exc
+        try:
+            loop.call_soon_threadsafe(finish, result, error)
+        except RuntimeError:
+            pass  # The service has stopped in the meantime.
+
+    Thread(target=run, daemon=True).start()
+    return future
+
+
 async def supervise(guard, policy_read, *, delay=4):
     # Keep native policy checks off the asyncio thread. A stalled OS query
     # must not interrupt good traffic or freeze the expiry clock indefinitely.
     async def check():
         while True:
             started = time.monotonic()
+            reading = _in_background(policy_read)
+            while not (await asyncio.wait({reading}, timeout=POLICY_SECONDS))[0]:
+                guard.attest(False)
+                # Windows or macOS is not answering at all. End the service, so that the system
+                # starts a fresh one (RestartOnFailure, KeepAlive). Until then nothing is forwarded.
+                if time.monotonic() - started > STUCK_SECONDS:
+                    raise OSError("the system query does not return")
             try:
-                ok = await asyncio.to_thread(policy_read)
+                ok = reading.result()
             except Exception:
                 ok = False
             guard.attest(ok is True and 0 <= time.monotonic() - started < POLICY_SECONDS)
