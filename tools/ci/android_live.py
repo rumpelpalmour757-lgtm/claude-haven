@@ -155,7 +155,7 @@ def import_code():
     tap('选择要扫描的图片')
     tap('拍摄于')  # The only picture on this phone.
     time.sleep(3)
-    find('路由规则设置')
+    find('添加路由规则')  # Back on the page of the rules. It may have scrolled past its first line.
 
 
 # --- The line ---
