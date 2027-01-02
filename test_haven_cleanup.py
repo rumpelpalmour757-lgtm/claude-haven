@@ -569,6 +569,25 @@ class DesktopTests(Made):
                 cleanup.shutil.rmtree(root)
                 cleanup.shutil.rmtree(self.root)
 
+    def test_every_folder_of_a_system_comes_back(self):
+        for system, count in (('windows', 4), ('mac', 2), ('linux', 1)):
+            with self.subTest(system):
+                self.on(system)
+                self.app(None)
+                places = cleanup.desktop_places()
+                self.assertEqual(len(places), count)
+                for slot in places:
+                    self.fill(slot, {'main.log': slot, 'claude-code-sessions/a.json': slot, 'ant-did': slot})
+                before = {slot: tree(path) for slot, path in places.items()}
+                self.go(data=True)
+                self.assertEqual([sorted(tree(path)) for path in places.values()], [['ant-did']] * count)
+                answer = self.page.undo(self.last)
+                self.assertTrue(answer['done'], answer)
+                self.assertIn(f'放回了 {2 * count} 个', answer['text'])
+                self.assertEqual({slot: tree(path) for slot, path in places.items()}, before)
+                for path in places.values():
+                    cleanup.shutil.rmtree(path)
+
     def test_undo_after_the_app_was_used_again(self):
         self.on('linux')
         root = self.fill()

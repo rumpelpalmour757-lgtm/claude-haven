@@ -721,9 +721,10 @@ def undo(folder):
     for slot in sources:
         source, target, place = folder / REMOVED / slot, Path(now[slot]), slot
         names = [name for name, kind, _ in _walk(source) if kind == "file" and not Path(name).name.startswith(PART)]
-        if slot == "desktop-2" and Path(now["desktop-3"]).is_dir():
+        private = core.WINDOWS and slot == "desktop-2"  # The packaged app's own folder. On a Mac this slot is the logs.
+        if private and "desktop-3" not in sources and Path(now["desktop-3"]).is_dir():
             target, place = Path(now["desktop-3"]), "desktop-3"  # The app was updated and has moved its data.
-        elif slot == "desktop-2" and not target.parents[2].is_dir():
+        elif private and not target.parents[2].is_dir():
             target, place = Path(now["desktop-1"]), "desktop-1"  # The app was removed. Here it looks when it is new.
             try:
                 _keep_after_removal(folder, _json(folder / MANIFEST)["roots"])
