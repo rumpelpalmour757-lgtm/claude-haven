@@ -273,6 +273,26 @@ def state():
         return 'closed' if _found(engine, wfp._Filter, _key(GATE, 'v4 opened')) is None else 'open'
 
 
+def covers(cores):
+    """Do the filters in force let these cores out? Read from Windows, not remembered."""
+    with _open() as engine:
+        known = {_app_of(engine, _key(SUBLAYER, f'v4 core {number}')) for number in range(16)}
+    return {app_id(path) for path in cores} <= known
+
+
+def _app_of(engine, key):
+    result = C.POINTER(wfp._Filter)()
+    code = engine.api.FwpmFilterGetByKey0(engine.handle, C.byref(wfp._Guid(key)), C.byref(result)) & 0xffffffff
+    if code == wfp.FILTER_MISSING:
+        return None
+    wfp._status(code)
+    try:
+        blob = result.contents.conditions[0].value.payload.descriptor.contents
+        return C.string_at(blob.data, blob.size)
+    finally:
+        engine.api.FwpmFreeMemory0(C.byref(result))
+
+
 def process_path(pid):
     """Full path of a running program, or None."""
     api, size, text = wfp._dll('kernel32'), wfp.U32(32768), C.create_unicode_buffer(32768)

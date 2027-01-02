@@ -398,11 +398,12 @@ def machine_tunnel_live(exe):
                 print(f'NOTE first page after {waited:.1f} s', flush=True)
             except AssertionError:
                 print('NOTE no traffic for', round(time.monotonic() - begin), 's', flush=True)
-                for args in (['--noproxy', '*', 'https://1.1.1.1/'], ['-x', f'http://127.0.0.1:{port}', 'https://1.1.1.1/'],
+                for args in (['-4', '--noproxy', '*', 'https://example.com/'], ['-6', '--noproxy', '*', 'https://example.com/'],
+                             ['--noproxy', '*', 'https://1.1.1.1/'], ['-x', f'http://127.0.0.1:{port}', 'https://1.1.1.1/'],
                              ['-x', f'http://127.0.0.1:{port}', 'https://example.com/']):
                     result = subprocess.run(['curl.exe', '-sS', '-m', '10', '-o', 'NUL', '-w', '%{http_code} %{time_total}', *args],
                                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-                    print('NOTE', args[-1], 'proxy' if '-x' in args else 'tunnel', result.stdout.decode('ascii', 'replace'), flush=True)
+                    print('NOTE', *args, result.stdout.decode('ascii', 'replace'), flush=True)
                 print(runtime.ps('''
 Get-DnsClientServerAddress | Where-Object { $_.ServerAddresses } | ForEach-Object { "NOTE dns $($_.InterfaceAlias) $($_.ServerAddresses)" }
 foreach ($server in '172.29.249.2', '1.1.1.1') {
@@ -498,21 +499,28 @@ $t = Get-ScheduledTask -TaskPath '\' -TaskName ClaudeHavenNetwork; $i = $t | Get
         print('PASS tunnel starts again after a restart with old rules present', flush=True)
         answers = []
         with (patch.object(runtime, '_box', lambda text, _: answers.append(text) or 6),
-              patch.object(runtime.net_probe, 'probe', side_effect=['connect'] * 3 + ['ok']),
+              patch.object(runtime.net_probe, 'probe', side_effect=['connect'] * 4 + ['ok']),
               patch.object(runtime, '_pause', lambda *_: None)):
             runtime.old_rules_notice(stop)
         assert len(answers) == 2 and '可以上网了' in answers[1]
         assert runtime.ps('(Get-NetFirewallRule -Name $env:RULE).Enabled', RULE=rule) == b'False'
         print('PASS one click lifts the old rules (the offline reading is simulated)', flush=True)
 
+        # A copy where only administrators can write, or the scripts refuse for that reason first.
+        # PowerShell 7 started this, and its module path breaks Windows PowerShell.
+        old = Path(os.environ['ProgramFiles']) / 'Haven CI old scripts'
+        old.mkdir()
+        plain = {key: value for key, value in os.environ.items() if key.upper() != 'PSMODULEPATH'}
         for script, more in (('Manage-WindowsKillSwitch.ps1',
                               ['-UpstreamAddress', '192.0.2.1', '-UpstreamPort', '443']),
                              ('Manage-WindowsLanDnsGuard.ps1', [])):
+            shutil.copyfile(script, old / script)
             result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-                                     '-File', script, '-Action', 'Install', '-IncludeAllPhysicalAdapters', *more],
-                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
-            words = b' '.join(result.stderr.split())
-            assert result.returncode and b'whole-computer tunnel' in words, (script, ascii(words[-600:]))
+                                     '-File', old / script, '-Action', 'Install', '-IncludeAllPhysicalAdapters', *more],
+                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=60, env=plain)
+            words = b''.join(result.stderr.split())  # Windows PowerShell breaks lines inside words.
+            assert result.returncode and b'whole-computertunnel' in words, (script, ascii(words[-600:]))
+        shutil.rmtree(old)
         print('PASS old scripts refuse to install next to the tunnel', flush=True)
     finally:
         try:

@@ -1,8 +1,9 @@
 """Try to leak past the real v2rayN TUN on a disposable GitHub Windows runner, layer by layer.
 
 Each attempt binds to the physical adapter, as WebRTC and some programs do. The node refuses
-UDP, so any STUN answer must have gone around the tunnel. Only 'out' or 'stopped' is printed,
-never an address. Never run this on your own computer.
+UDP, so any STUN answer must have gone around the tunnel. Windows does not always report a
+refused UDP packet to the program, so packets are also counted on the adapter itself. Only
+words and counts are printed, never an address. Never run this on your own computer.
 """
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import queue
 import secrets
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -19,6 +21,9 @@ import time
 import recovery_live as live
 from recovery_live import FILES, nr, ps, until
 import leak_guard
+import machine_runtime
+
+LOOKUP, STUN = ('208.67.222.222', 53), ('162.159.207.0', 3478)  # Nothing else on the runner uses these.
 
 PAGE = b"""<!doctype html><meta charset=utf-8><script>(async () => {
   let found = [], note = '';
@@ -94,9 +99,36 @@ def attempts(physical):
 
     query = secrets.token_bytes(2) + bytes.fromhex('01000001000000000000') + b'\x07example\x03com\x00\x00\x01\x00\x01'
     stun = bytes.fromhex('000100002112a442') + secrets.token_bytes(12)
-    return {'direct connection': attempt(tcp), 'lookup at another server': attempt(lambda: udp(('8.8.8.8', 53), query)),
-            'direct UDP as WebRTC uses it': attempt(lambda: udp(('162.159.207.0', 3478), stun)),
+    return {'direct connection': attempt(tcp), 'lookup at another server': attempt(lambda: udp(LOOKUP, query)),
+            'direct UDP as WebRTC uses it': attempt(lambda: udp(STUN, stun)),
             'IPv6 over the physical adapter': attempt(six)}
+
+
+def counted(physical):
+    """The attempts, and how many of their UDP packets really reached a network adapter."""
+    def pktmon(*arguments):
+        return subprocess.run(['pktmon.exe', *arguments], check=True, timeout=60, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL)
+    folder = Path(tempfile.mkdtemp())
+    pktmon('filter', 'remove')
+    for server, _ in (LOOKUP, STUN):
+        pktmon('filter', 'add', '-i', server)
+    pktmon('start', '--capture', '--comp', 'nics', '--pkt-size', '128', '--file-name', str(folder / 'p.etl'))
+    try:
+        result = attempts(physical)
+        time.sleep(1)
+    finally:
+        pktmon('stop')
+    pktmon('etl2txt', str(folder / 'p.etl'), '--out', str(folder / 'p.txt'))
+    text = (folder / 'p.txt').read_text(encoding='utf-8', errors='replace')
+    return result, {name: text.count('> %s.%d' % server) for name, server in (('lookup', LOOKUP), ('UDP', STUN))}
+
+
+def sealed(physical):
+    result, packets = counted(physical)
+    assert result['direct connection'] == result['IPv6 over the physical adapter'] == 'stopped', (result, packets)
+    assert 'out' not in result.values() and not any(packets.values()), (result, packets)
+    return result, packets
 
 
 def web(url='https://www.iana.org/'):
@@ -117,7 +149,17 @@ class Service:
         self.thread.join(timeout=40)
 
 
+BOXES = []
+
+
+def no_window(text, _):
+    """Nobody is there to answer. Note which question it was, and answer No."""
+    BOXES.append(next(name for name, words in nr._WARN.items() if words == text))
+    return 7
+
+
 def main():
+    machine_runtime._box = no_window
     world = live.start([{'network': 'udp', 'action': 'reject'}])
     physical = ps(f"(Get-NetIPAddress -InterfaceAlias '{world.adapter}' -AddressFamily IPv4).IPAddress")
     # The runner has no IPv6. A documentation address is enough to see whether Windows refuses the attempt.
@@ -126,37 +168,57 @@ def main():
     time.sleep(4)
     service = None
     try:
-        open_ = attempts(physical)
-        print('without protection', open_, 'browser addresses seen outside', browser(), flush=True)
-        assert open_['direct connection'] == 'out', 'The test itself has no teeth'
+        open_, packets = counted(physical)
+        print('without protection', open_, packets, 'browser addresses seen outside', browser(), flush=True)
+        assert open_['direct connection'] == 'out' and packets['UDP'], 'The test itself has no teeth'
 
         service = Service('normal')
         until(lambda: leak_guard.state() == 'normal', 90, 'normal protection')
-        now = attempts(physical)
-        assert set(now.values()) == {'stopped'}, now
+        now = sealed(physical)
         seen = browser()
         assert seen == 0, seen
         assert web() and web('https://github.com/') and web('https://www.baidu.com/')
-        print('PASS layers 1 to 3: every way around is refused, pages through the tunnel and direct sites work', flush=True)
+        print('PASS layers 1 to 3: nothing leaves around the tunnel, pages and direct sites work', now, flush=True)
         print('checks', leak_guard.checks(), flush=True)
         live.stop_all()
         seconds = until(lambda: leak_guard.state() == 'off', 60, 'normal protection ends with the tunnel')
         assert web()
         print(f'PASS tunnel gone: normal protection lets go after {seconds:.0f} s, no outage of its own', flush=True)
         service.end()
+        # v2rayN refuses lookups and IPv6 by itself while it runs. Without it, both must get out here.
+        bare, packets = counted(physical)
+        assert packets['lookup'] and bare['IPv6 over the physical adapter'] != 'stopped', (bare, packets)
+        print('without protection and without v2rayN', bare, packets, flush=True)
 
         world.server = world.node()
         client = subprocess.Popen([world.exe], cwd=world.folder)
+        # Only the name matters here. This is not Cage.
+        name = Path(tempfile.mkdtemp()) / 'claude-cage.exe'
+        shutil.copyfile(Path(os.environ['SystemRoot']) / 'System32/PING.EXE', name)
+        cage = subprocess.Popen([name, '-t', '127.0.0.1'], stdout=subprocess.DEVNULL)
         service = Service('strict')
-        until(lambda: leak_guard.state() == 'strict', 120, 'strict protection')
-        assert web()
+        until(lambda: nr.status(FILES)['hold'] == 'cage', 120, 'held back because of Cage')
+        for _ in range(3):
+            time.sleep(10)
+            assert leak_guard.state() == 'off' and web()
+        cage.kill()
+        seconds = until(lambda: leak_guard.state() == 'strict', 120, 'strict protection')
+        print(f'PASS layer 4 waits while a program named like Cage runs, on {seconds:.0f} s after it left', BOXES, flush=True)
+        assert BOXES == ['hold'] and web()
+        assert leak_guard.covers([world.folder / 'bin/sing_box/sing-box.exe']) and not leak_guard.covers([name])
+
+        cage = subprocess.Popen([name, '-t', '127.0.0.1'], stdout=subprocess.DEVNULL)
+        until(lambda: BOXES == ['hold', 'conflict'], 60, 'asked about Cage')
+        time.sleep(25)
+        assert leak_guard.state() == 'strict' and len(BOXES) == 2 and cage.poll() is None
+        print('PASS layer 4 in force: Cage started later is left alone, the user is asked once, nothing is lifted', flush=True)
+        cage.kill()
         client.kill()
         ps('Get-Process sing-box, xray -ErrorAction SilentlyContinue | Stop-Process -Force')
         time.sleep(5)
         for _ in range(3):
             assert not web(), 'Strict protection let a page through'
-        now = attempts(physical)
-        assert set(now.values()) == {'stopped'}, now
+        now = sealed(physical)
         service.end()  # The background program is not needed for it to hold.
         assert leak_guard.state() == 'strict' and not web()
         print('PASS layer 4: proxy killed, nothing leaves, also without the background program', now, flush=True)

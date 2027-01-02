@@ -99,7 +99,7 @@ def _exit():
 
 
 def _settled(read, seconds=30):
-    """The adapter and routes appear a moment before Windows sends names and traffic through them."""
+    """One unanswered request right after the start must not undo a good tunnel."""
     end = time.monotonic() + seconds
     while True:
         try:

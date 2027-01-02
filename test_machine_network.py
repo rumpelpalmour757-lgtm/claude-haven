@@ -39,6 +39,8 @@ class MachineNetworkTests(unittest.TestCase):
         self.assertEqual(len(tun['address']), 2)
         self.assertEqual(cfg['route']['final'], 'proxy')
         self.assertEqual(cfg['dns']['servers'][0]['detour'], 'proxy')
+        # A line without IPv6 must still open sites that also have an IPv6 address.
+        self.assertEqual(cfg['dns']['strategy'], 'ipv4_only')
         self.assertEqual(cfg['route']['rules'][0]['action'], 'hijack-dns')
         self.assertEqual(cfg['route']['rules'][1]['process_path'], [r'C:\test\xray.exe'])
         for rule in cfg['route']['rule_set']:
@@ -138,7 +140,8 @@ class TunnelWorkerTests(unittest.TestCase):
                 (runtime.windows_haven, 'current_sid', lambda: 'me'),
                 (runtime, '_read', lambda *_: b''), (runtime, '_protect', lambda *_: json.dumps(profile)),
                 (runtime.time, 'monotonic', lambda: self.now), (runtime.time, 'sleep', self.sleep),
-                (runtime, '_run_core', self.core), (runtime, 'old_rules_notice', self.notices.append)]:
+                (runtime, '_run_core', self.core), (runtime, 'old_rules_notice', self.notices.append),
+                (runtime, 'waiting_notice', self.notices.append)]:
             mock = patch.object(target, name, value)
             mock.start()
             self.addCleanup(mock.stop)
@@ -179,11 +182,24 @@ class TunnelWorkerTests(unittest.TestCase):
         self.assertTrue(self.starts)
         self.assertEqual(self.notices, [self.stop])
 
-    def test_another_tunnel_still_wins_but_a_leftover_adapter_does_not(self):
-        self.assertEqual(self.run_worker(lambda _: dict(tun_count=1)), 1)
-        self.assertEqual(self.starts, [])
-        self.assertEqual(self.run_worker(lambda now: dict(tun_count=int(20 < now < 28))), 0)
-        self.assertGreater(len(self.starts), 1)
+    def test_another_tunnel_or_cage_is_never_joined_and_is_explained_once(self):
+        for other in (dict(tun_count=1), dict(cage=True, conflict=True)):
+            with self.subTest(other=other):
+                self.now, self.starts[:], self.notices[:] = 0.0, [], []
+                self.stop.unlink(missing_ok=True)
+                self.assertEqual(self.run_worker(lambda _: other, until=3600), 0)
+                self.assertEqual(self.starts, [])
+                self.assertEqual(self.notices, [other.get('cage', False)])
+
+    def test_slowly_vanishing_adapter_only_delays_the_next_start(self):
+        # It used to end the whole worker at the third look, after 12 seconds.
+        for gone in (28, 33, 36, 400, 4000):
+            with self.subTest(gone=gone):
+                self.now, self.starts[:] = 0.0, []
+                self.stop.unlink(missing_ok=True)
+                self.assertEqual(self.run_worker(lambda now: dict(tun_count=int(20 < now < gone)), until=gone + 90), 0)
+                self.assertFalse([t for t in self.starts if 20 < t < gone])
+                self.assertTrue([t for t in self.starts if gone <= t <= gone + 65])
 
     def test_failed_start_is_retried(self):
         broken = MagicMock(side_effect=[OSError, subprocess.CalledProcessError(1, 'x'), None])
@@ -194,11 +210,13 @@ class TunnelWorkerTests(unittest.TestCase):
 
 
 class OldRulesNoticeTests(unittest.TestCase):
-    def notice(self, online, answer, fails=False):
+    def notice(self, online, answer, fails=False, blocks=3, stopped=False):
         boxes, commands = [], []
 
         def box(text, _):
             boxes.append(text)
+            if stopped:
+                (Path(folder) / 'stop').touch()
             return answer
 
         def ps(script):
@@ -208,6 +226,7 @@ class OldRulesNoticeTests(unittest.TestCase):
         with (tempfile.TemporaryDirectory() as folder, patch.object(runtime, '_box', box),
               patch.object(runtime, 'ps', ps), patch.object(runtime.time, 'sleep'),
               patch.object(runtime, '_pause', lambda *_: None),
+              patch.object(runtime.machine_inventory, 'inspect_machine', lambda **_: dict(legacy_blocks=blocks)),
               patch.object(runtime.net_probe, 'probe', MagicMock(side_effect=online))):
             runtime.old_rules_notice(Path(folder) / 'stop')
         return boxes, commands
@@ -218,12 +237,20 @@ class OldRulesNoticeTests(unittest.TestCase):
     def test_only_a_yes_lifts_the_rules(self):
         boxes, commands = self.notice(['dns'] * 3, 7)
         self.assertEqual((len(boxes), commands), (1, []))
-        boxes, commands = self.notice(['dns'] * 3 + ['ok'], 6)
-        self.assertEqual(commands, [runtime.v2rayn_recovery.UNLOCK])
-        self.assertIn('可以上网了', boxes[-1])
+        for blocks in (3, None):  # An unreadable rule list must not take the way back from the user.
+            boxes, commands = self.notice(['dns'] * 4 + ['ok'], 6, blocks=blocks)
+            self.assertEqual(commands, [runtime.v2rayn_recovery.UNLOCK])
+            self.assertIn('可以上网了', boxes[-1])
+
+    def test_an_answer_to_an_outdated_question_changes_nothing(self):
+        self.assertEqual(self.notice(['dns'] * 3, 6, stopped=True)[1], [])
+        for changed in (dict(online=['dns'] * 3 + ['ok']), dict(online=['dns'] * 3, blocks=0)):
+            boxes, commands = self.notice(answer=6, **changed)
+            self.assertEqual(commands, [])
+            self.assertIn('没有做任何改动', boxes[-1])
 
     def test_failure_gives_the_manual_way(self):
-        boxes, _ = self.notice(['dns'] * 3, 6, fails=True)
+        boxes, _ = self.notice(['dns'] * 4, 6, fails=True)
         self.assertIn(runtime.v2rayn_recovery.UNLOCK, boxes[-1])
 
 

@@ -99,7 +99,7 @@ function OwnedCores($data, $session, $scanAt) {
     }
 }
 while ([Console]::In.ReadLine() -eq 'tick') {
-    $d = @{cage=$false;apps=$null;ownedCores=$null;sessionApps=$null;sessionCores=$null;cards=$null;routes=$null;proxy='unknown'}
+    $d = @{cage=$null;apps=$null;ownedCores=$null;sessionApps=$null;sessionCores=$null;cards=$null;routes=$null;proxy='unknown'}
     try {
         $scanAt = [DateTime]::Now
         $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
@@ -111,6 +111,7 @@ while ([Console]::In.ReadLine() -eq 'tick') {
                 @{name=$p.ProcessName.ToLowerInvariant();id=[int]$p.Id}
             }
         })
+        if ($null -eq $d.cage) { $d.cage = $false }  # The whole list was read.
         $d.apps = $visible
         $d.sessionApps = @(foreach ($p in $visible) { if ($p.name -eq 'v2rayn') { $p.id } })
         $d.sessionCores = @(foreach ($p in $visible) { if ($p.name -in $cores) { $p.id } })
