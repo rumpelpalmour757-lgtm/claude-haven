@@ -97,6 +97,7 @@ def _smoke(report):
     if any(not (docs / name).is_file() for name in ("index.html", "app.js", "styles.css")):
         return 5
     import haven_window
+    import truststore  # noqa: F401
     import webview  # noqa: F401
     if any(mark in haven_window.document() for mark in ("/*style*/", "/*script*/")) or not (
             Path(haven_window.__file__).with_name("leak-check.html").is_file()):
