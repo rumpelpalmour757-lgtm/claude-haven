@@ -2,7 +2,7 @@
 
 Nothing here runs on import. Results hold fixed words, counts and the names of the person's own skills,
 plugins and tools, never a path. No file is erased: what is cleaned moves into the dated backup folder and
-can be put back. Identifiers of this computer or account are never changed, and what may hold one is left alone.
+can be put back. Only an explicit reset changes local Claude Code IDs. Desktop identifiers are left alone.
 Where things are and what may go: https://code.claude.com/docs/en/claude-directory
 """
 from datetime import datetime
@@ -23,6 +23,8 @@ from uuid import uuid4
 import claude_local_data
 import config_snapshot
 import haven_core as core
+import haven_device_id
+import haven_mac_keychain
 from config_snapshot import SnapshotError
 
 # The only places that are ever cleaned. Claude Code's own documentation says that losing them costs nothing.
@@ -657,7 +659,16 @@ def clean(config, folder, manifest, choice):
     _closed(config)
     roots = manifest["roots"]
     record, lines = {"version": 1, "sources": {slot: part["source"] for slot, part in roots.items()}, "settings": []}, []
-    _write(folder / RECORD, record)  # Before the first move, so that a break can still be put back.
+    reset = choice.get("reset_id")
+    if reset and places() != (reset.config, reset.account):
+        raise Refused("Claude Code 的配置目录变了，请重新查看清单。")
+    if not reset or any(choice[k] for k in ("caches", "switches", "data", "app")):
+        _write(folder / RECORD, record)  # Record reversible work before making any changes.
+    if reset:
+        text, ok = reset.apply(folder, manifest)
+        lines.append(["本地设备 ID", text, ok])
+        if not ok:
+            return lines
     if choice["caches"]:
         files = {name: seen for row in caches(config) if row["id"] in choice["caches"] for name, seen in row["files"].items()}
         result = put_away(config, folder / REMOVED / PAYLOAD, files, roots[PAYLOAD]["files"])
@@ -675,6 +686,10 @@ def clean(config, folder, manifest, choice):
     if choice["sign_out"]:
         text = sign_out()
         lines.append(["退出登录", text, text.startswith("这台电脑已经退出")])
+        if core.MAC and lines[-1][2]:
+            lines.append(["Mac 钥匙串", *haven_mac_keychain.check_after_logout(config)])
+        if reset and not reset.still_current():
+            lines[0] = ["本地设备 ID", "退出后无法核实新 ID，已保留最新配置。请重新检查。", False]
     data = {slot: path for slot, path in desktop_data().items() if slot in roots} if choice["data"] else {}
     if data:
         total = [0, 0, 0, False]
@@ -842,7 +857,8 @@ class Cleanup:
             data = {"count": 0, "bytes": 0}
         self._plan = {"caches": {r["id"] for r in rows}, "switches": {r["id"]: r["on"] for r in switches},
                       "data": data["count"] > 0, "app": app if app and app[0] != "unknown" else None, "along": _goes_along(app)}
-        return {"open": running(config), "own": own, "note": note, "switches": switches,
+        self._plan["reset"] = haven_device_id.available(config, account)
+        return {"open": running(config), "reset_available": bool(self._plan["reset"]), "own": own, "note": note, "switches": switches,
                 "caches": [{"id": r["id"], "title": r["title"], "note": r["note"], "count": len(r["files"]),
                             "bytes": sum(s for s, _ in r["files"].values())} for r in rows],
                 "program": bool(core.claude_program()), "data": data, "app": app and app[0], "along": self._plan["along"]}
@@ -860,10 +876,15 @@ class Cleanup:
                                if k in self._plan["switches"] and bool(on) != self._plan["switches"][k]},
                   "sign_out": choice.get("sign_out") is True, "data": choice.get("data") is True and self._plan["data"],
                   "app": self._plan["app"] if choice.get("app") is True else None}
+        config, account = places()
+        if choice.get("reset_id") is True:
+            paths = self._plan["reset"]
+            if not paths or paths != haven_device_id.available(config, account):
+                raise Refused("没有找到可安全重置的 Claude Code 配置，请重新查看清单。")
+            picked["reset_id"] = haven_device_id.Reset(config, account, paths)
         if not any(picked.values()):
             raise Refused("什么都没选，所以没有备份，也没有清理。")
         picked["data"] = picked["data"] or bool(picked["app"] and self._plan["along"])  # Aside before Windows deletes it.
-        config, account = places()
         others = desktop_data() if picked["data"] or picked["app"] else {}
         self._cancel.clear()
         self._progress = {"done": 0, "total": 0}
@@ -872,6 +893,8 @@ class Cleanup:
         listed = [f"移走 {sum(len(r['files']) for r in caches(config) if r['id'] in picked['caches'])} 个缓存和日志文件"] if picked["caches"] else []
         off = sum(not on for on in picked["switches"].values())
         listed += [f"关掉 {off} 样用不上的工具"] * bool(off) + [f"重新打开 {len(picked['switches']) - off} 样"] * (off < len(picked["switches"]))
+        if reset := picked.get("reset_id"):
+            listed.insert(0, f"重置 Claude Code 本地设备 ID，同时更新 {len(reset.paths) - 1} 份自动备份。撤回清理不会恢复旧 ID")
         listed.append("退出 Claude Code 的登录，之后要重新登录" if picked["sign_out"] else "不退出登录")
         if picked["data"]:
             listed.append("移走桌面版数据：Code 会话列表、没选文件夹时写的文件、Cowork 的会话和记忆、桌面版里装的扩展、技能和插件都会一起移走")
@@ -890,13 +913,15 @@ class Cleanup:
 
     def apply(self):
         """Used once, right after the person agreed."""
-        if self._ready is None:
+        if self._ready is None or self._cancel.is_set():
             return {"done": False, "text": "还没有备份，先不动。"}
         closed = self._answer(lambda: _closed(self._ready[0]) or {})
         if not closed["done"]:  # The backup is still good for another try.
             return {**closed, "again": True}
+        if self._cancel.is_set():
+            return {"done": False, "text": "已取消，没有清理。"}
         ready, self._ready, self._plan = self._ready, None, None
-        answer = self._answer(lambda: {"lines": clean(*ready), "id": ready[1].name})
+        answer = self._answer(lambda: {"lines": clean(*ready), "id": ready[1].name, "undo": (ready[1] / RECORD).is_file()})
         return answer
 
     def undo(self, identity):
