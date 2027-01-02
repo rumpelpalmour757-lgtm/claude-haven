@@ -437,7 +437,7 @@ class SwitchTests(Made):
         text = (self.config / 'settings.json').read_bytes()
         self.page.look()
         answer = self.page.prepare({'switches': {'skill:long': False, 'plugin:tool@m': False, 'server:my tool': False, 'skill:短': True}})
-        self.assertIn('关掉 3 样开局要读的东西', answer['list'])
+        self.assertIn('关掉 3 样用不上的工具', answer['list'])
         self.assertTrue(self.page.apply()['lines'][0][2])
         self.assertEqual(self.settings(), {
             'theme': 'dark', 'hooks': {'Stop': []}, 'enabledPlugins': {'tool@m': False, 'gone@m': False},

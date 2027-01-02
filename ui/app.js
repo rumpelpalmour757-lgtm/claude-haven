@@ -152,7 +152,7 @@ const draw = {
     const old = rows.slice(0, 12).map(r => `<div><time>${day(r.at)}</time><b>${COPIES[r.kind]}</b><span>${r.kind === 'full' ? '备份时核对过' : r.id in copies ? copies[r.id] ? '核对过，可以用' : '文件对不上，别用这一份' : '正在核对'}</span>${copies[r.id] ? button('restore', r.kind === 'v2rayn' && me.system === 'windows' ? '还原' : '取出', '', r.id) : ''}${r.undo ? button('cleanundo', '撤回清理', '', r.id) : ''}</div>`).join('');
     return head(!me.backups ? '正在读备份' : both ? '两份都备好了' : rows.length ? '还差一份没备份' : '还没有备份', '只存在这台电脑，不上传', button('backupall', '全部备份', 1))
       + `<div class="cards">${card('v2rayn', 'v2rayN 配置', '节点、订阅和分流规则')}${card('claude', 'Claude Code 设置', '不含聊天记录和项目')}</div>`
-      + `<div class="sws boxed"><div><div><b>清理 Claude Code</b><p>清缓存和日志，关掉开局占地方的东西，也可以退出登录。先看清单，你确认了才动。</p></div><div class="bt">${button('clean', '看看能清什么')}</div></div></div>`
+      + `<div class="sws boxed"><div><div><b>清理 Claude Code</b><p>清缓存和日志，关掉用不上的工具，也可以退出登录。先看清单，你确认了才动。</p></div><div class="bt">${button('clean', '看看能清什么')}</div></div></div>`
       + `<div class="note">备份里有线路口令。别发给别人，也别放进公开仓库。</div>`
       + `<h4>以前的备份</h4><div class="ls">${old || '<div><span>备份之后会列在这里。</span></div>'}</div>`
       + (rows.length ? `<div><button class="link" data-act="open" data-arg="backups">打开备份文件夹</button></div>` : '');
@@ -199,7 +199,7 @@ function cleaning() {
   return head(busy ? '正在备份和核对' : `选中了 ${bytes(total)}`, busy ? '还没有清理任何东西' : '现在只是看，什么都没动', back + button('cleanrun', busy ? '已完成 0%' : '备份，然后清理', 1))
     + (c.open ? '<div class="note"><b>Claude 还开着</b><br>先自己关掉所有 Claude Code 窗口，再从菜单里退出 Claude 桌面版。软件不会替你关。</div>' : '')
     + `<h4>缓存和日志</h4><div class="sws">${c.caches.map(r => row(r.title, `${r.note}，${r.count} 个文件`, bytes(r.bytes), two('caches', r.id, clean.caches[r.id], '要清', '留着'))).join('') || '<div><p>没有可以清的，已经很干净。</p></div>'}</div>`
-    + `<h4>开局瘦身</h4><p>这些每次打开都占 Claude 的上下文。关掉的随时能再打开。要看准数，在 Claude Code 里输入 /context。</p>`
+    + `<h4>关掉用不上的工具</h4><p>这些每次打开都占 Claude 的上下文。关掉的随时能再打开。要看准数，在 Claude Code 里输入 /context。</p>`
     + `<div class="sws">${c.switches.map(r => row(`${SWITCHES[r.kind]}：${r.title}`, r.note, r.size === null ? '待核实' : `约 ${r.size} 个字符`, two('switches', r.id, clean.switches[r.id], '开着', '关掉'))).join('') || `<div><p>${esc(c.note) || '没有装能关的插件、技能或外部工具。'}</p></div>`}`
     + (c.own ? `<div><div><b>你自己写的说明</b><p>CLAUDE.md 和规则文件。这里只告诉你有多长，不会改。</p></div><div class="amount">约 ${c.own} 个字符</div></div>` : '') + '</div>'
     + (c.program ? `<h4>退出登录</h4><div class="sws">${row('退出 Claude Code 的登录', '用 Claude 官方的退出方式，默认不退。', '', two('one', 'out', clean.out, '退出', '不退'), '退出后要重新登录，这一步不能撤回。')}</div>` : '')
