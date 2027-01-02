@@ -835,6 +835,19 @@ function Get-GuardStatus {
     }
 }
 
+function Assert-NoMachineTunnel {
+    # The workbench installs its own whole-computer tunnel and refuses to do so next to these rules.
+    # Refuse the other order too. Otherwise the rules can leave this computer offline after a restart.
+    $programs = [Environment]::GetFolderPath('ProgramFiles')
+    if ($programs -and [IO.File]::Exists([IO.Path]::Combine($programs, 'Claude Haven Network', 'sing-box.exe'))) {
+        throw 'The whole-computer tunnel of the Claude Haven workbench is installed. These rules would block its direct traffic and could leave this computer offline. Nothing was changed. Undo that tunnel in the workbench first, or keep it and do not install these rules.'
+    }
+    $settings = if ($programs) { [IO.Path]::Combine($programs, 'Claude Haven Recovery', 'settings.json') }
+    if ($settings -and [IO.File]::Exists($settings) -and [IO.File]::ReadAllText($settings) -match '"protect": "(?:normal|strict|gate)"') {
+        throw 'The leak protection of the Claude Haven workbench is on and already covers this. Nothing was changed. Switch it off there first if you want these older rules instead.'
+    }
+}
+
 function Assert-Elevated {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     try {
@@ -879,6 +892,7 @@ if ($Action -eq 'Status') {
 $operatorSid = Assert-Elevated
 
 Assert-SafeElevatedScriptPath -WarnOnly:($Action -in @('Remove', 'Suspend'))
+if ($Action -eq 'Install') { Assert-NoMachineTunnel }
 $plan = if ($Action -eq 'Install') { New-RulePlan } else { $null }
 
 $watcherResult = if ($Action -eq 'Remove') { Stop-KitWatcher 'CPPEK-LanDnsGuard-v1' } else { $null }

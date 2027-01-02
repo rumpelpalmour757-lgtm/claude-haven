@@ -8,6 +8,7 @@ import queue
 import ssl
 import sys
 import threading
+import time
 
 import haven_guard
 import machine_inventory
@@ -19,10 +20,12 @@ import machine_tunnel as tunnel
 TITLE = 'Claude Haven · 整机环境'
 INSTALL = '--network-install'
 UNDO = '--network-undo'
+RECOVERY = ('--recovery-on', '--recovery-watch', '--recovery-off',
+            '--protect-normal', '--protect-strict', '--protect-gate', '--protect-off')
 
 
 def launch(command):
-    if sys.platform != 'win32' or command not in (INSTALL, UNDO, '--guard-install', '--guard-remove'):
+    if sys.platform != 'win32' or command not in (INSTALL, UNDO, '--guard-install', '--guard-remove', *RECOVERY):
         return False
     python, exe = workbench_deploy.runtime_paths()
     api = ctypes.WinDLL('shell32').ShellExecuteW
@@ -109,6 +112,18 @@ def _exit():
         conn.close()
 
 
+def _settled(read, seconds=30):
+    """One unanswered request right after the start must not undo a good tunnel."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return read()
+        except (OSError, http.client.HTTPException):
+            if time.monotonic() >= end:
+                raise
+        time.sleep(1)
+
+
 def _apply(exe, data, proxy, change_zone, step):
     profile, expected = None, None
     if proxy:
@@ -120,7 +135,7 @@ def _apply(exe, data, proxy, change_zone, step):
             expected = haven_guard._read_exit(data['port'])
 
     def verify():
-        observed = _exit()
+        observed = _settled(_exit)
         if expected is not None and observed != expected:
             raise ValueError
 
