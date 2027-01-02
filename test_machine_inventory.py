@@ -53,6 +53,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_unreadable_or_changed_state_never_approves_setup(self):
         with patch.object(inventory.sys, 'platform', 'win32'), \
+                patch.object(inventory.taipei_time, '_observe', side_effect=PermissionError), \
                 patch.object(inventory.machine_setup, 'local_port', return_value=None) as port, \
                 patch.object(inventory, '_collect', side_effect=PermissionError) as collect:
             for item in (False, '3210', 0, 65536, inventory.haven_guard.DEFAULT_PORT):
@@ -63,6 +64,47 @@ class InventoryTests(unittest.TestCase):
             collect.return_value = sample()
             port.side_effect = [None, 3210]
             self.assertFalse(inventory.inspect_machine(3210)['known'])
+
+    def test_partial_access_preserves_rows_but_denies_takeover(self):
+        record = sample(incomplete=True, tun_count=1, routed=True, dns_guard=None,
+                        client_version='7.5.2', mtu=1400, core_name='xray',
+                        total_mib=16384, free_mib=4096, guard_state='Disabled',
+                        monitor_state='Running', network_state='Missing')
+        with patch.object(inventory.sys, 'platform', 'win32'), \
+                patch.object(inventory.machine_setup, 'local_port', return_value=None), \
+                patch.object(inventory.taipei_time, '_observe',
+                             return_value=inventory.taipei_time._State(True, True, False)), \
+                patch.object(inventory, '_collect', return_value=record):
+            result = inventory.inspect_machine(3210)
+        self.assertFalse(result['known'])
+        self.assertTrue(result['conflict'])
+        self.assertTrue(result['zone'])
+        self.assertIsNone(result['port'])
+        self.assertIsNone(result['core_path'])
+        sections = inventory.rows(result)
+        self.assertEqual(set(sections), {'network', 'safety', 'resources'})
+        text = dict(sections['network'])
+        self.assertIn('7.5.2', text['v2rayN'])
+        self.assertIn('Xray', text['代理内核'])
+        self.assertIn('1400', text['隧道 MTU'])
+        text = dict(sections['safety'])
+        self.assertEqual(text['专用账户任务'], '已禁用')
+        self.assertEqual(text['开机监测任务'], '运行中')
+        self.assertEqual(text['旧版 DNS 阻断'], '未能读取')
+        self.assertEqual(text['自动时区'], '已关闭')
+        self.assertIn('4096', dict(sections['resources'])['物理内存'])
+
+    def test_rows_never_forward_untrusted_strings_paths_or_selected_ports(self):
+        row = inventory._classify(sample(), 3210, None)
+        row.update(client_version='UNTRUSTED', core_version='UNTRUSTED', driver='UNTRUSTED',
+                   core_name='UNTRUSTED', guard_state='UNTRUSTED', dns_rules='UNTRUSTED',
+                   mtu='UNTRUSTED', client_mib='UNTRUSTED', tun_count=1, dns_guard=True)
+        text = str(inventory.rows(row))
+        for detail in ('3210', 'UNTRUSTED', 'xray.exe', 'v2rayN.exe'):
+            self.assertNotIn(detail, text)
+        self.assertIn('效果未验证', text)
+        self.assertNotIn('未见运行', str(inventory.rows(inventory._EMPTY)))
+        self.assertTrue(inventory._classify(sample(network_state='Running'), None, None)['conflict'])
 
     def test_collector_does_not_match_its_own_parallel_process(self):
         for name in ('LocalProxyNetwork', 'Watch-WindowsTunnelGuard',

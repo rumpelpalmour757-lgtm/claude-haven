@@ -39,7 +39,7 @@
 
 ## Windows 整机向导所用的外部资源
 
-下列程序和数据由上游独立分发，不包含在桌面安装包中。仅在用户选择创建托管隧道时从 GitHub 获取，下载地址和摘要固定在 machine_tunnel.py。各自的授权和署名以上游为准，仓库的 MIT 许可不涵盖这些资源。
+下列程序和数据由上游独立分发，不随工作台分发。仅在用户选择创建托管隧道时从 GitHub 获取，下载地址和摘要固定在 machine_tunnel.py。各自的授权和署名以上游为准，仓库的 MIT 许可不涵盖这些资源。
 
 - [sing-box 1.14.13 及源代码](https://github.com/SagerNet/sing-box/tree/v1.14.13)
 - [sing-geoip 区域规则](https://github.com/SagerNet/sing-geoip) 与 [sing-geosite 域名规则](https://github.com/SagerNet/sing-geosite)

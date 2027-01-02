@@ -10,6 +10,8 @@ import stat
 import subprocess
 import time
 
+import workbench_deploy
+
 from config_snapshot import check_ancestors, checked_stat
 import haven_service as service
 import machine_inventory
@@ -80,6 +82,8 @@ def _write(path, data):
 
 
 def identity(exe):
+    if workbench_deploy.runtime_paths()[1] != exe:
+        raise PermissionError
     token = _read(exe.parent / '.haven-install', 32).decode('ascii')
     if not re.fullmatch('[0-9a-f]{32}', token):
         raise ValueError
@@ -89,6 +93,7 @@ def identity(exe):
 def receipt(exe):
     record = json.loads(_read(home() / 'receipt.json'))
     if (record['id'] != identity(exe) or record['schema'] != 1
+            or record['owner'] != windows_haven.current_sid()
             or type(record['tunnel']) is not bool or not re.fullmatch('[0-9a-f]{32}', record['nonce'])):
         raise ValueError
     return record
@@ -140,8 +145,13 @@ function Find-ManagedTask {
     }
     $def = $item.Definition
     $action = $def.Actions.Item(1)
-    if ($def.RegistrationInfo.Description -cne $desc -or $def.Actions.Count -ne 1 -or
-        $action.Path -ne $env:HAVEN_BIN -or $action.Arguments -cne '--network-start' -or
+    $principal = $def.Principal.UserId
+    if ($principal -notmatch '^S-1-') {
+        $principal = ([Security.Principal.NTAccount]::new($principal)).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    if ($principal -ne $account -or $def.Principal.RunLevel -ne 1 -or
+        $def.RegistrationInfo.Description -cne $desc -or $def.Actions.Count -ne 1 -or
+        $action.Path -ne $env:HAVEN_BIN -or $action.Arguments -cne $env:HAVEN_ARGS -or
         $action.WorkingDirectory -ne $env:HAVEN_DIR -or $def.Principal.LogonType -ne 3) { throw 'Ownership' }
     return $item
 }
@@ -164,7 +174,7 @@ switch ($env:HAVEN_ACTION) {
         $t.Delay = 'PT15S'
         $a = $d.Actions.Create(0)
         $a.Path = $env:HAVEN_BIN
-        $a.Arguments = '--network-start'
+        $a.Arguments = $env:HAVEN_ARGS
         $a.WorkingDirectory = $env:HAVEN_DIR
         $null = $root.RegisterTaskDefinition($name,$d,2,$account,$null,3,$null)
         if (!(Find-ManagedTask)) { throw 'Missing' }
@@ -187,7 +197,11 @@ switch ($env:HAVEN_ACTION) {
 
 
 def task(exe, record, action):
-    return ps(_TASK, HAVEN_BIN=str(exe), HAVEN_DIR=str(exe.parent),
+    python, script = workbench_deploy.runtime_paths()
+    if exe != script or record['owner'] != windows_haven.current_sid():
+        raise PermissionError
+    return ps(_TASK, HAVEN_BIN=str(python), HAVEN_DIR=str(script.parent),
+              HAVEN_ARGS=f'-I -S -B "{script}" --network-start',
               HAVEN_ID=record['nonce'], HAVEN_ACTION=action)
 
 

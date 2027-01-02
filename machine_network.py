@@ -1,4 +1,4 @@
-"""Windows desktop setup. Only the installed, elevated wizard may apply a plan."""
+"""Windows desktop setup. Only an explicit workbench wizard may apply a plan."""
 from __future__ import annotations
 
 import ctypes
@@ -12,6 +12,7 @@ import threading
 import haven_guard
 import machine_inventory
 import machine_runtime as runtime
+import workbench_deploy
 import machine_setup
 import machine_tunnel as tunnel
 
@@ -21,12 +22,12 @@ UNDO = '--network-undo'
 
 
 def launch(command):
-    if sys.platform != 'win32' or command not in (INSTALL, UNDO):
+    if sys.platform != 'win32' or command not in (INSTALL, UNDO, '--guard-install', '--guard-remove'):
         return False
-    exe = machine_setup._executable()
+    python, exe = workbench_deploy.runtime_paths()
     api = ctypes.WinDLL('shell32').ShellExecuteW
     api.restype = ctypes.c_void_p
-    return (api(None, 'runas', str(exe), command, str(exe.parent), 1) or 0) > 32
+    return (api(None, 'runas', str(python), f'-I -S -B "{exe}" {command}', str(exe.parent), 1) or 0) > 32
 
 
 def describe(data):
@@ -54,8 +55,7 @@ def describe(data):
     return '\n'.join(details)
 
 
-def summary():
-    data = machine_inventory.inspect_machine()
+def profile_status():
     head = '未发现整机配置记录。'
     try:
         if os.path.lexists(runtime.home()):
@@ -75,10 +75,10 @@ elseif ($t) { Write-Output 'idle' }
                 head = '整机任务已配置，当前未运行。可打开配置向导手动启动。'
             else:
                 head = '有整机设置记录，未确认托管隧道。可在向导里查看。'
-            return head + '\n' + describe(data).split('\n归属、')[0]
+            return head
     except Exception:
         head = '整机设置状态待读取，请在管理员向导中核对。'
-    return head + '\n' + describe(data)
+    return head
 
 
 def _exit():
@@ -201,7 +201,7 @@ def _wizard(root, exe, command):
                        '启用了专用账户保护时，请先注销该账户。'):
             return 2
         wait(lambda _: runtime.remove(exe))
-        info('本应用的整机配置已撤销。已有代理、专用账户和基础监测保留。')
+        info('本应用的整机配置已撤销。已有代理、专用账户保留。')
         return 0
 
     if os.path.lexists(runtime.home()):
@@ -210,7 +210,7 @@ def _wizard(root, exe, command):
             info('此前只配置过时区。若要重新配置，请先撤销本应用的设置。')
             return 2
         if runtime.task(exe, record, 'active') == b'yes':
-            info('整机任务正在运行。不会重复安装，可在首页查看运行状态。')
+            info('整机任务正在运行。不会重复启动，可在首页查看运行状态。')
             return 2
         if confirm('此前已配置整机隧道。现在手动启动？所有账户网络都会受影响。'
                    '请确认当前没有其他虚拟网卡、独立隔离环境或第三方守护。'):
@@ -226,10 +226,10 @@ def _wizard(root, exe, command):
     use_existing = data['tun_count'] > 0
     proxy = None
     if use_existing:
-        info(describe(data) + '\n\n继续使用当前隧道。Haven 只做基础监测，不覆盖原有 DNS、分流或防火墙。')
+        info(describe(data) + '\n\n继续使用当前隧道。Haven 仅查看状态，不覆盖原有 DNS、分流或防火墙。')
     else:
         if not confirm(describe(data) + '\n\n要为全部账户准备整机隧道吗？下一步将确认线路和改动范围。'
-                       '选否保留开机监测和当前网络。'):
+                       '选否保留当前网络。'):
             return 2
         if data['core'] or data['clients']:
             if data['port'] is None:
@@ -280,13 +280,10 @@ def main(command):
     try:
         if sys.platform != 'win32' or not machine_setup._admin():
             return 1
-        exe = machine_setup._executable()
+        python, exe = workbench_deploy.runtime_paths()
         runtime.identity(exe)
         if command == '--network-start':
             return runtime.worker(exe)
-        if command == '--network-remove':
-            runtime.remove(exe)
-            return 0
         if command not in (INSTALL, UNDO):
             return 1
         import tkinter as tk
@@ -298,7 +295,7 @@ def main(command):
     except Exception:
         if root is not None:
             messagebox.showerror(TITLE, '未完成设置。请核对本机权限、已有保护、线路和 GitHub 下载条件。'
-                                 + ('仍有配置记录，请从首页检查或撤销，保留原安装包。'
+                                 + ('仍有配置记录，请从首页检查或撤销，保留工作台。'
                                     if os.path.lexists(runtime.home()) else '未留下托管配置。'), parent=root)
         return 1
     finally:
