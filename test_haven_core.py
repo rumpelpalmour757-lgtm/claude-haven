@@ -284,6 +284,26 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(re.findall(r'\d+\.\d+\.\d+|[A-Za-z]:\\|/home|/tmp', text), [])
 
 
+class MacTests(unittest.TestCase):
+    def test_the_systems_own_adapters_are_not_a_proxy(self):
+        plain = ('lo0: flags=8049<UP> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n'
+                 'utun0: flags=8051<UP,POINTOPOINT,RUNNING> mtu 1500\n\tinet6 fe80::1%utun0 prefixlen 64\n'
+                 'en0: flags=8863<UP> mtu 1500\n\tinet 192.0.2.7 netmask 0xffffff00\n')
+        proxy = plain + 'utun4: flags=8051<UP,POINTOPOINT,RUNNING> mtu 9000\n\tinet 198.18.0.1 --> 198.18.0.1\n'
+        for text, expected in ((plain, False), (proxy, True), ('', False)):
+            with patch.object(core.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, text.encode())):
+                self.assertIs(core.mac_tunnel(), expected)
+
+    def test_the_router_is_never_contacted_to_find_a_route(self):
+        check = core.exit_check
+        with patch.object(check.sys, 'platform', 'darwin'), patch.object(check, '_unix_kind', return_value='direct') as table, \
+                patch.object(check.socket, 'socket', side_effect=AssertionError('contacted')):
+            self.assertEqual(check.path('192.168.1.1'), 'direct')
+            self.assertEqual(check.path('fe80::1'), 'direct')
+            table.side_effect = OSError
+            self.assertEqual(check.path('192.168.1.1'), 'unknown')
+
+
 class PhoneTests(unittest.TestCase):
     def test_the_app_hands_out_the_repository_files_unchanged(self):
         root = Path(core.__file__).with_name('mobile')

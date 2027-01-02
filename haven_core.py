@@ -203,8 +203,8 @@ def names_path():
 
     Windows keeps the router's DNS server on the Wi-Fi adapter while a tunnel is up, and may ask it too.
     So ask every configured server: one that answers outside the tunnel is a way around the proxy.
-    Elsewhere the listed servers are the ones in use, so their route is enough. macOS would also ask the
-    person for permission to reach devices on their network.
+    Elsewhere the listed servers are the ones in use, so their route is enough. Asking a router there would
+    also make macOS ask the person for permission.
     """
     servers = exit_check._servers()[:4]
     if not servers:
@@ -342,6 +342,12 @@ def tiles(seen, port, names, guard):
             {"names": lookup, "address": address, "six": six, "guard": switch}.items()}
 
 
+def mac_tunnel():
+    """macOS always has a few utun adapters of its own. Only a proxy or VPN gives one an IPv4 address."""
+    rows = subprocess.run(["/sbin/ifconfig"], capture_output=True, timeout=5).stdout.decode("ascii", "replace")
+    return any(block.startswith("utun") and "\n\tinet " in block for block in re.split(r"\n(?=\S)", rows))
+
+
 def check(online):
     """Everything the overview and protection pages show, read now."""
     with ThreadPoolExecutor(4) as pool:
@@ -349,6 +355,8 @@ def check(online):
         guard, client = pool.submit(guard_state), pool.submit(running_client)
         port = machine_setup.local_port()
         seen = seen.result()
+        if MAC and seen["tunnelUp"]:
+            seen["tunnelUp"] = mac_tunnel()
         mode = route(seen, port)
         result = site(port if mode == "system" else None) if online and mode != "none" else None
         return {"at": int(time.time()), **picture(seen, port, result, client=client.result()),
