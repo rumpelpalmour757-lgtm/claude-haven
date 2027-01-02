@@ -3,6 +3,7 @@
 The "node" is a local SOCKS server that leaves through the runner's own adapter, so this
 proves the detection and the restart, not a real line. Never run this on your own computer.
 """
+from contextlib import contextmanager
 import ctypes
 import hashlib
 import json
@@ -65,6 +66,28 @@ def cores(folder):
 def last(result=None):
     rows = nr.history(FILES)
     return rows and (result is None or rows[0]['result'] == result) and rows[0]
+
+
+@contextmanager
+def noted():
+    """What every page request in this block answered, beside what the loop itself checks."""
+    answers, real = [], subprocess.run
+
+    def run(command, *more, **options):
+        done = real(command, *more, **options)
+        if command[0] == 'curl.exe':
+            answers.append(done.stdout.strip())
+        return done
+    subprocess.run = run
+    try:
+        yield answers
+    finally:
+        subprocess.run = real
+
+
+def enough(answers):
+    """A few slow pages are not two minutes of use, and a page that often needs a second try is not fine."""
+    assert len(answers) >= 10 and len(answers) - answers.count(b'0') <= 1, answers
 
 
 def longest_hole(seen, begin, end):
@@ -144,17 +167,20 @@ def main():
         begin = time.monotonic()
         used = "(Get-Process powershell | Measure-Object CPU -Sum).Sum"
         cpu = float(ps(used) or 0)
-        while time.monotonic() - begin < 120:  # Ordinary use must not trigger anything. Every page must load.
-            subprocess.run(['curl.exe', '--noproxy', '*', '-sf', '--retry', '1', '--retry-all-errors', '-m', '30',
-                            '-o', 'NUL', 'https://www.iana.org/'], timeout=40, check=True)
-            time.sleep(4)
-        print(f'reader used {float(ps(used) or 0) - cpu:.1f} s of processor time in {time.monotonic() - begin:.0f} s', flush=True)
-        assert not nr.history(FILES) and nr.status(FILES)['state'] == 'ok'
+        with noted() as pages:
+            while time.monotonic() - begin < 120:  # Ordinary use must not trigger anything. Every page must load.
+                subprocess.run(['curl.exe', '--noproxy', '*', '-sf', '--retry', '1', '--retry-all-errors', '-m', '30',
+                                '-o', 'NUL', '-w', '%{num_retries}', 'https://www.iana.org/'],
+                               timeout=40, check=True, capture_output=True)
+                time.sleep(4)
+            print(f'reader used {float(ps(used) or 0) - cpu:.1f} s of processor time in {time.monotonic() - begin:.0f} s', flush=True)
+            assert not nr.history(FILES) and nr.status(FILES)['state'] == 'ok'
+        enough(pages)
         quiet.set()
         hole = longest_hole(seen, from_, time.time())
         assert hole < 45 and not nr.gaps(FILES), ('No readings for', hole)
-        print(f'PASS two minutes of ordinary traffic, every page loaded, no false alarm, readings at most {hole:.0f} s apart',
-              flush=True)
+        print(f'PASS two minutes of ordinary traffic, all {len(pages)} pages loaded, {len(pages) - pages.count(b"0")} of them '
+              f'at the second try, no false alarm, readings at most {hole:.0f} s apart', flush=True)
 
         # Frozen core: the adapter and the routes stay, nothing comes back.
         before = cores(folder)

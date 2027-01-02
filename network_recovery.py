@@ -28,7 +28,8 @@ CAUSES = {
     'line': '线路或节点没有回应',
     'stuck': '虚拟网卡显示在线，但没有数据回来，分不清是线路还是代理内核',
 }
-GAP_ROW = 'gap'  # Kept beside the outages in the same file, never counted as one.
+GAP_ROW, DAMAGED = 'gap', 'damaged'  # Kept beside the outages in the same file, never counted as one.
+LIMIT = 1 << 20  # Bytes. 200 entries with every step they can hold need less than a third of it.
 ACTIONS = {
     'none': '只记录，没有操作',
     'flush': '清除了域名缓存',
@@ -72,8 +73,8 @@ class Recovery:
         self.reload, self.journal, self.gap, self.wall = reload, journal, gap, wall
         self.state, self.cause = 'waiting', None
         self.valid = self.previous = self.bad_since = self.healthy_since = self.outage = None
-        self.began = self.offline = self.asked = None
-        self.armed = self.flowing = False
+        self.began = self.asked = None
+        self.armed = self.flowing = self.offline = False
         self.families = frozenset()
         self.bad = self.tries = self.seen = 0
         self.probed = -PROBE_EVERY
@@ -81,19 +82,23 @@ class Recovery:
 
     def step(self, now, row, families=frozenset(), pid=None, own=False):
         if row.reason not in ('ready', 'client', 'multiple', 'uplink', 'core', 'tunnel', 'route', 'proxy'):
+            self._again()  # "Three failures in a row" means without a missed reading between them.
             return self.idle(now)
         silence = 0 if self.valid is None else now - self.valid
         if silence < 0 or silence > GAP:
             # Readings from before a sleep prove nothing, and Wi-Fi needs a moment after waking.
             self.idle(now)
-            self._again()
+            self._moved(now)
             self.previous = self.healthy_since = None
             self.quiet_until = now + 15
             if silence > GAP:
                 self.gap(int(self.wall() - silence), int(silence))
-        elif silence > 3 * SAMPLE and not self.outage:
-            self._again()  # Three failures in a row means without a hole between them.
+        elif silence > 2 * SAMPLE:
+            self._again()  # One slow reading is fine. More than that is a hole.
         self.valid = now
+        if row.reason not in ('client', 'multiple') and (row.reason == 'uplink') != self.offline:
+            self.offline = not self.offline
+            self._moved(now)  # Counted from here, whatever the first readings after it say.
         self._restarted(row)
         verdict = self._judge(now, row, families)
         if verdict == 'ok':
@@ -107,8 +112,13 @@ class Recovery:
             self._close(self.valid, 'unknown')  # Only the part that was really seen is counted.
             self.state, self.cause = 'unknown', None
 
+    def lost(self):
+        """A step of our own failed. Until the next good one nothing is known."""
+        self._again()
+        self.state, self.cause = 'unknown', None
+
     def _again(self):
-        self.bad, self.bad_since, self.offline = 0, None, None
+        self.bad, self.bad_since = 0, None
 
     def _judge(self, now, row, families):
         """'ok', a cause, or None when this reading proves nothing either way."""
@@ -166,9 +176,6 @@ class Recovery:
             return
         self.healthy_since = None
         offline = cause == 'offline'
-        if self.offline is not None and offline != self.offline:
-            self._moved(now)
-        self.offline = offline
         self.bad += 1
         if self.bad_since is None:
             self.bad_since = now
@@ -258,8 +265,8 @@ class Inbox(queue.Queue):
 
     def put(self, item):
         _, data = item
-        if data is None:
-            return super().put(None)
+        if data is None:  # The reader failed. That is a missed reading, not a quiet moment.
+            return super().put((time.monotonic(), diag.Reading('gap'), frozenset(), None, False))
         data, own = own_tunnel(data)
         row = diag.capture(data)
         super().put((time.monotonic(), row, frozenset(v2rayn.routed_families(data)),
@@ -286,7 +293,7 @@ def _produce(inbox, stop):
         try:
             v2rayn.watch.start_worker(v2rayn.watch.FAST, 'fast', inbox, stop, SAMPLE)
         except Exception:
-            pass
+            inbox.put(('fast', None))
         pause = 5 if time.monotonic() - begin > 600 else min(300, pause * 2)
         stop.wait(pause)
 
@@ -312,10 +319,11 @@ class Files:
 
     def __init__(self, folder):
         self.folder = folder
+        self.waiting = []  # Entries that could not be stored yet.
 
     def read(self, name, default):
         try:
-            data = json.loads((self.folder / name).read_bytes()[:262144])
+            data = json.loads((self.folder / name).read_bytes())
             return data if type(data) is type(default) else default
         except (OSError, ValueError):
             return default
@@ -336,34 +344,86 @@ class Files:
     def gap(self, start, seconds):
         self.journal(dict(start=start, cause=GAP_ROW, action='none', seconds=seconds, result='unknown', steps=[]))
 
-    def rows(self):
-        """Every well-formed entry, oldest first. One damaged entry must not hide or stop the rest."""
-        good = []
-        for r in self.read('history.json', []):
-            if (isinstance(r, dict) and r.get('cause') in (*CAUSES, GAP_ROW) and r.get('action') in ACTIONS
-                    and r.get('result') in RESULTS and type(r.get('start')) is int and type(r.get('seconds')) is int):
-                steps = r.get('steps')
+    def _load(self):
+        """Every well-formed entry, oldest first, and how many were damaged. One damaged entry must
+        not hide or stop the rest. Raises OSError if the file is there but cannot be read now."""
+        try:
+            data = json.loads((self.folder / 'history.json').read_bytes())
+        except FileNotFoundError:
+            return [], 0
+        except ValueError:
+            return [], 1
+        if not isinstance(data, list):
+            return [], 1
+        good, bad = [], 0
+        for r in data:
+            if (isinstance(r, dict) and _one_of(r.get('cause'), (*CAUSES, GAP_ROW, DAMAGED))
+                    and _one_of(r.get('action'), ACTIONS) and _one_of(r.get('result'), RESULTS)
+                    and type(r.get('start')) is int and type(r.get('seconds')) is int):
+                steps = r.get('steps', [])
                 fine = isinstance(steps, list) and all(
-                    isinstance(x, list) and len(x) == 3 and type(x[0]) is int and x[1] in ACTIONS
-                    and x[2] in (True, False, None) for x in steps)
+                    isinstance(x, list) and len(x) == 3 and type(x[0]) is int and _one_of(x[1], ACTIONS)
+                    and (x[2] is None or type(x[2]) is bool) for x in steps)
+                bad += not fine
                 good.append({**{k: r[k] for k in ('start', 'cause', 'action', 'seconds', 'result')},
                              'steps': steps if fine else []})
-        return good
+            else:
+                bad += 1
+        return good, bad
+
+    def rows(self):
+        try:
+            return self._load()[0]
+        except OSError:
+            return []
 
     def journal(self, outage):
-        rows = self.rows()
-        if rows and rows[-1]['start'] == outage['start'] and GAP_ROW not in (rows[-1]['cause'], outage['cause']):
-            rows.pop()
-        self.write('history.json', (rows + [dict(outage)])[-200:])
+        """Store one entry, or the newer state of the same one."""
+        self.waiting = [r for r in self.waiting if not _same(r, outage)] + [dict(outage)]
+        self.flush()
+
+    def flush(self):
+        """Entries wait here while the file cannot be read or written, so none of them is lost."""
+        if not self.waiting:
+            return
+        try:
+            rows, bad = self._load()
+        except OSError:
+            return  # Writing now would throw away everything that is in it.
+        if bad:  # Leave a mark that something is missing. seconds holds how many.
+            rows.append(dict(start=int(time.time()), cause=DAMAGED, action='none', seconds=bad, result='unknown',
+                             steps=[]))
+        for new in self.waiting:
+            place = next((i for i, r in enumerate(rows) if _same(r, new)), len(rows))
+            rows[place:place + 1] = [new]
+        rows = rows[-200:]
+        while len(json.dumps(rows)) > LIMIT:
+            rows = rows[len(rows) // 10 + 1:]
+        if self.write('history.json', rows):
+            self.waiting = []
+
+
+def _one_of(value, names):
+    return isinstance(value, str) and value in names
+
+
+def _same(a, b):
+    """Two states of one entry. The cause of an outage may still change, its start does not."""
+    kinds = [r['cause'] if r['cause'] in APART else None for r in (a, b)]
+    return a['start'] == b['start'] and kinds[0] == kinds[1] != GAP_ROW
+
+
+APART = (GAP_ROW, DAMAGED)
 
 
 def run(files, stop):
     mode = files.read('settings.json', {}).get('mode')
     if mode not in MODES:
         return 1
-    for row in files.rows()[-1:]:
+    for row in files.rows():
         if row['result'] == 'ongoing':  # Interrupted by a restart.
             files.journal({**row, 'result': 'unknown'})
+    _expire(files.folder / 'stop')
     recovery = Recovery(mode, probe=net_probe.probe, guard=_rules_on, journal=files.journal, gap=files.gap,
                         flush=lambda: v2rayn._powershell(v2rayn._FLUSH) == 'cleared',
                         reload=_reload)
@@ -377,15 +437,18 @@ def run(files, stop):
             item = None
         # Readings taken while a step was still working describe the time before it.
         if item and item[0] > done:
+            known = recovery.valid
             try:
                 recovery.step(*item)
-            except Exception:
-                pass  # One failed step must not end the watch. The next reading starts over.
+            except Exception:  # One failed step must not end the watch, and must not look healthy either.
+                recovery.lost()
+                recovery.valid = known
             done = time.monotonic()
             if recovery.valid == item[0]:
                 recovery.valid = done  # A step of our own that took long is not a silence.
         now = time.monotonic()
         recovery.idle(now)
+        files.flush()
         current = recovery.state, recovery.cause
         if current != shown or now - written >= 20:
             # time: this program is alive. seen: the last time it really learned something.
@@ -407,21 +470,30 @@ def status(files=None):
     fresh = type(now.get('time')) is int and -5 <= time.time() - now['time'] < 90
     state, cause = now.get('state'), now.get('cause')
     seen = now.get('seen') if type(now.get('seen')) is int else None
-    if not fresh or state not in STATES:
+    if not fresh or not _one_of(state, STATES):
         return dict(mode=mode, state='stopped', cause=None, seen=seen)
-    return dict(mode=mode, state=state, cause=cause if cause in CAUSES else None, seen=seen)
+    return dict(mode=mode, state=state, cause=cause if _one_of(cause, CAUSES) else None, seen=seen)
 
 
 def history(files=None):
     """Outages, newest first: start (Unix time), cause, action (the last one), seconds, result and
     steps, each [seconds after the start, action, True if it was seen to happen, None if unproven]."""
-    return [r for r in reversed((files or Files(home())).rows()) if r['cause'] != GAP_ROW]
+    return [r for r in reversed((files or Files(home())).rows()) if r['cause'] not in (GAP_ROW, DAMAGED)]
 
 
 def gaps(files=None):
     """Times without readings, newest first. Not known to be healthy, and not counted as outages."""
     return [dict(start=r['start'], seconds=r['seconds'])
             for r in reversed((files or Files(home())).rows()) if r['cause'] == GAP_ROW]
+
+
+def damaged(files=None):
+    """How many entries could not be read and are missing from the lists above."""
+    try:
+        rows, bad = (files or Files(home()))._load()
+    except OSError:
+        return 1
+    return bad + sum(r['seconds'] for r in rows if r['cause'] == DAMAGED)
 
 
 TASK = 'ClaudeHavenRecovery'
@@ -455,18 +527,31 @@ def enable(exe, mode):
         _stop(exe)
         _start(exe, files, {'mode': mode})
     except BaseException:
-        # Back to what worked. If even that fails, the old choice stays on record and
-        # status() says that nothing is running.
-        try:
-            if old.get('mode') in MODES:
-                files.write('settings.json', old)
-                _stop(exe)
-                _start(exe, files, old)
-            else:
-                disable(exe, keep_history=True)
-        except Exception:
-            pass
+        _undo(exe, files, old)
         raise
+
+
+def _tried(step, *args):
+    try:
+        return step(*args) is not False
+    except Exception:
+        return False
+
+
+def _undo(exe, files, old):
+    """After a failed change: back to what worked.
+
+    Every step stands alone, so one that fails again does not keep the next ones from running. The
+    old choice goes on record first: whatever still starts reads it there, and status() is honest
+    about the rest.
+    """
+    kept = _tried(files.write, 'settings.json', old)
+    _tried(_stop, exe) or _tried(_ended, exe)
+    if old.get('mode') not in MODES:
+        _tried(disable, exe, True)
+    else:
+        kept or _tried(files.write, 'settings.json', old)
+        _tried(_start, exe, files, old) or _tried(_task, exe, 'run')  # The task may still be there.
 
 
 def _start(exe, files, chosen):
@@ -475,6 +560,25 @@ def _start(exe, files, chosen):
         raise OSError
     _task(exe, 'register')
     _task(exe, 'run')
+
+
+def _ended(exe):
+    """The task could not be removed. Once its program is gone, the mark must not stop the next one."""
+    for _ in range(20):
+        if _task(exe, 'active') != b'yes':
+            (home() / 'stop').unlink(missing_ok=True)
+            return
+        time.sleep(1)
+    raise TimeoutError
+
+
+def _expire(mark):
+    """A mark that a failed change left behind is no order for a program that starts much later."""
+    try:
+        if time.time() - mark.stat().st_mtime > 60:
+            mark.unlink()
+    except OSError:
+        pass
 
 
 def _stop(exe):
