@@ -15,6 +15,7 @@ import time
 import urllib.request
 import winreg
 import zipfile
+import zlib
 
 HERE = Path(__file__).resolve().parent
 OUTPUT = Path(os.environ['RUNNER_TEMP']) / 'haven-desktop'
@@ -86,14 +87,26 @@ def interrupted(expected):
         thread.join()
 
 
+def break_off(data, entry):
+    """Keep the first half of one packed file valid, then end it with a block that no reader accepts.
+
+    Random damage is not enough: it can still unpack to a full file with wrong contents."""
+    start = entry.header_offset + 30 + sum(int.from_bytes(data[entry.header_offset + i:entry.header_offset + i + 2], 'little')
+                                           for i in (26, 28))
+    whole = zlib.decompress(data[start:start + entry.compress_size], -15)
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    half = packer.compress(whole[:len(whole) // 2]) + packer.flush(zlib.Z_FULL_FLUSH) + b'\x07'
+    assert len(whole) == entry.file_size and len(half) <= entry.compress_size
+    data[start:start + entry.compress_size] = half.ljust(entry.compress_size, b'\xff')
+
+
 def half_setup():
     """The same setup, but its largest program file breaks off halfway through the copy, as on a full disk."""
     data = bytearray(SETUP.read_bytes())
     end = data.rfind(b'PK\x05\x06') + 22
     with zipfile.ZipFile(io.BytesIO(data[:end])) as package:
         entry = max((i for i in package.infolist() if i.compress_type == zipfile.ZIP_DEFLATED), key=lambda i: i.compress_size)
-    middle = entry.header_offset + entry.compress_size // 2
-    data[middle:middle + 4096] = b'\xff' * 4096
+    break_off(data, entry)
     HALF.write_bytes(data)
     print(f'{entry.filename} breaks off after about {entry.file_size // 2} bytes', flush=True)
 
