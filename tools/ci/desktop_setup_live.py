@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import threading
@@ -351,6 +352,75 @@ Get-NetFirewallRule | Where-Object { [string]$_.Action -eq 'Block' -and [string]
             print(f'PASS one connection stayed open over {self.count} exchanges, settings unchanged', flush=True)
 
 
+def recovery():
+    """The login task of the background recovery, as its own code registers it. This version may not contain that code."""
+    from unittest.mock import patch
+    import machine_runtime as runtime
+    included = (HERE.parents[1] / 'network_recovery.py').exists()
+    name, start, folder = 'ClaudeHavenRecovery', '--recovery-run', PROGRAMS / 'Claude Haven Recovery'
+    settings = b'{"mode": "watch", "protect": "off"}'
+
+    def tasks():
+        return powershell("Get-ScheduledTask | Where-Object { $_.TaskName -like 'ClaudeHaven*' } | "
+                          "Sort-Object TaskName | ForEach-Object TaskName").split()
+
+    def xml():
+        return powershell(f'Export-ScheduledTask -TaskName {name}')
+
+    with patch.object(sys, 'frozen', True, create=True), patch.object(sys, 'executable', str(EXE)):
+        record = dict(owner=runtime.windows_haven.current_sid(), nonce=runtime.identity(EXE))
+
+        def task(action):
+            return runtime.task(EXE, record, action, name, start)
+        task('absent')
+        folder.mkdir()
+        (folder / 'settings.json').write_bytes(settings)
+        task('register')
+        both = ['ClaudeHavenMachineWatch', name]
+        try:
+            assert tasks() == both  # The tunnel's own task is another one, and is not there.
+            assert runtime.task(EXE, record, 'active') != b'yes'
+            task('run')
+            before = xml()
+            for outcome in (22, 25, 0):
+                if outcome == 25:
+                    interrupted(25)
+                else:
+                    run(HALF if outcome else SETUP, outcome)
+                assert tasks() == both and xml() == before, outcome
+                assert (folder / 'settings.json').read_bytes() == settings
+                assert runtime.identity(EXE) == record['nonce']
+                if included:
+                    task('run')
+                    time.sleep(8)
+                    assert task('active') == b'yes', outcome
+            print('PASS an update, a failed one included, keeps the recovery task and its settings, once', flush=True)
+            if included:
+                import leak_guard
+                core = OUTPUT / 'sing-box.exe'
+                core.write_bytes((Path(os.environ['SystemRoot']) / 'System32/where.exe').read_bytes())
+                leak_guard.strict([str(core)])
+                try:
+                    assert leak_guard.state() == 'strict'
+                    run(FOLDER / '卸载.exe', 0)
+                    assert leak_guard.state() == 'off'
+                finally:
+                    leak_guard.release()
+                assert not folder.exists()
+                absent()
+                print('PASS the uninstaller opens the network, then removes the recovery task and its files', flush=True)
+                run(SETUP, 0)
+            else:
+                run(FOLDER / '卸载.exe', 46)
+                assert tasks() == both and xml() == before and EXE.exists() and listed()
+                print('PASS the uninstaller keeps the program while the recovery task cannot be removed', flush=True)
+        finally:
+            if folder.exists():
+                (folder / 'stop').write_bytes(b'stop')
+                task('remove')
+                shutil.rmtree(folder)
+
+
 def network():
     """Production profile code against the installed copy, without touching runner traffic."""
     from unittest.mock import patch
@@ -414,6 +484,7 @@ def main():
         first_run()
         pages()
         network()
+        recovery()
         account()
     finally:
         run(FOLDER / '卸载.exe', 0)

@@ -45,6 +45,7 @@ internal static class Setup
     static dynamic engine, scheduler, shell;
     static int stage = 10;
     static bool quiet;
+    static string notice;
 
     // Only our own messages can reach the UI/log. Framework exceptions can contain personal paths.
     class Failure : Exception { public Failure(string message) : base(message) {} }
@@ -196,14 +197,70 @@ internal static class Setup
         Directory.Delete(Install);
     }
 
-    static dynamic Task()
+    static dynamic Task(string name = TaskName)
     {
-        try { return scheduler.GetTask(TaskName); }
+        try { return scheduler.GetTask(name); }
         catch (Exception e)
         {
             if (e.GetBaseException().HResult == unchecked((int)0x80070002)) return null;
             throw;
         }
+    }
+
+    // The optional background recovery: one login task of the person who switched it on, with settings and
+    // history in a folder of its own. Null when this copy has no such task.
+    const string RecoveryTask = "ClaudeHavenRecovery";
+    static readonly string RecoveryFolder = Path.Combine(Programs, "Claude Haven Recovery");
+
+    // The source workbench can have registered the same task for its own copy. That one is never ours to touch.
+    static bool ForeignRecovery(dynamic item)
+    {
+        return item != null && (item.Definition.Actions.Count != 1 || !Binary.Equals(
+            item.Definition.Actions.Item(1).Path as string, StringComparison.OrdinalIgnoreCase));
+    }
+
+    static dynamic Recovery(string id)
+    {
+        dynamic item = Task(RecoveryTask);
+        if (item == null || ForeignRecovery(item)) return null;
+        dynamic d = item.Definition;
+        Require(d.RegistrationInfo.Description == "Claude Haven network v1 " + id && d.Actions.Item(1).Arguments == "--recovery-run",
+                "后台自动恢复的任务被改过，没有改动。请先在软件里关掉它。");
+        return item;
+    }
+
+    static bool RecoveryRuns(dynamic item) { int state = item.State; return state == 2 || state == 4; }
+
+    // An update swaps the program under it. Its settings, its history and any lasting protection stay as they are.
+    static void PauseRecovery(dynamic item)
+    {
+        item.Enabled = false;
+        item.Stop(0);
+        var timer = Stopwatch.StartNew();
+        while (RecoveryRuns(item))
+        {
+            Require(timer.Elapsed.TotalSeconds < 20, "后台自动恢复停不下来，没有改动程序文件。");
+            Thread.Sleep(250);
+        }
+    }
+
+    static void ResumeRecovery(dynamic item, bool enabled, bool running)
+    {
+        item.Enabled = enabled;
+        if (enabled && running) item.Run(null);
+    }
+
+    // The program itself opens the network and then removes the task. Only an empty result counts as done.
+    static void RemoveRecovery(string id)
+    {
+        if (ForeignRecovery(Task(RecoveryTask))) return;
+        // Lasting filters can be there without the task or the folder, so always ask. 2 means: no such part inside.
+        int opened = Run(Binary, "--protect-off", false);
+        if (opened == 2 && Recovery(id) == null && !Exists(RecoveryFolder)) return;
+        bool done = opened == 0 && Run(Binary, "--recovery-off", false) == 0;
+        Require(done && Recovery(id) == null && !Exists(Path.Combine(RecoveryFolder, "settings.json")),
+                "防泄漏或后台自动恢复还没有关掉，没有卸载，程序都还在。请打开 Claude Haven，点「恢复上网」，"
+                + "再用当时开启它的管理员账户卸载。");
     }
 
     static dynamic Watch(string id)
@@ -400,14 +457,15 @@ internal static class Setup
         }
     }
 
-    static void InstallApp()
+    // An update keeps the number of the old installation: other tasks of this copy are recognised by it.
+    static void InstallApp(string id)
     {
         stage = 20;
         Local(Desktop);
         stage = 21;
         Require(!Exists(Install) && !Exists(Shortcuts[0]) && !Listed() && Task() == null,
                 "这台电脑上的 Claude Haven 不完整，或有同名文件，没有改动。请先用它原来的安装包卸载，再装这一版。");
-        string id = Guid.NewGuid().ToString("N"), staging = Path.Combine(Programs, "Haven-" + id);
+        string staging = Path.Combine(Programs, "Haven-" + id);
         int copied = 0;
         bool state = false, marked = false, registered = false, listed = false;
         var tools = new List<string>();
@@ -538,6 +596,25 @@ internal static class Setup
         stage = 51;
         Require(!Exists(Path.Combine(Programs, "ClaudeHavenAccountGuard")), "专用账户保护开着。请先在旧版工具里撤销，再更新。");
         Require(!OwnsNetwork(id), "整机网络正由 Claude Haven 管理。请先在旧版工具里撤销，再更新。");
+        stage = 55;
+        dynamic recovery = Recovery(id);
+        if (recovery == null) { ReplaceApp(id, wasListed, listing); return; }
+        bool enabled = recovery.Enabled, running = RecoveryRuns(recovery);
+        try
+        {
+            PauseRecovery(recovery);
+            ReplaceApp(id, wasListed, listing);
+        }
+        finally
+        {
+            // After a success and after a failure alike. Say so when it stays off, but never undo a good update for it.
+            try { ResumeRecovery(Recovery(id) ?? recovery, enabled, running); }
+            catch (Exception) { notice = "后台自动恢复没有重新启动。请打开 Claude Haven，把它关掉再打开一次。"; }
+        }
+    }
+
+    static void ReplaceApp(string id, bool wasListed, Dictionary<string, object> listing)
+    {
         stage = 42;
         WaitForWindow();
         stage = 52;
@@ -551,7 +628,7 @@ internal static class Setup
             moved = true;
             foreach (string path in links) DropShortcut(path, id);
             if (wasListed) Unlist(id);
-            InstallApp();
+            InstallApp(id);
         }
         catch
         {
@@ -679,6 +756,8 @@ internal static class Setup
                         "专用保护尚未移除，已保留程序和基础监测。");
             }
         }
+        stage = 46;
+        RemoveRecovery(id);  // First, because it can hold the whole computer offline.
         if (OwnsNetwork(id))
         {
             stage = 45;
@@ -775,12 +854,14 @@ internal static class Setup
                     : "要在这台电脑上安装 Claude Haven 吗？\n\n"
                       + "会装好 Claude Haven，并在开机时检查网络状态。不改代理、路由、时区和防火墙，网络不会断。\n"
                       + "中途失败会自动撤回。以后可在「设置 > 应用」里卸载。")) return 0;
-            Work(update ? "正在更新，请稍候…" : "正在安装，请稍候…", update ? (Action)UpdateApp : InstallApp);
+            Work(update ? "正在更新，请稍候…" : "正在安装，请稍候…", update ? (Action)UpdateApp : () => InstallApp(Guid.NewGuid().ToString("N")));
             // Explorer can keep showing the icon of an earlier version at the same path.
             SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+            if (notice != null && quiet) Console.Error.WriteLine(notice);
+            else if (notice != null) MessageBox.Show(notice, App, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             if (!quiet) OpenApp();
 #elif REMOVE
-            if (!quiet && !Confirm("要卸载 Claude Haven 吗？\n\n由它配置的专用保护和整机网络会一并撤销，"
+            if (!quiet && !Confirm("要卸载 Claude Haven 吗？\n\n由它配置的专用保护、防泄漏、自动恢复和整机网络会一并撤销，"
                                  + "请先注销专用账户。你的代理软件、账户和个人文件都会保留。")) return 0;
             Work("正在卸载，请稍候…", RemoveApp);
             if (!quiet) MessageBox.Show("已卸载 Claude Haven。", App);
@@ -795,7 +876,7 @@ internal static class Setup
         catch (Exception error)
         {
             string code = stage + "/0x" + error.GetBaseException().HResult.ToString("X8");
-            string detail = error is Failure ? error.Message : "请核对原安装包、文件权限和系统策略。";
+            string detail = (error is Failure ? error.Message : "请核对原安装包、文件权限和系统策略。") + notice;
             if (quiet)
             {
                 using (var log = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)))

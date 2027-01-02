@@ -13,6 +13,8 @@ import tempfile
 _COLLECT = ["-E", "-s", "-S", "-B", "-X", "utf8"]
 _GUARD = ("--guard-install", "--guard-remove", "--guard-listen", "--guard-supervise")
 _NETWORK = ("--network-install", "--network-undo", "--network-start")
+_RECOVERY = ("--recovery-on", "--recovery-watch", "--recovery-off", "--recovery-run",
+             "--protect-normal", "--protect-strict", "--protect-gate", "--protect-off")
 _MAC_CA = "/etc/ssl/cert.pem"
 
 
@@ -161,6 +163,15 @@ def main():
     if len(argv) == 1 and argv[0] in _NETWORK and sys.platform == "win32":
         import machine_network
         return machine_network.main(argv[0])
+
+    if len(argv) == 1 and argv[0] in _RECOVERY and sys.platform == "win32":
+        try:
+            import network_recovery
+        except ModuleNotFoundError as error:
+            if error.name != "network_recovery":
+                raise
+            return 2  # This version was packaged without the background recovery.
+        return network_recovery.main(argv[0])
 
     import environment_report as report
     # Resolve the directory (a PyInstaller Frameworks -> Resources symlink
