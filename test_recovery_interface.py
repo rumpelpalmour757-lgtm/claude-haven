@@ -10,7 +10,8 @@ from unittest.mock import patch
 import machine_runtime
 
 COMMANDS = ('--recovery-on', '--recovery-watch', '--recovery-off', '--recovery-run',
-            '--protect-normal', '--protect-strict', '--protect-gate', '--protect-off')
+            '--protect-normal', '--protect-strict', '--protect-gate', '--protect-off',
+            '--recovery-pause', '--recovery-resume', '--recovery-remove')
 ENTRY = Path(__file__).resolve().parent / 'tools/ci/desktop_app_entry.py'
 if not ENTRY.exists():
     raise unittest.SkipTest('The release archive has no packaging sources')
@@ -52,7 +53,7 @@ class RecoveryInterfaceTests(unittest.TestCase):
         except ModuleNotFoundError as error:
             self.assertEqual(error.name, 'network_recovery')
             return
-        self.assertEqual(set(network_recovery.COMMANDS), set(COMMANDS))
+        self.assertEqual({*network_recovery.COMMANDS, *network_recovery.SETUP}, set(COMMANDS))
 
     def test_each_login_task_has_its_own_name_and_start(self):
         exe = Path('/app/Claude Haven.exe')
