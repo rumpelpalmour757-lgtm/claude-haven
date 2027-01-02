@@ -51,6 +51,8 @@ def exercise():
     import guard_window
     import haven_start
     python, entry = workbench_deploy.runtime_paths()
+    link = workbench_deploy._known(0x19) / 'Claude Haven.lnk'
+    assert link.is_file()
     assert not machine_runtime.home().exists()
     assert not haven_start.dedicated_login()
     print('PASS deployment, protected manifest, shortcut and duplicate refusal', flush=True)
@@ -67,6 +69,13 @@ def exercise():
             time.sleep(.08)
     try:
         until(lambda: not app.busy)
+        assert app.brand_logo.width() >= 48 and app.brand_mark.winfo_ismapped()
+        assert app.brand_mark['text'] == 'Claude Haven' and app.brand_mark['image']
+        import ctypes as c
+        hwnd = c.c_void_p(int(root.frame(), 0))
+        user = c.WinDLL('user32.dll', winmode=0x800)
+        assert user.SendMessageW(hwnd, 0x7f, 1, 0)  # WM_GETICON, ICON_BIG
+        print('PASS Claude Haven desktop name, window icon and visible logo', flush=True)
         assert '台北' in app.updated['text'] and len(app.tables['home'].get_children()) >= 5
         for key in app.PAGES:
             app.nav[key].invoke()
@@ -102,7 +111,7 @@ def exercise():
         deploy('--remove', expected=1)
         assert (folder / workbench_deploy.PENDING).exists()
     deploy('--remove')
-    assert not folder.exists()
+    assert not folder.exists() and not link.exists()
     print('PASS protected workbench removal', flush=True)
 
 

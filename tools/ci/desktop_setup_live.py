@@ -21,7 +21,11 @@ STATUS = FOLDER / 'state/status.json'
 LINKS = (Path(os.environ['ProgramData']) / 'Microsoft/Windows/Start Menu/Programs/Claude Haven.lnk',
          Path(os.environ['PUBLIC']) / 'Desktop/Claude Haven.lnk')
 APPS = r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Claude Haven'
-TITLE = 'Claude Haven  ·  本地工作台'
+TITLE = 'Claude Haven'
+LOCAL = Path(os.environ['LOCALAPPDATA'])
+CLAUDE = Path.home() / '.local/bin/claude.exe'
+HOSTS = Path(os.environ['SystemRoot']) / 'System32/drivers/etc/hosts'
+RUN = r'Software\Microsoft\Windows\CurrentVersion\Run'
 
 
 def powershell(script):
@@ -104,7 +108,7 @@ def window():
         time.sleep(.5)
     user.SetForegroundWindow(c.c_void_p(hwnd))
     time.sleep(20)  # Let the first local reading finish.
-    screen('workbench')
+    screen('window')
     user.ShowWindow(c.c_void_p(hwnd), 6)  # Minimized: the desktop and taskbar icons stay in view.
     time.sleep(2)
     screen('desktop')
@@ -113,7 +117,74 @@ def window():
     while user.FindWindowW(None, TITLE):
         assert time.monotonic() < deadline + 60, 'The workbench did not close'
         time.sleep(.5)
-    print('PASS desktop shortcut opens the workbench', flush=True)
+    print('PASS desktop shortcut opens the window', flush=True)
+
+
+def tour(name, **options):
+    # The same installed program and a person's own clicks, sent through the web view's test port.
+    env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9333')
+    app = subprocess.Popen([EXE], env=env)
+    try:
+        result = subprocess.run(['node', HERE / 'desktop_tour.mjs', name, OUTPUT / 'screens', json.dumps(options)],
+                                timeout=900, stdout=subprocess.PIPE, encoding='utf-8')
+        print(result.stdout, flush=True)
+        assert result.returncode == 0, name
+        return json.loads(result.stdout.splitlines()[-1])
+    finally:
+        user = c.WinDLL('user32.dll')
+        user.FindWindowW.restype = c.c_void_p
+        if hwnd := user.FindWindowW(None, TITLE):
+            user.PostMessageW(c.c_void_p(hwnd), 0x10, 0, 0)
+        app.wait(60)
+
+
+def startup():
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as key:
+            return winreg.QueryValueEx(key, 'Claude Haven')[0]
+    except FileNotFoundError:
+        return None
+
+
+def first_run():
+    """Claude Code from its official address: a failure leaves nothing, then a real installation."""
+    assert not CLAUDE.exists() and not (LOCAL / 'Claude Haven').exists()
+    before = HOSTS.read_bytes()
+    HOSTS.write_bytes(before + b'\r\n127.0.0.1 claude.ai\r\n')
+    try:
+        text = tour('install')['toast']
+    finally:
+        HOSTS.write_bytes(before)
+    assert '没装上' in text and not CLAUDE.exists() and not (Path.home() / '.local/share/claude').exists(), text
+    print('PASS a failed Claude Code installation leaves nothing behind', flush=True)
+    text = tour('install')['toast']
+    assert '装好了' in text, text
+    version = subprocess.run([CLAUDE, '--version'], capture_output=True, check=True, timeout=60).stdout.decode()
+    assert str(CLAUDE.parent).casefold() in powershell("[Environment]::GetEnvironmentVariable('Path','User')").casefold()
+    print('PASS Claude Code installed from the official source:', version.strip(), flush=True)
+
+
+def pages():
+    settings = LOCAL / 'v2rayN/guiConfigs'
+    settings.mkdir(parents=True)
+    (settings / 'guiNConfig.json').write_text('{"made": "for this test"}')
+    # A rule of the kill switch's own group that blocks only an address nobody uses.
+    powershell("New-NetFirewallRule -Name HavenTourRule -DisplayName HavenTourRule -Group 'CPPEK-KillSwitch-v1' "
+               "-Direction Outbound -Action Block -RemoteAddress 203.0.113.77 | Out-Null")
+    try:
+        seen = tour('pages')
+        assert seen['guard'] == ['开着', '已暂停'], seen
+        assert powershell("[string](Get-NetFirewallRule -Name HavenTourRule).Enabled") == 'False'
+        assert startup() == f'"{EXE}" --boot-check', startup()
+        assert seen['title'] and '正在' not in seen['title'], seen
+        assert '备好了' in seen['backup'] or '已经备份' in seen['backup'], seen
+        (settings / 'guiNConfig.json').write_text('{"made": "damaged"}')
+        text = tour('restore')['toast']
+        assert '已经还原' in text and 'for this test' in (settings / 'guiNConfig.json').read_text(), text
+    finally:
+        powershell('Remove-NetFirewallRule -Name HavenTourRule')
+    subprocess.run([EXE, '--boot-check'], check=True, timeout=120)
+    print('PASS four pages, protection release, startup entry, backup and restore', flush=True)
 
 
 def network():
@@ -170,11 +241,14 @@ def main():
         assert fresh_status() > before
         print('PASS Settings entry, duplicate refusal and background check', flush=True)
         window()
+        first_run()
+        pages()
         network()
         account()
     finally:
         run(FOLDER / '卸载.exe', 0)
     absent()
+    assert startup() is None and not (LOCAL / 'Claude Haven').exists()
     print('PASS one-step removal leaves nothing behind', flush=True)
     LINKS[1].write_bytes(b'another icon')
     run(SETUP, 0)

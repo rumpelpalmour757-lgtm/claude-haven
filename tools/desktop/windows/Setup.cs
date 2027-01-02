@@ -556,6 +556,26 @@ internal static class Setup
         MoveFileEx(leftover, null, 4); // MOVEFILE_DELAY_UNTIL_REBOOT
     }
 
+    // What the window itself wrote for this person: one startup entry and one small file. Backups stay.
+    static void ForgetChoices()
+    {
+        try
+        {
+            using (var run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+            {
+                var value = run == null ? null : run.GetValue("Claude Haven") as string;
+                if (value != null && value.StartsWith("\"" + Binary + "\"", StringComparison.OrdinalIgnoreCase))
+                    run.DeleteValue("Claude Haven", false);
+            }
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Claude Haven");
+            string file = Path.Combine(folder, "state.json");
+            if (!Exists(file)) return;
+            Local(folder); Regular(file);
+            File.Delete(file);
+            Directory.Delete(folder);
+        }
+        catch (Exception) { }  // Nothing left here can run or change anything.
+    }
     static void RemoveApp()
     {
         stage = 40;
@@ -600,6 +620,7 @@ internal static class Setup
         DeleteTools(id);
         Clean(Entries.Count, true, true);
         Unlist(id);
+        ForgetChoices();
         Require(!Exists(Install) && !Listed() && Task() == null, "卸载结果尚未确认。");
     }
 
@@ -672,7 +693,7 @@ internal static class Setup
             stage = 11;
 #if INSTALL
             if (!quiet && !Confirm("要在这台电脑上安装 Claude Haven 吗？\n\n"
-                             + "会装好本地工作台，并在开机时检查网络状态。不改代理、路由、时区和防火墙。\n"
+                             + "会装好 Claude Haven，并在开机时检查网络状态。不改代理、路由、时区和防火墙。\n"
                              + "中途失败会自动撤回。以后可在「设置 > 应用」里卸载。")) return 0;
             Work("正在安装，请稍候…", InstallApp);
             // Explorer can keep showing the icon of an earlier version at the same path.

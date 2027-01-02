@@ -34,11 +34,63 @@ _CORES = {'sing-box': 'sing-box', 'sing_box': 'sing-box', 'singbox': 'sing-box',
           'xray': 'Xray', 'v2ray': 'V2Ray', 'mihomo': 'Mihomo', 'verge-mihomo': 'Mihomo',
           'clash': 'Clash', 'hysteria': 'Hysteria', 'hysteria2': 'Hysteria 2',
           'tuic-client': 'TUIC', 'naive': 'Naive', 'naiveproxy': 'NaiveProxy', 'juicity': 'Juicity'}
+_LAUNCHERS = {'v2rayn': 'v2rayN', 'cage': 'CAGE', 'clash-verge': 'Clash Verge',
+              'nekoray': 'NekoRay', 'hiddify': 'Hiddify', 'flclash': 'FlClash',
+              'clash-nyanpasu': 'Clash Nyanpasu', 'tailscaled': 'tailscaled',
+              'wireguard': 'WireGuard', 'openvpn': 'OpenVPN'}
 
 
 class _Inventory(dict):
     def __repr__(self):
         return '<local Windows inventory>'
+
+
+# Display only. Never use this association to select a listener, tunnel or route.
+_SOURCE_QUERY = r"""
+    function Milliseconds([datetime]$Date) {
+        # CIM timestamps have less precision than Process.StartTime.
+        $ticks = $Date.ToUniversalTime().Ticks
+        return $ticks - ($ticks % [TimeSpan]::TicksPerMillisecond)
+    }
+    function Confirm-Process($proc) {
+        # HasExited can be inaccessible for a higher-integrity client. A fresh
+        # snapshot must still identify the exact instance after the owner check.
+        $live = Get-Process -Id $proc.Id
+        if ($live.SessionId -ne $session -or $live.ProcessName -ne $proc.ProcessName -or
+            $live.StartTime -ne $proc.StartTime) { throw 'Changed' }
+    }
+    function Read-LocalProcess($proc) {
+        if (!$sid -or $proc.SessionId -ne $session -or !$proc.StartTime) { throw 'Unavailable' }
+        $row = Get-CimInstance -Query "SELECT Handle,Name,SessionId,CreationDate,ProcessId,ParentProcessId FROM Win32_Process WHERE ProcessId=$($proc.Id)"
+        if (!$row.CreationDate -or $row.ProcessId -ne $proc.Id -or $row.SessionId -ne $session -or
+            $row.Name -ne ($proc.ProcessName + '.exe') -or
+            (Milliseconds $row.CreationDate) -ne (Milliseconds $proc.StartTime)) { throw 'Changed' }
+        $owner = Invoke-CimMethod -InputObject $row -MethodName GetOwnerSid
+        if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $sid) { throw 'Unavailable' }
+        Confirm-Process $proc
+        return $row
+    }
+    if ($cores.Count -gt 0 -and $cores.Count -le 16) {
+        $result.core_sources = @(foreach ($proc in $cores) {
+            $source = @{name=$proc.ProcessName.ToLowerInvariant(); parent=$null; mib=$null}
+            try {
+                $child = Read-LocalProcess $proc
+                if ($null -ne $proc.WorkingSet64) { $source.mib = [int]($proc.WorkingSet64 / 1MB) }
+                $parents = @($visible | Where-Object { $_.Id -eq $child.ParentProcessId })
+                if ($parents.Count -ne 1) { throw 'Parent unavailable' }
+                $launcher = $parents[0].ProcessName.ToLowerInvariant()
+                if ($launcher -match '^(?:(?:claude|haven)[ _-]?)?cage$') { $launcher = 'cage' }
+                elseif ($launcher -notin $clients) { throw 'Unknown parent' }
+                $direct = Read-LocalProcess $parents[0]
+                Confirm-Process $proc
+                if ((Milliseconds $direct.CreationDate) -lt (Milliseconds $child.CreationDate)) {
+                    $source.parent = $launcher
+                }
+            } catch {}
+            $source
+        })
+    }
+"""
 
 
 # No profile scripts, GUI database, subscription, PAC execution or port scan.
@@ -250,15 +302,12 @@ try {
         if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $sid) { throw 'Unverified owner' }
         return $item
     }
-    function Milliseconds([datetime]$Date) {
-        # CIM timestamps have less precision than Process.StartTime.
-        $ticks = $Date.ToUniversalTime().Ticks
-        return $ticks - ($ticks % [TimeSpan]::TicksPerMillisecond)
-    }
+    try { $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { $sid = $null }
+""" + _SOURCE_QUERY + r"""
     if ($v2.Count -ne $guis.Count -or $v2.Count -gt 1 -or $cores.Count -gt 1) { $ambiguous = $true }
     if ($cores.Count -gt 0 -and !$ambiguous -and !$cage) {
         try {
-            $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            if (!$sid) { throw 'Unverified owner' }
             $rows = @(foreach ($p in $cores) {
                 $row = Read-Owner $p.Id
                 if ($row.Name -ne ($p.ProcessName + '.exe') -or !$p.StartTime -or
@@ -338,6 +387,21 @@ def _choice(value, names):
     return value if isinstance(value, str) and value in names else None
 
 
+def _core_sources(data):
+    count = _number(data.get('cores'), 16)
+    entries = data.get('core_sources')
+    if data.get('core') is not True or not count or not isinstance(entries, list) or len(entries) != count:
+        return []
+    sources = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not _choice(entry.get('name'), _CORES):
+            return []
+        sources.append(dict(name=entry['name'], parent=_choice(entry.get('parent'), _LAUNCHERS),
+                            mib=_number(entry.get('mib'))))
+    order = {name: i for i, name in enumerate(_LAUNCHERS)}
+    return sorted(sources, key=lambda s: (order.get(s['parent'], len(order)), s['name']))
+
+
 def _classify(data, chosen, configured, managed=False):
     out = _Inventory(_EMPTY)
     if not isinstance(data, dict):
@@ -358,11 +422,13 @@ def _classify(data, chosen, configured, managed=False):
     for key in ('client_version', 'core_version', 'driver'):
         out[key] = _version(data.get(key))
     out['core_name'] = _choice(data.get('core_name'), _CORES)
+    out['core_sources'] = _core_sources(data)
     if (data.get('incomplete', False) is not False
             or any(out[k] is None for k in (*_FLAGS, 'clients', 'tun_count'))):
         return out
     out.update(known=True)
     conflict = (out['legacy'] or out['ambiguous'] or (out['guard'] and not managed) or out['cage']
+                or (out['cores'] or 0) > 1
                 or (out['network_state'] not in (None, 'Missing') and not managed)
                 or out['clients'] > 1 or out['tun_count'] > 1 or not out['uplink']
                 or (out['tun_count'] == 1 and not out['routed'])
@@ -447,11 +513,22 @@ def rows(data) -> dict[str, list[tuple[str, str]]]:
         value = _version(data.get(key))
         return f' · {value}' if value else ''
 
+    cores = []
+    for source in _core_sources(data):
+        launcher = _LAUNCHERS.get(source['parent'])
+        name = _CORES[source['name']]
+        label = f'{launcher} → {name}' if launcher else f'{name}（来源未核实）'
+        memory = source['mib']
+        cores.append((label, f'{memory} MiB' if memory is not None else unknown))
     core = flag('core')
-    if data.get('core') is True:
+    if cores:
+        core = '　·　'.join(label for label, _ in cores)
+        if len(cores) == 1:
+            core += version('core_version')
+    elif data.get('core') is True:
         name = _CORES.get(_choice(data.get('core_name'), _CORES))
         if name:
-            core = name + ' 运行中' + version('core_version')
+            core = name + '（来源未核实）' + version('core_version')
         elif _number(data.get('cores')):
             core = number('cores', ' 个运行中，归属未核实')
     client = flag('v2rayn')
@@ -507,7 +584,7 @@ def rows(data) -> dict[str, list[tuple[str, str]]]:
         ('可用虚拟内存', number('virtual_mib', ' MiB')),
         ('内存余量', flag('pressure', '物理或虚拟内存余量不足一成', '两项余量均在一成以上')),
         ('v2rayN 工作集', number('client_mib', ' MiB')),
-        ('单一内核工作集', number('core_mib', ' MiB')),
+        *(cores or [('内核工作集', number('core_mib', ' MiB'))]),
     ]
     return {'network': network, 'safety': safety, 'resources': resources}
 

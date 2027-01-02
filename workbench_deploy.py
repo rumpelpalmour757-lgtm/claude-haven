@@ -19,6 +19,9 @@ import sys
 
 
 APP = 'Claude Haven Workbench'
+SHORTCUT = 'Claude Haven.lnk'
+LEGACY_SHORTCUT = APP + '.lnk'
+ICON_SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
 ENTRY = 'workbench.py'
 MARKER = '.haven-install'
 MANIFEST = '.haven-files.json'
@@ -214,7 +217,7 @@ def _payload(folder, installed=False):
 
 
 def _manifest(data, token, python, prior_guard=None):
-    result = dict(schema=1, id=token, python=str(python), files={
+    result = dict(schema=1, id=token, python=str(python), shortcut=SHORTCUT, files={
         name: hashlib.sha256(value).hexdigest() for name, value in data.items()
     })
     if prior_guard:
@@ -227,7 +230,8 @@ def _metadata(path, python):
     _protected(path)
     record = json.loads(_read(path, 32768))
     _require(isinstance(record, dict) and
-             set(record) - {'prior_guard'} == {'schema', 'id', 'python', 'files'} and
+             set(record) - {'prior_guard', 'shortcut'} == {'schema', 'id', 'python', 'files'} and
+             record.get('shortcut', SHORTCUT) == SHORTCUT and
              record['schema'] == 1 and record['python'] == str(python) and
              re.fullmatch('[0-9a-f]{32}', record['id']) and
              isinstance(record['files'], dict) and set(record['files']) == set(FILES) and
@@ -237,11 +241,20 @@ def _metadata(path, python):
     return record
 
 
+def _registered_link(desktop, record):
+    # Older receipts predate the public title change. Never infer ownership
+    # from which name exists, or use a path taken from an external file.
+    return desktop / (SHORTCUT if 'shortcut' in record else LEGACY_SHORTCUT)
+
+
 def _verify(root, python):
     data = _payload(root, True)
     token = _read(root / MARKER, 32).decode('ascii')
     metadata = _metadata(root / MANIFEST, python)
-    _require(metadata == _manifest(data, token, python, metadata.get('prior_guard')),
+    expected = _manifest(data, token, python, metadata.get('prior_guard'))
+    if 'shortcut' not in metadata:
+        expected.pop('shortcut')
+    _require(metadata == expected,
              '工作台文件或解释器已变化，已停止。')
     return token
 
@@ -458,6 +471,7 @@ def _remove(root, python, link):
                              hashlib.sha256(_read(path)).hexdigest() == record['files'][key],
                              '撤销期间发现未登记或已变更的文件，已保留。')
     _require_unused(root, record)
+    link = _registered_link(link.parent, record)
     linked = _present(link)
     if linked:
         _shortcut(link, root, python, record['id'])
@@ -490,7 +504,8 @@ def _remove(root, python, link):
 
 
 def _deploy(root, python, link, data):
-    _require(not os.path.lexists(root) and not os.path.lexists(link), '已有同名目录或快捷方式，未覆盖。')
+    _require(link.name == SHORTCUT and not _present(root) and not _present(link),
+             '已有同名目录或快捷方式，未覆盖。')
     token = secrets.token_hex(16)
     stage = root.with_name(APP + '-' + token)
     temp = link.with_name(APP + '-' + token + '.lnk')
@@ -548,7 +563,7 @@ def main(argv=None):
         desktop = _known(0x19)
         _folder(desktop)
         _protected(desktop)
-        link = desktop / (APP + '.lnk')
+        link = desktop / SHORTCUT
         if args:
             _require(_dll('shell32').IsUserAnAdmin(), '部署或撤销需要管理员权限。')
         if args == ['--remove']:
@@ -559,6 +574,7 @@ def main(argv=None):
             _require(not args, '已有同名目录，未覆盖。')
             _require(not os.path.lexists(root / PENDING), '撤销未完成，请关闭工作台后再次执行 --remove。')
             token = _verify(root, python)
+            link = _registered_link(desktop, _metadata(root / MANIFEST, python))
             _shortcut(link, root, python, token)
             print('工作台及公共桌面入口校验通过，未作更改。')
             return 0
@@ -566,12 +582,12 @@ def main(argv=None):
         for name, content in data.items():
             if name.endswith('.py'):
                 compile(content, name, 'exec')
-        _require(not os.path.lexists(link), '公共桌面已有同名入口，未覆盖。')
+        _require(not _present(link), '公共桌面已有同名入口，未覆盖。')
         if not args:
             print('解释器、Tk、源码及目标目录检查通过。未部署，未更改网络。')
             return 0
         _deploy(root, python, link, data)
-        print('工作台已部署。请从公共桌面打开 Claude Haven Workbench。网络配置未改动。')
+        print('工作台已部署。请从公共桌面打开 Claude Haven。网络配置未改动。')
         return 0
     except Refused as error:
         print(str(error))

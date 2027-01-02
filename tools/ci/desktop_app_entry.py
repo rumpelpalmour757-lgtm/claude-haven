@@ -96,8 +96,13 @@ def _smoke(report):
     docs = Path(desktop_check.__file__).resolve().with_name("docs")
     if any(not (docs / name).is_file() for name in ("index.html", "app.js", "styles.css")):
         return 5
+    import haven_window
+    import webview  # noqa: F401
+    if any(mark in haven_window.document() for mark in ("/*style*/", "/*script*/")) or not (
+            Path(haven_window.__file__).with_name("leak-check.html").is_file()):
+        return 11
     for name in ("audit_client_boundary.py", "claude_local_data.py", "Collect-WindowsEvidence.ps1",
-                 "inspect_unix_network.py"):
+                 "inspect_unix_network.py", *(["Manage-WindowsKillSwitch.ps1"] if sys.platform == "win32" else [])):
         if not report._ensure_unlinked_script(report.ROOT / name):
             return 6
     # Exercise the real process boundary and result decoding. An empty fixture
@@ -159,13 +164,23 @@ def main():
     # Resolve the directory (a PyInstaller Frameworks -> Resources symlink
     # on macOS), never individual files. Preserve the collector link checks.
     report.ROOT = (Path(sys._MEIPASS) / "collectors").resolve(strict=True)
+    if argv == ["--boot-check"]:
+        import haven_core
+        return haven_core.boot_check()
     if argv == ["--self-test"]:
         return _smoke(report)
-    if argv:
+    classic = argv == ["--classic"]
+    if argv and not classic:
         return _child(argv, report.ROOT)
     import desktop_check
     import haven_start
-    if sys.platform == "win32" and not haven_start.dedicated_login():
+    if haven_start.dedicated_login():
+        return desktop_check.main()
+    if not classic:
+        import haven_window
+        if haven_window.available():
+            return haven_window.main()
+    if sys.platform == "win32":
         import desktop_home
         return desktop_home.main()
     return desktop_check.main()

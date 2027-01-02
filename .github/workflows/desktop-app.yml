@@ -35,7 +35,8 @@ jobs:
           python-version: '3.13'
       - name: 安装打包工具
         run: >-
-          python -I -B -m pip install --disable-pip-version-check --only-binary=:all:
+          python -I -B -m pip install --disable-pip-version-check --only-binary=:all: --no-binary=proxy_tools
+          -r tools/desktop/requirements.txt
           pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 pillow==12.2.0
       - name: 打包、解压、在离线模式启动真实应用
         run: python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
