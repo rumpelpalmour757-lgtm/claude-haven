@@ -1,11 +1,15 @@
 // Built as three fixed actions using the inbox .NET Framework 4.x C# compiler.
+// INSTALL is the only file people download. It carries the application and the other two.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Management;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -15,6 +19,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -29,7 +34,11 @@ internal static class Setup
     static readonly string Menu = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
     static readonly string Install = Path.Combine(Programs, App), Binary = Path.Combine(Install, Exe);
     static readonly string Receipt = Path.Combine(Install, ".haven-install"), State = Path.Combine(Install, "state");
-    static readonly string Shortcut = Path.Combine(Menu, App + ".lnk");
+    static readonly string Desktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+    static readonly string[] Shortcuts = { Path.Combine(Menu, App + ".lnk"), Path.Combine(Desktop, App + ".lnk") };
+    const string RemoveExe = "卸载.exe", GuardExe = "专用保护.exe";
+    static readonly string Remover = Path.Combine(Install, RemoveExe), GuardTool = Path.Combine(Install, GuardExe);
+    const string AppsKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + App;
     static readonly Assembly Self = Assembly.GetExecutingAssembly();
     static readonly List<string> Entries = new List<string>();
     static readonly Dictionary<string, string> Digests = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -56,7 +65,7 @@ internal static class Setup
     static void Local(string path)
     {
         Require(Regex.IsMatch(path, @"^[A-Za-z]:\\") && new DriveInfo(Path.GetPathRoot(path)).DriveType == DriveType.Fixed,
-                "请解压到本机固定磁盘。");
+                "需要本机固定磁盘。");
         for (DirectoryInfo dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
             Require(dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) == 0, "文件夹不可用或经过链接。");
     }
@@ -79,12 +88,12 @@ internal static class Setup
 
     static void Regular(string path) { using (Open(path)) {} }
 
-    static string ReadSmall(string path)
+    static string ReadSmall(string path, int limit = 512)
     {
         using (var file = Open(path))
         using (var reader = new StreamReader(file))
         {
-            Require(file.Length <= 512, "记录长度异常。");
+            Require(file.Length <= limit, "记录长度异常。");
             return reader.ReadToEnd();
         }
     }
@@ -120,6 +129,7 @@ internal static class Setup
             {
                 Require((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0, why);
                 if (installed && (path == State || path == Receipt)) continue;
+                if (installed && (path == Remover || path == GuardTool)) { Regular(path); continue; }
                 string digest;
                 Require(Digests.TryGetValue(path.Substring(root.Length + 1), out digest), why);
                 if (digest == "-")
@@ -304,58 +314,126 @@ internal static class Setup
         throw new Failure("程序仍在运行，未删除文件。请关闭程序再试。");
     }
 
-    static void CheckShortcut(string id)
+    static void AddShortcut(string path, string id)
     {
-        Regular(Shortcut);
-        dynamic link = shell.CreateShortcut(Shortcut);
+        string temp = Path.Combine(Path.GetDirectoryName(path), "Haven-" + id + ".lnk");
+        Require(!Exists(temp), "临时文件已存在。");
+        dynamic link = shell.CreateShortcut(temp);
+        link.TargetPath = Binary;
+        link.WorkingDirectory = Install;
+        link.Description = Owner + id;
+        try { link.Save(); File.Move(temp, path); }
+        finally { if (Exists(temp)) { Regular(temp); File.Delete(temp); } }
+    }
+
+    static void CheckShortcut(string path, string id)
+    {
+        Regular(path);
+        dynamic link = shell.CreateShortcut(path);
         Require(link.Description == Owner + id && link.TargetPath == Binary &&
                 String.IsNullOrEmpty((string)link.Arguments) && link.WorkingDirectory == Install,
                 "同名快捷方式不属于本次安装。");
     }
 
+    static RegistryKey Machine() { return RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64); }
+
+    // The entry under Settings > Apps.
+    static bool Listed()
+    {
+        using (var root = Machine())
+        using (var key = root.OpenSubKey(AppsKey)) return key != null;
+    }
+
+    static void ListApp(string id)
+    {
+        using (var root = Machine())
+        using (var key = root.CreateSubKey(AppsKey))
+        {
+            key.SetValue("HavenInstall", id);
+            key.SetValue("DisplayName", App);
+            key.SetValue("DisplayVersion", Self.GetName().Version.ToString(3));
+            key.SetValue("Publisher", "Celeste");
+            key.SetValue("DisplayIcon", Binary);
+            key.SetValue("InstallLocation", Install);
+            key.SetValue("UninstallString", "\"" + Remover + "\"");
+            key.SetValue("EstimatedSize", (int)(Entries.Where(name => Digests[name] != "-")
+                         .Sum(name => new FileInfo(Path.Combine(Install, name)).Length) / 1024), RegistryValueKind.DWord);
+            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        }
+    }
+
+    static void CheckListed(string id)
+    {
+        using (var root = Machine())
+        using (var key = root.OpenSubKey(AppsKey))
+            Require(key != null && (key.GetValue("HavenInstall") as string) == id, "系统的应用列表记录不匹配。");
+    }
+
+    static void Unlist(string id)
+    {
+        CheckListed(id);
+        using (var root = Machine()) root.DeleteSubKey(AppsKey);
+    }
+
+    // People may delete a shortcut themselves. A different file under that name is not ours to touch.
     static string Installed()
     {
         Verify(Install, true);
         string id = ReadSmall(Receipt);
         Require(Regex.IsMatch(id, @"^[a-f0-9]{32}\z"), "安装记录无效。");
         Watch(id);
-        CheckShortcut(id);
+        foreach (string path in Shortcuts) if (Exists(path)) CheckShortcut(path, id);
+        CheckListed(id);
         StateFiles();
         return id;
+    }
+
+    static void Unpack(ZipArchive package, string name, string dest)
+    {
+        var entry = package.GetEntry(name);
+        Require(entry != null, "安装程序内容不完整，请重新下载。");
+        using (var input = entry.Open())
+        using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write)) input.CopyTo(output);
     }
 
     static void InstallApp()
     {
         stage = 20;
-        string source = Path.Combine(Path.GetDirectoryName(Self.Location), App);
-        Verify(source, false);
+        Local(Desktop);
         stage = 21;
-        Require(!Exists(Install) && !Exists(Shortcut) && Task() == null, "已有同名目录、快捷方式或任务，未覆盖。");
-        string id = Guid.NewGuid().ToString("N");
-        string staging = Path.Combine(Programs, "Haven-" + id), temp = Path.Combine(Menu, "Haven-" + id + ".lnk");
+        Require(!Exists(Install) && !Shortcuts.Any(Exists) && !Listed() && Task() == null,
+                "这台电脑已经装过 Claude Haven，没有改动。要更新，请先在「设置 > 应用」里卸载旧版。"
+                + "v0.9.0 请用原压缩包里的「卸载.exe」。");
+        string id = Guid.NewGuid().ToString("N"), staging = Path.Combine(Programs, "Haven-" + id);
         int copied = 0;
-        bool state = false, marked = false, registered = false, linked = false;
+        bool state = false, marked = false, registered = false, listed = false;
+        var tools = new List<string>();
+        var links = new List<string>();
         stage = 22;
-        Require(!Exists(staging) && !Exists(temp), "临时文件已存在。");
+        Require(!Exists(staging), "临时文件已存在。");
         Directory.CreateDirectory(staging, Permissions(false));
         try { Directory.Move(staging, Install); }
         catch { Directory.Delete(staging); throw; }
         try
         {
-            foreach (string name in Entries)
+            using (var package = new ZipArchive(Self.GetManifestResourceStream("HavenPackage"), ZipArchiveMode.Read))
             {
-                string dest = Path.Combine(Install, name);
-                if (Digests[name] == "-") { Directory.CreateDirectory(dest); copied++; }
-                else
-                    using (var input = Open(Path.Combine(source, name)))
-                    using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write))
-                    {
-                        copied++;
-                        input.CopyTo(output);
-                    }
+                foreach (string name in Entries)
+                {
+                    string dest = Path.Combine(Install, name);
+                    if (Digests[name] == "-") Directory.CreateDirectory(dest);
+                    else Unpack(package, "app/" + name.Replace('\\', '/'), dest);
+                    copied++;
+                }
+                stage = 23;
+                Verify(Install, false);
+                foreach (string path in new[] { GuardTool, Remover })
+                {
+                    Unpack(package, Path.GetFileName(path), path);
+                    tools.Add(path);
+                }
             }
-            stage = 23;
-            Verify(Install, false);
             Directory.CreateDirectory(State, Permissions(true));
             state = true;
             using (var record = new FileStream(Receipt, FileMode.CreateNew, FileAccess.Write))
@@ -369,13 +447,9 @@ internal static class Setup
             stage = 25;
             Start(id);
             stage = 26;
-            dynamic link = shell.CreateShortcut(temp);
-            link.TargetPath = Binary;
-            link.WorkingDirectory = Install;
-            link.Description = Owner + id;
-            link.Save();
-            try { File.Move(temp, Shortcut); linked = true; }
-            finally { if (Exists(temp)) { Regular(temp); File.Delete(temp); } }
+            foreach (string path in Shortcuts) { AddShortcut(path, id); links.Add(path); }
+            listed = true;
+            ListApp(id);
             stage = 27;
             Installed();
         }
@@ -383,8 +457,10 @@ internal static class Setup
         {
             int failed = stage;
             stage = 28;
-            if (linked) { CheckShortcut(id); File.Delete(Shortcut); }
+            if (listed) using (var root = Machine()) root.DeleteSubKey(AppsKey, false);
+            foreach (string path in links) { CheckShortcut(path, id); File.Delete(path); }
             if (registered) Stop(id);
+            foreach (string path in tools) { Regular(path); File.Delete(path); }
             Clean(copied, state, marked);
             stage = failed;
             throw;
@@ -435,8 +511,7 @@ internal static class Setup
     {
         stage = 30;
         Require(!quiet, "专用保护需要本人确认。");
-        if (!Confirm("要启用 Claude 专用保护吗？只限制专用账户联网，需要配置本机代理。请先注销专用账户。\n\n"
-                     + "选「否」保留基础监测，稍后可运行「专用保护.exe」。")) return;
+        if (!Confirm("要启用 Claude 专用保护吗？只限制专用账户联网，需要配置本机代理。请先注销专用账户。")) return;
         Installed();
         stage = 31;
         if (!AccountExists())
@@ -454,11 +529,36 @@ internal static class Setup
         Require(result == 0 || result == 2, "专用保护未完成。请先核对配置，基础监测仍可用。");
     }
 
+    // A whole-computer network profile belongs to this copy only if it carries this receipt.
+    static bool OwnsNetwork(string id)
+    {
+        string folder = Path.Combine(Programs, "Claude Haven Network");
+        if (!Exists(folder)) return false;
+        Local(folder);
+        var data = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
+            ReadSmall(Path.Combine(folder, "receipt.json"), 32768));
+        return data["id"] as string == id;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool MoveFileEx(string source, string target, int flags);
+
+    static void DeleteTools(string id)
+    {
+        if (Exists(GuardTool)) { Regular(GuardTool); File.Delete(GuardTool); }
+        if (!Exists(Remover)) return;
+        Regular(Remover);
+        if (!Remover.Equals(Self.Location, StringComparison.OrdinalIgnoreCase)) { File.Delete(Remover); return; }
+        // Windows cannot delete a running program, but can move it out of the folder.
+        string leftover = Path.Combine(Programs, "Haven-" + id + ".exe");
+        File.Move(Remover, leftover);
+        MoveFileEx(leftover, null, 4); // MOVEFILE_DELAY_UNTIL_REBOOT
+    }
+
     static void RemoveApp()
     {
         stage = 40;
         string id = Installed();
-        bool removedGuard = false;
         string guard = Path.Combine(Programs, "ClaudeHavenAccountGuard");
         if (Exists(guard))
         {
@@ -471,27 +571,81 @@ internal static class Setup
                 Require(!quiet, "移除专用保护需要本人确认。");
                 Require(Run(Binary, "--guard-remove", false) == 0 && !Exists(marker),
                         "专用保护尚未移除，已保留程序和基础监测。");
-                removedGuard = true;
             }
+        }
+        if (OwnsNetwork(id))
+        {
+            stage = 45;
+            Require(!quiet, "撤销整机网络需要本人确认。");
+            Require(Run(Binary, "--network-undo", false) == 0 && !OwnsNetwork(id),
+                    "整机网络设置尚未撤销，已保留程序。请用当时配置它的管理员账户再试。");
         }
         stage = 42;
         var timer = Stopwatch.StartNew();
         for (;;)
         {
             var running = Processes();
-            Require((running & Running.Other) == 0, "请关闭全部 Claude Haven 窗口再试。");
-            if ((running & Running.Guard) == 0) break;
-            Require(removedGuard && timer.Elapsed.TotalSeconds < 15, "专用保护进程仍在运行，未删除程序文件。");
-            Thread.Sleep(250);
+            bool open = (running & Running.Other) != 0;
+            if (!open && (running & Running.Guard) == 0) break;
+            if (timer.Elapsed.TotalSeconds < 15 && (!open || !quiet)) { Thread.Sleep(250); continue; }
+            throw new Failure(open ? "Claude Haven 窗口还开着。请关闭后再卸载。"
+                                   : "专用保护进程仍在运行，未删除程序文件。");
         }
         Require(Installed() == id, "安装记录发生变化。");
         stage = 43;
         Stop(id);
         stage = 44;
-        CheckShortcut(id);
-        File.Delete(Shortcut);
+        foreach (string path in Shortcuts) if (Exists(path)) { CheckShortcut(path, id); File.Delete(path); }
+        DeleteTools(id);
         Clean(Entries.Count, true, true);
-        Require(!Exists(Install) && !Exists(Shortcut) && Task() == null, "卸载结果尚未确认。");
+        Unlist(id);
+        Require(!Exists(Install) && !Shortcuts.Any(Exists) && !Listed() && Task() == null, "卸载结果尚未确认。");
+    }
+
+    static void Connect()
+    {
+        engine = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
+        engine.Connect();
+        scheduler = engine.GetFolder("\\");
+        shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
+    }
+
+    // The window only shows that something is happening. It cannot be closed half way.
+    static void Work(string text, Action action)
+    {
+        if (quiet) { Connect(); action(); return; }
+        Exception failure = null;
+        using (var form = new Form { Text = App, ClientSize = new Size(400, 104), MaximizeBox = false, MinimizeBox = false,
+                                     ControlBox = false, FormBorderStyle = FormBorderStyle.FixedDialog,
+                                     StartPosition = FormStartPosition.CenterScreen })
+        {
+            form.Controls.Add(new Label { Text = text, AutoSize = true, Location = new Point(22, 22) });
+            form.Controls.Add(new ProgressBar { Style = ProgressBarStyle.Marquee, Bounds = new Rectangle(22, 56, 356, 20) });
+            var worker = new Thread(() =>
+            {
+                try { Connect(); action(); }
+                catch (Exception error) { failure = error; }
+                finally { form.BeginInvoke(new Action(form.Dispose)); }
+            });
+            worker.SetApartmentState(ApartmentState.STA);
+            form.Shown += (sender, e) => worker.Start();
+            Application.Run(form);
+        }
+        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [DllImport("shell32.dll")]
+    static extern void SHChangeNotify(int what, uint flags, IntPtr item1, IntPtr item2);
+
+    // Setup is elevated. Let the desktop's own Explorer open the application as the ordinary user.
+    static void OpenApp()
+    {
+        try
+        {
+            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            using (Process.Start(explorer, "\"" + Shortcuts[0] + "\"")) {}
+        }
+        catch (Exception) { MessageBox.Show("已经装好。请双击桌面上的 Claude Haven 打开。", App); }
     }
 
     [STAThread]
@@ -505,31 +659,31 @@ internal static class Setup
                     .IsInRole(WindowsBuiltInRole.Administrator), "需要 64 位 Windows 和管理员权限。");
             Directory.SetCurrentDirectory(Environment.SystemDirectory);
             Environment.SetEnvironmentVariable("PATH", Environment.SystemDirectory);
+#if !INSTALL
+            // The installer carries everything inside itself, so a download folder is fine.
             Local(Path.GetDirectoryName(Self.Location));
             Regular(Self.Location);
+#endif
             Local(Programs);
             Local(Menu);
             LoadInventory();
+            Application.EnableVisualStyles();
             stage = 11;
-            engine = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true));
-            engine.Connect();
-            scheduler = engine.GetFolder("\\");
-            shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell", true));
 #if INSTALL
-            if (!quiet && !Confirm("安装 Claude Haven 到开始菜单并启用开机后台监测？\n\n"
-                             + "默认只读取本机状态，不改变代理、路由、时区或防火墙。")) return 0;
-            InstallApp();
-            if (!quiet)
-            {
-                MessageBox.Show("安装完成，后台监测已启动。可从开始菜单打开。", App);
-                Guard();
-            }
+            if (!quiet && !Confirm("要在这台电脑上安装 Claude Haven 吗？\n\n"
+                             + "会装好本地工作台，并在开机时检查网络状态。不改代理、路由、时区和防火墙。\n"
+                             + "中途失败会自动撤回。以后可在「设置 > 应用」里卸载。")) return 0;
+            Work("正在安装，请稍候…", InstallApp);
+            // Explorer can keep showing the icon of an earlier version at the same path.
+            SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+            if (!quiet) OpenApp();
 #elif REMOVE
-            if (!quiet && !Confirm("卸载 Claude Haven 和本软件安装的专用保护？专用账户和用户数据将保留。"
-                                 + "请先关闭程序窗口并注销专用账户。")) return 0;
-            RemoveApp();
+            if (!quiet && !Confirm("要卸载 Claude Haven 吗？\n\n由它配置的专用保护和整机网络会一并撤销，"
+                                 + "请先注销专用账户。你的代理软件、账户和个人文件都会保留。")) return 0;
+            Work("正在卸载，请稍候…", RemoveApp);
             if (!quiet) MessageBox.Show("已卸载 Claude Haven。", App);
 #elif GUARD
+            Connect();
             Guard();
 #else
 #error A fixed action is required.

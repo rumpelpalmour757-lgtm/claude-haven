@@ -12,6 +12,7 @@ import tempfile
 
 _COLLECT = ["-E", "-s", "-S", "-B", "-X", "utf8"]
 _GUARD = ("--guard-install", "--guard-remove", "--guard-listen", "--guard-supervise")
+_NETWORK = ("--network-install", "--network-undo", "--network-start")
 _MAC_CA = "/etc/ssl/cert.pem"
 
 
@@ -110,6 +111,16 @@ def _smoke(report):
         if (result.get("status") != "collected" or data.get("files") != 0
                 or data.get("contents_read") is not False or data.get("user_config_present") is not True):
             return 7
+    if sys.platform == "win32":
+        import desktop_home
+        window = tk.Tk()
+        try:
+            home = desktop_home.Home(window, refresh=False)
+            for page in home.PAGES:
+                home.select(page)
+                window.update_idletasks()
+        finally:
+            window.destroy()
     window = tk.Tk()
     window.withdraw()
     try:
@@ -140,6 +151,10 @@ def main():
         import machine_setup
         return machine_setup.main(argv[0])
 
+    if len(argv) == 1 and argv[0] in _NETWORK and sys.platform == "win32":
+        import machine_network
+        return machine_network.main(argv[0])
+
     import environment_report as report
     # Resolve the directory (a PyInstaller Frameworks -> Resources symlink
     # on macOS), never individual files. Preserve the collector link checks.
@@ -149,6 +164,10 @@ def main():
     if argv:
         return _child(argv, report.ROOT)
     import desktop_check
+    import haven_start
+    if sys.platform == "win32" and not haven_start.dedicated_login():
+        import desktop_home
+        return desktop_home.main()
     return desktop_check.main()
 
 

@@ -37,6 +37,8 @@ def main():
 
     import haven_start
     if len(sys.argv) == 1:
+        # Otherwise the taskbar groups this window under Python and shows its icon.
+        shell.SetCurrentProcessExplicitAppUserModelID('ClaudeHaven.Workbench')
         if haven_start.dedicated_login():
             if shell.IsUserAnAdmin() or haven_start.main():
                 return error('专用账户或隔离规则未通过核对。请由管理员检查专用保护。')

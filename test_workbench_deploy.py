@@ -63,7 +63,7 @@ class WorkbenchDeploymentTests(unittest.TestCase):
         self.root.mkdir()
         for name in setup.DIRECTORIES:
             (self.root / name).mkdir()
-        data = {name: b'fixture' for name in (*setup.FILES, setup.ICON)}
+        data = {name: b'fixture' for name in setup.FILES}
         for name, content in data.items():
             (self.root / name).write_bytes(content)
         (self.root / setup.MARKER).write_text(self.token)

@@ -1,10 +1,11 @@
-"""Build and exercise the native desktop archive on a fresh GitHub runner."""
+"""Build and exercise the native desktop installer on a fresh GitHub runner."""
 import argparse
 import hashlib
 import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -40,10 +41,8 @@ def stage_sources(bundle, mac):
                 ".py", ".json", ".md", ".txt", ".ps1", ".command", ".cmd", ".html"}):
             dest = toolkit / rel
         elif rel.parts[0] in ("docs", "mobile") and rel.suffix in {
-                ".md", ".html", ".js", ".css", ".svg", ".png", ".pdf", ".json", ".conf", ".py"}:
+                ".md", ".html", ".js", ".css", ".svg", ".png", ".ico", ".pdf", ".json", ".conf", ".py"}:
             dest = toolkit / rel
-        elif not mac and rel.parent == Path("tools/desktop/windows") and rel.suffix == ".txt":
-            dest = bundle / rel.name
         else:
             continue
         src = ROOT / rel
@@ -68,7 +67,8 @@ def freeze(toolkit, work, mac):
         sys.executable, "-I", "-B", "-m", "PyInstaller", "--clean", "--noconfirm",
         "--onedir", "--windowed", "--noupx", "--name", APP,
         "--paths", toolkit, "--distpath", dist, "--workpath", work / "build", "--specpath", work,
-        "--icon", toolkit / "docs/images/logo.png", "--add-data", f"{toolkit / 'docs'}:docs",
+        "--icon", toolkit / ("docs/images/logo.png" if mac else "docs/images/logo.ico"), "--add-data", f"{toolkit / 'docs'}:docs",
+        "--add-data", f"{toolkit / 'LICENSE'}:.", "--add-data", f"{toolkit / 'THIRD-PARTY-NOTICES.md'}:.",
     ]
     for name in COLLECTORS:
         command.extend(["--add-data", f"{toolkit / name}:collectors"])
@@ -99,18 +99,20 @@ def verify_mac(bundle):
     return exe
 
 
-def archive_and_verify(bundle, archive, verified, mac):
-    if mac:
-        verify_mac(bundle)
-        run([sys.executable, "-I", "-B", "tools/desktop/macos/seal.py", bundle])
-        # ditto preserves the app's relative framework links and executable bits.
-        run(["/usr/bin/ditto", "-c", "-k", "--norsrc", bundle, archive])
-        run(["/usr/bin/ditto", "-x", "-k", archive, verified])
-        return verify_mac(verified)
-    run([sys.executable, "-I", "-B", "tools/desktop/windows/build.py", bundle], timeout=120)
-    shutil.make_archive(str(archive.with_suffix("")), "zip", bundle)
-    shutil.unpack_archive(archive, verified)
-    return verified / APP / f"{APP}.exe"
+def archive_and_verify(bundle, archive, verified):
+    verify_mac(bundle)
+    run([sys.executable, "-I", "-B", "tools/desktop/macos/seal.py", bundle])
+    # ditto preserves the app's relative framework links and executable bits.
+    run(["/usr/bin/ditto", "-c", "-k", "--norsrc", bundle, archive])
+    run(["/usr/bin/ditto", "-x", "-k", archive, verified])
+    return verify_mac(verified)
+
+
+def windows_setup(bundle, target):
+    sys.path.insert(0, str(ROOT / "tools/desktop/windows"))
+    import build
+    version = re.search(r'(?m)^KIT_VERSION = "([0-9.]+)"$', (ROOT / "environment_report.py").read_text("utf-8"))[1]
+    build.build(bundle / APP, ROOT / "docs/images/logo.ico", version, target)
 
 
 def smoke(exe, cwd):
@@ -136,14 +138,19 @@ def main():
     output.mkdir()
     bundle = output / "bundle"
     verified = output / "verified"
-    archive = output / f"Claude-Haven-{target}.zip"
     mac = sys.platform == "darwin"
+    archive = output / (f"Claude-Haven-{target}.zip" if mac else f"Claude-Haven-Setup-{target}.exe")
     toolkit = stage_sources(bundle, mac)
     freeze(toolkit, output / "work", mac)
-    exe = archive_and_verify(bundle, archive, verified, mac)
-    if not (verified / "Toolkit/desktop_check.py").is_file():
-        raise ValueError("Missing toolkit")
+    if mac:
+        exe = archive_and_verify(bundle, archive, verified)
+        if not (verified / "Toolkit/desktop_check.py").is_file():
+            raise ValueError("Missing toolkit")
+    else:
+        exe = bundle / APP / f"{APP}.exe"
     smoke(exe, output)
+    if not mac:
+        windows_setup(bundle, archive)
     with archive.open("rb") as f:
         digest = hashlib.file_digest(f, "sha256").hexdigest()
     print(f"Desktop smoke passed. SHA-256 {digest}  {archive.name}")

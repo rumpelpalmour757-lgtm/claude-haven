@@ -23,7 +23,7 @@ ENTRY = 'workbench.py'
 MARKER = '.haven-install'
 MANIFEST = '.haven-files.json'
 PENDING = '.haven-removing.json'
-ICON = 'workbench.ico'  # Generated locally from the reviewed logo, never copied from a working tree.
+ICON = 'docs/images/logo.ico'  # Every size Windows asks for, made from logo.png.
 DIRECTORIES = ('docs', 'docs/images')
 # Fixed reviewed inputs. Never glob a working copy or carry reports, secrets,
 # logs, cache files, local configs, or old binaries into the protected tree.
@@ -41,7 +41,7 @@ FILES = (
     'audit_account_export.py', 'audit_client_boundary.py', 'client_review.py',
     'claude_local_data.py', 'environment_report.py', 'risk_model.py', 'share_report.py',
     'Collect-WindowsEvidence.ps1', 'LICENSE', 'THIRD-PARTY-NOTICES.md',
-    'docs/index.html', 'docs/app.js', 'docs/styles.css', 'docs/images/logo.png',
+    'docs/index.html', 'docs/app.js', 'docs/styles.css', 'docs/images/logo.png', ICON,
     'docs/images/desktop-preview.svg', 'docs/images/hajimi-mascot.svg',
     'docs/CLIENT-BOUNDARY-AND-LEAK-REPORT.md', 'docs/CLAUDE-PRIVACY-REVIEW.md',
 )
@@ -199,12 +199,10 @@ def _paths():
 
 def _payload(folder, installed=False):
     _folder(folder)
-    files = FILES
     for item in DIRECTORIES:
         _stat(folder / item, True)
     if installed:
-        files = (*FILES, ICON)
-        names = set(files) | set(DIRECTORIES) | {MARKER, MANIFEST}
+        names = set(FILES) | set(DIRECTORIES) | {MARKER, MANIFEST}
         for directory in (folder, *(folder / item for item in DIRECTORIES)):
             _protected(directory)
             for path in directory.iterdir():
@@ -212,7 +210,7 @@ def _payload(folder, installed=False):
                 _require(rel in names, '工作台中有未登记的文件，已停止。')
                 _stat(path, rel in DIRECTORIES)
                 _protected(path)
-    return {name: _read(folder / name) for name in files}
+    return {name: _read(folder / name) for name in FILES}
 
 
 def _manifest(data, token, python, prior_guard=None):
@@ -232,7 +230,7 @@ def _metadata(path, python):
              set(record) - {'prior_guard'} == {'schema', 'id', 'python', 'files'} and
              record['schema'] == 1 and record['python'] == str(python) and
              re.fullmatch('[0-9a-f]{32}', record['id']) and
-             isinstance(record['files'], dict) and set(record['files']) == set(FILES) | {ICON} and
+             isinstance(record['files'], dict) and set(record['files']) == set(FILES) and
              all(re.fullmatch('[0-9a-f]{64}', digest) for digest in record['files'].values()))
     if 'prior_guard' in record:
         _require(re.fullmatch('(desktop|script)-[0-9a-f]{64}', record['prior_guard']))
@@ -248,8 +246,29 @@ def _verify(root, python):
     return token
 
 
+def _frozen():
+    return getattr(sys, 'frozen', False) is True
+
+
+def _packaged():
+    """The double-click installer's own copy. Its program is both interpreter and entry."""
+    import machine_setup  # Only bundled code can reach this. The deployment driver stays standalone.
+    exe = machine_setup._executable()
+    for path in (exe.parent, exe, exe.parent / MARKER):
+        _protected(path)
+    return exe
+
+
+def arguments(entry, command):
+    """Fixed arguments for the program returned first by runtime_paths()."""
+    return command if _frozen() else f'-I -S -B "{entry}" {command}'
+
+
 def runtime_paths():
     """Validate the running deployed copy before returning the fixed UAC/task targets."""
+    if _frozen():
+        exe = _packaged()
+        return exe, exe
     root, python = _paths()
     _require(Path(__file__) == root / 'workbench_deploy.py' and Path(sys.argv[0]) == root / ENTRY,
              '请从已部署的桌面入口打开工作台。')
@@ -267,21 +286,6 @@ def _powershell(script, **values):
                           cwd=system, env=env, check=True, timeout=35, stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           creationflags=subprocess.CREATE_NO_WINDOW).stdout
-
-
-def _icon(folder):
-    icon = _powershell(r"""
-Add-Type -AssemblyName System.Drawing
-$src = [Drawing.Bitmap]::new($env:LOGO)
-$bmp = [Drawing.Bitmap]::new($src, 64, 64)
-$icon = [Drawing.Icon]::FromHandle($bmp.GetHicon())
-$out = [IO.MemoryStream]::new()
-$icon.Save($out)
-$out.Position = 0
-$out.CopyTo([Console]::OpenStandardOutput())
-""", LOGO=str(folder / 'docs/images/logo.png'))
-    _require(icon.startswith(b'\0\0\1\0') and len(icon) < 65536)
-    return icon
 
 
 def _shortcut(path, root, python, token, create=False):
@@ -461,7 +465,7 @@ def _remove(root, python, link):
         manifest.rename(pending)
     if linked:
         link.unlink()
-    for name in (*reversed(FILES), ICON, MARKER):
+    for name in (*reversed(FILES), MARKER):
         path = root / name
         if _present(path):
             _folder(path.parent)
@@ -507,14 +511,12 @@ def _deploy(root, python, link, data):
             directories.append(name)
         for name, content in data.items():
             put(name, content)
-        icon = _icon(stage)
-        put(ICON, icon)
         put(MARKER, token.encode())
         try:
             prior = _legacy_guard(root.parent / 'ClaudeHavenAccountGuard')
         except (OSError, Refused):
             prior = None  # Unknown ownership must never authorize removing another installation.
-        put(MANIFEST, json.dumps(_manifest({**data, ICON: icon}, token, python, prior),
+        put(MANIFEST, json.dumps(_manifest(data, token, python, prior),
                                  sort_keys=True).encode())
         _require(_verify(stage, python) == token)
         stage.rename(root)  # Windows rename refuses an existing destination.

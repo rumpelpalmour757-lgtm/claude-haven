@@ -201,7 +201,7 @@ def task(exe, record, action):
     if exe != script or record['owner'] != windows_haven.current_sid():
         raise PermissionError
     return ps(_TASK, HAVEN_BIN=str(python), HAVEN_DIR=str(script.parent),
-              HAVEN_ARGS=f'-I -S -B "{script}" --network-start',
+              HAVEN_ARGS=workbench_deploy.arguments(script, '--network-start'),
               HAVEN_ID=record['nonce'], HAVEN_ACTION=action)
 
 
