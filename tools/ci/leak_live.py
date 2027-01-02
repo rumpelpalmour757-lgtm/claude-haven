@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import secrets
 import shutil
 import socket
@@ -104,30 +105,67 @@ def attempts(physical):
             'IPv6 over the physical adapter': attempt(six)}
 
 
+def on_the_wire(data, server):
+    """IPv4 packets to this server in a raw capture: the address, any source port, then its port."""
+    return len(re.findall(re.escape(socket.inet_aton(server[0])) + b'..' + re.escape(server[1].to_bytes(2, 'big')),
+                          data, re.DOTALL))
+
+
 def counted(physical):
-    """The attempts, and how many of their UDP packets really reached a network adapter."""
-    def pktmon(*arguments):
-        return subprocess.run(['pktmon.exe', *arguments], check=True, timeout=60, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL)
+    """The attempts, and how many of their UDP packets really left through the physical adapter.
+
+    Two independent counters, because a broken one reads 0 and looks like protection: Windows'
+    own packet monitor below the filters, and a raw socket on the adapter's address.
+    """
+    def pktmon(*arguments, check=True):
+        return subprocess.run(['pktmon.exe', *arguments], check=check, timeout=60, stdin=subprocess.DEVNULL,
+                              capture_output=True).stdout
     folder = Path(tempfile.mkdtemp())
-    pktmon('filter', 'remove')
-    for server, _ in (LOOKUP, STUN):
-        pktmon('filter', 'add', '-i', server)
-    pktmon('start', '--capture', '--comp', 'nics', '--pkt-size', '128', '--file-name', str(folder / 'p.etl'))
+    etl, heard, done = folder / 'p.etl', [], Event()
+    raw = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_IP)
+    raw.bind((physical, 0))
+    raw.settimeout(.5)
+    raw.ioctl(socket.SIO_RCVALL, socket.RCVALL_ON)
+
+    def listen():
+        while not done.is_set():
+            try:
+                heard.append(raw.recv(65535)[:64])
+            except OSError:
+                pass
+    Thread(target=listen, daemon=True).start()
+    pktmon('stop', check=False)
+    pktmon('filter', 'remove', check=False)
+    # Only adapters and only packets that moved on. Refused ones are recorded by Windows too.
+    pktmon('start', '--capture', '--comp', 'nics', '--type', 'flow', '--pkt-size', '128', '--file-name', str(etl))
     try:
         result = attempts(physical)
         time.sleep(1)
     finally:
         pktmon('stop')
-    pktmon('etl2txt', str(folder / 'p.etl'), '--out', str(folder / 'p.txt'))
-    text = (folder / 'p.txt').read_text(encoding='utf-8', errors='replace')
-    return result, {name: text.count('> %s.%d' % server) for name, server in (('lookup', LOOKUP), ('UDP', STUN))}
+        done.set()
+        time.sleep(1)
+        raw.ioctl(socket.SIO_RCVALL, socket.RCVALL_OFF)
+        raw.close()
+    pktmon('etl2pcap', str(etl), '--out', str(folder / 'p.pcapng'))
+    seen = {'monitor': (folder / 'p.pcapng').read_bytes(), 'socket': b'\0\0\0\0'.join(heard)}
+    return result, {f'{name} {source}': on_the_wire(data, server) for source, data in seen.items()
+                    for name, server in (('lookup', LOOKUP), ('UDP', STUN))} | {
+                        'captured': {source: len(data) for source, data in seen.items()},
+                        'mentioned': {source: data.count(socket.inet_aton(STUN[0])) for source, data in seen.items()}}
+
+
+def working(packets, name):
+    """The counters that did see this kind of packet while nothing was protected."""
+    return [key for key, count in packets.items() if key.startswith(name) and count]
 
 
 def sealed(physical):
     result, packets = counted(physical)
     assert result['direct connection'] == result['IPv6 over the physical adapter'] == 'stopped', (result, packets)
-    assert 'out' not in result.values() and not any(packets.values()), (result, packets)
+    assert 'out' not in result.values() and not working(packets, 'lookup') + working(packets, 'UDP'), (result, packets)
+    # A capture that recorded nothing at all would also read 0.
+    assert any(packets['captured'][key.split()[1]] > 1000 for key in TEETH), packets
     return result, packets
 
 
@@ -149,7 +187,7 @@ class Service:
         self.thread.join(timeout=40)
 
 
-BOXES = []
+BOXES, TEETH = [], []  # Questions shown, and the counters that are known to work.
 
 
 def no_window(text, _):
@@ -170,7 +208,8 @@ def main():
     try:
         open_, packets = counted(physical)
         print('without protection', open_, packets, 'browser addresses seen outside', browser(), flush=True)
-        assert open_['direct connection'] == 'out' and packets['UDP'], 'The test itself has no teeth'
+        TEETH.extend(working(packets, 'UDP'))
+        assert open_['direct connection'] == 'out' and TEETH, 'The test itself has no teeth'
 
         service = Service('normal')
         until(lambda: leak_guard.state() == 'normal', 90, 'normal protection')
@@ -187,7 +226,7 @@ def main():
         service.end()
         # v2rayN refuses lookups and IPv6 by itself while it runs. Without it, both must get out here.
         bare, packets = counted(physical)
-        assert packets['lookup'] and bare['IPv6 over the physical adapter'] != 'stopped', (bare, packets)
+        assert working(packets, 'lookup') and bare['IPv6 over the physical adapter'] != 'stopped', (bare, packets)
         print('without protection and without v2rayN', bare, packets, flush=True)
 
         world.server = world.node()
