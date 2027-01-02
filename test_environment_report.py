@@ -7,11 +7,14 @@ import re
 import stat
 import subprocess
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import audit_client_boundary
+import claude_local_data
+import environment_report
 from environment_report import (
     build_report,
     build_tri_state_summary,
@@ -506,6 +509,50 @@ class ReportTests(unittest.TestCase):
                 self.assertIn("larger", run_main_expecting_usage_error(self, arguments))
 
 
+class ConfigFolderTests(unittest.TestCase):
+    def test_both_sections_read_the_same_config_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "cfg").mkdir()
+            for value in ("~/cfg", str(home / "cfg"), str(home / "cfg") + " ", "", "  "):
+                env = {"HOME": tmp, "USERPROFILE": tmp, "CLAUDE_CONFIG_DIR": value}
+                with self.subTest(value=value), patch.dict(os.environ, env):
+                    inventory = claude_local_data.selected_config_path()
+                    boundary = audit_client_boundary.collect_boundary_audit(system="Linux")
+                    self.assertEqual(
+                        boundary["localClientFootprints"]["claudeCliConfigDirPresent"], os.path.isdir(inventory))
+                    if value.startswith("~"):
+                        direct = audit_client_boundary.collect_boundary_audit(system="Linux", config_dir=value)
+                        self.assertIs(direct["localClientFootprints"]["claudeCliConfigDirPresent"], True)
+
+
+class InterruptedExportTests(unittest.TestCase):
+    def test_a_killed_export_does_not_block_the_same_filename_forever(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "report.html"
+            staging = target.with_name(".report.html.part")
+            staging.mkdir()
+            (staging / "writing").write_text("half", encoding="utf-8")
+            with self.assertRaisesRegex(FileExistsError, "still running"):
+                environment_report._write_text_safely(target, "new")
+            self.assertTrue((staging / "writing").exists())
+
+            old = time.time() - environment_report.STALE_EXPORT_SECONDS - 1
+            os.utime(staging, (old, old))
+            environment_report._write_text_safely(target, "new")
+            self.assertEqual([(p.name, p.read_text(encoding="utf-8")) for p in Path(tmp).iterdir()],
+                             [("report.html", "new")])
+
+    def test_an_unexpected_file_with_the_staging_name_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp) / ".report.html.part"
+            other.write_text("mine", encoding="utf-8")
+            os.utime(other, (0, 0))
+            with self.assertRaises(FileExistsError):
+                environment_report._write_text_safely(Path(tmp) / "report.html", "new")
+            self.assertEqual(other.read_text(encoding="utf-8"), "mine")
+
+
 class RoutingSurfaceTests(unittest.TestCase):
     def test_unix_routes_require_all_four_observed_tables_and_valid_counts(self):
         data = unix_routes({"tunnel_candidate": 1}, {})
@@ -527,7 +574,7 @@ class RoutingSurfaceTests(unittest.TestCase):
                         data[table][family]["candidate_interface_types"] = {"tunnel_candidate": value}
                         self.assertEqual(routing_check(data)["status"], "unknown")
         for change in (
-            {"candidate_interface_types": {}}, {"candidate_interface_types": {"other_or_unknown": 1}},
+            {"candidate_interface_types": {}}, {"candidate_interface_types": {"made_up": 1}},
             {"forwarding_candidate_count": 0}, {"default_route_count": 0},
             {"default_route_count": 1, "interface_scoped_route_count": 1},
         ):
@@ -535,6 +582,19 @@ class RoutingSurfaceTests(unittest.TestCase):
                 data = unix_routes({"tunnel_candidate": 1}, {})
                 data["default_routes"]["ipv4"].update(change)
                 self.assertEqual(routing_check(data)["status"], "unknown")
+
+    def test_an_unrecognised_adapter_is_named_instead_of_called_contradictory(self):
+        # usb0 (phone tethering), wwan0 and bridge0 are ordinary uplinks.
+        for name in ("usb0", "wwan0", "bridge0"):
+            self.assertEqual(inspect_unix_network.interface_kind(name, {}), "other_or_unknown")
+        other, tunnel = {"other_or_unknown": 1}, {"tunnel_candidate": 1}
+        for data in (unix_routes(other, {}), unix_routes({**tunnel, **other}, {}), unix_routes(tunnel, other)):
+            for platform_key in ("linux", "macos"):
+                with self.subTest(data=data, platform=platform_key):
+                    check = routing_check(dict(data, platform=platform_key))
+                    self.assertEqual(check["status"], "unknown")
+                    self.assertIn("认不出类型的网卡", check["detail"])
+                    self.assertNotIn("矛盾", check["detail"])
 
     def test_mixed_ipv4_and_partial_mac_split_coverage_stay_unknown(self):
         both = {"tunnel_candidate": 1, "wifi_candidate": 1}

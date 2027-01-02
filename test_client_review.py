@@ -8,6 +8,7 @@ from unittest.mock import patch
 import unittest
 
 import client_review as cr
+import machine_inventory
 import review_window as ui
 
 
@@ -44,6 +45,19 @@ class ClientReviewTests(unittest.TestCase):
                 self.assertIn("待核实", cr.render(name, cr.collect(name)))
         self.assertIsNone(cr._observation(["Other"], 1, "False").guard)
         self.assertFalse(cr._observation({"v2rayN": True}).processes_seen)
+
+    def test_systemd_stub_is_never_reported_as_no_tailscale_dns(self):
+        listing = "Global:\nLink 2 (eth0): 192.168.1.1\nLink 3 (tailscale0): 100.100.100.100\n"
+        for output, quad in ((listing, True), (listing.replace("100.100.100.100", "9.9.9.9"), False), (None, None)):
+            with self.subTest(quad=quad), \
+                    patch.object(cr.unix, "read_command", side_effect=["xray", output]), \
+                    patch.object(cr.unix, "read_local_file", return_value="nameserver 127.0.0.53\n"):
+                self.assertIs(cr.collect("Linux").quad, quad)
+
+    def test_every_known_proxy_program_is_recognised(self):
+        known = {name.casefold() for name in cr.storage.PROXY_PROCESS_NAMES}
+        self.assertEqual(known - cr.APPS.keys() - cr.CORES.keys(), set())
+        self.assertEqual(cr.CORES, machine_inventory._CORES)
 
     def test_dns_marker_is_not_matched_as_substring(self):
         with patch.object(cr.unix, "read_command", return_value="tailscaled"), \
