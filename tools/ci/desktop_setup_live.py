@@ -595,10 +595,10 @@ def main():
         assert fresh_status() > before
         print('PASS Settings entry, guard tool refusal and background check', flush=True)
         update()
+        recovery()
         first_run()
         pages()
         network()
-        recovery()
         account()
     finally:
         run(FOLDER / '卸载.exe', 0)
