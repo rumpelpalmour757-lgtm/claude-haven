@@ -85,16 +85,18 @@ def interrupted(expected):
         thread.join()
 
 
-def half_setup():
-    """The same setup, but its largest program file breaks off halfway through the copy, as on a full disk."""
+def half_setup(name=None):
+    """The same setup, but one file breaks off halfway through the copy, as on a full disk."""
     data = bytearray(SETUP.read_bytes())
     end = data.rfind(b'PK\x05\x06') + 22
     with zipfile.ZipFile(io.BytesIO(data[:end])) as package:
-        entry = max((i for i in package.infolist() if i.compress_type == zipfile.ZIP_DEFLATED), key=lambda i: i.compress_size)
-    middle = entry.header_offset + entry.compress_size // 2
-    data[middle:middle + 4096] = b'\xff' * 4096
+        entry = package.getinfo(name) if name else max(
+            (i for i in package.infolist() if i.compress_type == zipfile.ZIP_DEFLATED), key=lambda i: i.compress_size)
+    assert entry.compress_type == zipfile.ZIP_DEFLATED
+    middle, cut = entry.header_offset + 30 + len(entry.filename.encode()) + entry.compress_size // 2, min(4096, entry.compress_size // 4)
+    data[middle:middle + cut] = b'\xff' * cut
     HALF.write_bytes(data)
-    print(f'{entry.filename} breaks off after about {entry.file_size // 2} bytes', flush=True)
+    print(f'--- {entry.filename}, {entry.file_size} bytes, breaks off halfway', flush=True)
 
 
 def program():
@@ -387,32 +389,101 @@ if ($user.SID.Value -notin @(Get-LocalGroupMember -Group $group | ForEach-Object
         powershell('Remove-LocalUser -Name HavenProtected')
 
 
+def task():
+    """The logon task as Windows holds it, without the time it was written."""
+    import re
+    return re.sub('<Date>.*?</Date>', '', powershell('Export-ScheduledTask -TaskName ClaudeHavenMachineWatch'))
+
+
+def opens():
+    """Start the installed program the way its shortcut does, and wait for its window."""
+    app = subprocess.Popen([EXE])
+    try:
+        for _ in range(60):
+            title = powershell(f'(Get-Process -Id {app.pid}).MainWindowTitle')
+            if title:
+                return title
+            time.sleep(1)
+        return None
+    finally:
+        app.kill()
+        app.wait()
+
+
+def half(name, code, old):
+    """One broken setup over one old version. Returns what was wrong afterwards."""
+    half_setup(name)
+    mine = {Path.home() / 'Documents/mine.txt': 'my file', LOCAL / 'Claude Haven/state.json': '{"ready": true, "remind": false}'}
+    for path, text in mine.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    before = program(), listed(), task(), [p.exists() for p in LINKS]
+    result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
+    wrong = []
+    if result.returncode != code:
+        wrong.append(f'code {result.returncode}, not {code}')
+    left = [p.name for p in PROGRAMS.iterdir() if p.name.startswith('Haven-')]
+    if left:
+        wrong.append(f'left behind: {left}')
+    try:
+        after = program(), listed(), task(), [p.exists() for p in LINKS]
+        names = ('program files', 'Settings entry', 'logon task', 'shortcuts')
+        wrong += [f'{n} changed' for n, a, b in zip(names, before, after) if a != b]
+        if before[2] != after[2]:
+            import difflib
+            print(*difflib.unified_diff(before[2].splitlines(), after[2].splitlines(), lineterm='', n=0), sep='\n', flush=True)
+        extra = sorted(set(after[0]) - set(before[0]))
+        if extra:
+            wrong.append(f'half files: {extra[:5]}')
+        wrong += [] if all(p.read_text() == t for p, t in mine.items()) else ["the person's files changed"]
+        first = fresh_status()
+        time.sleep(40)
+        if fresh_status() <= first:
+            wrong.append('the background check does not run')
+        title = opens()
+        if not title:
+            wrong.append('the old window does not open')
+        print('window of the old version:', title, flush=True)
+    except (OSError, subprocess.SubprocessError, AssertionError) as error:
+        wrong.append(f'the old version is gone: {type(error).__name__}')
+    print('FAIL' if wrong else 'PASS', f'{old}, {name or "main program"}:', wrong or 'old version whole, starts, task and files kept, nothing left', flush=True)
+    return wrong
+
+
+def clear():
+    """Between two cases on this disposable machine, whatever state the last one left."""
+    import shutil
+    subprocess.run(['taskkill', '/F', '/IM', EXE.name], capture_output=True)
+    powershell("Get-ScheduledTask | Where-Object TaskName -like 'ClaudeHaven*' | Unregister-ScheduledTask -Confirm:$false")
+    time.sleep(3)
+    for folder in [FOLDER, *(p for p in PROGRAMS.iterdir() if p.name.startswith('Haven-'))]:
+        shutil.rmtree(folder, ignore_errors=True)
+    for link in LINKS:
+        link.unlink(missing_ok=True)
+    if listed():
+        winreg.DeleteKeyEx(winreg.HKEY_LOCAL_MACHINE, APPS, winreg.KEY_WOW64_64KEY)
+
+
 def main():
-    """Codex item 15 on the installer as it was: what does half a file leave behind?"""
-    half_setup()
+    """Codex item 15: an update that stops in the middle of a file, for the program and for its two tools."""
+    data = urllib.request.urlopen(OLD[0], timeout=60).read()
+    assert hashlib.sha256(data).hexdigest() == OLD[1]
+    zipfile.ZipFile(io.BytesIO(data)).extractall(OUTPUT / 'v0.9.0')
+    published, = (OUTPUT / 'v0.9.0').rglob('安装.exe')
     failed = []
-    for name, old in (('first installation', False), ('update', True)):
-        if old:
-            run(SETUP, 0)
-        try:
-            if old:
-                half_copied()
-            else:
-                result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
-                print('half a file: code', result.returncode, flush=True)
-                absent()
-            print('PASS', name, flush=True)
-        except AssertionError:
-            failed.append(name)
-            print('FAIL', name, flush=True)
-            for p in PROGRAMS.iterdir():
-                if 'Haven' in p.name:
-                    print('   left:', p.name, sorted(x.name for x in p.iterdir())[:8], flush=True)
-            print('   task:', powershell("(Get-ScheduledTask | Where-Object TaskName -like 'ClaudeHaven*').State"), 'listed:', bool(listed()), flush=True)
-            if not old:
-                import shutil
-                shutil.rmtree(FOLDER)
-    assert not failed, failed
+    for old, installer in (('published v0.9.0', published), ('this version', SETUP)):
+        for name, code in ((None, 22), ('专用保护.exe', 23), ('卸载.exe', 23)):
+            run(installer, 0)
+            time.sleep(5)
+            if half(name, code, old):
+                failed.append((old, name))
+            clear()
+    half_setup()
+    result = subprocess.run([HALF, '--non-interactive'], capture_output=True, timeout=200)
+    clean = not FOLDER.exists() and not listed() and not any(p.name.startswith('Haven-') for p in PROGRAMS.iterdir())
+    print('PASS' if clean else 'FAIL', 'first installation: code', result.returncode, 'nothing left' if clean else 'half a folder left', flush=True)
+    print('RESULT', f'{len(failed)} of 6 updates failed', failed, flush=True)
+    assert not failed and clean
 
 
 if __name__ == '__main__':

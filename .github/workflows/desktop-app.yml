@@ -12,7 +12,7 @@ jobs:
   desktop:
     # 别人的 fork 里不跑。
     if: github.repository == 'rumpelpalmour757-lgtm/claude-haven'
-    name: 桌面应用，${{ matrix.target }}
+    name: 第 15 项，${{ matrix.installer }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     strategy:
@@ -21,6 +21,10 @@ jobs:
         include:
           - os: windows-latest
             target: windows-x64
+            installer: 旧安装器
+          - os: windows-latest
+            target: windows-x64
+            installer: 新安装器
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +41,10 @@ jobs:
       - name: 给 Linux 准备一块虚拟屏幕
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -qy xvfb xauth fonts-noto-cjk imagemagick xdotool openbox
+      - name: 换回修复前的安装器
+        if: matrix.installer == '旧安装器'
+        shell: bash
+        run: cp tools/ci/Setup-old.cs tools/desktop/windows/Setup.cs
       - name: 打包、解压、在离线模式启动真实应用
         run: python -I -B tools/ci/desktop_app_build.py ${{ matrix.target }}
       - name: Windows 双击安装包的安装、撤回、打开与卸载
@@ -49,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshots-${{ matrix.target }}
+          name: screenshots-${{ matrix.installer }}
           path: ${{ runner.temp }}/haven-desktop/screens/
           if-no-files-found: ignore
           retention-days: 14
@@ -84,7 +92,7 @@ jobs:
       - name: 上传通过验收的安装包
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installers-${{ matrix.target }}
+          name: installers-${{ matrix.installer }}
           path: ${{ runner.temp }}/haven-desktop/Claude-Haven-*${{ matrix.target }}.*
           compression-level: 0
           if-no-files-found: error
