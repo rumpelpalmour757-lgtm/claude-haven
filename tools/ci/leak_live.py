@@ -6,6 +6,7 @@ refused UDP packet to the program, so packets are also counted on the adapter it
 words and counts are printed, never an address. Never run this on your own computer.
 """
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -140,6 +141,12 @@ def counted(physical):
     pktmon('start', '--capture', '--comp', 'nics', '--type', 'flow', '--pkt-size', '128', '--file-name', str(etl))
     try:
         result = attempts(physical)
+        # The local network stays allowed at every level. These packets show that counting works now.
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind((physical, 0))
+            for _ in range(5):
+                sock.sendto(b'control', CONTROL[0])
+                time.sleep(.2)
         time.sleep(1)
     finally:
         pktmon('stop')
@@ -150,7 +157,7 @@ def counted(physical):
     pktmon('etl2pcap', str(etl), '--out', str(folder / 'p.pcapng'))
     seen = {'monitor': (folder / 'p.pcapng').read_bytes(), 'socket': b'\0\0\0\0'.join(heard)}
     return result, {f'{name} {source}': on_the_wire(data, server) for source, data in seen.items()
-                    for name, server in (('lookup', LOOKUP), ('UDP', STUN))} | {
+                    for name, server in (('lookup', LOOKUP), ('UDP', STUN), ('control', CONTROL[0]))} | {
                         'captured': {source: len(data) for source, data in seen.items()},
                         'mentioned': {source: data.count(socket.inet_aton(STUN[0])) for source, data in seen.items()}}
 
@@ -164,8 +171,8 @@ def sealed(physical):
     result, packets = counted(physical)
     assert result['direct connection'] == result['IPv6 over the physical adapter'] == 'stopped', (result, packets)
     assert 'out' not in result.values() and not working(packets, 'lookup') + working(packets, 'UDP'), (result, packets)
-    # A capture that recorded nothing at all would also read 0.
-    assert any(packets['captured'][key.split()[1]] > 1000 for key in TEETH), packets
+    # A counter that stopped working would also read 0, so each must have seen the allowed packets.
+    assert all(packets['control ' + key.split()[1]] for key in TEETH), packets
     return result, packets
 
 
@@ -188,6 +195,7 @@ class Service:
 
 
 BOXES, TEETH = [], []  # Questions shown, and the counters that are known to work.
+CONTROL = []  # The router, on a port nobody uses.
 
 
 def no_window(text, _):
@@ -204,6 +212,8 @@ def main():
     ps(f"New-NetIPAddress -InterfaceAlias '{world.adapter}' -IPAddress 2001:db8:77::10 -PrefixLength 64 | Out-Null; "
        f"New-NetRoute -InterfaceAlias '{world.adapter}' -DestinationPrefix ::/0 -NextHop 2001:db8:77::1 | Out-Null")
     time.sleep(4)
+    CONTROL.append((ps(f"(Get-NetRoute -InterfaceAlias '{world.adapter}' -DestinationPrefix 0.0.0.0/0).NextHop"), 9))
+    assert ipaddress.ip_address(CONTROL[0][0]).is_private
     # A real node is another computer. Here it is a program on this one, so it has to be let out
     # beside the cores. Nothing else about the filters changes.
     cores = leak_guard.core_files
