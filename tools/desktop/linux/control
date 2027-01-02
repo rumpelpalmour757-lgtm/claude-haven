@@ -1,0 +1,13 @@
+Package: claude-haven
+Version: {version}
+Architecture: amd64
+Maintainer: Celeste <231823327+rumpelpalmour757-lgtm@users.noreply.github.com>
+Installed-Size: {size}
+Depends: libc6 (>= 2.35), libx11-6, libxft2, libxext6, libxss1, fontconfig, xdg-utils
+Recommends: fonts-noto-cjk
+Section: net
+Priority: optional
+Homepage: https://github.com/rumpelpalmour757-lgtm/claude-haven
+Description: Claude Haven local workbench
+ Shows the state of this computer's network, and backs up and checks settings.
+ It does not change the proxy, routes, time zone or firewall when installed.

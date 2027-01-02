@@ -17,6 +17,7 @@ TARGETS = {
     "windows-x64": ("win32", "amd64"),
     "macos-x64": ("darwin", "x86_64"),
     "macos-arm64": ("darwin", "arm64"),
+    "linux-x64": ("linux", "x86_64"),
 }
 COLLECTORS = ("audit_client_boundary.py", "claude_local_data.py", "Collect-WindowsEvidence.ps1",
               "inspect_unix_network.py")
@@ -57,7 +58,8 @@ def stage_sources(bundle, mac):
     return toolkit
 
 
-def freeze(toolkit, work, mac):
+def freeze(toolkit, work, system):
+    mac = system == "darwin"
     # Keep tools/ci (including sitecustomize.py) off the app import path.
     work.mkdir()
     entry = work / "desktop_app_entry.py"
@@ -67,7 +69,7 @@ def freeze(toolkit, work, mac):
         sys.executable, "-I", "-B", "-m", "PyInstaller", "--clean", "--noconfirm",
         "--onedir", "--windowed", "--noupx", "--name", APP,
         "--paths", toolkit, "--distpath", dist, "--workpath", work / "build", "--specpath", work,
-        "--icon", toolkit / ("docs/images/logo.png" if mac else "docs/images/logo.ico"), "--add-data", f"{toolkit / 'docs'}:docs",
+        "--icon", toolkit / ("docs/images/logo.ico" if system == "win32" else "docs/images/logo.png"), "--add-data", f"{toolkit / 'docs'}:docs",
         "--add-data", f"{toolkit / 'LICENSE'}:.", "--add-data", f"{toolkit / 'THIRD-PARTY-NOTICES.md'}:.",
     ]
     for name in COLLECTORS:
@@ -108,11 +110,51 @@ def archive_and_verify(bundle, archive, verified):
     return verify_mac(verified)
 
 
+def version():
+    return re.search(r'(?m)^KIT_VERSION = "([0-9.]+)"$', (ROOT / "environment_report.py").read_text("utf-8"))[1]
+
+
 def windows_setup(bundle, target):
     sys.path.insert(0, str(ROOT / "tools/desktop/windows"))
     import build
-    version = re.search(r'(?m)^KIT_VERSION = "([0-9.]+)"$', (ROOT / "environment_report.py").read_text("utf-8"))[1]
-    build.build(bundle / APP, ROOT / "docs/images/logo.ico", version, target)
+    build.build(bundle / APP, ROOT / "docs/images/logo.ico", version(), target)
+
+
+def mac_image(bundle, target):
+    """A disk image with the app beside Applications. Copying needs no script or password."""
+    stage = target.parent / "image"
+    stage.mkdir()
+    run(["/usr/bin/ditto", "--norsrc", bundle / f"{APP}.app", stage / f"{APP}.app"])
+    verify_mac(stage)
+    (stage / "Applications").symlink_to("/Applications")
+    shutil.copyfile(ROOT / "tools/desktop/macos/先看这里.txt", stage / "先看这里.txt")
+    run(["/usr/bin/hdiutil", "create", "-quiet", "-volname", APP, "-srcfolder", stage, "-format", "UDZO", target],
+        timeout=180)
+
+
+def linux_package(bundle, target):
+    """Debian, Ubuntu and Mint. No maintainer script: dpkg copies the files and removes them again."""
+    stage = target.parent / "deb"
+    shutil.copytree(bundle / APP, stage / "opt/claude-haven", symlinks=True)
+    icon = stage / "usr/share/icons/hicolor/256x256/apps/claude-haven.png"
+    icon.parent.mkdir(parents=True)
+    from PIL import Image
+    with Image.open(ROOT / "docs/images/logo.png") as image:
+        image.resize((256, 256), Image.Resampling.LANCZOS).save(icon)
+    menu = stage / "usr/share/applications/claude-haven.desktop"
+    menu.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / "tools/desktop/linux/claude-haven.desktop", menu)
+    notice = stage / "usr/share/doc/claude-haven/copyright"
+    notice.parent.mkdir(parents=True)
+    shutil.copyfile(ROOT / "LICENSE", notice)
+    for path in (stage, *stage.rglob("*")):
+        if not path.is_symlink():
+            path.chmod(0o755 if path.is_dir() or os.access(path, os.X_OK) else 0o644)
+    size = sum(p.lstat().st_size for p in stage.rglob("*") if not p.is_dir()) // 1024
+    control = (ROOT / "tools/desktop/linux/control").read_text("utf-8")
+    (stage / "DEBIAN").mkdir()
+    (stage / "DEBIAN/control").write_text(control.format(version=version(), size=size), "utf-8")
+    run(["dpkg-deb", "--root-owner-group", "--build", "-Zxz", stage, target], timeout=180)
 
 
 def smoke(exe, cwd):
@@ -139,21 +181,23 @@ def main():
     bundle = output / "bundle"
     verified = output / "verified"
     mac = sys.platform == "darwin"
-    archive = output / (f"Claude-Haven-{target}.zip" if mac else f"Claude-Haven-Setup-{target}.exe")
+    archive = output / f"Claude-Haven-{target}.zip"  # macOS only: the edition with the dedicated account guard.
+    setup = output / {"win32": f"Claude-Haven-Setup-{target}.exe", "darwin": f"Claude-Haven-{target}.dmg",
+                      "linux": f"Claude-Haven-{target}.deb"}[sys.platform]
     toolkit = stage_sources(bundle, mac)
-    freeze(toolkit, output / "work", mac)
+    freeze(toolkit, output / "work", sys.platform)
     if mac:
         exe = archive_and_verify(bundle, archive, verified)
         if not (verified / "Toolkit/desktop_check.py").is_file():
             raise ValueError("Missing toolkit")
     else:
-        exe = bundle / APP / f"{APP}.exe"
+        exe = bundle / APP / (f"{APP}.exe" if sys.platform == "win32" else APP)
     smoke(exe, output)
-    if not mac:
-        windows_setup(bundle, archive)
-    with archive.open("rb") as f:
-        digest = hashlib.file_digest(f, "sha256").hexdigest()
-    print(f"Desktop smoke passed. SHA-256 {digest}  {archive.name}")
+    {"win32": windows_setup, "darwin": mac_image, "linux": linux_package}[sys.platform](bundle, setup)
+    for path in (setup, archive) if mac else (setup,):
+        with path.open("rb") as f:
+            digest = hashlib.file_digest(f, "sha256").hexdigest()
+        print(f"Desktop smoke passed. SHA-256 {digest}  {path.name}  {path.stat().st_size / 2**20:.1f} MiB")
 
 
 if __name__ == "__main__":

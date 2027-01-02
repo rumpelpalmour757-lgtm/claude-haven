@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Claude Haven
+Comment=Local workbench for network and settings checks
+Comment[zh_CN]=本地工作台，查看网络状态、备份和恢复配置
+Exec="/opt/claude-haven/Claude Haven"
+Icon=claude-haven
+Terminal=false
+Categories=Network;Utility;
+StartupWMClass=Claude Haven
