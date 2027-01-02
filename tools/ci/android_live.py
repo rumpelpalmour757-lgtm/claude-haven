@@ -311,9 +311,9 @@ def main():
     line = Line()
     line.start()
     shell('am', 'start', '-a', 'android.intent.action.SEND', '-t', 'text/plain', '--es', 'android.intent.extra.TEXT',
-          f"'socks://{base64.b64encode(b'u:p').decode().rstrip('=')}@10.0.2.2:{line.port}#test'", '-n', f'{APP}/.ui.UrlSchemeActivity')
+          f"'socks://{base64.b64encode(b'u:p').decode().rstrip('=')}@10.0.2.2:{line.port}#haven-node'", '-n', f'{APP}/.ui.UrlSchemeActivity')
     time.sleep(5)
-    tap('test')
+    tap('haven-node')
     connect()
     picture('connected')
     check(line, 'first connection')
